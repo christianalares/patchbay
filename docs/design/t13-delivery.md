@@ -169,3 +169,39 @@ A final worker audit found that the HTTP client mapped every 401 to invalid-toke
 The client now selects a fixed safe password-retry message for that code, while invalid/revoked authority keeps credential re-enrollment guidance. The message makes no promise that a credential remains valid after concurrent authority changes. The public regression also verifies that failed issuance removes its empty output file and successful later operations work, and that revoked authority still advises enrollment. It uses no private database seam. The RED failed at the misleading message; after the correction, this complete CLI parity journey passed 1/1 in 8.3s. Typecheck, lint and build passed before its committed follow-up review.
 
 The earlier 70-test/cache pass and earlier extracted artifact above remain historical evidence for application 2595841. The corrected source receives a fresh full suite and newly assembled/extracted artifact below; the earlier SHA-256 is not the final delivery fingerprint.
+
+### Standards guidance-correction follow-up (3a0707c)
+
+Standards follow-up: verified clean HEAD `3a0707c51464032084490fee8b5edee1ce2137d0` and reviewed `fdb04f57...3a0707c`.
+
+The client validates the failure envelope/code and selects static, safe guidance in one owning layer. Added public assertions cover password guidance, secret omission, failed-output cleanup and revoked-token guidance. The delivery record marks earlier verification and artifacts as superseded.
+
+`git diff --check` passed. No redundant tests run.
+
+**Standards: 0 additional documented breaches; 0 additional heuristic findings.**
+
+### Spec guidance-correction follow-up (3a0707c)
+
+**Zero findings** for committed delta `fdb04f5…3a0707c`; verified HEAD and clean checkout against live #22.
+
+The change correctly distinguishes failed current-password proof (`401 INVALID_CREDENTIALS`) from invalid Management Credential authority. Password failures now guide a retry; other 401 responses retain re-enrollment guidance. Server authentication, revocation and permission checks are unchanged.
+
+The public test additionally verifies structured codes, safe guidance, password omission, failed-output-file cleanup, subsequent successful issuance and revoked-token guidance. No requirement is weakened or scope expanded.
+
+`git diff --check` passed. This was a source/test review; final full-suite and rebuilt-artifact evidence remain pending separately.
+
+**Spec: 0 outstanding findings.**
+
+## Final verification on 3a0707c
+
+After the password-guidance correction and both zero-finding same-axis follow-ups, `pnpm test` passed **70/70 application tests in 5.9m** (356.234s) plus **1/1 cold/fresh-install restored-build regression in 25.500s**, with no skips. The regression reported 5 cold build misses/public Owner success, then 5 restored build hits/public Owner success after a fresh frozen install. This final run includes the wrong-password guidance/output-cleanup regression in the existing CLI parity journey and all inherited boundary/recovery cases.
+
+`pnpm typecheck`, `pnpm lint` and `pnpm build` passed before the committed review. Application source is now fixed at `3a0707c51464032084490fee8b5edee1ce2137d0`. The CLI-only guidance correction leaves the inspected Settings implementation/captures unchanged; selected artifacts depict the final dashboard source. Final rebuilt/extracted artifact metadata follows below and supersedes the earlier artifact fingerprint.
+
+## Final rebuilt artifact for integration
+
+After the final source check above, `pnpm release` passed and the replacement archive was extracted outside the repository. All **1163 links** remained inside the named release root; both schema workers and the packaged launcher's management help passed inspection. The final extracted CLI/server passed **3/3 public tests in 20.9s**, including all six Connection operations, restart/absolute expiry, one-time credential issuance/list/revoke and Owner change/logout-all, and the new wrong-current-password guidance/output-cleanup assertion. These tests point `PATCHBAY_TEST_CLI` at the extracted entry point and exercise its packaged runtime/dependencies.
+
+**Final retained artifact:** `release/patchbay-0.1.0-darwin-arm64.tar.gz`, **253,402,645 bytes**. **SHA-256:** `9b9e0582aa5812484f2dd5820de6f03bca552093d4b4c47e741b4169cae0bc9e`. **Final application source:** `3a0707c51464032084490fee8b5edee1ce2137d0`. This fingerprint replaces the earlier historical archive in this record. The integrator must copy this ignored file before cleanup. No source changed after the final full suite/reviews; the final evidence commit changes this delivery document only.
+
+Final state: Standards **0 documented / 0 heuristic findings outstanding**, Spec **0 outstanding findings**. All original reports and follow-ups remain above. Meaningful RED/GREEN, final type/lint/build, 70 application tests + 1 cache regression, actual hidden-terminal enrollment, desktop/mobile QA, extracted-archive behavior, and documentation/diff checks are recorded. Future consumer, fresh-epoch restore, native lifecycle, real provider/client and human Owner acceptance remain their own issues; no such result or publication is implied. The worker performed no push, PR or tracker mutation and leaves integration/closure/successor selection to the orchestrator.
