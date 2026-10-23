@@ -1,0 +1,76 @@
+import { z } from "zod";
+
+export const consumerInteractionSchema = z.object({
+  uid: z.string(),
+  nonce: z.string(),
+  stage: z.enum(["enroll", "consent"]),
+  clientName: z.string(),
+  redirectHost: z.string(),
+  loopback: z.boolean(),
+  resource: z.string(),
+  groupName: z.string().nullable(),
+  refresh: z.boolean(),
+  connections: z.array(
+    z.object({ id: z.string(), name: z.string(), mode: z.literal("all") }),
+  ),
+});
+export const enrollmentRevealSchema = z.strictObject({
+  id: z.uuid(),
+  currentPassword: z.string().min(1).max(128),
+});
+
+export const oauthClientRegistrationSchema = z
+  .strictObject({
+    client_name: z.string().max(120).optional(),
+    application_type: z.enum(["native", "web"]).optional(),
+    redirect_uris: z.array(z.url()).min(1).max(10),
+    token_endpoint_auth_method: z
+      .enum(["none", "client_secret_basic", "client_secret_post"])
+      .optional(),
+    grant_types: z
+      .array(z.enum(["authorization_code", "refresh_token"]))
+      .min(1)
+      .optional(),
+    response_types: z.tuple([z.literal("code")]).optional(),
+    scope: z
+      .string()
+      .refine(
+        (value) =>
+          value
+            .split(" ")
+            .every((scope) => ["mcp", "offline_access"].includes(scope)),
+        "Use mcp and optional offline_access",
+      )
+      .optional(),
+  })
+  .superRefine((metadata, ctx) => {
+    for (const [index, value] of metadata.redirect_uris.entries()) {
+      const url = new URL(value);
+      const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(
+        url.hostname,
+      );
+      if (
+        url.username ||
+        url.password ||
+        url.hash ||
+        value.includes("*") ||
+        (url.protocol !== "https:" &&
+          !(
+            url.protocol === "http:" &&
+            loopback &&
+            metadata.application_type === "native"
+          ))
+      ) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["redirect_uris", index],
+          message:
+            "Use HTTPS or an explicit native HTTP loopback callback without credentials, fragments or wildcards.",
+        });
+      }
+    }
+  });
+export const oauthClientReceiptSchema = z.object({
+  client_id: z.string(),
+  client_secret: z.string().optional(),
+});

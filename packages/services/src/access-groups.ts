@@ -13,7 +13,10 @@ import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import type { OwnerAuthority } from "./owner.js";
 import { accessGroup, accessGroupGrant, connection } from "./schema.js";
 
-export function createAccessGroupService(db: BetterSQLite3Database) {
+function createAccessGroupOperations(
+  db: BetterSQLite3Database,
+  initializeEnrollment: (group: typeof accessGroup.$inferSelect) => void,
+) {
   function summary(saved: typeof accessGroup.$inferSelect) {
     const grants = db
       .select({
@@ -123,7 +126,10 @@ export function createAccessGroupService(db: BetterSQLite3Database) {
         revision: 1,
       };
       authority.assert();
-      db.insert(accessGroup).values(saved).run();
+      db.transaction(() => {
+        db.insert(accessGroup).values(saved).run();
+        initializeEnrollment(saved);
+      });
       return summary(saved);
     },
     list(authority: OwnerAuthority) {
@@ -182,6 +188,34 @@ export function createAccessGroupService(db: BetterSQLite3Database) {
         tx.delete(accessGroup).where(eq(accessGroup.id, id)).run();
         return { removed: true as const, accessGroupId: id };
       });
+    },
+  };
+}
+
+export function createAccessGroupService(
+  db: BetterSQLite3Database,
+  initializeEnrollment: (group: typeof accessGroup.$inferSelect) => void,
+  coordinator: ReturnType<
+    typeof import("./consumer-coordinator.js").createConsumerCoordinator
+  >,
+) {
+  const operations = createAccessGroupOperations(db, initializeEnrollment);
+  return {
+    ...operations,
+    create(authority: OwnerAuthority, input: unknown) {
+      return coordinator.run(() => operations.create(authority, input));
+    },
+    rename(authority: OwnerAuthority, input: unknown) {
+      return coordinator.run(() => operations.rename(authority, input));
+    },
+    remove(authority: OwnerAuthority, input: unknown) {
+      return coordinator.run(() => operations.remove(authority, input));
+    },
+    grant(authority: OwnerAuthority, input: unknown) {
+      return coordinator.run(() => operations.grant(authority, input));
+    },
+    removeGrant(authority: OwnerAuthority, input: unknown) {
+      return coordinator.run(() => operations.removeGrant(authority, input));
     },
   };
 }

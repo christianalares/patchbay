@@ -11,18 +11,22 @@ import {
   connectionIdSchema,
   connectionRemoveSchema,
   connectionSettingsSchema,
+  enrollmentRevealSchema,
   managementCredentialCreateSchema,
   managementCredentialIdSchema,
+  oauthClientRegistrationSchema,
   ownerChangeSchema,
   ownerLoginSchema,
 } from "@patchbay/contracts";
 import * as accessGroups from "./access-groups";
 import * as connections from "./connections";
+import * as consumer from "./consumer";
 import { status } from "./installation";
 import * as management from "./management";
 import { current, setup } from "./owner";
 
 export const serverFns = {
+  consumer,
   accessGroups,
   connections,
   management,
@@ -31,8 +35,10 @@ export const serverFns = {
 };
 
 export const inputValidators = {
+  consumer: { register: oauthClientRegistrationSchema },
   accessGroups: {
     create: accessGroupCreateSchema,
+    reveal: enrollmentRevealSchema,
     inspect: accessGroupIdSchema,
     rename: accessGroupRenameSchema,
     remove: accessGroupWriteSchema,

@@ -8,7 +8,19 @@ import { tryCatch } from "@patchbay/utils";
 export function createOwnerAdapter(installation: Installation, origin: string) {
   const ownerSession = installation.authenticateOwner(origin);
 
-  function assertAuthority(headers: Headers) {
+  function assertCanonicalHost(
+    headers: Headers,
+    rawHeaders?: readonly string[],
+  ) {
+    if (
+      rawHeaders &&
+      rawHeaders.filter(
+        (_value, index) =>
+          index % 2 === 0 && rawHeaders[index]?.toLowerCase() === "host",
+      ).length !== 1
+    ) {
+      throw forbidden();
+    }
     const host = headers.get("host");
     if (
       !host ||
@@ -24,6 +36,10 @@ export function createOwnerAdapter(installation: Installation, origin: string) {
     if (authority.host !== canonical.host) {
       throw forbidden();
     }
+  }
+
+  function assertAuthority(headers: Headers) {
+    assertCanonicalHost(headers);
     const suppliedOrigin = headers.get("origin");
     if (
       (suppliedOrigin !== null && suppliedOrigin !== origin) ||
@@ -113,6 +129,7 @@ export function createOwnerAdapter(installation: Installation, origin: string) {
 
   return {
     assertAuthority,
+    assertCanonicalHost,
     authorizeManagement,
     async managementOwner(headers: Headers) {
       const { authority, credential } = await authorizeManagement(headers);

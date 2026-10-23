@@ -5,9 +5,10 @@ import {
   accessGroupIdSchema,
   accessGroupRenameSchema,
   accessGroupWriteSchema,
+  enrollmentRevealSchema,
 } from "@patchbay/contracts";
 import { createServerFn } from "@tanstack/react-start";
-import { getRequest } from "@tanstack/react-start/server";
+import { getRequest, setResponseHeader } from "@tanstack/react-start/server";
 import { result } from "./result";
 
 export const list = createServerFn({ method: "GET" }).handler(({ context }) => {
@@ -67,5 +68,28 @@ export const removeGrant = createServerFn({ method: "POST" })
       context.ownerAuth.assertBrowserMutation(getRequest().headers);
       const authority = await context.ownerAuth.authorize(getRequest().headers);
       return context.installation.accessGroups.removeGrant(authority, data);
+    });
+  });
+
+export const authorizations = createServerFn({ method: "GET" })
+  .validator(accessGroupIdSchema)
+  .handler(({ context, data }) => {
+    return result(async () => {
+      const authority = await context.ownerAuth.authorize(getRequest().headers);
+      return context.installation.consumer.authorizations(authority, data.id);
+    });
+  });
+export const reveal = createServerFn({ method: "POST" })
+  .validator(enrollmentRevealSchema)
+  .handler(({ context, data }) => {
+    setResponseHeader("Cache-Control", "no-store");
+    return result(async () => {
+      context.ownerAuth.assertBrowserMutation(getRequest().headers);
+      const authority = await context.ownerAuth.authorize(getRequest().headers);
+      return context.installation.consumer.reveal(
+        authority,
+        data,
+        context.peer,
+      );
     });
   });

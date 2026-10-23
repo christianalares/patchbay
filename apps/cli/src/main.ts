@@ -9,6 +9,7 @@ import { accessGroupCommand } from "./access-group-command.js";
 import { authCommand } from "./auth-command.js";
 import { connectionCommand } from "./connection-command.js";
 import { credentialCommand } from "./credential-command.js";
+import { oauthClientCommand } from "./oauth-client-command.js";
 import { ownerCommand } from "./owner-command.js";
 
 async function main() {
@@ -22,7 +23,7 @@ async function main() {
   ) {
     process.stdout.write(`Patchbay — start and inspect one installation
 
-  patchbay serve [--data-dir PATH] [--host HOST] [--port PORT] [--origin URL]
+  patchbay serve [--data-dir PATH] [--host HOST] [--port PORT] [--origin URL] [--dev-consumer-oauth]
   patchbay status [--url URL] [--json]
   patchbay auth login --url URL --profile NAME [--token-stdin] [--allow-insecure-http] [--cli-dir PATH] [--json]
   patchbay auth logout [--profile NAME] [--cli-dir PATH] [--json]
@@ -33,7 +34,8 @@ async function main() {
   patchbay owner recover --data-dir PATH [--identifier EMAIL] [--yes --password-stdin] [--json]
   patchbay connection create|list|inspect|edit|probe|remove --data-dir PATH --input-stdin [--id UUID] [--json]
   patchbay connection create|list|inspect|edit|probe|remove --profile NAME [--input-stdin] [--id UUID] [--json]
-  patchbay access-group create|list|inspect|rename|remove|grant|remove-grant --profile NAME [--input-stdin] [--id UUID] [--connection-id UUID] [--json]
+  patchbay oauth-client list|register|remove --profile NAME [--input-stdin] [--id CLIENT_ID] [--output NEW_PRIVATE_FILE] [--json]
+  patchbay access-group create|list|inspect|rename|remove|grant|remove-grant|authorizations|reveal --profile NAME [--input-stdin] [--id UUID] [--connection-id UUID] [--json]
 
 serve runs in the foreground; Ctrl-C stops it. Defaults: ~/.patchbay,
 127.0.0.1:3000. PATCHBAY_DATA_DIR, PATCHBAY_HOST, PATCHBAY_PORT, and
@@ -87,7 +89,28 @@ remove-grant takes {"revision":N} with those same IDs. Remove takes {"revision":
 with --id. Inspect returns the current revision and saved All tools grants.
 List/inspect need no stdin; all writes require --input-stdin. Names are display
 text, IDs remain stable on rename, and grants reference shared Connections.
+access-group authorizations --id lists independent consumer authorizations.
+access-group reveal --id --input-stdin takes {"currentPassword":"..."} and
+requires a terminal or new private --output file. Never put Enrollment Passwords
+in URLs, arguments, prompts or ordinary JSON. Share the public /mcp/GROUP_ID URL
+separately.
+OAuth client register accepts standard bounded metadata: application_type,
+redirect_uris, client_name, token_endpoint_auth_method, grant_types,
+response_types and scope. Use native for HTTP loopback callbacks; remote web
+callbacks require HTTPS. Supported auth methods: none/client_secret_basic/
+client_secret_post, grants: authorization_code/refresh_token, scopes: mcp and
+optional offline_access. Confidential registration needs a terminal or new
+private --output file; public clients (none) have no secret. List never returns
+secrets; remove rejects a registration while authorizations remain active.
+Consumer OAuth requires an HTTPS origin. --dev-consumer-oauth is an explicit
+HTTP development exception restricted to loopback host AND advertised origin.
+It does not establish production transport or real-client acceptance.
 `);
+    return;
+  }
+
+  if (command === "oauth-client") {
+    await oauthClientCommand(args);
     return;
   }
 

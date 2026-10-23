@@ -1,6 +1,7 @@
 import { createPushModal } from "pushmodal/base-ui";
 import { AccessGroupEditor } from "../components/access-groups/access-group-editor";
 import { AccessGroupInspector } from "../components/access-groups/access-group-inspector";
+import { EnrollmentReveal } from "../components/access-groups/enrollment-reveal";
 import { RemoveAccessGroup } from "../components/access-groups/remove-access-group";
 import { ConnectionEditor } from "../components/connections/connection-editor";
 import { ConnectionInspector } from "../components/connections/connection-inspector";
@@ -12,6 +13,7 @@ import { Sheet } from "../components/ui/sheet";
 export const modals = createPushModal({
   Wrapper: Dialog,
   modals: {
+    enrollmentReveal: EnrollmentReveal,
     accessGroupEditor: AccessGroupEditor,
     accessGroupInspector: AccessGroupInspector,
     connectionEditor: ConnectionEditor,

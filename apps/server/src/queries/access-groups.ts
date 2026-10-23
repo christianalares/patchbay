@@ -24,3 +24,17 @@ export function inspect(id: string) {
     },
   });
 }
+
+export function authorizations(id: string) {
+  return queryOptions({
+    queryKey: ["access-groups", id, "authorizations"],
+    meta: { protected: true },
+    retry: false,
+    queryFn: async () => {
+      const result = await serverFns.accessGroups.authorizations({
+        data: { id },
+      });
+      return unwrapOwnerResult(result);
+    },
+  });
+}

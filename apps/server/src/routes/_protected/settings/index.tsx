@@ -1,6 +1,7 @@
 import { useMutation, useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
+import { OAuthClientManagement } from "../../../components/consumer/oauth-client-management";
 import { ManagementCredentialForm } from "../../../components/forms/management-credential-form";
 import { OwnerChangeForm } from "../../../components/forms/owner-change-form";
 import { Button } from "../../../components/ui/button";
@@ -43,6 +44,7 @@ function Settings() {
           Manage Owner access and the credentials used by your CLI.
         </p>
       </div>
+      <OAuthClientManagement />
       <Card>
         <CardContent className="space-y-5">
           <div>

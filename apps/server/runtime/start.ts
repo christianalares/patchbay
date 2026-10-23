@@ -1,7 +1,8 @@
 import { once } from "node:events";
+import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
 import type { HttpBindings } from "@hono/node-server";
-import { serve } from "@hono/node-server";
+import { getRequestListener } from "@hono/node-server";
 import { getConnInfo } from "@hono/node-server/conninfo";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { openInstallation } from "@patchbay/services";
@@ -10,6 +11,7 @@ import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import type {} from "../src/request-context.js";
 import { readConfiguration } from "./configuration.js";
+import { createConsumerAdapter } from "./consumer-adapter.js";
 import { createOwnerAdapter } from "./owner-adapter.js";
 import { ownerFailure, ownerFailureStatus } from "./owner-failure.js";
 
@@ -24,6 +26,12 @@ async function start() {
       default: typeof import("@tanstack/react-start/server-entry").default;
     } = await import(entryUrl.href);
     const ownerAuth = createOwnerAdapter(installation, config.origin);
+    const consumer = createConsumerAdapter(installation, config, ownerAuth);
+    if (config.devConsumerOAuth) {
+      process.stderr.write(
+        "Consumer OAuth loopback development mode enabled.\n",
+      );
+    }
     const app = new Hono<{ Bindings: HttpBindings }>();
     app.onError((error, c) => {
       const failure = ownerFailure(error);
@@ -41,10 +49,23 @@ async function start() {
     });
     app.use(async (c, next) => {
       await next();
-      if (!c.req.path.startsWith("/assets/")) {
+      if (
+        !c.req.path.startsWith("/assets/") ||
+        ["/assets/consumer.js", "/assets/consumer.css"].includes(c.req.path)
+      ) {
         c.header("Cache-Control", "no-store");
         c.header("Referrer-Policy", "no-referrer");
       }
+    });
+    app.use(async (c, next) => {
+      const response = await consumer.fetch(
+        c.req.raw,
+        c.env.incoming.rawHeaders,
+      );
+      if (response) {
+        return response;
+      }
+      await next();
     });
     app.use(
       bodyLimit({
@@ -133,6 +154,37 @@ async function start() {
       );
       return c.json(installation.accessGroups.list(authority));
     });
+    app.get(
+      "/api/management/v1/access-groups/:id/authorizations",
+      async (c) => {
+        const { authority } = await ownerAuth.authorizeManagement(
+          c.req.raw.headers,
+        );
+        return c.json(
+          installation.consumer.authorizations(authority, c.req.param("id")),
+        );
+      },
+    );
+    app.post(
+      "/api/management/v1/access-groups/:id/enrollment/reveal",
+      async (c) => {
+        const { authority } = await ownerAuth.authorizeManagement(
+          c.req.raw.headers,
+          true,
+        );
+        const input = await managementInput(c.req.raw);
+        const result = await installation.consumer.reveal(
+          authority,
+          {
+            ...(typeof input === "object" && input !== null ? input : {}),
+            id: c.req.param("id"),
+          },
+          getConnInfo(c).remote.address ?? "unknown",
+        );
+        c.header("Cache-Control", "no-store");
+        return c.json(result);
+      },
+    );
     app.get("/api/management/v1/access-groups/:id", async (c) => {
       const { authority } = await ownerAuth.authorizeManagement(
         c.req.raw.headers,
@@ -147,7 +199,7 @@ async function start() {
         true,
       );
       const input = await managementInput(c.req.raw);
-      return c.json(installation.accessGroups.create(authority, input));
+      return c.json(await installation.accessGroups.create(authority, input));
     });
     app.on(
       ["PATCH", "DELETE"],
@@ -167,8 +219,8 @@ async function start() {
         const data = { ...input, id: c.req.param("id") };
         return c.json(
           c.req.method === "PATCH"
-            ? installation.accessGroups.rename(authority, data)
-            : installation.accessGroups.remove(authority, data),
+            ? await installation.accessGroups.rename(authority, data)
+            : await installation.accessGroups.remove(authority, data),
         );
       },
     );
@@ -194,8 +246,8 @@ async function start() {
         };
         return c.json(
           c.req.method === "PUT"
-            ? installation.accessGroups.grant(authority, data)
-            : installation.accessGroups.removeGrant(authority, data),
+            ? await installation.accessGroups.grant(authority, data)
+            : await installation.accessGroups.removeGrant(authority, data),
         );
       },
     );
@@ -270,6 +322,23 @@ async function start() {
       );
       return c.json(result);
     });
+    app.get("/api/management/v1/oauth-clients", async (c) => {
+      const { authority } = await ownerAuth.authorizeManagement(
+        c.req.raw.headers,
+      );
+      return c.json(installation.consumer.registrations(authority));
+    });
+    app.delete("/api/management/v1/oauth-clients/:id", async (c) => {
+      const { authority } = await ownerAuth.authorizeManagement(
+        c.req.raw.headers,
+        true,
+      );
+      const result = await installation.consumer.removeRegistration(
+        authority,
+        c.req.param("id"),
+      );
+      return c.json(result);
+    });
     app.get("/api/management/v1/credentials", async (c) => {
       const { authority } = await ownerAuth.authorizeManagement(
         c.req.raw.headers,
@@ -339,11 +408,15 @@ async function start() {
       });
     });
 
-    const server = serve({
-      fetch: app.fetch,
-      hostname: config.host,
-      port: config.port,
+    const honoListener = getRequestListener(app.fetch);
+    const server = createServer((request, response) => {
+      void consumer.node(request, response).then((handled) => {
+        if (!handled) {
+          return honoListener(request, response);
+        }
+      });
     });
+    server.listen(config.port, config.host);
 
     const [listenError] = await tryCatch(() => once(server, "listening"));
 

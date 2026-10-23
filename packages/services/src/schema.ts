@@ -120,3 +120,57 @@ export const accessGroupGrant = sqliteTable(
   },
   (table) => [primaryKey({ columns: [table.groupId, table.connectionId] })],
 );
+
+export const consumerEnrollment = sqliteTable("consumer_enrollment", {
+  groupId: text("group_id")
+    .primaryKey()
+    .references(() => accessGroup.id, { onDelete: "cascade" }),
+  generation: integer().notNull(),
+  epoch: text().notNull(),
+  digest: text().notNull(),
+  encryptedPassword: text("encrypted_password").notNull(),
+});
+
+export const clientAuthorization = sqliteTable("client_authorization", {
+  id: text().primaryKey(),
+  groupId: text("group_id").notNull(),
+  generation: integer().notNull(),
+  epoch: text().notNull(),
+  clientId: text("client_id").notNull(),
+  resource: text().notNull(),
+  label: text().notNull(),
+  createdAt: integer("created_at").notNull(),
+  expiresAt: integer("expires_at").notNull(),
+  revokedAt: integer("revoked_at"),
+});
+
+export const consumerRecord = sqliteTable(
+  "consumer_record",
+  {
+    id: text().primaryKey(),
+    model: text().notNull(),
+    payload: text().notNull(),
+    expiresAt: integer("expires_at"),
+    consumedAt: integer("consumed_at"),
+    grantId: text("grant_id"),
+    uid: text(),
+  },
+  (table) => [
+    index("consumer_record_grant").on(table.grantId),
+    index("consumer_record_uid").on(table.model, table.uid),
+  ],
+);
+
+export const consumerAttempt = sqliteTable(
+  "consumer_attempt",
+  {
+    id: text().primaryKey(),
+    purpose: text().notNull(),
+    peer: text().notNull(),
+    groupId: text("group_id"),
+    attemptedAt: integer("attempted_at").notNull(),
+  },
+  (table) => [
+    index("consumer_attempt_window").on(table.purpose, table.attemptedAt),
+  ],
+);

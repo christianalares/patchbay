@@ -2,7 +2,7 @@
 
 Patchbay is a self-hosted MCP toolbox for named external-service Connections, shared through live Access Group policies. One server will provide a browser dashboard, management endpoints, and an MCP interface, with CLI administration.
 
-The runnable workspace starts one durable installation, creates its single Owner through local CLI or private-code browser setup, protects dashboard/management access with persisted password sessions, recovers Owner access through the stopped-server local CLI, manages named remote MCP Connections and Access Group grants in the dashboard and CLI, and supports authenticated online administration through private target-bound CLI profiles. Consumer MCP/OAuth, native service control, and container packaging follow their published issues.
+The runnable workspace starts one durable installation, creates its single Owner through local CLI or private-code browser setup, protects dashboard/management access with persisted password sessions, recovers Owner access through the stopped-server local CLI, manages named remote MCP Connections and Access Group grants in the dashboard and CLI, and supports authenticated online administration through private target-bound CLI profiles. Consumers enroll independent OAuth clients into Access Groups and initialize the protected MCP endpoint. Provider tool dispatch, native service control, and container packaging follow their published issues.
 
 ## Run locally
 
@@ -134,4 +134,29 @@ pnpm patchbay access-group remove --profile home --id GROUP_ID --input-stdin --j
 
 Create input is `{ "name": "Work clients" }`; rename is `{ "name": "New name", "revision": N }`; grant is `{ "revision": N, "mode": "all" }`; remove/remove-grant use `{ "revision": N }`. IDs come from the corresponding list/inspect operations. Stale writes return `ACCESS_GROUP_CHANGED` without applying changes; inspect again and retry with the current revision. The dashboard retains failed form input. The HTTP API uses `/api/management/v1/access-groups` (GET/POST), `/:id` (GET/PATCH/DELETE) and `/:id/grants/:connectionId` (PUT/DELETE) with those same JSON bodies. Ordinary output contains saved policy metadata only.
 
-Enrollment Passwords and consumer authorization arrive in #15; consumer tool dispatch in #16; Selected/Read-only modes and per-tool controls in #17. No enrollment or consumer access is activated by this management slice. See the [T5 delivery record](docs/design/t5-delivery.md).
+Each group has a generated reusable Enrollment Password. Existing groups receive one atomically on upgrade without changing their IDs, generations or grants. Ordinary create/list/inspect output never includes it. In the inspector, select **Reveal Enrollment Password** and prove the current Owner password; save/share it privately. The reveal starts masked and clears when dismissed. The same inspector lists each independent Client Authorization. See the [T5 delivery record](docs/design/t5-delivery.md) for group policy management.
+
+## Consumer enrollment and OAuth
+
+Give consumer software the inspector's public `https://patchbay.example/mcp/GROUP_ID` URL. A client discovers OAuth metadata, dynamically registers (or uses an Owner pre-registration), opens the browser, enters that group's Enrollment Password and explicitly approves access. The browser can remember a separate group proof for seven days; every new authorization still requires consent. Each approval creates its own one-group authorization, including another profile using the same client ID. Consumer enrollment grants no Owner dashboard or management authority.
+
+Access tokens last at most five minutes. Refresh-capable clients receive continuing access after consent, rotate refresh credentials on each use, and must serialize refresh and save replacements atomically. A consumed-token replay invalidates that authorization; a lost replacement can require enrollment again. Refresh has a 30-day inactivity limit and a 365-day absolute authorization deadline. Client RFC 7009 revocation invalidates that authorization's whole family. Owner recovery preserves these consumer credentials and Connection credentials while revoking Owner sessions and Management Credentials.
+
+OAuth requires an advertised HTTPS origin supplied through the operator's reverse proxy. Preserve the configured external Host/Origin and protect direct backend access. For isolated local development, `serve --origin http://127.0.0.1:3000 --dev-consumer-oauth` permits HTTP only when both listening and advertised hosts are literal loopback/localhost. Default HTTP consumer endpoints return 503; management/status retain their existing behavior. This explicit development exception does not establish production client compatibility.
+
+Settings → **OAuth clients** pre-registers native loopback or HTTPS web callback software and lists/removes unused registrations. Confidential secrets appear only in the explicit registration result. Names are self-asserted, and a registration grants no group access. Remote metadata documents, private-use callback schemes, identity/OIDC requests and non-code grants are unsupported. Client callback validation and PKCE remain mandatory.
+
+Authenticated online management uses the same profile/target rules as other commands:
+
+```sh
+pnpm patchbay access-group authorizations --profile home --id GROUP_ID --json
+pnpm patchbay access-group reveal --profile home --id GROUP_ID --input-stdin --output NEW_PRIVATE_FILE --json < private-owner-proof.json
+pnpm patchbay oauth-client list --profile home --json
+pnpm patchbay oauth-client register --profile home --input-stdin --json < public-client-metadata.json
+pnpm patchbay oauth-client register --profile home --input-stdin --output NEW_PRIVATE_FILE --json < confidential-client-metadata.json
+pnpm patchbay oauth-client remove --profile home --id CLIENT_ID --json
+```
+
+Reveal input is `{ "currentPassword": "CURRENT_OWNER_PASSWORD" }`. Registration input uses OAuth names: `client_name`, `application_type` (`native` or `web`), `redirect_uris`, `token_endpoint_auth_method` (`none`, `client_secret_basic`, or `client_secret_post`), `grant_types` (`authorization_code`, optionally `refresh_token`), `response_types: ["code"]`, and `scope: "mcp"`. Native HTTP callbacks must use literal localhost/loopback; web callbacks require HTTPS. Public registrations return metadata-only JSON. Confidential registration and Enrollment Password reveal require an interactive terminal or a selected new mode-0600 file; ordinary JSON contains only receipts. Never put these secrets in argv, URLs, model prompts, or management profiles.
+
+Protected legacy initialization and the official SDK's modern discovery transport are implemented. Provider tool discovery/invocation is #16, Selected/Read-only policy is #17, Owner revoke/reset controls are #18/#19, and consumer CLI profiles are #21. Actual third-party client/account compatibility remains #39. See the [consumer contract](docs/design/consumer-oauth-contract.md) and [T6 delivery record](docs/design/t6-delivery.md) for the bounded profile and exact evidence.

@@ -1,6 +1,8 @@
 import { parseArgs } from "node:util";
 import { OperationError } from "@patchbay/utils";
+import { z } from "zod";
 import { managementClient, targetOptions } from "./management-client.js";
+import { secretOutput } from "./secret-output.js";
 import { readJsonInput } from "./terminal-input.js";
 
 export async function accessGroupCommand(args: string[]) {
@@ -14,6 +16,7 @@ export async function accessGroupCommand(args: string[]) {
       id: { type: "string" },
       "connection-id": { type: "string" },
       json: { type: "boolean" },
+      output: { type: "string" },
     },
   });
   if (values["data-dir"] !== undefined) {
@@ -25,9 +28,60 @@ export async function accessGroupCommand(args: string[]) {
   const resource = values.id
     ? `access-groups/${encodeURIComponent(values.id)}`
     : "access-groups";
+  if (operation === "reveal" && values.id) {
+    if (!values["input-stdin"]) {
+      throw new OperationError(
+        "INPUT_REQUIRED",
+        "Use --input-stdin with {currentPassword} for the current Owner password; never put it in arguments.",
+      );
+    }
+    const client = await managementClient(values);
+    const input = await readJsonInput();
+    await secretOutput(
+      {
+        output: values.output,
+        json: values.json,
+        label: "Enrollment Password",
+      },
+      async () => {
+        const result = await client.request(
+          `${resource}/enrollment/reveal`,
+          "POST",
+          input,
+        );
+        const saved = z
+          .object({
+            enrollmentPassword: z
+              .string()
+              .regex(/^pb_enroll_[A-Za-z0-9_-]{43}$/),
+          })
+          .safeParse(result);
+        if (!saved.success) {
+          throw new OperationError(
+            "TARGET_INVALID",
+            "Target did not return an Enrollment Password. Reveal again with current-password proof.",
+          );
+        }
+        return {
+          secret: saved.data.enrollmentPassword,
+          receipt: { accessGroupId: values.id, revealed: true },
+        };
+      },
+    );
+    return;
+  }
+  if (values.output) {
+    throw new OperationError(
+      "COMMAND_INVALID",
+      "Only access-group reveal uses --output for secret delivery.",
+    );
+  }
   let path = resource;
   let method: string;
-  if (operation === "list" && !values.id && !values["connection-id"]) {
+  if (operation === "authorizations" && values.id && !values["connection-id"]) {
+    method = "GET";
+    path = `${resource}/authorizations`;
+  } else if (operation === "list" && !values.id && !values["connection-id"]) {
     method = "GET";
   } else if (operation === "inspect" && values.id && !values["connection-id"]) {
     method = "GET";
@@ -47,7 +101,7 @@ export async function accessGroupCommand(args: string[]) {
   } else {
     throw new OperationError(
       "COMMAND_INVALID",
-      "Use access-group create/list/inspect/rename/remove/grant/remove-grant. Resource operations need --id; grant/remove-grant also need --connection-id. Run patchbay --help for JSON input examples.",
+      "Use access-group create/list/inspect/rename/remove/grant/remove-grant/authorizations/reveal. Resource operations need --id; grant/remove-grant also need --connection-id. Run patchbay --help for JSON input examples.",
     );
   }
   if (method !== "GET" && !values["input-stdin"]) {

@@ -1,15 +1,22 @@
 import * as accessGroups from "./access-groups";
 import * as connections from "./connections";
+import * as consumer from "./consumer";
 import * as management from "./management";
 import { login, logout, setup } from "./owner";
 
 export const mutationOptions = {
+  consumer,
   accessGroups,
   management,
   connections,
   owner: { login, logout, setup },
 };
 export type MutationInput = {
+  consumer: {
+    [K in keyof typeof consumer]: Parameters<
+      NonNullable<ReturnType<(typeof consumer)[K]>["mutationFn"]>
+    >[0];
+  };
   accessGroups: {
     [K in keyof typeof accessGroups]: Parameters<
       NonNullable<ReturnType<(typeof accessGroups)[K]>["mutationFn"]>
@@ -32,6 +39,11 @@ export type MutationInput = {
   };
 };
 export type MutationOutput = {
+  consumer: {
+    [K in keyof typeof consumer]: Awaited<
+      ReturnType<NonNullable<ReturnType<(typeof consumer)[K]>["mutationFn"]>>
+    >;
+  };
   accessGroups: {
     [K in keyof typeof accessGroups]: Awaited<
       ReturnType<

@@ -207,6 +207,12 @@ async function authenticatedRequest(
     if (code === "INPUT_INVALID" && path.startsWith("access-groups")) {
       message =
         'Supply valid Access Group JSON: create {name}, rename {name,revision}, grant {revision,mode:"all"}, or remove/remove-grant {revision}. Resource commands require current UUIDs.';
+    } else if (code === "OAUTH_CLIENT_IN_USE") {
+      message =
+        "This registration has active Client Authorizations. Inspect its groups and revoke those authorizations before removing it.";
+    } else if (path.startsWith("oauth-clients") && response.status === 400) {
+      message =
+        "Client registration was rejected. Use native HTTP loopback or web HTTPS callbacks, code/refresh grants, mcp scope, and none/client_secret_basic/client_secret_post authentication. Remote metadata and private-use callbacks are unsupported.";
     } else if (code === "ACCESS_GROUP_CHANGED") {
       message =
         "This Access Group changed. Refresh with access-group inspect and retry with its current revision.";

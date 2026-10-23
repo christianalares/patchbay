@@ -22,3 +22,4 @@ minimumReleaseAgeExclude:
   - '@tanstack/start-plugin-core@1.171.55'
   - '@tanstack/start-server-core@1.169.45'
   - '@tanstack/start-storage-context@1.167.41'
+  - oidc-provider@9.13.0

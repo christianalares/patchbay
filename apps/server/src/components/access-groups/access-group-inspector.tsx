@@ -1,4 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { ClientOnly } from "@tanstack/react-router";
 import { mutationOptions } from "../../mutations";
 import { alerts, modals } from "../../overlays";
 import { queryOptions } from "../../queries";
@@ -18,6 +19,9 @@ export function AccessGroupInspector({ id }: { id: string }) {
   const grantMutation = useMutation(mutationOptions.accessGroups.grant());
   const removeGrantMutation = useMutation(
     mutationOptions.accessGroups.removeGrant(),
+  );
+  const authorizationsQuery = useQuery(
+    queryOptions.accessGroups.authorizations(id),
   );
   const group = groupQuery.data;
   const available = connectionsQuery.data?.filter((connection) => {
@@ -43,6 +47,7 @@ export function AccessGroupInspector({ id }: { id: string }) {
         onClick={() => {
           void groupQuery.refetch();
           void connectionsQuery.refetch();
+          void authorizationsQuery.refetch();
         }}
       >
         Refresh policy
@@ -53,6 +58,51 @@ export function AccessGroupInspector({ id }: { id: string }) {
             <dt className="text-muted-foreground">Access Group ID</dt>
             <dd className="mt-1 break-all">{group.id}</dd>
           </dl>
+          <section className="space-y-3" aria-label="Consumer enrollment">
+            <h3 className="font-medium">Consumer enrollment</h3>
+            <ClientOnly>
+              <p className="break-all text-sm">
+                {typeof window === "undefined"
+                  ? ""
+                  : `${window.location.origin}/mcp/${id}`}
+              </p>
+            </ClientOnly>
+            <Button
+              variant="outline"
+              onClick={() => modals.pushModal("enrollmentReveal", { id })}
+            >
+              Reveal Enrollment Password
+            </Button>
+            <h3 className="font-medium">Client Authorizations</h3>
+            <p className="text-sm text-muted-foreground">
+              Labels are supplied by clients, not verified people or devices.
+            </p>
+            {authorizationsQuery.isPending && (
+              <p role="status">Loading authorizations…</p>
+            )}
+            {authorizationsQuery.error && (
+              <p role="alert">{authorizationsQuery.error.message}</p>
+            )}
+            {authorizationsQuery.data?.length === 0 && (
+              <p className="text-sm">No Client Authorizations yet.</p>
+            )}
+            <ul className="space-y-2">
+              {authorizationsQuery.data?.map((item) => {
+                return (
+                  <li key={item.id} className="rounded-lg border p-3 text-sm">
+                    <p className="font-medium">{item.label}</p>
+                    <p>
+                      {item.status} · expires{" "}
+                      {new Date(item.expiresAt).toLocaleDateString()}
+                    </p>
+                    <p className="break-all text-xs text-muted-foreground">
+                      {item.id}
+                    </p>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
           <section aria-label="Connection grants">
             <h3 className="font-medium">Connection grants</h3>
             {group.grants.length === 0 ? (

@@ -1,0 +1,1967 @@
+import { readFile, stat } from "node:fs/promises";
+import { request as httpRequest } from "node:http";
+import { createConnection } from "node:net";
+import { join } from "node:path";
+import {
+  auth,
+  Client,
+  type OAuthClientProvider,
+  type OAuthDiscoveryState,
+  type StoredOAuthClientInformation,
+  type StoredOAuthTokens,
+  StreamableHTTPClientTransport,
+} from "@modelcontextprotocol/client";
+import type { Route } from "@playwright/test";
+import { controlledClient } from "./consumer-client.js";
+import { consumerInstallation, initialize } from "./consumer-installation.js";
+import { readHttpResponse } from "./http.js";
+import { expect, test } from "./installation.js";
+import {
+  browserHeaders,
+  identifier,
+  issue,
+  login,
+  password,
+} from "./management.js";
+import { createTlsProxy } from "./tls-proxy.js";
+import { upstreamFixture } from "./upstream.js";
+
+test("Owner explicitly reveals a reusable group Enrollment Password without ordinary output disclosure", async ({
+  installation,
+}) => {
+  expect((await installation.setupOwner(identifier, password)).code).toBe(0);
+  const server = installation.serve(["--origin", installation.url]);
+  await server.ready();
+  const cookie = await login(installation.url);
+  const headers = browserHeaders(installation.url, cookie);
+  const created = await fetch(
+    `${installation.url}/api/management/v1/access-groups`,
+    {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ name: "Consumer team" }),
+    },
+  );
+  expect(created.status).toBe(200);
+  const group = await created.json();
+  expect(Object.keys(group).sort()).toEqual([
+    "generation",
+    "grants",
+    "id",
+    "name",
+    "revision",
+  ]);
+  const path = `${installation.url}/api/management/v1/access-groups/${group.id}/enrollment/reveal`;
+  const denied = await fetch(path, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ currentPassword: "wrong" }),
+  });
+  expect(denied.status).toBe(401);
+  const reveal = await fetch(path, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ currentPassword: password }),
+  });
+  expect(reveal.status).toBe(200);
+  expect(reveal.headers.get("cache-control")).toBe("no-store");
+  const secret = await reveal.json();
+  expect(secret.enrollmentPassword).toMatch(/^pb_enroll_[A-Za-z0-9_-]{43}$/);
+  await server.stop();
+  const restarted = installation.serve(["--origin", installation.url]);
+  await restarted.ready();
+  const again = await fetch(path, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ currentPassword: password }),
+  });
+  expect(await again.json()).toEqual(secret);
+  const list = await fetch(
+    `${installation.url}/api/management/v1/access-groups`,
+    { headers },
+  );
+  expect(await list.text()).not.toContain(secret.enrollmentPassword);
+});
+
+test("consumer discovery requires HTTPS by default and protects the exact group resource in loopback development", async ({
+  installation,
+}) => {
+  expect((await installation.setupOwner(identifier, password)).code).toBe(0);
+  let server = installation.serve(["--origin", installation.url]);
+  await server.ready();
+  const cookie = await login(installation.url);
+  const created = await fetch(
+    `${installation.url}/api/management/v1/access-groups`,
+    {
+      method: "POST",
+      headers: browserHeaders(installation.url, cookie),
+      body: JSON.stringify({ name: "Group" }),
+    },
+  );
+  const group = await created.json();
+  const resource = `${installation.url}/mcp/${group.id}`;
+  expect((await fetch(resource)).status).toBe(503);
+  await server.stop();
+  server = installation.serve([
+    "--origin",
+    installation.url,
+    "--dev-consumer-oauth",
+  ]);
+  await server.ready();
+  const response = await fetch(resource);
+  expect(response.status).toBe(401);
+  expect(response.headers.get("www-authenticate")).toContain(
+    `resource_metadata="${installation.url}/.well-known/oauth-protected-resource/mcp/${group.id}"`,
+  );
+  expect(response.headers.get("www-authenticate")).toContain('scope="mcp"');
+  const metadata = await fetch(
+    `${installation.url}/.well-known/oauth-protected-resource/mcp/${group.id}`,
+  );
+  expect(await metadata.json()).toEqual({
+    resource,
+    authorization_servers: [`${installation.url}/oauth`],
+    bearer_methods_supported: ["header"],
+    scopes_supported: ["mcp"],
+  });
+  const issuer = await fetch(
+    `${installation.url}/.well-known/oauth-authorization-server/oauth`,
+  );
+  const config = await issuer.json();
+  expect(config.issuer).toBe(`${installation.url}/oauth`);
+  expect(config.scopes_supported).toEqual(["mcp", "offline_access"]);
+  expect(config.code_challenge_methods_supported).toEqual(["S256"]);
+  expect(config.client_id_metadata_document_supported).toBeUndefined();
+  expect(
+    (await fetch(`${installation.url}/oauth/.well-known/openid-configuration`))
+      .status,
+  ).toBe(404);
+});
+
+test("two clients enroll independently with one password and keep exact-resource OAuth credentials across restart", async ({
+  installation,
+  page,
+}) => {
+  expect((await installation.setupOwner(identifier, password)).code).toBe(0);
+  let server = installation.serve([
+    "--origin",
+    installation.url,
+    "--dev-consumer-oauth",
+  ]);
+  await server.ready();
+  const headers = browserHeaders(
+    installation.url,
+    await login(installation.url),
+  );
+  const created = await fetch(
+    `${installation.url}/api/management/v1/access-groups`,
+    { method: "POST", headers, body: JSON.stringify({ name: "Work group" }) },
+  );
+  const group = await created.json();
+  const revealed = await fetch(
+    `${installation.url}/api/management/v1/access-groups/${group.id}/enrollment/reveal`,
+    {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ currentPassword: password }),
+    },
+  );
+  const { enrollmentPassword } = await revealed.json();
+  const resource = `${installation.url}/mcp/${group.id}`;
+  const first = await controlledClient(installation.url);
+  const second = await controlledClient(installation.url, "Second client");
+  try {
+    const one = await first.enroll(page, resource, enrollmentPassword);
+    const two = await second.enroll(page, resource);
+    const listed = await fetch(
+      `${installation.url}/api/management/v1/access-groups/${group.id}/authorizations`,
+      { headers },
+    );
+    expect(listed.status).toBe(200);
+    const authorizations = await listed.json();
+    expect(authorizations).toHaveLength(2);
+    expect(
+      new Set(authorizations.map((item: { id: string }) => item.id)).size,
+    ).toBe(2);
+    const initialize = (token: string) =>
+      fetch(resource, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json, text/event-stream",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "initialize",
+          params: {
+            protocolVersion: "2025-06-18",
+            capabilities: {},
+            clientInfo: { name: "Controlled client", version: "1.0" },
+          },
+        }),
+      });
+    expect((await initialize(one.access_token)).status).toBe(200);
+    expect((await initialize(two.access_token)).status).toBe(200);
+    const forbiddenManagement = await fetch(
+      `${installation.url}/api/management/v1/access-groups`,
+      { headers: { Authorization: `Bearer ${one.access_token}` } },
+    );
+    expect(forbiddenManagement.status).toBe(401);
+    await server.stop();
+    server = installation.serve([
+      "--origin",
+      installation.url,
+      "--dev-consumer-oauth",
+    ]);
+    await server.ready();
+    const refresh = await first.refresh(one.refresh_token, resource);
+    expect(refresh.status).toBe(200);
+    const rotated = await refresh.json();
+    expect(rotated.refresh_token).not.toBe(one.refresh_token);
+    expect((await initialize(rotated.access_token)).status).toBe(200);
+    expect((await first.refresh(one.refresh_token, resource)).status).toBe(400);
+    expect((await initialize(rotated.access_token)).status).toBe(401);
+    expect((await initialize(two.access_token)).status).toBe(200);
+  } finally {
+    await first.close();
+    await second.close();
+  }
+});
+
+test("MCP browser origins follow the token's registered client and preflight grants no authority", async ({
+  installation,
+  page,
+}) => {
+  const fixture = await consumerInstallation(installation);
+  const group = await fixture.group("Browser access");
+  const client = await controlledClient(installation.url);
+  try {
+    const tokens = await client.enroll(page, group.resource, group.password);
+    expect(
+      (
+        await initialize(
+          group.resource,
+          tokens.access_token,
+          "https://foreign.example",
+        )
+      ).status,
+    ).toBe(403);
+    expect(
+      (await initialize(group.resource, tokens.access_token, "null")).status,
+    ).toBe(403);
+    expect(
+      (await initialize(group.resource, tokens.access_token, installation.url))
+        .status,
+    ).toBe(200);
+    const callbackOrigin = new URL(client.redirect).origin;
+    expect(
+      (await initialize(group.resource, tokens.access_token, callbackOrigin))
+        .status,
+    ).toBe(200);
+    const preflight = await fetch(group.resource, {
+      method: "OPTIONS",
+      headers: {
+        Origin: callbackOrigin,
+        "Access-Control-Request-Method": "POST",
+        "Access-Control-Request-Headers":
+          "authorization,content-type,mcp-protocol-version",
+      },
+    });
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers.get("access-control-allow-origin")).toBe(
+      callbackOrigin,
+    );
+    expect(
+      preflight.headers.get("access-control-allow-credentials"),
+    ).toBeNull();
+    expect(
+      (await fetch(group.resource, { headers: { Origin: callbackOrigin } }))
+        .status,
+    ).toBe(401);
+  } finally {
+    await client.close();
+  }
+});
+
+test("same client and browser create fresh independent Grants through A, A, B, A and client revocation isolates one", async ({
+  installation,
+  page,
+}) => {
+  const fixture = await consumerInstallation(installation);
+  const a = await fixture.group("Group A");
+  const b = await fixture.group("Group B");
+  const client = await controlledClient(installation.url);
+  try {
+    const first = await client.enroll(page, a.resource, a.password);
+    const second = await client.enroll(page, a.resource);
+    const third = await client.enroll(page, b.resource, b.password);
+    const fourth = await client.enroll(page, a.resource);
+    expect(await fixture.authorizations(a.id)).toHaveLength(3);
+    expect(await fixture.authorizations(b.id)).toHaveLength(1);
+    expect((await initialize(b.resource, first.access_token)).status).toBe(401);
+    expect((await client.refresh(first.refresh_token, b.resource)).status).toBe(
+      400,
+    );
+    const revoke = await fetch(`${installation.url}/oauth/revoke`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        client_id: client.id,
+        token: first.access_token,
+      }),
+    });
+    expect(revoke.status).toBe(200);
+    expect((await initialize(a.resource, first.access_token)).status).toBe(401);
+    expect((await client.refresh(first.refresh_token, a.resource)).status).toBe(
+      400,
+    );
+    for (const tokens of [second, fourth]) {
+      expect((await initialize(a.resource, tokens.access_token)).status).toBe(
+        200,
+      );
+    }
+    expect((await initialize(b.resource, third.access_token)).status).toBe(200);
+    expect(
+      (
+        await fetch(`${installation.url}/oauth/revoke`, {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({
+            client_id: client.id,
+            token: "unknown-token",
+          }),
+        })
+      ).status,
+    ).toBe(200);
+  } finally {
+    await client.close();
+  }
+});
+
+test("Owner pre-registration uses the same library profile and never discloses confidential secrets in lists", async ({
+  installation,
+}) => {
+  const fixture = await consumerInstallation(installation);
+  const response = await fetch(
+    `${installation.url}/api/management/v1/oauth-clients`,
+    {
+      method: "POST",
+      headers: fixture.headers,
+      body: JSON.stringify({
+        client_name: "Private automation",
+        application_type: "web",
+        redirect_uris: ["https://client.example/callback"],
+        token_endpoint_auth_method: "client_secret_basic",
+        grant_types: ["authorization_code", "refresh_token"],
+        response_types: ["code"],
+        scope: "mcp",
+      }),
+    },
+  );
+  expect(response.status).toBe(201);
+  const registered = await response.json();
+  expect(registered.client_secret).toBeTruthy();
+  const listing = await fetch(
+    `${installation.url}/api/management/v1/oauth-clients`,
+    { headers: fixture.headers },
+  );
+  expect(listing.status).toBe(200);
+  const text = await listing.text();
+  expect(text).toContain(registered.client_id);
+  expect(text).not.toContain(registered.client_secret);
+  expect(text).not.toContain("client_secret_expires_at");
+  for (const update of [
+    { jwks_uri: "http://127.0.0.1/keys" },
+    { redirect_uris: ["http://remote.example/callback"] },
+    { redirect_uris: ["custom:/callback"] },
+    { scope: "openid mcp" },
+    { grant_types: ["client_credentials"] },
+    { trusted: true },
+  ]) {
+    const invalid = await fetch(`${installation.url}/oauth/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        application_type: "native",
+        redirect_uris: ["http://127.0.0.1/callback"],
+        token_endpoint_auth_method: "none",
+        ...update,
+      }),
+    });
+    expect(invalid.status).toBe(400);
+  }
+});
+
+test("Owner dashboard reveals only after password proof and clears the secret when dismissed", async ({
+  installation,
+  page,
+}, testInfo) => {
+  const fixture = await consumerInstallation(installation);
+  const group = await fixture.group("Dashboard clients");
+  await page.goto(`${installation.url}/login`);
+  await page.getByLabel("Owner identifier", { exact: true }).fill(identifier);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.getByRole("link", { name: "Access Groups", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Inspect Dashboard clients", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "Reveal Enrollment Password", exact: true })
+    .click({ timeout: 5000 });
+  await page
+    .getByLabel("Current Owner password", { exact: true })
+    .fill("wrong");
+  await page
+    .getByRole("button", { name: "Reveal password", exact: true })
+    .click();
+  await expect(page.getByRole("alert")).toContainText("incorrect");
+  await expect(
+    page.getByLabel("Current Owner password", { exact: true }),
+  ).toHaveValue("wrong");
+  await page
+    .getByLabel("Current Owner password", { exact: true })
+    .fill(password);
+  await page
+    .getByRole("button", { name: "Reveal password", exact: true })
+    .click();
+  await expect(page.locator("#revealed-enrollment")).toHaveValue(
+    group.password,
+  );
+  await expect(page.locator("#revealed-enrollment")).toHaveAttribute(
+    "type",
+    "password",
+  );
+  await page.screenshot({
+    path: testInfo.outputPath("enrollment-desktop.png"),
+    fullPage: true,
+  });
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+  await expect(page.locator("#revealed-enrollment")).toBeHidden();
+});
+
+test("authenticated online CLI lists authorizations and delivers Enrollment Password only to a new private file", async ({
+  installation,
+}) => {
+  const fixture = await consumerInstallation(installation);
+  const group = await fixture.group("CLI enrollment");
+  const credential = await issue(installation.url, fixture.cookie);
+  const output = join(installation.directory, "enrollment-secret");
+  const run = (extra: string[], input?: unknown) =>
+    installation
+      .launch(
+        ["access-group", ...extra, "--url", installation.url, "--json"],
+        false,
+        input === undefined ? undefined : JSON.stringify(input),
+        { PATCHBAY_MANAGEMENT_TOKEN: credential.token },
+      )
+      .result();
+  const reveal = await run(
+    ["reveal", "--id", group.id, "--input-stdin", "--output", output],
+    { currentPassword: password },
+  );
+  expect(reveal.code, reveal.stderr).toBe(0);
+  expect(reveal.stdout).not.toContain(group.password);
+  expect((await readFile(output, "utf8")).trim()).toBe(group.password);
+  expect((await stat(output)).mode & 0o777).toBe(0o600);
+  const noCustody = await run(["reveal", "--id", group.id, "--input-stdin"], {
+    currentPassword: password,
+  });
+  expect(noCustody.code).not.toBe(0);
+  expect(noCustody.stderr).toContain("SECRET_OUTPUT_REQUIRED");
+  const listing = await run(["authorizations", "--id", group.id]);
+  expect(listing.code, listing.stderr).toBe(0);
+  expect(JSON.parse(listing.stdout)).toEqual([]);
+  const existingOutput = await run(
+    ["reveal", "--id", group.id, "--input-stdin", "--output", output],
+    { currentPassword: password },
+  );
+  expect(existingOutput.code).not.toBe(0);
+  expect(existingOutput.stderr).toContain("OUTPUT_UNAVAILABLE");
+  const secretFile = join(installation.directory, "confidential-client");
+  const oauth = (flags: string[], input?: unknown) =>
+    installation
+      .launch(
+        ["oauth-client", ...flags, "--url", installation.url, "--json"],
+        false,
+        input === undefined ? undefined : JSON.stringify(input),
+        { PATCHBAY_MANAGEMENT_TOKEN: credential.token },
+      )
+      .result();
+  const registered = await oauth(
+    ["register", "--input-stdin", "--output", secretFile],
+    {
+      client_name: "CLI confidential client",
+      application_type: "native",
+      redirect_uris: ["http://127.0.0.1/callback"],
+      token_endpoint_auth_method: "client_secret_basic",
+      grant_types: ["authorization_code", "refresh_token"],
+      response_types: ["code"],
+      scope: "mcp",
+    },
+  );
+  expect(registered.code, registered.stderr).toBe(0);
+  const savedClient = JSON.parse(await readFile(secretFile, "utf8"));
+  expect(savedClient.client_secret).toBeTruthy();
+  expect((await stat(secretFile)).mode & 0o777).toBe(0o600);
+  expect(registered.stdout).not.toContain(savedClient.client_secret);
+  const clients = await oauth(["list"]);
+  expect(clients.code, clients.stderr).toBe(0);
+  expect(clients.stdout).toContain(savedClient.client_id);
+  expect(clients.stdout).not.toContain(savedClient.client_secret);
+  const removed = await oauth(["remove", "--id", savedClient.client_id]);
+  expect(removed.code, removed.stderr).toBe(0);
+  expect((await oauth(["list"])).stdout).not.toContain(savedClient.client_id);
+});
+
+test("Owner Settings pre-registers a native OAuth client and lists its safe metadata", async ({
+  installation,
+  page,
+}) => {
+  await consumerInstallation(installation);
+  await page.goto(`${installation.url}/login`);
+  await page.getByLabel("Owner identifier", { exact: true }).fill(identifier);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "OAuth clients", exact: true }),
+  ).toBeVisible();
+  await page
+    .getByLabel("OAuth client name", { exact: true })
+    .fill("Dashboard automation");
+  await page
+    .getByLabel("Redirect URI", { exact: true })
+    .fill("http://127.0.0.1/callback");
+  await page
+    .getByRole("button", { name: "Register OAuth client", exact: true })
+    .click();
+  await expect(
+    page.getByText("Dashboard automation", { exact: true }),
+  ).toBeVisible();
+});
+
+test("authenticated MCP rejects batches and caps its own body after bearer authentication", async ({
+  installation,
+  page,
+}) => {
+  const fixture = await consumerInstallation(installation);
+  const group = await fixture.group("MCP limits");
+  const client = await controlledClient(installation.url);
+  try {
+    const tokens = await client.enroll(page, group.resource, group.password);
+    const headers = {
+      "Content-Type": "application/json",
+      Accept: "application/json, text/event-stream",
+      Authorization: `Bearer ${tokens.access_token}`,
+    };
+    const batch = await fetch(group.resource, {
+      method: "POST",
+      headers,
+      body: JSON.stringify([{ jsonrpc: "2.0", id: 1, method: "ping" }]),
+    });
+    expect(batch.status).toBe(400);
+    const tooLarge = await fetch(group.resource, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "ping",
+        params: { padding: "x".repeat(262144) },
+      }),
+    });
+    expect(tooLarge.status).toBe(413);
+    const unauthenticated = await fetch(group.resource, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "[",
+    });
+    expect(unauthenticated.status).toBe(401);
+    for (const method of ["GET", "DELETE"]) {
+      expect((await fetch(group.resource, { method, headers })).status).toBe(
+        405,
+      );
+    }
+  } finally {
+    await client.close();
+  }
+});
+
+test("codes bind client, redirect, resource and PKCE, expire, and allow only one concurrent exchange", async ({
+  installation,
+  page,
+}) => {
+  const fixture = await consumerInstallation(installation);
+  const group = await fixture.group("Code bindings");
+  const other = await fixture.group("Other resource");
+  const client = await controlledClient(installation.url);
+  const foreign = await controlledClient(installation.url);
+  try {
+    let first = true;
+    for (const overrides of [
+      { client_id: foreign.id },
+      { redirect_uri: `${client.redirect}?different=1` },
+      { code_verifier: "wrong-verifier-with-at-least-forty-three-characters" },
+      { resource: other.resource },
+    ]) {
+      const approved = await client.authorize(
+        page,
+        group.resource,
+        first ? group.password : undefined,
+      );
+      first = false;
+      const response = await client.exchange(
+        approved.code,
+        approved.verifier,
+        group.resource,
+        overrides,
+      );
+      expect(response.status).toBe(400);
+      expect((await response.json()).error).toBe(
+        "resource" in overrides ? "invalid_target" : "invalid_grant",
+      );
+    }
+    const approved = await client.authorize(page, group.resource);
+    const requests = await Promise.all([
+      client.exchange(approved.code, approved.verifier, group.resource),
+      client.exchange(approved.code, approved.verifier, group.resource),
+    ]);
+    expect(requests.map((response) => response.status).sort()).toEqual([
+      200, 400,
+    ]);
+    const replay = await client.exchange(
+      approved.code,
+      approved.verifier,
+      group.resource,
+    );
+    expect(replay.status).toBe(400);
+    const expired = await client.authorize(page, group.resource);
+    await installation.advanceClock(61_000);
+    expect(
+      (await client.exchange(expired.code, expired.verifier, group.resource))
+        .status,
+    ).toBe(400);
+  } finally {
+    await client.close();
+    await foreign.close();
+  }
+});
+
+test("concurrent refresh and a lost replacement response fail closed without affecting another authorization", async ({
+  installation,
+  page,
+}) => {
+  const fixture = await consumerInstallation(installation);
+  const group = await fixture.group("Rotation races");
+  const client = await controlledClient(installation.url);
+  try {
+    const tokens = await client.enroll(page, group.resource, group.password);
+    const independent = await client.enroll(page, group.resource);
+    const responses = await Promise.all([
+      client.refresh(tokens.refresh_token, group.resource),
+      client.refresh(tokens.refresh_token, group.resource),
+    ]);
+    expect(responses.map((response) => response.status).sort()).toEqual([
+      200, 400,
+    ]);
+    const winner = responses.find((response) => response.status === 200);
+    const rotated = await winner?.json();
+    expect(
+      (await initialize(group.resource, rotated.access_token)).status,
+    ).toBe(401);
+    const lost = await client.enroll(page, group.resource);
+    const replacement = await client.refresh(
+      lost.refresh_token,
+      group.resource,
+    );
+    expect(replacement.status).toBe(200);
+    await replacement.body?.cancel();
+    expect(
+      (await client.refresh(lost.refresh_token, group.resource)).status,
+    ).toBe(400);
+    expect((await initialize(group.resource, lost.access_token)).status).toBe(
+      401,
+    );
+    expect(
+      (await initialize(group.resource, independent.access_token)).status,
+    ).toBe(200);
+  } finally {
+    await client.close();
+  }
+});
+
+test("browser proof enforces nonce, cookie, Origin, explicit consent, cancellation and forgetting", async ({
+  installation,
+  page,
+  browser,
+}) => {
+  const fixture = await consumerInstallation(installation);
+  const group = await fixture.group("Browser proof");
+  const client = await controlledClient(installation.url);
+  const otherBrowser = await browser.newContext();
+  try {
+    await page.context().addCookies([
+      {
+        name: "pb_consumer_proof",
+        value: "attacker-chosen-handle",
+        url: installation.url,
+      },
+    ]);
+    const start = client.authorization(group.resource);
+    await page.goto(start.url);
+    const boot = JSON.parse(
+      (await page.locator("#consumer-data").textContent()) ?? "{}",
+    );
+    expect(await page.textContent("body")).not.toContain("Browser proof");
+    const cookies = (await page.context().cookies())
+      .map((cookie) => `${cookie.name}=${cookie.value}`)
+      .join("; ");
+    const endpoint = `${installation.url}/oauth/interaction/${boot.uid}/enroll`;
+    for (const origin of [undefined, "null", "https://foreign.example"]) {
+      const response = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Patchbay-Request": "1",
+          Cookie: cookies,
+          ...(origin === undefined ? {} : { Origin: origin }),
+        },
+        body: JSON.stringify({ nonce: boot.nonce, password: group.password }),
+      });
+      expect(response.status).toBe(403);
+    }
+    for (const body of [
+      { nonce: "wrong", password: group.password },
+      { nonce: boot.nonce, password: group.password, resource: "replacement" },
+    ]) {
+      const response = await fetch(endpoint, {
+        method: "POST",
+        headers: browserHeaders(installation.url, cookies),
+        body: JSON.stringify(body),
+      });
+      expect(response.status).toBe(403);
+    }
+    const outsider = await otherBrowser.newPage();
+    const response = await outsider.goto(page.url());
+    expect(response?.status()).toBe(400);
+    await expect(
+      outsider.getByRole("button", { name: "Authorize client", exact: true }),
+    ).toBeHidden();
+    await page
+      .getByLabel("Enrollment Password", { exact: true })
+      .fill(group.password);
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
+    await expect(
+      page.getByRole("button", { name: "Authorize client", exact: true }),
+    ).toBeVisible();
+    expect(
+      (await page.context().cookies()).find(
+        (cookie) => cookie.name === "pb_consumer_proof",
+      )?.value,
+    ).not.toBe("attacker-chosen-handle");
+    await page
+      .getByRole("button", { name: "Cancel authorization", exact: true })
+      .click();
+    await expect(
+      page.getByRole("heading", { name: "Client callback received" }),
+    ).toBeVisible();
+    expect(client.callbacks.at(-1)?.searchParams.get("error")).toBe(
+      "access_denied",
+    );
+    expect(await fixture.authorizations(group.id)).toHaveLength(0);
+    const silent = await fetch(
+      client.authorization(group.resource, { prompt: "none" }).url,
+      {
+        redirect: "manual",
+        headers: {
+          Cookie: (await page.context().cookies(`${installation.url}/oauth`))
+            .map((cookie) => `${cookie.name}=${cookie.value}`)
+            .join("; "),
+        },
+      },
+    );
+    expect(silent.status).toBe(303);
+    expect(
+      new URL(silent.headers.get("location") ?? "").searchParams.get("error"),
+    ).toMatch(/required$/);
+    const tokens = await client.enroll(page, group.resource);
+    await page.goto(client.authorization(group.resource).url);
+    await page
+      .getByRole("button", {
+        name: "Forget group in this browser",
+        exact: true,
+      })
+      .click();
+    await expect(
+      page.getByLabel("Enrollment Password", { exact: true }),
+    ).toBeVisible();
+    expect((await initialize(group.resource, tokens.access_token)).status).toBe(
+      200,
+    );
+  } finally {
+    await client.close();
+    await otherBrowser.close();
+  }
+});
+
+test("Enrollment Password throttles persist across restart and do not trust forwarded peer headers", async ({
+  installation,
+  page,
+}) => {
+  const fixture = await consumerInstallation(installation);
+  const group = await fixture.group("Throttled group");
+  const client = await controlledClient(installation.url);
+  try {
+    await page.goto(client.authorization(group.resource).url);
+    const boot = JSON.parse(
+      (await page.locator("#consumer-data").textContent()) ?? "{}",
+    );
+    const headers = browserHeaders(
+      installation.url,
+      (await page.context().cookies())
+        .map((cookie) => `${cookie.name}=${cookie.value}`)
+        .join("; "),
+    );
+    const endpoint = `${installation.url}/oauth/interaction/${boot.uid}/enroll`;
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const response = await fetch(endpoint, {
+        method: "POST",
+        headers: { ...headers, "X-Forwarded-For": `192.0.2.${attempt}` },
+        body: JSON.stringify({ nonce: boot.nonce, password: "wrong" }),
+      });
+      expect(response.status).toBe(401);
+      expect((await response.json()).error.code).toBe("INVALID_ENROLLMENT");
+    }
+    await fixture.server.stop();
+    const restarted = fixture.serve();
+    await restarted.ready();
+    const throttled = await fetch(endpoint, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ nonce: boot.nonce, password: group.password }),
+    });
+    expect(throttled.status).toBe(429);
+    expect(Number(throttled.headers.get("retry-after"))).toBeGreaterThan(0);
+    await installation.advanceClock(300_001);
+    const allowed = await fetch(endpoint, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ nonce: boot.nonce, password: group.password }),
+    });
+    expect(allowed.status).toBe(200);
+  } finally {
+    await client.close();
+  }
+});
+
+test("group deletion invalidates pending codes, consent and refresh while name reuse creates new identity", async ({
+  installation,
+  page,
+}) => {
+  const fixture = await consumerInstallation(installation);
+  const group = await fixture.group("Deleted group");
+  const client = await controlledClient(installation.url);
+  try {
+    const active = await client.enroll(page, group.resource, group.password);
+    const pending = await client.authorize(page, group.resource);
+    await page.goto(client.authorization(group.resource).url);
+    await expect(
+      page.getByRole("button", { name: "Authorize client", exact: true }),
+    ).toBeVisible();
+    const deleted = await fetch(
+      `${installation.url}/api/management/v1/access-groups/${group.id}`,
+      {
+        method: "DELETE",
+        headers: fixture.headers,
+        body: JSON.stringify({ revision: group.revision }),
+      },
+    );
+    expect(deleted.status).toBe(200);
+    await page
+      .getByRole("button", { name: "Authorize client", exact: true })
+      .click();
+    await expect(page.getByRole("alert")).toBeVisible();
+    expect(
+      (await client.exchange(pending.code, pending.verifier, group.resource))
+        .status,
+    ).toBe(400);
+    expect(
+      (await client.refresh(active.refresh_token, group.resource)).status,
+    ).toBe(400);
+    expect((await initialize(group.resource, active.access_token)).status).toBe(
+      404,
+    );
+    const replacement = await fixture.group("Deleted group");
+    expect(replacement.id).not.toBe(group.id);
+    expect(
+      (await initialize(replacement.resource, active.access_token)).status,
+    ).toBe(401);
+  } finally {
+    await client.close();
+  }
+});
+
+test("finite access, browser proof, refresh inactivity and absolute authorization expiry survive the real clock seam", async ({
+  installation,
+  page,
+}) => {
+  const fixture = await consumerInstallation(installation);
+  const group = await fixture.group("Expiry group");
+  const client = await controlledClient(installation.url);
+  try {
+    const tokens = await client.enroll(page, group.resource, group.password);
+    await installation.advanceClock(301_000);
+    expect((await initialize(group.resource, tokens.access_token)).status).toBe(
+      401,
+    );
+    const renewed = await client.refresh(tokens.refresh_token, group.resource);
+    expect(renewed.status).toBe(200);
+    let current = await renewed.json();
+    await installation.advanceClock(7 * 86400_000);
+    await page.goto(client.authorization(group.resource).url);
+    await expect(
+      page.getByLabel("Enrollment Password", { exact: true }),
+    ).toBeVisible();
+    const daySeven = await client.refresh(
+      current.refresh_token,
+      group.resource,
+    );
+    expect(daySeven.status).toBe(200);
+    const inactive = await daySeven.json();
+    await installation.advanceClock(30 * 86400_000 + 1000);
+    expect(
+      (await client.refresh(inactive.refresh_token, group.resource)).status,
+    ).toBe(400);
+    const absolute = await client.enroll(page, group.resource, group.password);
+    current = absolute;
+    for (let interval = 0; interval < 12; interval++) {
+      await installation.advanceClock(29 * 86400_000);
+      const response = await client.refresh(
+        current.refresh_token,
+        group.resource,
+      );
+      expect(response.status).toBe(200);
+      current = await response.json();
+    }
+    await installation.advanceClock(18 * 86400_000);
+    expect(
+      (await client.refresh(current.refresh_token, group.resource)).status,
+    ).toBe(400);
+    expect(
+      (await initialize(group.resource, current.access_token)).status,
+    ).toBe(401);
+    expect(
+      (await client.refresh(tokens.refresh_token, group.resource)).status,
+    ).toBe(400);
+    await installation.advanceClock(30 * 86400_000 + 1000);
+    const removed = await fetch(client.authorization(group.resource).url, {
+      redirect: "manual",
+    });
+    expect(removed.status).toBe(400);
+  } finally {
+    await client.close();
+  }
+});
+
+test("official pinned OAuth client uses discovery, public DCR, offline consent, refresh and modern MCP", async ({
+  installation,
+  page,
+}) => {
+  const fixture = await consumerInstallation(installation);
+  const group = await fixture.group("Official SDK");
+  const callback = await controlledClient(installation.url);
+  let information: StoredOAuthClientInformation | undefined;
+  let tokens: StoredOAuthTokens | undefined;
+  let verifier = "";
+  let authorization: URL | undefined;
+  let discovery: OAuthDiscoveryState | undefined;
+  const state = "controlled-sdk-state-with-entropy-9a38bcbfc";
+  const provider: OAuthClientProvider = {
+    redirectUrl: callback.redirect,
+    clientMetadata: {
+      application_type: "native",
+      redirect_uris: [callback.redirect],
+      client_name: "Pinned official SDK",
+      token_endpoint_auth_method: "none",
+      grant_types: ["authorization_code", "refresh_token"],
+      response_types: ["code"],
+      scope: "mcp",
+    },
+    state: () => state,
+    clientInformation: () => information,
+    saveClientInformation: (value) => {
+      information = value;
+    },
+    tokens: () => tokens,
+    saveTokens: (value) => {
+      tokens = value;
+    },
+    saveCodeVerifier: (value) => {
+      verifier = value;
+    },
+    codeVerifier: () => verifier,
+    redirectToAuthorization: (value) => {
+      authorization = value;
+    },
+    discoveryState: () => discovery,
+    saveDiscoveryState: (value) => {
+      discovery = value;
+    },
+  };
+  try {
+    expect(await auth(provider, { serverUrl: group.resource })).toBe(
+      "REDIRECT",
+    );
+    if (!authorization) {
+      throw new Error("SDK did not create authorization URL");
+    }
+    expect(authorization.searchParams.get("scope")?.split(" ")).toEqual(
+      expect.arrayContaining(["mcp", "offline_access"]),
+    );
+    expect(authorization.searchParams.get("prompt")).toBe("consent");
+    await page.goto(authorization.href);
+    await page
+      .getByLabel("Enrollment Password", { exact: true })
+      .fill(group.password);
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
+    await page
+      .getByRole("button", { name: "Authorize client", exact: true })
+      .click();
+    await expect(
+      page.getByRole("heading", { name: "Client callback received" }),
+    ).toBeVisible();
+    const result = callback.callbacks.at(-1);
+    expect(result?.searchParams.get("state")).toBe(state);
+    expect(
+      await auth(provider, {
+        serverUrl: group.resource,
+        authorizationCode: result?.searchParams.get("code") ?? "",
+        iss: result?.searchParams.get("iss") ?? "",
+      }),
+    ).toBe("AUTHORIZED");
+    const saved = await provider.tokens();
+    expect(saved?.refresh_token).toBeTruthy();
+    const mcp = new Client(
+      { name: "Pinned SDK", version: "1.0" },
+      {
+        capabilities: {},
+        versionNegotiation: {
+          mode: { pin: "2026-07-28" },
+          probe: { maxRetries: 0 },
+        },
+        supportedProtocolVersions: ["2026-07-28"],
+      },
+    );
+    const transport = new StreamableHTTPClientTransport(
+      new URL(group.resource),
+      {
+        requestInit: {
+          headers: { Authorization: `Bearer ${saved?.access_token}` },
+        },
+        reconnectionOptions: {
+          maxRetries: 0,
+          initialReconnectionDelay: 100,
+          maxReconnectionDelay: 100,
+          reconnectionDelayGrowFactor: 1,
+        },
+      },
+    );
+    try {
+      await mcp.connect(transport);
+      expect(mcp.getServerVersion()?.name).toBe("Patchbay");
+    } finally {
+      await mcp.close();
+    }
+    await fixture.server.stop();
+    const restarted = fixture.serve();
+    await restarted.ready();
+    expect(await auth(provider, { serverUrl: group.resource })).toBe(
+      "AUTHORIZED",
+    );
+    expect((await provider.tokens())?.refresh_token).not.toBe(
+      saved?.refresh_token,
+    );
+  } finally {
+    await callback.close();
+  }
+});
+
+test("confidential Basic and POST clients require their library-issued secret for code and refresh", async ({
+  installation,
+  page,
+}) => {
+  const fixture = await consumerInstallation(installation);
+  const group = await fixture.group("Confidential clients");
+  for (const method of ["client_secret_basic", "client_secret_post"] as const) {
+    const client = await controlledClient(installation.url, method, method);
+    try {
+      expect(client.secret).toBeTruthy();
+      const code = await client.authorize(
+        page,
+        group.resource,
+        method === "client_secret_basic" ? group.password : undefined,
+      );
+      const denied = await fetch(`${installation.url}/oauth/token`, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          grant_type: "authorization_code",
+          client_id: client.id,
+          client_secret: "wrong-secret",
+          code: code.code,
+          code_verifier: code.verifier,
+          redirect_uri: client.redirect,
+          resource: group.resource,
+        }),
+      });
+      expect(denied.status).toBe(401);
+      const response = await client.exchange(
+        code.code,
+        code.verifier,
+        group.resource,
+      );
+      expect(response.status).toBe(200);
+      const tokens = await response.json();
+      expect(
+        (await initialize(group.resource, tokens.access_token)).status,
+      ).toBe(200);
+      expect(
+        (await client.refresh(tokens.refresh_token, group.resource)).status,
+      ).toBe(200);
+    } finally {
+      await client.close();
+    }
+  }
+});
+
+test("trusted HTTPS proxy preserves canonical issuer and Secure consumer cookies under forwarding spoofing", async ({
+  installation,
+}) => {
+  expect((await installation.setupOwner(identifier, password)).code).toBe(0);
+  const proxy = await createTlsProxy(installation.directory, installation.url);
+  const server = installation.serve(["--origin", proxy.origin]);
+  await server.ready();
+  try {
+    const loginResponse = await proxy.request("/api/auth/sign-in/email", {
+      method: "POST",
+      headers: browserHeaders(proxy.origin),
+      body: JSON.stringify({ email: identifier, password }),
+    });
+    expect(loginResponse.status).toBe(200);
+    const cookie = loginResponse.headers
+      .getSetCookie()
+      .map((value) => value.split(";")[0])
+      .join("; ");
+    const created = await proxy.request("/api/management/v1/access-groups", {
+      method: "POST",
+      headers: browserHeaders(proxy.origin, cookie),
+      body: JSON.stringify({ name: "Secure group" }),
+    });
+    const group = await created.json();
+    const resource = `${proxy.origin}/mcp/${group.id}`;
+    const metadata = await proxy.request(
+      "/.well-known/oauth-authorization-server/oauth",
+      {
+        headers: {
+          "X-Forwarded-Proto": "http",
+          "X-Forwarded-Host": "attacker.example",
+        },
+      },
+    );
+    expect((await metadata.json()).issuer).toBe(`${proxy.origin}/oauth`);
+    const registered = await proxy.request("/oauth/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        application_type: "native",
+        redirect_uris: ["http://127.0.0.1/callback"],
+        token_endpoint_auth_method: "none",
+        response_types: ["code"],
+        grant_types: ["authorization_code", "refresh_token"],
+      }),
+    });
+    expect(registered.status).toBe(201);
+    const client = await registered.json();
+    const verifier = "long-enough-control-verifier-value-12345678901234567890";
+    const { createHash } = await import("node:crypto");
+    const params = new URLSearchParams({
+      client_id: client.client_id,
+      redirect_uri: "http://127.0.0.1/callback",
+      resource,
+      scope: "mcp",
+      response_type: "code",
+      code_challenge_method: "S256",
+      code_challenge: createHash("sha256").update(verifier).digest("base64url"),
+    });
+    const authorization = await proxy.request(`/oauth/authorize?${params}`, {
+      headers: { "X-Forwarded-Proto": "http", "X-Forwarded-For": "192.0.2.1" },
+    });
+    expect(authorization.status).toBe(303);
+    expect(
+      authorization.headers
+        .getSetCookie()
+        .every((value) => /; secure/i.test(value)),
+    ).toBe(true);
+    expect(
+      new URL(authorization.headers.get("location") ?? "", proxy.origin).origin,
+    ).toBe(proxy.origin);
+    const wrongHost = await proxy.request("/oauth/authorize", {
+      headers: {
+        Host: "attacker.example",
+        "X-Forwarded-Host": new URL(proxy.origin).host,
+      },
+    });
+    expect(wrongHost.status).toBe(403);
+  } finally {
+    await server.stop();
+    await proxy.close();
+  }
+  const forbidden = await installation
+    .serve([
+      "--origin",
+      installation.url,
+      "--host",
+      "0.0.0.0",
+      "--dev-consumer-oauth",
+    ])
+    .result();
+  expect(forbidden.code).not.toBe(0);
+  expect(forbidden.stderr).toContain("CONFIG_INVALID");
+});
+
+test("Owner recovery preserves enrollment, remembered group proof, consumer credentials and Connection credentials", async ({
+  installation,
+  page,
+}) => {
+  const fixture = await consumerInstallation(installation);
+  const group = await fixture.group("Recovery continuity");
+  const client = await controlledClient(installation.url);
+  const upstream = await upstreamFixture();
+  try {
+    const credential = await issue(installation.url, fixture.cookie);
+    const connection = await fetch(
+      `${installation.url}/api/management/v1/connections`,
+      {
+        method: "POST",
+        headers: fixture.headers,
+        body: JSON.stringify({
+          name: "Recovery connection",
+          providerName: "Controlled",
+          endpoint: upstream.endpoint,
+          network: "internal",
+          allowPlaintextCredentials: true,
+          protocolVersion: "2026-07-28",
+          credential: {
+            type: "bearer",
+            secret: "connection-credential-preserved-canary",
+          },
+        }),
+      },
+    );
+    expect(connection.status).toBe(200);
+    const saved = await connection.json();
+    const tokens = await client.enroll(page, group.resource, group.password);
+    await fixture.server.stop();
+    const recoveredPassword = "new-owner-recovery-password-canary";
+    const recovered = await installation
+      .launch(
+        [
+          "owner",
+          "recover",
+          "--data-dir",
+          installation.dataDir,
+          "--yes",
+          "--password-stdin",
+          "--json",
+        ],
+        false,
+        recoveredPassword,
+      )
+      .result();
+    expect(recovered.code, recovered.stderr).toBe(0);
+    const restarted = fixture.serve();
+    await restarted.ready();
+    expect(
+      (
+        await fetch(`${installation.url}/api/management/v1/access-groups`, {
+          headers: fixture.headers,
+        })
+      ).status,
+    ).toBe(401);
+    expect(
+      (
+        await fetch(`${installation.url}/api/management/v1/access-groups`, {
+          headers: { Authorization: `Bearer ${credential.token}` },
+        })
+      ).status,
+    ).toBe(401);
+    expect((await initialize(group.resource, tokens.access_token)).status).toBe(
+      200,
+    );
+    expect(
+      (await client.refresh(tokens.refresh_token, group.resource)).status,
+    ).toBe(200);
+    const remembered = await client.enroll(page, group.resource);
+    expect(
+      (await initialize(group.resource, remembered.access_token)).status,
+    ).toBe(200);
+    const signedIn = await fetch(`${installation.url}/api/auth/sign-in/email`, {
+      method: "POST",
+      headers: browserHeaders(installation.url),
+      body: JSON.stringify({ email: identifier, password: recoveredPassword }),
+    });
+    expect(signedIn.status).toBe(200);
+    const currentHeaders = browserHeaders(
+      installation.url,
+      signedIn.headers
+        .getSetCookie()
+        .map((value) => value.split(";")[0])
+        .join("; "),
+    );
+    const reveal = await fetch(
+      `${installation.url}/api/management/v1/access-groups/${group.id}/enrollment/reveal`,
+      {
+        method: "POST",
+        headers: currentHeaders,
+        body: JSON.stringify({ currentPassword: recoveredPassword }),
+      },
+    );
+    expect((await reveal.json()).enrollmentPassword).toBe(group.password);
+    const probe = await fetch(
+      `${installation.url}/api/management/v1/connections/${saved.id}/probe`,
+      { method: "POST", headers: currentHeaders, body: "{}" },
+    );
+    expect(probe.status).toBe(200);
+    expect(upstream.calls.length).toBeGreaterThan(0);
+    expect(
+      upstream.calls.every(
+        (call) =>
+          call.authorization ===
+            "Bearer connection-credential-preserved-canary" &&
+          call.cookie === undefined,
+      ),
+    ).toBe(true);
+    await restarted.stop();
+    const output = await restarted.result();
+    for (const secret of [
+      group.password,
+      tokens.access_token,
+      tokens.refresh_token,
+      credential.token,
+      "connection-credential-preserved-canary",
+    ]) {
+      expect(output.stdout + output.stderr).not.toContain(secret);
+    }
+  } finally {
+    await client.close();
+    await upstream.close();
+  }
+});
+
+test("bounded chunked protocol bodies cannot hold the mutation queue and timed-out readers are closed", async ({
+  installation,
+  page,
+}) => {
+  const fixture = await consumerInstallation(installation);
+  const group = await fixture.group("Bounded protocol bodies");
+  const client = await controlledClient(installation.url);
+  try {
+    const tokens = await client.enroll(page, group.resource, group.password);
+    let slow: ReturnType<typeof httpRequest> | undefined;
+    const slowResponse = new Promise<Response>((resolve, reject) => {
+      slow = httpRequest(
+        `${installation.url}/oauth/token`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/x-www-form-urlencoded",
+            "Transfer-Encoding": "chunked",
+          },
+        },
+        (incoming) => {
+          readHttpResponse(incoming).then(resolve, reject);
+        },
+      );
+      slow.on("error", reject);
+      slow.write("grant_type=refresh_token&");
+    });
+    const start = Date.now();
+    const refreshed = await client.refresh(
+      tokens.refresh_token,
+      group.resource,
+    );
+    expect(refreshed.status).toBe(200);
+    expect(Date.now() - start).toBeLessThan(2000);
+    const timeout = await slowResponse;
+    expect(timeout.status).toBe(408);
+    expect(timeout.headers.get("connection")).toBe("close");
+    slow?.destroy();
+    const current = await refreshed.json();
+    for (const body of [
+      new URLSearchParams({
+        grant_type: "refresh_token",
+        client_id: client.id,
+        refresh_token: current.refresh_token,
+        resource: group.resource,
+      }).toString() + `&resource=${encodeURIComponent(group.resource)}`,
+      "grant_type=refresh_token&grant_type=authorization_code",
+    ]) {
+      const response = await fetch(`${installation.url}/oauth/token`, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body,
+      });
+      expect(response.status).toBe(400);
+    }
+    for (const body of ["[", "[]", '{"redirect_uris":17}']) {
+      const response = await fetch(`${installation.url}/oauth/register`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body,
+      });
+      expect(response.status).toBe(400);
+    }
+    expect(
+      (await client.refresh(current.refresh_token, group.resource)).status,
+    ).toBe(200);
+  } finally {
+    await client.close();
+  }
+});
+
+test("changing advertised issuer does not rebase old client registration, proof or tokens", async ({
+  installation,
+  page,
+}) => {
+  const fixture = await consumerInstallation(installation);
+  const group = await fixture.group("Origin continuity boundary");
+  const client = await controlledClient(installation.url);
+  try {
+    const tokens = await client.enroll(page, group.resource, group.password);
+    await fixture.server.stop();
+    const origin = `http://localhost:${installation.port}`;
+    const restarted = installation.serve([
+      "--origin",
+      origin,
+      "--dev-consumer-oauth",
+    ]);
+    await restarted.ready();
+    const resource = `${origin}/mcp/${group.id}`;
+    const authorization = new URL(client.authorization(resource).url);
+    const response = await new Promise<Response>((resolve, reject) => {
+      const request = httpRequest(
+        authorization,
+        { headers: { Host: new URL(origin).host } },
+        (incoming) => {
+          readHttpResponse(incoming).then(resolve, reject);
+        },
+      );
+      request.on("error", reject);
+      request.end();
+    });
+    expect(response.status).toBe(400);
+    const denied = await new Promise<Response>((resolve, reject) => {
+      const request = httpRequest(
+        `${installation.url}/mcp/${group.id}`,
+        {
+          headers: {
+            Host: new URL(origin).host,
+            Authorization: `Bearer ${tokens.access_token}`,
+          },
+        },
+        (incoming) => {
+          readHttpResponse(incoming).then(resolve, reject);
+        },
+      );
+      request.on("error", reject);
+      request.end();
+    });
+    expect(denied.status).toBe(401);
+  } finally {
+    await client.close();
+  }
+});
+
+test("consumer issuance queue rejects excess pipelined admission safely and remains usable", async ({
+  installation,
+}) => {
+  const fixture = await consumerInstallation(installation);
+  const group = await fixture.group("Queue admission");
+  const client = await controlledClient(installation.url);
+  try {
+    const target = new URL(client.authorization(group.resource).url);
+    const raw = await new Promise<string>((resolve, reject) => {
+      const socket = createConnection(installation.port, "127.0.0.1");
+      const chunks: Buffer[] = [];
+      socket.setTimeout(10_000, () => {
+        socket.destroy();
+        reject(new Error("Pipelined responses timed out"));
+      });
+      socket.on("data", (chunk: Buffer) => chunks.push(chunk));
+      socket.on("error", reject);
+      socket.on("end", () => resolve(Buffer.concat(chunks).toString()));
+      socket.on("connect", () => {
+        socket.write(
+          Array.from(
+            { length: 96 },
+            (_, index) =>
+              `GET ${target.pathname}${target.search} HTTP/1.1\r\nHost: ${target.host}\r\nConnection: ${index === 95 ? "close" : "keep-alive"}\r\n\r\n`,
+          ).join(""),
+        );
+      });
+    });
+    const statuses = [...raw.matchAll(/HTTP\/1\.1 (\d{3})/g)].map((match) =>
+      Number(match[1]),
+    );
+    expect(statuses).toHaveLength(96);
+    expect(statuses).toContain(503);
+    expect(statuses.every((status) => status === 303 || status === 503)).toBe(
+      true,
+    );
+    expect(raw).toContain("temporarily_unavailable");
+    expect(
+      (
+        await fetch(
+          `${installation.url}/.well-known/oauth-protected-resource/mcp/${group.id}`,
+        )
+      ).status,
+    ).toBe(200);
+  } finally {
+    await client.close();
+  }
+});
+
+test("DCR peer budget survives restart, unreferenced capacity is bounded, and 30-day cleanup retains a usable client", async ({
+  installation,
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const fixture = await consumerInstallation(installation);
+  const group = await fixture.group("Registration retention");
+  const client = await controlledClient(installation.url);
+  const metadata = {
+    application_type: "native",
+    redirect_uris: [client.redirect],
+    token_endpoint_auth_method: "none",
+    grant_types: ["authorization_code", "refresh_token"],
+    response_types: ["code"],
+    scope: "mcp",
+  };
+  const register = (index: number) =>
+    fetch(`${installation.url}/oauth/register`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Forwarded-For": `192.0.2.${index % 250}`,
+      },
+      body: JSON.stringify({
+        ...metadata,
+        client_name: `Unreferenced client ${index}`,
+      }),
+    });
+  try {
+    const tokens = await client.enroll(page, group.resource, group.password);
+    let lastId = "";
+    for (let index = 0; index < 19; index++) {
+      const response = await register(index);
+      expect(response.status).toBe(201);
+      lastId = (await response.json()).client_id;
+    }
+    expect((await register(19)).status).toBe(429);
+    await fixture.server.stop();
+    const restarted = fixture.serve();
+    await restarted.ready();
+    const stillThrottled = await register(19);
+    expect(stillThrottled.status).toBe(429);
+    expect(Number(stillThrottled.headers.get("retry-after"))).toBeGreaterThan(
+      0,
+    );
+    let inWindow = 20;
+    for (let index = 19; index < 1000; index++) {
+      if (inWindow === 20) {
+        await installation.advanceClock(3600_001);
+        inWindow = 0;
+      }
+      const response = await register(index);
+      expect(response.status).toBe(201);
+      lastId = (await response.json()).client_id;
+      inWindow++;
+    }
+    if (inWindow === 20) {
+      await installation.advanceClock(3600_001);
+    }
+    const full = await register(1000);
+    expect(full.status).toBe(503);
+    expect(await full.text()).toContain("capacity");
+    let response = await client.refresh(tokens.refresh_token, group.resource);
+    expect(response.status).toBe(200);
+    let current = await response.json();
+    await installation.advanceClock(29 * 86400_000);
+    response = await client.refresh(current.refresh_token, group.resource);
+    expect(response.status).toBe(200);
+    current = await response.json();
+    await installation.advanceClock(2 * 86400_000);
+    const expiredClient = await fetch(
+      client.authorization(group.resource, { client_id: lastId }).url,
+      { redirect: "manual" },
+    );
+    expect(expiredClient.status).toBe(400);
+    expect((await register(1001)).status).toBe(201);
+    expect(
+      (await client.refresh(current.refresh_token, group.resource)).status,
+    ).toBe(200);
+  } finally {
+    await client.close();
+  }
+});
+
+test("consent previews current Connection modes and continuing delegation at desktop and mobile sizes", async ({
+  installation,
+  page,
+}, testInfo) => {
+  const fixture = await consumerInstallation(installation);
+  const group = await fixture.group("Team tools");
+  const upstream = await upstreamFixture();
+  const client = await controlledClient(
+    installation.url,
+    "Controlled desktop client",
+  );
+  try {
+    const created = await fetch(
+      `${installation.url}/api/management/v1/connections`,
+      {
+        method: "POST",
+        headers: fixture.headers,
+        body: JSON.stringify({
+          name: "Shared Work",
+          providerName: "Controlled",
+          endpoint: upstream.endpoint,
+          network: "internal",
+          allowPlaintextCredentials: false,
+          protocolVersion: "2026-07-28",
+          credential: { type: "none" },
+        }),
+      },
+    );
+    expect(created.status).toBe(200);
+    const connection = await created.json();
+    const granted = await fetch(
+      `${installation.url}/api/management/v1/access-groups/${group.id}/grants/${connection.id}`,
+      {
+        method: "PUT",
+        headers: fixture.headers,
+        body: JSON.stringify({ revision: group.revision, mode: "all" }),
+      },
+    );
+    expect(granted.status).toBe(200);
+    await page.goto(client.authorization(group.resource).url);
+    await page
+      .getByLabel("Enrollment Password", { exact: true })
+      .fill(group.password);
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
+    await expect(
+      page.getByRole("region", { name: "Current permissions" }),
+    ).toContainText("Shared Work · All tools, including future tools");
+    await expect(
+      page.getByText(
+        "This client can use this Access Group's current permissions.",
+        { exact: false },
+      ),
+    ).toBeVisible();
+    await page.screenshot({
+      path: testInfo.outputPath("consent-desktop.png"),
+      fullPage: true,
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.screenshot({
+      path: testInfo.outputPath("consent-mobile.png"),
+      fullPage: true,
+    });
+    await page
+      .getByRole("button", { name: "Cancel authorization", exact: true })
+      .click();
+    await expect(
+      page.getByRole("heading", { name: "Client callback received" }),
+    ).toBeVisible();
+    expect(await fixture.authorizations(group.id)).toHaveLength(0);
+    expect(upstream.calls).toHaveLength(0);
+  } finally {
+    await client.close();
+    await upstream.close();
+  }
+});
+
+test("OAuth-only profile rejects identity, remote metadata, invalid modes and POST authorization without outbound resolution", async ({
+  installation,
+}) => {
+  const fixture = await consumerInstallation(installation);
+  const group = await fixture.group("Bounded OAuth profile");
+  const client = await controlledClient(installation.url);
+  try {
+    for (const overrides of [
+      { scope: "openid mcp" },
+      { response_type: "id_token" },
+      { response_mode: "form_post" },
+      { request_uri: client.redirect },
+      { client_id: client.redirect },
+      { code_challenge_method: "plain" },
+    ]) {
+      const response = await fetch(
+        client.authorization(group.resource, overrides).url,
+        { redirect: "manual" },
+      );
+      expect(response.status, JSON.stringify(overrides)).toBe(400);
+    }
+    const post = await fetch(`${installation.url}/oauth/authorize`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URL(client.authorization(group.resource).url).searchParams,
+    });
+    expect(post.status).toBe(405);
+    for (const path of [
+      "/oauth/.well-known/openid-configuration",
+      "/.well-known/openid-configuration/oauth",
+      "/oauth/me",
+      "/oauth/session/end",
+    ]) {
+      expect(
+        (await fetch(`${installation.url}${path}`, { redirect: "manual" }))
+          .status,
+      ).toBe(404);
+    }
+    const preflight = await fetch(`${installation.url}/oauth/token`, {
+      method: "OPTIONS",
+      headers: {
+        Origin: new URL(client.redirect).origin,
+        "Access-Control-Request-Method": "POST",
+        "Access-Control-Request-Headers": "content-type,authorization",
+      },
+    });
+    expect(preflight.status).toBe(204);
+    expect(
+      preflight.headers.get("access-control-allow-credentials"),
+    ).toBeNull();
+    const forbidden = await fetch(`${installation.url}/oauth/token`, {
+      method: "OPTIONS",
+      headers: { Origin: "null", "Access-Control-Request-Method": "POST" },
+    });
+    expect(forbidden.status).toBe(403);
+    expect(client.callbacks).toHaveLength(0);
+  } finally {
+    await client.close();
+  }
+});
+
+test("access-only consent issues no refresh token and internal group-switch forms enforce Origin and library XSRF", async ({
+  installation,
+  page,
+}) => {
+  const fixture = await consumerInstallation(installation);
+  const a = await fixture.group("Access only");
+  const b = await fixture.group("Switch target");
+  const client = await controlledClient(
+    installation.url,
+    "Access-only client",
+    "none",
+    false,
+  );
+  try {
+    const approved = await client.authorize(page, a.resource, a.password);
+    const response = await client.exchange(
+      approved.code,
+      approved.verifier,
+      a.resource,
+    );
+    expect(response.status).toBe(200);
+    const tokens = await response.json();
+    expect(tokens.refresh_token).toBeUndefined();
+    let capture: (route: Route) => void = () => {};
+    const confirmation = new Promise<Route>((resolve) => {
+      capture = resolve;
+    });
+    await page.route("**/oauth/session/end/confirm", (route) => {
+      capture(route);
+    });
+    await page.goto(client.authorization(b.resource).url);
+    await page
+      .getByLabel("Enrollment Password", { exact: true })
+      .fill(b.password);
+    const continuation = page
+      .getByRole("button", { name: "Continue", exact: true })
+      .click();
+    const nativeForm = await confirmation;
+    const nativeHeaders = await nativeForm.request().allHeaders();
+    expect(nativeHeaders.origin).toBe(installation.url);
+    const xsrf = new URLSearchParams(nativeForm.request().postData() ?? "").get(
+      "xsrf",
+    );
+    expect(xsrf).toBeTruthy();
+    const cookie = (await page.context().cookies(`${installation.url}/oauth`))
+      .map((item) => `${item.name}=${item.value}`)
+      .join("; ");
+    const path = `${installation.url}/oauth/session/end/confirm`;
+    expect(
+      (
+        await fetch(path, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/x-www-form-urlencoded",
+            Cookie: cookie,
+          },
+          body: new URLSearchParams({ xsrf: xsrf ?? "", logout: "yes" }),
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await fetch(path, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/x-www-form-urlencoded",
+            Origin: installation.url,
+            Cookie: cookie,
+          },
+          body: new URLSearchParams({ xsrf: "wrong", logout: "yes" }),
+        })
+      ).status,
+    ).toBe(400);
+    await nativeForm.continue();
+    await continuation;
+    await expect(
+      page.getByRole("button", { name: "Authorize client", exact: true }),
+    ).toBeVisible();
+    expect((await initialize(a.resource, tokens.access_token)).status).toBe(
+      200,
+    );
+  } finally {
+    await client.close();
+  }
+});
+
+test("hard process loss during rotation and failed storage startup never resurrect consumed authority", async ({
+  installation,
+  page,
+}) => {
+  test.setTimeout(60_000);
+  const fixture = await consumerInstallation(installation);
+  const group = await fixture.group("Crash continuity");
+  const client = await controlledClient(installation.url);
+  let server = fixture.server;
+  try {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const tokens = await client.enroll(
+        page,
+        group.resource,
+        attempt === 0 ? group.password : undefined,
+      );
+      const inFlight = client
+        .refresh(tokens.refresh_token, group.resource)
+        .then(async (response) => (response.ok ? response.json() : undefined))
+        .catch(() => undefined);
+      await server.stop("SIGKILL");
+      const replacement = await inFlight;
+      server = fixture.serve();
+      await server.ready();
+      const prior = await client.refresh(tokens.refresh_token, group.resource);
+      expect([200, 400]).toContain(prior.status);
+      if (replacement) {
+        expect(prior.status).toBe(400);
+        expect(
+          (await initialize(group.resource, replacement.access_token)).status,
+        ).toBe(401);
+      }
+      if (prior.status === 200) {
+        const winner = await prior.json();
+        expect(
+          (await initialize(group.resource, winner.access_token)).status,
+        ).toBe(200);
+        expect(
+          (await client.refresh(tokens.refresh_token, group.resource)).status,
+        ).toBe(400);
+        expect(
+          (await initialize(group.resource, winner.access_token)).status,
+        ).toBe(401);
+      }
+    }
+    const durable = await client.enroll(page, group.resource);
+    await server.stop();
+    const fault = await installation
+      .serve(["--origin", installation.url, "--dev-consumer-oauth"], true)
+      .result();
+    expect(fault.code).not.toBe(0);
+    server = fixture.serve();
+    await server.ready();
+    expect(
+      (await client.refresh(durable.refresh_token, group.resource)).status,
+    ).toBe(200);
+  } finally {
+    await client.close();
+  }
+});
+
+test("an unread protocol response does not hold issuance or live group mutations", async ({
+  installation,
+  page,
+}) => {
+  const fixture = await consumerInstallation(installation);
+  const group = await fixture.group("Response transfer");
+  const client = await controlledClient(installation.url);
+  let held: import("node:http").IncomingMessage | undefined;
+  try {
+    const first = await client.enroll(page, group.resource, group.password);
+    const second = await client.enroll(page, group.resource);
+    const headersReceived = new Promise<void>((resolve, reject) => {
+      const request = httpRequest(
+        `${installation.url}/oauth/token`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        },
+        (response) => {
+          held = response;
+          response.pause();
+          expect(response.statusCode).toBe(200);
+          resolve();
+        },
+      );
+      request.on("error", reject);
+      request.end(
+        new URLSearchParams({
+          grant_type: "refresh_token",
+          client_id: client.id,
+          refresh_token: first.refresh_token,
+          resource: group.resource,
+        }).toString(),
+      );
+    });
+    await headersReceived;
+    const start = Date.now();
+    expect(
+      (await client.refresh(second.refresh_token, group.resource)).status,
+    ).toBe(200);
+    const renamed = await fetch(
+      `${installation.url}/api/management/v1/access-groups/${group.id}`,
+      {
+        method: "PATCH",
+        headers: fixture.headers,
+        body: JSON.stringify({
+          name: "Response transfer renamed",
+          revision: group.revision,
+        }),
+      },
+    );
+    expect(renamed.status).toBe(200);
+    expect(Date.now() - start).toBeLessThan(2000);
+    held?.resume();
+    expect(
+      (await fixture.authorizations(group.id)).filter(
+        (item) => item.status === "active",
+      ),
+    ).toHaveLength(2);
+  } finally {
+    held?.destroy();
+    await client.close();
+  }
+});

@@ -1,11 +1,13 @@
 import type { dataTagSymbol } from "@tanstack/react-query";
 import * as accessGroups from "./access-groups";
 import * as connections from "./connections";
+import * as consumer from "./consumer";
 import { status } from "./installation";
 import * as management from "./management";
 import { current } from "./owner";
 
 export const queryOptions = {
+  consumer,
   accessGroups,
   connections,
   management,
@@ -13,9 +15,11 @@ export const queryOptions = {
   owner: { current },
 };
 export type QueryInput = {
+  consumer: { registrations: Parameters<typeof consumer.registrations> };
   accessGroups: {
     list: Parameters<typeof accessGroups.list>;
     inspect: Parameters<typeof accessGroups.inspect>;
+    authorizations: Parameters<typeof accessGroups.authorizations>;
   };
   management: { list: Parameters<typeof management.list> };
   connections: {
@@ -26,7 +30,15 @@ export type QueryInput = {
   owner: { current: Parameters<typeof current> };
 };
 export type QueryOutput = {
+  consumer: {
+    registrations: ReturnType<
+      typeof consumer.registrations
+    >["queryKey"][typeof dataTagSymbol];
+  };
   accessGroups: {
+    authorizations: ReturnType<
+      typeof accessGroups.authorizations
+    >["queryKey"][typeof dataTagSymbol];
     list: ReturnType<
       typeof accessGroups.list
     >["queryKey"][typeof dataTagSymbol];

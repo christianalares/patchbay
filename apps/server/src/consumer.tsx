@@ -1,0 +1,154 @@
+import { consumerInteractionSchema } from "@patchbay/contracts";
+import { tryCatch } from "@patchbay/utils";
+import { useState } from "react";
+import { createRoot } from "react-dom/client";
+import { ConsumerEnrollmentForm } from "./components/forms/consumer-enrollment-form";
+import { Button } from "./components/ui/button";
+import "./styles.css";
+
+const data = document.getElementById("consumer-data");
+const root = document.getElementById("consumer-root");
+if (!data?.textContent || !root) {
+  throw new Error("Authorization page is unavailable");
+}
+const interaction = consumerInteractionSchema.parse(
+  JSON.parse(data.textContent),
+);
+function ConsumerPage() {
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string>();
+  async function act(action: string, password?: string) {
+    setPending(true);
+    setError(undefined);
+    const [failure, location] = await tryCatch(async () => {
+      const response = await fetch(
+        `/oauth/interaction/${interaction.uid}/${action}`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Patchbay-Request": "1",
+          },
+          body: JSON.stringify({
+            nonce: interaction.nonce,
+            ...(password === undefined ? {} : { password }),
+          }),
+        },
+      );
+      const result = await response.json();
+      if (!response.ok || typeof result.location !== "string") {
+        throw new Error(
+          result.error?.message ??
+            "Authorization could not be completed. Try again.",
+        );
+      }
+      return result.location;
+    });
+    if (failure) {
+      setError(
+        failure instanceof Error
+          ? failure.message
+          : "Authorization could not be completed. Try again.",
+      );
+      setPending(false);
+      return;
+    }
+    window.location.assign(location);
+  }
+  return (
+    <main className="mx-auto max-w-xl space-y-6 px-5 py-10">
+      <p className="text-sm font-medium text-muted-foreground">
+        Patchbay · Client authorization
+      </p>
+      <h1 className="text-2xl font-semibold">
+        {interaction.stage === "enroll"
+          ? "Enter your Enrollment Password"
+          : `Authorize ${interaction.clientName}`}
+      </h1>
+      <p className="break-all text-sm text-muted-foreground">
+        {interaction.resource}
+      </p>
+      <p>
+        Client: {interaction.clientName}
+        <br />
+        Callback: {interaction.redirectHost}
+      </p>
+      {interaction.loopback && (
+        <p className="rounded-lg border p-3 text-sm">
+          This client returns to a loopback address on your computer. Continue
+          only if you started this authorization.
+        </p>
+      )}
+      {interaction.stage === "enroll" ? (
+        <ConsumerEnrollmentForm
+          pending={pending}
+          error={error}
+          onSubmit={(password) => {
+            void act("enroll", password);
+          }}
+        />
+      ) : (
+        <>
+          <h2 className="text-lg font-medium">{interaction.groupName}</h2>
+          <p>
+            This client can use this Access Group&apos;s current permissions.
+            The Owner can add or remove Connections and tools later, including
+            newly available tools allowed by the group&apos;s modes, without
+            asking you again.
+          </p>
+          <section aria-label="Current permissions">
+            <h3 className="font-medium">Current permissions</h3>
+            {interaction.connections.length ? (
+              <ul className="mt-2 space-y-2">
+                {interaction.connections.map((item) => {
+                  return (
+                    <li key={item.id}>
+                      {item.name} · All tools, including future tools
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <p>No Connections are currently granted.</p>
+            )}
+          </section>
+          <p className="text-sm">
+            {interaction.refresh
+              ? "You are approving continuing access. This client may refresh credentials for up to 365 days, with a 30-day inactivity limit. The Owner can revoke access sooner."
+              : "Access credentials expire within five minutes. This client does not request continuing access."}
+          </p>
+          {error && <p role="alert">{error}</p>}
+          <div className="flex flex-wrap gap-3">
+            <Button
+              disabled={pending}
+              onClick={() => {
+                void act("approve");
+              }}
+            >
+              Authorize client
+            </Button>
+            <Button
+              variant="outline"
+              disabled={pending}
+              onClick={() => {
+                void act("forget");
+              }}
+            >
+              Forget group in this browser
+            </Button>
+          </div>
+        </>
+      )}
+      <Button
+        variant="ghost"
+        disabled={pending}
+        onClick={() => {
+          void act("cancel");
+        }}
+      >
+        Cancel authorization
+      </Button>
+    </main>
+  );
+}
+createRoot(root).render(<ConsumerPage />);

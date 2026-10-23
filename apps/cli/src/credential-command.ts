@@ -1,9 +1,9 @@
-import { open, unlink } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import { managementCredentialSummarySchema } from "@patchbay/contracts";
-import { OperationError, tryCatch } from "@patchbay/utils";
+import { OperationError } from "@patchbay/utils";
 import { z } from "zod";
 import { managementClient, targetOptions } from "./management-client.js";
+import { secretOutput } from "./secret-output.js";
 import { prompt, readJsonInput } from "./terminal-input.js";
 
 export async function credentialCommand(args: string[]) {
@@ -63,46 +63,31 @@ export async function credentialCommand(args: string[]) {
   const input: unknown = values["input-stdin"]
     ? await readJsonInput()
     : await interactiveCredentialInput();
-  const [fileError, file] = await tryCatch(async () => {
-    return values.output ? open(values.output, "wx", 0o600) : undefined;
-  });
-  if (fileError) {
-    throw new OperationError(
-      "OUTPUT_UNAVAILABLE",
-      "Choose a new private output file. An existing path is never replaced.",
-    );
-  }
-  let written = false;
-  try {
-    const result = await client.request("credentials", "POST", input);
-    const parsed = z
-      .object({
-        credential: managementCredentialSummarySchema,
-        token: z.string().regex(/^pb_manage_[a-f0-9]{32}\.[A-Za-z0-9_-]{43}$/),
-      })
-      .safeParse(result);
-    if (!parsed.success) {
-      throw new OperationError(
-        "TARGET_INVALID",
-        "Target did not return a valid credential receipt. Check Settings → CLI access before retrying issuance.",
-      );
-    }
-    if (file) {
-      await file.writeFile(`${parsed.data.token}\n`);
-      await file.sync();
-    } else {
-      process.stdout.write(
-        `Management Credential (shown once): ${parsed.data.token}\n`,
-      );
-    }
-    written = true;
-    process.stdout.write(`${JSON.stringify(parsed.data.credential)}\n`);
-  } finally {
-    await file?.close();
-    if (!written && file && values.output) {
-      await unlink(values.output);
-    }
-  }
+  await secretOutput(
+    {
+      output: values.output,
+      json: values.json,
+      label: "Management Credential (shown once)",
+    },
+    async () => {
+      const result = await client.request("credentials", "POST", input);
+      const parsed = z
+        .object({
+          credential: managementCredentialSummarySchema,
+          token: z
+            .string()
+            .regex(/^pb_manage_[a-f0-9]{32}\.[A-Za-z0-9_-]{43}$/),
+        })
+        .safeParse(result);
+      if (!parsed.success) {
+        throw new OperationError(
+          "TARGET_INVALID",
+          "Target did not return a valid credential receipt. Check Settings → CLI access before retrying issuance.",
+        );
+      }
+      return { secret: parsed.data.token, receipt: parsed.data.credential };
+    },
+  );
 }
 
 async function interactiveCredentialInput() {

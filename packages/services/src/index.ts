@@ -10,6 +10,7 @@ import { drizzle } from "drizzle-orm/better-sqlite3";
 import { migrate } from "drizzle-orm/better-sqlite3/migrator";
 import { createAccessGroupService } from "./access-groups.js";
 import { createConnectionService } from "./connections.js";
+import { createConsumerService } from "./consumer.js";
 import {
   discardUnpublishedDatabase,
   publishInitializedFile,
@@ -140,10 +141,21 @@ export async function openInstallation(directory: string) {
       throw incompatibleState();
     }
     const ownerService = createOwnerService(durableDb, status.installationId);
+    const consumer = createConsumerService(
+      durableDb,
+      key,
+      status.installationId,
+      ownerService,
+    );
     opened = true;
     return {
       owner: ownerService,
-      accessGroups: createAccessGroupService(durableDb),
+      accessGroups: createAccessGroupService(
+        durableDb,
+        consumer.initialize,
+        consumer.coordinator,
+      ),
+      consumer,
       management: createManagementService(
         durableDb,
         status.installationId,

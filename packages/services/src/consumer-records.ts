@@ -1,0 +1,136 @@
+import { OperationError } from "@patchbay/utils";
+import { and, eq, gt, isNull, lt } from "drizzle-orm";
+import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
+import { z } from "zod";
+import type { consumerSecrets } from "./consumer-secrets.js";
+import { consumerRecord } from "./schema.js";
+
+const object = z.record(z.string(), z.unknown());
+export function consumerRecords(
+  db: BetterSQLite3Database,
+  secrets: ReturnType<typeof consumerSecrets>,
+  namespace: () => string,
+) {
+  const lookup = (model: string, id: string) =>
+    secrets.index(`model:${namespace()}:${model}`, id);
+  function read(
+    saved: typeof consumerRecord.$inferSelect | undefined,
+  ): Record<string, unknown> | undefined {
+    if (!saved || (saved.expiresAt !== null && saved.expiresAt <= Date.now())) {
+      return undefined;
+    }
+    const payload = object.parse(
+      secrets.open(`model:${saved.model}`, saved.id, saved.payload),
+    );
+    return {
+      ...payload,
+      ...(saved.consumedAt === null ? {} : { consumed: saved.consumedAt }),
+    };
+  }
+  return {
+    get(model: string, id: string) {
+      return read(
+        db
+          .select()
+          .from(consumerRecord)
+          .where(eq(consumerRecord.id, lookup(model, id)))
+          .get(),
+      );
+    },
+    byUid(model: string, uid: string) {
+      return read(
+        db
+          .select()
+          .from(consumerRecord)
+          .where(
+            and(
+              eq(consumerRecord.model, `${namespace()}:${model}`),
+              eq(
+                consumerRecord.uid,
+                secrets.index(`uid:${namespace()}:${model}`, uid),
+              ),
+            ),
+          )
+          .get(),
+      );
+    },
+    set(
+      model: string,
+      id: string,
+      payload: Record<string, unknown>,
+      seconds?: number,
+    ) {
+      db.delete(consumerRecord)
+        .where(lt(consumerRecord.expiresAt, Date.now()))
+        .run();
+      const key = lookup(model, id);
+      const saved = db
+        .select()
+        .from(consumerRecord)
+        .where(eq(consumerRecord.id, key))
+        .get();
+      const data = {
+        id: key,
+        model: `${namespace()}:${model}`,
+        payload: secrets.seal(`model:${namespace()}:${model}`, key, payload),
+        expiresAt: seconds === undefined ? null : Date.now() + seconds * 1000,
+        consumedAt: saved?.consumedAt ?? null,
+        grantId:
+          typeof payload.grantId === "string"
+            ? secrets.index(`grant:${namespace()}`, payload.grantId)
+            : null,
+        uid:
+          typeof payload.uid === "string"
+            ? secrets.index(`uid:${namespace()}:${model}`, payload.uid)
+            : null,
+      };
+      db.insert(consumerRecord)
+        .values(data)
+        .onConflictDoUpdate({ target: consumerRecord.id, set: data })
+        .run();
+    },
+    consume(model: string, id: string) {
+      const result = db
+        .update(consumerRecord)
+        .set({ consumedAt: Math.floor(Date.now() / 1000) })
+        .where(
+          and(
+            eq(consumerRecord.id, lookup(model, id)),
+            isNull(consumerRecord.consumedAt),
+            gt(consumerRecord.expiresAt, Date.now()),
+          ),
+        )
+        .run();
+      if (result.changes !== 1) {
+        throw new OperationError(
+          "CONSUMER_ALREADY_CONSUMED",
+          "This credential is no longer usable. Enroll the client again.",
+        );
+      }
+    },
+    remove(model: string, id: string) {
+      db.delete(consumerRecord)
+        .where(eq(consumerRecord.id, lookup(model, id)))
+        .run();
+    },
+    revoke(grantId: string) {
+      db.delete(consumerRecord)
+        .where(
+          eq(
+            consumerRecord.grantId,
+            secrets.index(`grant:${namespace()}`, grantId),
+          ),
+        )
+        .run();
+    },
+    list(model: string) {
+      return db
+        .select()
+        .from(consumerRecord)
+        .where(eq(consumerRecord.model, `${namespace()}:${model}`))
+        .all()
+        .map(read)
+        .filter((value) => value !== undefined);
+    },
+  };
+}

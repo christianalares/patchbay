@@ -4,6 +4,7 @@ import type {
   accessGroupGrantSchema,
   accessGroupRenameSchema,
   accessGroupWriteSchema,
+  enrollmentRevealSchema,
 } from "@patchbay/contracts";
 import {
   type MutationFunctionContext,
@@ -79,6 +80,19 @@ export function removeGrant() {
     ...defaults,
     mutationFn: async (input: typeof accessGroupGrantRemoveSchema._input) => {
       const result = await serverFns.accessGroups.removeGrant({
+        data: input,
+        headers,
+      });
+      return unwrapOwnerResult(result);
+    },
+  });
+}
+
+export function reveal() {
+  return mutationOptions({
+    gcTime: 0,
+    mutationFn: async (input: typeof enrollmentRevealSchema._input) => {
+      const result = await serverFns.accessGroups.reveal({
         data: input,
         headers,
       });
