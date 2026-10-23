@@ -612,6 +612,12 @@ test("rename and deletion preserve identity rules and stale writes fail without 
       `${original.id}/grants/${randomUUID()}`,
       "PUT",
       { revision: 2, mode: "selected" },
+      "CONNECTION_UNAVAILABLE",
+    ],
+    [
+      `${original.id}/grants/${randomUUID()}`,
+      "PUT",
+      { revision: 2, mode: "unsupported" },
       "INPUT_INVALID",
     ],
     [
