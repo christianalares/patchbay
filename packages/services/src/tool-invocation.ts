@@ -1,4 +1,8 @@
-import type { Tool } from "@modelcontextprotocol/client";
+import {
+  SdkError,
+  SdkErrorCode,
+  type Tool,
+} from "@modelcontextprotocol/client";
 import type { ConnectionSettings } from "@patchbay/contracts";
 import { isOperationError, OperationError, tryCatch } from "@patchbay/utils";
 import { validateToolValue } from "./tool-preparation.js";
@@ -124,8 +128,18 @@ export async function invokeRemoteTool(
         },
       );
     });
-    if (error && preparation.signal.aborted) {
-      throw preparationTimeout();
+    if (
+      error &&
+      (preparation.signal.aborted ||
+        (error instanceof SdkError &&
+          error.code === SdkErrorCode.RequestTimeout))
+    ) {
+      throw preparing
+        ? preparationTimeout()
+        : new OperationError(
+            "CALL_TIMEOUT",
+            "The tool call exceeded its total time budget. Inspect provider state before retrying.",
+          );
     }
     if (error) {
       throw failure

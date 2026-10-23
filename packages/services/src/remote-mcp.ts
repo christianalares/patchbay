@@ -1,3 +1,4 @@
+import { SdkError, SdkErrorCode } from "@modelcontextprotocol/client";
 import type { ConnectionSettings } from "@patchbay/contracts";
 import { isOperationError, OperationError, tryCatch } from "@patchbay/utils";
 import { prepareTools } from "./tool-preparation.js";
@@ -86,7 +87,10 @@ export async function discoverRemoteTools(
 
   await client.close();
   if (error) {
-    if (signal.aborted) {
+    if (
+      signal.aborted ||
+      (error instanceof SdkError && error.code === SdkErrorCode.RequestTimeout)
+    ) {
       throw new OperationError(
         "CALL_TIMEOUT",
         "Discovery timed out or was cancelled. Check the endpoint and retry explicitly.",

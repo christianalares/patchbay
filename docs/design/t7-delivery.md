@@ -34,7 +34,7 @@ This backend-only slice needs no UI screenshot. Fixtures do not establish real p
 
 ## Checkpoint, reviews and final gates
 
-Before the implementation checkpoint: frozen installation passed (2.1s, 507 reused packages, no downloads); build passed; strict typecheck passed nine tasks (four cache hits, 3.128s); lint passed five tasks (three cache hits, 143ms); the final four-case credential/revocation/deadline check passed 4/4 in 14.5s. Whitespace and content/26-relative-target checks passed for README and this record. The exact checkpoint ref and both original reports follow after review. Independent review/fixes/followups and the final full root `pnpm test`, including the existing cold/fresh-install cached-build regression, remain pending. This checkpoint record is not a completion claim.
+Before the implementation checkpoint: frozen installation passed (2.1s, 507 reused packages, no downloads); build passed; strict typecheck passed nine tasks (four cache hits, 3.128s); lint passed five tasks (three cache hits, 143ms); the final four-case credential/revocation/deadline check passed 4/4 in 14.5s. Whitespace and content/26-relative-target checks passed for README and this record. That checkpoint did not establish completion. The exact ref, independent original reports, fixes, follow-ups and final full root `pnpm test` evidence, including the existing cold/fresh-install cached-build regression, are recorded below.
 
 
 The clean implementation checkpoint was `0e628e812648a6c6271056c675d7c7ffd4c3e135`. Two fresh parallel read-only agents independently verified the real checkout, exact refs/nonempty diff, actual source/tests/installed SDK and applicable live issue/spec/standards. Both original reports returned before any fixes. Their unedited reports are retained separately as [Standards original](t7-review-standards-original.md) and [Spec original](t7-review-spec-original.md).
@@ -43,7 +43,26 @@ Standards reported three documented groups: discovery-time credential rejection 
 
 The review regression first stopped on an overstrict new test expectation (`/tmp/patchbay-t7-review-red1.log`); after correcting the assertion, both public 401/403 cases reproduced credential reuse (`review-red2.log`). Shared generation-checked coordinated credential rejection now covers discovery and invocation. Both cases passed 2/2 in 7.9s (`review-green1.log`): subsequent search/describe/call makes no upstream request, and public Owner replacement followed by fresh describe restores invocation. The rejection cannot mark a different credential generation unusable. The review cleanup names awaited mutation/enrollment results, uses explicit multiline arrow blocks, shares the bounded-input JSON scan with explicit depth limits, and shares pinned client negotiation/static credentials/no-retry settings. It also captures the final expected tool name/serialized arguments before asynchronous preparation and preserves the call correlation ID when saving a denial outcome.
 
-The first mechanical arrow conversion introduced automatic-semicolon-insertion errors; Biome caught them before a runtime test (`review-format1.log`). Corrected explicit returns then passed formatting (`review-format2.log`) and strict typecheck (nine successful tasks, two cache hits, 3.434s; `review-type1.log`). Lint passed five tasks (one cache hit, 156ms; `review-lint1.log`); the subsequent build passed five tasks (four cache hits, 180ms; `review-build2.log`). Existing informational suggestions remain. Follow-up reviews and full final verification are still pending.
+The first mechanical arrow conversion introduced automatic-semicolon-insertion errors; Biome caught them before a runtime test (`review-format1.log`). Corrected explicit returns then passed formatting (`review-format2.log`) and strict typecheck (nine successful tasks, two cache hits, 3.434s; `review-type1.log`). Lint passed five tasks (one cache hit, 156ms; `review-lint1.log`); the subsequent build passed five tasks (four cache hits, 180ms; `review-build2.log`). Existing informational suggestions remain. Follow-up reviews and full verification were still pending at that point.
 
 
 The post-fix focused run passed 15/15 in 1.1m (`/tmp/patchbay-t7-review-green2.log`), covering both discovery credential statuses, invocation rejection, deep arguments, all selected legacy revisions, final-DNS grant ordering, all oversized/malformed/header-mismatch result cases, safe media and the held ten-second final handshake. Local content checks passed four documents and 32 existing local targets; `git diff --check` passed. This is focused evidence, not the final full-suite gate.
+
+
+## Standards
+
+The [original report](t7-review-standards-original.md) contains three documented-standard groups and two possible duplication judgments. The [same-axis exact-delta follow-up](t7-review-standards-followup.md) at `ce404797a5dfd6de0aa135d39f4e3f59bcf35491` confirms all addressed, with zero unresolved or new findings. Its original worst issue was discovery credential reuse.
+
+## Spec
+
+The [original report](t7-review-spec-original.md) contains one P2 finding: discovery credential reuse. The [same-axis exact-delta follow-up](t7-review-spec-followup.md) at the same fix commit confirms it resolved, with zero unresolved or new findings and no scope creep. Both reviews are source audits; final test results are recorded separately below.
+
+
+## Full-suite timeout classification follow-up
+
+The first post-review root `pnpm test` failed: **148/149 passed in 13.5m**, with five prerequisite build cache hits (`/tmp/patchbay-t7-final-full-test.log`, exit 1). The held final-handshake case stopped within the ten-second budget and made zero invocations, but returned `UPSTREAM_INVALID_RESULT` rather than the expected `CALL_TIMEOUT`. Because the command failed before its `&&` continuation, the cold/fresh-install cache regression did not run. This failure is retained rather than presented as a successful subset.
+
+Installed public 2.3.1 SDK types/runtime show `SdkErrorCode.RequestTimeout` from both protocol request timers and modern version-negotiation probe timers. That timer can win before the same-deadline application abort timer, so checking only `AbortSignal.aborted` misclassified an actual timeout. Discovery and invocation now recognize the public SDK error class and enum and generate the same safe `CALL_TIMEOUT`, preserving dispatch uncertainty and no-retry behavior. No provider error text is inspected or forwarded, and no timing assertion was weakened. The full failure is this vertical's genuine RED.
+
+
+The held-handshake public regression passed **5/5 in 1.1m**, each 13.3s including setup (`/tmp/patchbay-t7-timeout-green-repeat.log`). Formatting passed; typecheck passed nine tasks (four cache hits, 3.332s); lint passed five tasks (four cache hits, 112ms); build passed five tasks (four cache hits, 185ms). Exact logs are `/tmp/patchbay-t7-timeout-{format,type,lint,build}.log`. Same-axis exact-delta review and a new complete root `pnpm test` follow this committed fix.
