@@ -92,11 +92,11 @@ with --id. Inspect returns the current revision and saved Connection modes.
 List/inspect need no stdin; all writes require --input-stdin. Names are display
 text, IDs remain stable on rename, and grants reference shared Connections.
 tool-policy inspect --group-id GROUP --connection-id CONNECTION shows exact current
-fingerprints, observation revisions, saved/invalidated approvals, Owner classification,
+fingerprints, observation and classification revisions, saved/invalidated approvals, Owner classification,
 untrusted definitions, and effective reasons. set also takes --tool-id and JSON
 {definitionFingerprint,observationRevision,revision,selected?,blocked?}; selection
 and allow are one approval. classify takes --connection-id/--tool-id and JSON
-{definitionFingerprint,observationRevision,classification:"read-only"} (or unknown/mutating).
+{definitionFingerprint,observationRevision,classificationRevision,classification:"read-only"} (or unknown/mutating).
 Classification is installation-wide for that exact Connection/tool definition.
 Read-only never admits unknown/mutating tools through selection. Blocks win in all
 modes. Probe the Connection and inspect again after a definition/stale-write error.

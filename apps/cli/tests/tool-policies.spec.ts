@@ -1,10 +1,22 @@
 import { readFile, rm, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import type { Page } from "@playwright/test";
 import { controlledClient } from "./consumer-client.js";
 import { consumerInstallation } from "./consumer-installation.js";
 import { expect, test } from "./installation.js";
 import { identifier, issue, password } from "./management.js";
 import { upstreamFixture } from "./upstream.js";
+
+async function openOwnerPolicyGroup(page: Page, url: string) {
+  await page.goto(`${url}/login`);
+  await page.getByLabel("Owner identifier", { exact: true }).fill(identifier);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.getByRole("link", { name: "Access Groups", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Inspect Policy users", exact: true })
+    .click();
+}
 
 async function expectManagementSuccess(request: Promise<{ status: number }>) {
   const response = await request;
@@ -574,16 +586,7 @@ test("dashboard edits effective policies and retains failed stale form input", a
   const h = await policyHarness(installation, page);
   try {
     await page.setViewportSize({ width: 1280, height: 1000 });
-    await page.goto(`${installation.url}/login`);
-    await page.getByLabel("Owner identifier", { exact: true }).fill(identifier);
-    await page.getByLabel("Password", { exact: true }).fill(password);
-    await page.getByRole("button", { name: "Sign in", exact: true }).click();
-    await page
-      .getByRole("link", { name: "Access Groups", exact: true })
-      .click();
-    await page
-      .getByRole("button", { name: "Inspect Policy users", exact: true })
-      .click();
+    await openOwnerPolicyGroup(page, installation.url);
     await page
       .getByRole("button", { name: "Manage Work tools", exact: true })
       .click();
@@ -1424,18 +1427,7 @@ for (const [mode, label] of [
       );
       expect(probed.status).toBe(200);
       const target = probed.body.tools[0];
-      await page.goto(`${installation.url}/login`);
-      await page
-        .getByLabel("Owner identifier", { exact: true })
-        .fill(identifier);
-      await page.getByLabel("Password", { exact: true }).fill(password);
-      await page.getByRole("button", { name: "Sign in", exact: true }).click();
-      await page
-        .getByRole("link", { name: "Access Groups", exact: true })
-        .click();
-      await page
-        .getByRole("button", { name: "Inspect Policy users", exact: true })
-        .click();
+      await openOwnerPolicyGroup(page, installation.url);
       await page.getByLabel("Connection to grant", { exact: true }).click();
       await page
         .getByRole("option", { name: "Private · Memories", exact: true })
@@ -1486,16 +1478,7 @@ test("background refresh retains a failed access mode and its stale revision", a
 }) => {
   const h = await policyHarness(installation, page);
   try {
-    await page.goto(`${installation.url}/login`);
-    await page.getByLabel("Owner identifier", { exact: true }).fill(identifier);
-    await page.getByLabel("Password", { exact: true }).fill(password);
-    await page.getByRole("button", { name: "Sign in", exact: true }).click();
-    await page
-      .getByRole("link", { name: "Access Groups", exact: true })
-      .click();
-    await page
-      .getByRole("button", { name: "Inspect Policy users", exact: true })
-      .click();
+    await openOwnerPolicyGroup(page, installation.url);
     await page
       .getByRole("button", { name: "Manage Work tools", exact: true })
       .click();
@@ -1550,16 +1533,7 @@ test("same-definition classification writes reject stale Owner forms and retain 
   try {
     const mode = await h.mode("read-only");
     expect(mode.status).toBe(200);
-    await page.goto(`${installation.url}/login`);
-    await page.getByLabel("Owner identifier", { exact: true }).fill(identifier);
-    await page.getByLabel("Password", { exact: true }).fill(password);
-    await page.getByRole("button", { name: "Sign in", exact: true }).click();
-    await page
-      .getByRole("link", { name: "Access Groups", exact: true })
-      .click();
-    await page
-      .getByRole("button", { name: "Inspect Policy users", exact: true })
-      .click();
+    await openOwnerPolicyGroup(page, installation.url);
     await page
       .getByRole("button", { name: "Manage Work tools", exact: true })
       .click();
@@ -1639,16 +1613,7 @@ test("background refresh retains a failed initial restricted grant and its stale
       },
     });
     expect(created.status).toBe(200);
-    await page.goto(`${installation.url}/login`);
-    await page.getByLabel("Owner identifier", { exact: true }).fill(identifier);
-    await page.getByLabel("Password", { exact: true }).fill(password);
-    await page.getByRole("button", { name: "Sign in", exact: true }).click();
-    await page
-      .getByRole("link", { name: "Access Groups", exact: true })
-      .click();
-    await page
-      .getByRole("button", { name: "Inspect Policy users", exact: true })
-      .click();
+    await openOwnerPolicyGroup(page, installation.url);
     await page.getByLabel("Connection to grant", { exact: true }).click();
     await page
       .getByRole("option", { name: "Private · Memories", exact: true })
