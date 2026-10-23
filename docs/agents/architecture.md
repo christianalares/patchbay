@@ -6,7 +6,7 @@ Patchbay has one deployable server. TanStack Start serves the dashboard; Hono ex
 
 Backend services own business operations, input validation, and permission enforcement. Transport adapters verify their incoming authentication, establish a trusted request context, invoke services, and translate results/errors into the appropriate protocol. Keep HTTP, Start, and MCP response types out of shared business logic.
 
-Services must enforce permissions regardless of the entry point. Establish the Access Group from a verified Client Authorization, not a caller-supplied group ID. Check the group's current permissions when dispatching a tool call so additions, removals, and revocations apply live. Dashboard visibility and tool-list filtering do not replace dispatch checks.
+Services must enforce permissions regardless of the entry point. Establish the Access Group from a verified Client Authorization, not a caller-supplied group ID. The [tool policy contract](../design/tool-policy-contract.md) is authoritative for discovery, identity/fingerprints, classification and policy precedence, the live dispatch/revocation boundary, result/error forwarding, and cancellation. Dashboard visibility and tool-list filtering do not replace its dispatch checks.
 
 Administrative operations require owner authority. Access Group enrollment grants consumer access, not dashboard administration. The local and remote CLI use the same operations and policy rules as the dashboard, with authentication appropriate to the entry point.
 

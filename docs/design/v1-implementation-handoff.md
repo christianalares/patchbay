@@ -8,6 +8,8 @@ D2 (#3) now has a recorded [owner access and remote management contract](owner-a
 
 D3 (#4) now has a recorded [consumer OAuth and enrollment contract](consumer-oauth-contract.md) and [ADR 0014](../adr/0014-group-bound-consumer-oauth.md). Consult the live issue for gate state; selected components and public verification expectations do not establish implemented enrollment, client interoperability, or bot continuity.
 
+D4 (#5) now has a recorded [tool discovery, policy, and invocation contract](tool-policy-contract.md) and [ADR 0015](../adr/0015-tool-discovery-and-live-dispatch-policy.md). It settles identity/fingerprints, Owner classification, mode/block precedence, dispatch races, forwarding, and bounded execution, with concrete T7/T8 scenarios. Consult the live issue for gate state; no tool runtime or provider/client acceptance is claimed. D5 and D6 retain upstream-profile and catalog-trust decisions.
+
 ## Read first
 
 1. Root [AGENTS.md](../../AGENTS.md), the [delivery workflow](../agents/workflow.md), and relevant architecture/dashboard/data-access/code-style guides. `CLAUDE.md` links to the same root instructions.
