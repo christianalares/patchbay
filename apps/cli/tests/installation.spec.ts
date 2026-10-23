@@ -11,8 +11,9 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { createServer as createHttpServer } from "node:http";
-import { createServer } from "node:net";
+import { createConnection, createServer } from "node:net";
 import { join } from "node:path";
+import { tryCatch } from "@patchbay/utils";
 import Database from "better-sqlite3";
 import { expect, test } from "./installation.js";
 
@@ -430,4 +431,82 @@ test("a restart reuses the durable installation instead of creating another", as
   const restarted = installation.serve();
   await restarted.ready();
   expect(await installation.status()).toEqual(before);
+});
+
+test("shutdown is bounded with incomplete HTTP headers and restart preserves the installation", async ({
+  installation,
+}) => {
+  const server = installation.serve();
+  await server.ready();
+  const before = await installation.status();
+  const client = createConnection(installation.port, "127.0.0.1");
+  await once(client, "connect");
+  client.write("GET / HTTP/1.1\r\nHost: localhost\r\n");
+  // Let the server process another public request after the partial headers.
+  expect(await installation.status()).toEqual(before);
+  let deadline: ReturnType<typeof setTimeout> | undefined;
+
+  try {
+    const exit = await Promise.race([
+      server.stop(),
+      new Promise<never>((_resolve, reject) => {
+        deadline = setTimeout(() => {
+          reject(new Error("Shutdown did not finish within seven seconds"));
+        }, 7_000);
+      }),
+    ]);
+    expect(exit).toEqual([0, null]);
+  } finally {
+    clearTimeout(deadline);
+    client.destroy();
+  }
+
+  const restarted = installation.serve();
+  await restarted.ready();
+  expect(await installation.status()).toEqual(before);
+});
+
+test("shutdown drains an existing request while keeping installation ownership", async ({
+  installation,
+}) => {
+  const server = installation.serve();
+  await server.ready();
+  const before = await installation.status();
+  const client = createConnection(installation.port, "127.0.0.1");
+  await once(client, "connect");
+  let response = "";
+  client.on("data", (data) => {
+    response += data;
+  });
+  const received = tryCatch(() => once(client, "end"));
+  client.write(
+    "GET /api/installation/status HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n",
+  );
+  expect(await installation.status()).toEqual(before);
+
+  try {
+    const stopped = server.stop("SIGINT");
+    await expect
+      .poll(async () => {
+        const probe = createConnection(installation.port, "127.0.0.1");
+        const [error] = await tryCatch(() => once(probe, "connect"));
+        probe.destroy();
+        return error !== null;
+      })
+      .toBe(true);
+
+    const contender = await installation.serve().result();
+    expect(contender.code).toBe(1);
+    expect(JSON.parse(contender.stderr).error.code).toBe("INSTALLATION_BUSY");
+    expect(client.destroyed).toBe(false);
+
+    client.end("\r\n");
+    const [responseError] = await received;
+    expect(responseError).toBeNull();
+    expect(response).toContain("HTTP/1.1 200");
+    expect(response).toContain(JSON.stringify(before));
+    expect(await stopped).toEqual([0, null]);
+  } finally {
+    client.destroy();
+  }
 });

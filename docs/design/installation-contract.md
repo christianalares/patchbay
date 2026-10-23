@@ -20,6 +20,8 @@ After acquiring sole installation ownership, verify key/state compatibility, app
 
 The dashboard at `/` displays that snapshot through a Start server function calling the shared service directly. The Hono endpoint adapts the same service. `status` reads the live server and never opens or migrates its database. It fails clearly when the server is unavailable; JSON success goes to stdout and JSON failure to stderr.
 
+On SIGINT or SIGTERM, stop accepting connections and allow existing HTTP requests up to five seconds to finish. Then terminate remaining HTTP connections, including clients that have not completed their request headers. Release installation resources and exclusive ownership only after the HTTP server closes. A stalled client must not indefinitely prevent shutdown or restart.
+
 ## Durable storage and migrations
 
 Use SQLite through stable `better-sqlite3` and Drizzle. Avoid depending on the release-candidate `node:sqlite` API. Keep `patchbay.sqlite`, SQLite WAL/SHM files, and `installation.key` inside the data directory. Create the directory with mode 0700 and files with mode 0600; reject symlinked storage files and insecure existing permissions rather than silently changing unrelated host data. Storage must be local/durable with SQLite locking semantics; network filesystems and shared replica volumes are unsupported.
@@ -57,6 +59,7 @@ T1's approved automated seam is the built CLI launching a real server against a 
 Checked official sources on 2026-10-23:
 
 - [Node release schedule](https://github.com/nodejs/Release#release-schedule): Node 24 is an LTS line; [Node 24 SQLite](https://nodejs.org/download/release/v24.20.0/docs/api/sqlite.html) is still a release-candidate API.
+- [Node 24.21 HTTP shutdown](https://nodejs.org/download/release/v24.21.0/docs/api/http.html#servercloseallconnections): `close()` drains existing requests; after the grace period, `closeAllConnections()` terminates remaining HTTP connections. Call it after `close()` so new connections cannot race shutdown.
 - [Drizzle SQLite drivers](https://orm.drizzle.team/docs/get-started-sqlite) and [migration application](https://orm.drizzle.team/docs/migrations): supported better-sqlite3 integration and committed migration workflow. Use the installed stable API rather than the docs' optional RC examples.
 - [TanStack Start hosting](https://tanstack.com/start/latest/docs/framework/react/guide/hosting) and [server entry](https://tanstack.com/start/latest/docs/framework/react/guide/server-entry-point): one fetch-style application hosted by Node; exact build output is verified during T1.
 - [SQLite file locking](https://www.sqlite.org/lockingv3.html): exclusive database locks provide process-lifetime ownership without stale PID lock recovery.

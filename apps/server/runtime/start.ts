@@ -47,11 +47,19 @@ async function start() {
       );
     }
 
+    let shutdownTimer: ReturnType<typeof setTimeout> | undefined;
     const shutdown = () => {
-      server.close();
-      if ("closeIdleConnections" in server) {
-        server.closeIdleConnections();
+      if (shutdownTimer) {
+        return;
       }
+
+      server.close();
+      shutdownTimer = setTimeout(() => {
+        if ("closeAllConnections" in server) {
+          server.closeAllConnections();
+        }
+      }, 5_000);
+      shutdownTimer.unref();
     };
 
     process.on("SIGINT", shutdown);
@@ -60,6 +68,7 @@ async function start() {
     try {
       await once(server, "close");
     } finally {
+      clearTimeout(shutdownTimer);
       process.off("SIGINT", shutdown);
       process.off("SIGTERM", shutdown);
     }

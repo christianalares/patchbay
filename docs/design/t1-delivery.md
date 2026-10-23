@@ -41,3 +41,23 @@ One P1 finding: interrupted first initialization could leave a database that cou
 Parent inspection also found blank directory/host inputs could select an unintended directory/bind. They now fail before durable writes, with a red/green public-process regression test. Final typecheck/lint/build checks and all 16 tests passed; both reviewers confirmed zero outstanding findings in the supplied changes. The rebuilt/relocated release passed its four selected tests.
 
 Review totals: Standards 2 (worst: unvalidated fixture JSON), Spec 1 (P1: interrupted first-start recovery); all findings fixed.
+
+## Integration recheck: bounded shutdown and dependency pins
+
+Follow-up baseline: `ba2e3e1711c553965625bca2fd10b79e05b1aa6e`. The integration recheck of #10 found two additional findings in the actual checkout: Standards P3, seven server dependency ranges violated the exact-version installation contract; Spec P2, an incomplete HTTP request could keep shutdown waiting indefinitely and retain installation ownership. These corrections remain within #10; the owner-access contract from #3 is not implemented here.
+
+SIGINT/SIGTERM now stop accepting connections, allow five seconds for existing requests to drain, and terminate remaining HTTP connections after that deadline. Repeated shutdown handling does not extend the deadline. The timer is unreferenced and cleared on server closure; installation resources are released only after closure. The [installation contract](installation-contract.md#startup-and-configuration) records this boundary and the installed Node 24.21 HTTP API evidence.
+
+The public CLI/process regression sends incomplete headers and expects shutdown within seven seconds, then restarts with the same status/identity. It failed before the runtime change with `Shutdown did not finish within seven seconds` (7.9 seconds for the test), then passed after the fix (6.9 seconds including startup/restart). A second public-process check completes an existing request during SIGINT draining, verifies a contender still receives `INSTALLATION_BUSY`, and observes the original successful response and clean exit. Neither test mocks internal services or queries SQLite as an assertion.
+
+The seven dependency specifiers now exactly match their previously installed/locked versions: Base UI 1.9.0, Inter 5.3.0, class-variance-authority 0.7.1, cn 0.5.0, Lucide React 1.61.0, tw-animate-css 1.4.0, and shadcn 4.22.1. The lockfile changes only these specifiers, with no resolved-version or dependency upgrades.
+
+Verification on the same macOS arm64 / Node 24.21.0 / pnpm 12.6.0 host:
+
+- `pnpm install --frozen-lockfile`: passed after pinning.
+- `pnpm test:installation --grep 'shutdown'`: both public-process checks passed.
+- `pnpm typecheck`, `pnpm lint`, and `pnpm build`: passed.
+- `pnpm test`: all 18 CLI/HTTP/browser integration tests passed (41.7 seconds), including the two shutdown checks.
+- Documentation content/local-link check: both changed documents checked; all relative links resolve. `git diff --check`: passed.
+
+The fresh two-axis follow-up review compares the committed corrections against the follow-up baseline above. Earlier review and release evidence remains historical; these local checks do not establish native lifecycle, other platforms, provider/client interoperability, or subjective owner acceptance.
