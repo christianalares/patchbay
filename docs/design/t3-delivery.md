@@ -26,7 +26,7 @@ Manual developer QA used a separate private temporary installation through a rea
 
 ## Checks and independent review
 
-Frozen install passed on Node 24.21.0, pnpm 12.6.0, macOS arm64. Typecheck, lint and build pass. Final full-suite and committed-source independent Standards/Spec reports will be recorded below before handoff. The linked-workspace/cache pipeline is unchanged.
+Frozen install passed on Node 24.21.0, pnpm 12.6.0, macOS arm64. Typecheck, lint and build pass. Final full-suite and committed-source independent Standards/Spec reports are recorded below. The linked-workspace/cache pipeline is unchanged.
 
 Desktop/mobile recovery screenshots are produced by the public browser test. Visual inspection found no clipping at 1280×900 and 390×844. The final paths and full-suite results are recorded with final delivery evidence. Published release/platform acceptance, real provider/client behavior and subjective Owner acceptance remain separate gates.
 
@@ -61,3 +61,34 @@ Read the requested contracts, ADRs, delivery records and applicable guides. Insp
 The correction adds an explicit callback block/return, names the prompt result before defaulting, and names awaited public test responses before inspecting them. It changes no recovery behavior or test expectations. All three documented groups are addressed; independent follow-up and corrected-source final verification are recorded below.
 
 At the initial checkpoint, frozen install, typecheck, lint and build passed. `pnpm test` passed **39/39 application tests** (22 installation, 13 Owner, four recovery) in 3m16.371s orchestration, then the unchanged fresh-install/cache regression in 24.30s: five cold `MISS` tasks and five restored `HIT` tasks, with successful public Owner journeys in both builds. There was no application/cache failure. The structured-output defect described above was caught and corrected before this checkpoint.
+
+### Standards — corrected-source follow-up
+
+Pinned correction `8850b2634d91cf446165b2517614ca4e23bfd822`: **0 outstanding findings; all three original groups resolved.** Owner recovery now uses an explicit callback block and return. Identifier prompting names the awaited response before applying its fallback. Recovery tests name awaited results before inspecting or asserting them. No new documented-standard violations or judgment-only baseline smells found.
+
+Verified the exact worktree, all three refs, clean correction HEAD and both commits. Reviewed the correction diff against the previously reviewed baseline comparison. The complete baseline comparison remains seven files; `git diff --check` passed, and all 18 local documentation-link targets exist. Read-only review only; no source, Git, tracker or skill changes, and no broad tests duplicated.
+
+### Spec — corrected-source follow-up
+
+Pinned correction `8850b2634d91cf446165b2517614ca4e23bfd822`: **0 findings; initial result remains unchanged.** Verified the exact clean worktree and all supplied refs, expected two commits, and complete correction diff. Re-fetched current #12 body/comments/labels and native blocker state. #12 remained open/ready-for-agent with #11 closed; current D2/D7 remains compatible. No missing/partial requirements, unrequested scope or incorrect implementation found.
+
+The explicit transaction callback return preserves synchronous execution and error handling. The named identifier prompt preserves explicit identifiers, the existing default, empty-response fallback and unattended stdin behavior. Named test responses preserve every request, assertion and ordering. Delivery documentation keeps Standards and Spec reports distinct and records verification limits accurately. `git diff --check` passed; no mutations or duplicated application/full-suite/cache run. Earlier limits concerning future-feature preservation coverage and human acceptance still apply.
+
+## Final verification and handoff
+
+Application source ended at corrected commit `8850b2634d91cf446165b2517614ca4e23bfd822`; the final evidence update is documentation-only. On the same Node 24.21.0/pnpm 12.6.0/macOS arm64 host:
+
+- `pnpm install --frozen-lockfile` — passed before implementation; dependencies/lockfile remain unchanged.
+- `pnpm format` — passed; only the intended source/test files needed formatting.
+- `pnpm typecheck` — passed across the workspace after the correction.
+- `pnpm lint` — passed across the workspace after the correction.
+- `pnpm build` — passed after the correction.
+- `pnpm --filter @patchbay/cli test recovery.spec.ts` — **4/4 passed**, 26.2 seconds after the correction.
+- `pnpm test` — **39/39 application tests passed**, 3m16.209s orchestration; then the unchanged fresh-install/cache regression passed in 24.12s, with five cold misses, five restored hits and both public Owner journeys passing.
+- `git diff --check` and content/relative-link checks for README and this record — passed (two Markdown files, 18 relative links).
+
+Both corrected-source review axes have **0 outstanding findings**. The final application suite includes stale browser-page redirection/content clearing, old-session denial through management and auth reads, replacement browser login, old-password rejection, stable public IDs, lock/local-only/flag/password-argv refusal, missing Owner, bootstrap preservation after refused recovery and meaningful filesystem/process fault preservation/retry. No private Owner/database-row assertion or internal service mock was added.
+
+Final screenshots were inspected and copied outside the managed worktree to `/tmp/patchbay-t3-recovery-desktop.png` and `/tmp/patchbay-t3-recovery-mobile.png`. The instructions are readable without horizontal clipping at 1280×900 and 390×844. This visual inspection and the PTY check are developer QA; #40 remains subjective Owner acceptance. No release rerun was needed for this unchanged dependency/assembly pipeline; the integrator owns source-equivalence, focused integrated recovery verification and any release check.
+
+The worker made no primary-checkout, push, PR, issue or orchestration-ledger mutation. The integrator owns those actions, issue closure and the next eligible bounded issue. #22 retains Management Credentials/remote CLI/Owner credential-change coverage, #31/#32 retain backup/restore, and real provider/client/native/Owner acceptance remains separate.
