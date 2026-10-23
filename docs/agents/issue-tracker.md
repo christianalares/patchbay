@@ -12,6 +12,17 @@ The v1 planning specification is [issue #1](https://github.com/christianalares/p
 
 No project board is configured in the repository instructions. Verify board membership when a board is selected and report any access limitation rather than claiming placement succeeded.
 
+## Approved delivery labels
+
+- `question`: a decision gate. Close it with the resolved contract and supporting evidence, then update the affected decisions and dependent tickets.
+- `enhancement`: a bounded implementation slice. Its existence does not mean its unresolved contracts are settled.
+- `ready-for-agent`: add to an approved implementation slice only when its contracts and concrete test expectations are settled. Native blockers must also be closed before starting.
+- `ready-for-human`: real-world or owner acceptance. Check native blockers and external prerequisites; fixture success does not establish acceptance.
+
+Use native GitHub parent/sub-issue and blocking relationships as the canonical graph. Keep conditional adapter/authentication prerequisites explicit in issue bodies until resolved, then add the selected native dependency. Local D/T/H IDs identify the reviewed plan; use actual GitHub issue numbers for tracker references.
+
+Follow [workflow.md](workflow.md) when starting or completing a slice.
+
 ## Operations
 
 - Read: `gh issue view <number> --repo christianalares/patchbay --comments`; inspect labels, state, and assignees too.

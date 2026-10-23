@@ -1,28 +1,30 @@
 # Patchbay v1 ticket breakdown
 
-**Status: proposed for review; no child issues published.** Parent: [Patchbay v1 specification #1](https://github.com/christianalares/patchbay/issues/1). Based on its full body and comments as read on 2026-10-23; the source was last updated at 2026-10-23T10:10:46Z and has no comments.
+**Status: approved and published on 2026-10-23.** Parent: [Patchbay v1 specification #1](https://github.com/christianalares/patchbay/issues/1). Based on its full body and comments as read before publication on 2026-10-23; at that read, the source was last updated at 2026-10-23T10:10:46Z and had no comments.
 
-This draft contains **8 decision gates, 26 implementation slices, and 5 real-world/owner acceptance checks**. D, T, and H identifiers are local review IDs, not GitHub issue numbers. All 20 source user stories are covered.
+The approved plan contains **8 decision gates, 26 implementation slices, and 5 real-world/owner acceptance checks**, published as 39 child issues under #1. D, T, and H are stable planning IDs; each entry below links to its actual GitHub issue. All 20 source user stories are covered. The [implementation handoff](v1-implementation-handoff.md) contains the tracker index and starting instructions.
 
-**Review pass:** Re-ran `to-tickets` on 2026-10-23 after the skills audit and a fresh read of GitHub #1 and its comments. The published spec still matches the saved specification. The pass retained the existing scope and IDs, checked every slice against the spec and accepted ADRs, and verified the dependency graph and story coverage. Test seams, unresolved contracts, and publication conventions remain proposals for this review.
+**Review pass:** Re-ran `to-tickets` on 2026-10-23 after the skills audit and a fresh read of GitHub #1 and its comments. The published spec still matches the saved specification. The pass retained the existing scope and IDs, checked every slice against the spec and accepted ADRs, and verified the dependency graph and story coverage. The owner then approved publication of the breakdown, public testing direction, and label conventions. Unresolved contracts remain explicit decision gates; concrete seams follow those contracts.
 
-## How to review this plan
+## Delivery rules
 
 - Decision gates close with a resolved contract and evidence, not a feature claim. Research should produce a recommendation; compatible routine implementation choices need not become another product interview.
 - Implementation slices deliver a narrow working journey through the relevant UI/CLI, shared services, persistence/adapters, and tests. Workspace setup and common helpers belong to the first slice that needs them; there are no separate horizontal database, API, or shared-utils build tickets.
-- The local directory is not yet a Git checkout. T1 includes establishing the repository checkout while preserving the existing design documents; this drafting task does not initialize or push a repository.
-- The proposed primary automated seam is a running installation with temporary durable state and controlled upstream HTTP services, driven through public management/MCP interfaces and applicable browser/CLI journeys. Each slice's Verification statement below proposes its observable acceptance check.
+- Publication preparation established the Git checkout and committed the existing design documents and agent rules. T1 still owns the application workspace and runnable installation; preparing the checkout does not implement that slice.
+- The approved primary automated direction is a running installation with temporary durable state and controlled upstream HTTP services, driven through public management/MCP interfaces and applicable browser/CLI journeys. Each slice's Verification statement defines its observable checks; prerequisite decision contracts settle concrete interfaces before implementation.
 - Each management feature includes its dashboard and CLI behavior as applicable, structured output, safe errors, and retained failed form input. T13 establishes remote CLI transport/authentication; later management features extend it as they land.
 - Real provider/client tests and subjective owner acceptance are retained as explicit checks from the start. Fixture success closes only its stated automated criteria, and parent #1 remains open until the agreed implementation and real-world gates are met.
 - Dependencies are direct prerequisites rather than a delivery sequence. Later IDs can therefore be prerequisites for provider-specific work. The graph has no cycles or redundant transitive edges.
 - Conditional adapter edges and external prerequisites remain unresolved blockers. Resolve them before treating an affected slice as executable; do not guess a provider route or silently omit a real-account check.
-- Review approval is not permission to implement every issue at once. No new labels, assignments, board changes, or child issues are made by this draft.
+- The owner approved publication and preparation for implementation in a new session. Issues remain open and unassigned. Follow the live dependency frontier and the repository delivery workflow; no project board is configured.
 
 The immediate decision frontier is **D1, D4, and D6**. After D1 is resolved, T1 can become the first runnable implementation slice; the entire decision set need not finish first.
 
 ## Decision gates
 
 1. **D1 — Settle the installation and durability contract**
+
+   **GitHub issue:** [#2](https://github.com/christianalares/patchbay/issues/2)
 
    **Blocked by:** None.
 
@@ -32,6 +34,8 @@ The immediate decision frontier is **D1, D4, and D6**. After D1 is resolved, T1 
 
 2. **D2 — Settle owner access and remote management**
 
+   **GitHub issue:** [#3](https://github.com/christianalares/patchbay/issues/3)
+
    **Blocked by:** D1.
 
    **What it delivers:** Define first-owner setup, administrator sessions, local recovery authority, remote CLI authentication, origin/proxy trust, and the setup/login/recovery journeys.
@@ -39,6 +43,8 @@ The immediate decision frontier is **D1, D4, and D6**. After D1 is resolved, T1 
    **Completion evidence:** Confirm expected allowed/denied requests, recovery/session effects, and the distinction between local recovery and authenticated remote administration.
 
 3. **D3 — Settle consumer OAuth and enrollment**
+
+   **GitHub issue:** [#4](https://github.com/christianalares/patchbay/issues/4)
 
    **Blocked by:** D1.
 
@@ -48,6 +54,8 @@ The immediate decision frontier is **D1, D4, and D6**. After D1 is resolved, T1 
 
 4. **D4 — Settle tool identity, permissions, and call behavior**
 
+   **GitHub issue:** [#5](https://github.com/christianalares/patchbay/issues/5)
+
    **Blocked by:** None.
 
    **What it delivers:** Define discovery/invocation contracts, stable Connection/tool identifiers, result/error forwarding, read-only classification authority, allow/block precedence, changed-tool behavior, timeouts/cancellation, and already-dispatched calls.
@@ -55,6 +63,8 @@ The immediate decision frontier is **D1, D4, and D6**. After D1 is resolved, T1 
    **Completion evidence:** Confirm concrete policy examples, including new and changed tools, unknown classification, cached client lists, and the exact point at which revocation stops new work.
 
 5. **D5 — Settle supported upstream connection profiles**
+
+   **GitHub issue:** [#6](https://github.com/christianalares/patchbay/issues/6)
 
    **Blocked by:** D1.
 
@@ -64,6 +74,8 @@ The immediate decision frontier is **D1, D4, and D6**. After D1 is resolved, T1 
 
 6. **D6 — Settle catalog data and update trust**
 
+   **GitHub issue:** [#7](https://github.com/christianalares/patchbay/issues/7)
+
    **Blocked by:** None.
 
    **What it delivers:** Define versioned Provider Definitions and setup metadata, catalog source/provenance, compatibility rules, refresh/cache behavior, local custom definitions, and explicit application of existing Connection changes.
@@ -72,6 +84,8 @@ The immediate decision frontier is **D1, D4, and D6**. After D1 is resolved, T1 
 
 7. **D7 — Settle backup and restore security**
 
+   **GitHub issue:** [#8](https://github.com/christianalares/patchbay/issues/8)
+
    **Blocked by:** D2, D3.
 
    **What it delivers:** Choose snapshot consistency, encryption and recovery, version compatibility, stale-credential handling, revocation replay rules, and same-origin/changed-origin restoration guarantees.
@@ -79,6 +93,8 @@ The immediate decision frontier is **D1, D4, and D6**. After D1 is resolved, T1 
    **Completion evidence:** Confirm what is restored, what is invalidated, and when reauthorization is required. An old backup must not silently contradict the agreed revocation policy.
 
 8. **D8 — Choose the required provider routes and prerequisites**
+
+   **GitHub issue:** [#9](https://github.com/christianalares/patchbay/issues/9)
 
    **Blocked by:** D5.
 
@@ -90,6 +106,8 @@ The immediate decision frontier is **D1, D4, and D6**. After D1 is resolved, T1 
 
 1. **T1 — Start and inspect one Patchbay installation**
 
+   **GitHub issue:** [#10](https://github.com/christianalares/patchbay/issues/10)
+
    **Blocked by:** D1.
 
    **What it delivers:** Start the single server from the CLI and inspect readiness/setup status from the dashboard and CLI. Introduce the pnpm/Turborepo workspace and durable startup path as part of this runnable journey.
@@ -99,6 +117,8 @@ The immediate decision frontier is **D1, D4, and D6**. After D1 is resolved, T1 
    **Source user stories:** 1, 2, 16.
 
 2. **T2 — Create the owner and protect administration**
+
+   **GitHub issue:** [#11](https://github.com/christianalares/patchbay/issues/11)
 
    **Blocked by:** T1, D2.
 
@@ -110,6 +130,8 @@ The immediate decision frontier is **D1, D4, and D6**. After D1 is resolved, T1 
 
 3. **T3 — Recover administrator access locally**
 
+   **GitHub issue:** [#12](https://github.com/christianalares/patchbay/issues/12)
+
    **Blocked by:** T2.
 
    **What it delivers:** Recover owner access using the server's local CLI and return to the dashboard with the session effects agreed in D2.
@@ -119,6 +141,8 @@ The immediate decision frontier is **D1, D4, and D6**. After D1 is resolved, T1 
    **Source user stories:** 3, 16.
 
 4. **T4 — Manage a named remote MCP Connection**
+
+   **GitHub issue:** [#13](https://github.com/christianalares/patchbay/issues/13)
 
    **Blocked by:** T2, D5.
 
@@ -130,6 +154,8 @@ The immediate decision frontier is **D1, D4, and D6**. After D1 is resolved, T1 
 
 5. **T5 — Manage Access Groups and Connection grants**
 
+   **GitHub issue:** [#14](https://github.com/christianalares/patchbay/issues/14)
+
    **Blocked by:** T4.
 
    **What it delivers:** Create and manage groups and explicitly grant whole Connections using All tools. Reuse one Connection across groups and inspect the saved policy in the dashboard and CLI.
@@ -139,6 +165,8 @@ The immediate decision frontier is **D1, D4, and D6**. After D1 is resolved, T1 
    **Source user stories:** 8, 16.
 
 6. **T6 — Enroll independent OAuth clients into a group**
+
+   **GitHub issue:** [#15](https://github.com/christianalares/patchbay/issues/15)
 
    **Blocked by:** T5, D3.
 
@@ -150,6 +178,8 @@ The immediate decision frontier is **D1, D4, and D6**. After D1 is resolved, T1 
 
 7. **T7 — Discover and invoke permitted tools through MCP**
 
+   **GitHub issue:** [#16](https://github.com/christianalares/patchbay/issues/16)
+
    **Blocked by:** T6, D4.
 
    **What it delivers:** Search tools and invoke the intended Connection through the agreed MCP contract. Apply current Connection grants at dispatch and forward results/errors according to D4.
@@ -159,6 +189,8 @@ The immediate decision frontier is **D1, D4, and D6**. After D1 is resolved, T1 
    **Source user stories:** 12, 15.
 
 8. **T8 — Apply live per-tool policies**
+
+   **GitHub issue:** [#17](https://github.com/christianalares/patchbay/issues/17)
 
    **Blocked by:** T7.
 
@@ -170,6 +202,8 @@ The immediate decision frontier is **D1, D4, and D6**. After D1 is resolved, T1 
 
 9. **T9 — Revoke one Client Authorization**
 
+   **GitHub issue:** [#18](https://github.com/christianalares/patchbay/issues/18)
+
    **Blocked by:** T7.
 
    **What it delivers:** Revoke a listed client from the dashboard or CLI while other clients in the group continue to work.
@@ -179,6 +213,8 @@ The immediate decision frontier is **D1, D4, and D6**. After D1 is resolved, T1 
    **Source user stories:** 13, 16.
 
 10. **T10 — Reset an Access Group's access**
+
+   **GitHub issue:** [#19](https://github.com/christianalares/patchbay/issues/19)
 
    **Blocked by:** T7.
 
@@ -190,6 +226,8 @@ The immediate decision frontier is **D1, D4, and D6**. After D1 is resolved, T1 
 
 11. **T11 — Inspect metadata-only Activity with retention**
 
+   **GitHub issue:** [#20](https://github.com/christianalares/patchbay/issues/20)
+
    **Blocked by:** T7.
 
    **What it delivers:** View call time, group/client, Connection/tool, outcome, and duration in Activity and the CLI, with 30-day retention.
@@ -199,6 +237,8 @@ The immediate decision frontier is **D1, D4, and D6**. After D1 is resolved, T1 
    **Source user stories:** 18, 16.
 
 12. **T12 — Use the CLI as a consumer and continue unattended**
+
+   **GitHub issue:** [#21](https://github.com/christianalares/patchbay/issues/21)
 
    **Blocked by:** T7.
 
@@ -210,6 +250,8 @@ The immediate decision frontier is **D1, D4, and D6**. After D1 is resolved, T1 
 
 13. **T13 — Administer an instance with a remote CLI**
 
+   **GitHub issue:** [#22](https://github.com/christianalares/patchbay/issues/22)
+
    **Blocked by:** T4.
 
    **What it delivers:** Authenticate as owner against a remote target and use the same management operations as the dashboard/local CLI. New operations must extend both local and remote management as they land.
@@ -219,6 +261,8 @@ The immediate decision frontier is **D1, D4, and D6**. After D1 is resolved, T1 
    **Source user stories:** 16, 17.
 
 14. **T14 — Connect an OpenAPI-described service**
+
+   **GitHub issue:** [#23](https://github.com/christianalares/patchbay/issues/23)
 
    **Blocked by:** T7.
 
@@ -230,6 +274,8 @@ The immediate decision frontier is **D1, D4, and D6**. After D1 is resolved, T1 
 
 15. **T15 — Authorize and maintain an upstream OAuth Connection**
 
+   **GitHub issue:** [#24](https://github.com/christianalares/patchbay/issues/24)
+
    **Blocked by:** T4.
 
    **What it delivers:** Connect an OAuth-protected upstream service, retain credentials on the server, refresh valid grants, and reconnect after grant failure while preserving independent named accounts.
@@ -239,6 +285,8 @@ The immediate decision frontier is **D1, D4, and D6**. After D1 is resolved, T1 
    **Source user stories:** 4, 6, 17.
 
 16. **T16 — Guide OAuth app setup and copy an agent prompt**
+
+   **GitHub issue:** [#25](https://github.com/christianalares/patchbay/issues/25)
 
    **Blocked by:** T15, D6.
 
@@ -250,6 +298,8 @@ The immediate decision frontier is **D1, D4, and D6**. After D1 is resolved, T1 
 
 17. **T17 — Discover catalog providers with offline availability**
 
+   **GitHub issue:** [#26](https://github.com/christianalares/patchbay/issues/26)
+
    **Blocked by:** T4, D6.
 
    **What it delivers:** Browse a versioned cached catalog, automatically discover compatible additions, and create Connections from supported definitions while existing cached definitions work during catalog outages.
@@ -260,6 +310,8 @@ The immediate decision frontier is **D1, D4, and D6**. After D1 is resolved, T1 
 
 18. **T18 — Review and apply provider setup updates**
 
+   **GitHub issue:** [#27](https://github.com/christianalares/patchbay/issues/27)
+
    **Blocked by:** T17.
 
    **What it delivers:** Show pending definition changes and let the owner explicitly apply endpoint/auth setup changes to an existing Connection through the dashboard or CLI.
@@ -269,6 +321,8 @@ The immediate decision frontier is **D1, D4, and D6**. After D1 is resolved, T1 
    **Source user stories:** 19, 16, 17.
 
 19. **T19 — Add the Notion connection journey**
+
+   **GitHub issue:** [#28](https://github.com/christianalares/patchbay/issues/28)
 
    **Blocked by:** T7, T16, T17, D8.
 
@@ -282,6 +336,8 @@ The immediate decision frontier is **D1, D4, and D6**. After D1 is resolved, T1 
 
 20. **T20 — Add the Gmail connection journey**
 
+   **GitHub issue:** [#29](https://github.com/christianalares/patchbay/issues/29)
+
    **Blocked by:** T7, T16, T17, D8.
 
    **Unresolved conditional blocker:** Add T14 if D8 selects the OpenAPI route.
@@ -293,6 +349,8 @@ The immediate decision frontier is **D1, D4, and D6**. After D1 is resolved, T1 
    **Source user stories:** 4, 6, 7.
 
 21. **T21 — Add the Calendar connection journey**
+
+   **GitHub issue:** [#30](https://github.com/christianalares/patchbay/issues/30)
 
    **Blocked by:** T7, T16, T17, D8.
 
@@ -306,6 +364,8 @@ The immediate decision frontier is **D1, D4, and D6**. After D1 is resolved, T1 
 
 22. **T22 — Export an encrypted installation backup**
 
+   **GitHub issue:** [#31](https://github.com/christianalares/patchbay/issues/31)
+
    **Blocked by:** T9, T10, T15, D7.
 
    **What it delivers:** Export a consistent encrypted CLI backup including required Connection credentials/key material, groups, owner state, and relevant authorization/revocation state according to D7.
@@ -315,6 +375,8 @@ The immediate decision frontier is **D1, D4, and D6**. After D1 is resolved, T1 
    **Source user stories:** 20, 16.
 
 23. **T23 — Restore and migrate an installation safely**
+
+   **GitHub issue:** [#32](https://github.com/christianalares/patchbay/issues/32)
 
    **Blocked by:** T22.
 
@@ -326,6 +388,8 @@ The immediate decision frontier is **D1, D4, and D6**. After D1 is resolved, T1 
 
 24. **T24 — Operate the macOS background service**
 
+   **GitHub issue:** [#33](https://github.com/christianalares/patchbay/issues/33)
+
    **Blocked by:** T1.
 
    **What it delivers:** Install and manage the macOS background service from the CLI, including status/start/stop/restart/uninstall and the startup behavior chosen in D1. Use the [platform-selected service-manager boundary](../agents/architecture.md#native-service-management), implementing only the macOS backend. Linux and other native service backends are deferred.
@@ -336,6 +400,8 @@ The immediate decision frontier is **D1, D4, and D6**. After D1 is resolved, T1 
 
 25. **T25 — Run a durable Docker installation**
 
+   **GitHub issue:** [#34](https://github.com/christianalares/patchbay/issues/34)
+
    **Blocked by:** T4.
 
    **What it delivers:** Build the selected versioned image and Compose setup so another operator can start the same server with persistent database/key state and configured origin.
@@ -345,6 +411,8 @@ The immediate decision frontier is **D1, D4, and D6**. After D1 is resolved, T1 
    **Source user stories:** 1, 4.
 
 26. **T26 — Offer and verify a Railway template**
+
+   **GitHub issue:** [#35](https://github.com/christianalares/patchbay/issues/35)
 
    **Blocked by:** T25.
 
@@ -362,6 +430,8 @@ These are explicitly separate from agent implementation completion and retain th
 
 1. **H1 — Verify the real bank-statements and memories MCPs**
 
+   **GitHub issue:** [#36](https://github.com/christianalares/patchbay/issues/36)
+
    **Blocked by:** T7.
 
    **Unresolved conditional blocker:** Add T15 if either service requires upstream OAuth.
@@ -374,6 +444,8 @@ These are explicitly separate from agent implementation completion and retain th
 
 2. **H2 — Verify Notion Private and Notion Work**
 
+   **GitHub issue:** [#37](https://github.com/christianalares/patchbay/issues/37)
+
    **Blocked by:** T19.
 
    **External prerequisite:** Two intended Notion accounts/resource grants and operator consent.
@@ -383,6 +455,8 @@ These are explicitly separate from agent implementation completion and retain th
    **Verification:** Record actual account/grant behavior and isolation evidence. Fixture success in T19 does not close this check.
 
 3. **H3 — Verify Gmail and Calendar for the intended account**
+
+   **GitHub issue:** [#38](https://github.com/christianalares/patchbay/issues/38)
 
    **Blocked by:** T20, T21.
 
@@ -394,6 +468,8 @@ These are explicitly separate from agent implementation completion and retain th
 
 4. **H4 — Verify the client matrix and a real unattended consumer**
 
+   **GitHub issue:** [#39](https://github.com/christianalares/patchbay/issues/39)
+
    **Blocked by:** T8, T9, T10, T12.
 
    **External prerequisite:** Claude Code, Cursor, Raycast, ChatGPT, a selected bot/client runtime, and the required reachable deployment/accounts.
@@ -403,6 +479,8 @@ These are explicitly separate from agent implementation completion and retain th
    **Verification:** Record each tested client/version and reachability route, including cloud access, plus separate bot restart evidence. Keep failed or unavailable matrix rows visibly open.
 
 5. **H5 — Accept the dashboard, CLI, and native lifecycle experience**
+
+   **GitHub issue:** [#40](https://github.com/christianalares/patchbay/issues/40)
 
    **Blocked by:** T3, T8, T11, T12, T13, T18, T23, T24, T19, T20, T21.
 
@@ -414,7 +492,7 @@ These are explicitly separate from agent implementation completion and retain th
 
 ## User-story coverage
 
-This is proposed coverage, not implementation or acceptance evidence. The entries above retain the detailed delivery and verification expectations.
+This records approved scope coverage, not implementation or acceptance evidence. The entries above retain the detailed delivery and verification expectations.
 
 | Spec story | Journey | Implementation slices |
 | --- | --- | --- |
@@ -441,14 +519,10 @@ This is proposed coverage, not implementation or acceptance evidence. The entrie
 
 Real-world release scenarios remain explicit in H1–H4, and owner UX/native-lifecycle acceptance remains in H5. Those checks do not collapse into fixture success.
 
-## Decisions before publication
+## Publication status
 
-Review whether the slices are the right size, whether every blocking edge is necessary, and which entries should be merged or split. Exact public test seams and observable criteria are proposed here for approval, not reported as implemented tests.
+The owner approved the breakdown and requested completion of publication and handoff preparation on 2026-10-23. All 39 child issues were created in dependency order under parent #1, with 69 native blocking links and 110 unchecked acceptance criteria. Issue bodies, titles, labels, open/unassigned state, native parent links, and blocker sets were read back and verified. Cross-references use actual issue identifiers; conditional adapter/authentication blockers remain explicit until resolved.
 
-If approved, publish individual child issues under parent #1 in dependency order, with native parent/child and blocking links where supported. Retain conditional/decision gates visibly until they are settled, and apply an execution-ready label only to approved bounded slices whose contracts and test seams are settled.
+Decision gates use `question`; implementation slices use `enhancement`; real-world/owner acceptance uses `ready-for-human`. The `ready-for-agent` label is available, but no implementation slice received it while its prerequisite decision contracts remain unresolved. See the [tracker conventions](../agents/issue-tracker.md) for promotion rules.
 
-The tracker currently defines a `spec` label but no execution-ready label mapping; `triage` is absent and no triage setup is required for this draft. Proposed publication convention: use `ready-for-agent` for approved, bounded implementation slices with settled contracts/test seams, and `ready-for-human` for the real-world/subjective acceptance checks. Native blocking links still determine the executable frontier; an unresolved decision or conditional adapter edge prevents a slice being marked ready. Decision gates can use the existing `question` label. These conventions are part of this review, and no labels have been created.
-
-No project board is configured, and the last lookup could not verify membership because the CLI credentials lack `read:project`; do not claim board placement succeeded.
-
-Publication does not close parent #1, migrate the tracker, initialize an application, or grant deployment authority beyond the specific work later selected.
+No project board is configured and no board placement is claimed. Parent #1 remains open. Publication does not establish application implementation, provider interoperability, deployment success, or owner acceptance.

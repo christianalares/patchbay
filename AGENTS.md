@@ -26,6 +26,8 @@ Read the applicable guide before changing that area. Keep a single authoritative
 
 The repository currently records design decisions; there is no application scaffold or installed toolchain. The accepted conventions do not themselves authorize implementation of the full product. Exact versions, auth-library selection, package layout, page flows, and visual tuning belong to implementation planning within the agreed scope.
 
+For implementation sessions, read the [delivery workflow](docs/agents/workflow.md) and [implementation handoff](docs/design/v1-implementation-handoff.md). Work from the approved published issue graph and its live blockers.
+
 Use official documentation and the installed version's APIs when implementing a library integration. Do not copy an older reference-project API and assume it still applies. Generate supported UI primitives through the official CLI/registry.
 
 Verify meaningful behavior and security boundaries when implementing them. Run the available type, lint, and relevant test checks; do not invent commands that the repository does not provide. Avoid tests that merely mirror trivial implementation or formatting. Documentation-only changes need a content and link check.
