@@ -141,3 +141,52 @@ The final full suite ran against application/test source at `a876ae3b29b1b9da197
 `pnpm install --frozen-lockfile` passed (up to date, 19 ms). `pnpm typecheck`, `pnpm lint`, and `pnpm build` passed; their final pre-suite runs used existing Turbo results and elapsed 0.09, 0.16 and 0.08 seconds respectively. The full suite additionally exercised restored builds through the dedicated fresh-install cache regression.
 
 After the test-only screenshot routing correction, `pnpm typecheck` and `pnpm lint` passed again (0.39 and 0.27 seconds, one affected task executed in each); the focused browser case passed **1/1 in 6.6 seconds**. Application source remained identical to the reviewed/full-suite commit, so the full suite was not repeated for this output-path change. Same-axis committed-delta follow-ups and release evidence follow below.
+
+## Screenshot-routing Standards follow-up
+
+Reviewed `d0626167fbf50dfa3da41df20b8b6bd629aba998` against original baseline `9be0ecdbcfb722bf513766836209b8a0b07d62d5`.
+
+Actual shell access, assigned `pwd`, refs and clean status verified before/after. The required original-baseline diff remains nonempty: 56 files, with commits `b5cb680`, `7f48da1`, `a876ae3`, and `d062616`.
+
+**Outstanding documented breaches: none found. Outstanding Fowler heuristics: none actionable found.**
+
+The complete delta since the previous review changes only the browser test and delivery record:
+
+- `apps/cli/tests/connections.spec.ts:432,630,649` receives `testInfo` and routes both screenshots through `testInfo.outputPath(...)`. Assertions and application behavior are unchanged. `git check-ignore` confirms the resulting test-results location is ignored.
+- `docs/design/t4-delivery.md` preserves prior reviews and records the full-suite commit separately from verification after the output-path correction.
+
+The delta introduces no regression against the repository standards or any of the twelve Fowler heuristics. Application source and the previously cleared findings remain unchanged.
+
+No edits, installations, tests, commits or tracker writes performed. Recorded test results were inspected, not independently rerun. Tooling-enforced issues excluded; no Spec-axis conclusion.
+
+## Screenshot-routing Spec follow-up
+
+**Zero outstanding Spec findings.**
+
+The delta adds Playwright `testInfo` and routes both browser screenshots through `testInfo.outputPath`. Captures remain available as test artifacts while routine runs avoid overwriting committed QA images with random fixture IDs and ports. Browser actions and assertions are unchanged.
+
+Application source and D1/D2/D4/D5 contracts are identical to the cleared `a876ae3` checkpoint. The earlier metadata, byte-bound, Provider-grouping and probe-admission corrections remain unchanged. No missing requirement, scope creep or incorrect behavior found.
+
+Delivery documentation preserves the independent reports and distinguishes recorded full-suite results, focused verification and remaining release evidence.
+
+Reviewed clean HEAD **`d0626167fbf50dfa3da41df20b8b6bd629aba998`** against original baseline **`9be0ecdbcfb722bf513766836209b8a0b07d62d5`**, including all four commits and the nonempty 56-file comparison.
+
+Actual shell tools verified the assigned worktree, refs and clean status before/after. Inspected the complete two-file delta, Playwright configuration and ignore rules; confirmed capture outputs are ignored. `git diff --check` passed.
+
+Re-fetched live #13 with comments/labels, relevant parent #1 content/latest comment and native blockers using explicit repository targeting. #13 and #1 remain open; #11/#6 are closed.
+
+No additional tests or builds run for this output-routing delta. No edits, installations, commits or tracker writes.
+
+## Release and extracted-runtime verification
+
+`pnpm release` passed in **74.79 seconds** at `d0626167fbf50dfa3da41df20b8b6bd629aba998`. The application, package, lockfile and build inputs are identical to the reviewed/full-suite `a876ae3` commit; the intervening change only routes test captures and records evidence. Assembly deployed production dependencies with pnpm 12.6.0 and included the new MCP/Ajv/schema-worker runtime.
+
+The retained archive is `release/patchbay-0.1.0-darwin-arm64.tar.gz` (**253,377,626 bytes**), SHA-256 **`c3637a907053e88655520f3951986720c89bda5c54ed4953807b1221b557f553`**. The integrator received its exact absolute path and source commit and will preserve it before worktree cleanup. The archive has not been published.
+
+Extracted that archive into `release/t4-extracted-final/` and audited every symlink: **all 1,163 resolve within the extracted release**, with no missing target. Both server and CLI copies of `tool-preparation-worker.js` are present. The extracted `bin/patchbay --help` runs successfully.
+
+With `PATCHBAY_TEST_CLI` set to the extracted CLI entry, the independent-static-credentials/restart and full dashboard management cases passed **2/2 in 12.0 seconds** (12.44 seconds command elapsed). These use controlled upstream traffic and the packaged server/dependencies/worker; no development installation packages are used by the launched runtime. Both tracked QA images remained unchanged.
+
+README and this delivery record passed relative-file/anchor checks (15 and 4 references respectively), and `git diff --check` passed. The final evidence-only commit changes no reviewed application or test source.
+
+This release was executed on Darwin arm64 with Node 24.21.0. Other platform archives were not assembled or claimed. Browser checks are developer QA; #40 Owner acceptance remains separate. Later consumer discovery/dispatch, upstream OAuth, catalog, OpenAPI and online bearer-management work remains with its assigned issues. This worker performs no tracker closure, push, PR, merge, deployment or publication.
