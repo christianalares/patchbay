@@ -136,3 +136,36 @@ request-body cases give deterministic revoke-before-later-work evidence. Existin
 T6/T7/T8 tests retain crash/expiry/protocol/capacity/bounded-execution coverage.
 Controlled clients and fixtures do not prove real-provider or named-client
 interoperability, public hosting, native lifecycle or human acceptance.
+
+## Independent reviews and fixes
+
+Clean implementation checkpoint `1a2eb9b0b5e7a928e637bd6a37bf320ed53888d3`
+contains the nonempty 18-file comparison from the fixed baseline and one issue
+commit. Exactly two fresh actual-tool read-only agents reviewed it in parallel;
+Standards received the complete source inventory and all twelve labeled Fowler
+heuristics, repository overrides and tooling exclusions. Spec independently read
+the live issue/parent/native blocker and relevant contracts. No tracked edits
+were made until both original reports returned. Preserve the original axes
+separately:
+
+- [Original Standards report](t9-review-standards-original.md): one documented
+  readability finding, affecting two multiline test callbacks.
+- [Original Spec report](t9-review-spec-original.md): one P2 contract finding,
+  consumed credential artifacts were removed by the inherited revocation helper
+  before their original expiry. No other missing/wrong behavior or scope creep
+  was found.
+
+Both callbacks now use explicit blocks/returns. Family revocation now deletes
+unconsumed or already-expired protocol records while retaining still-unexpired
+consumed records and their unchanged deadlines. The authorization tombstone and
+durable binding checks deny all those retained credentials; Grant removal and
+unconsumed descendants remain revoked. Existing expiry cleanup removes retained
+artifacts after expiry. This also applies consistently to the existing protocol
+revocation/replay paths through the shared helper.
+
+No artificial public RED is claimed for private artifact retention, which is
+not externally distinguishable once the tombstone denies access. No private-row
+test or trivial source-text test was added. Source review checks that retention
+predicate; the existing meaningful public lineage, replay, sibling and expiry
+cases verify that preserved artifacts cannot regain authority. Verification of
+both affected public files and exact-delta same-axis follow-ups follow below.

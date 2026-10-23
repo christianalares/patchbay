@@ -1,5 +1,5 @@
 import { OperationError } from "@patchbay/utils";
-import { and, eq, gt, isNull, lt } from "drizzle-orm";
+import { and, eq, gt, isNull, lt, or } from "drizzle-orm";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import { z } from "zod";
 import type { consumerSecrets } from "./consumer-secrets.js";
@@ -116,9 +116,15 @@ export function consumerRecords(
     revoke(grantId: string) {
       db.delete(consumerRecord)
         .where(
-          eq(
-            consumerRecord.grantId,
-            secrets.index(`grant:${namespace()}`, grantId),
+          and(
+            eq(
+              consumerRecord.grantId,
+              secrets.index(`grant:${namespace()}`, grantId),
+            ),
+            or(
+              isNull(consumerRecord.consumedAt),
+              lt(consumerRecord.expiresAt, Date.now()),
+            ),
           ),
         )
         .run();

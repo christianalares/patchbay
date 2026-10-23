@@ -524,10 +524,10 @@ for (const phase of ["discovery", "SDK preparation"] as const) {
       }
       const pending = h.call();
       await expect
-        .poll(
-          () =>
-            h.upstream.calls.filter((call) => call.method === method).length,
-        )
+        .poll(() => {
+          return h.upstream.calls.filter((call) => call.method === method)
+            .length;
+        })
         .toBe(before + (phase === "discovery" ? 1 : 2));
       const revoked = await h.revoke();
       expect(revoked.status).toBe(200);
@@ -633,10 +633,11 @@ test("dashboard confirms the exact grant and retains its selection on a failed r
     await expect(confirmation).toContainText(h.authorization.id);
     const restarted = h.serve();
     await restarted.ready();
-    const submitted = page.waitForRequest(
-      (request) =>
-        request.url().includes("/_serverFn/") && request.method() === "POST",
-    );
+    const submitted = page.waitForRequest((request) => {
+      return (
+        request.url().includes("/_serverFn/") && request.method() === "POST"
+      );
+    });
     await confirmation
       .getByRole("button", { name: "Confirm revocation", exact: true })
       .click();
