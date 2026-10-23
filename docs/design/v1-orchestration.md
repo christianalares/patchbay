@@ -14,7 +14,9 @@ The orchestrator and a fresh worker probe verified working shell tools with `dan
 | --- | --- | --- |
 | [#2](https://github.com/christianalares/patchbay/issues/2) | Closed decision gate | Owner-approved key custody and LaunchAgent lifecycle; [installation contract](installation-contract.md), [ADR 0012](../adr/0012-installation-key-custody-and-lifecycle.md), commit `8631fd8` |
 | [#10](https://github.com/christianalares/patchbay/issues/10) | Implemented on the integration branch | [T1 delivery record](t1-delivery.md), commits `aebb8b1` and `5e29a99`; live tracker records final completion evidence |
-| [#3](https://github.com/christianalares/patchbay/issues/3) | Worker dispatched | Isolated checkout starting at `5e29a99`; owner access and remote management contract |
+| [#3](https://github.com/christianalares/patchbay/issues/3) | Recorded decision integrated | [Owner access contract](owner-access-contract.md), [ADR 0013](../adr/0013-local-owner-bootstrap-and-separate-management-credentials.md), commit `ba2e3e1`; 21 public verification scenarios and 21 local links checked |
+
+Current worker: #10 review fixes, isolated checkout from `ba2e3e1`. An integration recheck reproduced unbounded shutdown with an incomplete HTTP request. Fresh actual-checkout reviewers reported one Standards finding (dependency ranges conflict with the accepted pinning rule) and one Spec finding (unbounded shutdown). The full existing suite passed 16/16 on rerun after one intermittent browser shutdown timeout; those results do not establish the pending fix.
 
 The orchestrator reads current issue bodies, comments, and native blockers again before selecting each successor. Decision gates close with recorded contracts and evidence. Implementation slices close with verified behavior, checks, and review. Completed work is integrated before another implementation worker starts.
 
