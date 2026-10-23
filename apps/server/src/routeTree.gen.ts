@@ -9,9 +9,18 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
+import { Route as ProtectedRouteRouteImport } from './routes/_protected/route'
 import { Route as PublicRouteRouteImport } from './routes/_public/route'
 import { Route as PublicIndexRouteImport } from './routes/_public/index'
+import { Route as ProtectedConnectionsIndexRouteImport } from './routes/_protected/connections/index'
+import { Route as PublicLoginIndexRouteImport } from './routes/_public/login/index'
+import { Route as PublicRecoveryIndexRouteImport } from './routes/_public/recovery/index'
+import { Route as PublicSetupIndexRouteImport } from './routes/_public/setup/index'
 
+const ProtectedRouteRoute = ProtectedRouteRouteImport.update({
+  id: '/_protected',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PublicRouteRoute = PublicRouteRouteImport.update({
   id: '/_public',
   getParentRoute: () => rootRouteImport,
@@ -21,32 +30,82 @@ const PublicIndexRoute = PublicIndexRouteImport.update({
   path: '/',
   getParentRoute: () => PublicRouteRoute,
 } as any)
+const ProtectedConnectionsIndexRoute =
+  ProtectedConnectionsIndexRouteImport.update({
+    id: '/connections/',
+    path: '/connections/',
+    getParentRoute: () => ProtectedRouteRoute,
+  } as any)
+const PublicLoginIndexRoute = PublicLoginIndexRouteImport.update({
+  id: '/login/',
+  path: '/login/',
+  getParentRoute: () => PublicRouteRoute,
+} as any)
+const PublicRecoveryIndexRoute = PublicRecoveryIndexRouteImport.update({
+  id: '/recovery/',
+  path: '/recovery/',
+  getParentRoute: () => PublicRouteRoute,
+} as any)
+const PublicSetupIndexRoute = PublicSetupIndexRouteImport.update({
+  id: '/setup/',
+  path: '/setup/',
+  getParentRoute: () => PublicRouteRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof PublicIndexRoute
+  '/connections/': typeof ProtectedConnectionsIndexRoute
+  '/login/': typeof PublicLoginIndexRoute
+  '/recovery/': typeof PublicRecoveryIndexRoute
+  '/setup/': typeof PublicSetupIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof PublicIndexRoute
+  '/connections': typeof ProtectedConnectionsIndexRoute
+  '/login': typeof PublicLoginIndexRoute
+  '/recovery': typeof PublicRecoveryIndexRoute
+  '/setup': typeof PublicSetupIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
+  '/_protected': typeof ProtectedRouteRouteWithChildren
   '/_public': typeof PublicRouteRouteWithChildren
   '/_public/': typeof PublicIndexRoute
+  '/_protected/connections/': typeof ProtectedConnectionsIndexRoute
+  '/_public/login/': typeof PublicLoginIndexRoute
+  '/_public/recovery/': typeof PublicRecoveryIndexRoute
+  '/_public/setup/': typeof PublicSetupIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/'
+  fullPaths: '/' | '/connections/' | '/login/' | '/recovery/' | '/setup/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/'
-  id: '__root__' | '/_public' | '/_public/'
+  to: '/' | '/connections' | '/login' | '/recovery' | '/setup'
+  id:
+    | '__root__'
+    | '/_protected'
+    | '/_public'
+    | '/_public/'
+    | '/_protected/connections/'
+    | '/_public/login/'
+    | '/_public/recovery/'
+    | '/_public/setup/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
+  ProtectedRouteRoute: typeof ProtectedRouteRouteWithChildren
   PublicRouteRoute: typeof PublicRouteRouteWithChildren
 }
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
+    '/_protected': {
+      id: '/_protected'
+      path: ''
+      fullPath: '/'
+      preLoaderRoute: typeof ProtectedRouteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_public': {
       id: '/_public'
       path: ''
@@ -61,15 +120,61 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PublicIndexRouteImport
       parentRoute: typeof PublicRouteRoute
     }
+    '/_protected/connections/': {
+      id: '/_protected/connections/'
+      path: '/connections'
+      fullPath: '/connections/'
+      preLoaderRoute: typeof ProtectedConnectionsIndexRouteImport
+      parentRoute: typeof ProtectedRouteRoute
+    }
+    '/_public/login/': {
+      id: '/_public/login/'
+      path: '/login'
+      fullPath: '/login/'
+      preLoaderRoute: typeof PublicLoginIndexRouteImport
+      parentRoute: typeof PublicRouteRoute
+    }
+    '/_public/recovery/': {
+      id: '/_public/recovery/'
+      path: '/recovery'
+      fullPath: '/recovery/'
+      preLoaderRoute: typeof PublicRecoveryIndexRouteImport
+      parentRoute: typeof PublicRouteRoute
+    }
+    '/_public/setup/': {
+      id: '/_public/setup/'
+      path: '/setup'
+      fullPath: '/setup/'
+      preLoaderRoute: typeof PublicSetupIndexRouteImport
+      parentRoute: typeof PublicRouteRoute
+    }
   }
 }
 
+interface ProtectedRouteRouteChildren {
+  ProtectedConnectionsIndexRoute: typeof ProtectedConnectionsIndexRoute
+}
+
+const ProtectedRouteRouteChildren: ProtectedRouteRouteChildren = {
+  ProtectedConnectionsIndexRoute: ProtectedConnectionsIndexRoute,
+}
+
+const ProtectedRouteRouteWithChildren = ProtectedRouteRoute._addFileChildren(
+  ProtectedRouteRouteChildren,
+)
+
 interface PublicRouteRouteChildren {
   PublicIndexRoute: typeof PublicIndexRoute
+  PublicLoginIndexRoute: typeof PublicLoginIndexRoute
+  PublicRecoveryIndexRoute: typeof PublicRecoveryIndexRoute
+  PublicSetupIndexRoute: typeof PublicSetupIndexRoute
 }
 
 const PublicRouteRouteChildren: PublicRouteRouteChildren = {
   PublicIndexRoute: PublicIndexRoute,
+  PublicLoginIndexRoute: PublicLoginIndexRoute,
+  PublicRecoveryIndexRoute: PublicRecoveryIndexRoute,
+  PublicSetupIndexRoute: PublicSetupIndexRoute,
 }
 
 const PublicRouteRouteWithChildren = PublicRouteRoute._addFileChildren(
@@ -77,6 +182,7 @@ const PublicRouteRouteWithChildren = PublicRouteRoute._addFileChildren(
 )
 
 const rootRouteChildren: RootRouteChildren = {
+  ProtectedRouteRoute: ProtectedRouteRouteWithChildren,
   PublicRouteRoute: PublicRouteRouteWithChildren,
 }
 export const routeTree = rootRouteImport

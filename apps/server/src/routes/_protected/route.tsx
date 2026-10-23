@@ -1,0 +1,70 @@
+import { tryCatch } from "@patchbay/utils";
+import { useMutation } from "@tanstack/react-query";
+import {
+  createFileRoute,
+  Link,
+  Outlet,
+  redirect,
+  useNavigate,
+} from "@tanstack/react-router";
+import { Icon } from "../../components/icon";
+import { Button } from "../../components/ui/button";
+import { OwnerRequestError } from "../../lib/owner-client";
+import { mutationOptions } from "../../mutations";
+import { queryOptions } from "../../queries";
+
+export const Route = createFileRoute("/_protected")({
+  beforeLoad: async ({ context }) => {
+    const [error] = await tryCatch(() =>
+      context.queryClient.fetchQuery(queryOptions.owner.current()),
+    );
+    if (error instanceof OwnerRequestError && error.code === "UNAUTHORIZED") {
+      context.queryClient.removeQueries({
+        predicate: (query) => query.meta?.protected === true,
+      });
+      throw redirect({ to: "/login", search: { returnTo: "/connections" } });
+    }
+    if (error) {
+      throw error;
+    }
+  },
+  errorComponent: () => (
+    <p role="alert">
+      Owner access could not be confirmed. Reload to try again.
+    </p>
+  ),
+  component: ProtectedLayout,
+});
+function ProtectedLayout() {
+  const navigate = useNavigate();
+  const logoutOwnerMutation = useMutation(mutationOptions.owner.logout());
+  return (
+    <div className="mx-auto max-w-5xl px-6 py-10">
+      <header className="mb-10 flex flex-wrap items-center justify-between gap-4 border-b pb-6">
+        <Link to="/connections" className="text-xl font-semibold">
+          Patchbay
+        </Link>
+        <Button
+          variant="outline"
+          disabled={logoutOwnerMutation.isPending}
+          onClick={() =>
+            logoutOwnerMutation.mutate(undefined, {
+              onSuccess: () => {
+                void navigate({ to: "/login" });
+              },
+            })
+          }
+        >
+          <Icon name="logout" />
+          {logoutOwnerMutation.isPending ? "Signing out…" : "Sign out"}
+        </Button>
+      </header>
+      {logoutOwnerMutation.error && (
+        <p role="alert" className="mb-5 text-destructive">
+          {logoutOwnerMutation.error.message}
+        </p>
+      )}
+      <Outlet />
+    </div>
+  );
+}

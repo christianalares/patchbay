@@ -17,11 +17,12 @@
   },
   "dependencies": {
     "@patchbay/contracts": "workspace:*",
+    "@patchbay/services": "workspace:*",
     "@patchbay/utils": "workspace:*"
   },
   "devDependencies": {
     "@patchbay/server": "workspace:*",
-    "better-sqlite3": "13.0.3",
-    "@types/better-sqlite3": "9.6.0"
+    "@types/better-sqlite3": "9.6.0",
+    "better-sqlite3": "13.0.3"
   }
 }

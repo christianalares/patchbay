@@ -2,7 +2,7 @@
 
 Patchbay is a self-hosted MCP toolbox for named external-service Connections, shared through live Access Group policies. One server will provide a browser dashboard, management endpoints, and an MCP interface, with CLI administration.
 
-The first slice starts one durable installation and reports its readiness and owner-setup status in the browser and CLI. Owner login, Connection management, MCP/OAuth, native service control, and container packaging follow their published issues.
+The runnable workspace starts one durable installation, creates its single Owner through local CLI or private-code browser setup, and protects dashboard/management access with persisted password sessions. Connection management, consumer MCP/OAuth, local recovery, remote CLI credentials, native service control, and container packaging follow their published issues.
 
 ## Run locally
 
@@ -11,10 +11,12 @@ Use Node.js 24.15–24.x (development patch in `.node-version`) and pnpm 12.6.0.
 ```sh
 pnpm install --frozen-lockfile
 pnpm build
+# Run setup while the server is stopped; the password prompt has no echo.
+pnpm patchbay owner setup --data-dir "$HOME/.patchbay"
 pnpm patchbay serve --data-dir "$HOME/.patchbay" --port 3000
 ```
 
-Open [localhost:3000](http://localhost:3000). In another terminal:
+Open [localhost:3000/login](http://localhost:3000/login) and sign in with the Owner identifier/password. The public installation status remains at `/`. In another terminal:
 
 ```sh
 pnpm patchbay status --url http://localhost:3000
@@ -24,7 +26,15 @@ pnpm patchbay --help
 
 Stop the foreground server with Ctrl-C. Starting with the same directory preserves its identity, creation time, and key. Defaults and failure/recovery behavior are defined in the [installation contract](docs/design/installation-contract.md).
 
-Flags override `PATCHBAY_DATA_DIR`, `PATCHBAY_HOST`, `PATCHBAY_PORT`, and `PATCHBAY_ORIGIN`. A non-loopback bind requires an explicit origin, for example `--host 0.0.0.0 --origin https://patchbay.example`. The operator supplies network exposure and HTTPS. Use one active server per private, durable data directory; retain SQLite, its installation key, and `installation-state.json` together. An incomplete established installation fails with recovery guidance; restore matching state from backup before restarting. No owner-setup action is available in this initial status slice.
+Flags override `PATCHBAY_DATA_DIR`, `PATCHBAY_HOST`, `PATCHBAY_PORT`, and `PATCHBAY_ORIGIN`. A non-loopback bind requires an explicit origin, for example `--host 0.0.0.0 --origin https://patchbay.example`. The operator supplies network exposure and HTTPS. Use one active server per private, durable data directory; retain SQLite, its installation key, and `installation-state.json` together. An incomplete established installation fails with recovery guidance; restore matching state from backup before restarting.
+
+For browser setup, replace terminal setup with the following stopped-server command, then start the server and open its configured origin at `/setup`:
+
+```sh
+pnpm patchbay owner bootstrap --data-dir "$HOME/.patchbay" --output "$HOME/patchbay-setup-code"
+```
+
+The output path must be new; the code is written privately, expires after 15 minutes, and works once. Enter it in the setup form, then sign in. For unattended terminal setup, use `--identifier EMAIL --password-stdin` and supply the password through stdin; never put passwords or setup codes in arguments, URLs, or ordinary JSON output. Repeat setup is rejected. See the [Owner access contract](docs/design/owner-access-contract.md) and [T2 delivery record](docs/design/t2-delivery.md) for security boundaries and verification.
 
 ## Verify and assemble
 
@@ -47,6 +57,6 @@ Read [AGENTS.md](AGENTS.md), the [implementation handoff](docs/design/v1-impleme
 - [Published v1 specification](https://github.com/christianalares/patchbay/issues/1) and [local mirror](docs/design/v1-spec.md).
 - [Approved issue breakdown](docs/design/v1-ticket-breakdown.md).
 - [Domain glossary](CONTEXT.md), [ADRs](docs/adr), and [installation contract](docs/design/installation-contract.md).
-- [T1 delivery and verification](docs/design/t1-delivery.md).
+- [T1 delivery and verification](docs/design/t1-delivery.md) and [T2 Owner administration](docs/design/t2-delivery.md).
 
 The workspace uses pnpm/Turborepo, TanStack Start/Query with Mira/Base UI primitives, Hono, shared services, browser-safe contracts, and SQLite through Drizzle. These boundaries do not imply independently deployed services. Real provider/client checks, owner UX acceptance, and macOS login/reboot checks remain separate from automated results.

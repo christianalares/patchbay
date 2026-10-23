@@ -1,6 +1,6 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -47,8 +47,16 @@ async function createInstallation() {
   await once(socket, "close");
   const url = `http://127.0.0.1:${port}`;
   const processes: ChildProcess[] = [];
+  let clockOffset = 0;
+  let clockEnabled = false;
+  const clockPath = join(directory, "operator-clock.mjs");
+  const offsetPath = join(directory, "operator-clock-offset");
 
-  function launch(args: string[], limitFileWrites = false) {
+  function launch(
+    args: string[],
+    limitFileWrites: boolean | number = false,
+    input?: string,
+  ) {
     const env = { ...process.env };
     delete env.FORCE_COLOR;
     delete env.NO_COLOR;
@@ -59,11 +67,14 @@ async function createInstallation() {
       }
     }
 
+    if (clockEnabled) {
+      env.NODE_OPTIONS = `${env.NODE_OPTIONS ?? ""} --import ${clockPath}`;
+    }
     const command = limitFileWrites ? "/bin/sh" : process.execPath;
     const commandArgs = limitFileWrites
       ? [
           "-c",
-          'ulimit -f 1; exec "$@"',
+          `ulimit -f ${typeof limitFileWrites === "number" ? limitFileWrites : 1}; exec "$@"`,
           "patchbay-write-fault",
           process.execPath,
           cli,
@@ -74,15 +85,18 @@ async function createInstallation() {
       cwd: directory,
       env,
       detached: true,
-      stdio: ["ignore", "pipe", "pipe"],
+      stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
     });
     processes.push(child);
+    if (input !== undefined) {
+      child.stdin?.end(input);
+    }
     let stdout = "";
     let stderr = "";
-    child.stdout.on("data", (data) => {
+    child.stdout?.on("data", (data) => {
       stdout += data;
     });
-    child.stderr.on("data", (data) => {
+    child.stderr?.on("data", (data) => {
       stderr += data;
     });
     const exited = once(child, "close");
@@ -140,6 +154,24 @@ async function createInstallation() {
     port,
     url,
     launch,
+    async advanceClock(milliseconds: number) {
+      clockOffset += milliseconds;
+      await writeFile(`${offsetPath}.next`, String(clockOffset));
+      await rename(`${offsetPath}.next`, offsetPath);
+      if (!clockEnabled) {
+        await writeFile(
+          clockPath,
+          `import { readFileSync } from "node:fs";
+const NativeDate = Date;
+function offset() { return Number(readFileSync(${JSON.stringify(offsetPath)}, "utf8")); }
+globalThis.Date = class extends NativeDate {
+  constructor(...args) { if (args.length === 0) { super(NativeDate.now() + offset()); } else { super(...args); } }
+  static now() { return NativeDate.now() + offset(); }
+};`,
+        );
+        clockEnabled = true;
+      }
+    },
     async prepareWriteFault() {
       await mkdir(dataDir, { mode: 0o700 });
       const lockPath = join(dataDir, "installation-lock.sqlite");
@@ -148,7 +180,7 @@ async function createInstallation() {
       lockDatabase.exec("CREATE TABLE lock_file (id INTEGER)");
       lockDatabase.close();
     },
-    serve(extra: string[] = [], limitFileWrites = false) {
+    serve(extra: string[] = [], limitFileWrites: boolean | number = false) {
       return launch(
         ["serve", "--data-dir", dataDir, "--port", String(port), ...extra],
         limitFileWrites,

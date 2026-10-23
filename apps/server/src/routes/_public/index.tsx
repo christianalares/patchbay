@@ -1,5 +1,5 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { Badge } from "../../components/ui/badge";
 import { Card, CardContent } from "../../components/ui/card";
 import { queryOptions } from "../../queries";
@@ -30,10 +30,22 @@ function InstallationStatus() {
       <Card className="mt-8" aria-label="Current status">
         <CardContent>
           <Badge>Ready</Badge>
-          <p className="mt-2 text-muted-foreground">Owner setup required</p>
-          <p className="mt-2 text-sm text-muted-foreground">
-            Owner setup is required before you can manage connections.
+          <p className="mt-2 text-muted-foreground">
+            Owner setup {status.setup}
           </p>
+          <p className="mt-2 text-sm text-muted-foreground">
+            {status.setup === "required"
+              ? "Owner setup is required before you can manage connections."
+              : "Sign in as the Owner to manage this installation."}
+          </p>
+          <Link
+            to={status.setup === "required" ? "/setup" : "/login"}
+            className="mt-4 inline-block text-sm underline"
+          >
+            {status.setup === "required"
+              ? "Set up Owner access"
+              : "Owner sign in"}
+          </Link>
           <dl className="mt-6 space-y-4 text-sm">
             <div>
               <dt className="text-muted-foreground">Installation ID</dt>

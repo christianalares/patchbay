@@ -20,10 +20,12 @@
     "db:generate": "drizzle-kit generate"
   },
   "dependencies": {
+    "@better-auth/drizzle-adapter": "1.7.12",
     "@patchbay/contracts": "workspace:*",
+    "@patchbay/utils": "workspace:*",
+    "better-auth": "1.7.12",
     "better-sqlite3": "13.0.3",
-    "drizzle-orm": "0.45.4",
-    "@patchbay/utils": "workspace:*"
+    "drizzle-orm": "0.45.4"
   },
   "devDependencies": {
     "@types/better-sqlite3": "9.6.0",

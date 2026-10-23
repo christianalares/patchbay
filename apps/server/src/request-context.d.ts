@@ -1,7 +1,14 @@
 import type { Installation } from "@patchbay/services";
+import type { OwnerAdapter } from "../runtime/owner-adapter";
 
 declare module "@tanstack/react-router" {
   interface Register {
-    server: { requestContext: { installation: Installation } };
+    server: {
+      requestContext: {
+        installation: Installation;
+        ownerAuth: OwnerAdapter;
+        peer: string;
+      };
+    };
   }
 }

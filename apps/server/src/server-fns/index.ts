@@ -1,6 +1,12 @@
+import { browserOwnerSetupSchema, ownerLoginSchema } from "@patchbay/contracts";
 import { status } from "./installation";
+import { current, setup } from "./owner";
 
-export const serverFns = { installation: { status } };
+export const serverFns = {
+  installation: { status },
+  owner: { current, setup },
+};
 
-// This read-only operation has no input. Future operations expose shared validators here.
-export const inputValidators = {};
+export const inputValidators = {
+  owner: { setup: browserOwnerSetupSchema, login: ownerLoginSchema },
+};

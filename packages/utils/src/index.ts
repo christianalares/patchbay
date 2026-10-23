@@ -11,11 +11,24 @@ export async function tryCatch<T>(operation: () => T | Promise<T>) {
   }
 }
 
+const operationErrorBrand = Symbol.for("patchbay.operationError");
+
 export class OperationError extends Error {
+  readonly [operationErrorBrand] = true;
   constructor(
     readonly code: string,
     message: string,
   ) {
     super(message);
   }
+}
+
+export function isOperationError(error: unknown): error is OperationError {
+  return (
+    error instanceof Error &&
+    operationErrorBrand in error &&
+    error[operationErrorBrand] === true &&
+    "code" in error &&
+    typeof error.code === "string"
+  );
 }

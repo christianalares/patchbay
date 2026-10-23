@@ -1,9 +1,11 @@
+import { randomBytes } from "node:crypto";
 import { closeSync, existsSync, openSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { installationStatusSchema } from "@patchbay/contracts";
 import { OperationError, tryCatch } from "@patchbay/utils";
 import Database from "better-sqlite3";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import { migrate } from "drizzle-orm/better-sqlite3/migrator";
 import {
@@ -23,7 +25,9 @@ import {
   writePublication,
 } from "./installation-publication.js";
 import { incompatibleState, verifyMigrationHistory } from "./migrations.js";
-import { installation } from "./schema.js";
+import { createOwnerService } from "./owner.js";
+import { createOwnerAuthentication } from "./owner-auth.js";
+import { installation, owner } from "./schema.js";
 import { prepareStorage } from "./storage.js";
 
 export async function openInstallation(directory: string) {
@@ -117,11 +121,40 @@ export async function openInstallation(directory: string) {
       });
     }
 
-    opened = true;
     const database = sqlite;
+    const durableDb = drizzle(database);
+    const savedEpoch = durableDb
+      .select()
+      .from(installation)
+      .get()?.authorityEpoch;
+    if (savedEpoch === null) {
+      durableDb
+        .update(installation)
+        .set({ authorityEpoch: randomBytes(32).toString("hex") })
+        .where(eq(installation.singleton, 1))
+        .run();
+    } else if (!savedEpoch || !/^[a-f0-9]{64}$/.test(savedEpoch)) {
+      throw incompatibleState();
+    }
+    const ownerService = createOwnerService(durableDb, status.installationId);
+    opened = true;
     return {
+      owner: ownerService,
+      authenticateOwner(origin: string) {
+        return createOwnerAuthentication(
+          durableDb,
+          key,
+          status.installationId,
+          origin,
+        );
+      },
       getStatus() {
-        return status;
+        return {
+          ...status,
+          setup: durableDb.select().from(owner).get()
+            ? ("complete" as const)
+            : ("required" as const),
+        };
       },
       close() {
         database.close();
@@ -144,3 +177,6 @@ function configureDurability(database: Database.Database) {
   database.pragma("busy_timeout = 5000");
   database.pragma("synchronous = FULL");
 }
+
+export { OwnerFailure } from "./owner.js";
+export type { OwnerAuthentication } from "./owner-auth.js";

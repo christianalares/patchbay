@@ -4,7 +4,9 @@ import { once } from "node:events";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { installationStatusSchema } from "@patchbay/contracts";
-import { OperationError, tryCatch } from "@patchbay/utils";
+import { isOperationError, OperationError, tryCatch } from "@patchbay/utils";
+
+import { ownerCommand } from "./owner-command.js";
 
 async function main() {
   const [command, ...args] = process.argv.slice(2);
@@ -19,6 +21,8 @@ async function main() {
 
   patchbay serve [--data-dir PATH] [--host HOST] [--port PORT] [--origin URL]
   patchbay status [--url URL] [--json]
+  patchbay owner setup [--data-dir PATH] [--identifier EMAIL] [--password-stdin] [--json]
+  patchbay owner bootstrap [--data-dir PATH] [--output NEW_PRIVATE_FILE] [--json]
 
 serve runs in the foreground; Ctrl-C stops it. Defaults: ~/.patchbay,
 127.0.0.1:3000. PATCHBAY_DATA_DIR, PATCHBAY_HOST, PATCHBAY_PORT, and
@@ -27,6 +31,11 @@ A non-loopback host requires an explicit origin. Keep data on durable storage.
 status reads the live server and never opens its database. JSON failures go to
 stderr with a nonzero exit code. Native service management is tracked in #33.
 `);
+    return;
+  }
+
+  if (command === "owner") {
+    await ownerCommand(args);
     return;
   }
 
@@ -80,7 +89,7 @@ stderr with a nonzero exit code. Native service management is tracked in #33.
     process.stdout.write(
       values.json
         ? `${JSON.stringify(status)}\n`
-        : `Ready\nOwner setup required\nInstallation: ${status.installationId}\nCreated: ${status.createdAt}\n`,
+        : `Ready\nOwner setup ${status.setup}\nInstallation: ${status.installationId}\nCreated: ${status.createdAt}\n`,
     );
     return;
   }
@@ -93,13 +102,12 @@ stderr with a nonzero exit code. Native service management is tracked in #33.
 
 const [error] = await tryCatch(main);
 if (error) {
-  const failure =
-    error instanceof OperationError
-      ? error
-      : new OperationError(
-          "COMMAND_FAILED",
-          "Patchbay could not complete the command. Check that the server is running and the options are valid.",
-        );
+  const failure = isOperationError(error)
+    ? error
+    : new OperationError(
+        "COMMAND_FAILED",
+        "Patchbay could not complete the command. Check that the server is running and the options are valid.",
+      );
   process.stderr.write(
     `${JSON.stringify({ error: { code: failure.code, message: failure.message } })}\n`,
   );
