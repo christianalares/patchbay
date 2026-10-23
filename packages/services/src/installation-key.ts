@@ -1,7 +1,11 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { OperationError } from "@patchbay/utils";
+import {
+  initializingKeyName,
+  publishInitializedFile,
+} from "./initialization.js";
 
 export function readInstallationKey(dataDir: string) {
   const path = join(dataDir, "installation.key");
@@ -11,11 +15,14 @@ export function readInstallationKey(dataDir: string) {
       throw unavailableKey();
     }
 
-    writeFileSync(path, randomBytes(32), {
+    const stagedPath = join(dataDir, initializingKeyName);
+    rmSync(stagedPath, { force: true });
+    writeFileSync(stagedPath, randomBytes(32), {
       flag: "wx",
       mode: 0o600,
       flush: true,
     });
+    publishInitializedFile(stagedPath, path);
   }
 
   const key = readFileSync(path);

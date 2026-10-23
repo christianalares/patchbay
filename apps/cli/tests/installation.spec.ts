@@ -2,6 +2,7 @@ import { once } from "node:events";
 import {
   access,
   chmod,
+  mkdir,
   readdir,
   readFile,
   rm,
@@ -51,6 +52,90 @@ test("the dashboard and CLI inspect the same ready installation requiring setup"
 
   const exit = await server.stop();
   expect(exit[0]).toBe(0);
+});
+
+test("blank data directories and malformed listen hosts fail before creating installation state", async ({
+  installation,
+}) => {
+  for (const args of [
+    ["--data-dir", ""],
+    ["--data-dir", "   "],
+    ["--host", "", "--origin", "https://patchbay.example"],
+    ["--host", "not/a/host", "--origin", "https://patchbay.example"],
+  ]) {
+    const result = await installation.serve(args).result();
+    expect(result.code).toBe(1);
+    expect(JSON.parse(result.stderr).error.code).toBe("CONFIG_INVALID");
+    await expect(access(installation.dataDir)).rejects.toThrow();
+  }
+});
+
+test("a first startup interrupted by a disk write failure can restart without a backup", async ({
+  installation,
+}) => {
+  await mkdir(installation.dataDir, { mode: 0o700 });
+  // A durable key can precede the database. Deny disk growth at the OS process boundary.
+  await writeFile(
+    join(installation.dataDir, "installation.key"),
+    Buffer.alloc(32, 13),
+    { mode: 0o600 },
+  );
+  const lockPath = join(installation.dataDir, "installation-lock.sqlite");
+  await writeFile(lockPath, "", { mode: 0o600 });
+  const lockDatabase = new Database(lockPath);
+  lockDatabase.exec("CREATE TABLE lock_file (id INTEGER)");
+  lockDatabase.close();
+  const failed = await installation.serve([], true).result();
+  expect(failed.code).not.toBe(0);
+
+  const recovered = installation.serve();
+  await recovered.ready();
+  const status = await installation.status();
+  await recovered.stop();
+  const restarted = installation.serve();
+  await restarted.ready();
+  expect(await installation.status()).toEqual(status);
+});
+
+test("unpublished databases from interrupted migrations or insertion are safely rebuilt", async ({
+  installation,
+}) => {
+  const source = installation.serve();
+  await source.ready();
+  await source.stop();
+  const key = await readFile(join(installation.dataDir, "installation.key"));
+  const snapshot = await readFile(
+    join(installation.dataDir, "patchbay.sqlite"),
+  );
+
+  for (const phase of ["before-migrations", "before-installation-insert"]) {
+    const dataDir = join(installation.directory, phase);
+    await mkdir(dataDir, { mode: 0o700 });
+    await writeFile(join(dataDir, "installation.key"), key, { mode: 0o600 });
+    const staged = join(dataDir, "installation-initializing.sqlite");
+    await writeFile(
+      staged,
+      phase === "before-migrations" ? Buffer.alloc(0) : snapshot,
+      { mode: 0o600 },
+    );
+
+    if (phase === "before-installation-insert") {
+      // Operator crash fixture: migrations committed but the installation was never published.
+      const partial = new Database(staged);
+      partial.exec("DELETE FROM installation");
+      partial.close();
+    }
+
+    const recovered = installation.serve(["--data-dir", dataDir]);
+    await recovered.ready();
+    const status = await installation.status();
+    expect(status.setup).toBe("required");
+    await recovered.stop();
+    const restarted = installation.serve(["--data-dir", dataDir]);
+    await restarted.ready();
+    expect(await installation.status()).toEqual(status);
+    await restarted.stop();
+  }
 });
 
 test("a corrupt database fails with recovery guidance and is never reset", async ({

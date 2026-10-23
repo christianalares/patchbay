@@ -8,6 +8,10 @@ import Database from "better-sqlite3";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import { migrate } from "drizzle-orm/better-sqlite3/migrator";
 import {
+  discardUnpublishedDatabase,
+  publishInitializedFile,
+} from "./initialization.js";
+import {
   keyVerifier,
   readInstallationKey,
   verifyInstallationKey,
@@ -27,12 +31,15 @@ export async function openInstallation(directory: string) {
     const key = readInstallationKey(dataDir);
     const databasePath = join(dataDir, "patchbay.sqlite");
     const existing = existsSync(databasePath);
+    const startupPath = existing
+      ? databasePath
+      : discardUnpublishedDatabase(dataDir);
 
     if (!existing) {
-      closeSync(openSync(databasePath, "ax", 0o600));
+      closeSync(openSync(startupPath, "ax", 0o600));
     }
 
-    sqlite = new Database(databasePath);
+    sqlite = new Database(startupPath);
     const db = drizzle(sqlite);
     const migrationsFolder = fileURLToPath(
       new URL("../drizzle", import.meta.url),
@@ -53,10 +60,7 @@ export async function openInstallation(directory: string) {
       }
     }
 
-    sqlite.pragma("journal_mode = WAL");
-    sqlite.pragma("foreign_keys = ON");
-    sqlite.pragma("busy_timeout = 5000");
-    sqlite.pragma("synchronous = FULL");
+    configureDurability(sqlite);
     migrate(db, { migrationsFolder });
 
     if (!existing) {
@@ -78,6 +82,14 @@ export async function openInstallation(directory: string) {
       createdAt: saved?.createdAt,
     });
 
+    if (!existing) {
+      sqlite.pragma("wal_checkpoint(TRUNCATE)");
+      sqlite.close();
+      publishInitializedFile(startupPath, databasePath);
+      sqlite = new Database(databasePath);
+      configureDurability(sqlite);
+    }
+
     opened = true;
     const database = sqlite;
     return {
@@ -98,3 +110,10 @@ export async function openInstallation(directory: string) {
 }
 
 export type Installation = Awaited<ReturnType<typeof openInstallation>>;
+
+function configureDurability(database: Database.Database) {
+  database.pragma("journal_mode = WAL");
+  database.pragma("foreign_keys = ON");
+  database.pragma("busy_timeout = 5000");
+  database.pragma("synchronous = FULL");
+}

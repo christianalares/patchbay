@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -43,6 +44,31 @@ export async function readConfiguration(
 
   const host = parsed.values.host ?? env.PATCHBAY_HOST ?? "127.0.0.1";
   const explicitOrigin = parsed.values.origin ?? env.PATCHBAY_ORIGIN;
+  const hostLabels = host.endsWith(".") ? host.slice(0, -1) : host;
+  const validHostname =
+    host.length <= 253 &&
+    hostLabels.split(".").every((label) => {
+      return /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label);
+    });
+
+  if (!isIP(host) && !validHostname) {
+    throw new OperationError(
+      "CONFIG_INVALID",
+      "Set --host or PATCHBAY_HOST to a valid IP address or hostname.",
+    );
+  }
+
+  const dataDir =
+    parsed.values["data-dir"] ??
+    env.PATCHBAY_DATA_DIR ??
+    join(homedir(), ".patchbay");
+
+  if (!dataDir.trim() || dataDir.includes("\0")) {
+    throw new OperationError(
+      "CONFIG_INVALID",
+      "Set --data-dir or PATCHBAY_DATA_DIR to a non-empty directory path.",
+    );
+  }
 
   if (!["127.0.0.1", "localhost", "::1"].includes(host) && !explicitOrigin) {
     throw new OperationError(
@@ -74,10 +100,6 @@ export async function readConfiguration(
     port,
     host,
     origin: parsedOrigin.origin,
-    dataDir: resolve(
-      parsed.values["data-dir"] ??
-        env.PATCHBAY_DATA_DIR ??
-        join(homedir(), ".patchbay"),
-    ),
+    dataDir: resolve(dataDir),
   };
 }

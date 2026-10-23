@@ -1,6 +1,10 @@
 import { lstatSync, mkdirSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { OperationError } from "@patchbay/utils";
+import {
+  initializingDatabaseName,
+  initializingKeyName,
+} from "./initialization.js";
 
 export function prepareStorage(dataDir: string) {
   mkdirSync(dataDir, { recursive: true, mode: 0o700 });
@@ -24,6 +28,11 @@ export function prepareStorage(dataDir: string) {
     "installation.key",
     "installation-lock.sqlite",
     "installation-lock.sqlite-journal",
+    initializingKeyName,
+    initializingDatabaseName,
+    `${initializingDatabaseName}-wal`,
+    `${initializingDatabaseName}-shm`,
+    `${initializingDatabaseName}-journal`,
   ]) {
     const file = lstatSync(join(canonicalPath, name), {
       throwIfNoEntry: false,

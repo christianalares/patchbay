@@ -5,6 +5,8 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { installationStatusSchema } from "@patchbay/contracts";
+import { tryCatch } from "@patchbay/utils";
 import { test as base, expect } from "@playwright/test";
 
 const cli =
@@ -45,7 +47,7 @@ async function createInstallation() {
   const url = `http://127.0.0.1:${port}`;
   const processes: ChildProcess[] = [];
 
-  function launch(args: string[]) {
+  function launch(args: string[], limitFileWrites = false) {
     const env = { ...process.env };
     delete env.FORCE_COLOR;
     delete env.NO_COLOR;
@@ -56,7 +58,18 @@ async function createInstallation() {
       }
     }
 
-    const child = spawn(process.execPath, [cli, ...args], {
+    const command = limitFileWrites ? "/bin/sh" : process.execPath;
+    const commandArgs = limitFileWrites
+      ? [
+          "-c",
+          'ulimit -f 0; exec "$@"',
+          "patchbay-write-fault",
+          process.execPath,
+          cli,
+          ...args,
+        ]
+      : [cli, ...args];
+    const child = spawn(command, commandArgs, {
       cwd: directory,
       env,
       detached: true,
@@ -105,12 +118,15 @@ async function createInstallation() {
               throw new Error(`Server exited: ${stderr}`);
             }
 
-            try {
-              const response = await fetch(`${url}/health/ready`);
-              return response.status;
-            } catch {
+            const [error, response] = await tryCatch(() =>
+              fetch(`${url}/health/ready`),
+            );
+
+            if (error) {
               return 0;
             }
+
+            return response.status;
           })
           .toBe(200);
       },
@@ -123,20 +139,17 @@ async function createInstallation() {
     port,
     url,
     launch,
-    serve(extra: string[] = []) {
-      return launch([
-        "serve",
-        "--data-dir",
-        dataDir,
-        "--port",
-        String(port),
-        ...extra,
-      ]);
+    serve(extra: string[] = [], limitFileWrites = false) {
+      return launch(
+        ["serve", "--data-dir", dataDir, "--port", String(port), ...extra],
+        limitFileWrites,
+      );
     },
     async status() {
       const response = await fetch(`${url}/api/installation/status`);
       expect(response.status).toBe(200);
-      return response.json();
+      const body: unknown = await response.json();
+      return installationStatusSchema.parse(body);
     },
     async dispose() {
       for (const child of processes) {
