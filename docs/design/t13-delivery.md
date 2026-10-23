@@ -120,4 +120,43 @@ After the complete review corrections, five focused public cases passed **5/5 in
 
 ### Inherited negative assertion exposed by the full run
 
-The first full run exposed an inherited T4 assertion: its protected Connection probe supplied both the browser cookie and a consumer-looking Bearer string and expected403, reflecting the pre-T13 browser-only mutation adapter. D2 requires ambiguous cookie-plus-Bearer management authority to be rejected, and the new adapter returns401 `UNAUTHORIZED`; the test still observed no upstream traffic. The assertion is corrected to that settled contract and names the ambiguous-authority response explicitly. This changes only a test, preserving the reviewed application behavior. The failed run is retained as evidence rather than counted as a successful full check; the corrected final full result follows below.
+The first full run exposed an inherited T4 assertion: its protected Connection probe supplied both the browser cookie and a consumer-looking Bearer string and expected 403, reflecting the pre-T13 browser-only mutation adapter. D2 requires ambiguous cookie-plus-Bearer management authority to be rejected, and the new adapter returns 401 `UNAUTHORIZED`; the test still observed no upstream traffic. The assertion is corrected to that settled contract and names the ambiguous-authority response explicitly. This changes only a test, preserving the reviewed application behavior. The failed run is retained as evidence rather than counted as a successful full check; the corrected final full result follows below.
+
+### Standards acceptance follow-up (088fb97)
+
+Standards follow-up: verified clean HEAD `088fb97b4bb4891dfea17da5d38fd893877ad900` and reviewed `2595841...088fb97`.
+
+The updated test uses a precise response name, names the awaited JSON result, checks the structured denial code and preserves the no-upstream-traffic assertion. The delivery record clearly distinguishes the failed full run from pending successful verification. Application source is unchanged.
+
+**Standards: 0 additional documented breaches; 0 additional heuristic findings.** No redundant tests run.
+
+### Spec acceptance follow-up (088fb97)
+
+**Zero findings** for committed delta `2595841…088fb97`; verified HEAD and clean checkout.
+
+The inherited assertion update is consistent with D2: “Uniform 401 for invalid token, ambiguous auth rejected; no mutation.” The request carries the logged-in browser cookie plus a Bearer value, so `401 UNAUTHORIZED` correctly rejects ambiguous authority.
+
+The test retains the zero-upstream-traffic assertion and adds an explicit error-code check. Foreign-Origin and missing-browser-proof cases still require 403. Application source is unchanged.
+
+`git diff --check` passed. No suite was repeated during this review.
+
+**Spec: 0 outstanding findings.**
+
+
+The first full application run finished **69 passed / 1 failed in 5.9m** (356.981s), solely the obsolete ambiguous-authority assertion described above. After its reviewed correction, the final `pnpm test` passed **70/70 application tests in 5.9m** (355.883s), followed by **1/1 cold/restored-build regression in 25.385s**. That regression independently reported 5 cold build misses/public Owner success, then 5 restored build hits/public Owner success after a fresh frozen install. No cases were skipped.
+
+Final `pnpm typecheck` passed 9 tasks (8 cache hits), `pnpm lint` passed 5 tasks (4 hits), and `pnpm build` passed all 5 tasks (4 cache hits and a fresh CLI compile). The complete final suite includes the unchanged installation/key/publication/cancellation, Owner/browser/Start boundary and stopped-local recovery regressions alongside the 16 new T13 cases. Selected QA screenshots were refreshed deliberately from this final run, after the complete reviewed Owner wording; ordinary test runs left tracked captures untouched.
+
+## Packaged verification and retained artifact
+
+`pnpm release` passed once on the reviewed application source, using pnpm's existing production deployment and relocatable launcher. The first extraction checker had an invalid assumption that the archive would contain one top-level filesystem entry: macOS `tar` also supplies an AppleDouble metadata sidecar. That check stopped before CLI behavior. The checker was corrected to select the exact named release directory; the unchanged archive was extracted outside the repository and verified successfully. This is excluded harness evidence, not a product failure or a second assembly.
+
+The final extracted archive passed:
+
+- All **1163 symbolic links** resolve inside the extracted release root.
+- Both packaged application dependency trees include the schema worker, and the packaged launcher exposes the new command help.
+- **3/3 public tests in 20.6s** using `PATCHBAY_TEST_CLI` pointed exclusively at the extracted CLI: profile enrollment and all six Connection operations with actual schema discovery; credential private-file issuance/list/revoke and Owner CLI change/logout-all parity; token restart continuity and absolute expiry. The CLI starts the extracted server runtime and actual packaged native SQLite/SDK dependencies. The archive requires the supported external Node runtime; it does not bundle Node.
+
+Retained ignored artifact: `release/patchbay-0.1.0-darwin-arm64.tar.gz` in the worker checkout, **253,398,356 bytes**. SHA-256: `6a6fe5d5abcf18f92c9784c65fa8a5c6a561414a238eec0ef1580754ff9af212`. The application source is `2595841d19033bb5098bedf8d7ccaf633b3963fd`; subsequent changes are the reviewed inherited-test correction, delivery evidence and selected QA captures. Tested host: Node 24.21.0, pnpm 12.6.0, macOS arm64. No archive publication, other-platform runtime result or release acceptance is implied. The integrator must copy this exact ignored artifact before worktree cleanup.
+
+The worker inspected the final full-page desktop/mobile captures again after refreshing them from the final suite. The complete forms, status/actions and current Owner wording fit without horizontal clipping. The final documentation check passed 2 changed Markdown files/18 relative links and anchors; `git diff --check` passed. No implementation, tracker, PR, primary-checkout, push or publication actions are delegated to reviewers. The worker performed no tracker mutation or push; the integrator owns integration, readiness/closure and the next eligible task.
