@@ -29,7 +29,8 @@ import { upstreamFixture } from "./upstream.js";
 test("Owner explicitly reveals a reusable group Enrollment Password without ordinary output disclosure", async ({
   installation,
 }) => {
-  expect((await installation.setupOwner(identifier, password)).code).toBe(0);
+  const ownerSetup = await installation.setupOwner(identifier, password);
+  expect(ownerSetup.code).toBe(0);
   const server = installation.serve(["--origin", installation.url]);
   await server.ready();
   const cookie = await login(installation.url);
@@ -75,18 +76,21 @@ test("Owner explicitly reveals a reusable group Enrollment Password without ordi
     headers,
     body: JSON.stringify({ currentPassword: password }),
   });
-  expect(await again.json()).toEqual(secret);
+  const responseBody = await again.json();
+  expect(responseBody).toEqual(secret);
   const list = await fetch(
     `${installation.url}/api/management/v1/access-groups`,
     { headers },
   );
-  expect(await list.text()).not.toContain(secret.enrollmentPassword);
+  const responseText = await list.text();
+  expect(responseText).not.toContain(secret.enrollmentPassword);
 });
 
 test("consumer discovery requires HTTPS by default and protects the exact group resource in loopback development", async ({
   installation,
 }) => {
-  expect((await installation.setupOwner(identifier, password)).code).toBe(0);
+  const ownerSetup2 = await installation.setupOwner(identifier, password);
+  expect(ownerSetup2.code).toBe(0);
   let server = installation.serve(["--origin", installation.url]);
   await server.ready();
   const cookie = await login(installation.url);
@@ -100,7 +104,8 @@ test("consumer discovery requires HTTPS by default and protects the exact group 
   );
   const group = await created.json();
   const resource = `${installation.url}/mcp/${group.id}`;
-  expect((await fetch(resource)).status).toBe(503);
+  const httpResponse = await fetch(resource);
+  expect(httpResponse.status).toBe(503);
   await server.stop();
   server = installation.serve([
     "--origin",
@@ -117,7 +122,8 @@ test("consumer discovery requires HTTPS by default and protects the exact group 
   const metadata = await fetch(
     `${installation.url}/.well-known/oauth-protected-resource/mcp/${group.id}`,
   );
-  expect(await metadata.json()).toEqual({
+  const responseBody2 = await metadata.json();
+  expect(responseBody2).toEqual({
     resource,
     authorization_servers: [`${installation.url}/oauth`],
     bearer_methods_supported: ["header"],
@@ -131,27 +137,26 @@ test("consumer discovery requires HTTPS by default and protects the exact group 
   expect(config.scopes_supported).toEqual(["mcp", "offline_access"]);
   expect(config.code_challenge_methods_supported).toEqual(["S256"]);
   expect(config.client_id_metadata_document_supported).toBeUndefined();
-  expect(
-    (await fetch(`${installation.url}/oauth/.well-known/openid-configuration`))
-      .status,
-  ).toBe(404);
+  const httpResponse2 = await fetch(
+    `${installation.url}/oauth/.well-known/openid-configuration`,
+  );
+  expect(httpResponse2.status).toBe(404);
 });
 
 test("two clients enroll independently with one password and keep exact-resource OAuth credentials across restart", async ({
   installation,
   page,
 }) => {
-  expect((await installation.setupOwner(identifier, password)).code).toBe(0);
+  const ownerSetup3 = await installation.setupOwner(identifier, password);
+  expect(ownerSetup3.code).toBe(0);
   let server = installation.serve([
     "--origin",
     installation.url,
     "--dev-consumer-oauth",
   ]);
   await server.ready();
-  const headers = browserHeaders(
-    installation.url,
-    await login(installation.url),
-  );
+  const loginResult = await login(installation.url);
+  const headers = browserHeaders(installation.url, loginResult);
   const created = await fetch(
     `${installation.url}/api/management/v1/access-groups`,
     { method: "POST", headers, body: JSON.stringify({ name: "Work group" }) },
@@ -201,8 +206,10 @@ test("two clients enroll independently with one password and keep exact-resource
           },
         }),
       });
-    expect((await initialize(one.access_token)).status).toBe(200);
-    expect((await initialize(two.access_token)).status).toBe(200);
+    const initialization = await initialize(one.access_token);
+    expect(initialization.status).toBe(200);
+    const initialization2 = await initialize(two.access_token);
+    expect(initialization2.status).toBe(200);
     const forbiddenManagement = await fetch(
       `${installation.url}/api/management/v1/access-groups`,
       { headers: { Authorization: `Bearer ${one.access_token}` } },
@@ -219,10 +226,14 @@ test("two clients enroll independently with one password and keep exact-resource
     expect(refresh.status).toBe(200);
     const rotated = await refresh.json();
     expect(rotated.refresh_token).not.toBe(one.refresh_token);
-    expect((await initialize(rotated.access_token)).status).toBe(200);
-    expect((await first.refresh(one.refresh_token, resource)).status).toBe(400);
-    expect((await initialize(rotated.access_token)).status).toBe(401);
-    expect((await initialize(two.access_token)).status).toBe(200);
+    const initialization3 = await initialize(rotated.access_token);
+    expect(initialization3.status).toBe(200);
+    const refreshResponse = await first.refresh(one.refresh_token, resource);
+    expect(refreshResponse.status).toBe(400);
+    const initialization4 = await initialize(rotated.access_token);
+    expect(initialization4.status).toBe(401);
+    const initialization5 = await initialize(two.access_token);
+    expect(initialization5.status).toBe(200);
   } finally {
     await first.close();
     await second.close();
@@ -238,27 +249,31 @@ test("MCP browser origins follow the token's registered client and preflight gra
   const client = await controlledClient(installation.url);
   try {
     const tokens = await client.enroll(page, group.resource, group.password);
-    expect(
-      (
-        await initialize(
-          group.resource,
-          tokens.access_token,
-          "https://foreign.example",
-        )
-      ).status,
-    ).toBe(403);
-    expect(
-      (await initialize(group.resource, tokens.access_token, "null")).status,
-    ).toBe(403);
-    expect(
-      (await initialize(group.resource, tokens.access_token, installation.url))
-        .status,
-    ).toBe(200);
+    const initialization6 = await initialize(
+      group.resource,
+      tokens.access_token,
+      "https://foreign.example",
+    );
+    expect(initialization6.status).toBe(403);
+    const initialization7 = await initialize(
+      group.resource,
+      tokens.access_token,
+      "null",
+    );
+    expect(initialization7.status).toBe(403);
+    const initialization8 = await initialize(
+      group.resource,
+      tokens.access_token,
+      installation.url,
+    );
+    expect(initialization8.status).toBe(200);
     const callbackOrigin = new URL(client.redirect).origin;
-    expect(
-      (await initialize(group.resource, tokens.access_token, callbackOrigin))
-        .status,
-    ).toBe(200);
+    const initialization9 = await initialize(
+      group.resource,
+      tokens.access_token,
+      callbackOrigin,
+    );
+    expect(initialization9.status).toBe(200);
     const preflight = await fetch(group.resource, {
       method: "OPTIONS",
       headers: {
@@ -275,10 +290,10 @@ test("MCP browser origins follow the token's registered client and preflight gra
     expect(
       preflight.headers.get("access-control-allow-credentials"),
     ).toBeNull();
-    expect(
-      (await fetch(group.resource, { headers: { Origin: callbackOrigin } }))
-        .status,
-    ).toBe(401);
+    const httpResponse3 = await fetch(group.resource, {
+      headers: { Origin: callbackOrigin },
+    });
+    expect(httpResponse3.status).toBe(401);
   } finally {
     await client.close();
   }
@@ -297,12 +312,17 @@ test("same client and browser create fresh independent Grants through A, A, B, A
     const second = await client.enroll(page, a.resource);
     const third = await client.enroll(page, b.resource, b.password);
     const fourth = await client.enroll(page, a.resource);
-    expect(await fixture.authorizations(a.id)).toHaveLength(3);
-    expect(await fixture.authorizations(b.id)).toHaveLength(1);
-    expect((await initialize(b.resource, first.access_token)).status).toBe(401);
-    expect((await client.refresh(first.refresh_token, b.resource)).status).toBe(
-      400,
+    const authorizationList = await fixture.authorizations(a.id);
+    expect(authorizationList).toHaveLength(3);
+    const authorizationList2 = await fixture.authorizations(b.id);
+    expect(authorizationList2).toHaveLength(1);
+    const initialization10 = await initialize(b.resource, first.access_token);
+    expect(initialization10.status).toBe(401);
+    const refreshResponse2 = await client.refresh(
+      first.refresh_token,
+      b.resource,
     );
+    expect(refreshResponse2.status).toBe(400);
     const revoke = await fetch(`${installation.url}/oauth/revoke`, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -312,28 +332,31 @@ test("same client and browser create fresh independent Grants through A, A, B, A
       }),
     });
     expect(revoke.status).toBe(200);
-    expect((await initialize(a.resource, first.access_token)).status).toBe(401);
-    expect((await client.refresh(first.refresh_token, a.resource)).status).toBe(
-      400,
+    const initialization11 = await initialize(a.resource, first.access_token);
+    expect(initialization11.status).toBe(401);
+    const refreshResponse3 = await client.refresh(
+      first.refresh_token,
+      a.resource,
     );
+    expect(refreshResponse3.status).toBe(400);
     for (const tokens of [second, fourth]) {
-      expect((await initialize(a.resource, tokens.access_token)).status).toBe(
-        200,
+      const initialization12 = await initialize(
+        a.resource,
+        tokens.access_token,
       );
+      expect(initialization12.status).toBe(200);
     }
-    expect((await initialize(b.resource, third.access_token)).status).toBe(200);
-    expect(
-      (
-        await fetch(`${installation.url}/oauth/revoke`, {
-          method: "POST",
-          headers: { "Content-Type": "application/x-www-form-urlencoded" },
-          body: new URLSearchParams({
-            client_id: client.id,
-            token: "unknown-token",
-          }),
-        })
-      ).status,
-    ).toBe(200);
+    const initialization13 = await initialize(b.resource, third.access_token);
+    expect(initialization13.status).toBe(200);
+    const httpResponse4 = await fetch(`${installation.url}/oauth/revoke`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        client_id: client.id,
+        token: "unknown-token",
+      }),
+    });
+    expect(httpResponse4.status).toBe(200);
   } finally {
     await client.close();
   }
@@ -463,8 +486,10 @@ test("authenticated online CLI lists authorizations and delivers Enrollment Pass
   );
   expect(reveal.code, reveal.stderr).toBe(0);
   expect(reveal.stdout).not.toContain(group.password);
-  expect((await readFile(output, "utf8")).trim()).toBe(group.password);
-  expect((await stat(output)).mode & 0o777).toBe(0o600);
+  const fileContents = await readFile(output, "utf8");
+  expect(fileContents.trim()).toBe(group.password);
+  const fileMetadata = await stat(output);
+  expect(fileMetadata.mode & 0o777).toBe(0o600);
   const noCustody = await run(["reveal", "--id", group.id, "--input-stdin"], {
     currentPassword: password,
   });
@@ -502,9 +527,11 @@ test("authenticated online CLI lists authorizations and delivers Enrollment Pass
     },
   );
   expect(registered.code, registered.stderr).toBe(0);
-  const savedClient = JSON.parse(await readFile(secretFile, "utf8"));
+  const fileContents2 = await readFile(secretFile, "utf8");
+  const savedClient = JSON.parse(fileContents2);
   expect(savedClient.client_secret).toBeTruthy();
-  expect((await stat(secretFile)).mode & 0o777).toBe(0o600);
+  const fileMetadata2 = await stat(secretFile);
+  expect(fileMetadata2.mode & 0o777).toBe(0o600);
   expect(registered.stdout).not.toContain(savedClient.client_secret);
   const clients = await oauth(["list"]);
   expect(clients.code, clients.stderr).toBe(0);
@@ -512,7 +539,8 @@ test("authenticated online CLI lists authorizations and delivers Enrollment Pass
   expect(clients.stdout).not.toContain(savedClient.client_secret);
   const removed = await oauth(["remove", "--id", savedClient.client_id]);
   expect(removed.code, removed.stderr).toBe(0);
-  expect((await oauth(["list"])).stdout).not.toContain(savedClient.client_id);
+  const clientReceipt = await oauth(["list"]);
+  expect(clientReceipt.stdout).not.toContain(savedClient.client_id);
 });
 
 test("Owner Settings pre-registers a native OAuth client and lists its safe metadata", async ({
@@ -580,9 +608,8 @@ test("authenticated MCP rejects batches and caps its own body after bearer authe
     });
     expect(unauthenticated.status).toBe(401);
     for (const method of ["GET", "DELETE"]) {
-      expect((await fetch(group.resource, { method, headers })).status).toBe(
-        405,
-      );
+      const httpResponse5 = await fetch(group.resource, { method, headers });
+      expect(httpResponse5.status).toBe(405);
     }
   } finally {
     await client.close();
@@ -619,7 +646,8 @@ test("codes bind client, redirect, resource and PKCE, expire, and allow only one
         overrides,
       );
       expect(response.status).toBe(400);
-      expect((await response.json()).error).toBe(
+      const responseBody3 = await response.json();
+      expect(responseBody3.error).toBe(
         "resource" in overrides ? "invalid_target" : "invalid_grant",
       );
     }
@@ -639,10 +667,12 @@ test("codes bind client, redirect, resource and PKCE, expire, and allow only one
     expect(replay.status).toBe(400);
     const expired = await client.authorize(page, group.resource);
     await installation.advanceClock(61_000);
-    expect(
-      (await client.exchange(expired.code, expired.verifier, group.resource))
-        .status,
-    ).toBe(400);
+    const exchangeResponse = await client.exchange(
+      expired.code,
+      expired.verifier,
+      group.resource,
+    );
+    expect(exchangeResponse.status).toBe(400);
   } finally {
     await client.close();
     await foreign.close();
@@ -668,9 +698,11 @@ test("concurrent refresh and a lost replacement response fail closed without aff
     ]);
     const winner = responses.find((response) => response.status === 200);
     const rotated = await winner?.json();
-    expect(
-      (await initialize(group.resource, rotated.access_token)).status,
-    ).toBe(401);
+    const initialization14 = await initialize(
+      group.resource,
+      rotated.access_token,
+    );
+    expect(initialization14.status).toBe(401);
     const lost = await client.enroll(page, group.resource);
     const replacement = await client.refresh(
       lost.refresh_token,
@@ -678,15 +710,21 @@ test("concurrent refresh and a lost replacement response fail closed without aff
     );
     expect(replacement.status).toBe(200);
     await replacement.body?.cancel();
-    expect(
-      (await client.refresh(lost.refresh_token, group.resource)).status,
-    ).toBe(400);
-    expect((await initialize(group.resource, lost.access_token)).status).toBe(
-      401,
+    const refreshResponse4 = await client.refresh(
+      lost.refresh_token,
+      group.resource,
     );
-    expect(
-      (await initialize(group.resource, independent.access_token)).status,
-    ).toBe(200);
+    expect(refreshResponse4.status).toBe(400);
+    const initialization15 = await initialize(
+      group.resource,
+      lost.access_token,
+    );
+    expect(initialization15.status).toBe(401);
+    const initialization16 = await initialize(
+      group.resource,
+      independent.access_token,
+    );
+    expect(initialization16.status).toBe(200);
   } finally {
     await client.close();
   }
@@ -711,11 +749,12 @@ test("browser proof enforces nonce, cookie, Origin, explicit consent, cancellati
     ]);
     const start = client.authorization(group.resource);
     await page.goto(start.url);
-    const boot = JSON.parse(
-      (await page.locator("#consumer-data").textContent()) ?? "{}",
-    );
-    expect(await page.textContent("body")).not.toContain("Browser proof");
-    const cookies = (await page.context().cookies())
+    const bootText = await page.locator("#consumer-data").textContent();
+    const boot = JSON.parse(bootText ?? "{}");
+    const pageContent = await page.textContent("body");
+    expect(pageContent).not.toContain("Browser proof");
+    const browserCookies = await page.context().cookies();
+    const cookies = browserCookies
       .map((cookie) => `${cookie.name}=${cookie.value}`)
       .join("; ");
     const endpoint = `${installation.url}/oauth/interaction/${boot.uid}/enroll`;
@@ -756,10 +795,10 @@ test("browser proof enforces nonce, cookie, Origin, explicit consent, cancellati
     await expect(
       page.getByRole("button", { name: "Authorize client", exact: true }),
     ).toBeVisible();
+    const browserCookies2 = await page.context().cookies();
     expect(
-      (await page.context().cookies()).find(
-        (cookie) => cookie.name === "pb_consumer_proof",
-      )?.value,
+      browserCookies2.find((cookie) => cookie.name === "pb_consumer_proof")
+        ?.value,
     ).not.toBe("attacker-chosen-handle");
     await page
       .getByRole("button", { name: "Cancel authorization", exact: true })
@@ -770,13 +809,17 @@ test("browser proof enforces nonce, cookie, Origin, explicit consent, cancellati
     expect(client.callbacks.at(-1)?.searchParams.get("error")).toBe(
       "access_denied",
     );
-    expect(await fixture.authorizations(group.id)).toHaveLength(0);
+    const authorizationList3 = await fixture.authorizations(group.id);
+    expect(authorizationList3).toHaveLength(0);
+    const browserCookies3 = await page
+      .context()
+      .cookies(`${installation.url}/oauth`);
     const silent = await fetch(
       client.authorization(group.resource, { prompt: "none" }).url,
       {
         redirect: "manual",
         headers: {
-          Cookie: (await page.context().cookies(`${installation.url}/oauth`))
+          Cookie: browserCookies3
             .map((cookie) => `${cookie.name}=${cookie.value}`)
             .join("; "),
         },
@@ -797,9 +840,11 @@ test("browser proof enforces nonce, cookie, Origin, explicit consent, cancellati
     await expect(
       page.getByLabel("Enrollment Password", { exact: true }),
     ).toBeVisible();
-    expect((await initialize(group.resource, tokens.access_token)).status).toBe(
-      200,
+    const initialization17 = await initialize(
+      group.resource,
+      tokens.access_token,
     );
+    expect(initialization17.status).toBe(200);
   } finally {
     await client.close();
     await otherBrowser.close();
@@ -815,12 +860,12 @@ test("Enrollment Password throttles persist across restart and do not trust forw
   const client = await controlledClient(installation.url);
   try {
     await page.goto(client.authorization(group.resource).url);
-    const boot = JSON.parse(
-      (await page.locator("#consumer-data").textContent()) ?? "{}",
-    );
+    const bootText = await page.locator("#consumer-data").textContent();
+    const boot = JSON.parse(bootText ?? "{}");
+    const browserCookies4 = await page.context().cookies();
     const headers = browserHeaders(
       installation.url,
-      (await page.context().cookies())
+      browserCookies4
         .map((cookie) => `${cookie.name}=${cookie.value}`)
         .join("; "),
     );
@@ -832,7 +877,8 @@ test("Enrollment Password throttles persist across restart and do not trust forw
         body: JSON.stringify({ nonce: boot.nonce, password: "wrong" }),
       });
       expect(response.status).toBe(401);
-      expect((await response.json()).error.code).toBe("INVALID_ENROLLMENT");
+      const responseBody4 = await response.json();
+      expect(responseBody4.error.code).toBe("INVALID_ENROLLMENT");
     }
     await fixture.server.stop();
     const restarted = fixture.serve();
@@ -883,21 +929,29 @@ test("group deletion invalidates pending codes, consent and refresh while name r
       .getByRole("button", { name: "Authorize client", exact: true })
       .click();
     await expect(page.getByRole("alert")).toBeVisible();
-    expect(
-      (await client.exchange(pending.code, pending.verifier, group.resource))
-        .status,
-    ).toBe(400);
-    expect(
-      (await client.refresh(active.refresh_token, group.resource)).status,
-    ).toBe(400);
-    expect((await initialize(group.resource, active.access_token)).status).toBe(
-      404,
+    const exchangeResponse2 = await client.exchange(
+      pending.code,
+      pending.verifier,
+      group.resource,
     );
+    expect(exchangeResponse2.status).toBe(400);
+    const refreshResponse5 = await client.refresh(
+      active.refresh_token,
+      group.resource,
+    );
+    expect(refreshResponse5.status).toBe(400);
+    const initialization18 = await initialize(
+      group.resource,
+      active.access_token,
+    );
+    expect(initialization18.status).toBe(404);
     const replacement = await fixture.group("Deleted group");
     expect(replacement.id).not.toBe(group.id);
-    expect(
-      (await initialize(replacement.resource, active.access_token)).status,
-    ).toBe(401);
+    const initialization19 = await initialize(
+      replacement.resource,
+      active.access_token,
+    );
+    expect(initialization19.status).toBe(401);
   } finally {
     await client.close();
   }
@@ -913,9 +967,11 @@ test("finite access, browser proof, refresh inactivity and absolute authorizatio
   try {
     const tokens = await client.enroll(page, group.resource, group.password);
     await installation.advanceClock(301_000);
-    expect((await initialize(group.resource, tokens.access_token)).status).toBe(
-      401,
+    const initialization20 = await initialize(
+      group.resource,
+      tokens.access_token,
     );
+    expect(initialization20.status).toBe(401);
     const renewed = await client.refresh(tokens.refresh_token, group.resource);
     expect(renewed.status).toBe(200);
     let current = await renewed.json();
@@ -931,9 +987,11 @@ test("finite access, browser proof, refresh inactivity and absolute authorizatio
     expect(daySeven.status).toBe(200);
     const inactive = await daySeven.json();
     await installation.advanceClock(30 * 86400_000 + 1000);
-    expect(
-      (await client.refresh(inactive.refresh_token, group.resource)).status,
-    ).toBe(400);
+    const refreshResponse6 = await client.refresh(
+      inactive.refresh_token,
+      group.resource,
+    );
+    expect(refreshResponse6.status).toBe(400);
     const absolute = await client.enroll(page, group.resource, group.password);
     current = absolute;
     for (let interval = 0; interval < 12; interval++) {
@@ -943,18 +1001,25 @@ test("finite access, browser proof, refresh inactivity and absolute authorizatio
         group.resource,
       );
       expect(response.status).toBe(200);
-      current = await response.json();
+      const responseBody5 = await response.json();
+      current = responseBody5;
     }
     await installation.advanceClock(18 * 86400_000);
-    expect(
-      (await client.refresh(current.refresh_token, group.resource)).status,
-    ).toBe(400);
-    expect(
-      (await initialize(group.resource, current.access_token)).status,
-    ).toBe(401);
-    expect(
-      (await client.refresh(tokens.refresh_token, group.resource)).status,
-    ).toBe(400);
+    const refreshResponse7 = await client.refresh(
+      current.refresh_token,
+      group.resource,
+    );
+    expect(refreshResponse7.status).toBe(400);
+    const initialization21 = await initialize(
+      group.resource,
+      current.access_token,
+    );
+    expect(initialization21.status).toBe(401);
+    const refreshResponse8 = await client.refresh(
+      tokens.refresh_token,
+      group.resource,
+    );
+    expect(refreshResponse8.status).toBe(400);
     await installation.advanceClock(30 * 86400_000 + 1000);
     const removed = await fetch(client.authorization(group.resource).url, {
       redirect: "manual",
@@ -1011,9 +1076,10 @@ test("official pinned OAuth client uses discovery, public DCR, offline consent, 
     },
   };
   try {
-    expect(await auth(provider, { serverUrl: group.resource })).toBe(
-      "REDIRECT",
-    );
+    const authorizationResult = await auth(provider, {
+      serverUrl: group.resource,
+    });
+    expect(authorizationResult).toBe("REDIRECT");
     if (!authorization) {
       throw new Error("SDK did not create authorization URL");
     }
@@ -1034,13 +1100,12 @@ test("official pinned OAuth client uses discovery, public DCR, offline consent, 
     ).toBeVisible();
     const result = callback.callbacks.at(-1);
     expect(result?.searchParams.get("state")).toBe(state);
-    expect(
-      await auth(provider, {
-        serverUrl: group.resource,
-        authorizationCode: result?.searchParams.get("code") ?? "",
-        iss: result?.searchParams.get("iss") ?? "",
-      }),
-    ).toBe("AUTHORIZED");
+    const authorizationResult2 = await auth(provider, {
+      serverUrl: group.resource,
+      authorizationCode: result?.searchParams.get("code") ?? "",
+      iss: result?.searchParams.get("iss") ?? "",
+    });
+    expect(authorizationResult2).toBe("AUTHORIZED");
     const saved = await provider.tokens();
     expect(saved?.refresh_token).toBeTruthy();
     const mcp = new Client(
@@ -1077,12 +1142,12 @@ test("official pinned OAuth client uses discovery, public DCR, offline consent, 
     await fixture.server.stop();
     const restarted = fixture.serve();
     await restarted.ready();
-    expect(await auth(provider, { serverUrl: group.resource })).toBe(
-      "AUTHORIZED",
-    );
-    expect((await provider.tokens())?.refresh_token).not.toBe(
-      saved?.refresh_token,
-    );
+    const authorizationResult3 = await auth(provider, {
+      serverUrl: group.resource,
+    });
+    expect(authorizationResult3).toBe("AUTHORIZED");
+    const savedTokens = await provider.tokens();
+    expect(savedTokens?.refresh_token).not.toBe(saved?.refresh_token);
   } finally {
     await callback.close();
   }
@@ -1124,12 +1189,16 @@ test("confidential Basic and POST clients require their library-issued secret fo
       );
       expect(response.status).toBe(200);
       const tokens = await response.json();
-      expect(
-        (await initialize(group.resource, tokens.access_token)).status,
-      ).toBe(200);
-      expect(
-        (await client.refresh(tokens.refresh_token, group.resource)).status,
-      ).toBe(200);
+      const initialization22 = await initialize(
+        group.resource,
+        tokens.access_token,
+      );
+      expect(initialization22.status).toBe(200);
+      const refreshResponse9 = await client.refresh(
+        tokens.refresh_token,
+        group.resource,
+      );
+      expect(refreshResponse9.status).toBe(200);
     } finally {
       await client.close();
     }
@@ -1139,7 +1208,8 @@ test("confidential Basic and POST clients require their library-issued secret fo
 test("trusted HTTPS proxy preserves canonical issuer and Secure consumer cookies under forwarding spoofing", async ({
   installation,
 }) => {
-  expect((await installation.setupOwner(identifier, password)).code).toBe(0);
+  const ownerSetup4 = await installation.setupOwner(identifier, password);
+  expect(ownerSetup4.code).toBe(0);
   const proxy = await createTlsProxy(installation.directory, installation.url);
   const server = installation.serve(["--origin", proxy.origin]);
   await server.ready();
@@ -1170,7 +1240,8 @@ test("trusted HTTPS proxy preserves canonical issuer and Secure consumer cookies
         },
       },
     );
-    expect((await metadata.json()).issuer).toBe(`${proxy.origin}/oauth`);
+    const responseBody6 = await metadata.json();
+    expect(responseBody6.issuer).toBe(`${proxy.origin}/oauth`);
     const registered = await proxy.request("/oauth/register", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -1283,30 +1354,36 @@ test("Owner recovery preserves enrollment, remembered group proof, consumer cred
     expect(recovered.code, recovered.stderr).toBe(0);
     const restarted = fixture.serve();
     await restarted.ready();
-    expect(
-      (
-        await fetch(`${installation.url}/api/management/v1/access-groups`, {
-          headers: fixture.headers,
-        })
-      ).status,
-    ).toBe(401);
-    expect(
-      (
-        await fetch(`${installation.url}/api/management/v1/access-groups`, {
-          headers: { Authorization: `Bearer ${credential.token}` },
-        })
-      ).status,
-    ).toBe(401);
-    expect((await initialize(group.resource, tokens.access_token)).status).toBe(
-      200,
+    const httpResponse6 = await fetch(
+      `${installation.url}/api/management/v1/access-groups`,
+      {
+        headers: fixture.headers,
+      },
     );
-    expect(
-      (await client.refresh(tokens.refresh_token, group.resource)).status,
-    ).toBe(200);
+    expect(httpResponse6.status).toBe(401);
+    const httpResponse7 = await fetch(
+      `${installation.url}/api/management/v1/access-groups`,
+      {
+        headers: { Authorization: `Bearer ${credential.token}` },
+      },
+    );
+    expect(httpResponse7.status).toBe(401);
+    const initialization23 = await initialize(
+      group.resource,
+      tokens.access_token,
+    );
+    expect(initialization23.status).toBe(200);
+    const refreshResponse10 = await client.refresh(
+      tokens.refresh_token,
+      group.resource,
+    );
+    expect(refreshResponse10.status).toBe(200);
     const remembered = await client.enroll(page, group.resource);
-    expect(
-      (await initialize(group.resource, remembered.access_token)).status,
-    ).toBe(200);
+    const initialization24 = await initialize(
+      group.resource,
+      remembered.access_token,
+    );
+    expect(initialization24.status).toBe(200);
     const signedIn = await fetch(`${installation.url}/api/auth/sign-in/email`, {
       method: "POST",
       headers: browserHeaders(installation.url),
@@ -1328,7 +1405,8 @@ test("Owner recovery preserves enrollment, remembered group proof, consumer cred
         body: JSON.stringify({ currentPassword: recoveredPassword }),
       },
     );
-    expect((await reveal.json()).enrollmentPassword).toBe(group.password);
+    const responseBody7 = await reveal.json();
+    expect(responseBody7.enrollmentPassword).toBe(group.password);
     const probe = await fetch(
       `${installation.url}/api/management/v1/connections/${saved.id}/probe`,
       { method: "POST", headers: currentHeaders, body: "{}" },
@@ -1423,9 +1501,11 @@ test("bounded chunked protocol bodies cannot hold the mutation queue and timed-o
       });
       expect(response.status).toBe(400);
     }
-    expect(
-      (await client.refresh(current.refresh_token, group.resource)).status,
-    ).toBe(200);
+    const refreshResponse11 = await client.refresh(
+      current.refresh_token,
+      group.resource,
+    );
+    expect(refreshResponse11.status).toBe(200);
   } finally {
     await client.close();
   }
@@ -1521,13 +1601,10 @@ test("consumer issuance queue rejects excess pipelined admission safely and rema
       true,
     );
     expect(raw).toContain("temporarily_unavailable");
-    expect(
-      (
-        await fetch(
-          `${installation.url}/.well-known/oauth-protected-resource/mcp/${group.id}`,
-        )
-      ).status,
-    ).toBe(200);
+    const httpResponse8 = await fetch(
+      `${installation.url}/.well-known/oauth-protected-resource/mcp/${group.id}`,
+    );
+    expect(httpResponse8.status).toBe(200);
   } finally {
     await client.close();
   }
@@ -1567,9 +1644,11 @@ test("DCR peer budget survives restart, unreferenced capacity is bounded, and 30
     for (let index = 0; index < 19; index++) {
       const response = await register(index);
       expect(response.status).toBe(201);
-      lastId = (await response.json()).client_id;
+      const responseBody8 = await response.json();
+      lastId = responseBody8.client_id;
     }
-    expect((await register(19)).status).toBe(429);
+    const registrationResponse = await register(19);
+    expect(registrationResponse.status).toBe(429);
     await fixture.server.stop();
     const restarted = fixture.serve();
     await restarted.ready();
@@ -1586,7 +1665,8 @@ test("DCR peer budget survives restart, unreferenced capacity is bounded, and 30
       }
       const response = await register(index);
       expect(response.status).toBe(201);
-      lastId = (await response.json()).client_id;
+      const responseBody9 = await response.json();
+      lastId = responseBody9.client_id;
       inWindow++;
     }
     if (inWindow === 20) {
@@ -1594,24 +1674,33 @@ test("DCR peer budget survives restart, unreferenced capacity is bounded, and 30
     }
     const full = await register(1000);
     expect(full.status).toBe(503);
-    expect(await full.text()).toContain("capacity");
+    const responseText2 = await full.text();
+    expect(responseText2).toContain("capacity");
     let response = await client.refresh(tokens.refresh_token, group.resource);
     expect(response.status).toBe(200);
     let current = await response.json();
     await installation.advanceClock(29 * 86400_000);
-    response = await client.refresh(current.refresh_token, group.resource);
+    const refreshResponse12 = await client.refresh(
+      current.refresh_token,
+      group.resource,
+    );
+    response = refreshResponse12;
     expect(response.status).toBe(200);
-    current = await response.json();
+    const responseBody10 = await response.json();
+    current = responseBody10;
     await installation.advanceClock(2 * 86400_000);
     const expiredClient = await fetch(
       client.authorization(group.resource, { client_id: lastId }).url,
       { redirect: "manual" },
     );
     expect(expiredClient.status).toBe(400);
-    expect((await register(1001)).status).toBe(201);
-    expect(
-      (await client.refresh(current.refresh_token, group.resource)).status,
-    ).toBe(200);
+    const registrationResponse2 = await register(1001);
+    expect(registrationResponse2.status).toBe(201);
+    const refreshResponse13 = await client.refresh(
+      current.refresh_token,
+      group.resource,
+    );
+    expect(refreshResponse13.status).toBe(200);
   } finally {
     await client.close();
   }
@@ -1685,7 +1774,8 @@ test("consent previews current Connection modes and continuing delegation at des
     await expect(
       page.getByRole("heading", { name: "Client callback received" }),
     ).toBeVisible();
-    expect(await fixture.authorizations(group.id)).toHaveLength(0);
+    const authorizationList4 = await fixture.authorizations(group.id);
+    expect(authorizationList4).toHaveLength(0);
     expect(upstream.calls).toHaveLength(0);
   } finally {
     await client.close();
@@ -1726,10 +1816,10 @@ test("OAuth-only profile rejects identity, remote metadata, invalid modes and PO
       "/oauth/me",
       "/oauth/session/end",
     ]) {
-      expect(
-        (await fetch(`${installation.url}${path}`, { redirect: "manual" }))
-          .status,
-      ).toBe(404);
+      const httpResponse9 = await fetch(`${installation.url}${path}`, {
+        redirect: "manual",
+      });
+      expect(httpResponse9.status).toBe(404);
     }
     const preflight = await fetch(`${installation.url}/oauth/token`, {
       method: "OPTIONS",
@@ -1798,43 +1888,39 @@ test("access-only consent issues no refresh token and internal group-switch form
       "xsrf",
     );
     expect(xsrf).toBeTruthy();
-    const cookie = (await page.context().cookies(`${installation.url}/oauth`))
+    const browserCookies5 = await page
+      .context()
+      .cookies(`${installation.url}/oauth`);
+    const cookie = browserCookies5
       .map((item) => `${item.name}=${item.value}`)
       .join("; ");
     const path = `${installation.url}/oauth/session/end/confirm`;
-    expect(
-      (
-        await fetch(path, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/x-www-form-urlencoded",
-            Cookie: cookie,
-          },
-          body: new URLSearchParams({ xsrf: xsrf ?? "", logout: "yes" }),
-        })
-      ).status,
-    ).toBe(403);
-    expect(
-      (
-        await fetch(path, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/x-www-form-urlencoded",
-            Origin: installation.url,
-            Cookie: cookie,
-          },
-          body: new URLSearchParams({ xsrf: "wrong", logout: "yes" }),
-        })
-      ).status,
-    ).toBe(400);
+    const httpResponse10 = await fetch(path, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded",
+        Cookie: cookie,
+      },
+      body: new URLSearchParams({ xsrf: xsrf ?? "", logout: "yes" }),
+    });
+    expect(httpResponse10.status).toBe(403);
+    const httpResponse11 = await fetch(path, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded",
+        Origin: installation.url,
+        Cookie: cookie,
+      },
+      body: new URLSearchParams({ xsrf: "wrong", logout: "yes" }),
+    });
+    expect(httpResponse11.status).toBe(400);
     await nativeForm.continue();
     await continuation;
     await expect(
       page.getByRole("button", { name: "Authorize client", exact: true }),
     ).toBeVisible();
-    expect((await initialize(a.resource, tokens.access_token)).status).toBe(
-      200,
-    );
+    const initialization25 = await initialize(a.resource, tokens.access_token);
+    expect(initialization25.status).toBe(200);
   } finally {
     await client.close();
   }
@@ -1868,21 +1954,29 @@ test("hard process loss during rotation and failed storage startup never resurre
       expect([200, 400]).toContain(prior.status);
       if (replacement) {
         expect(prior.status).toBe(400);
-        expect(
-          (await initialize(group.resource, replacement.access_token)).status,
-        ).toBe(401);
+        const initialization26 = await initialize(
+          group.resource,
+          replacement.access_token,
+        );
+        expect(initialization26.status).toBe(401);
       }
       if (prior.status === 200) {
         const winner = await prior.json();
-        expect(
-          (await initialize(group.resource, winner.access_token)).status,
-        ).toBe(200);
-        expect(
-          (await client.refresh(tokens.refresh_token, group.resource)).status,
-        ).toBe(400);
-        expect(
-          (await initialize(group.resource, winner.access_token)).status,
-        ).toBe(401);
+        const initialization27 = await initialize(
+          group.resource,
+          winner.access_token,
+        );
+        expect(initialization27.status).toBe(200);
+        const refreshResponse14 = await client.refresh(
+          tokens.refresh_token,
+          group.resource,
+        );
+        expect(refreshResponse14.status).toBe(400);
+        const initialization28 = await initialize(
+          group.resource,
+          winner.access_token,
+        );
+        expect(initialization28.status).toBe(401);
       }
     }
     const durable = await client.enroll(page, group.resource);
@@ -1893,9 +1987,11 @@ test("hard process loss during rotation and failed storage startup never resurre
     expect(fault.code).not.toBe(0);
     server = fixture.serve();
     await server.ready();
-    expect(
-      (await client.refresh(durable.refresh_token, group.resource)).status,
-    ).toBe(200);
+    const refreshResponse15 = await client.refresh(
+      durable.refresh_token,
+      group.resource,
+    );
+    expect(refreshResponse15.status).toBe(200);
   } finally {
     await client.close();
   }
@@ -1938,9 +2034,11 @@ test("an unread protocol response does not hold issuance or live group mutations
     });
     await headersReceived;
     const start = Date.now();
-    expect(
-      (await client.refresh(second.refresh_token, group.resource)).status,
-    ).toBe(200);
+    const refreshResponse16 = await client.refresh(
+      second.refresh_token,
+      group.resource,
+    );
+    expect(refreshResponse16.status).toBe(200);
     const renamed = await fetch(
       `${installation.url}/api/management/v1/access-groups/${group.id}`,
       {
@@ -1955,13 +2053,83 @@ test("an unread protocol response does not hold issuance or live group mutations
     expect(renamed.status).toBe(200);
     expect(Date.now() - start).toBeLessThan(2000);
     held?.resume();
+    const authorizationList5 = await fixture.authorizations(group.id);
     expect(
-      (await fixture.authorizations(group.id)).filter(
-        (item) => item.status === "active",
-      ),
+      authorizationList5.filter((item) => item.status === "active"),
     ).toHaveLength(2);
   } finally {
     held?.destroy();
+    await client.close();
+  }
+});
+
+test("browser OAuth clients can read non-credentialed DCR responses after preflight", async ({
+  installation,
+  page,
+}) => {
+  await consumerInstallation(installation);
+  const client = await controlledClient(installation.url);
+  try {
+    await page.goto(client.redirect);
+    const registration = await page.evaluate(
+      async ({ origin, redirect }) => {
+        const response = await fetch(`${origin}/oauth/register`, {
+          method: "POST",
+          credentials: "omit",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            application_type: "native",
+            redirect_uris: [redirect],
+            token_endpoint_auth_method: "none",
+            client_name: "Browser DCR",
+          }),
+        });
+        const metadata = await response.json();
+        return {
+          status: response.status,
+          clientId: metadata.client_id,
+          secret: metadata.client_secret,
+          credentials: response.headers.get("access-control-allow-credentials"),
+        };
+      },
+      { origin: installation.url, redirect: client.redirect },
+    );
+    expect(registration.status).toBe(201);
+    expect(registration.clientId).toBeTruthy();
+    expect(registration.secret).toBeUndefined();
+    expect(registration.credentials).toBeNull();
+  } finally {
+    await client.close();
+  }
+});
+
+test("an idle restarted installation removes registration thirty days after its final reference was revoked", async ({
+  installation,
+  page,
+}) => {
+  const fixture = await consumerInstallation(installation);
+  const group = await fixture.group("Unreferenced deadline");
+  const client = await controlledClient(installation.url);
+  try {
+    const tokens = await client.enroll(page, group.resource, group.password);
+    const revoked = await fetch(`${installation.url}/oauth/revoke`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        client_id: client.id,
+        token: tokens.refresh_token,
+      }),
+    });
+    expect(revoked.status).toBe(200);
+    await fixture.server.stop();
+    await installation.advanceClock(31 * 86400_000);
+    const restarted = fixture.serve();
+    await restarted.ready();
+    const attempt = await fetch(client.authorization(group.resource).url, {
+      redirect: "manual",
+    });
+    expect(attempt.status).toBe(400);
+  } finally {
     await client.close();
   }
 });

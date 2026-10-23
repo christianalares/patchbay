@@ -1,4 +1,5 @@
 import {
+  type oauthClientIdSchema,
   oauthClientReceiptSchema,
   type oauthClientRegistrationSchema,
 } from "@patchbay/contracts";
@@ -44,7 +45,7 @@ export function register() {
 export function removeRegistration() {
   return mutationOptions({
     gcTime: 0,
-    mutationFn: async (input: { id: string }) => {
+    mutationFn: async (input: typeof oauthClientIdSchema._input) => {
       const result = await serverFns.consumer.removeRegistration({
         data: input,
         headers: { "X-Patchbay-Request": "1" },

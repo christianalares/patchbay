@@ -37,7 +37,8 @@ export async function oauthClientCommand(args: string[]) {
       "Use oauth-client list/register/remove. Register requires --input-stdin with OAuth client metadata. Remove requires --id from the list.",
     );
   }
-  const input = z.record(z.string(), z.unknown()).parse(await readJsonInput());
+  const rawInput = await readJsonInput();
+  const input = z.record(z.string(), z.unknown()).parse(rawInput);
   if (input.token_endpoint_auth_method === "none") {
     if (values.output) {
       throw new OperationError(

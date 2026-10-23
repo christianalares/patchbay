@@ -14,6 +14,7 @@ import {
   enrollmentRevealSchema,
   managementCredentialCreateSchema,
   managementCredentialIdSchema,
+  oauthClientIdSchema,
   oauthClientRegistrationSchema,
   ownerChangeSchema,
   ownerLoginSchema,
@@ -35,7 +36,10 @@ export const serverFns = {
 };
 
 export const inputValidators = {
-  consumer: { register: oauthClientRegistrationSchema },
+  consumer: {
+    register: oauthClientRegistrationSchema,
+    removeRegistration: oauthClientIdSchema,
+  },
   accessGroups: {
     create: accessGroupCreateSchema,
     reveal: enrollmentRevealSchema,

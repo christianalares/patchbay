@@ -1,33 +1,39 @@
+import { consumerEnrollmentInputSchema } from "@patchbay/contracts";
 import { useForm } from "@tanstack/react-form";
 import { Button } from "../ui/button";
-import { Field, FieldLabel } from "../ui/field";
+import { Field, FieldError, FieldLabel } from "../ui/field";
 import { Input } from "../ui/input";
 
 export function ConsumerEnrollmentForm({
+  defaults,
   pending,
   error,
   onSubmit,
 }: {
+  defaults: typeof consumerEnrollmentInputSchema._input;
   pending: boolean;
   error: string | undefined;
   onSubmit: (password: string) => void;
 }) {
   const form = useForm({
-    defaultValues: { password: "" },
+    defaultValues: defaults,
+    validators: { onSubmit: consumerEnrollmentInputSchema },
     onSubmit: ({ value }) => onSubmit(value.password),
   });
   return (
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        void form.handleSubmit();
+        if (!pending) {
+          void form.handleSubmit();
+        }
       }}
       className="space-y-4"
     >
       <form.Field name="password">
         {(field) => {
           return (
-            <Field>
+            <Field data-invalid={field.state.meta.errors.length > 0}>
               <FieldLabel htmlFor="enrollment-password">
                 Enrollment Password
               </FieldLabel>
@@ -38,7 +44,14 @@ export function ConsumerEnrollmentForm({
                 value={field.state.value}
                 onChange={(event) => field.handleChange(event.target.value)}
                 onBlur={field.handleBlur}
+                disabled={pending}
+                aria-invalid={field.state.meta.errors.length > 0}
+                aria-describedby="enrollment-password-error"
                 required
+              />
+              <FieldError
+                id="enrollment-password-error"
+                errors={field.state.meta.errors}
               />
             </Field>
           );

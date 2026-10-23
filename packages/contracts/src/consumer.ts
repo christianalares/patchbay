@@ -74,3 +74,13 @@ export const oauthClientReceiptSchema = z.object({
   client_id: z.string(),
   client_secret: z.string().optional(),
 });
+
+export const oauthClientIdSchema = z.strictObject({
+  id: z.string().min(1).max(256),
+});
+export const consumerEnrollmentInputSchema = z.strictObject({
+  password: z.string().min(1).max(128),
+});
+export const consumerActionResultSchema = z.object({
+  location: z.string().min(1).max(2048),
+});

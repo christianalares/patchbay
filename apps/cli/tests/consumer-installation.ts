@@ -6,7 +6,8 @@ export async function consumerInstallation(
   installation: Awaited<ReturnType<typeof createInstallation>>,
 ) {
   await installation.advanceClock(0);
-  expect((await installation.setupOwner(identifier, password)).code).toBe(0);
+  const ownerSetup = await installation.setupOwner(identifier, password);
+  expect(ownerSetup.code).toBe(0);
   const serve = () =>
     installation.serve(["--origin", installation.url, "--dev-consumer-oauth"]);
   const server = serve();
@@ -19,7 +20,8 @@ export async function consumerInstallation(
       { method: "POST", headers, body: JSON.stringify({ name }) },
     );
     expect(response.status).toBe(200);
-    const saved = (await response.json()) as {
+    const responseBody = await response.json();
+    const saved = responseBody as {
       id: string;
       revision: number;
       generation: number;
@@ -33,7 +35,8 @@ export async function consumerInstallation(
       },
     );
     expect(reveal.status).toBe(200);
-    const secret = (await reveal.json()) as { enrollmentPassword: string };
+    const responseBody2 = await reveal.json();
+    const secret = responseBody2 as { enrollmentPassword: string };
     return {
       ...saved,
       password: secret.enrollmentPassword,

@@ -152,7 +152,7 @@ export async function openInstallation(directory: string) {
       owner: ownerService,
       accessGroups: createAccessGroupService(
         durableDb,
-        consumer.initialize,
+        { initialize: consumer.initialize, revokeGroup: consumer.revokeGroup },
         consumer.coordinator,
       ),
       consumer,

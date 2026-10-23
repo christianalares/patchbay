@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { mutationOptions } from "../../mutations";
+import { type MutationInput, mutationOptions } from "../../mutations";
 import { queryOptions } from "../../queries";
 import { OAuthClientForm } from "../forms/oauth-client-form";
 import { Button } from "../ui/button";
@@ -8,6 +8,15 @@ import { Card, CardContent } from "../ui/card";
 import { Field, FieldLabel } from "../ui/field";
 import { Input } from "../ui/input";
 
+const defaults: MutationInput["consumer"]["register"] = {
+  client_name: "",
+  application_type: "native",
+  redirect_uris: [""],
+  token_endpoint_auth_method: "none",
+  grant_types: ["authorization_code", "refresh_token"],
+  response_types: ["code"],
+  scope: "mcp",
+};
 export function OAuthClientManagement() {
   const [showSecret, setShowSecret] = useState(false);
   const clientsQuery = useQuery(queryOptions.consumer.registrations());
@@ -69,6 +78,7 @@ export function OAuthClientManagement() {
           </div>
         ) : (
           <OAuthClientForm
+            defaults={defaults}
             pending={registerMutation.isPending}
             error={registerMutation.error?.message}
             onSubmit={(input) => {

@@ -1,4 +1,9 @@
-import { consumerInteractionSchema } from "@patchbay/contracts";
+import {
+  consumerActionResultSchema,
+  type consumerEnrollmentInputSchema,
+  consumerInteractionSchema,
+  failureSchema,
+} from "@patchbay/contracts";
 import { tryCatch } from "@patchbay/utils";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -14,6 +19,8 @@ if (!data?.textContent || !root) {
 const interaction = consumerInteractionSchema.parse(
   JSON.parse(data.textContent),
 );
+const defaults: typeof consumerEnrollmentInputSchema._input = { password: "" };
+
 function ConsumerPage() {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
@@ -35,14 +42,21 @@ function ConsumerPage() {
           }),
         },
       );
-      const result = await response.json();
-      if (!response.ok || typeof result.location !== "string") {
+      const rawResult: unknown = await response.json();
+      const result = consumerActionResultSchema.safeParse(rawResult);
+      if (!response.ok || !result.success) {
+        const failure = failureSchema.safeParse(rawResult);
         throw new Error(
-          result.error?.message ??
-            "Authorization could not be completed. Try again.",
+          failure.success
+            ? failure.data.error.message
+            : "Authorization could not be completed. Try again.",
         );
       }
-      return result.location;
+      const location = new URL(result.data.location, window.location.origin);
+      if (location.origin !== window.location.origin) {
+        throw new Error("Start authorization again from this installation.");
+      }
+      return location.href;
     });
     if (failure) {
       setError(
@@ -81,6 +95,7 @@ function ConsumerPage() {
       )}
       {interaction.stage === "enroll" ? (
         <ConsumerEnrollmentForm
+          defaults={defaults}
           pending={pending}
           error={error}
           onSubmit={(password) => {

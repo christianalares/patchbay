@@ -1,7 +1,7 @@
 import { useMutation } from "@tanstack/react-query";
 import { useLocation } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { mutationOptions } from "../../mutations";
+import { type MutationInput, mutationOptions } from "../../mutations";
 import { modals } from "../../overlays";
 import { EnrollmentRevealForm } from "../forms/enrollment-reveal-form";
 import { Button } from "../ui/button";
@@ -14,6 +14,10 @@ import {
 } from "../ui/dialog";
 import { Field, FieldLabel } from "../ui/field";
 import { Input } from "../ui/input";
+
+const defaults: Omit<MutationInput["accessGroups"]["reveal"], "id"> = {
+  currentPassword: "",
+};
 
 export function EnrollmentReveal({ id }: { id: string }) {
   const revealMutation = useMutation(mutationOptions.accessGroups.reveal());
@@ -59,6 +63,7 @@ export function EnrollmentReveal({ id }: { id: string }) {
       ) : (
         <EnrollmentRevealForm
           id="enrollment-reveal"
+          defaults={defaults}
           pending={revealMutation.isPending}
           error={revealMutation.error?.message}
           onSubmit={(input) => {

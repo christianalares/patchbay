@@ -1,20 +1,25 @@
 import { useForm } from "@tanstack/react-form";
+import type { MutationInput } from "../../mutations";
 import { inputValidators } from "../../server-fns";
 import { OwnerInput } from "./owner-input";
 
 export function EnrollmentRevealForm({
   id,
+  defaults,
   pending,
   error,
   onSubmit,
 }: {
   id: string;
+  defaults: Omit<MutationInput["accessGroups"]["reveal"], "id">;
   pending: boolean;
   error: string | undefined;
-  onSubmit: (value: { currentPassword: string }) => void;
+  onSubmit: (
+    value: Omit<MutationInput["accessGroups"]["reveal"], "id">,
+  ) => void;
 }) {
   const form = useForm({
-    defaultValues: { currentPassword: "" },
+    defaultValues: defaults,
     validators: {
       onSubmit: inputValidators.accessGroups.reveal.omit({ id: true }),
     },

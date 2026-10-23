@@ -161,7 +161,9 @@ async function start() {
           c.req.raw.headers,
         );
         return c.json(
-          installation.consumer.authorizations(authority, c.req.param("id")),
+          installation.consumer.authorizations(authority, {
+            id: c.req.param("id"),
+          }),
         );
       },
     );
@@ -199,7 +201,8 @@ async function start() {
         true,
       );
       const input = await managementInput(c.req.raw);
-      return c.json(await installation.accessGroups.create(authority, input));
+      const saved = await installation.accessGroups.create(authority, input);
+      return c.json(saved);
     });
     app.on(
       ["PATCH", "DELETE"],
@@ -217,11 +220,11 @@ async function start() {
           );
         }
         const data = { ...input, id: c.req.param("id") };
-        return c.json(
+        const saved =
           c.req.method === "PATCH"
             ? await installation.accessGroups.rename(authority, data)
-            : await installation.accessGroups.remove(authority, data),
-        );
+            : await installation.accessGroups.remove(authority, data);
+        return c.json(saved);
       },
     );
     app.on(
@@ -244,11 +247,11 @@ async function start() {
           id: c.req.param("id"),
           connectionId: c.req.param("connectionId"),
         };
-        return c.json(
+        const saved =
           c.req.method === "PUT"
             ? await installation.accessGroups.grant(authority, data)
-            : await installation.accessGroups.removeGrant(authority, data),
-        );
+            : await installation.accessGroups.removeGrant(authority, data);
+        return c.json(saved);
       },
     );
     app.get("/api/management/v1/connections/:id", async (c) => {
@@ -333,10 +336,9 @@ async function start() {
         c.req.raw.headers,
         true,
       );
-      const result = await installation.consumer.removeRegistration(
-        authority,
-        c.req.param("id"),
-      );
+      const result = await installation.consumer.removeRegistration(authority, {
+        id: c.req.param("id"),
+      });
       return c.json(result);
     });
     app.get("/api/management/v1/credentials", async (c) => {

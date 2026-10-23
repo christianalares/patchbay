@@ -4,9 +4,13 @@ import {
   randomUUID,
   timingSafeEqual,
 } from "node:crypto";
-import { enrollmentRevealSchema } from "@patchbay/contracts";
+import {
+  accessGroupIdSchema,
+  enrollmentRevealSchema,
+  oauthClientIdSchema,
+} from "@patchbay/contracts";
 import { OperationError } from "@patchbay/utils";
-import { and, eq, gt, lt } from "drizzle-orm";
+import { and, eq, gt, isNull, lt } from "drizzle-orm";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import { z } from "zod";
 import { createConsumerCoordinator } from "./consumer-coordinator.js";
@@ -76,6 +80,7 @@ export function createConsumerService(
           and(
             eq(clientAuthorization.id, id),
             eq(clientAuthorization.epoch, epoch),
+            isNull(clientAuthorization.revokedAt),
           ),
         )
         .run();
@@ -146,29 +151,70 @@ export function createConsumerService(
     );
   }
   function pruneRegistrations() {
-    const active = activeClientIds();
-    for (const client of records.list("Client")) {
-      if (typeof client.client_id !== "string") {
-        continue;
+    const active = new Set<string>();
+    const ended = new Map<string, number>();
+    const references = db
+      .select()
+      .from(clientAuthorization)
+      .where(eq(clientAuthorization.epoch, epoch))
+      .all();
+    for (const reference of references) {
+      if (binding(reference.id)) {
+        active.add(reference.clientId);
+      } else {
+        const endedAt = Math.min(
+          reference.expiresAt,
+          reference.revokedAt ?? reference.expiresAt,
+        );
+        ended.set(
+          reference.clientId,
+          Math.max(ended.get(reference.clientId) ?? 0, endedAt),
+        );
       }
-      if (active.has(client.client_id)) {
-        if (client.patchbayUnreferencedAt !== undefined) {
-          const { patchbayUnreferencedAt: _unused, ...referenced } = client;
-          records.set("Client", client.client_id, referenced);
-        }
-      } else if (typeof client.patchbayUnreferencedAt !== "number") {
-        records.set("Client", client.client_id, {
-          ...client,
-          patchbayUnreferencedAt: Date.now(),
-        });
-      } else if (client.patchbayUnreferencedAt + 30 * 86400_000 <= Date.now()) {
+    }
+    for (const client of records.list("Client")) {
+      if (
+        typeof client.client_id !== "string" ||
+        typeof client.patchbayCreatedAt !== "number"
+      ) {
+        throw new OperationError(
+          "CONSUMER_STORAGE_UNAVAILABLE",
+          "Consumer registration state is incomplete. Restore matching installation state.",
+        );
+      }
+      const unreferencedAt = Math.max(
+        client.patchbayCreatedAt,
+        ended.get(client.client_id) ?? 0,
+      );
+      if (
+        !active.has(client.client_id) &&
+        unreferencedAt + 30 * 86400_000 <= Date.now()
+      ) {
         records.remove("Client", client.client_id);
       }
+    }
+  }
+  function revokeGroup(groupId: string) {
+    const references = db
+      .select()
+      .from(clientAuthorization)
+      .where(
+        and(
+          eq(clientAuthorization.groupId, groupId),
+          eq(clientAuthorization.epoch, epoch),
+          isNull(clientAuthorization.revokedAt),
+          gt(clientAuthorization.expiresAt, Date.now()),
+        ),
+      )
+      .all();
+    for (const reference of references) {
+      revoke(reference.id);
     }
   }
 
   return {
     initialize,
+    revokeGroup,
     records,
     coordinator,
     binding,
@@ -200,9 +246,17 @@ export function createConsumerService(
         grantTypes: z.array(z.string()).parse(client.grant_types),
       }));
     },
-    removeRegistration(authority: OwnerAuthority, id: string) {
+    removeRegistration(authority: OwnerAuthority, input: unknown) {
       return coordinator.run(() => {
         authority.assert();
+        const parsed = oauthClientIdSchema.safeParse(input);
+        if (!parsed.success) {
+          throw new OperationError(
+            "INPUT_INVALID",
+            "Choose a client ID from the registered client list.",
+          );
+        }
+        const { id } = parsed.data;
         if (
           db
             .select()
@@ -261,8 +315,16 @@ export function createConsumerService(
         .run();
       return binding(id);
     },
-    authorizations(authority: OwnerAuthority, groupId: string) {
+    authorizations(authority: OwnerAuthority, input: unknown) {
       authority.assert();
+      const parsed = accessGroupIdSchema.safeParse(input);
+      if (!parsed.success) {
+        throw new OperationError(
+          "INPUT_INVALID",
+          "Choose an Access Group ID from the Access Groups list.",
+        );
+      }
+      const groupId = parsed.data.id;
       if (!currentGroup(groupId)) {
         throw new OperationError(
           "ACCESS_GROUP_UNAVAILABLE",

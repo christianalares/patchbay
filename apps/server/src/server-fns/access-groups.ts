@@ -76,7 +76,7 @@ export const authorizations = createServerFn({ method: "GET" })
   .handler(({ context, data }) => {
     return result(async () => {
       const authority = await context.ownerAuth.authorize(getRequest().headers);
-      return context.installation.consumer.authorizations(authority, data.id);
+      return context.installation.consumer.authorizations(authority, data);
     });
   });
 export const reveal = createServerFn({ method: "POST" })

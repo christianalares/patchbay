@@ -50,4 +50,43 @@ Actual Claude Code/Cursor/Raycast/ChatGPT/provider accounts, cloud reachability,
 
 ## Checkpoint and final verification
 
-Pending checkpoint commit, two fresh parallel Standards/Spec reports, review fixes and final-source full checks. Exact commands/results and both original reports will be recorded before delivery.
+Checkpoint `9a6820688e7bba20453f277c1a78dfb12c1e8365` (`feat: enroll independent group OAuth clients (#15)`) was committed before invoking code-review. Both fresh actual-tool read-only agents independently inspected the nonempty fixed-baseline diff, with Standards given all twelve Fowler heuristics and the full standards inventory. Both original reports arrived before source edits. Pre-review frozen installation, build, typecheck (9 tasks, 1.517s), lint (5 tasks, 367ms), whitespace/content/28 relative-target checks passed; focused public OAuth **29/29 passed in 2.6m**. The prior full focused run was **28/29**, exposing the retention edge described above; it is not counted as a pass.
+
+The original reports are preserved separately below. Final full-suite and review-delta results follow after verification.
+
+
+## Original Standards report
+
+Read-only audit of clean worktree `/Users/christian/.codex/worktrees/t6-consumer-oauth/patchbay`, pinned at `9a6820688e7bba20453f277c1a78dfb12c1e8365`. Both refs resolved; `git diff 9bda94de1023032d9c363692ae0723db005b0acd...9a6820688e7bba20453f277c1a78dfb12c1e8365` was nonempty. Inspected repository guides, glossary, relevant ADRs/contracts and changed code. No edits, installs, builds, tests or tracker mutations.
+
+Documented-standard findings:
+
+- **Unfocused adapter:** `apps/server/runtime/consumer-adapter.ts:45` combines key lifecycle, persistence adapter, provider configuration, middleware, Node dispatch and MCP handling in one 773-line function. This breaches `docs/agents/code-style.md:10` (“Keep functions and modules focused”). Extract focused protocol-persistence, provider-configuration and MCP-resource modules while preserving D3’s protocol boundary. Also a **possible Divergent Change** heuristic: `"new Provider"`, `"async node"` and `"async fetch"` have distinct reasons to change.
+
+- **Validation outside the authoritative service:** `apps/server/src/server-fns/consumer.ts:15` defines registration-removal validation locally; `packages/services/src/consumer.ts:203` accepts an unchecked string, and Hono bypasses that schema. `authorizations` similarly omits service-level ID parsing. `docs/agents/data-access.md:5,17` requires shared operation contracts, authoritative service validation and wrapper reuse.
+
+- **Form ownership/types:** The new OAuth, enrollment and reveal forms define their own defaults rather than receiving container defaults; `enrollment-reveal-form.tsx:15` also copies `{ currentPassword: string }`. `docs/agents/dashboard.md:21,23` assigns defaults to containers and requires schema-derived field types.
+
+- **Invalid-state accessibility:** `apps/server/src/components/forms/oauth-client-form.tsx:58,85` renders errors without binding `aria-invalid`; its Select controls omit error/invalid-state wiring. This breaches `docs/agents/dashboard.md:25`.
+
+- **Untyped response boundary:** `apps/server/src/consumer.tsx:38` consumes `response.json()` as implicit `any`, including `result.error?.message`. Parse an `unknown` response contract before use, as required by `docs/agents/code-style.md:16` and `data-access.md:7`.
+
+- **Nested awaited operations:** `apps/cli/src/oauth-client-command.ts:40`, `apps/server/runtime/start.ts:202,220,247` and numerous new test assertions nest awaited results inside parsing/transformation. Name intermediates per `docs/agents/code-style.md:7`.
+
+Additional judgment heuristic: **possible Duplicated Code**—the identical `"Content-Security-Policy"` value appears in `consumer-adapter.ts:336` and `consumer-interactions.ts:48`. Give the shared response-security policy one owner.
+
+## Original Spec report
+
+- **[P2] Browser DCR cannot read successful registration responses.** D3 line 57 requires: “Registration, token, and revocation support browser OAuth clients with non-credentialed CORS.” [consumer-adapter.ts:350](/Users/christian/.codex/worktrees/t6-consumer-oauth/patchbay/apps/server/runtime/consumer-adapter.ts:350) sets CORS headers only for OPTIONS. The pinned provider’s registration POST has no CORS middleware. A cross-origin browser client therefore passes preflight and creates a registration, but cannot read its client ID/secret. The Node SDK test does not exercise this browser restriction. Add actual-response CORS and verify a browser DCR fetch.
+
+- **[P3] Registration retention starts when cleanup notices inactivity.** D3 line 89 says: “Remove unused registrations after 30 continuous days without a usable authorization reference.” [consumer.ts:159](/Users/christian/.codex/worktrees/t6-consumer-oauth/patchbay/packages/services/src/consumer.ts:159) instead records `Date.now()` when pruning first encounters an unreferenced client. After RFC 7009 revokes its final authorization, an idle installation can wait 31 days; the next authorization request still accepts that registration and starts another 30-day retention interval. Record or derive when the last usable reference ended, then apply cleanup against that deadline.
+
+No unasked scope creep found. The documented dispatch, Owner revoke/reset, consumer CLI, restore and real-client acceptance deferrals match the published boundaries.
+
+Read-only audit: verified actual cwd, clean status, both refs, commit list and nonempty `git diff 9bda94de1023032d9c363692ae0723db005b0acd...9a6820688e7bba20453f277c1a78dfb12c1e8365`. Reviewed live #1/#15 bodies/comments and native closed blockers #14/#4; #1 remains OPEN. HEAD remained pinned at `9a6820688e7bba20453f277c1a78dfb12c1e8365`. No edits, installs, builds, tests or tracker writes performed; inspected the supplied 29/29 passing log.
+
+## Review response
+
+Split durable protocol storage/key custody, provider configuration and protected MCP resource handling into focused modules; the native adapter owns bounded transport/middleware and dispatch. The shared consumer profile owns CSP/scopes/auth-method values. Shared browser-safe schemas now govern registration removal, service-level group IDs, enrollment form input and action responses. All three forms receive container defaults and derive their input types; OAuth fields/selects expose invalid/error associations. The action fetch parses unknown JSON before accessing it and restricts its resume location to the same origin. CLI/Hono/tests name awaited results before transformations; the controlled browser helper now waits directly for explicit consent, retaining the actual automatic library transition.
+
+Both Spec findings received genuine new public RED cases: browser DCR failed with a native Fetch TypeError, and an idle restart 31 days after RFC 7009 still accepted registration with 303. Actual registration POST now emits non-credentialed CORS, and retention derives its deadline from durable creation and the latest reference's actual revocation/expiry, rather than observation time. Group deletion tombstones its authorizations atomically; repeated revocation preserves the first revocation timestamp. The two new cases plus Owner forms, deletion and absolute expiry passed **6/6 in 23.4s** after these fixes. Full focused rerun, committed fix and same-axis delta reviews are pending.

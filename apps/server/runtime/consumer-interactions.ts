@@ -1,8 +1,11 @@
 import { randomBytes } from "node:crypto";
+import { consumerEnrollmentInputSchema } from "@patchbay/contracts";
 import type { Installation } from "@patchbay/services";
 import { OperationError, tryCatch } from "@patchbay/utils";
 import type Provider from "oidc-provider";
 import { z } from "zod";
+
+import { consumerContentSecurityPolicy } from "./consumer-profile.js";
 
 const entrySchema = z.object({
   groupId: z.string(),
@@ -22,7 +25,7 @@ const interactionSchema = z.object({
 });
 const inputSchema = z.strictObject({
   nonce: z.string(),
-  password: z.string().max(128).optional(),
+  password: consumerEnrollmentInputSchema.shape.password.optional(),
 });
 
 export function consumerInteractions(
@@ -45,10 +48,7 @@ export function consumerInteractions(
     }
     ctx.set("Cache-Control", "no-store");
     ctx.set("Referrer-Policy", "no-referrer");
-    ctx.set(
-      "Content-Security-Policy",
-      "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
-    );
+    ctx.set("Content-Security-Policy", consumerContentSecurityPolicy);
     const uid = matched[1] ?? "";
     const action = matched[2];
     const savedState = service.records.get("EnrollmentInteraction", uid);

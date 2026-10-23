@@ -15,7 +15,10 @@ import { accessGroup, accessGroupGrant, connection } from "./schema.js";
 
 function createAccessGroupOperations(
   db: BetterSQLite3Database,
-  initializeEnrollment: (group: typeof accessGroup.$inferSelect) => void,
+  enrollment: Pick<
+    ReturnType<typeof import("./consumer.js").createConsumerService>,
+    "initialize" | "revokeGroup"
+  >,
 ) {
   function summary(saved: typeof accessGroup.$inferSelect) {
     const grants = db
@@ -128,7 +131,7 @@ function createAccessGroupOperations(
       authority.assert();
       db.transaction(() => {
         db.insert(accessGroup).values(saved).run();
-        initializeEnrollment(saved);
+        enrollment.initialize(saved);
       });
       return summary(saved);
     },
@@ -185,6 +188,7 @@ function createAccessGroupOperations(
       return db.transaction((tx) => {
         authority.assert();
         selected(id, revision);
+        enrollment.revokeGroup(id);
         tx.delete(accessGroup).where(eq(accessGroup.id, id)).run();
         return { removed: true as const, accessGroupId: id };
       });
@@ -194,12 +198,15 @@ function createAccessGroupOperations(
 
 export function createAccessGroupService(
   db: BetterSQLite3Database,
-  initializeEnrollment: (group: typeof accessGroup.$inferSelect) => void,
+  enrollment: Pick<
+    ReturnType<typeof import("./consumer.js").createConsumerService>,
+    "initialize" | "revokeGroup"
+  >,
   coordinator: ReturnType<
     typeof import("./consumer-coordinator.js").createConsumerCoordinator
   >,
 ) {
-  const operations = createAccessGroupOperations(db, initializeEnrollment);
+  const operations = createAccessGroupOperations(db, enrollment);
   return {
     ...operations,
     create(authority: OwnerAuthority, input: unknown) {

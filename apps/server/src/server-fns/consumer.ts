@@ -1,6 +1,6 @@
+import { oauthClientIdSchema } from "@patchbay/contracts";
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
-import { z } from "zod";
 import { result } from "./result";
 export const registrations = createServerFn({ method: "GET" }).handler(
   ({ context }) => {
@@ -11,14 +11,11 @@ export const registrations = createServerFn({ method: "GET" }).handler(
   },
 );
 export const removeRegistration = createServerFn({ method: "POST" })
-  .validator(z.strictObject({ id: z.string().min(1).max(256) }))
+  .validator(oauthClientIdSchema)
   .handler(({ context, data }) => {
     return result(async () => {
       context.ownerAuth.assertBrowserMutation(getRequest().headers);
       const authority = await context.ownerAuth.authorize(getRequest().headers);
-      return context.installation.consumer.removeRegistration(
-        authority,
-        data.id,
-      );
+      return context.installation.consumer.removeRegistration(authority, data);
     });
   });

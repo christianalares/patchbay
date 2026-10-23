@@ -14,20 +14,13 @@ import {
 } from "../ui/select";
 
 const validator = inputValidators.consumer.register;
-const defaults: MutationInput["consumer"]["register"] = {
-  client_name: "",
-  application_type: "native",
-  redirect_uris: [""],
-  token_endpoint_auth_method: "none",
-  grant_types: ["authorization_code", "refresh_token"],
-  response_types: ["code"],
-  scope: "mcp",
-};
 export function OAuthClientForm({
+  defaults,
   pending,
   error,
   onSubmit,
 }: {
+  defaults: MutationInput["consumer"]["register"];
   pending: boolean;
   error: string | undefined;
   onSubmit: (input: MutationInput["consumer"]["register"]) => void;
@@ -51,7 +44,7 @@ export function OAuthClientForm({
         <form.Field name="client_name">
           {(field) => {
             return (
-              <Field>
+              <Field data-invalid={field.state.meta.errors.length > 0}>
                 <FieldLabel htmlFor="oauth-client-name">
                   OAuth client name
                 </FieldLabel>
@@ -61,6 +54,7 @@ export function OAuthClientForm({
                   disabled={pending}
                   onChange={(event) => field.handleChange(event.target.value)}
                   onBlur={field.handleBlur}
+                  aria-invalid={field.state.meta.errors.length > 0}
                   aria-describedby="oauth-client-name-error"
                 />
                 <FieldError
@@ -74,7 +68,7 @@ export function OAuthClientForm({
         <form.Field name="redirect_uris[0]">
           {(field) => {
             return (
-              <Field>
+              <Field data-invalid={field.state.meta.errors.length > 0}>
                 <FieldLabel htmlFor="oauth-client-redirect">
                   Redirect URI
                 </FieldLabel>
@@ -84,6 +78,7 @@ export function OAuthClientForm({
                   disabled={pending}
                   onChange={(event) => field.handleChange(event.target.value)}
                   onBlur={field.handleBlur}
+                  aria-invalid={field.state.meta.errors.length > 0}
                   aria-describedby="oauth-client-redirect-error"
                 />
                 <FieldError
@@ -97,7 +92,7 @@ export function OAuthClientForm({
         <form.Field name="application_type">
           {(field) => {
             return (
-              <Field>
+              <Field data-invalid={field.state.meta.errors.length > 0}>
                 <FieldLabel htmlFor="oauth-client-type">
                   Application type
                 </FieldLabel>
@@ -112,7 +107,11 @@ export function OAuthClientForm({
                     }
                   }}
                 >
-                  <SelectTrigger id="oauth-client-type">
+                  <SelectTrigger
+                    id="oauth-client-type"
+                    aria-invalid={field.state.meta.errors.length > 0}
+                    aria-describedby="oauth-client-type-error"
+                  >
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -122,6 +121,10 @@ export function OAuthClientForm({
                     <SelectItem value="web">Web · HTTPS callback</SelectItem>
                   </SelectContent>
                 </Select>
+                <FieldError
+                  id="oauth-client-type-error"
+                  errors={field.state.meta.errors}
+                />
               </Field>
             );
           }}
@@ -129,7 +132,7 @@ export function OAuthClientForm({
         <form.Field name="token_endpoint_auth_method">
           {(field) => {
             return (
-              <Field>
+              <Field data-invalid={field.state.meta.errors.length > 0}>
                 <FieldLabel htmlFor="oauth-client-auth">
                   Client authentication
                 </FieldLabel>
@@ -146,7 +149,11 @@ export function OAuthClientForm({
                     }
                   }}
                 >
-                  <SelectTrigger id="oauth-client-auth">
+                  <SelectTrigger
+                    id="oauth-client-auth"
+                    aria-invalid={field.state.meta.errors.length > 0}
+                    aria-describedby="oauth-client-auth-error"
+                  >
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -161,6 +168,10 @@ export function OAuthClientForm({
                     </SelectItem>
                   </SelectContent>
                 </Select>
+                <FieldError
+                  id="oauth-client-auth-error"
+                  errors={field.state.meta.errors}
+                />
               </Field>
             );
           }}

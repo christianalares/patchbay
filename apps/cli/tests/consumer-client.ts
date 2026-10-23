@@ -40,7 +40,8 @@ export async function controlledClient(
     }),
   });
   expect(registration.status).toBe(201);
-  const metadata = (await registration.json()) as {
+  const responseBody = await registration.json();
+  const metadata = responseBody as {
     client_id: string;
     client_secret?: string;
   };
@@ -140,30 +141,6 @@ export async function controlledClient(
           .getByRole("button", { name: "Continue", exact: true })
           .click();
       }
-      await expect
-        .poll(async () => {
-          return (
-            (await page
-              .getByRole("button", {
-                name: "Continue authorization",
-                exact: true,
-              })
-              .count()) +
-            (await page
-              .getByRole("button", { name: "Authorize client", exact: true })
-              .count())
-          );
-        })
-        .toBeGreaterThan(0);
-      if (
-        await page
-          .getByRole("button", { name: "Continue authorization", exact: true })
-          .isVisible()
-      ) {
-        await page
-          .getByRole("button", { name: "Continue authorization", exact: true })
-          .click();
-      }
       await expect(
         page.getByText(
           "This client can use this Access Group's current permissions.",
@@ -191,7 +168,8 @@ export async function controlledClient(
         resource,
       );
       expect(response.status).toBe(200);
-      const tokens = (await response.json()) as {
+      const responseBody2 = await response.json();
+      const tokens = responseBody2 as {
         access_token: string;
         refresh_token: string;
         expires_in: number;
