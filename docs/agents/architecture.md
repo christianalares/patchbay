@@ -16,6 +16,8 @@ The [consumer OAuth contract](../design/consumer-oauth-contract.md) is authorita
 
 Keep upstream credentials and provider-specific transport details behind the backend boundary. Provider definitions are versioned data consumed by supported adapters; catalog updates must not introduce arbitrary downloaded executable code.
 
+The [upstream profiles contract](../design/upstream-profiles-contract.md) is authoritative for supported MCP/OpenAPI features, per-Connection credentials, upstream OAuth completion, network authority, bounded schema work, and the adapter's final outbound handoff.
+
 ## Organize by responsibility
 
 Use pnpm workspaces with Turborepo for build, type, lint, and test orchestration. The accepted initial boundaries are server and CLI applications, shared backend services, and browser-safe contracts. Extract a small utility library when code such as `tryCatch` has concrete consumers across packages. See [ADR 0011](../adr/0011-pnpm-workspaces-and-turborepo.md).

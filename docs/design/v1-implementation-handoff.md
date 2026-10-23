@@ -10,6 +10,8 @@ D3 (#4) now has a recorded [consumer OAuth and enrollment contract](consumer-oau
 
 D4 (#5) now has a recorded [tool discovery, policy, and invocation contract](tool-policy-contract.md) and [ADR 0015](../adr/0015-tool-discovery-and-live-dispatch-policy.md). It settles identity/fingerprints, Owner classification, mode/block precedence, dispatch races, forwarding, and bounded execution, with concrete T7/T8 scenarios. Consult the live issue for gate state; no tool runtime or provider/client acceptance is claimed. D5 and D6 retain upstream-profile and catalog-trust decisions.
 
+D5 (#6) now has a recorded [upstream profiles contract](upstream-profiles-contract.md) and [ADR 0016](../adr/0016-bounded-upstream-profiles-and-connection-credentials.md). It settles MCP/OpenAPI subsets, Connection credential isolation, owner-bound upstream OAuth, refresh/reconnect, network authority, schema work bounds, and the SDK's final outbound dispatch seam, with T4/T14/T15 fixtures. Its isolated component probe does not implement these features or establish real-provider compatibility. D6 retains catalog trust and D8 retains required provider routes/prerequisites.
+
 ## Read first
 
 1. Root [AGENTS.md](../../AGENTS.md), the [delivery workflow](../agents/workflow.md), and relevant architecture/dashboard/data-access/code-style guides. `CLAUDE.md` links to the same root instructions.
