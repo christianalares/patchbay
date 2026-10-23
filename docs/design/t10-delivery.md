@@ -1,0 +1,193 @@
+# T10 — Reset an Access Group's access
+
+Issue [#19](https://github.com/christianalares/patchbay/issues/19), under current
+[spec #1](https://github.com/christianalares/patchbay/issues/1),
+[D2](owner-access-contract.md), [D3](consumer-oauth-contract.md),
+[D4](tool-policy-contract.md), [D5](upstream-profiles-contract.md), and ADRs
+[0014](../adr/0014-group-bound-consumer-oauth.md) and
+[0015](../adr/0015-tool-discovery-and-live-dispatch-policy.md).
+
+Fixed baseline `9d876e5037869ed5482b08dbeff9c5d7c1cbff52`; assigned managed
+checkout `/Users/christian/.codex/worktrees/t10-reset-access/patchbay`. Actual
+zsh/cwd, clean exact baseline, writable checkout, Node 24.21.0 and pnpm 12.6.0
+were verified before changes. Effective full access, approval never. Read live
+parent/selected bodies/comments, native blocker #16 (closed), repository guides,
+implementation handoff, contracts/ADRs and T4–T9 delivery records. Used the required
+implement, TDD and code-review skills. Root owns integration, push, PR/tracker,
+packaging and archival; this worker owns the bounded implementation commits.
+
+## Delivered behavior
+
+The group inspector's **Reset access** action explains its effects and requires
+the current Owner password. Failed submission retains that password and the
+selected group revision/generation. Confirmed success shows the replacement
+Enrollment Password masked until an explicit Show action. Dismissal/navigation
+clears it, and an observed Owner authorization failure clears protected overlays.
+The secret is never automatically copied or put in a query cache. Start/Hono
+explicit secret responses use no-store.
+
+Authenticated local-online profiles and explicit remote targets use
+`access-group reset-access --id GROUP_ID --input-stdin`, with JSON
+`{currentPassword,revision,generation}` from `access-group inspect`. The equivalent
+HTTP endpoint is `POST /api/management/v1/access-groups/:id/access/reset`; its
+body contains only those three fields. It rejects contradictory body IDs instead
+of silently overriding them. Both transport adapters call the same Owner-enforced
+service and browser-safe contract. Ordinary CLI JSON contains only
+`{reset,accessGroupId,revision,generation}`. Secret delivery requires an interactive
+terminal or an explicitly selected new mode-0600 file; existing output paths fail
+before the reset request. No password/token enters argv.
+
+The service verifies the current Owner password outside the coordinator, then
+rechecks that proof and the exact group revision/generation inside the existing
+installation coordinator and a short synchronous SQLite transaction. It generates
+32 random bytes with the enrollment-purpose prefix, replaces the generation-bound
+digest/encrypted copy, advances group generation/revision and revokes every live
+authorization through the existing tombstone/family helper, all atomically.
+Consumed records retain their original expiry under T9's retention predicate.
+No transaction/coordinator spans upstream or human waits. The existing synchronous
+final native-request gate orders reset against provider handoff.
+
+All old enrollment/proof/interaction/code/access/refresh authority is rejected.
+Other entries in a shared remembered-browser bundle survive. The group ID/MCP URL,
+Connection credentials, grants, tool modes, selections, blocks and classifications
+stay intact. Client registrations remain independent software registrations.
+Reset-first denies later handoffs, even after preparation; dispatch-first work
+may finish once. Stale asynchronous issuance cannot restore old-generation access.
+
+Protocol Interaction records now carry their original generation-bound account
+at first persistence, before the enrollment page is visited. Reads and updates
+fail closed after reset rather than rebasing an old interaction to the new group.
+**Upgrade limit:** incomplete pre-T10 interactions lack this binding and must be
+restarted even without a reset. Existing registrations, remembered group proofs
+and established client credentials retain their ordinary continuity. New stamped
+interactions retain the normal restart behavior.
+
+A committed reset is never rolled back or automatically retried after response
+or output loss. Browser/CLI feedback directs the Owner to a fresh password-checked
+reveal. CLI response parsing, file writes/sync/close and receipt delivery preserve
+that guidance; cleanup failures cannot erase an earlier meaningful operation
+failure. A stale repeated reset cannot rotate the current generation again.
+
+## Public evidence and limits
+
+The seam is a built running installation with temporary durable state, actual
+browser/OAuth/callback listeners, public management/MCP/CLI requests and controlled
+HTTP upstreams. Invocation/credential markers are separate from discovery. No
+private-row assertions, internal service mocks, production test hooks or permanent
+trivial source/string tests were added.
+
+Genuine vertical RED → minimal GREEN logs are under `/tmp/patchbay-t10-`:
+
+- `red-owner.log` → `green-owner.log`: missing reset route returned 404; atomic
+  group reset, same-client profiles, new enrollment and another shared-Connection
+  group passed 1/1 (5.3s).
+- `red-cli.log` → `green-cli.log`: absent command returned `COMMAND_INVALID`;
+  private-file preflight, remote/profile parity and reveal recovery passed 1/1
+  (8.1s).
+- `red-dashboard.log` → `green-dashboard.log`: reset action absent; hydrated
+  failed-password retention, explicit masked success and clearing passed 1/1
+  (6.2s).
+- `red-target.log`: a contradictory body group ID was silently overwritten and
+  reset succeeded. Strict shared body validation now rejects it; `matrix3.log`
+  includes the passing authority/stale/target matrix.
+- `red-unvisited-interaction.log` → `green-unvisited-interaction.log`: an old
+  protocol interaction's first landing returned 200 after reset; generation-bound
+  persistence rejects it with 400 and new enrollment works (1/1, 4.5s).
+- `red-cli-receipt.log`: malformed success metadata after commit produced generic
+  `COMMAND_FAILED`; safe receipt parsing now reports `RESET_UNCONFIRMED` with
+  reveal guidance. Its focused passing result is retained in
+  `green-receipt-browser.log` alongside the separate browser harness failure.
+- `red-cli-close.log`: a private output-file close failure after commit produced
+  generic `COMMAND_FAILED`; output cleanup/delivery now preserves reset uncertainty.
+  Subsequent verification is recorded below.
+
+Supplemental public cases cover old password exactness (no trim/case folding),
+remembered proof, pending pre-proof and proved-consent interactions, unexchanged
+codes, original/current/twice-rotated refresh lineages, multiple authorizations
+sharing one client ID, stable URL, other-group proof/access/refresh/invocation,
+restart, absent/consumer/enrollment authority, CSRF, malformed/unknown/stale inputs,
+wrong current password, preserved complete tool policies, safe metadata/logs,
+held discovery/SDK/final DNS, dispatch-first completion, held token request bodies,
+and three iterations each of concurrent code/refresh issuance versus reset.
+
+Committed response-loss fixtures prove exactly one reset and reveal recovery
+through both browser and CLI. The CLI fixture drops a completed reset response
+or corrupts only its public receipt. Output faults preload the external Node
+`fs/promises.open` boundary for the explicitly chosen output file; they change no
+Patchbay module. Final DNS preloads the external Node resolver. Clock advancement
+uses the existing external installation clock. File-size-limited serving verifies
+failed reset requests preserve old authority across restart, without claiming to
+pin the fault to a particular SQLite page or transaction statement. Concurrent
+protocol tests sample serialized outcomes; they do not inject a crash at every
+library/storage instruction.
+
+`matrix1.log` passed 4/5: the final reveal exceeded the existing ten-step-up
+rolling budget. The corrected harness advances the existing external clock by
+300001ms after the stale-reset assertions before reveal; no throttle was relaxed.
+`matrix2.log` preserves one interrupted test/12 not run after a source-edit script
+failed and the shell continued into the old matrix. No result is claimed for that
+run. `matrix3.log` passed all 15 cases in 1.2m. `matrix4.log` passed 18/19 in 2.0m;
+the browser response-loss case had already recovered the current secret but tried
+to click navigation behind its modal. Its first correction sent visibilitychange
+to document, while installed Query 5 listens on window; both harness failures are
+retained. `build-receipt.log` records a TypeScript generic-union inference error
+corrected with a single typed receipt result before further runtime checks.
+
+Frozen installation passed in 2s with reused dependencies. Builds/typechecks ran
+regularly and sequentially with tests. No tests overlapped Turbo build/typecheck
+output mutation. Initial and intermediate cache hits are cached evidence, not
+claims of executed compilation. Final checkpoint checks, independent reviews,
+selected visual QA and the required post-review full root test/cache gate follow
+below when completed. Real provider/client/platform and Owner acceptance remain
+their published issues; #20 Activity views/retention and #21 consumer CLI remain
+separate work.
+
+## Checkpoint checks and developer QA
+
+The final custody/browser correction passed **3/3 in 14.7s**
+(`green-close-browser.log`): malformed committed receipts, output-file close
+failure, and browser response loss followed by password-checked reveal and
+observed session-loss clearing. The browser uses the installed Query 5 window
+visibility event; no application-only focus hook was added.
+
+A separate actual macOS pseudoterminal check passed **1/1 in 4.4s**
+(`terminal-qa.log`), using `/usr/bin/script` and the built CLI. A private mode-0600
+JSON file supplied stdin while stdout was a terminal. The transcript contained
+the generated Enrollment Password and metadata, with no echoed Owner password,
+Management Credential or old Enrollment Password. That new secret enrolled a
+client; the old access token failed. The temporary QA source is preserved at
+`/tmp/patchbay-t10-terminal-qa.spec.ts`, removed from the checkout after the run.
+This is developer terminal QA on macOS, not native-platform or Owner acceptance.
+
+Sequential pre-review checks passed: build five tasks/four cache hits (191ms),
+typecheck nine tasks/eight cache hits (358ms), lint five tasks/one cache hit
+(174ms), with the existing nonfatal warning/informational suggestions. Exact logs
+are `build-checkpoint.log`, `types-checkpoint.log`, and `lint-checkpoint.log`.
+
+Selected hydrated [desktop](artifacts/t10-reset-desktop.png) and
+[mobile](artifacts/t10-reset-mobile.png) captures were copied deliberately from
+ignored Playwright `testInfo.outputPath` output and both inspected. Effects,
+retained masked input, actionable error and reachable buttons fit without clipped
+content. Routine tests do not rewrite these tracked images. SHA-256 values:
+
+- Desktop: `49bb69cab95f313da1ee3524bebde858f32c8af205d990a3b8996bae69cd1061`.
+- Mobile: `3c3666eb9b88e006c19212364643d00d6cbcd65e904e692c6a8279545286d30a`.
+
+No new UI primitive was needed; existing officially generated Base UI/Mira
+components, TanStack Form/Query/Start registries and pushmodal wrapper are reused.
+Checked the installed oidc-provider 9.13.0 Interaction payload/adapter contract,
+Query 5.104.5 focus listener, and existing exported form/Start APIs. No private
+library method or downloaded code was used. The independent review reports and
+post-review complete root gate remain to be recorded after they finish.
+
+Primary references consulted alongside the exact installed packages:
+[oidc-provider adapter contract](https://raw.githubusercontent.com/panva/node-oidc-provider/v9.13.0/example/my_adapter.js),
+[TanStack window focus](https://tanstack.com/query/latest/docs/framework/react/guides/window-focus-refetching),
+and [Node FileHandle close](https://nodejs.org/docs/latest-v24.x/api/fs.html#filehandleclose).
+
+The complete pre-review reset matrix passed **21/21 in 1.7m**, no failures/skips
+or interruptions (`/tmp/patchbay-t10-matrix-checkpoint.log`). It includes actual
+Start replay/foreign-Origin/Management-Credential denial alongside Hono boundary
+checks, all committed-response/output uncertainty cases, and every race/policy/
+restart case above. This is focused evidence; the complete repository/cache gate
+must still run after independent review and any fixes.

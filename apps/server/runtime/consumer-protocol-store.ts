@@ -2,6 +2,7 @@ import { generateKeyPairSync, randomBytes } from "node:crypto";
 import type { Installation } from "@patchbay/services";
 import { type Adapter, type AdapterPayload, errors } from "oidc-provider";
 import { z } from "zod";
+import { consumerResourceGroup } from "./consumer-resource.js";
 
 const payloadSchema = z.record(z.string(), z.unknown());
 const keySchema = z.object({
@@ -52,6 +53,13 @@ export function consumerProtocolStore(
     if (!value) {
       return undefined;
     }
+    if (
+      model === "Interaction" &&
+      (typeof value.patchbayAccountId !== "string" ||
+        !service.groupForAccount(value.patchbayAccountId))
+    ) {
+      return undefined;
+    }
     const grantId = model === "Grant" ? id : value.grantId;
     if (grantId && !service.binding(grantId)) {
       return undefined;
@@ -78,7 +86,31 @@ export function consumerProtocolStore(
         ) {
           throw new errors.InvalidGrant("Authorization is no longer available");
         }
-        if (model === "Client") {
+        if (model === "Interaction") {
+          const params = z
+            .object({ resource: z.string() })
+            .safeParse(payload.params);
+          const group = consumerResourceGroup(
+            service,
+            new URL(issuer).origin,
+            params.success ? params.data.resource : undefined,
+          );
+          const existing = records.get(model, id);
+          const accountId =
+            group && service.account(group.id, group.generation);
+          if (
+            !accountId ||
+            (existing && existing.patchbayAccountId !== accountId)
+          ) {
+            throw new errors.InvalidGrant("Enrollment is no longer available");
+          }
+          records.set(
+            model,
+            id,
+            { ...payload, patchbayAccountId: accountId },
+            expiresIn,
+          );
+        } else if (model === "Client") {
           service.pruneRegistrations();
           const active = service.activeClientIds();
           if (

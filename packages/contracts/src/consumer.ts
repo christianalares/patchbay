@@ -20,6 +20,11 @@ export const enrollmentRevealSchema = z.strictObject({
   currentPassword: z.string().min(1).max(128),
 });
 
+export const accessGroupResetSchema = enrollmentRevealSchema.extend({
+  revision: z.int().positive(),
+  generation: z.int().positive(),
+});
+
 export const oauthClientRegistrationSchema = z
   .strictObject({
     client_name: z.string().max(120).optional(),

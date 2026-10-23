@@ -77,6 +77,21 @@ export function AccessGroupInspector({ id }: { id: string }) {
             >
               Reveal Enrollment Password
             </Button>
+            <Button
+              variant="destructive"
+              onClick={() =>
+                modals.pushModal("enrollmentReveal", {
+                  id,
+                  resetGroup: {
+                    name: group.name,
+                    revision: group.revision,
+                    generation: group.generation,
+                  },
+                })
+              }
+            >
+              Reset access
+            </Button>
             <h3 className="font-medium">Client Authorizations</h3>
             <p className="text-sm text-muted-foreground">
               Labels are supplied by clients, not verified people or devices.

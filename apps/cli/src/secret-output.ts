@@ -6,6 +6,7 @@ export async function secretOutput<T>(
     output: string | undefined;
     json: boolean | undefined;
     label: string;
+    deliveryFailure?: string;
   },
   issue: () => Promise<{ secret: string; receipt: T }>,
 ) {
@@ -25,20 +26,41 @@ export async function secretOutput<T>(
     );
   }
   let written = false;
-  try {
+  let issued = false;
+  const [operationError] = await tryCatch(async () => {
     const result = await issue();
+    issued = true;
     if (file) {
       await file.writeFile(`${result.secret}\n`);
       await file.sync();
     } else {
-      process.stdout.write(`${options.label}: ${result.secret}\n`);
+      await writeOutput(`${options.label}: ${result.secret}\n`);
     }
     written = true;
-    process.stdout.write(`${JSON.stringify(result.receipt)}\n`);
-  } finally {
-    await file?.close();
+    await writeOutput(`${JSON.stringify(result.receipt)}\n`);
+  });
+  const [closeError] = await tryCatch(() => file?.close());
+  const [cleanupError] = await tryCatch(async () => {
     if (!written && file && options.output) {
       await unlink(options.output);
     }
+  });
+  const failure = operationError ?? closeError ?? cleanupError;
+  if (failure) {
+    throw issued && options.deliveryFailure
+      ? new OperationError("RESET_OUTPUT_UNCONFIRMED", options.deliveryFailure)
+      : failure;
   }
+}
+
+async function writeOutput(value: string) {
+  await new Promise<void>((resolve, reject) => {
+    process.stdout.write(value, (error) => {
+      if (error) {
+        reject(error);
+      } else {
+        resolve();
+      }
+    });
+  });
 }

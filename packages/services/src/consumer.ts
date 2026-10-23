@@ -6,6 +6,7 @@ import {
 } from "node:crypto";
 import {
   accessGroupIdSchema,
+  accessGroupResetSchema,
   clientAuthorizationRevokeSchema,
   enrollmentRevealSchema,
   oauthClientIdSchema,
@@ -448,6 +449,67 @@ export function createConsumerService(
             attemptedAt: Date.now(),
           })
           .run();
+      });
+    },
+    async resetAccess(authority: OwnerAuthority, input: unknown, peer: string) {
+      authority.assert();
+      const parsed = accessGroupResetSchema.safeParse(input);
+      if (!parsed.success) {
+        throw new OperationError(
+          "INPUT_INVALID",
+          "Supply the Access Group ID, current revision and generation, and current Owner password to reset access.",
+        );
+      }
+      const { id, revision, generation, currentPassword } = parsed.data;
+      const proof = await owner.verifyCurrentPassword(
+        currentPassword,
+        peer,
+        authority,
+      );
+      return coordinator.run(() => {
+        return db.transaction(() => {
+          proof.assert();
+          const group = currentGroup(id);
+          if (!group) {
+            throw new OperationError(
+              "ACCESS_GROUP_UNAVAILABLE",
+              "This Access Group is unavailable. Refresh the Access Groups list.",
+            );
+          }
+          if (group.revision !== revision || group.generation !== generation) {
+            throw new OperationError(
+              "ACCESS_GROUP_CHANGED",
+              "This Access Group changed. Inspect it before resetting access again. If an earlier reset was unconfirmed, reveal the current Enrollment Password instead.",
+            );
+          }
+          initialize(group);
+          const next = generation + 1;
+          const enrollmentPassword = `pb_enroll_${randomBytes(32).toString("base64url")}`;
+          db.update(consumerEnrollment)
+            .set({
+              generation: next,
+              digest: digest(id, next, enrollmentPassword).toString("hex"),
+              encryptedPassword: secrets.seal(
+                "enrollment",
+                `${id}:${next}`,
+                enrollmentPassword,
+              ),
+            })
+            .where(eq(consumerEnrollment.groupId, id))
+            .run();
+          db.update(accessGroup)
+            .set({ generation: next, revision: revision + 1 })
+            .where(eq(accessGroup.id, id))
+            .run();
+          revokeGroup(id);
+          return {
+            reset: true,
+            accessGroupId: id,
+            generation: next,
+            revision: revision + 1,
+            enrollmentPassword,
+          };
+        });
       });
     },
     async reveal(authority: OwnerAuthority, input: unknown, peer: string) {

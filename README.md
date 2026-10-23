@@ -168,6 +168,7 @@ Authenticated online management uses the same profile/target rules as other comm
 pnpm patchbay access-group authorizations --profile home --id GROUP_ID --json
 pnpm patchbay access-group revoke-authorization --profile home --id GROUP_ID --authorization-id AUTHORIZATION_ID --json
 pnpm patchbay access-group reveal --profile home --id GROUP_ID --input-stdin --output NEW_PRIVATE_FILE --json < private-owner-proof.json
+pnpm patchbay access-group reset-access --profile home --id GROUP_ID --input-stdin --output NEW_PRIVATE_FILE --json < private-reset-proof.json
 pnpm patchbay oauth-client list --profile home --json
 pnpm patchbay oauth-client register --profile home --input-stdin --json < public-client-metadata.json
 pnpm patchbay oauth-client register --profile home --input-stdin --output NEW_PRIVATE_FILE --json < confidential-client-metadata.json
@@ -184,10 +185,15 @@ All codes, access tokens and current/rotated refresh descendants of that grant
 fail on subsequent use, including after restart. Independent grants with the
 same client ID or group keep working. Already dispatched work may finish.
 Remembered enrollment proof and the Enrollment Password remain valid, so their
-holder can explicitly consent a new authorization. Use the separate group-reset
-operation when it becomes available to invalidate enrollment authority too.
+holder can explicitly consent a new authorization. Use **Reset access** to invalidate enrollment authority too.
 Failed dashboard revocation keeps the selected grant and error available to
 retry. Client labels are not verified people or devices.
+
+**Reset access** in the group inspector requires the current Owner password and explicitly replaces its Enrollment Password, remembered browser enrollment, pending interactions/codes and all Client Authorizations/access/refresh families. The public MCP URL, Connection credentials, grants, tool modes/rules/classifications and other groups stay intact. Already dispatched work may finish; later work fails even if it was prepared earlier. Consumers re-enroll with the new password.
+
+The CLI `reset-access` input is `{ "currentPassword": "CURRENT_OWNER_PASSWORD", "revision": N, "generation": N }`, using the current metadata from `access-group inspect`. The same Owner service is available at `POST /api/management/v1/access-groups/:id/access/reset`; its body contains only those three fields. Stale inputs fail without resetting again. Explicit secret responses are no-store; the dashboard starts masked and clears on dismissal/navigation/session loss. CLI output goes only to an interactive terminal or a selected new mode-0600 file; ordinary JSON contains `{reset,accessGroupId,revision,generation}`. Existing output paths are refused before sending the reset. If a reset response or secret delivery is lost, its committed state is not rolled back or automatically repeated: use password-checked **Reveal Enrollment Password** / `access-group reveal` to recover the current secret. See [T10 delivery](docs/design/t10-delivery.md) for evidence and limits.
+
+Upgrading from a version before T10 requires restarting any incomplete OAuth interaction. Older interactions lack the generation binding and fail closed. Existing registrations, remembered group proofs and established Client Authorizations continue normally until explicitly reset/revoked.
 
 Reveal input is `{ "currentPassword": "CURRENT_OWNER_PASSWORD" }`. Registration input uses OAuth names: `client_name`, `application_type` (`native` or `web`), `redirect_uris`, `token_endpoint_auth_method` (`none`, `client_secret_basic`, or `client_secret_post`), `grant_types` (`authorization_code`, optionally `refresh_token`), `response_types: ["code"]`, and `scope: "mcp"`. Native HTTP callbacks must use literal localhost/loopback; web callbacks require HTTPS. Public registrations return metadata-only JSON. Confidential registration and Enrollment Password reveal require an interactive terminal or a selected new mode-0600 file; ordinary JSON contains only receipts. Never put these secrets in argv, URLs, model prompts, or management profiles.
 
@@ -195,4 +201,4 @@ Protected modern and stateless legacy MCP expose exactly `patchbay.search`, `pat
 
 Calls refresh the upstream definition, validate without coercion, and recheck current authorization, Connection grant, tool policy, and definition revisions immediately before the native outbound request starts. Grant changes apply to existing clients. Already dispatched work may finish after removal; cancellation cannot undo provider effects. Patchbay never retries a tool invocation automatically. A failure with `mayHaveExecuted: true` requires checking provider state before repeating a possible write. Calls have a 60-second total budget, 256 KiB input and 4 MiB wire/decoded output limits, four active calls per authorization and sixteen per installation, and rolling-minute admission ceilings of 120/600 respectively.
 
-Selected/Read-only policy follows the tool-policy controls above. Owner revoke/reset controls remain #18/#19, Activity/history views and retention verification are #20, and consumer CLI profiles are #21. Actual third-party client/account compatibility remains #39. See the [consumer contract](docs/design/consumer-oauth-contract.md) and [T6 delivery record](docs/design/t6-delivery.md) for the bounded profile and exact evidence.
+Selected/Read-only policy follows the tool-policy controls above. Activity/history views and retention verification are #20, and consumer CLI profiles are #21. Actual third-party client/account compatibility remains #39. See the [consumer contract](docs/design/consumer-oauth-contract.md) and [T6 delivery record](docs/design/t6-delivery.md) for the bounded profile and exact evidence.

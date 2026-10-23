@@ -4,6 +4,7 @@ import {
   accessGroupGrantSchema,
   accessGroupIdSchema,
   accessGroupRenameSchema,
+  accessGroupResetSchema,
   accessGroupWriteSchema,
   clientAuthorizationRevokeSchema,
   enrollmentRevealSchema,
@@ -97,6 +98,21 @@ export const reveal = createServerFn({ method: "POST" })
       context.ownerAuth.assertBrowserMutation(getRequest().headers);
       const authority = await context.ownerAuth.authorize(getRequest().headers);
       return context.installation.consumer.reveal(
+        authority,
+        data,
+        context.peer,
+      );
+    });
+  });
+
+export const resetAccess = createServerFn({ method: "POST" })
+  .validator(accessGroupResetSchema)
+  .handler(({ context, data }) => {
+    setResponseHeader("Cache-Control", "no-store");
+    return result(async () => {
+      context.ownerAuth.assertBrowserMutation(getRequest().headers);
+      const authority = await context.ownerAuth.authorize(getRequest().headers);
+      return context.installation.consumer.resetAccess(
         authority,
         data,
         context.peer,

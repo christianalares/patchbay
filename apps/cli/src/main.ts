@@ -37,7 +37,7 @@ async function main() {
   patchbay connection create|list|inspect|edit|probe|remove --profile NAME [--input-stdin] [--id UUID] [--json]
   patchbay oauth-client list|register|remove --profile NAME [--input-stdin] [--id CLIENT_ID] [--output NEW_PRIVATE_FILE] [--json]
   patchbay tool-policy inspect|set|classify --profile NAME --connection-id UUID [--group-id UUID] [--tool-id UUID] [--input-stdin] [--json]
-  patchbay access-group create|list|inspect|rename|remove|grant|remove-grant|authorizations|revoke-authorization|reveal --profile NAME [--input-stdin] [--id UUID] [--connection-id UUID] [--authorization-id ID] [--json]
+  patchbay access-group create|list|inspect|rename|remove|grant|remove-grant|authorizations|revoke-authorization|reveal|reset-access --profile NAME [--input-stdin] [--id UUID] [--connection-id UUID] [--authorization-id ID] [--output NEW_PRIVATE_FILE] [--json]
 
 serve runs in the foreground; Ctrl-C stops it. Defaults: ~/.patchbay,
 127.0.0.1:3000. PATCHBAY_DATA_DIR, PATCHBAY_HOST, PATCHBAY_PORT, and
@@ -105,6 +105,13 @@ access-group revoke-authorization --id GROUP_ID --authorization-id ID revokes
 only that listed Client Authorization, including its codes and refresh family.
 Other authorizations and remembered group enrollment remain usable. A holder
 of enrollment authority can deliberately authorize a new client again.
+access-group reset-access --id --input-stdin takes
+{"currentPassword":"...","revision":N,"generation":N} from access-group inspect.
+It replaces the Enrollment Password and invalidates every old group proof,
+interaction, code, access token and refresh family. The public URL, permissions,
+Connections and other groups remain usable. Reset requires a terminal or new
+private --output file; ordinary JSON contains only reset metadata. If its response
+or output delivery is lost, do not reset again: use password-checked reveal.
 access-group reveal --id --input-stdin takes {"currentPassword":"..."} and
 requires a terminal or new private --output file. Never put Enrollment Passwords
 in URLs, arguments, prompts or ordinary JSON. Share the public /mcp/GROUP_ID URL

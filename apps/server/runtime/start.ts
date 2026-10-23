@@ -5,6 +5,7 @@ import type { HttpBindings } from "@hono/node-server";
 import { getRequestListener } from "@hono/node-server";
 import { getConnInfo } from "@hono/node-server/conninfo";
 import { serveStatic } from "@hono/node-server/serve-static";
+import { accessGroupResetSchema } from "@patchbay/contracts";
 import { openInstallation } from "@patchbay/services";
 import { isOperationError, OperationError, tryCatch } from "@patchbay/utils";
 import { Hono } from "hono";
@@ -207,6 +208,30 @@ async function start() {
         return c.json(result);
       },
     );
+    app.post("/api/management/v1/access-groups/:id/access/reset", async (c) => {
+      c.header("Cache-Control", "no-store");
+      const { authority } = await ownerAuth.authorizeManagement(
+        c.req.raw.headers,
+        true,
+      );
+      const input = await managementInput(c.req.raw);
+      const parsed = accessGroupResetSchema.omit({ id: true }).safeParse(input);
+      if (!parsed.success) {
+        throw new OperationError(
+          "INPUT_INVALID",
+          "Supply only currentPassword, revision and generation for the selected Access Group.",
+        );
+      }
+      const result = await installation.consumer.resetAccess(
+        authority,
+        {
+          ...parsed.data,
+          id: c.req.param("id"),
+        },
+        getConnInfo(c).remote.address ?? "unknown",
+      );
+      return c.json(result);
+    });
     app.get("/api/management/v1/access-groups/:id", async (c) => {
       const { authority } = await ownerAuth.authorizeManagement(
         c.req.raw.headers,

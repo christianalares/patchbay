@@ -3,6 +3,7 @@ import { useLocation } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { type MutationInput, mutationOptions } from "../../mutations";
 import { modals } from "../../overlays";
+import type { QueryOutput } from "../../queries";
 import { EnrollmentRevealForm } from "../forms/enrollment-reveal-form";
 import { Button } from "../ui/button";
 import {
@@ -19,29 +20,49 @@ const defaults: Omit<MutationInput["accessGroups"]["reveal"], "id"> = {
   currentPassword: "",
 };
 
-export function EnrollmentReveal({ id }: { id: string }) {
+export function EnrollmentReveal({
+  id,
+  resetGroup,
+}: {
+  id: string;
+  resetGroup?: Pick<
+    QueryOutput["accessGroups"]["inspect"],
+    "name" | "revision" | "generation"
+  >;
+}) {
   const revealMutation = useMutation(mutationOptions.accessGroups.reveal());
+  const resetAccessMutation = useMutation(
+    mutationOptions.accessGroups.resetAccess(),
+  );
+  const enrollmentMutation = resetGroup ? resetAccessMutation : revealMutation;
   const [visible, setVisible] = useState(false);
   const pathname = useLocation({ select: (location) => location.pathname });
-  const reset = revealMutation.reset;
+  const resetReveal = revealMutation.reset;
+  const resetAccess = resetAccessMutation.reset;
   useEffect(() => {
     if (pathname) {
       setVisible(false);
-      reset();
+      resetReveal();
+      resetAccess();
     }
-    return () => reset();
-  }, [pathname, reset]);
+    return () => {
+      resetReveal();
+      resetAccess();
+    };
+  }, [pathname, resetReveal, resetAccess]);
   return (
     <DialogContent className="sm:max-w-lg">
       <DialogHeader>
-        <DialogTitle>Enrollment Password</DialogTitle>
+        <DialogTitle>
+          {resetGroup ? "Reset access" : "Enrollment Password"}
+        </DialogTitle>
         <DialogDescription>
-          Share this reusable password privately with consumers. It authorizes
-          additional clients for this group. The MCP URL is public; share it
-          separately.
+          {resetGroup
+            ? `Reset ${resetGroup.name}: replace its Enrollment Password and invalidate its remembered browser enrollment and all Client Authorizations, including pending consent, codes, access and refresh credentials. Consumers must enroll again. Its MCP URL and Connection permissions stay the same. Work already sent upstream may finish.`
+            : "Share this reusable password privately with consumers. It authorizes additional clients for this group. The MCP URL is public; share it separately."}
         </DialogDescription>
       </DialogHeader>
-      {revealMutation.data ? (
+      {enrollmentMutation.data ? (
         <>
           <Field>
             <FieldLabel htmlFor="revealed-enrollment">
@@ -52,7 +73,7 @@ export function EnrollmentReveal({ id }: { id: string }) {
               type={visible ? "text" : "password"}
               readOnly
               autoComplete="off"
-              value={revealMutation.data.enrollmentPassword}
+              value={enrollmentMutation.data.enrollmentPassword}
               className="font-mono"
             />
           </Field>
@@ -64,27 +85,44 @@ export function EnrollmentReveal({ id }: { id: string }) {
         <EnrollmentRevealForm
           id="enrollment-reveal"
           defaults={defaults}
-          pending={revealMutation.isPending}
-          error={revealMutation.error?.message}
+          pending={enrollmentMutation.isPending}
+          error={enrollmentMutation.error?.message}
           onSubmit={(input) => {
-            revealMutation.mutate({ id, ...input });
+            if (resetGroup) {
+              resetAccessMutation.mutate({
+                id,
+                ...input,
+                revision: resetGroup.revision,
+                generation: resetGroup.generation,
+              });
+            } else {
+              revealMutation.mutate({ id, ...input });
+            }
           }}
         />
       )}
+      {resetGroup && enrollmentMutation.error && (
+        <p className="text-sm text-muted-foreground">
+          The entered password and selected group remain available. If a reset
+          response was lost, dismiss this dialog and use Reveal Enrollment
+          Password; do not reset again.
+        </p>
+      )}
       <DialogFooter>
-        {!revealMutation.data && (
+        {!enrollmentMutation.data && (
           <Button
             type="submit"
             form="enrollment-reveal"
-            disabled={revealMutation.isPending}
+            disabled={enrollmentMutation.isPending}
           >
-            Reveal password
+            {resetGroup ? "Confirm reset" : "Reveal password"}
           </Button>
         )}
         <Button
           variant="outline"
           onClick={() => {
-            revealMutation.reset();
+            resetReveal();
+            resetAccess();
             setVisible(false);
             modals.popModal();
           }}

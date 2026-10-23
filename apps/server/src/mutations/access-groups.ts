@@ -3,10 +3,12 @@ import type {
   accessGroupGrantRemoveSchema,
   accessGroupGrantSchema,
   accessGroupRenameSchema,
+  accessGroupResetSchema,
   accessGroupWriteSchema,
   clientAuthorizationRevokeSchema,
   enrollmentRevealSchema,
 } from "@patchbay/contracts";
+import { tryCatch } from "@patchbay/utils";
 import {
   type MutationFunctionContext,
   mutationOptions,
@@ -117,6 +119,33 @@ export function revokeAuthorization() {
       return unwrapOwnerResult(result);
     },
     onSuccess: async (_data, input, _result, context) => {
+      await context.client.invalidateQueries(
+        queryOptions.accessGroups.authorizations(input.id),
+      );
+    },
+  });
+}
+
+export function resetAccess() {
+  return mutationOptions({
+    gcTime: 0,
+    retry: false,
+    mutationFn: async (input: typeof accessGroupResetSchema._input) => {
+      const [error, result] = await tryCatch(() =>
+        serverFns.accessGroups.resetAccess({ data: input, headers }),
+      );
+      if (error) {
+        throw new Error(
+          "Reset outcome is unconfirmed. Do not reset again. Dismiss this dialog and reveal the current Enrollment Password with current-password proof.",
+        );
+      }
+      return unwrapOwnerResult(result);
+    },
+    onSuccess: async (_data, input, _result, context) => {
+      await context.client.invalidateQueries(
+        queryOptions.accessGroups.inspect(input.id),
+      );
+      await context.client.invalidateQueries(queryOptions.accessGroups.list());
       await context.client.invalidateQueries(
         queryOptions.accessGroups.authorizations(input.id),
       );

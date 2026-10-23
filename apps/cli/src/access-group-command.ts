@@ -1,5 +1,5 @@
 import { parseArgs } from "node:util";
-import { OperationError } from "@patchbay/utils";
+import { OperationError, tryCatch } from "@patchbay/utils";
 import { z } from "zod";
 import { managementClient, targetOptions } from "./management-client.js";
 import { secretOutput } from "./secret-output.js";
@@ -35,11 +35,15 @@ export async function accessGroupCommand(args: string[]) {
   const resource = values.id
     ? `access-groups/${encodeURIComponent(values.id)}`
     : "access-groups";
-  if (operation === "reveal" && values.id) {
+  if (
+    (operation === "reveal" || operation === "reset-access") &&
+    values.id &&
+    !values["connection-id"]
+  ) {
     if (!values["input-stdin"]) {
       throw new OperationError(
         "INPUT_REQUIRED",
-        "Use --input-stdin with {currentPassword} for the current Owner password; never put it in arguments.",
+        "Use --input-stdin with {currentPassword} for reveal, or {currentPassword,revision,generation} for reset-access; never put passwords in arguments.",
       );
     }
     const client = await managementClient(values);
@@ -49,13 +53,38 @@ export async function accessGroupCommand(args: string[]) {
         output: values.output,
         json: values.json,
         label: "Enrollment Password",
+        ...(operation === "reset-access"
+          ? {
+              deliveryFailure:
+                "Reset committed but secret delivery failed. Do not reset again. Use access-group reveal with current-password proof and a new private output file to recover the current Enrollment Password.",
+            }
+          : {}),
       },
       async () => {
-        const result = await client.request(
-          `${resource}/enrollment/reveal`,
-          "POST",
-          input,
+        const [requestError, result] = await tryCatch(() =>
+          client.request(
+            operation === "reset-access"
+              ? `${resource}/access/reset`
+              : `${resource}/enrollment/reveal`,
+            "POST",
+            input,
+          ),
         );
+        if (requestError) {
+          if (
+            operation === "reset-access" &&
+            (!(requestError instanceof OperationError) ||
+              [
+                "TARGET_UNAVAILABLE",
+                "TARGET_INVALID",
+                "MANAGEMENT_FAILED",
+                "INTERNAL_ERROR",
+              ].includes(requestError.code))
+          ) {
+            throw unconfirmedReset();
+          }
+          throw requestError;
+        }
         const saved = z
           .object({
             enrollmentPassword: z
@@ -64,15 +93,32 @@ export async function accessGroupCommand(args: string[]) {
           })
           .safeParse(result);
         if (!saved.success) {
+          if (operation === "reset-access") {
+            throw unconfirmedReset();
+          }
           throw new OperationError(
             "TARGET_INVALID",
             "Target did not return an Enrollment Password. Reveal again with current-password proof.",
           );
         }
-        return {
-          secret: saved.data.enrollmentPassword,
-          receipt: { accessGroupId: values.id, revealed: true },
-        };
+        const receipt =
+          operation === "reset-access"
+            ? z
+                .object({
+                  accessGroupId: z.literal(values.id),
+                  reset: z.literal(true),
+                  revision: z.int().positive(),
+                  generation: z.int().positive(),
+                })
+                .safeParse(result)
+            : {
+                success: true as const,
+                data: { accessGroupId: values.id, revealed: true },
+              };
+        if (!receipt.success) {
+          throw unconfirmedReset();
+        }
+        return { secret: saved.data.enrollmentPassword, receipt: receipt.data };
       },
     );
     return;
@@ -80,7 +126,7 @@ export async function accessGroupCommand(args: string[]) {
   if (values.output) {
     throw new OperationError(
       "COMMAND_INVALID",
-      "Only access-group reveal uses --output for secret delivery.",
+      "Only access-group reveal/reset-access use --output for secret delivery.",
     );
   }
   let path = resource;
@@ -121,7 +167,7 @@ export async function accessGroupCommand(args: string[]) {
   } else {
     throw new OperationError(
       "COMMAND_INVALID",
-      "Use access-group create/list/inspect/rename/remove/grant/remove-grant/authorizations/revoke-authorization/reveal. Resource operations need --id; grant/remove-grant also need --connection-id; revoke-authorization needs --authorization-id from that group's authorizations list. Run patchbay --help for JSON input examples.",
+      "Use access-group create/list/inspect/rename/remove/grant/remove-grant/authorizations/revoke-authorization/reveal/reset-access. Resource operations need --id; grant/remove-grant also need --connection-id; revoke-authorization needs --authorization-id from that group's authorizations list. Run patchbay --help for JSON input examples.",
     );
   }
   if (
@@ -138,4 +184,11 @@ export async function accessGroupCommand(args: string[]) {
   const input = values["input-stdin"] ? await readJsonInput() : undefined;
   const result = await client.request(path, method, input);
   process.stdout.write(`${JSON.stringify(result)}\n`);
+}
+
+function unconfirmedReset() {
+  return new OperationError(
+    "RESET_UNCONFIRMED",
+    "Reset outcome is unconfirmed. Do not reset again. Use access-group reveal with current-password proof to recover the current Enrollment Password.",
+  );
 }
