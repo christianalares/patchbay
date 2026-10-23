@@ -31,6 +31,8 @@ Use pnpm workspaces with Turborepo for build, type, lint, and test orchestration
 - Name files and folders with stable kebab-case capability or role names. Use framework-required names for routes and generated files.
 - Keep domain logic out of generic utility folders. Small local helpers belong near the code they serve; shared helpers need a specific responsibility.
 
+The [backup and restore contract](../design/backup-restore-contract.md) is authoritative for consistent encrypted export, stopped-server validation/publication, fresh restore authority, provider/catalog repair and same-origin/changed-origin limits. Ordinary restart continuity does not imply continuity across restore.
+
 The [installation contract](../design/installation-contract.md) records the initial app/package tree, CLI/server release assembly, and startup boundary. Keep one root domain glossary across the workspace. Do not copy Kodiak's independently deployed applications or impose another project's issue tracker, hosting setup, or environment-generation workflow.
 
 ## Native service management

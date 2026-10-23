@@ -14,6 +14,8 @@ D5 (#6) now has a recorded [upstream profiles contract](upstream-profiles-contra
 
 D6 (#7) now has a recorded [catalog data and update trust contract](catalog-contract.md) and [ADR 0017](../adr/0017-authenticated-catalog-data-and-explicit-connection-updates.md). It settles versioned definitions/setup data, explicitly pinned source trust, compatibility, automatic compatible additions, cached offline use, local forks and revision-safe Owner application, with T16/T17/T18 public scenarios. Configured-source fixtures need no public feed; any later official default needs actual publication and authentic trust information. This is a decision, not implemented catalog behavior or provider acceptance.
 
+D7 (#8) now has a recorded [backup and restore contract](backup-restore-contract.md) and [ADR 0018](../adr/0018-restore-with-fresh-local-authority.md). It settles consistent encrypted export, fixed format/KDF/version limits, stopped fresh-directory validation/publication and mandatory authority/provider/catalog repair. Every restore requires fresh local/client authority even at the same origin; ordinary restart retains continuity. Primitive/API probes establish feasibility only. T22/T23 retain implementation/public tests and H5 retains Owner restore acceptance.
+
 ## Read first
 
 1. Root [AGENTS.md](../../AGENTS.md), the [delivery workflow](../agents/workflow.md), and relevant architecture/dashboard/data-access/code-style guides. `CLAUDE.md` links to the same root instructions.
