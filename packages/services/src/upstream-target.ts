@@ -86,6 +86,10 @@ export function createTargetFetch(
   settings: ConnectionSettings,
   signal: AbortSignal,
   assertCurrent: () => void,
+  handoff?: (
+    start: () => Promise<Response>,
+    init?: RequestInit,
+  ) => Promise<Response>,
 ): FetchLike {
   const target = validateTarget(settings, settings.credential.type !== "none");
   const budget: DiscoveryBudget = {
@@ -125,34 +129,36 @@ export function createTargetFetch(
 
     const headers = Object.fromEntries(new Headers(init?.headers));
     headers["accept-encoding"] = "gzip, deflate, br";
-    return new Promise<Response>((resolve, reject) => {
-      // No await separates durable authority/revision verification and network handoff.
-      assertCurrent();
-      const outgoing = (
-        target.protocol === "https:" ? httpsRequest : httpRequest
-      )(
-        target,
-        {
-          method: init?.method ?? "GET",
-          headers,
-          signal: requestSignal,
-          agent: false,
-          maxHeaderSize: 16_384,
-          lookup: (_name, _options, callback) => {
-            return callback(null, [pinned]);
+    const start = () =>
+      new Promise<Response>((resolve, reject) => {
+        // No await separates durable authority/revision verification and network handoff.
+        assertCurrent();
+        const outgoing = (
+          target.protocol === "https:" ? httpsRequest : httpRequest
+        )(
+          target,
+          {
+            method: init?.method ?? "GET",
+            headers,
+            signal: requestSignal,
+            agent: false,
+            maxHeaderSize: 16_384,
+            lookup: (_name, _options, callback) => {
+              return callback(null, [pinned]);
+            },
           },
-        },
-        (incoming) => {
-          readUpstreamResponse(incoming, budget).then(resolve, reject);
-        },
-      );
-      outgoing.on("error", reject);
-      if (typeof init?.body === "string") {
-        outgoing.end(init.body);
-      } else {
-        outgoing.end();
-      }
-    });
+          (incoming) => {
+            readUpstreamResponse(incoming, budget).then(resolve, reject);
+          },
+        );
+        outgoing.on("error", reject);
+        if (typeof init?.body === "string") {
+          outgoing.end(init.body);
+        } else {
+          outgoing.end();
+        }
+      });
+    return handoff ? handoff(start, init) : start();
   };
 }
 

@@ -156,6 +156,9 @@ function assertResponseDepth(body: string, contentType: string | undefined) {
 }
 
 function assertJsonDepth(text: string) {
+  if (!text.trim()) {
+    return;
+  }
   let depth = 0;
   let quoted = false;
   let escaped = false;
@@ -179,6 +182,43 @@ function assertJsonDepth(text: string) {
       }
     } else if (char === "}" || char === "]") {
       depth -= 1;
+    }
+  }
+  inspectProtocol(JSON.parse(text));
+}
+
+function inspectProtocol(value: unknown) {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw invalid("Unsupported upstream protocol message.");
+  }
+  if ("method" in value && "id" in value) {
+    throw invalid("The upstream requested an unsupported interaction.");
+  }
+  if (
+    "result" in value &&
+    typeof value.result === "object" &&
+    value.result !== null
+  ) {
+    const result = value.result;
+    if (
+      ("resultType" in result && result.resultType !== "complete") ||
+      ["task", "inputRequests", "inputRequired", "inputResponses"].some((key) =>
+        Object.hasOwn(result, key),
+      )
+    ) {
+      throw invalid(
+        "The upstream returned unsupported task or interaction control.",
+      );
+    }
+    if (
+      "_meta" in result &&
+      typeof result._meta === "object" &&
+      result._meta !== null &&
+      Object.keys(result._meta).some((key) =>
+        /task|input.required|elicitation/i.test(key),
+      )
+    ) {
+      throw invalid("The upstream returned unsupported control metadata.");
     }
   }
 }

@@ -53,7 +53,10 @@ async function start() {
         !c.req.path.startsWith("/assets/") ||
         ["/assets/consumer.js", "/assets/consumer.css"].includes(c.req.path)
       ) {
-        c.header("Cache-Control", "no-store");
+        c.header(
+          "Cache-Control",
+          c.req.path.startsWith("/mcp/") ? "private, no-store" : "no-store",
+        );
         c.header("Referrer-Policy", "no-referrer");
       }
     });
@@ -268,7 +271,7 @@ async function start() {
         true,
       );
       const input = await managementInput(c.req.raw);
-      return c.json(installation.connections.create(authority, input));
+      return c.json(await installation.connections.create(authority, input));
     });
     app.patch("/api/management/v1/connections/:id", async (c) => {
       const { authority } = await ownerAuth.authorizeManagement(
@@ -283,7 +286,7 @@ async function start() {
         );
       }
       return c.json(
-        installation.connections.edit(authority, {
+        await installation.connections.edit(authority, {
           ...input,
           id: c.req.param("id"),
         }),
@@ -307,7 +310,7 @@ async function start() {
         );
       }
       return c.json(
-        installation.connections.remove(
+        await installation.connections.remove(
           authority,
           c.req.param("id"),
           input.revision,
@@ -435,8 +438,10 @@ async function start() {
         return;
       }
 
+      installation.tools.closeAdmission();
       server.close();
       shutdownTimer = setTimeout(() => {
+        installation.tools.abortAll();
         installation.connections.stop();
         if ("closeAllConnections" in server) {
           server.closeAllConnections();

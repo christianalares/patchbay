@@ -121,7 +121,7 @@ export async function connectionCommand(args: string[]) {
       typeof input.revision === "number"
     ) {
       process.stdout.write(
-        `${JSON.stringify(installation.connections.remove(authority, values.id, input.revision))}\n`,
+        `${JSON.stringify(await installation.connections.remove(authority, values.id, input.revision))}\n`,
       );
       return;
     }
@@ -135,7 +135,7 @@ export async function connectionCommand(args: string[]) {
     ) {
       process.stdout.write(
         `${JSON.stringify(
-          installation.connections.edit(authority, {
+          await installation.connections.edit(authority, {
             ...input.connection,
             id: values.id,
           }),
@@ -157,7 +157,10 @@ export async function connectionCommand(args: string[]) {
       );
     }
 
-    const result = installation.connections.create(authority, input.connection);
+    const result = await installation.connections.create(
+      authority,
+      input.connection,
+    );
     process.stdout.write(`${JSON.stringify(result)}\n`);
   } finally {
     installation.close();

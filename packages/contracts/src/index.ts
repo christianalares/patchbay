@@ -18,3 +18,5 @@ export * from "./connections.js";
 export * from "./consumer.js";
 export * from "./management.js";
 export * from "./owner.js";
+
+export * from "./tools.js";

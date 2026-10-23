@@ -71,6 +71,20 @@
       "when": 1792782325531,
       "tag": "0009_chief_vector",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1792787311381,
+      "tag": "0010_keen_devos",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1792787835098,
+      "tag": "0011_redundant_purple_man",
+      "breakpoints": true
     }
   ]
 }

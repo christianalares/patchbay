@@ -1,0 +1,574 @@
+import {
+  createHash,
+  createHmac,
+  randomUUID,
+  timingSafeEqual,
+} from "node:crypto";
+import {
+  toolCallSchema as callSchema,
+  connectionSettingsSchema,
+  toolSearchSchema as searchSchema,
+  toolTargetSchema as targetSchema,
+} from "@patchbay/contracts";
+import { isOperationError, OperationError, tryCatch } from "@patchbay/utils";
+import { and, eq, lt } from "drizzle-orm";
+import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
+import { z } from "zod";
+import { connectionSecretStore } from "./connection-secret.js";
+import type { createConsumerService } from "./consumer.js";
+import { discoverRemoteTools } from "./remote-mcp.js";
+import {
+  accessGroupGrant,
+  connection,
+  connectionTool,
+  toolCallOutcome,
+} from "./schema.js";
+import { createToolExecution } from "./tool-execution.js";
+import { invokeRemoteTool } from "./tool-invocation.js";
+import { installToolObservation } from "./tool-observations.js";
+import { validateToolValue } from "./tool-preparation.js";
+
+export type ConsumerToolAuthority = {
+  authorizationId: string;
+  clientId: string;
+  resource: string;
+  expiresAt: number;
+};
+const definitionSchema = z.looseObject({
+  name: z.string(),
+  title: z.string().optional(),
+  description: z.string().optional(),
+  inputSchema: z.object({ type: z.literal("object") }).catchall(z.json()),
+  outputSchema: z.record(z.string(), z.json()).optional(),
+});
+export function toolUnavailable() {
+  return new OperationError(
+    "TOOL_UNAVAILABLE",
+    "This tool is unavailable under current access. Search the permitted tools again.",
+  );
+}
+function invalid() {
+  return new OperationError(
+    "INPUT_INVALID",
+    "Supply only the documented tool arguments with valid identifiers and JSON values.",
+  );
+}
+export function createConsumerToolService(
+  db: BetterSQLite3Database,
+  key: Buffer,
+  installationId: string,
+  consumer: ReturnType<typeof createConsumerService>,
+) {
+  const execution = createToolExecution(db, consumer.coordinator);
+  const secrets = connectionSecretStore(key, installationId);
+  function authority(context: ConsumerToolAuthority) {
+    const saved = consumer.binding(context.authorizationId);
+    if (
+      !saved ||
+      saved.clientId !== context.clientId ||
+      saved.resource !== context.resource ||
+      context.expiresAt * 1000 <= Date.now()
+    ) {
+      throw toolUnavailable();
+    }
+    return saved;
+  }
+  function permitted(
+    context: ConsumerToolAuthority,
+    connectionId: string,
+    toolId?: string,
+    requireDefinition = true,
+  ) {
+    const authorization = authority(context);
+    const grant = db
+      .select()
+      .from(accessGroupGrant)
+      .where(
+        and(
+          eq(accessGroupGrant.groupId, authorization.groupId),
+          eq(accessGroupGrant.connectionId, connectionId),
+        ),
+      )
+      .get();
+    const saved = db
+      .select()
+      .from(connection)
+      .where(eq(connection.id, connectionId))
+      .get();
+    const tool = toolId
+      ? db
+          .select()
+          .from(connectionTool)
+          .where(
+            and(
+              eq(connectionTool.id, toolId),
+              eq(connectionTool.connectionId, connectionId),
+            ),
+          )
+          .get()
+      : undefined;
+    if (
+      !grant ||
+      grant.mode !== "all" ||
+      !saved ||
+      (toolId &&
+        (!tool || (requireDefinition && (!tool.available || !tool.definition))))
+    ) {
+      throw toolUnavailable();
+    }
+    if (saved.credentialStatus !== "ready") {
+      throw new OperationError(
+        "CONNECTION_REAUTH_REQUIRED",
+        "Replace this Connection's rejected credential before trying again.",
+      );
+    }
+    return { saved, tool };
+  }
+  async function refresh(
+    context: ConsumerToolAuthority,
+    id: string,
+    signal: AbortSignal,
+  ) {
+    const { saved } = permitted(context, id);
+    const settings = connectionSettingsSchema.parse({
+      name: saved.name,
+      providerName: saved.providerName,
+      endpoint: saved.endpoint,
+      network: saved.network,
+      allowPlaintextCredentials: saved.allowPlaintextCredentials,
+      protocolVersion: saved.protocolVersion,
+      credential: {
+        type: saved.credentialType,
+        ...(saved.headerName ? { headerName: saved.headerName } : {}),
+      },
+    });
+    const secret = saved.encryptedCredential
+      ? await secrets.decrypt(saved, saved.encryptedCredential)
+      : null;
+    const discoverySignal = AbortSignal.any([
+      signal,
+      AbortSignal.timeout(10_000),
+    ]);
+    const assertCurrent = () => {
+      const current = permitted(context, id).saved;
+      if (
+        current.targetRevision !== saved.targetRevision ||
+        current.credentialGeneration !== saved.credentialGeneration
+      ) {
+        throw changed();
+      }
+      discoverySignal.throwIfAborted();
+    };
+    const tools = await discoverRemoteTools(
+      settings,
+      secret,
+      saved.targetRevision,
+      discoverySignal,
+      assertCurrent,
+    );
+    await consumer.coordinator.run(() => {
+      assertCurrent();
+      installToolObservation(db, id, tools);
+    });
+    return { saved, settings, secret };
+  }
+  const operations = {
+    assertAuthority: authority,
+    async search(
+      context: ConsumerToolAuthority,
+      input: unknown,
+      signal: AbortSignal,
+    ) {
+      const parsed = searchSchema.safeParse(input);
+      if (!parsed.success) {
+        throw invalid();
+      }
+      const args = parsed.data;
+      const auth = authority(context);
+      const grants = db
+        .select()
+        .from(accessGroupGrant)
+        .where(eq(accessGroupGrant.groupId, auth.groupId))
+        .all();
+      if (
+        args.connectionId &&
+        !grants.some((grant) => grant.connectionId === args.connectionId)
+      ) {
+        throw toolUnavailable();
+      }
+      for (const grant of grants) {
+        if (!args.connectionId || args.connectionId === grant.connectionId) {
+          await refresh(context, grant.connectionId, signal);
+        }
+      }
+      authority(context);
+      const items = grants
+        .flatMap((grant) => {
+          if (args.connectionId && args.connectionId !== grant.connectionId) {
+            return [];
+          }
+          const { saved } = permitted(context, grant.connectionId);
+          return db
+            .select()
+            .from(connectionTool)
+            .where(eq(connectionTool.connectionId, saved.id))
+            .all()
+            .filter((tool) => tool.available && tool.definition)
+            .map((tool) => {
+              const definition = definitionSchema.parse(
+                JSON.parse(tool.definition ?? "null"),
+              );
+              return {
+                connectionId: saved.id,
+                connectionName: saved.name,
+                providerName: saved.providerName,
+                toolId: tool.id,
+                toolName: tool.name,
+                description: (definition.description ?? "").slice(0, 300),
+                searchText: definition.description ?? "",
+                definitionFingerprint: tool.fingerprint,
+                title: definition.title,
+              };
+            });
+        })
+        .filter((item) =>
+          [
+            item.connectionName,
+            item.providerName,
+            item.toolName,
+            item.title ?? "",
+            item.searchText,
+          ].some((text) =>
+            text.toLowerCase().includes((args.query ?? "").toLowerCase()),
+          ),
+        )
+        .map(({ searchText: _searchText, title: _title, ...item }) => item)
+        .sort(
+          (a, b) =>
+            a.connectionId.localeCompare(b.connectionId) ||
+            a.toolId.localeCompare(b.toolId),
+        );
+      const group = consumer.currentGroup(auth.groupId);
+      const binding = JSON.stringify([
+        context.authorizationId,
+        context.resource,
+        group?.revision,
+        args.query ?? "",
+        args.connectionId ?? null,
+        args.limit,
+        grants.map((grant) => {
+          const saved = permitted(context, grant.connectionId).saved;
+          return [
+            saved.id,
+            saved.revision,
+            db
+              .select({
+                id: connectionTool.id,
+                revision: connectionTool.observationRevision,
+                available: connectionTool.available,
+              })
+              .from(connectionTool)
+              .where(eq(connectionTool.connectionId, saved.id))
+              .orderBy(connectionTool.id)
+              .all(),
+          ];
+        }),
+        items,
+      ]);
+      const revision = createHash("sha256").update(binding).digest("hex");
+      const cursorKey = createHmac("sha256", key)
+        .update(`patchbay-search-v1:${installationId}`)
+        .digest();
+      const sign = (payload: string) =>
+        createHmac("sha256", cursorKey).update(payload).digest("base64url");
+      let offset = 0;
+      if (args.cursor) {
+        const [error, parsedCursor] = await tryCatch(() => {
+          const [payload, signature] = args.cursor?.split(".") ?? [];
+          if (
+            !payload ||
+            !signature ||
+            Buffer.byteLength(signature) !== 43 ||
+            !timingSafeEqual(Buffer.from(signature), Buffer.from(sign(payload)))
+          ) {
+            throw invalid();
+          }
+          const cursor = z
+            .strictObject({
+              revision: z.string(),
+              offset: z.number().int().positive(),
+            })
+            .parse(JSON.parse(Buffer.from(payload, "base64url").toString()));
+          if (cursor.revision !== revision || cursor.offset >= items.length) {
+            throw invalid();
+          }
+          return cursor;
+        });
+        if (error) {
+          throw new OperationError(
+            "SEARCH_CHANGED",
+            "Search changed or the cursor is unavailable. Restart the search.",
+          );
+        }
+        offset = parsedCursor.offset;
+      }
+      const next = offset + args.limit;
+      const payload = Buffer.from(
+        JSON.stringify({ revision, offset: next }),
+      ).toString("base64url");
+      return {
+        items: items.slice(offset, next),
+        ...(next < items.length
+          ? { nextCursor: `${payload}.${sign(payload)}` }
+          : {}),
+      };
+    },
+    async describe(
+      context: ConsumerToolAuthority,
+      input: unknown,
+      signal: AbortSignal,
+    ) {
+      const parsed = targetSchema.safeParse(input);
+      if (!parsed.success) {
+        throw invalid();
+      }
+      const { connectionId, toolId } = parsed.data;
+      permitted(context, connectionId, toolId, false);
+      await refresh(context, connectionId, signal);
+      const { saved, tool } = permitted(context, connectionId, toolId);
+      const definition = definitionSchema.parse(
+        JSON.parse(tool?.definition ?? "null"),
+      );
+      return {
+        connectionId,
+        connectionName: saved.name,
+        providerName: saved.providerName,
+        toolId,
+        toolName: definition.name,
+        definitionFingerprint: tool?.fingerprint,
+        description: definition.description ?? "",
+        inputSchema: definition.inputSchema,
+        ...(definition.outputSchema === undefined
+          ? {}
+          : { outputSchema: definition.outputSchema }),
+        classification: { value: "unknown", provenance: "unreviewed" },
+        untrusted: true,
+      };
+    },
+    async call(
+      context: ConsumerToolAuthority,
+      input: unknown,
+      signal: AbortSignal,
+      deadline: number,
+      assertLive: () => void,
+      markDispatched: () => void,
+    ) {
+      const parsed = callSchema.safeParse(input);
+      if (!parsed.success) {
+        throw invalid();
+      }
+      const args = parsed.data;
+      permitted(context, args.connectionId, args.toolId, false);
+      const discoveryDeadline = Date.now() + 10_000;
+      const prepared = await refresh(context, args.connectionId, signal);
+      const { tool } = permitted(context, args.connectionId, args.toolId);
+      if (tool?.fingerprint !== args.definitionFingerprint) {
+        throw changed();
+      }
+      const definition = definitionSchema.parse(
+        JSON.parse(tool.definition ?? "null"),
+      );
+      await validateToolValue(definition, args.arguments, false, signal);
+      const [error, result] = await tryCatch(() =>
+        invokeRemoteTool(
+          prepared.settings,
+          prepared.secret,
+          definition,
+          args.arguments,
+          signal,
+          deadline,
+          discoveryDeadline,
+          () => {
+            const current = permitted(context, args.connectionId, args.toolId);
+            if (
+              current.saved.targetRevision !== prepared.saved.targetRevision ||
+              current.saved.credentialGeneration !==
+                prepared.saved.credentialGeneration
+            ) {
+              throw changed();
+            }
+            assertLive();
+          },
+          (start) =>
+            consumer.coordinator
+              .run(() => {
+                const current = permitted(
+                  context,
+                  args.connectionId,
+                  args.toolId,
+                );
+                if (
+                  current.saved.targetRevision !==
+                    prepared.saved.targetRevision ||
+                  current.saved.credentialGeneration !==
+                    prepared.saved.credentialGeneration ||
+                  current.tool?.observationRevision !== tool.observationRevision
+                ) {
+                  throw changed();
+                }
+                assertLive();
+                markDispatched();
+                return { response: start() };
+              })
+              .then((value) => value.response),
+        ),
+      );
+      if (error) {
+        if (
+          isOperationError(error) &&
+          error.code === "CONNECTION_REAUTH_REQUIRED"
+        ) {
+          await consumer.coordinator.run(() => {
+            db.update(connection)
+              .set({ credentialStatus: "reauth-required" })
+              .where(
+                and(
+                  eq(connection.id, prepared.saved.id),
+                  eq(
+                    connection.credentialGeneration,
+                    prepared.saved.credentialGeneration,
+                  ),
+                ),
+              )
+              .run();
+          });
+        }
+        throw error;
+      }
+      return result;
+    },
+  };
+  return {
+    assertAuthority: authority,
+    closeAdmission: execution.closeAdmission,
+    abortAll: execution.abortAll,
+    search(
+      context: ConsumerToolAuthority,
+      input: unknown,
+      signal: AbortSignal,
+    ) {
+      authority(context);
+      return execution.run(context.authorizationId, signal, (live) =>
+        operations.search(context, input, live.signal),
+      );
+    },
+    describe(
+      context: ConsumerToolAuthority,
+      input: unknown,
+      signal: AbortSignal,
+    ) {
+      authority(context);
+      return execution.run(context.authorizationId, signal, (live) =>
+        operations.describe(context, input, live.signal),
+      );
+    },
+    async call(
+      context: ConsumerToolAuthority,
+      input: unknown,
+      signal: AbortSignal,
+    ) {
+      const authorization = authority(context);
+      const target = z
+        .object({ connectionId: z.uuid(), toolId: z.uuid() })
+        .safeParse(input);
+      const startedAt = Date.now();
+      const [error, result] = await tryCatch(() =>
+        execution.run(context.authorizationId, signal, (live) =>
+          operations.call(
+            context,
+            input,
+            live.signal,
+            live.deadline,
+            live.assertCurrent,
+            live.markDispatched,
+          ),
+        ),
+      );
+      const code =
+        error && isOperationError(error)
+          ? error.code
+          : error
+            ? "INTERNAL_ERROR"
+            : null;
+      const uncertain =
+        error !== null &&
+        "mayHaveExecuted" in error &&
+        error.mayHaveExecuted === true;
+      const correlationId =
+        error &&
+        "correlationId" in error &&
+        typeof error.correlationId === "string"
+          ? error.correlationId
+          : randomUUID();
+      const [outcomeError] = await tryCatch(() => {
+        db.transaction(() => {
+          db.delete(toolCallOutcome)
+            .where(lt(toolCallOutcome.startedAt, Date.now() - 30 * 86400_000))
+            .run();
+          db.insert(toolCallOutcome)
+            .values({
+              id: correlationId,
+              startedAt,
+              groupId: authorization.groupId,
+              authorizationId: authorization.id,
+              connectionId: target.success ? target.data.connectionId : null,
+              toolId: target.success ? target.data.toolId : null,
+              code,
+              durationMs: Math.max(0, Date.now() - startedAt),
+              mayHaveExecuted: uncertain,
+              outcome: uncertain
+                ? "unknown-after-dispatch"
+                : code === "CALL_CANCELLED"
+                  ? "cancelled"
+                  : code === "CALL_TIMEOUT"
+                    ? "timed-out"
+                    : code &&
+                        [
+                          "TOOL_UNAVAILABLE",
+                          "INPUT_INVALID",
+                          "TOOL_DEFINITION_CHANGED",
+                          "SERVER_BUSY",
+                          "SERVER_STOPPING",
+                        ].includes(code)
+                      ? "denied"
+                      : error
+                        ? "provider-error"
+                        : result.isError
+                          ? "tool-error"
+                          : "success",
+            })
+            .run();
+        });
+      });
+      if (outcomeError) {
+        throw Object.assign(
+          new OperationError(
+            "INTERNAL_ERROR",
+            "Call metadata could not be saved. Inspect provider state before retrying.",
+          ),
+          { correlationId, mayHaveExecuted: uncertain || error === null },
+        );
+      }
+      if (error) {
+        throw error;
+      }
+      return result;
+    },
+  };
+}
+function changed() {
+  return new OperationError(
+    "TOOL_DEFINITION_CHANGED",
+    "This tool's definition changed. Describe it again before making a new call.",
+  );
+}

@@ -189,7 +189,7 @@ function prepareSchema(root: unknown, credentialHeader: string | null) {
   if (!object(prepared) && typeof prepared !== "boolean") {
     throw new Error("Invalid schema");
   }
-  ajv.compile(prepared);
+  return ajv.compile(prepared);
 }
 
 const input: unknown = workerData;
@@ -271,6 +271,18 @@ const results = await Promise.all(
       available: true,
       fingerprint,
       reason: null,
+      definition: tool,
+      ...(object(input.validation)
+        ? {
+            valid:
+              prepareSchema(
+                input.validation.output
+                  ? (tool.outputSchema ?? true)
+                  : tool.inputSchema,
+                null,
+              )(input.validation.value) === true,
+          }
+        : {}),
     };
   }),
 );

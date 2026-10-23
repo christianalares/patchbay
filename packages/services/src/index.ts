@@ -11,6 +11,7 @@ import { migrate } from "drizzle-orm/better-sqlite3/migrator";
 import { createAccessGroupService } from "./access-groups.js";
 import { createConnectionService } from "./connections.js";
 import { createConsumerService } from "./consumer.js";
+import { createConsumerToolService } from "./consumer-tools.js";
 import {
   discardUnpublishedDatabase,
   publishInitializedFile,
@@ -156,6 +157,12 @@ export async function openInstallation(directory: string) {
         consumer.coordinator,
       ),
       consumer,
+      tools: createConsumerToolService(
+        durableDb,
+        key,
+        status.installationId,
+        consumer,
+      ),
       management: createManagementService(
         durableDb,
         status.installationId,
@@ -165,6 +172,7 @@ export async function openInstallation(directory: string) {
         durableDb,
         key,
         status.installationId,
+        consumer.coordinator,
       ),
       authenticateOwner(origin: string) {
         return createOwnerAuthentication(

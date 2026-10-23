@@ -329,7 +329,13 @@ export function createConsumerAdapter(
       }
       return true;
     },
-    fetch: createConsumerResource(service, config, provider, ownerAuth),
+    fetch: createConsumerResource(
+      service,
+      installation.tools,
+      config,
+      provider,
+      ownerAuth,
+    ),
   };
 }
 

@@ -1,13 +1,17 @@
+import { randomUUID } from "node:crypto";
 import {
   createMcpHandler,
   McpServer,
   OAuthError,
   OAuthErrorCode,
+  ProtocolError,
   readRequestBody,
   requireBearerAuth,
+  specTypeSchemas,
 } from "@modelcontextprotocol/server";
+import { consumerToolDefinitions } from "@patchbay/contracts";
 import type { Installation } from "@patchbay/services";
-import { tryCatch } from "@patchbay/utils";
+import { isOperationError, tryCatch } from "@patchbay/utils";
 import type Provider from "oidc-provider";
 import type { readConfiguration } from "./configuration.js";
 import {
@@ -35,6 +39,7 @@ export function consumerResourceGroup(
 }
 export function createConsumerResource(
   service: Installation["consumer"],
+  tools: Installation["tools"],
   config: Awaited<ReturnType<typeof readConfiguration>>,
   provider: Provider,
   ownerAuth: ReturnType<typeof createOwnerAdapter>,
@@ -42,7 +47,93 @@ export function createConsumerResource(
   const issuer = `${config.origin}/oauth`;
   const enabled = config.origin.startsWith("https:") || config.devConsumerOAuth;
   const mcp = createMcpHandler(
-    () => new McpServer({ name: "Patchbay", version: "0.1.0" }),
+    ({ authInfo }) => {
+      const server = new McpServer(
+        { name: "Patchbay", version: "0.1.0" },
+        { capabilities: { tools: { listChanged: false } } },
+      );
+      const context = {
+        authorizationId: String(authInfo?.extra?.authorizationId ?? ""),
+        clientId: authInfo?.clientId ?? "",
+        resource: String(authInfo?.resource ?? ""),
+        expiresAt: authInfo?.expiresAt ?? 0,
+      };
+      server.server.setRequestHandler("tools/list", async () => {
+        tools.assertAuthority(context);
+        const validated = await specTypeSchemas.ListToolsResult[
+          "~standard"
+        ].validate({
+          tools: consumerToolDefinitions,
+          ttlMs: 0,
+          cacheScope: "private",
+        });
+        if (validated.issues) {
+          throw new ProtocolError(-32603, "Tool definitions are unavailable.");
+        }
+        return validated.value;
+      });
+      server.server.setRequestHandler("tools/call", async (request, ctx) => {
+        if (
+          !["patchbay.call", "patchbay.describe", "patchbay.search"].includes(
+            request.params.name,
+          )
+        ) {
+          throw new ProtocolError(-32602, "Unknown tool.", {
+            code: "INPUT_INVALID",
+          });
+        }
+        const [error, result] = await tryCatch(async () => {
+          const name = request.params.name;
+          const args = request.params.arguments ?? {};
+          if (name === "patchbay.call") {
+            return tools.call(context, args, ctx.mcpReq.signal);
+          }
+          const value =
+            name === "patchbay.search"
+              ? await tools.search(context, args, ctx.mcpReq.signal)
+              : name === "patchbay.describe"
+                ? await tools.describe(context, args, ctx.mcpReq.signal)
+                : undefined;
+          if (value === undefined) {
+            throw new ProtocolError(-32601, "Unknown tool.");
+          }
+          return {
+            content: [{ type: "text" as const, text: JSON.stringify(value) }],
+            structuredContent: value,
+          };
+        });
+        if (error) {
+          const code = isOperationError(error) ? error.code : "INTERNAL_ERROR";
+          throw new ProtocolError(
+            [
+              "INPUT_INVALID",
+              "TOOL_UNAVAILABLE",
+              "TOOL_DEFINITION_CHANGED",
+              "SEARCH_CHANGED",
+            ].includes(code)
+              ? -32602
+              : -32603,
+            isOperationError(error)
+              ? error.message
+              : "The tool request could not complete.",
+            {
+              code,
+              ...(code === "SERVER_BUSY" ? { retryAfterSeconds: 1 } : {}),
+              correlationId:
+                "correlationId" in error &&
+                typeof error.correlationId === "string"
+                  ? error.correlationId
+                  : randomUUID(),
+              ...("mayHaveExecuted" in error && error.mayHaveExecuted === true
+                ? { mayHaveExecuted: true }
+                : {}),
+            },
+          );
+        }
+        return server.server.projectCallToolResult(result, undefined);
+      });
+      return server;
+    },
     { legacy: "stateless" },
   );
   return async (request: Request, rawHeaders?: readonly string[]) => {
@@ -221,11 +312,51 @@ export function createConsumerResource(
       if (body.tooLarge) {
         return Response.json({ error: "request_too_large" }, { status: 413 });
       }
-      const [parseError, value] = await tryCatch((): unknown =>
-        JSON.parse(body.text),
-      );
+      const [parseError, value] = await tryCatch((): unknown => {
+        if (excessiveDepth(body.text)) {
+          throw new Error("Request nesting limit");
+        }
+        return JSON.parse(body.text);
+      });
       if (parseError || Array.isArray(value)) {
         return Response.json({ error: "invalid_request" }, { status: 400 });
+      }
+      if (
+        typeof value === "object" &&
+        value !== null &&
+        "method" in value &&
+        value.method === "tools/call" &&
+        "params" in value &&
+        typeof value.params === "object" &&
+        value.params !== null
+      ) {
+        const params = value.params;
+        const unsupported =
+          Object.keys(params).some(
+            (name) => !["name", "arguments", "_meta"].includes(name),
+          ) ||
+          ("_meta" in params &&
+            typeof params._meta === "object" &&
+            params._meta !== null &&
+            Object.hasOwn(
+              params._meta,
+              "io.modelcontextprotocol/related-task",
+            ));
+        if (unsupported) {
+          return Response.json({
+            jsonrpc: "2.0",
+            id:
+              "id" in value &&
+              (typeof value.id === "string" || typeof value.id === "number")
+                ? value.id
+                : null,
+            error: {
+              code: -32602,
+              message: "Supply only supported tool parameters.",
+              data: { code: "INPUT_INVALID", correlationId: randomUUID() },
+            },
+          });
+        }
       }
       parsedBody = value;
     }
@@ -240,4 +371,31 @@ export function createConsumerResource(
     }
     return response;
   };
+}
+
+function excessiveDepth(text: string) {
+  let depth = 0;
+  let quoted = false;
+  let escaped = false;
+  for (const char of text) {
+    if (quoted) {
+      if (escaped) {
+        escaped = false;
+      } else if (char === "\\") {
+        escaped = true;
+      } else if (char === '"') {
+        quoted = false;
+      }
+    } else if (char === '"') {
+      quoted = true;
+    } else if (char === "{" || char === "[") {
+      depth++;
+      if (depth > 40) {
+        return true;
+      }
+    } else if (char === "}" || char === "]") {
+      depth--;
+    }
+  }
+  return false;
 }

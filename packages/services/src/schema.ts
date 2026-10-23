@@ -98,6 +98,8 @@ export const connectionTool = sqliteTable("connection_tool", {
   available: integer({ mode: "boolean" }).notNull(),
   fingerprint: text(),
   reason: text(),
+  definition: text(),
+  observationRevision: integer("observation_revision").notNull().default(1),
 });
 
 export const accessGroup = sqliteTable("access_group", {
@@ -173,4 +175,23 @@ export const consumerAttempt = sqliteTable(
   (table) => [
     index("consumer_attempt_window").on(table.purpose, table.attemptedAt),
   ],
+);
+
+export const toolCallOutcome = sqliteTable(
+  "tool_call_outcome",
+  {
+    id: text().primaryKey(),
+    startedAt: integer("started_at").notNull(),
+    groupId: text("group_id").notNull(),
+    authorizationId: text("authorization_id").notNull(),
+    connectionId: text("connection_id"),
+    toolId: text("tool_id"),
+    outcome: text().notNull(),
+    code: text(),
+    durationMs: integer("duration_ms").notNull(),
+    mayHaveExecuted: integer("may_have_executed", {
+      mode: "boolean",
+    }).notNull(),
+  },
+  (table) => [index("tool_call_outcome_time").on(table.startedAt)],
 );

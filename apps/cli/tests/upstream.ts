@@ -8,7 +8,11 @@ export async function upstreamFixture() {
     authorization: string | undefined;
     apiKey: string | undefined;
     cookie: string | undefined;
+    arguments: unknown;
+    mirroredLabel: string | undefined;
   }> = [];
+  let sideEffects = 0;
+  const activeInvocations = new Set<import("node:http").ServerResponse>();
   const controls: {
     mode:
       | "normal"
@@ -23,6 +27,22 @@ export async function upstreamFixture() {
       | "unauthorized"
       | "hold";
     tools?: unknown[];
+    callResult?: Record<string, unknown>;
+    callMode?:
+      | "unauthorized"
+      | "forbidden"
+      | "rate-limited"
+      | "reset"
+      | "rpc-error"
+      | "hold"
+      | "oversize"
+      | "compressed-oversize"
+      | "wire-oversize"
+      | "sse"
+      | "malformed"
+      | "header-mismatch";
+    holdList?: boolean;
+    holdDiscoverNumber?: number;
   } = {
     mode: "normal",
   };
@@ -38,14 +58,32 @@ export async function upstreamFixture() {
     }
 
     const message = JSON.parse(body);
+    if (message.method === "tools/call") {
+      sideEffects++;
+      activeInvocations.add(response);
+      response.once("close", () => activeInvocations.delete(response));
+    }
+    const mode =
+      message.method === "tools/call" &&
+      [
+        "oversize",
+        "compressed-oversize",
+        "wire-oversize",
+        "sse",
+        "malformed",
+      ].includes(controls.callMode ?? "")
+        ? controls.callMode
+        : controls.mode;
     calls.push({
       method: message.method,
       authorization: request.headers.authorization,
       apiKey: request.headers["x-account-key"]?.toString(),
       cookie: request.headers.cookie,
+      arguments: message.params?.arguments,
+      mirroredLabel: request.headers["mcp-param-label"]?.toString(),
     });
 
-    if (controls.mode === "redirect") {
+    if (mode === "redirect") {
       response
         .writeHead(307, {
           Location: "/redirect-target",
@@ -54,7 +92,7 @@ export async function upstreamFixture() {
       return;
     }
 
-    if (controls.mode === "unauthorized") {
+    if (mode === "unauthorized") {
       response
         .writeHead(401, {
           "WWW-Authenticate":
@@ -64,7 +102,64 @@ export async function upstreamFixture() {
       return;
     }
 
-    if (controls.mode === "hold") {
+    if (message.method === "tools/call" && controls.callMode) {
+      if (controls.callMode === "reset") {
+        request.socket.destroy();
+        return;
+      }
+      if (
+        ["unauthorized", "forbidden", "rate-limited"].includes(
+          controls.callMode,
+        )
+      ) {
+        response
+          .writeHead(
+            controls.callMode === "unauthorized"
+              ? 401
+              : controls.callMode === "forbidden"
+                ? 403
+                : 429,
+            {
+              "WWW-Authenticate": "Bearer error=insufficient_scope",
+              "Secret-Canary": "upstream-header-secret-canary",
+            },
+          )
+          .end("upstream-error-secret-canary");
+        return;
+      }
+      if (controls.callMode === "header-mismatch") {
+        response.writeHead(200, { "Content-Type": "application/json" }).end(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: message.id,
+            error: { code: -32020, message: "upstream-error-secret-canary" },
+          }),
+        );
+        return;
+      }
+      if (controls.callMode === "rpc-error") {
+        response.writeHead(200, { "Content-Type": "application/json" }).end(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: message.id,
+            error: {
+              code: -32000,
+              message: "upstream-error-secret-canary",
+              data: { secret: "upstream-header-secret-canary" },
+            },
+          }),
+        );
+        return;
+      }
+    }
+    if (
+      (message.method === "server/discover" &&
+        calls.filter((call) => call.method === "server/discover").length ===
+          controls.holdDiscoverNumber) ||
+      mode === "hold" ||
+      (controls.holdList && message.method === "tools/list") ||
+      (controls.callMode === "hold" && message.method === "tools/call")
+    ) {
       await new Promise<void>((resolve) => {
         heldResponses.push(resolve);
         response.once("close", resolve);
@@ -99,6 +194,11 @@ export async function upstreamFixture() {
           tools: {},
         },
       };
+    } else if (message.method === "tools/call") {
+      result = controls.callResult ?? {
+        resultType: "complete",
+        content: [{ type: "text", text: "Selected account result" }],
+      };
     } else {
       result = {
         resultType: "complete",
@@ -120,11 +220,11 @@ export async function upstreamFixture() {
           },
         ],
       };
-      if (controls.mode === "cursor-cycle") {
+      if (mode === "cursor-cycle") {
         result.nextCursor = "same-page";
       }
 
-      if (controls.mode === "sse-deep") {
+      if (mode === "sse-deep") {
         let nested: unknown = "too-deep";
         for (let depth = 0; depth < 40; depth += 1) {
           nested = [nested];
@@ -135,7 +235,7 @@ export async function upstreamFixture() {
       }
     }
 
-    if (controls.mode === "malformed") {
+    if (mode === "malformed") {
       response
         .writeHead(200, {
           "Content-Type": "application/json",
@@ -144,7 +244,7 @@ export async function upstreamFixture() {
       return;
     }
 
-    if (controls.mode === "oversize") {
+    if (mode === "oversize") {
       response.writeHead(200, {
         "Content-Type": "application/json",
       });
@@ -156,7 +256,7 @@ export async function upstreamFixture() {
       return;
     }
 
-    if (controls.mode === "compressed-oversize") {
+    if (mode === "compressed-oversize") {
       response.writeHead(200, {
         "Content-Type": "application/json",
         "Content-Encoding": "gzip",
@@ -170,7 +270,7 @@ export async function upstreamFixture() {
       id: message.id,
       result,
     };
-    if (controls.mode === "wire-oversize") {
+    if (mode === "wire-oversize") {
       const empty = gzipSync("");
       const header = Buffer.from(empty.subarray(0, 10));
       header[3] = 16;
@@ -189,7 +289,7 @@ export async function upstreamFixture() {
       return;
     }
 
-    if (controls.mode === "sse" || controls.mode === "sse-deep") {
+    if (mode === "sse" || mode === "sse-deep") {
       response.writeHead(200, {
         "Content-Type": "text/event-stream",
       });
@@ -217,6 +317,8 @@ export async function upstreamFixture() {
 
   return {
     calls,
+    sideEffects: () => sideEffects,
+    activeInvocations: () => activeInvocations.size,
     controls,
     release() {
       for (const release of heldResponses.splice(0)) {

@@ -6,7 +6,7 @@ import {
   isReservedUpstreamHeader,
 } from "@patchbay/contracts";
 import { isOperationError, OperationError, tryCatch } from "@patchbay/utils";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import { connectionSecretStore } from "./connection-secret.js";
 import type { OwnerAuthority } from "./owner.js";
@@ -17,12 +17,16 @@ import {
   connection,
   connectionTool,
 } from "./schema.js";
+import { installToolObservation } from "./tool-observations.js";
 import { validateTarget } from "./upstream-target.js";
 
 export function createConnectionService(
   db: BetterSQLite3Database,
   key: Buffer,
   installationId: string,
+  coordinator: ReturnType<
+    typeof import("./consumer-coordinator.js").createConsumerCoordinator
+  >,
 ) {
   const secrets = connectionSecretStore(key, installationId);
   const active = new Set<AbortController>();
@@ -176,7 +180,7 @@ export function createConnectionService(
     return saved;
   }
 
-  return {
+  const operations = {
     stop() {
       stopping = true;
       for (const controller of active) {
@@ -313,71 +317,37 @@ export function createConnectionService(
         });
 
         if (error) {
-          authority.assert();
-          assertRevision(id, saved.revision);
-          db.transaction((tx) => {
-            if (
-              isOperationError(error) &&
-              error.code === "CONNECTION_REAUTH_REQUIRED"
-            ) {
-              tx.update(connection)
+          await coordinator.run(() => {
+            authority.assert();
+            assertRevision(id, saved.revision);
+            db.transaction((tx) => {
+              if (
+                isOperationError(error) &&
+                error.code === "CONNECTION_REAUTH_REQUIRED"
+              ) {
+                tx.update(connection)
+                  .set({
+                    credentialStatus: "reauth-required",
+                  })
+                  .where(eq(connection.id, id))
+                  .run();
+              }
+              tx.update(connectionTool)
                 .set({
-                  credentialStatus: "reauth-required",
+                  available: false,
+                  reason:
+                    "Discovery failed. Probe again or replace rejected credentials.",
                 })
-                .where(eq(connection.id, id))
+                .where(eq(connectionTool.connectionId, id))
                 .run();
-            }
-            tx.update(connectionTool)
-              .set({
-                available: false,
-                reason:
-                  "Discovery failed. Probe again or replace rejected credentials.",
-              })
-              .where(eq(connectionTool.connectionId, id))
-              .run();
+            });
           });
           throw error;
         }
         assertCurrent();
-        const observed = db.transaction((tx) => {
-          tx.update(connectionTool)
-            .set({
-              available: false,
-              reason: "No longer advertised by the upstream.",
-            })
-            .where(eq(connectionTool.connectionId, id))
-            .run();
-          return tools.map((tool) => {
-            const existing = tx
-              .select()
-              .from(connectionTool)
-              .where(
-                and(
-                  eq(connectionTool.connectionId, id),
-                  eq(connectionTool.name, tool.name),
-                ),
-              )
-              .get();
-            const record = {
-              ...tool,
-              id: existing?.id ?? randomUUID(),
-              connectionId: id,
-            };
-            tx.insert(connectionTool)
-              .values(record)
-              .onConflictDoUpdate({
-                target: connectionTool.id,
-                set: tool,
-              })
-              .run();
-            return {
-              id: record.id,
-              name: tool.name,
-              available: tool.available,
-              fingerprint: tool.fingerprint,
-              reason: tool.reason,
-            };
-          });
+        const observed = await coordinator.run(() => {
+          assertCurrent();
+          return installToolObservation(db, id, tools);
         });
 
         return {
@@ -389,6 +359,18 @@ export function createConnectionService(
         controller.abort();
         active.delete(controller);
       }
+    },
+  };
+  return {
+    ...operations,
+    create(authority: OwnerAuthority, input: unknown) {
+      return coordinator.run(() => operations.create(authority, input));
+    },
+    edit(authority: OwnerAuthority, input: unknown) {
+      return coordinator.run(() => operations.edit(authority, input));
+    },
+    remove(authority: OwnerAuthority, id: string, revision: number) {
+      return coordinator.run(() => operations.remove(authority, id, revision));
     },
   };
 }
