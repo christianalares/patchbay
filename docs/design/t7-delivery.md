@@ -66,3 +66,26 @@ Installed public 2.3.1 SDK types/runtime show `SdkErrorCode.RequestTimeout` from
 
 
 The held-handshake public regression passed **5/5 in 1.1m**, each 13.3s including setup (`/tmp/patchbay-t7-timeout-green-repeat.log`). Formatting passed; typecheck passed nine tasks (four cache hits, 3.332s); lint passed five tasks (four cache hits, 112ms); build passed five tasks (four cache hits, 185ms). Exact logs are `/tmp/patchbay-t7-timeout-{format,type,lint,build}.log`. Same-axis exact-delta review and a new complete root `pnpm test` follow this committed fix.
+
+
+The clean timeout-fix checkpoint is `aee549a1b3a6a52246e8d6cc003d95848b1b90a4`. Both original agents performed another read-only actual-tool exact-delta review from `ce40479` and returned zero unresolved or new findings before the complete rerun began. Their reports remain separate: [Standards timeout follow-up](t7-review-standards-timeout-followup.md) and [Spec timeout follow-up](t7-review-spec-timeout-followup.md). No application source changed after that checkpoint. The second complete run uses `/tmp/patchbay-t7-final-full-test2.log`; its final result follows.
+
+
+## Final verification and integration handoff
+
+On the final application source `aee549a1b3a6a52246e8d6cc003d95848b1b90a4`, the complete root **`pnpm test` passed, exit 0** (`/tmp/patchbay-t7-final-full-test2.log`). All **149/149 public runtime cases** passed in **13.4m**: 108 existing cases plus 41 T7 cases. Turbo reported six successful tasks, with five prerequisite build cache hits and the test task force-executed (13m27.173s). The unchanged held final-handshake case passed in 13.3s including setup, and the real sixty-second dispatched-call timeout passed without replay. Installation-wide active/rolling ceilings, upstream-close cancellation, completion uncertainty and RFC 7009 revocation all passed in this final run.
+
+The same command then passed the existing cold/fresh-install build-cache regression: **1/1, 26.478s**, no skips/cancellations/failures. A separate temporary checkout performed a frozen install and all five builds reported **MISS**, followed by the public Owner journey; dependencies and outputs were removed, another frozen install restored all five builds as **HIT**, and the same public Owner journey passed. This gate ran after the timeout fix and both second follow-up reviews. The earlier 148/149 failure and its unrun cache continuation remain explicitly retained above.
+
+Final source checks are the nine-task typecheck, five-task lint and five-task build recorded in the timeout follow-up section; existing informational/optional-chain lint suggestions are nonfatal. No source changed after those checks or after `aee549a`. Final evidence changes are documentation only. Content/newline/fence/local-target and whitespace checks passed for README and all T7 records. No owned application process remains.
+
+Ordered integration commits from the fixed baseline:
+
+1. `0e628e812648a6c6271056c675d7c7ffd4c3e135` — implement permitted tool discovery/invocation and public evidence.
+2. `ce404797a5dfd6de0aa135d39f4e3f59bcf35491` — persist discovery credential rejection and address both original reviews.
+3. `aee549a1b3a6a52246e8d6cc003d95848b1b90a4` — classify public SDK deadline races correctly; preserve first follow-ups and the full-suite failure.
+4. Final documentation-only evidence commit — retain both second follow-ups and the successful complete gate. Its exact SHA is supplied in the integration handoff, avoiding a self-referential commit ID.
+
+Standards: three documented groups and two duplication judgments originally, all addressed; both same-axis follow-ups have zero unresolved/new findings. Spec: one original P2, addressed; both follow-ups have zero unresolved/new findings. Original and each follow-up report remain separate and unedited. There are no known unresolved implementation/review failures in this slice.
+
+This checkout is ready for root integration. Root retains cherry-pick/push/PR/tracker/release/cleanup and the separate retained-old-T6 packaged upgrade check. This worker did not publish, push, close issues, assemble a release or claim that supplemental upgrade check. Real provider accounts, real consumer interoperability/cloud reachability, unattended bots, other platform packages and Owner acceptance remain their published acceptance work. #20 still owns Activity/CLI views and controlled-clock retention acceptance; this slice only supplies the agreed metadata foundation.
