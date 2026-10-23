@@ -36,7 +36,7 @@ Genuine RED → GREEN verticals (earlier focused counts are intermediate evidenc
 - Plain PKCE initially reached a 303 error redirect; explicit supported-profile validation now rejects it locally with 400. Raw OIDC aliases, remote metadata, non-code/form-post requests and POST authorization are rejected.
 - The internal-form no-referrer regression produced a captured native `Origin: null`; scoped same-origin response policy now produces canonical Origin. Missing-Origin POST is 403, wrong XSRF is 400, native continuation reaches B consent and A access-only credentials remain usable.
 
-Supplemental GREEN coverage includes code client/redirect/resource/PKCE/expiry/replay/concurrent exchange, simultaneous refresh and lost-response family invalidation, A/A/B/A independent grants/RFC 7009, proof fixation/nonce/second-browser/cancel/silent/forget, deletion with pending code/consent/refresh and name reuse, finite/inactivity/absolute deadlines, confidential Basic/POST clients, official SDK discovery/DCR/offline_access+prompt=consent/refresh/restart/modern negotiation, trusted HTTPS with a local trusted CA and ordinary hostname/certificate checking, Owner recovery preserving Enrollment Password/proof/consumer and Connection credentials while prior Owner credentials fail, and safe redaction.
+Supplemental GREEN coverage includes code client/redirect/resource/PKCE/expiry/replay/concurrent exchange, simultaneous refresh and lost-response family invalidation, A/A/B/A independent grants/RFC 7009, proof fixation/nonce/second-browser/cancel/silent/forget, deletion with pending code/consent/refresh and name reuse, finite/inactivity/absolute deadlines, confidential Basic/POST clients, official SDK discovery/DCR/offline_access+prompt=consent/refresh/restart/modern negotiation, a Node HTTPS proxy seam with a local trusted CA and ordinary hostname/certificate checking (separate from the loopback browser journey), Owner recovery preserving Enrollment Password/proof/consumer and Connection credentials while prior Owner credentials fail, and safe redaction.
 
 Three real SIGKILL rotation interleavings and a failed-write startup exercise fail-closed continuity through public calls. This does not deterministically inject a crash between every individual library/database save. Missing-binding/orphan rejection, record AEAD binding and absent consumer-key handling additionally receive source review; direct private-row corruption was not presented as public acceptance. An unread bounded token response allows another refresh and revision-checked group rename to complete; this verifies response-transfer independence, not exhaustive kernel-buffer/backpressure load testing. DCR capacity and queue saturation are separate public checks.
 
@@ -44,7 +44,7 @@ Selected [consent desktop](artifacts/t6-consent-desktop.png), [consent mobile](a
 
 ## Scope and review residuals
 
-Provider tool discovery/invocation and final request-start coordination are #16. The coordinator is shared/transport-neutral; #16 must join Connection/policy/definition changes and place final authority+one-use request-start after DNS immediately before native outbound request. No tool dispatch acceptance is inferred from initialization. Selected/Read-only modes are #17; Owner revoke UI/CLI #18; reset controls #19; consumer CLI #21; fresh restore epoch/repair #32. RFC 7009 is implemented here. The large protocol adapter and encrypted storage/CAS/orphan boundaries are explicit independent-review targets.
+Provider tool discovery/invocation and final request-start coordination are #16. The coordinator is shared/transport-neutral; #16 must join Connection/policy/definition changes and place final authority+one-use request-start after DNS immediately before native outbound request. No tool dispatch acceptance is inferred from initialization. Selected/Read-only modes are #17; Owner revoke UI/CLI #18; reset controls #19; consumer CLI #21; fresh restore epoch/repair #32. RFC 7009 is implemented here. Protocol responsibility boundaries and encrypted storage/CAS/orphan behavior were explicit independent-review targets; the reviewed fix splits the original large adapter into focused modules.
 
 Actual Claude Code/Cursor/Raycast/ChatGPT/provider accounts, cloud reachability, unattended real bot and subjective Owner UX remain their published acceptance gates. Controlled clients, trusted local HTTPS and screenshots do not close those gates. Portable tests have no absolute dependency on a historical archive. Root owns a separate old-T5 launcher → final new package public upgrade check using the retained archive and final packaged tests; those prepared checks are not claimed as run here.
 
@@ -89,4 +89,61 @@ Read-only audit: verified actual cwd, clean status, both refs, commit list and n
 
 Split durable protocol storage/key custody, provider configuration and protected MCP resource handling into focused modules; the native adapter owns bounded transport/middleware and dispatch. The shared consumer profile owns CSP/scopes/auth-method values. Shared browser-safe schemas now govern registration removal, service-level group IDs, enrollment form input and action responses. All three forms receive container defaults and derive their input types; OAuth fields/selects expose invalid/error associations. The action fetch parses unknown JSON before accessing it and restricts its resume location to the same origin. CLI/Hono/tests name awaited results before transformations; the controlled browser helper now waits directly for explicit consent, retaining the actual automatic library transition.
 
-Both Spec findings received genuine new public RED cases: browser DCR failed with a native Fetch TypeError, and an idle restart 31 days after RFC 7009 still accepted registration with 303. Actual registration POST now emits non-credentialed CORS, and retention derives its deadline from durable creation and the latest reference's actual revocation/expiry, rather than observation time. Group deletion tombstones its authorizations atomically; repeated revocation preserves the first revocation timestamp. The two new cases plus Owner forms, deletion and absolute expiry passed **6/6 in 23.4s** after these fixes. Full focused rerun, committed fix and same-axis delta reviews are pending.
+Both Spec findings received genuine new public RED cases: browser DCR failed with a native Fetch TypeError, and an idle restart 31 days after RFC 7009 still accepted registration with 303. Actual registration POST now emits non-credentialed CORS, and retention derives its deadline from durable creation and the latest reference's actual revocation/expiry, rather than observation time. Group deletion tombstones its authorizations atomically; repeated revocation preserves the first revocation timestamp. The two new cases plus Owner forms, deletion and absolute expiry passed **6/6 in 23.4s** after these fixes. Review-fix commit `96a3d2dcd32724ed2a47ff217f0d026b273a911b` contains these changes. The full focused suite passed **31/31 in 2.7m**; typecheck passed 9 tasks in 3.085s and lint passed 5 tasks in 153ms. Both same-axis exact-delta reviews below report zero outstanding findings.
+
+## Final Standards report
+
+Standards delta review: **no remaining findings in the reviewed delta**.
+
+Read-only inspection verified the clean worktree, both refs and nonempty comparison:
+
+`git diff 9a6820688e7bba20453f277c1a78dfb12c1e8365...96a3d2dcd32724ed2a47ff217f0d026b273a911b`
+
+HEAD remained pinned at `96a3d2dcd32724ed2a47ff217f0d026b273a911b`.
+
+All six original documented findings are addressed:
+
+- Protocol persistence, provider configuration and MCP resource handling now have focused modules; the native adapter owns transport/middleware.
+- Shared ID contracts are parsed authoritatively by services and reused by Start/Hono entry points.
+- Containers supply defaults for all three forms; reveal input derives from the registered contract.
+- OAuth inputs and Select triggers expose invalid state and associated errors.
+- Consumer action responses are parsed from `unknown` before use, with a same-origin resume check.
+- CLI, Hono and changed public tests name awaited intermediates before transformations.
+
+The CSP duplication is resolved through `consumerContentSecurityPolicy`. The original possible Divergent Change concern is addressed by the responsibility split.
+
+Reviewed the additional CORS, registration-retention and group-revocation delta against the same repository rules and twelve smell heuristics. No new actionable documented breaches or heuristic findings identified. This is a source review; no edits, installs, builds, tests, tracker writes or subagents were performed.
+
+## Final Spec report
+
+Zero outstanding Spec findings in the exact delta.
+
+- **Browser DCR resolved:** [consumer-adapter.ts:61](/Users/christian/.codex/worktrees/t6-consumer-oauth/patchbay/apps/server/runtime/consumer-adapter.ts:61) adds non-credentialed CORS to actual registration POST responses, satisfying D3 line 57. The new Playwright test reads the registration receipt from another origin.
+- **Retention resolved:** [consumer.ts:153](/Users/christian/.codex/worktrees/t6-consumer-oauth/patchbay/packages/services/src/consumer.ts:153) derives cleanup from registration creation and the latest durable reference end time, satisfying D3 line 89. Repeated revocation preserves its original timestamp; group deletion tombstones authorizations atomically. The new idle/restart regression covers the reported failure.
+
+No new missing requirements, unasked scope or semantic regressions identified in the provider/store/resource extraction, shared validation, forms or response handling. Independent grants, explicit consent, exact resource binding and Owner separation remain intact.
+
+Read-only audit: verified actual cwd, clean status, resolved refs and nonempty `git diff 9a6820688e7bba20453f277c1a78dfb12c1e8365...96a3d2dcd32724ed2a47ff217f0d026b273a911b`; inspected pinned source and supplied RED/GREEN logs. HEAD remained `96a3d2dcd32724ed2a47ff217f0d026b273a911b`. No edits, installs, builds, tests or tracker operations performed. The inspected focused log was still running; full-suite/package verification remains pending.
+
+Review totals: Standards originally six documented findings and two heuristic labels (one overlaps the adapter-focus finding), now zero outstanding; Spec originally two findings, now zero outstanding. No cross-axis ranking.
+
+
+## Final-source checks
+
+Application and test source is fixed at `96a3d2dcd32724ed2a47ff217f0d026b273a911b`; later delivery changes only update this record and selected QA artifacts. Its `apps` tree is `80e880d1dc6de2cea47fcba05927f30a6ef44e8a`, `packages` tree `84ec7eb36a0056b0ede1bca471b1aadfaf16ec30`. Ordered implementation commits are `9a6820688e7bba20453f277c1a78dfb12c1e8365` then `96a3d2dcd32724ed2a47ff217f0d026b273a911b`.
+
+- `pnpm install --frozen-lockfile`: passed on final source, 20ms; existing installation, not presented as a fresh dependency install.
+- `pnpm build`: passed during review fixes (5 tasks, 2.105s); final typecheck also rebuilt affected server outputs.
+- `pnpm typecheck`: passed, 9 tasks (3.085s).
+- `pnpm lint`: passed, 5 tasks (153ms); one informational test template suggestion, no warning/error failure.
+- `pnpm --filter @patchbay/cli exec playwright test consumer-oauth.spec.ts`: passed, 31/31 (2.7m).
+- `pnpm test`: passed at final application/test source. **108/108** public installation/browser cases passed in **9.3m**; Turbo reported **6 successful tasks**, **4 cached**, **9m17.423s**. The subsequent cold/fresh-install cache regression passed **1/1 in 26.337759s**, with **5 MISS** on the cold build and its public Owner journey, then **5 HIT** after the fresh frozen dependency install and the same public journey. **Zero skipped/cancelled/failed** cache cases. Cached task logs are not described as fresh builds; the separate regression supplies that evidence.
+
+Complete command output is retained at `/tmp/patchbay-t6-frozen-final.log`, `/tmp/patchbay-t6-review-build.log`, `/tmp/patchbay-t6-review-typecheck.log`, `/tmp/patchbay-t6-review-lint.log`, `/tmp/patchbay-t6-focused-review.log`, and `/tmp/patchbay-t6-full.log`. Earlier RED/supplemental logs remain `/tmp/patchbay-t6-*.log`; failures are distinguished from passed reruns above. Root owns the separate final release/archive/public-upgrade evidence, which is not inferred from these source checks.
+
+
+Final full-run QA replaced the three selected PNGs with artifacts captured at `96a3d2d`, and all three were inspected again. SHA-256: consent desktop `de9c28de4b2cf86be7f0c0525f7bd12f7c5605649abdc3a91c0e150d14de60d1`; consent mobile `2b35d6abed7a442d71e5f4c664b0a2696e8b5c84931234b53206eb36fbfe3ed2`; masked reveal `58316f2964521cf9b56654664d5433f9d794c457b6d0e49391e4b51c7fac3756`. Root independently inspected the same final hashes. These are controlled-fixture developer QA only.
+
+Cleanup audit: no owned CLI/server/cache-test processes remained after the final command. Four temporary refactoring helper scripts were removed; complete check/RED logs remain available for the integrator. Generated build/cache/test output stays ignored, with only the three selected QA PNGs deliberately versioned. No real installation, account, primary checkout, tracker or release artifact was mutated by this worker. Application/test/release inputs have no changes after `96a3d2d`; final delivery edits only this record and QA artifacts. Final whitespace, Markdown/fence and relative-link checks passed before the clean evidence commit. No package, historical-archive upgrade, third-party client, provider-account or Owner-acceptance success is claimed here.
+
+Full-output SHA-256: `/tmp/patchbay-t6-full.log` → `f70e5c8db457afbfe4ab7f7b249f3154df8f86f9eafbf6b8cf7ec9476ef9e3ee`; `/tmp/patchbay-t6-focused-review.log` → `cfe81fd2b2a73354b35711bad78570146534af0076a6a56bcb37b3f70b11bbda`.
