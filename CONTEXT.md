@@ -1,0 +1,35 @@
+# Patchbay
+
+Patchbay brings named external-service connections together for use by selected consumers.
+
+## Language
+
+**Consumer**:
+A person, bot, or other automated system using Patchbay's tools through an MCP client. A consumer does not imply a human user account.
+_Avoid_: User when referring to people and automated systems together.
+
+**Provider**:
+A service type available to connect to in Patchbay, such as Notion, GitHub, or a custom MCP service. Several connections can use the same provider.
+_Avoid_: Connection when referring to the reusable service type.
+
+**Provider Definition**:
+A reusable description of a provider's connection and authentication requirements and how its tools are exposed. It does not contain saved account credentials.
+
+**Provider Catalog**:
+The collection of provider definitions available when creating connections. It is distinct from the installation's configured connections.
+
+**Connection**:
+A named, configured link to an external service or MCP server, including any account or resource scope selected for that link. Several connections can exist for the same service, such as Notion Private and Notion Work.
+_Avoid_: Using the service name alone when a particular connection is intended.
+
+**Access Group**:
+A named access policy selecting connections and tools from the installation's shared catalog. Several client authorizations can use the same Access Group, and a connection can be available to several groups.
+_Avoid_: Tenant, workspace, organization when referring to this access boundary.
+
+**Client Authorization**:
+An authorization allowing an MCP client to use one Access Group. An Access Group can have several client authorizations.
+_Avoid_: Client password, group key when referring to this permission.
+
+**Enrollment Password**:
+A reusable secret that lets its holder authorize additional MCP clients for one Access Group. It represents enrollment authority rather than a particular person or client.
+_Avoid_: User password, client password.

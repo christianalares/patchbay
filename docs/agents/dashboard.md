@@ -1,0 +1,41 @@
+# Dashboard conventions
+
+## Components and styling
+
+Use TanStack Start with React, Tailwind, and shadcn components built on Base UI. Mira is the starting preset; the reviewed Kodiak baseline uses preset `b1tM29wmY`. Final visual tuning remains a separate design decision.
+
+Add supported primitives through the official shadcn CLI/registry in the owning application. Check compatibility with the selected versions rather than recreating primitives from memory or mixing older Radix-based reference implementations into the Base UI setup.
+
+Keep reusable primitives in `components/ui/`, forms in `components/forms/`, and product components near the feature they serve. Do not put application components in the primitive directory to bypass its narrow exceptions.
+
+## Icons
+
+Application components use a shared typed `<Icon name="..." />` component and its exported `IconName` type. Its registry uses static named Lucide imports and forwards the appropriate SVG props; adding an application icon means adding a registry entry.
+
+Direct Lucide imports are limited to the registry and generated UI primitives that require them. Custom navigation, blocks, and other application components use `Icon`. Provider logos are distinct visual assets and do not replace the application icon system.
+
+## Forms
+
+Use TanStack Form in dedicated `components/forms/<name>-form.tsx` components; growing forms may have their own folder and entry point. Do not manage ordinary form fields and validation with ad hoc `useState` code.
+
+Forms own fields, validation presentation, and form-level errors. The container owns mutation state, defaults, submission effects, and surrounding actions. Pass a stable form ID so a container's footer submit button can target the form without moving fields into the container.
+
+Reuse the browser-safe input validators exposed alongside server functions, derived from the shared service contracts. Select or omit container-supplied fields rather than copying schemas. Derive field input types from the schema's input shape; the server applies authoritative parsing and transforms. Client validation improves feedback and does not replace service validation.
+
+Use the installed TanStack Form validation APIs and the generated field/label/error primitives. Associate labels, errors, invalid state, and descriptions with their controls. Keep pending state visible, avoid duplicate submission, and preserve entered values when a request fails.
+
+## Dialogs, sheets, and alerts
+
+Use pushmodal with the compatible Base UI adapter. Maintain separate typed modal, sheet, and alert registries, with their providers mounted once at the application root. Registry keys are camelCase; component files use kebab-case.
+
+Application components open and close overlays through the registries. Avoid inline dialog trees, trigger wrappers, and local open-state flags for application overlays. The registry supplies the matching root wrapper; entries render its content. Generated primitives may retain their own internal primitive composition.
+
+The overlay container owns the mutation and closes after success. A failed submission keeps the overlay and user input available with an actionable error. Check the selected pushmodal version's wrapper and lifecycle APIs instead of assuming an older reference signature.
+
+## Routes and boundaries
+
+Use nested route directories rather than flat dotted filenames. Use `_public` and `_protected` pathless page layouts with shared layout/guard behavior. Keep API, OAuth protocol, and health endpoints outside page-layout assumptions; each endpoint still enforces its own access rules through the backend boundary.
+
+Follow TanStack's file conventions for `route.tsx`, `index.tsx`, `$param` segments, and catch-all routes. Use `.tsx` where JSX is present and `.ts` otherwise. Do not manually edit generated route trees.
+
+Keep the dashboard shell and navigation usable when a page operation fails. Place loading/error boundaries around the data they govern, and never leave protected content accessible after an authorization failure. Detailed page flows and visual design remain to be designed.
