@@ -19,6 +19,7 @@ import { acquireInstallationLock } from "./installation-lock.js";
 import {
   incompleteState,
   readPublication,
+  verifyPublicationIdentity,
   writePublication,
 } from "./installation-publication.js";
 import { incompatibleState, verifyMigrationHistory } from "./migrations.js";
@@ -64,14 +65,7 @@ export async function openInstallation(directory: string) {
           saved?.keyVerifier ?? null,
         );
         publication = await readPublication(dataDir, key);
-
-        if (
-          publication &&
-          (publication.installationId !== saved?.installationId ||
-            publication.createdAt !== saved?.createdAt)
-        ) {
-          throw incompleteState();
-        }
+        verifyPublicationIdentity(publication, saved);
       });
 
       if (error) {
@@ -105,13 +99,7 @@ export async function openInstallation(directory: string) {
       createdAt: saved?.createdAt,
     });
 
-    if (
-      publication &&
-      (publication.installationId !== status.installationId ||
-        publication.createdAt !== status.createdAt)
-    ) {
-      throw incompleteState();
-    }
+    verifyPublicationIdentity(publication, status);
 
     if (!existing) {
       sqlite.pragma("wal_checkpoint(TRUNCATE)");

@@ -13,7 +13,8 @@ const identitySchema = installationStatusSchema.pick({
   createdAt: true,
 });
 
-type Publication = ReturnType<typeof identitySchema.parse> & {
+type InstallationIdentity = ReturnType<typeof identitySchema.parse>;
+type Publication = InstallationIdentity & {
   phase: "initializing" | "published";
 };
 
@@ -85,6 +86,19 @@ export function writePublication(
     { flag: "wx", mode: 0o600, flush: true },
   );
   publishInitializedFile(stagedPath, join(dataDir, publicationName));
+}
+
+export function verifyPublicationIdentity(
+  publication: Publication | null,
+  identity: InstallationIdentity | undefined,
+) {
+  if (
+    publication &&
+    (publication.installationId !== identity?.installationId ||
+      publication.createdAt !== identity?.createdAt)
+  ) {
+    throw incompleteState();
+  }
 }
 
 function publicationVerifier(key: Buffer, publication: Publication) {
