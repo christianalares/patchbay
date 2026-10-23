@@ -202,12 +202,17 @@ async function authenticatedRequest(
       failure.success && /^[A-Z_]{1,64}$/.test(failure.data.error.code)
         ? failure.data.error.code
         : "MANAGEMENT_FAILED";
-    const message =
-      response.status === 401
-        ? "Management Credential is invalid, expired or revoked. Enroll again from Settings → CLI access."
-        : response.status === 429
-          ? "Password verification is throttled. Wait five minutes before trying again."
-          : "Management operation failed. Check current settings, revision and any required current-password proof.";
+    let message =
+      "Management operation failed. Check current settings, revision and any required current-password proof.";
+    if (response.status === 401) {
+      message =
+        code === "INVALID_CREDENTIALS"
+          ? "The current Owner password is incorrect. Retry with the current Owner password."
+          : "Management Credential is invalid, expired or revoked. Enroll again from Settings → CLI access.";
+    } else if (response.status === 429) {
+      message =
+        "Password verification is throttled. Wait five minutes before trying again.";
+    }
     throw new OperationError(code, message);
   }
   if (parseError) {

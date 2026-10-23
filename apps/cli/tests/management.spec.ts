@@ -722,6 +722,32 @@ test("authenticated CLI issues a one-time private credential and changes Owner c
   expect(JSON.parse(missingOutput.stderr).error.code).toBe(
     "SECRET_OUTPUT_REQUIRED",
   );
+  const wrongProofPath = join(installation.directory, "wrong-proof-output");
+  const wrongProofResult = await installation
+    .launch(
+      [
+        "credential",
+        "create",
+        ...target,
+        "--input-stdin",
+        "--output",
+        wrongProofPath,
+      ],
+      false,
+      JSON.stringify({
+        label: "Wrong proof",
+        password: "incorrect-current-password-canary",
+      }),
+    )
+    .result();
+  const wrongProofError = JSON.parse(wrongProofResult.stderr).error;
+  expect(wrongProofError.code).toBe("INVALID_CREDENTIALS");
+  expect(wrongProofError.message).toContain("current Owner password");
+  expect(wrongProofResult.stderr).not.toContain("Enroll again");
+  expect(wrongProofResult.stderr).not.toContain(
+    "incorrect-current-password-canary",
+  );
+  await expect(readFile(wrongProofPath)).rejects.toThrow();
   const created = await installation
     .launch(
       [
@@ -781,7 +807,9 @@ test("authenticated CLI issues a one-time private credential and changes Owner c
   const stale = await installation
     .launch(["connection", "list", ...target])
     .result();
-  expect(JSON.parse(stale.stderr).error.code).toBe("UNAUTHORIZED");
+  const staleError = JSON.parse(stale.stderr).error;
+  expect(staleError.code).toBe("UNAUTHORIZED");
+  expect(staleError.message).toContain("Enroll again");
   const remoteRecovery = await installation
     .launch(
       ["owner", "recover", ...target, "--yes", "--password-stdin"],

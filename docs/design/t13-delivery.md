@@ -114,7 +114,7 @@ Named intermediates and explicit arrow bodies preserve public-test actions, asse
 
 **Spec: 0 initial findings; 0 delta findings.**
 
-## Final verification
+## Verification before the final CLI guidance correction
 
 After the complete review corrections, five focused public cases passed **5/5 in 32.9s**: two-installation target isolation, outage logout, all online Connection operations, Settings and CLI Settings parity. The final frozen install passed in 972ms on Node 24.21.0 / pnpm 12.6.0. Application source is fixed at `2595841d19033bb5098bedf8d7ccaf633b3963fd`; subsequent delivery-record/artifact commits do not alter it.
 
@@ -147,7 +147,7 @@ The first full application run finished **69 passed / 1 failed in 5.9m** (356.98
 
 Final `pnpm typecheck` passed 9 tasks (8 cache hits), `pnpm lint` passed 5 tasks (4 hits), and `pnpm build` passed all 5 tasks (4 cache hits and a fresh CLI compile). The complete final suite includes the unchanged installation/key/publication/cancellation, Owner/browser/Start boundary and stopped-local recovery regressions alongside the 16 new T13 cases. Selected QA screenshots were refreshed deliberately from this final run, after the complete reviewed Owner wording; ordinary test runs left tracked captures untouched.
 
-## Packaged verification and retained artifact
+## Earlier packaged verification (superseded by the CLI guidance correction)
 
 `pnpm release` passed once on the reviewed application source, using pnpm's existing production deployment and relocatable launcher. The first extraction checker had an invalid assumption that the archive would contain one top-level filesystem entry: macOS `tar` also supplies an AppleDouble metadata sidecar. That check stopped before CLI behavior. The checker was corrected to select the exact named release directory; the unchanged archive was extracted outside the repository and verified successfully. This is excluded harness evidence, not a product failure or a second assembly.
 
@@ -157,6 +157,15 @@ The final extracted archive passed:
 - Both packaged application dependency trees include the schema worker, and the packaged launcher exposes the new command help.
 - **3/3 public tests in 20.6s** using `PATCHBAY_TEST_CLI` pointed exclusively at the extracted CLI: profile enrollment and all six Connection operations with actual schema discovery; credential private-file issuance/list/revoke and Owner CLI change/logout-all parity; token restart continuity and absolute expiry. The CLI starts the extracted server runtime and actual packaged native SQLite/SDK dependencies. The archive requires the supported external Node runtime; it does not bundle Node.
 
-Retained ignored artifact: `release/patchbay-0.1.0-darwin-arm64.tar.gz` in the worker checkout, **253,398,356 bytes**. SHA-256: `6a6fe5d5abcf18f92c9784c65fa8a5c6a561414a238eec0ef1580754ff9af212`. The application source is `2595841d19033bb5098bedf8d7ccaf633b3963fd`; subsequent changes are the reviewed inherited-test correction, delivery evidence and selected QA captures. Tested host: Node 24.21.0, pnpm 12.6.0, macOS arm64. No archive publication, other-platform runtime result or release acceptance is implied. The integrator must copy this exact ignored artifact before worktree cleanup.
+**Historical artifact fingerprint; not final delivery.** The archive at this path is replaced after the correction below: `release/patchbay-0.1.0-darwin-arm64.tar.gz` in the worker checkout, **253,398,356 bytes**. SHA-256: `6a6fe5d5abcf18f92c9784c65fa8a5c6a561414a238eec0ef1580754ff9af212`. The application source is `2595841d19033bb5098bedf8d7ccaf633b3963fd`; subsequent changes are the reviewed inherited-test correction, delivery evidence and selected QA captures. Tested host: Node 24.21.0, pnpm 12.6.0, macOS arm64. No archive publication, other-platform runtime result or release acceptance is implied. The integrator must copy this exact ignored artifact before worktree cleanup.
 
 The worker inspected the final full-page desktop/mobile captures again after refreshing them from the final suite. The complete forms, status/actions and current Owner wording fit without horizontal clipping. The final documentation check passed 2 changed Markdown files/18 relative links and anchors; `git diff --check` passed. No implementation, tracker, PR, primary-checkout, push or publication actions are delegated to reviewers. The worker performed no tracker mutation or push; the integrator owns integration, readiness/closure and the next eligible task.
+
+
+## Final audit correction: password step-up CLI guidance
+
+A final worker audit found that the HTTP client mapped every 401 to invalid-token/re-enrollment guidance, including `INVALID_CREDENTIALS` from a wrong current-password proof on an otherwise authenticated issuance request. This was a misleading recovery instruction; authentication and denial behavior were correct. The existing public CLI parity journey gained a failing assertion: the server returned `INVALID_CREDENTIALS`, but its CLI message said to enroll again instead of retrying the current Owner password.
+
+The client now selects a fixed safe password-retry message for that code, while invalid/revoked authority keeps credential re-enrollment guidance. The message makes no promise that a credential remains valid after concurrent authority changes. The public regression also verifies that failed issuance removes its empty output file and successful later operations work, and that revoked authority still advises enrollment. It uses no private database seam. The RED failed at the misleading message; after the correction, this complete CLI parity journey passed 1/1 in 8.3s. Typecheck, lint and build passed before its committed follow-up review.
+
+The earlier 70-test/cache pass and earlier extracted artifact above remain historical evidence for application 2595841. The corrected source receives a fresh full suite and newly assembled/extracted artifact below; the earlier SHA-256 is not the final delivery fingerprint.
