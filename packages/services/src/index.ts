@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { closeSync, existsSync, openSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -17,6 +16,11 @@ import {
   verifyInstallationKey,
 } from "./installation-key.js";
 import { acquireInstallationLock } from "./installation-lock.js";
+import {
+  incompleteState,
+  readPublication,
+  writePublication,
+} from "./installation-publication.js";
 import { incompatibleState, verifyMigrationHistory } from "./migrations.js";
 import { installation } from "./schema.js";
 import { prepareStorage } from "./storage.js";
@@ -28,9 +32,15 @@ export async function openInstallation(directory: string) {
   let opened = false;
 
   try {
-    const key = readInstallationKey(dataDir);
+    const key = await readInstallationKey(dataDir);
     const databasePath = join(dataDir, "patchbay.sqlite");
     const existing = existsSync(databasePath);
+    let publication = existing ? null : await readPublication(dataDir, key);
+
+    if (!existing && publication?.phase !== "initializing") {
+      throw incompleteState();
+    }
+
     const startupPath = existing
       ? databasePath
       : discardUnpublishedDatabase(dataDir);
@@ -45,7 +55,7 @@ export async function openInstallation(directory: string) {
       new URL("../drizzle", import.meta.url),
     );
     if (existing) {
-      const [error] = await tryCatch(() => {
+      const [error] = await tryCatch(async () => {
         verifyMigrationHistory(db, migrationsFolder);
         const saved = db.select().from(installation).get();
         verifyInstallationKey(
@@ -53,6 +63,15 @@ export async function openInstallation(directory: string) {
           saved?.installationId ?? "",
           saved?.keyVerifier ?? null,
         );
+        publication = await readPublication(dataDir, key);
+
+        if (
+          publication &&
+          (publication.installationId !== saved?.installationId ||
+            publication.createdAt !== saved?.createdAt)
+        ) {
+          throw incompleteState();
+        }
       });
 
       if (error) {
@@ -64,11 +83,15 @@ export async function openInstallation(directory: string) {
     migrate(db, { migrationsFolder });
 
     if (!existing) {
-      const installationId = randomUUID();
+      if (!publication) {
+        throw incompleteState();
+      }
+
+      const { installationId, createdAt } = publication;
       db.insert(installation)
         .values({
           installationId,
-          createdAt: new Date().toISOString(),
+          createdAt,
           keyVerifier: keyVerifier(key, installationId),
         })
         .run();
@@ -82,12 +105,28 @@ export async function openInstallation(directory: string) {
       createdAt: saved?.createdAt,
     });
 
+    if (
+      publication &&
+      (publication.installationId !== status.installationId ||
+        publication.createdAt !== status.createdAt)
+    ) {
+      throw incompleteState();
+    }
+
     if (!existing) {
       sqlite.pragma("wal_checkpoint(TRUNCATE)");
       sqlite.close();
       publishInitializedFile(startupPath, databasePath);
       sqlite = new Database(databasePath);
       configureDurability(sqlite);
+    }
+
+    if (publication?.phase !== "published") {
+      writePublication(dataDir, key, {
+        phase: "published",
+        installationId: status.installationId,
+        createdAt: status.createdAt,
+      });
     }
 
     opened = true;

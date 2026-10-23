@@ -2,6 +2,7 @@ import { once } from "node:events";
 import {
   access,
   chmod,
+  link,
   mkdir,
   readdir,
   readFile,
@@ -75,49 +76,72 @@ test("blank data directories and malformed listen hosts fail before creating ins
 test("a first startup interrupted by a disk write failure can restart without a backup", async ({
   installation,
 }) => {
-  await mkdir(installation.dataDir, { mode: 0o700 });
-  // A durable key can precede the database. Deny disk growth at the OS process boundary.
-  await writeFile(
-    join(installation.dataDir, "installation.key"),
-    Buffer.alloc(32, 13),
-    { mode: 0o600 },
-  );
-  const lockPath = join(installation.dataDir, "installation-lock.sqlite");
-  await writeFile(lockPath, "", { mode: 0o600 });
-  const lockDatabase = new Database(lockPath);
-  lockDatabase.exec("CREATE TABLE lock_file (id INTEGER)");
-  lockDatabase.close();
+  // Permit small key/metadata files, but deny SQLite growth at the OS process boundary.
+  await installation.prepareWriteFault();
   const failed = await installation.serve([], true).result();
   expect(failed.code).not.toBe(0);
+  await expect(
+    access(join(installation.dataDir, "patchbay.sqlite")),
+  ).rejects.toThrow();
+  const key = await readFile(join(installation.dataDir, "installation.key"));
 
   const recovered = installation.serve();
   await recovered.ready();
   const status = await installation.status();
+  expect(
+    await readFile(join(installation.dataDir, "installation.key")),
+  ).toEqual(key);
   await recovered.stop();
   const restarted = installation.serve();
   await restarted.ready();
   expect(await installation.status()).toEqual(status);
 });
 
-test("unpublished databases from interrupted migrations or insertion are safely rebuilt", async ({
+test("interrupted key, migration, insertion, and database publication recover the intended installation", async ({
   installation,
 }) => {
+  await installation.prepareWriteFault();
+  const interrupted = await installation.serve([], true).result();
+  expect(interrupted.code).not.toBe(0);
+  // Capture real authenticated first-initialization metadata before it reaches readiness.
+  const publication = await readFile(
+    join(installation.dataDir, "installation-state.json"),
+  );
   const source = installation.serve();
   await source.ready();
+  const original = await installation.status();
   await source.stop();
   const key = await readFile(join(installation.dataDir, "installation.key"));
   const snapshot = await readFile(
     join(installation.dataDir, "patchbay.sqlite"),
   );
 
-  for (const phase of ["before-migrations", "before-installation-insert"]) {
+  for (const phase of [
+    "before-key-publication",
+    "before-migrations",
+    "before-installation-insert",
+    "after-database-publication",
+  ]) {
     const dataDir = join(installation.directory, phase);
     await mkdir(dataDir, { mode: 0o700 });
-    await writeFile(join(dataDir, "installation.key"), key, { mode: 0o600 });
-    const staged = join(dataDir, "installation-initializing.sqlite");
+    await writeFile(join(dataDir, "installation-state.json"), publication, {
+      mode: 0o600,
+    });
+    const keyName =
+      phase === "before-key-publication"
+        ? "installation-key-initializing"
+        : "installation.key";
+    await writeFile(join(dataDir, keyName), key, { mode: 0o600 });
+    const databaseName =
+      phase === "after-database-publication"
+        ? "patchbay.sqlite"
+        : "installation-initializing.sqlite";
+    const staged = join(dataDir, databaseName);
     await writeFile(
       staged,
-      phase === "before-migrations" ? Buffer.alloc(0) : snapshot,
+      phase === "before-migrations" || phase === "before-key-publication"
+        ? Buffer.alloc(0)
+        : snapshot,
       { mode: 0o600 },
     );
 
@@ -131,13 +155,132 @@ test("unpublished databases from interrupted migrations or insertion are safely 
     const recovered = installation.serve(["--data-dir", dataDir]);
     await recovered.ready();
     const status = await installation.status();
-    expect(status.setup).toBe("required");
+    expect(status).toEqual(original);
     await recovered.stop();
     const restarted = installation.serve(["--data-dir", dataDir]);
     await restarted.ready();
     expect(await installation.status()).toEqual(status);
     await restarted.stop();
   }
+});
+
+test("a lost established database fails closed until its matching snapshot is restored", async ({
+  installation,
+}) => {
+  const initial = installation.serve();
+  await initial.ready();
+  const before = await installation.status();
+  await initial.stop();
+  const databasePath = join(installation.dataDir, "patchbay.sqlite");
+  const keyPath = join(installation.dataDir, "installation.key");
+  const snapshot = await readFile(databasePath);
+  const key = await readFile(keyPath);
+  await rm(databasePath);
+
+  const result = await installation.serve().result();
+  expect(result.code).toBe(1);
+  const body: unknown = JSON.parse(result.stderr);
+  const failure = failureSchema.parse(body);
+  expect(failure.error.code).toBe("STATE_INCOMPLETE");
+  expect(failure.error.message).toContain("matching");
+  expect(failure.error.message).toContain("backup");
+  await expect(access(databasePath)).rejects.toThrow();
+  expect(await readFile(keyPath)).toEqual(key);
+
+  await writeFile(databasePath, snapshot, { mode: 0o600 });
+  const recovered = installation.serve();
+  await recovered.ready();
+  expect(await installation.status()).toEqual(before);
+});
+
+test("a valid legacy database upgrades while legacy key-only state requires recovery", async ({
+  installation,
+}) => {
+  const initial = installation.serve();
+  await initial.ready();
+  const before = await installation.status();
+  await initial.stop();
+  const publicationPath = join(installation.dataDir, "installation-state.json");
+  const databasePath = join(installation.dataDir, "patchbay.sqlite");
+  const keyPath = join(installation.dataDir, "installation.key");
+  const database = await readFile(databasePath);
+  const key = await readFile(keyPath);
+  // Simulate the previous release, which had a valid database/key but no publication record.
+  await rm(publicationPath);
+  const upgraded = installation.serve();
+  await upgraded.ready();
+  expect(await installation.status()).toEqual(before);
+  await upgraded.stop();
+
+  // The same old key without its database could be an established installation: fail closed.
+  await rm(publicationPath);
+  await rm(databasePath);
+  const result = await installation.serve().result();
+  expect(result.code).toBe(1);
+  const body: unknown = JSON.parse(result.stderr);
+  expect(failureSchema.parse(body).error.code).toBe("STATE_INCOMPLETE");
+  await expect(access(databasePath)).rejects.toThrow();
+  await expect(access(publicationPath)).rejects.toThrow();
+  expect(await readFile(keyPath)).toEqual(key);
+
+  await writeFile(databasePath, database, { mode: 0o600 });
+  const restored = installation.serve();
+  await restored.ready();
+  expect(await installation.status()).toEqual(before);
+});
+
+test("publication metadata rejects corrupt or foreign state and a mismatched database", async ({
+  installation,
+}) => {
+  const initial = installation.serve();
+  await initial.ready();
+  const before = await installation.status();
+  await initial.stop();
+  const publicationPath = join(installation.dataDir, "installation-state.json");
+  const databasePath = join(installation.dataDir, "patchbay.sqlite");
+  const original = await readFile(publicationPath);
+  const database = await readFile(databasePath);
+  const keyPath = join(installation.dataDir, "installation.key");
+  const key = await readFile(keyPath);
+  const foreignDir = join(installation.directory, "foreign-state");
+  const foreign = installation.serve(["--data-dir", foreignDir]);
+  await foreign.ready();
+  await foreign.stop();
+  const foreignPublication = await readFile(
+    join(foreignDir, "installation-state.json"),
+  );
+
+  for (const damaged of [
+    Buffer.from("invalid publication record"),
+    foreignPublication,
+  ]) {
+    await writeFile(publicationPath, damaged);
+    const result = await installation.serve().result();
+    expect(result.code).toBe(1);
+    const body: unknown = JSON.parse(result.stderr);
+    expect(failureSchema.parse(body).error.code).toBe("STATE_INCOMPLETE");
+    expect(await readFile(publicationPath)).toEqual(damaged);
+    expect(await readFile(databasePath)).toEqual(database);
+    expect(await readFile(keyPath)).toEqual(key);
+  }
+
+  await writeFile(publicationPath, original);
+  // Operator fault injection: even a key-compatible DB must match the published identity.
+  const damagedDatabase = new Database(databasePath);
+  damagedDatabase.exec(
+    "UPDATE installation SET created_at = '2026-01-01T00:00:00.000Z'",
+  );
+  damagedDatabase.close();
+  const mismatched = await installation.serve().result();
+  expect(mismatched.code).toBe(1);
+  const body: unknown = JSON.parse(mismatched.stderr);
+  expect(failureSchema.parse(body).error.code).toBe("STATE_INCOMPLETE");
+  expect(await readFile(publicationPath)).toEqual(original);
+
+  await writeFile(databasePath, database);
+  const recovered = installation.serve();
+  await recovered.ready();
+  expect(await installation.status()).toEqual(before);
 });
 
 test("a corrupt database fails with recovery guidance and is never reset", async ({
@@ -287,6 +430,49 @@ test("insecure or symlinked storage is refused without changing the referenced f
   await writeFile(keyPath, key, { mode: 0o600 });
   const recovered = installation.serve();
   await recovered.ready();
+});
+
+test("publication files reject unsafe permissions, symlinks, and hardlinks before changing state", async ({
+  installation,
+}) => {
+  const initial = installation.serve();
+  await initial.ready();
+  const before = await installation.status();
+  await initial.stop();
+  const publicationPath = join(installation.dataDir, "installation-state.json");
+  const original = await readFile(publicationPath);
+  const external = join(installation.directory, "external-publication");
+  await writeFile(external, original, { mode: 0o600 });
+
+  for (const name of [
+    "installation-state.json",
+    "installation-state-initializing.json",
+  ]) {
+    const path = join(installation.dataDir, name);
+    await rm(path, { force: true });
+
+    for (const createLink of [symlink, link]) {
+      await createLink(external, path);
+      const result = await installation.serve().result();
+      expect(result.code).toBe(1);
+      const body: unknown = JSON.parse(result.stderr);
+      expect(failureSchema.parse(body).error.code).toBe("STORAGE_UNSAFE");
+      expect(await readFile(external)).toEqual(original);
+      await rm(path);
+    }
+
+    await writeFile(path, original, { mode: 0o644 });
+    const insecure = await installation.serve().result();
+    expect(insecure.code).toBe(1);
+    const body: unknown = JSON.parse(insecure.stderr);
+    expect(failureSchema.parse(body).error.code).toBe("STORAGE_UNSAFE");
+    await rm(path);
+    await writeFile(publicationPath, original, { mode: 0o600 });
+  }
+
+  const recovered = installation.serve();
+  await recovered.ready();
+  expect(await installation.status()).toEqual(before);
 });
 
 test("installation storage is private to its host account", async ({

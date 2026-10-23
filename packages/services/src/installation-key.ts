@@ -5,24 +5,60 @@ import { OperationError } from "@patchbay/utils";
 import {
   initializingKeyName,
   publishInitializedFile,
+  syncStoragePath,
 } from "./initialization.js";
+import {
+  incompleteState,
+  newPublication,
+  publicationName,
+  readPublication,
+  writePublication,
+} from "./installation-publication.js";
 
-export function readInstallationKey(dataDir: string) {
+export async function readInstallationKey(dataDir: string) {
   const path = join(dataDir, "installation.key");
+  const databaseExists = existsSync(join(dataDir, "patchbay.sqlite"));
+  const publicationExists = existsSync(join(dataDir, publicationName));
 
   if (!existsSync(path)) {
-    if (existsSync(join(dataDir, "patchbay.sqlite"))) {
+    if (databaseExists) {
       throw unavailableKey();
     }
 
     const stagedPath = join(dataDir, initializingKeyName);
-    rmSync(stagedPath, { force: true });
-    writeFileSync(stagedPath, randomBytes(32), {
-      flag: "wx",
-      mode: 0o600,
-      flush: true,
-    });
+
+    if (publicationExists) {
+      if (!existsSync(stagedPath)) {
+        throw unavailableKey();
+      }
+
+      const stagedKey = readFileSync(stagedPath);
+
+      if (stagedKey.length !== 32) {
+        throw unavailableKey();
+      }
+
+      const publication = await readPublication(dataDir, stagedKey);
+
+      if (publication?.phase !== "initializing") {
+        throw unavailableKey();
+      }
+    } else {
+      rmSync(stagedPath, { force: true });
+      const key = randomBytes(32);
+      writeFileSync(stagedPath, key, {
+        flag: "wx",
+        mode: 0o600,
+        flush: true,
+      });
+      // The initializing record must never outlive its only recoverable key name.
+      syncStoragePath(dataDir);
+      writePublication(dataDir, key, newPublication());
+    }
+
     publishInitializedFile(stagedPath, path);
+  } else if (!databaseExists && !publicationExists) {
+    throw incompleteState();
   }
 
   const key = readFileSync(path);

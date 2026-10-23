@@ -1,6 +1,6 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { installationStatusSchema } from "@patchbay/contracts";
 import { tryCatch } from "@patchbay/utils";
 import { test as base, expect } from "@playwright/test";
+import Database from "better-sqlite3";
 
 const cli =
   process.env.PATCHBAY_TEST_CLI ??
@@ -62,7 +63,7 @@ async function createInstallation() {
     const commandArgs = limitFileWrites
       ? [
           "-c",
-          'ulimit -f 0; exec "$@"',
+          'ulimit -f 1; exec "$@"',
           "patchbay-write-fault",
           process.execPath,
           cli,
@@ -139,6 +140,14 @@ async function createInstallation() {
     port,
     url,
     launch,
+    async prepareWriteFault() {
+      await mkdir(dataDir, { mode: 0o700 });
+      const lockPath = join(dataDir, "installation-lock.sqlite");
+      await writeFile(lockPath, "", { mode: 0o600 });
+      const lockDatabase = new Database(lockPath);
+      lockDatabase.exec("CREATE TABLE lock_file (id INTEGER)");
+      lockDatabase.close();
+    },
     serve(extra: string[] = [], limitFileWrites = false) {
       return launch(
         ["serve", "--data-dir", dataDir, "--port", String(port), ...extra],

@@ -5,6 +5,10 @@ import {
   initializingDatabaseName,
   initializingKeyName,
 } from "./initialization.js";
+import {
+  publicationName,
+  stagedPublicationName,
+} from "./installation-publication.js";
 
 export function prepareStorage(dataDir: string) {
   mkdirSync(dataDir, { recursive: true, mode: 0o700 });
@@ -26,6 +30,8 @@ export function prepareStorage(dataDir: string) {
     "patchbay.sqlite-shm",
     "patchbay.sqlite-journal",
     "installation.key",
+    publicationName,
+    stagedPublicationName,
     "installation-lock.sqlite",
     "installation-lock.sqlite-journal",
     initializingKeyName,

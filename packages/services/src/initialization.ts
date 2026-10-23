@@ -15,12 +15,12 @@ export function discardUnpublishedDatabase(dataDir: string) {
 }
 
 export function publishInitializedFile(stagedPath: string, finalPath: string) {
-  syncFile(stagedPath);
+  syncStoragePath(stagedPath);
   renameSync(stagedPath, finalPath);
-  syncFile(dirname(finalPath));
+  syncStoragePath(dirname(finalPath));
 }
 
-function syncFile(path: string) {
+export function syncStoragePath(path: string) {
   const descriptor = openSync(path, "r");
 
   try {

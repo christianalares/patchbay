@@ -24,7 +24,7 @@ pnpm patchbay --help
 
 Stop the foreground server with Ctrl-C. Starting with the same directory preserves its identity, creation time, and key. Defaults and failure/recovery behavior are defined in the [installation contract](docs/design/installation-contract.md).
 
-Flags override `PATCHBAY_DATA_DIR`, `PATCHBAY_HOST`, `PATCHBAY_PORT`, and `PATCHBAY_ORIGIN`. A non-loopback bind requires an explicit origin, for example `--host 0.0.0.0 --origin https://patchbay.example`. The operator supplies network exposure and HTTPS. Use one active server per private, durable data directory; retain both SQLite and its installation key. No owner-setup action is available in this initial status slice.
+Flags override `PATCHBAY_DATA_DIR`, `PATCHBAY_HOST`, `PATCHBAY_PORT`, and `PATCHBAY_ORIGIN`. A non-loopback bind requires an explicit origin, for example `--host 0.0.0.0 --origin https://patchbay.example`. The operator supplies network exposure and HTTPS. Use one active server per private, durable data directory; retain SQLite, its installation key, and `installation-state.json` together. An incomplete established installation fails with recovery guidance; restore matching state from backup before restarting. No owner-setup action is available in this initial status slice.
 
 ## Verify and assemble
 
