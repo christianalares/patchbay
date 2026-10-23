@@ -24,7 +24,7 @@ D3 selects a same-process maintained OAuth issuer with independent group-bound g
 
 D4 settles three fixed discovery/invocation tools, immutable identities and definition-bound approvals, Owner-established Read-only classification, persistent block precedence, and final-check/immediate-handoff dispatch ordering. No automatic invocation retries are permitted; cancellation cannot undo upstream effects. The contract includes safe forwarding/errors, bounded execution and five-second shutdown integration. This is design evidence, not implemented dispatch.
 
-Next selected worker: [D5 #6](https://github.com/christianalares/patchbay/issues/6), supported upstream connection profiles. Its only native blocker is closed #2. #11 and #33 have closed native blockers and settled prerequisite contracts. Settle remaining decision gates before implementing the dependent features.
+Current worker: [D5 #6](https://github.com/christianalares/patchbay/issues/6), supported upstream connection profiles, isolated checkout from `d8edd07`. Its only native blocker is closed #2. #5 closure was read back from the tracker; #11 and #33 have closed native blockers and settled prerequisite contracts. Settle remaining decision gates before implementing the dependent features.
 
 The orchestrator reads current issue bodies, comments, and native blockers again before selecting each successor. Decision gates close with recorded contracts and evidence. Implementation slices close with verified behavior, checks, and review. Completed work is integrated before another implementation worker starts.
 
