@@ -61,3 +61,15 @@ Verification on the same macOS arm64 / Node 24.21.0 / pnpm 12.6.0 host:
 - Documentation content/local-link check: both changed documents checked; all relative links resolve. `git diff --check`: passed.
 
 The fresh two-axis follow-up review compares the committed corrections against the follow-up baseline above. Earlier review and release evidence remains historical; these local checks do not establish native lifecycle, other platforms, provider/client interoperability, or subjective owner acceptance.
+
+### Follow-up Standards
+
+The independent reviewer inspected all six changed files in the actual checkout at checkpoint `b86619f`, the test fixture/contracts, applicable guides, installation contract, ADRs, and live #10. One P3 finding: the new contender failure assertion consumed `JSON.parse` through implicit `any`, violating the documented untrusted-boundary validation rule. Commit `6d008eb` parses into `unknown` and validates with the existing `failureSchema`; the reviewer rechecked the committed correction and confirmed zero outstanding Standards findings and zero smell findings. Typecheck, lint, and both focused shutdown tests passed again after the correction.
+
+### Follow-up Spec
+
+The separate reviewer inspected the actual committed diff, live #10 and parent #1 comments, current installation contract, delivery record, relevant guides, and installed Hono implementation. Zero Spec findings: shutdown draining, bounded termination, resource ordering, and unchanged resolved dependency versions satisfy the bounded follow-up. The reviewer independently ran both public shutdown tests successfully (8.6 seconds) and checked the failure-schema correction without identifying a Spec concern.
+
+Follow-up review totals: Standards 1 (P3: test output validation, fixed and rechecked), Spec 0; zero outstanding findings on either axis. Both follow-up reviewers had actual checkout/tool access, unlike the historical inline-packet review above.
+
+Final post-review `pnpm test`: all 18 integration tests passed again (41.5 seconds). The final documentation content/local-link check passed for both changed documents and all five relative links; `git diff --check` passed.
