@@ -1565,26 +1565,26 @@ test("public DNS targets, credentials and browser authority fail closed before u
     expect(dnsDenied.status()).toBe(400);
     const dnsDeniedBody = await dnsDenied.json();
     expect(dnsDeniedBody.error.code).toBe("TARGET_DENIED");
-    const postResponse = await request.post(probe, {
+    const foreignOriginResponse = await request.post(probe, {
       headers: {
         ...headers,
         Origin: "https://foreign.example",
       },
       data: {},
     });
-    expect(postResponse.status()).toBe(403);
-    const postResponse2 = await request.post(probe, {
+    expect(foreignOriginResponse.status()).toBe(403);
+    const missingBrowserProofResponse = await request.post(probe, {
       data: {},
     });
-    expect(postResponse2.status()).toBe(403);
-    const postResponse3 = await request.post(probe, {
+    expect(missingBrowserProofResponse.status()).toBe(403);
+    const consumerCredentialResponse = await request.post(probe, {
       headers: {
         ...headers,
         Authorization: "Bearer consumer-secret-canary",
       },
       data: {},
     });
-    expect(postResponse3.status()).toBe(403);
+    expect(consumerCredentialResponse.status()).toBe(403);
     expect(fixture.calls).toEqual([]);
   } finally {
     await fixture.close();
@@ -1795,6 +1795,90 @@ test("each explicit legacy revision probes once and removal denies a later disco
     const denied = await pending;
     expect(denied.status()).toBe(409);
     expect(fixture.calls).toHaveLength(count + 1);
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("concurrent credentialed probes reserve bounded discovery capacity before upstream work", async ({
+  installation,
+  request,
+}) => {
+  const { upstreamFixture } = await import("./upstream.js");
+  const fixture = await upstreamFixture();
+  try {
+    const ownerSetup = await installation.setupOwner(identifier, password);
+    expect(ownerSetup.code).toBe(0);
+    const server = installation.serve(["--origin", installation.url]);
+    await server.ready();
+    const headers = { Origin: installation.url, "X-Patchbay-Request": "1" };
+    const login = await request.post(
+      `${installation.url}/api/auth/sign-in/email`,
+      { headers, data: { email: identifier, password } },
+    );
+    expect(login.status()).toBe(200);
+    const created = await request.post(
+      `${installation.url}/api/management/v1/connections`,
+      {
+        headers,
+        data: {
+          name: "Concurrent",
+          providerName: "Memories",
+          endpoint: fixture.endpoint,
+          network: "internal",
+          allowPlaintextCredentials: true,
+          protocolVersion: "2026-07-28",
+          credential: { type: "bearer", secret: "concurrent-secret-canary" },
+        },
+      },
+    );
+    expect(created.status()).toBe(200);
+    const connection = await created.json();
+    const storage = await request.storageState();
+    const cookie = storage.cookies
+      .map((value) => {
+        return `${value.name}=${value.value}`;
+      })
+      .join("; ");
+    fixture.controls.mode = "hold";
+    const attempts = [1, 2, 3].map(() => {
+      return fetch(
+        `${installation.url}/api/management/v1/connections/${connection.id}/probe`,
+        {
+          method: "POST",
+          headers: {
+            ...headers,
+            Cookie: cookie,
+            "Content-Type": "application/json",
+          },
+          body: "{}",
+        },
+      );
+    });
+    const busy = await Promise.race(attempts);
+    expect(busy.status).toBe(503);
+    const failure = await busy.json();
+    expect(failure.error.code).toBe("SERVER_BUSY");
+    await expect
+      .poll(() => {
+        return fixture.calls.length;
+      })
+      .toBe(2);
+    fixture.controls.mode = "normal";
+    fixture.release();
+    const results = await Promise.all(attempts);
+    expect(
+      results
+        .map((response) => {
+          return response.status;
+        })
+        .sort(),
+    ).toEqual([200, 200, 503]);
+    expect(
+      fixture.calls.filter((call) => {
+        return call.method === "tools/list";
+      }),
+    ).toHaveLength(2);
   } finally {
     await fixture.close();
   }

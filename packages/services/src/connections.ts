@@ -253,13 +253,6 @@ export function createConnectionService(
     },
     async probe(authority: OwnerAuthority, id: string) {
       authority.assert();
-      if (stopping || active.size >= 2) {
-        throw new OperationError(
-          "SERVER_BUSY",
-          "Connection probes are busy or stopping. Retry shortly.",
-        );
-      }
-
       const saved = selected(id);
       if (saved.credentialStatus !== "ready") {
         throw reauthRequired();
@@ -269,6 +262,13 @@ export function createConnectionService(
       const secret = saved.encryptedCredential
         ? await secrets.decrypt(saved, saved.encryptedCredential)
         : null;
+      if (stopping || active.size >= 2) {
+        throw new OperationError(
+          "SERVER_BUSY",
+          "Connection probes are busy or stopping. Retry shortly.",
+        );
+      }
+
       const controller = new AbortController();
       const timer = setTimeout(() => {
         return controller.abort();

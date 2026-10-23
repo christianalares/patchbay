@@ -80,3 +80,19 @@ The integrator separately checked parent #1 Implementation Decision 11 ([local m
 The Spec corrections each had a public RED/GREEN: canonical/expanded GCP IPv6 metadata now fails before traffic, and a gzip body with over 4 MiB of header overhead plus tiny valid decoded MCP JSON now fails `UPSTREAM_TOO_LARGE`. The fetch path separately budgets cumulative wire and decoded bytes, composes transport/parent cancellation, and cleans up DNS abort listeners. Response decoding/depth work has a focused module; errors never include upstream bodies.
 
 Standards corrections use shared error-first handling where translation/quarantine is needed and ordinary propagation otherwise, explicit arrow blocks/returns, named awaited results, associated field guidance/errors/invalid state, and shared reserved-header/session-proof/mutation mechanics. No tooling rule was disabled. Initial review counts: Standards four documented groups and three judgment heuristics; Spec two findings. Follow-up results and final checks follow below.
+
+## Standards follow-up at 7f48da1
+
+The same independent reviewer verified clean `7f48da1f1b782bc528240ae82ca981565d3472b3`, the baseline and two-commit/nonempty 56-file diff through actual shell tools. No edits, installs, tests, commits or tracker writes.
+
+**Outstanding documented breaches: none found.** All four initial groups were resolved in source: shared error handling/ordinary propagation; explicit arrow blocks and named awaited results; select/secret guidance associations; and shared session proof, reserved-header checks and mutation mechanics. The reviewer also inspected response/target separation, async credential reading, worker quarantine, Provider grouping, GCP cases and wire-size fixture against all twelve Fowler heuristics.
+
+One nonblocking heuristic remained: **Mysterious Name** in the public denial test: `postResponse2` and `postResponse3` concealed missing-browser-proof and consumer-credential rejection cases. This was a readability suggestion, not a documented breach. The final correction names all three denial responses by their actual cases.
+
+## Spec follow-up at 7f48da1
+
+**Zero outstanding confirmed Spec findings at this checkpoint.** The independent reviewer verified both earlier requirements closed: normalized AWS/GCP metadata denial and separate wire/decoded budgets. Provider grouping satisfies parent #1 Implementation Decision 11, with two Connections below one Memories heading and visible mobile controls. No further missing initial-profile CRUD/CLI requirements, scope creep or incorrect implementation was identified; later consumer/OAuth/OpenAPI/catalog/online bearer features remained deferred.
+
+The reviewer separately identified a source concern: async credential decryption sat between the service's probe admission check and reservation. Six pipelined authenticated public probes reached only two held upstream requests, so no public bypass was reproduced. D5's explicit two-worker bound remained enforced and is not a numeric T4 probe contract. The final correction moves the service's existing admission check immediately next to reservation after decryption. A new concurrent public HTTP regression was green before and after this source correction; it is supplementary capacity evidence, not a fabricated RED or consumer-capacity claim.
+
+Actual shell tools verified the assigned worktree/refs and clean status, re-fetched live #13/#1/comments/blockers, read current source/contracts/tests and inspected both screenshots. The reviewer independently ran metadata/discovery cases: **2 passed in 6.4 seconds**. No source edits, installs, tracker writes or commits.
