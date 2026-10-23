@@ -16,6 +16,8 @@ D6 (#7) now has a recorded [catalog data and update trust contract](catalog-cont
 
 D7 (#8) now has a recorded [backup and restore contract](backup-restore-contract.md) and [ADR 0018](../adr/0018-restore-with-fresh-local-authority.md). It settles consistent encrypted export, fixed format/KDF/version limits, stopped fresh-directory validation/publication and mandatory authority/provider/catalog repair. Every restore requires fresh local/client authority even at the same origin; ordinary restart retains continuity. Primitive/API probes establish feasibility only. T22/T23 retain implementation/public tests and H5 retains Owner restore acceptance.
 
+D8 (#9) now has a recorded [required provider routes and prerequisites contract](provider-routes-contract.md). It selects bounded release-owned OpenAPI REST projections for Notion internal integrations and Google Gmail/Calendar OAuth, with exact initial read/search operations, app/scope/account prerequisites, resource and grant coupling, refresh/expiry limits and public fixtures. T19/T20/T21 each require OpenAPI T14 (#23); upstream OAuth T15 (#24) is already required through T16 (#25). The route decision needs no new adapter behavior or ADR and establishes no real account/consent evidence; H2/H3 remain required.
+
 ## Read first
 
 1. Root [AGENTS.md](../../AGENTS.md), the [delivery workflow](../agents/workflow.md), and relevant architecture/dashboard/data-access/code-style guides. `CLAUDE.md` links to the same root instructions.

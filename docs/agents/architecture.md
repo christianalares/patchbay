@@ -20,6 +20,8 @@ The [catalog contract](../design/catalog-contract.md) is authoritative for defin
 
 The [upstream profiles contract](../design/upstream-profiles-contract.md) is authoritative for supported MCP/OpenAPI features, per-Connection credentials, upstream OAuth completion, network authority, bounded schema work, and the adapter's final outbound handoff.
 
+The [required provider routes contract](../design/provider-routes-contract.md) selects the bounded Notion/Gmail/Calendar REST definitions, exact initial operation/scopes, operator app and resource-grant prerequisites, provider coupling and separate fixture/real-account evidence. Catalog presence does not establish account eligibility or consent.
+
 ## Organize by responsibility
 
 Use pnpm workspaces with Turborepo for build, type, lint, and test orchestration. The accepted initial boundaries are server and CLI applications, shared backend services, and browser-safe contracts. Extract a small utility library when code such as `tryCatch` has concrete consumers across packages. See [ADR 0011](../adr/0011-pnpm-workspaces-and-turborepo.md).
