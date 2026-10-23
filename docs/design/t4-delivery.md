@@ -190,3 +190,13 @@ With `PATCHBAY_TEST_CLI` set to the extracted CLI entry, the independent-static-
 README and this delivery record passed relative-file/anchor checks (15 and 4 references respectively), and `git diff --check` passed. The final evidence-only commit changes no reviewed application or test source.
 
 This release was executed on Darwin arm64 with Node 24.21.0. Other platform archives were not assembled or claimed. Browser checks are developer QA; #40 Owner acceptance remains separate. Later consumer discovery/dispatch, upstream OAuth, catalog, OpenAPI and online bearer-management work remains with its assigned issues. This worker performs no tracker closure, push, PR, merge, deployment or publication.
+
+## Integration verification
+
+The orchestrator integrated the five worker commits onto `codex/v1-integration` as `6c82012`, `fa714ca`, `be3a222`, `0ccc1d4` and `abb5ba1`. Comparison with worker final `d89e51fb1170db8eb10bb4e5545bea495de88749` differs only in the orchestration ledger; reviewed application, test and release inputs are identical.
+
+The integration checkout passed frozen installation, build (all five Turbo tasks restored from cache), typecheck and lint. Five selected public tests passed in **21.3 seconds**: independent static credentials after restart, IPv6 metadata denial, Connection preservation across Owner recovery, bounded/no-redirect discovery with stale-tool handling, and concurrent probe admission. `git diff --check` passed, and the initial changed-document check covered three Markdown files and 41 relative links.
+
+The exact archive above was copied to the primary checkout's ignored `release/` directory, and its byte count and SHA-256 were verified before worker cleanup. An independent checker extracted that retained archive outside the repository, checked contained symbolic links, and exercised the packaged launcher, real SDK/schema probing, two independent credential profiles, restart and local Owner recovery. It passed with stable Connection IDs and usable provider credentials, rejected the old Owner session, and accepted replacement Owner login. No archive was published.
+
+Earlier checker attempts were excluded: a Python-version-incompatible hash helper and an incorrect modern discovery fixture prevented valid checks. The helper and fixture were corrected before the passing run; application source was unchanged. The final checker used the pinned SDK's actual `supportedVersions` discovery response.
