@@ -23,6 +23,7 @@ async function main() {
   patchbay status [--url URL] [--json]
   patchbay owner setup [--data-dir PATH] [--identifier EMAIL] [--password-stdin] [--json]
   patchbay owner bootstrap [--data-dir PATH] [--output NEW_PRIVATE_FILE] [--json]
+  patchbay owner recover --data-dir PATH [--identifier EMAIL] [--yes --password-stdin] [--json]
 
 serve runs in the foreground; Ctrl-C stops it. Defaults: ~/.patchbay,
 127.0.0.1:3000. PATCHBAY_DATA_DIR, PATCHBAY_HOST, PATCHBAY_PORT, and
@@ -30,6 +31,14 @@ PATCHBAY_ORIGIN provide defaults; explicit flags take precedence.
 A non-loopback host requires an explicit origin. Keep data on durable storage.
 status reads the live server and never opens its database. JSON failures go to
 stderr with a nonzero exit code. Native service management is tracked in #33.
+
+Owner recovery is local: stop Patchbay, run owner recover against its private
+data directory, restart with that same directory, then sign in at /login.
+The interactive identifier defaults to the existing one; the new password is
+hidden. Every Owner browser session and Management Credential is revoked.
+Unattended recovery requires --yes --password-stdin; passwords are never argv
+or environment inputs. Recovery accepts no --url or remote profile and issues
+no session or token. A missing installation key requires a complete backup.
 `);
     return;
   }

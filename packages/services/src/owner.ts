@@ -5,7 +5,7 @@ import {
   timingSafeEqual,
 } from "node:crypto";
 import { browserOwnerSetupSchema, ownerSetupSchema } from "@patchbay/contracts";
-import { OperationError } from "@patchbay/utils";
+import { isOperationError, OperationError, tryCatch } from "@patchbay/utils";
 import { hashPassword } from "better-auth/crypto";
 import { and, count, eq, gt, lt } from "drizzle-orm";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
@@ -14,6 +14,7 @@ import {
   owner,
   ownerAttempt,
   ownerBootstrap,
+  session,
   user,
 } from "./schema.js";
 
@@ -45,6 +46,48 @@ export function createOwnerService(
   db: BetterSQLite3Database,
   installationId: string,
 ) {
+  function recoveryOwner() {
+    const current = db.select().from(owner).get();
+    if (!current) {
+      throw new OwnerFailure(
+        "SETUP_REQUIRED",
+        "No Owner exists. Use owner setup or owner bootstrap while the server is stopped.",
+      );
+    }
+    const savedUser = db
+      .select()
+      .from(user)
+      .where(eq(user.id, current.userId))
+      .get();
+    const credential = db
+      .select()
+      .from(account)
+      .where(
+        and(
+          eq(account.userId, current.userId),
+          eq(account.providerId, "credential"),
+        ),
+      )
+      .get();
+    if (
+      !savedUser ||
+      !credential?.password ||
+      !Number.isSafeInteger(current.generation) ||
+      current.generation < 1 ||
+      current.generation === Number.MAX_SAFE_INTEGER
+    ) {
+      throw new OwnerFailure(
+        "STATE_INCOMPATIBLE",
+        "Owner state is incompatible. Restore matching complete state or use a compatible Patchbay version.",
+      );
+    }
+    return {
+      ...current,
+      identifier: savedUser.email,
+      credentialId: credential.id,
+    };
+  }
+
   function assertSetupRequired() {
     if (db.select().from(owner).get()) {
       throw setupComplete();
@@ -168,6 +211,59 @@ export function createOwnerService(
   return {
     create,
     reserveAttempt,
+    recoveryIdentifier() {
+      return recoveryOwner().identifier;
+    },
+    async recover(input: unknown) {
+      const observed = recoveryOwner();
+      const parsed = ownerSetupSchema.safeParse(input);
+      if (!parsed.success) {
+        throw new OwnerFailure(
+          "INPUT_INVALID",
+          "Enter a valid email-shaped identifier and a password of 15–128 characters.",
+        );
+      }
+      const passwordHash = await hashPassword(parsed.data.password);
+      const [error] = await tryCatch(() =>
+        db.transaction((tx) => {
+          const current = recoveryOwner();
+          if (
+            current.userId !== observed.userId ||
+            current.generation !== observed.generation
+          ) {
+            throw new OwnerFailure(
+              "OWNER_CHANGED",
+              "Owner credentials changed. Retry recovery with the server stopped.",
+            );
+          }
+          const now = new Date();
+          tx.update(user)
+            .set({ email: parsed.data.identifier, updatedAt: now })
+            .where(eq(user.id, current.userId))
+            .run();
+          tx.update(account)
+            .set({ password: passwordHash, updatedAt: now })
+            .where(eq(account.id, current.credentialId))
+            .run();
+          tx.update(owner)
+            .set({ generation: current.generation + 1 })
+            .where(eq(owner.singleton, 1))
+            .run();
+          tx.delete(session).where(eq(session.userId, current.userId)).run();
+          tx.delete(ownerBootstrap).run();
+        }),
+      );
+      if (error) {
+        if (isOperationError(error)) {
+          throw error;
+        }
+        throw new OwnerFailure(
+          "RECOVERY_FAILED",
+          "Recovery could not be committed. Previous Owner credentials remain in place; check writable storage and retry with the server stopped.",
+        );
+      }
+      return { recovered: true as const };
+    },
     issueBootstrap() {
       assertSetupRequired();
       const code = `pb_setup_${randomBytes(32).toString("base64url")}`;

@@ -2,7 +2,7 @@
 
 Patchbay is a self-hosted MCP toolbox for named external-service Connections, shared through live Access Group policies. One server will provide a browser dashboard, management endpoints, and an MCP interface, with CLI administration.
 
-The runnable workspace starts one durable installation, creates its single Owner through local CLI or private-code browser setup, and protects dashboard/management access with persisted password sessions. Connection management, consumer MCP/OAuth, local recovery, remote CLI credentials, native service control, and container packaging follow their published issues.
+The runnable workspace starts one durable installation, creates its single Owner through local CLI or private-code browser setup, protects dashboard/management access with persisted password sessions, and recovers Owner access through the stopped-server local CLI. Connection management, consumer MCP/OAuth, remote CLI credentials, native service control, and container packaging follow their published issues.
 
 ## Run locally
 
@@ -35,6 +35,14 @@ pnpm patchbay owner bootstrap --data-dir "$HOME/.patchbay" --output "$HOME/patch
 ```
 
 The output path must be new; the code is written privately, expires after 15 minutes, and works once. Enter it in the setup form, then sign in. For unattended terminal setup, use `--identifier EMAIL --password-stdin` and supply the password through stdin; never put passwords or setup codes in arguments, URLs, or ordinary JSON output. Repeat setup is rejected. See the [Owner access contract](docs/design/owner-access-contract.md) and [T2 delivery record](docs/design/t2-delivery.md) for security boundaries and verification.
+
+To recover lost Owner access, stop the server or its supervisor, then run the local CLI as the installation’s owning OS account:
+
+```sh
+pnpm patchbay owner recover --data-dir "$HOME/.patchbay"
+```
+
+The terminal offers the existing identifier and a hidden new-password prompt, and warns that every Owner session and Management Credential will be revoked. Restart with the same directory and sign in at `/login` with the replacement credentials. For unattended recovery, supply `--yes --password-stdin`; optionally select `--identifier EMAIL` and `--json`. Passwords are never arguments or environment inputs. Recovery requires the matching database/key, rejects remote URLs/profiles and a running server, and issues no session/token. A missing Owner requires setup; a lost installation key requires matching complete backup state. See the [T3 delivery record](docs/design/t3-delivery.md).
 
 ## Verify and assemble
 

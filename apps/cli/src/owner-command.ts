@@ -7,6 +7,9 @@ import { parseArgs } from "node:util";
 import { openInstallation } from "@patchbay/services";
 import { OperationError } from "@patchbay/utils";
 
+const recoveryWarning =
+  "Recovery revokes every Owner browser session and Management Credential. Restart the server and sign in with the replacement credentials.";
+
 export async function ownerCommand(args: string[]) {
   const [operation, ...flags] = args;
   const { values } = parseArgs({
@@ -17,12 +20,21 @@ export async function ownerCommand(args: string[]) {
       "password-stdin": { type: "boolean" },
       output: { type: "string" },
       json: { type: "boolean" },
+      yes: { type: "boolean" },
+      url: { type: "string" },
+      profile: { type: "string" },
     },
   });
-  if (!["setup", "bootstrap"].includes(operation ?? "")) {
+  if (values.url !== undefined || values.profile !== undefined) {
+    throw new OperationError(
+      "LOCAL_ONLY",
+      "Owner setup, bootstrap and recovery require private local --data-dir access with the server stopped. --url and remote profiles are not supported.",
+    );
+  }
+  if (!["setup", "bootstrap", "recover"].includes(operation ?? "")) {
     throw new OperationError(
       "COMMAND_INVALID",
-      "Use owner setup or owner bootstrap. Recovery is a stopped-server operator operation; see patchbay --help.",
+      "Use owner setup, owner bootstrap, or owner recover. Run patchbay --help for options.",
     );
   }
   if (
@@ -34,10 +46,26 @@ export async function ownerCommand(args: string[]) {
       "Bootstrap accepts --data-dir and a new private --output file; no password or identifier.",
     );
   }
-  if (operation === "setup" && values.output) {
+  if (operation !== "bootstrap" && values.output) {
     throw new OperationError(
       "COMMAND_INVALID",
-      "Owner setup accepts no output file. Use --password-stdin for unattended setup.",
+      "Owner setup/recover accept no output file. Use --password-stdin for unattended input.",
+    );
+  }
+  if (operation !== "recover" && values.yes) {
+    throw new OperationError(
+      "COMMAND_INVALID",
+      "--yes is only supported for owner recover.",
+    );
+  }
+  if (
+    operation === "recover" &&
+    (!process.stdin.isTTY || !process.stdout.isTTY || values.json) &&
+    (!values.yes || !values["password-stdin"])
+  ) {
+    throw new OperationError(
+      "INPUT_REQUIRED",
+      "Unattended recovery requires --yes and --password-stdin. Recovery revokes every Owner browser session and Management Credential.",
     );
   }
   if (
@@ -78,6 +106,41 @@ export async function ownerCommand(args: string[]) {
       } finally {
         await file?.close();
       }
+      return;
+    }
+    if (operation === "recover") {
+      const existingIdentifier = installation.owner.recoveryIdentifier();
+      if (!values.json) {
+        process.stderr.write(`${recoveryWarning}\n`);
+      }
+      if (!values.yes) {
+        const answer = await prompt(
+          "Recover Owner access and revoke all Owner access? [y/N]: ",
+        );
+        if (answer.trim().toLowerCase() !== "y") {
+          throw new OperationError(
+            "RECOVERY_CANCELLED",
+            "Recovery cancelled. Previous Owner credentials remain in place.",
+          );
+        }
+      }
+      const identifier =
+        values.identifier ??
+        ((values["password-stdin"]
+          ? existingIdentifier
+          : await prompt(
+              `Replacement Owner identifier [${existingIdentifier}]: `,
+            )) ||
+          existingIdentifier);
+      const password = values["password-stdin"]
+        ? await passwordFromStdin()
+        : await prompt("New Owner password (15–128 characters): ", true);
+      const result = await installation.owner.recover({ identifier, password });
+      process.stdout.write(
+        values.json
+          ? `${JSON.stringify({ ...result, warning: recoveryWarning })}\n`
+          : "Owner access recovered. Start Patchbay and sign in at /login. Enroll replacement CLI credentials when needed.\n",
+      );
       return;
     }
     const identifier =
