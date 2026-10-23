@@ -227,7 +227,19 @@ The correction passed **3/3 public cases in 18.1s**
 committed reset/reveal recovery, CLI private-file/profile parity, and the
 hydrated dashboard/Start security journey. The RED remains intact. Sequential
 review checks passed: build five tasks/three cached (2.14s), typecheck nine
- tasks/seven cached (1.228s), lint five tasks/three cached (154ms), in
+tasks/seven cached (1.228s), lint five tasks/three cached (154ms), in
 `review-build.log`, `review-types.log`, and `review-lint.log`. Existing nonfatal
 warning/informational diagnostics remain. The closed-pipe case is the 22nd reset
 case; the final full repository run must include it.
+
+
+The correction is committed as `75262279d74cbbfb8a9fd0dc159f5d7741a55e3c`.
+Both same-axis actual-tool read-only follow-ups reviewed that clean pinned HEAD
+and complete seven-file delta while retaining every original obligation.
+[Standards follow-up](t10-review-standards-followup.md) and
+[Spec follow-up](t10-review-spec-followup.md) are preserved verbatim: **zero
+outstanding/new findings on each axis**. They ran no tests or builds. Application,
+test and release inputs remain exactly that reviewed source; later review-record
+and final-evidence commits change documentation only. The required final complete
+root `pnpm test`, including cold/fresh-install cache restoration, follows these
+reviews and is recorded below after it completes.
