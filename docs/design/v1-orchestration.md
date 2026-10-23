@@ -39,6 +39,8 @@ D7 settles bounded consistent SQLite capture, a passphrase-encrypted three-compo
 
 Current selection: [D8 #9](https://github.com/christianalares/patchbay/issues/9), required provider routes/prerequisites, after closed D5. Then review the settled contracts together and begin dependent features with #11. Provider research must remain distinct from real account/consent acceptance.
 
+The initial independent [contract review](v1-contract-review.md) at `c209c77` found zero Standards violations/smells and zero Spec findings across D1–D7. Both reviewers had actual checkout/tool access. D8's committed increment still requires their follow-up before feature work begins; no runtime checks or external acceptance are inferred from this review.
+
 The orchestrator reads current issue bodies, comments, and native blockers again before selecting each successor. Decision gates close with recorded contracts and evidence. Implementation slices close with verified behavior, checks, and review. Completed work is integrated before another implementation worker starts.
 
 ## Acceptance still requiring external evidence
