@@ -15,6 +15,7 @@ export async function accessGroupCommand(args: string[]) {
       "input-stdin": { type: "boolean" },
       id: { type: "string" },
       "connection-id": { type: "string" },
+      "authorization-id": { type: "string" },
       json: { type: "boolean" },
       output: { type: "string" },
     },
@@ -23,6 +24,12 @@ export async function accessGroupCommand(args: string[]) {
     throw new OperationError(
       "ONLINE_REQUIRED",
       "Start Patchbay and use an enrolled --profile, or --url with PATCHBAY_MANAGEMENT_TOKEN. Access Group management uses authenticated HTTP.",
+    );
+  }
+  if (values["authorization-id"] && operation !== "revoke-authorization") {
+    throw new OperationError(
+      "COMMAND_INVALID",
+      "Only access-group revoke-authorization accepts --authorization-id.",
     );
   }
   const resource = values.id
@@ -78,7 +85,20 @@ export async function accessGroupCommand(args: string[]) {
   }
   let path = resource;
   let method: string;
-  if (operation === "authorizations" && values.id && !values["connection-id"]) {
+  if (
+    operation === "revoke-authorization" &&
+    values.id &&
+    values["authorization-id"] &&
+    !values["connection-id"] &&
+    !values["input-stdin"]
+  ) {
+    method = "DELETE";
+    path = `${resource}/authorizations/${encodeURIComponent(values["authorization-id"])}`;
+  } else if (
+    operation === "authorizations" &&
+    values.id &&
+    !values["connection-id"]
+  ) {
     method = "GET";
     path = `${resource}/authorizations`;
   } else if (operation === "list" && !values.id && !values["connection-id"]) {
@@ -101,10 +121,14 @@ export async function accessGroupCommand(args: string[]) {
   } else {
     throw new OperationError(
       "COMMAND_INVALID",
-      "Use access-group create/list/inspect/rename/remove/grant/remove-grant/authorizations/reveal. Resource operations need --id; grant/remove-grant also need --connection-id. Run patchbay --help for JSON input examples.",
+      "Use access-group create/list/inspect/rename/remove/grant/remove-grant/authorizations/revoke-authorization/reveal. Resource operations need --id; grant/remove-grant also need --connection-id; revoke-authorization needs --authorization-id from that group's authorizations list. Run patchbay --help for JSON input examples.",
     );
   }
-  if (method !== "GET" && !values["input-stdin"]) {
+  if (
+    method !== "GET" &&
+    operation !== "revoke-authorization" &&
+    !values["input-stdin"]
+  ) {
     throw new OperationError(
       "INPUT_REQUIRED",
       'Use --input-stdin with JSON: create {name}, rename {name,revision}, grant {revision,mode:"all"|"selected"|"read-only"}, or remove/remove-grant {revision}. Read the current revision with access-group inspect.',

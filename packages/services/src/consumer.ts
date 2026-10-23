@@ -6,6 +6,7 @@ import {
 } from "node:crypto";
 import {
   accessGroupIdSchema,
+  clientAuthorizationRevokeSchema,
   enrollmentRevealSchema,
   oauthClientIdSchema,
 } from "@patchbay/contracts";
@@ -350,6 +351,38 @@ export function createConsumerService(
           expiresAt: new Date(saved.expiresAt).toISOString(),
           status: binding(saved.id) ? "active" : "inactive",
         }));
+    },
+    revokeAuthorization(authority: OwnerAuthority, input: unknown) {
+      return coordinator.run(() => {
+        authority.assert();
+        const parsed = clientAuthorizationRevokeSchema.safeParse(input);
+        if (!parsed.success) {
+          throw new OperationError(
+            "INPUT_INVALID",
+            "Choose an Access Group and Client Authorization ID from its authorization list.",
+          );
+        }
+        const { id, authorizationId } = parsed.data;
+        const saved = db
+          .select()
+          .from(clientAuthorization)
+          .where(
+            and(
+              eq(clientAuthorization.id, authorizationId),
+              eq(clientAuthorization.groupId, id),
+              eq(clientAuthorization.epoch, epoch),
+            ),
+          )
+          .get();
+        if (!currentGroup(id) || !saved) {
+          throw new OperationError(
+            "CLIENT_AUTHORIZATION_UNAVAILABLE",
+            "This Client Authorization is unavailable in that Access Group. Refresh its authorization list.",
+          );
+        }
+        revoke(authorizationId);
+        return { revoked: true, accessGroupId: id, authorizationId };
+      });
     },
     preview(groupId: string) {
       return db

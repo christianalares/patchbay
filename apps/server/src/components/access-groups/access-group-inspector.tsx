@@ -102,6 +102,23 @@ export function AccessGroupInspector({ id }: { id: string }) {
                     <p className="break-all text-xs text-muted-foreground">
                       {item.id}
                     </p>
+                    <p className="mt-1 break-all text-xs text-muted-foreground">
+                      Client ID: {item.clientId}
+                    </p>
+                    {item.status === "active" && (
+                      <Button
+                        className="mt-2"
+                        variant="outline"
+                        onClick={() => {
+                          return alerts.pushModal("revokeClientAuthorization", {
+                            id,
+                            authorization: item,
+                          });
+                        }}
+                      >
+                        Revoke authorization
+                      </Button>
+                    )}
                   </li>
                 );
               })}

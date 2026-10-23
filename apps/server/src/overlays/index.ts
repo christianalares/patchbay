@@ -3,6 +3,7 @@ import { AccessGroupEditor } from "../components/access-groups/access-group-edit
 import { AccessGroupInspector } from "../components/access-groups/access-group-inspector";
 import { EnrollmentReveal } from "../components/access-groups/enrollment-reveal";
 import { RemoveAccessGroup } from "../components/access-groups/remove-access-group";
+import { RevokeClientAuthorization } from "../components/access-groups/revoke-client-authorization";
 import { ConnectionEditor } from "../components/connections/connection-editor";
 import { ConnectionInspector } from "../components/connections/connection-inspector";
 import { RemoveConnection } from "../components/connections/remove-connection";
@@ -27,6 +28,7 @@ export const alerts = createPushModal({
   modals: {
     removeConnection: RemoveConnection,
     removeAccessGroup: RemoveAccessGroup,
+    revokeClientAuthorization: RevokeClientAuthorization,
   },
 });
 export const sheets = createPushModal({ Wrapper: Sheet, modals: {} });

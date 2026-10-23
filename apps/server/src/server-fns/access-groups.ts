@@ -5,6 +5,7 @@ import {
   accessGroupIdSchema,
   accessGroupRenameSchema,
   accessGroupWriteSchema,
+  clientAuthorizationRevokeSchema,
   enrollmentRevealSchema,
 } from "@patchbay/contracts";
 import { createServerFn } from "@tanstack/react-start";
@@ -77,6 +78,15 @@ export const authorizations = createServerFn({ method: "GET" })
     return result(async () => {
       const authority = await context.ownerAuth.authorize(getRequest().headers);
       return context.installation.consumer.authorizations(authority, data);
+    });
+  });
+export const revokeAuthorization = createServerFn({ method: "POST" })
+  .validator(clientAuthorizationRevokeSchema)
+  .handler(({ context, data }) => {
+    return result(async () => {
+      context.ownerAuth.assertBrowserMutation(getRequest().headers);
+      const authority = await context.ownerAuth.authorize(getRequest().headers);
+      return context.installation.consumer.revokeAuthorization(authority, data);
     });
   });
 export const reveal = createServerFn({ method: "POST" })

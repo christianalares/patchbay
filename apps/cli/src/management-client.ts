@@ -204,7 +204,13 @@ async function authenticatedRequest(
         : "MANAGEMENT_FAILED";
     let message =
       "Management operation failed. Check current settings, revision and any required current-password proof.";
-    if (code === "INPUT_INVALID" && path.includes("/tools")) {
+    if (
+      path.includes("/authorizations/") &&
+      ["INPUT_INVALID", "CLIENT_AUTHORIZATION_UNAVAILABLE"].includes(code)
+    ) {
+      message =
+        "Choose the exact Client Authorization ID from access-group authorizations --id GROUP_ID, then use revoke-authorization --id GROUP_ID --authorization-id AUTHORIZATION_ID. Refresh the list before retrying.";
+    } else if (code === "INPUT_INVALID" && path.includes("/tools")) {
       message =
         "Supply current definitionFingerprint/observationRevision and selected/blocked with revision, or classificationRevision with classification (unknown/read-only/mutating). Refresh with tool-policy inspect before retrying.";
     } else if (code === "INPUT_INVALID" && path.startsWith("access-groups")) {

@@ -79,6 +79,10 @@ export const oauthClientReceiptSchema = z.object({
 export const oauthClientIdSchema = z.strictObject({
   id: z.string().min(1).max(256),
 });
+export const clientAuthorizationRevokeSchema = z.strictObject({
+  id: z.uuid(),
+  authorizationId: z.string().regex(/^[A-Za-z0-9_-]{1,256}$/),
+});
 export const consumerEnrollmentInputSchema = z.strictObject({
   password: z.string().min(1).max(128),
 });

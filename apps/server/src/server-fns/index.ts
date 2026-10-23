@@ -6,6 +6,7 @@ import {
   accessGroupRenameSchema,
   accessGroupWriteSchema,
   browserOwnerSetupSchema,
+  clientAuthorizationRevokeSchema,
   connectionEditSchema,
   connectionFormSchema,
   connectionIdSchema,
@@ -51,6 +52,7 @@ export const inputValidators = {
     removeRegistration: oauthClientIdSchema,
   },
   accessGroups: {
+    revokeAuthorization: clientAuthorizationRevokeSchema,
     create: accessGroupCreateSchema,
     reveal: enrollmentRevealSchema,
     inspect: accessGroupIdSchema,

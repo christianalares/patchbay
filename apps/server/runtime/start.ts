@@ -170,6 +170,23 @@ async function start() {
         );
       },
     );
+    app.delete(
+      "/api/management/v1/access-groups/:id/authorizations/:authorizationId",
+      async (c) => {
+        const { authority } = await ownerAuth.authorizeManagement(
+          c.req.raw.headers,
+          true,
+        );
+        const result = await installation.consumer.revokeAuthorization(
+          authority,
+          {
+            id: c.req.param("id"),
+            authorizationId: c.req.param("authorizationId"),
+          },
+        );
+        return c.json(result);
+      },
+    );
     app.post(
       "/api/management/v1/access-groups/:id/enrollment/reveal",
       async (c) => {

@@ -4,6 +4,7 @@ import type {
   accessGroupGrantSchema,
   accessGroupRenameSchema,
   accessGroupWriteSchema,
+  clientAuthorizationRevokeSchema,
   enrollmentRevealSchema,
 } from "@patchbay/contracts";
 import {
@@ -100,6 +101,25 @@ export function reveal() {
         headers,
       });
       return unwrapOwnerResult(result);
+    },
+  });
+}
+export function revokeAuthorization() {
+  return mutationOptions({
+    gcTime: 0,
+    mutationFn: async (
+      input: typeof clientAuthorizationRevokeSchema._input,
+    ) => {
+      const result = await serverFns.accessGroups.revokeAuthorization({
+        data: input,
+        headers,
+      });
+      return unwrapOwnerResult(result);
+    },
+    onSuccess: async (_data, input, _result, context) => {
+      await context.client.invalidateQueries(
+        queryOptions.accessGroups.authorizations(input.id),
+      );
     },
   });
 }

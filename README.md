@@ -166,12 +166,28 @@ Authenticated online management uses the same profile/target rules as other comm
 
 ```sh
 pnpm patchbay access-group authorizations --profile home --id GROUP_ID --json
+pnpm patchbay access-group revoke-authorization --profile home --id GROUP_ID --authorization-id AUTHORIZATION_ID --json
 pnpm patchbay access-group reveal --profile home --id GROUP_ID --input-stdin --output NEW_PRIVATE_FILE --json < private-owner-proof.json
 pnpm patchbay oauth-client list --profile home --json
 pnpm patchbay oauth-client register --profile home --input-stdin --json < public-client-metadata.json
 pnpm patchbay oauth-client register --profile home --input-stdin --output NEW_PRIVATE_FILE --json < confidential-client-metadata.json
 pnpm patchbay oauth-client remove --profile home --id CLIENT_ID --json
 ```
+
+The Access Group inspector lists each Client Authorization's ID, client ID,
+self-reported label, status and expiry. **Revoke authorization** confirms the
+exact selected grant. The CLI uses that group's listed authorization ID; its
+receipt contains only `{revoked, accessGroupId, authorizationId}`. Both use the
+same Owner operation as `DELETE /api/management/v1/access-groups/:id/authorizations/:authorizationId`
+(JSON Content-Type and the normal management authentication/origin protections).
+All codes, access tokens and current/rotated refresh descendants of that grant
+fail on subsequent use, including after restart. Independent grants with the
+same client ID or group keep working. Already dispatched work may finish.
+Remembered enrollment proof and the Enrollment Password remain valid, so their
+holder can explicitly consent a new authorization. Use the separate group-reset
+operation when it becomes available to invalidate enrollment authority too.
+Failed dashboard revocation keeps the selected grant and error available to
+retry. Client labels are not verified people or devices.
 
 Reveal input is `{ "currentPassword": "CURRENT_OWNER_PASSWORD" }`. Registration input uses OAuth names: `client_name`, `application_type` (`native` or `web`), `redirect_uris`, `token_endpoint_auth_method` (`none`, `client_secret_basic`, or `client_secret_post`), `grant_types` (`authorization_code`, optionally `refresh_token`), `response_types: ["code"]`, and `scope: "mcp"`. Native HTTP callbacks must use literal localhost/loopback; web callbacks require HTTPS. Public registrations return metadata-only JSON. Confidential registration and Enrollment Password reveal require an interactive terminal or a selected new mode-0600 file; ordinary JSON contains only receipts. Never put these secrets in argv, URLs, model prompts, or management profiles.
 
