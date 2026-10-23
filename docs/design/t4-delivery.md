@@ -37,9 +37,11 @@ The #12 cross-feature recovery regression preserves two Connection IDs/configura
 
 Actual developer QA inspected [desktop](artifacts/t4-connections-desktop.png) and [mobile](artifacts/t4-connections-mobile.png) screenshots. Stable-state captures show the Connections list and mobile inspection/probe actions with wrapping IDs/URLs and reachable controls. Early animation captures were replaced after inspection. This is not #40 Owner acceptance.
 
+Routine browser captures now use Playwright's ignored `testInfo.outputPath`; committed documentation images are selected QA artifacts updated intentionally. The full run exposed random fixture ports/IDs rewriting tracked images, so the capture paths were corrected after that run. A focused browser rerun passed without modifying either committed image; both retained images were inspected again.
+
 ## Checks and reviews
 
-Frozen install, build, typecheck, lint and focused public cases passed during the vertical loops. Final combined checks, archive evidence and the independent committed-source Standards/Spec reports are recorded below after review; no completion is claimed by this checkpoint alone.
+Frozen install, build, typecheck, lint and focused public cases passed during the vertical loops. The independent committed-source Standards/Spec reports and final combined verification are recorded below.
 
 Primary component evidence: installed client/core 2.3.1 public types/source were checked for version selection, public `Client.request` paging, timeout/cancellation, transport fetch/header behavior and disabled fallback/reauthorization/reconnection. Public request paging avoids `listTools`' synchronous header scan and provider-text warning path. Consulted [MCP Streamable HTTP](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http), [Node HTTP](https://nodejs.org/docs/latest-v24.x/api/http.html), [Ajv security](https://ajv.js.org/security.html), and installed [pushmodal Base UI documentation](https://github.com/lindesvard/pushmodal). UI primitives were generated with installed shadcn `4.22.1` official registry.
 
@@ -96,3 +98,46 @@ One nonblocking heuristic remained: **Mysterious Name** in the public denial tes
 The reviewer separately identified a source concern: async credential decryption sat between the service's probe admission check and reservation. Six pipelined authenticated public probes reached only two held upstream requests, so no public bypass was reproduced. D5's explicit two-worker bound remained enforced and is not a numeric T4 probe contract. The final correction moves the service's existing admission check immediately next to reservation after decryption. A new concurrent public HTTP regression was green before and after this source correction; it is supplementary capacity evidence, not a fabricated RED or consumer-capacity claim.
 
 Actual shell tools verified the assigned worktree/refs and clean status, re-fetched live #13/#1/comments/blockers, read current source/contracts/tests and inspected both screenshots. The reviewer independently ran metadata/discovery cases: **2 passed in 6.4 seconds**. No source edits, installs, tracker writes or commits.
+
+## Final independent Standards report
+
+Reviewed `a876ae3b29b1b9da1977b03289e3c0ef33144a7b` against baseline `9be0ecdbcfb722bf513766836209b8a0b07d62d5`.
+
+Actual shell access and assigned `pwd` verified. HEAD and baseline match; commit list contains `b5cb680`, `7f48da1`, and `a876ae3`. Required `git diff 9be0ecdbcfb722bf513766836209b8a0b07d62d5...HEAD` is nonempty: 56 files. Status remained clean and HEAD unchanged after inspection.
+
+**Outstanding documented breaches: none found.**
+
+- `packages/services/src/connections.ts:262–276` places the existing admission check after awaited decryption, with no await between checking capacity and reserving it.
+- `apps/cli/tests/connections.spec.ts:1803–1885` exercises concurrent probes through public authenticated HTTP and held upstream responses. Assertions cover busy feedback, two upstream admissions, successful completion and discovery counts.
+- `apps/cli/tests/connections.spec.ts:1568–1587` resolves the remaining naming heuristic with `foreignOriginResponse`, `missingBrowserProofResponse`, and `consumerCredentialResponse`.
+- Source inspection and syntax scans found no regression of the previously corrected error, multiline-arrow or awaited-intermediate patterns. The delta leaves the corrected form associations and shared validation/session/mutation helpers unchanged.
+
+**Outstanding Fowler heuristics: none actionable found** after considering all twelve against this delta and the previous findings. The test adds meaningful concurrency coverage without internal-service mocks or database assertions.
+
+Delivery documentation preserves the earlier reports and distinguishes supplementary capacity evidence from a failing reproduction.
+
+No edits, installs, tests, commits or tracker writes performed. Tooling-enforced issues excluded; no Spec-axis conclusion.
+
+## Final independent Spec report
+
+**Zero outstanding Spec findings.**
+
+The admission concern is resolved in `packages/services/src/connections.ts:265–276`: after awaited credential decryption, the existing stopping/capacity check and reservation execute synchronously together. Durable Owner/Connection checks still run immediately before upstream handoff, and terminal cleanup releases admission.
+
+The new public regression sends three concurrent credentialed probes against held upstream responses. It verifies one safe `SERVER_BUSY`, exactly two upstream admissions, and successful completion of those two probes after release. This is supplementary evidence; it does not establish a reproduced earlier bypass, RED result or consumer-capacity contract.
+
+The DNS/browser denial test's response renames preserve its assertions. No relevant regression, missing requirement or scope creep found in this delta. The previously verified GCP metadata denial, separate wire/decoded limits and Provider grouping remain unchanged and closed.
+
+Reviewed clean HEAD **`a876ae3b29b1b9da1977b03289e3c0ef33144a7b`**, with baseline **`9be0ecdbcfb722bf513766836209b8a0b07d62d5`** and commits `b5cb680`, `7f48da1`, `a876ae3`.
+
+Actual shell tools verified the assigned worktree, both refs, clean status before/after and nonempty `BASE...HEAD` diff. Inspected the complete three-file follow-up delta and relevant surrounding source.
+
+Independently ran the public DNS/browser-authority and concurrent-probe cases: **2 passed in 6.1 seconds**. `git diff --check` passed. No edits, installations, tracker writes or commits. Final full-suite/archive verification remains separate.
+
+## Final verification
+
+The final full suite ran against application/test source at `a876ae3b29b1b9da1977b03289e3c0ef33144a7b`. `pnpm test` passed all **54 public Playwright cases in 4.6 minutes**, then the fresh frozen-install cache regression: **1 passed in 25.3 seconds**, including cold-build and fresh-install cached-build public Owner journeys. Total command elapsed **303.62 seconds**. No failed, skipped or retried cases.
+
+`pnpm install --frozen-lockfile` passed (up to date, 19 ms). `pnpm typecheck`, `pnpm lint`, and `pnpm build` passed; their final pre-suite runs used existing Turbo results and elapsed 0.09, 0.16 and 0.08 seconds respectively. The full suite additionally exercised restored builds through the dedicated fresh-install cache regression.
+
+After the test-only screenshot routing correction, `pnpm typecheck` and `pnpm lint` passed again (0.39 and 0.27 seconds, one affected task executed in each); the focused browser case passed **1/1 in 6.6 seconds**. Application source remained identical to the reviewed/full-suite commit, so the full suite was not repeated for this output-path change. Same-axis committed-delta follow-ups and release evidence follow below.

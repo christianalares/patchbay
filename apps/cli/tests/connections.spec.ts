@@ -429,7 +429,7 @@ test("Owner edits retain a credential until explicit replacement and remove the 
 test("dashboard retains failed Connection input and supports inspect, probe, edit and remove", async ({
   installation,
   page,
-}) => {
+}, testInfo) => {
   const { upstreamFixture } = await import("./upstream.js");
   const fixture = await upstreamFixture();
   try {
@@ -627,7 +627,7 @@ test("dashboard retains failed Connection input and supports inspect, probe, edi
     await expect(page.getByRole("dialog")).toBeHidden();
     await page.screenshot({
       animations: "disabled",
-      path: "../../docs/design/artifacts/t4-connections-desktop.png",
+      path: testInfo.outputPath("t4-connections-desktop.png"),
       fullPage: true,
     });
 
@@ -646,7 +646,7 @@ test("dashboard retains failed Connection input and supports inspect, probe, edi
     await expect(page.getByRole("dialog")).toContainText(fixture.endpoint);
     await page.screenshot({
       animations: "disabled",
-      path: "../../docs/design/artifacts/t4-connections-mobile.png",
+      path: testInfo.outputPath("t4-connections-mobile.png"),
       fullPage: true,
     });
 
