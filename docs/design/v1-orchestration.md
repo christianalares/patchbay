@@ -21,7 +21,7 @@ The #10 integration recheck reproduced unbounded shutdown with incomplete HTTP h
 
 D3 selects a same-process maintained OAuth issuer with independent group-bound grants. Its component probe exposed and verified the required discovery projection and protected internal group-switch transition. This is component-fit evidence; Patchbay OAuth, durable adapter, browser integration, and real clients remain unimplemented/unverified at this point.
 
-Next selected worker: [D4 #5](https://github.com/christianalares/patchbay/issues/5), tool identity, policy, and invocation contract. It has no native blockers. #11 and #33 have closed native blockers and settled prerequisite contracts. Settle remaining decision gates before implementing the dependent features.
+Current worker: [D4 #5](https://github.com/christianalares/patchbay/issues/5), tool identity, policy, and invocation contract, isolated checkout from `333524b`. It has no native blockers. #4 closure was read back from the tracker; #11 and #33 have closed native blockers and settled prerequisite contracts. Settle remaining decision gates before implementing the dependent features.
 
 The orchestrator reads current issue bodies, comments, and native blockers again before selecting each successor. Decision gates close with recorded contracts and evidence. Implementation slices close with verified behavior, checks, and review. Completed work is integrated before another implementation worker starts.
 
