@@ -92,3 +92,11 @@ Both corrected-source review axes have **0 outstanding findings**. The final app
 Final screenshots were inspected and copied outside the managed worktree to `/tmp/patchbay-t3-recovery-desktop.png` and `/tmp/patchbay-t3-recovery-mobile.png`. The instructions are readable without horizontal clipping at 1280×900 and 390×844. This visual inspection and the PTY check are developer QA; #40 remains subjective Owner acceptance. No release rerun was needed for this unchanged dependency/assembly pipeline; the integrator owns source-equivalence, focused integrated recovery verification and any release check.
 
 The worker made no primary-checkout, push, PR, issue or orchestration-ledger mutation. The integrator owns those actions, issue closure and the next eligible bounded issue. #22 retains Management Credentials/remote CLI/Owner credential-change coverage, #31/#32 retain backup/restore, and real provider/client/native/Owner acceptance remains separate.
+
+## Integration verification
+
+The orchestrator cherry-picked the three worker commits as `8f2249a`, `182b0f8` and `d8b0736` onto `codex/v1-integration`. The complete tree initially matched worker final `d478b0bdf2201292721d7c82bffdf32b9b36deb0` exactly; later integrator edits affect delivery/selection documentation and the compatible D2 stopped-local CLI clarification only. No application source changed after independent review.
+
+Frozen install, build, typecheck and lint passed in the integration checkout; build/type tasks restored their matching Turbo cache outputs. All four integrated public recovery tests passed in 26.0 seconds. The worker's corrected-source 39-test suite and cold/restored-build regression remain the full-suite evidence; unchanged dependency/release assembly did not warrant another archive build. The earlier #11 archive result does not claim packaged recovery verification.
+
+Screenshots were preserved under `/Users/christian/.codex/visualizations/2026/10/23/01a168e0-63f5-7a43-b2ad-53a95503bf89/owner-recovery/` before worktree cleanup. The integrator also inspected the mobile recovery instructions without clipping. These remain developer QA rather than #40 acceptance.
