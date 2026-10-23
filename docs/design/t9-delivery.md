@@ -169,3 +169,21 @@ test or trivial source-text test was added. Source review checks that retention
 predicate; the existing meaningful public lineage, replay, sibling and expiry
 cases verify that preserved artifacts cannot regain authority. Verification of
 both affected public files and exact-delta same-axis follow-ups follow below.
+
+The fix is committed as `eb571ad6f710effd790e4f92022bdf1094aecdb0`. Both same-axis
+actual-tool follow-ups independently verified that clean pinned HEAD and the
+complete five-file delta from the original checkpoint while retaining all
+original review obligations. [Standards follow-up](t9-review-standards-followup.md)
+and [Spec follow-up](t9-review-spec-followup.md) are preserved verbatim: **zero
+outstanding findings on each axis**. They performed no builds/tests/output
+mutations and distinguish their source review from this worker's runtime checks.
+
+The affected post-fix public run passed **45/45 in 3.9m**
+(`review-tests.log`): all 14 revocation cases and all 31 existing consumer-OAuth
+cases, including replay/expiry, abrupt process loss, queue/body bounds,
+registration cleanup, restart/recovery and credential custody. It followed
+sequential passing build (5 tasks, 2 cached, 3.357s), typecheck (9 tasks, 6 cached,
+1.481s), and lint (5 tasks, 3 cached, 152ms), recorded in `review-build.log`,
+`review-types.log`, and `review-lint.log`. No build-output mutation overlapped
+these tests. Reviewed application/test source remains exactly `eb571ad`; later
+report/evidence commits change documentation only.
