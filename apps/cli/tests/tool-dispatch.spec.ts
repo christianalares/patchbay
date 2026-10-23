@@ -228,16 +228,18 @@ async function toolHarness(
     item,
     work,
     grant,
-    rpc: (name: string, args: unknown = {}) =>
-      rpc(group.resource, tokens.access_token, name, args),
-    call: (overrides: Record<string, unknown> = {}) =>
-      rpc(group.resource, tokens.access_token, "patchbay.call", {
+    rpc: (name: string, args: unknown = {}) => {
+      return rpc(group.resource, tokens.access_token, name, args);
+    },
+    call: (overrides: Record<string, unknown> = {}) => {
+      return rpc(group.resource, tokens.access_token, "patchbay.call", {
         connectionId: item.connectionId,
         toolId: item.toolId,
         definitionFingerprint: item.definitionFingerprint,
         arguments: { query: "invoice-private-argument-canary" },
         ...overrides,
-      }),
+      });
+    },
     async close() {
       await client.close();
       await upstream.close();
@@ -394,11 +396,10 @@ test("grant removal wins held discovery while dispatched calls may finish", asyn
     ).length;
     const preparing = h.call();
     await expect
-      .poll(
-        () =>
-          h.upstream.calls.filter((call) => call.method === "tools/list")
-            .length,
-      )
+      .poll(() => {
+        return h.upstream.calls.filter((call) => call.method === "tools/list")
+          .length;
+      })
       .toBe(before + 1);
     await h.grant(h.work.id, true);
     h.upstream.release();
@@ -412,11 +413,10 @@ test("grant removal wins held discovery while dispatched calls may finish", asyn
     h.upstream.controls.callMode = "hold";
     const dispatched = h.call();
     await expect
-      .poll(
-        () =>
-          h.upstream.calls.filter((call) => call.method === "tools/call")
-            .length,
-      )
+      .poll(() => {
+        return h.upstream.calls.filter((call) => call.method === "tools/call")
+          .length;
+      })
       .toBe(1);
     await h.grant(h.work.id, true);
     h.upstream.release();
@@ -439,11 +439,13 @@ test("search cursors page deterministically and reject stale query or inventory"
 }) => {
   const h = await toolHarness(installation, page);
   try {
-    h.upstream.controls.tools = ["alpha", "beta", "gamma"].map((name) => ({
-      name,
-      description: "Browse",
-      inputSchema: { type: "object" },
-    }));
+    h.upstream.controls.tools = ["alpha", "beta", "gamma"].map((name) => {
+      return {
+        name,
+        description: "Browse",
+        inputSchema: { type: "object" },
+      };
+    });
     const first = await h.rpc("patchbay.search", { limit: 1 });
     expect(first.result.structuredContent.nextCursor).toEqual(
       expect.any(String),
@@ -496,6 +498,69 @@ test("rejected Connection credentials stay unusable and no error triggers an inv
   }
 });
 
+for (const mode of ["unauthorized", "forbidden"] as const) {
+  test(`discovery ${mode} disables the credential until Owner replacement`, async ({
+    installation,
+    page,
+  }) => {
+    const h = await toolHarness(installation, page);
+    try {
+      h.upstream.controls.mode = mode;
+      const rejected = await h.rpc("patchbay.search");
+      expect(rejected.error?.data).toMatchObject({
+        code: "CONNECTION_REAUTH_REQUIRED",
+      });
+      expect(JSON.stringify(rejected)).not.toContain("secret-canary");
+      const before = h.upstream.calls.length;
+      h.upstream.controls.mode = "normal";
+      const search = await h.rpc("patchbay.search");
+      const describe = await h.rpc("patchbay.describe", {
+        connectionId: h.item.connectionId,
+        toolId: h.item.toolId,
+      });
+      const call = await h.call();
+      for (const result of [search, describe, call]) {
+        expect(result.error?.data.code).toBe("CONNECTION_REAUTH_REQUIRED");
+      }
+      expect(h.upstream.calls).toHaveLength(before);
+      expect(h.upstream.sideEffects()).toBe(0);
+      const base = `${installation.url}/api/management/v1/connections/${h.work.id}`;
+      const inspected = await fetch(base, { headers: h.app.headers });
+      const current = await inspected.json();
+      expect(current.credential.status).toBe("reauth-required");
+      const replaced = await fetch(base, {
+        method: "PATCH",
+        headers: h.app.headers,
+        body: JSON.stringify({
+          name: current.name,
+          providerName: current.providerName,
+          endpoint: current.endpoint,
+          network: current.network,
+          allowPlaintextCredentials: current.allowPlaintextCredentials,
+          protocolVersion: current.protocolVersion,
+          revision: current.revision,
+          credential: { type: "bearer", secret: "replacement-secret-canary" },
+        }),
+      });
+      expect(replaced.status).toBe(200);
+      const refreshed = await h.rpc("patchbay.describe", {
+        connectionId: h.item.connectionId,
+        toolId: h.item.toolId,
+      });
+      const recovered = await h.call({
+        definitionFingerprint:
+          refreshed.result.structuredContent.definitionFingerprint,
+      });
+      expect(recovered.error).toBeUndefined();
+      expect(
+        h.upstream.calls.filter((entry) => entry.method === "tools/call"),
+      ).toMatchObject([{ authorization: "Bearer replacement-secret-canary" }]);
+    } finally {
+      await h.close();
+    }
+  });
+}
+
 test("four active calls per Client Authorization reject extra work without queuing", async ({
   installation,
   page,
@@ -507,19 +572,18 @@ test("four active calls per Client Authorization reject extra work without queui
     for (let count = 1; count <= 4; count++) {
       pending.push(h.call());
       await expect
-        .poll(
-          () =>
-            h.upstream.calls.filter((call) => call.method === "tools/call")
-              .length,
-        )
+        .poll(() => {
+          return h.upstream.calls.filter((call) => call.method === "tools/call")
+            .length;
+        })
         .toBe(count);
     }
     const fifth = h.call();
     const result = await Promise.race([
       fifth,
-      new Promise<"queued">((resolve) =>
-        setTimeout(() => resolve("queued"), 1000),
-      ),
+      new Promise<"queued">((resolve) => {
+        return setTimeout(() => resolve("queued"), 1000);
+      }),
     ]);
     expect(result).not.toBe("queued");
     if (result !== "queued") {
@@ -878,11 +942,10 @@ test("deadline after held preparation denies dispatch and shutdown aborts held u
     ).length;
     const pending = h.call();
     await expect
-      .poll(
-        () =>
-          h.upstream.calls.filter((call) => call.method === "tools/list")
-            .length,
-      )
+      .poll(() => {
+        return h.upstream.calls.filter((call) => call.method === "tools/list")
+          .length;
+      })
       .toBe(before + 1);
     await installation.advanceClock(60_001);
     h.upstream.release();
@@ -895,11 +958,10 @@ test("deadline after held preparation denies dispatch and shutdown aborts held u
     h.upstream.controls.callMode = "hold";
     const held = h.call().catch(() => null);
     await expect
-      .poll(
-        () =>
-          h.upstream.calls.filter((call) => call.method === "tools/call")
-            .length,
-      )
+      .poll(() => {
+        return h.upstream.calls.filter((call) => call.method === "tools/call")
+          .length;
+      })
       .toBe(1);
     const began = performance.now();
     await h.app.server.stop();
@@ -1121,10 +1183,12 @@ test("cursors cannot cross independent Client Authorizations", async ({
 }) => {
   const h = await toolHarness(installation, page);
   try {
-    h.upstream.controls.tools = ["first", "second"].map((name) => ({
-      name,
-      inputSchema: { type: "object" },
-    }));
+    h.upstream.controls.tools = ["first", "second"].map((name) => {
+      return {
+        name,
+        inputSchema: { type: "object" },
+      };
+    });
     const first = await h.rpc("patchbay.search", { limit: 1 });
     const secondAuthorization = await h.client.enroll(page, h.group.resource);
     const cross = await rpc(
@@ -1155,7 +1219,8 @@ test("installation active capacity is shared by independent Client Authorization
   try {
     const credentials = [h.tokens];
     for (let index = 0; index < 4; index++) {
-      credentials.push(await h.client.enroll(page, h.group.resource));
+      const enrolled = await h.client.enroll(page, h.group.resource);
+      credentials.push(enrolled);
     }
     h.upstream.controls.callMode = "hold";
     let dispatched = 0;
@@ -1207,7 +1272,8 @@ test("installation rolling admission ceiling combines independent authorizations
   try {
     const credentials = [h.tokens];
     for (let index = 0; index < 5; index++) {
-      credentials.push(await h.client.enroll(page, h.group.resource));
+      const enrolled = await h.client.enroll(page, h.group.resource);
+      credentials.push(enrolled);
     }
     for (const [index, tokens] of credentials.slice(0, 5).entries()) {
       for (let attempt = 0; attempt < (index === 0 ? 119 : 120); attempt++) {
@@ -1411,9 +1477,9 @@ test("the final transport handshake shares the ten-second discovery budget", asy
     const pending = h.call().catch(() => null);
     const result = await Promise.race([
       pending,
-      new Promise<"waiting">((resolve) =>
-        setTimeout(() => resolve("waiting"), 12_000),
-      ),
+      new Promise<"waiting">((resolve) => {
+        return setTimeout(() => resolve("waiting"), 12_000);
+      }),
     ]);
     expect(result).not.toBe("waiting");
     if (result !== "waiting") {
@@ -1464,11 +1530,10 @@ test("RFC7009 revocation wins held discovery without affecting another authoriza
     ).length;
     const pending = h.call();
     await expect
-      .poll(
-        () =>
-          h.upstream.calls.filter((call) => call.method === "tools/list")
-            .length,
-      )
+      .poll(() => {
+        return h.upstream.calls.filter((call) => call.method === "tools/list")
+          .length;
+      })
       .toBe(before + 1);
     const revoke = await fetch(`${installation.url}/oauth/revoke`, {
       method: "POST",

@@ -25,6 +25,7 @@ export async function upstreamFixture() {
       | "sse-deep"
       | "cursor-cycle"
       | "unauthorized"
+      | "forbidden"
       | "hold";
     tools?: unknown[];
     callResult?: Record<string, unknown>;
@@ -92,9 +93,9 @@ export async function upstreamFixture() {
       return;
     }
 
-    if (mode === "unauthorized") {
+    if (mode === "unauthorized" || mode === "forbidden") {
       response
-        .writeHead(401, {
+        .writeHead(mode === "unauthorized" ? 401 : 403, {
           "WWW-Authenticate":
             'Bearer resource_metadata="http://169.254.169.254/secret"',
         })

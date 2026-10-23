@@ -1,3 +1,5 @@
+export { exceedsJsonDepth } from "./json-depth.js";
+
 export async function tryCatch<T>(operation: () => T | Promise<T>) {
   try {
     const data = await operation();

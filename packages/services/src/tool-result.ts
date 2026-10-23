@@ -60,14 +60,16 @@ function projectContent(item: ContentBlock): ContentBlock {
         ...(item.icons === undefined
           ? {}
           : {
-              icons: item.icons.map((icon) => ({
-                src: icon.src,
-                ...(icon.mimeType === undefined
-                  ? {}
-                  : { mimeType: icon.mimeType }),
-                ...(icon.sizes === undefined ? {} : { sizes: icon.sizes }),
-                ...(icon.theme === undefined ? {} : { theme: icon.theme }),
-              })),
+              icons: item.icons.map((icon) => {
+                return {
+                  src: icon.src,
+                  ...(icon.mimeType === undefined
+                    ? {}
+                    : { mimeType: icon.mimeType }),
+                  ...(icon.sizes === undefined ? {} : { sizes: icon.sizes }),
+                  ...(icon.theme === undefined ? {} : { theme: icon.theme }),
+                };
+              }),
             }),
         ...annotations,
       };

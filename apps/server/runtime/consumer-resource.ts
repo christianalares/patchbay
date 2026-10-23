@@ -11,7 +11,7 @@ import {
 } from "@modelcontextprotocol/server";
 import { consumerToolDefinitions } from "@patchbay/contracts";
 import type { Installation } from "@patchbay/services";
-import { isOperationError, tryCatch } from "@patchbay/utils";
+import { exceedsJsonDepth, isOperationError, tryCatch } from "@patchbay/utils";
 import type Provider from "oidc-provider";
 import type { readConfiguration } from "./configuration.js";
 import {
@@ -294,8 +294,8 @@ export function createConsumerResource(
     let parsedBody: unknown;
     if (request.method === "POST") {
       let deadline: ReturnType<typeof setTimeout> | undefined;
-      const [readError, body] = await tryCatch(() =>
-        Promise.race([
+      const [readError, body] = await tryCatch(() => {
+        return Promise.race([
           readRequestBody(request, 262144),
           new Promise<never>((_resolve, reject) => {
             deadline = setTimeout(
@@ -303,8 +303,8 @@ export function createConsumerResource(
               5000,
             );
           }),
-        ]),
-      );
+        ]);
+      });
       clearTimeout(deadline);
       if (readError) {
         return Response.json({ error: "invalid_request" }, { status: 408 });
@@ -313,7 +313,7 @@ export function createConsumerResource(
         return Response.json({ error: "request_too_large" }, { status: 413 });
       }
       const [parseError, value] = await tryCatch((): unknown => {
-        if (excessiveDepth(body.text)) {
+        if (exceedsJsonDepth(body.text, 40)) {
           throw new Error("Request nesting limit");
         }
         return JSON.parse(body.text);
@@ -371,31 +371,4 @@ export function createConsumerResource(
     }
     return response;
   };
-}
-
-function excessiveDepth(text: string) {
-  let depth = 0;
-  let quoted = false;
-  let escaped = false;
-  for (const char of text) {
-    if (quoted) {
-      if (escaped) {
-        escaped = false;
-      } else if (char === "\\") {
-        escaped = true;
-      } else if (char === '"') {
-        quoted = false;
-      }
-    } else if (char === '"') {
-      quoted = true;
-    } else if (char === "{" || char === "[") {
-      depth++;
-      if (depth > 40) {
-        return true;
-      }
-    } else if (char === "}" || char === "]") {
-      depth--;
-    }
-  }
-  return false;
 }

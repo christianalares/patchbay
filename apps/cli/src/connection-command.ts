@@ -120,9 +120,12 @@ export async function connectionCommand(args: string[]) {
       "revision" in input &&
       typeof input.revision === "number"
     ) {
-      process.stdout.write(
-        `${JSON.stringify(await installation.connections.remove(authority, values.id, input.revision))}\n`,
+      const removed = await installation.connections.remove(
+        authority,
+        values.id,
+        input.revision,
       );
+      process.stdout.write(`${JSON.stringify(removed)}\n`);
       return;
     }
 
@@ -133,14 +136,11 @@ export async function connectionCommand(args: string[]) {
       typeof input.connection === "object" &&
       input.connection !== null
     ) {
-      process.stdout.write(
-        `${JSON.stringify(
-          await installation.connections.edit(authority, {
-            ...input.connection,
-            id: values.id,
-          }),
-        )}\n`,
-      );
+      const saved = await installation.connections.edit(authority, {
+        ...input.connection,
+        id: values.id,
+      });
+      process.stdout.write(`${JSON.stringify(saved)}\n`);
       return;
     }
 

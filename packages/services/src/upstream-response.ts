@@ -1,6 +1,11 @@
 import type { IncomingMessage } from "node:http";
 import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
-import { isOperationError, OperationError, tryCatch } from "@patchbay/utils";
+import {
+  exceedsJsonDepth,
+  isOperationError,
+  OperationError,
+  tryCatch,
+} from "@patchbay/utils";
 
 export type DiscoveryBudget = {
   wireBytes: number;
@@ -159,30 +164,8 @@ function assertJsonDepth(text: string) {
   if (!text.trim()) {
     return;
   }
-  let depth = 0;
-  let quoted = false;
-  let escaped = false;
-  for (const char of text) {
-    if (quoted) {
-      if (escaped) {
-        escaped = false;
-      } else if (char === "\\") {
-        escaped = true;
-      } else if (char === '"') {
-        quoted = false;
-      }
-    } else if (char === '"') {
-      quoted = true;
-    } else if (char === "{" || char === "[") {
-      depth += 1;
-      if (depth > 32) {
-        throw invalid(
-          "The upstream response exceeds the supported nesting depth.",
-        );
-      }
-    } else if (char === "}" || char === "]") {
-      depth -= 1;
-    }
+  if (exceedsJsonDepth(text, 32)) {
+    throw invalid("The upstream response exceeds the supported nesting depth.");
   }
   inspectProtocol(JSON.parse(text));
 }
@@ -202,8 +185,10 @@ function inspectProtocol(value: unknown) {
     const result = value.result;
     if (
       ("resultType" in result && result.resultType !== "complete") ||
-      ["task", "inputRequests", "inputRequired", "inputResponses"].some((key) =>
-        Object.hasOwn(result, key),
+      ["task", "inputRequests", "inputRequired", "inputResponses"].some(
+        (key) => {
+          return Object.hasOwn(result, key);
+        },
       )
     ) {
       throw invalid(
@@ -214,9 +199,9 @@ function inspectProtocol(value: unknown) {
       "_meta" in result &&
       typeof result._meta === "object" &&
       result._meta !== null &&
-      Object.keys(result._meta).some((key) =>
-        /task|input.required|elicitation/i.test(key),
-      )
+      Object.keys(result._meta).some((key) => {
+        return /task|input.required|elicitation/i.test(key);
+      })
     ) {
       throw invalid("The upstream returned unsupported control metadata.");
     }

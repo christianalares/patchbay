@@ -129,8 +129,8 @@ export function createTargetFetch(
 
     const headers = Object.fromEntries(new Headers(init?.headers));
     headers["accept-encoding"] = "gzip, deflate, br";
-    const start = () =>
-      new Promise<Response>((resolve, reject) => {
+    const start = () => {
+      return new Promise<Response>((resolve, reject) => {
         // No await separates durable authority/revision verification and network handoff.
         assertCurrent();
         const outgoing = (
@@ -158,6 +158,7 @@ export function createTargetFetch(
           outgoing.end();
         }
       });
+    };
     return handoff ? handoff(start, init) : start();
   };
 }

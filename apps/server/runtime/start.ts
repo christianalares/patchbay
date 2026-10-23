@@ -271,7 +271,8 @@ async function start() {
         true,
       );
       const input = await managementInput(c.req.raw);
-      return c.json(await installation.connections.create(authority, input));
+      const saved = await installation.connections.create(authority, input);
+      return c.json(saved);
     });
     app.patch("/api/management/v1/connections/:id", async (c) => {
       const { authority } = await ownerAuth.authorizeManagement(
@@ -285,12 +286,11 @@ async function start() {
           "Submit Connection settings as JSON.",
         );
       }
-      return c.json(
-        await installation.connections.edit(authority, {
-          ...input,
-          id: c.req.param("id"),
-        }),
-      );
+      const saved = await installation.connections.edit(authority, {
+        ...input,
+        id: c.req.param("id"),
+      });
+      return c.json(saved);
     });
     app.delete("/api/management/v1/connections/:id", async (c) => {
       const { authority } = await ownerAuth.authorizeManagement(
@@ -309,13 +309,12 @@ async function start() {
           "Submit the current Connection revision.",
         );
       }
-      return c.json(
-        await installation.connections.remove(
-          authority,
-          c.req.param("id"),
-          input.revision,
-        ),
+      const removed = await installation.connections.remove(
+        authority,
+        c.req.param("id"),
+        input.revision,
       );
+      return c.json(removed);
     });
     app.post("/api/management/v1/connections/:id/probe", async (c) => {
       const { authority } = await ownerAuth.authorizeManagement(

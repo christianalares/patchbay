@@ -103,13 +103,14 @@ export function createToolExecution(
       });
       const signal = AbortSignal.any([controller.signal, callerSignal]);
       const timer = setTimeout(
-        () =>
-          controller.abort(
+        () => {
+          return controller.abort(
             new OperationError(
               "CALL_TIMEOUT",
               "The tool call exceeded its total time budget. Inspect provider state before retrying.",
             ),
-          ),
+          );
+        },
         Math.max(1, deadline - Date.now()),
       );
       const assertCurrent = () => {
@@ -130,8 +131,8 @@ export function createToolExecution(
       };
       let abort = () => {};
       const cancelled = new Promise<never>((_resolve, reject) => {
-        abort = () =>
-          reject(
+        abort = () => {
+          return reject(
             signal.reason instanceof OperationError
               ? signal.reason
               : new OperationError(
@@ -139,12 +140,13 @@ export function createToolExecution(
                   "The tool call was cancelled. Inspect provider state before retrying.",
                 ),
           );
+        };
         signal.addEventListener("abort", abort, { once: true });
       });
       try {
         assertCurrent();
-        const [error, value] = await tryCatch(() =>
-          Promise.race([
+        const [error, value] = await tryCatch(() => {
+          return Promise.race([
             operation({
               signal,
               deadline,
@@ -154,8 +156,8 @@ export function createToolExecution(
               },
             }),
             cancelled,
-          ]),
-        );
+          ]);
+        });
         if (error) {
           throw isOperationError(error)
             ? Object.assign(error, {

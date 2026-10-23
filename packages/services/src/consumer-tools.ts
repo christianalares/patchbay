@@ -124,6 +124,28 @@ export function createConsumerToolService(
     }
     return { saved, tool };
   }
+  async function persistCredentialRejection(
+    error: Error,
+    saved: Pick<typeof connection.$inferSelect, "id" | "credentialGeneration">,
+  ) {
+    if (
+      !isOperationError(error) ||
+      error.code !== "CONNECTION_REAUTH_REQUIRED"
+    ) {
+      return;
+    }
+    await consumer.coordinator.run(() => {
+      db.update(connection)
+        .set({ credentialStatus: "reauth-required" })
+        .where(
+          and(
+            eq(connection.id, saved.id),
+            eq(connection.credentialGeneration, saved.credentialGeneration),
+          ),
+        )
+        .run();
+    });
+  }
   async function refresh(
     context: ConsumerToolAuthority,
     id: string,
@@ -159,13 +181,19 @@ export function createConsumerToolService(
       }
       discoverySignal.throwIfAborted();
     };
-    const tools = await discoverRemoteTools(
-      settings,
-      secret,
-      saved.targetRevision,
-      discoverySignal,
-      assertCurrent,
-    );
+    const [error, tools] = await tryCatch(() => {
+      return discoverRemoteTools(
+        settings,
+        secret,
+        saved.targetRevision,
+        discoverySignal,
+        assertCurrent,
+      );
+    });
+    if (error) {
+      await persistCredentialRejection(error, saved);
+      throw error;
+    }
     await consumer.coordinator.run(() => {
       assertCurrent();
       installToolObservation(db, id, tools);
@@ -231,23 +259,26 @@ export function createConsumerToolService(
               };
             });
         })
-        .filter((item) =>
-          [
+        .filter((item) => {
+          return [
             item.connectionName,
             item.providerName,
             item.toolName,
             item.title ?? "",
             item.searchText,
-          ].some((text) =>
-            text.toLowerCase().includes((args.query ?? "").toLowerCase()),
-          ),
-        )
+          ].some((text) => {
+            return text
+              .toLowerCase()
+              .includes((args.query ?? "").toLowerCase());
+          });
+        })
         .map(({ searchText: _searchText, title: _title, ...item }) => item)
-        .sort(
-          (a, b) =>
+        .sort((a, b) => {
+          return (
             a.connectionId.localeCompare(b.connectionId) ||
-            a.toolId.localeCompare(b.toolId),
-        );
+            a.toolId.localeCompare(b.toolId)
+          );
+        });
       const group = consumer.currentGroup(auth.groupId);
       const binding = JSON.stringify([
         context.authorizationId,
@@ -279,8 +310,11 @@ export function createConsumerToolService(
       const cursorKey = createHmac("sha256", key)
         .update(`patchbay-search-v1:${installationId}`)
         .digest();
-      const sign = (payload: string) =>
-        createHmac("sha256", cursorKey).update(payload).digest("base64url");
+      const sign = (payload: string) => {
+        return createHmac("sha256", cursorKey)
+          .update(payload)
+          .digest("base64url");
+      };
       let offset = 0;
       if (args.cursor) {
         const [error, parsedCursor] = await tryCatch(() => {
@@ -379,8 +413,8 @@ export function createConsumerToolService(
         JSON.parse(tool.definition ?? "null"),
       );
       await validateToolValue(definition, args.arguments, false, signal);
-      const [error, result] = await tryCatch(() =>
-        invokeRemoteTool(
+      const [error, result] = await tryCatch(() => {
+        return invokeRemoteTool(
           prepared.settings,
           prepared.secret,
           definition,
@@ -399,8 +433,8 @@ export function createConsumerToolService(
             }
             assertLive();
           },
-          (start) =>
-            consumer.coordinator
+          (start) => {
+            return consumer.coordinator
               .run(() => {
                 const current = permitted(
                   context,
@@ -420,29 +454,12 @@ export function createConsumerToolService(
                 markDispatched();
                 return { response: start() };
               })
-              .then((value) => value.response),
-        ),
-      );
+              .then((value) => value.response);
+          },
+        );
+      });
       if (error) {
-        if (
-          isOperationError(error) &&
-          error.code === "CONNECTION_REAUTH_REQUIRED"
-        ) {
-          await consumer.coordinator.run(() => {
-            db.update(connection)
-              .set({ credentialStatus: "reauth-required" })
-              .where(
-                and(
-                  eq(connection.id, prepared.saved.id),
-                  eq(
-                    connection.credentialGeneration,
-                    prepared.saved.credentialGeneration,
-                  ),
-                ),
-              )
-              .run();
-          });
-        }
+        await persistCredentialRejection(error, prepared.saved);
         throw error;
       }
       return result;
@@ -458,9 +475,9 @@ export function createConsumerToolService(
       signal: AbortSignal,
     ) {
       authority(context);
-      return execution.run(context.authorizationId, signal, (live) =>
-        operations.search(context, input, live.signal),
-      );
+      return execution.run(context.authorizationId, signal, (live) => {
+        return operations.search(context, input, live.signal);
+      });
     },
     describe(
       context: ConsumerToolAuthority,
@@ -468,9 +485,9 @@ export function createConsumerToolService(
       signal: AbortSignal,
     ) {
       authority(context);
-      return execution.run(context.authorizationId, signal, (live) =>
-        operations.describe(context, input, live.signal),
-      );
+      return execution.run(context.authorizationId, signal, (live) => {
+        return operations.describe(context, input, live.signal);
+      });
     },
     async call(
       context: ConsumerToolAuthority,
@@ -482,18 +499,18 @@ export function createConsumerToolService(
         .object({ connectionId: z.uuid(), toolId: z.uuid() })
         .safeParse(input);
       const startedAt = Date.now();
-      const [error, result] = await tryCatch(() =>
-        execution.run(context.authorizationId, signal, (live) =>
-          operations.call(
+      const [error, result] = await tryCatch(() => {
+        return execution.run(context.authorizationId, signal, (live) => {
+          return operations.call(
             context,
             input,
             live.signal,
             live.deadline,
             live.assertCurrent,
             live.markDispatched,
-          ),
-        ),
-      );
+          );
+        });
+      });
       const code =
         error && isOperationError(error)
           ? error.code
@@ -560,7 +577,7 @@ export function createConsumerToolService(
         );
       }
       if (error) {
-        throw error;
+        throw Object.assign(error, { correlationId });
       }
       return result;
     },

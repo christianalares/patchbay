@@ -35,8 +35,9 @@ export function createConsumerAdapter(
   const enabled = config.origin.startsWith("https:") || config.devConsumerOAuth;
   const peers = new WeakMap<IncomingMessage, string>();
   const bodies = new WeakMap<IncomingMessage, unknown>();
-  const resourceGroup = (resource: unknown) =>
-    consumerResourceGroup(service, config.origin, resource);
+  const resourceGroup = (resource: unknown) => {
+    return consumerResourceGroup(service, config.origin, resource);
+  };
   const provider = createConsumerProvider(service, config);
   // Installed in this order: bounded read, mutation queue, validated profile, provider router.
   provider.use(async (ctx, next) => {

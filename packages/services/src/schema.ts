@@ -157,10 +157,12 @@ export const consumerRecord = sqliteTable(
     grantId: text("grant_id"),
     uid: text(),
   },
-  (table) => [
-    index("consumer_record_grant").on(table.grantId),
-    index("consumer_record_uid").on(table.model, table.uid),
-  ],
+  (table) => {
+    return [
+      index("consumer_record_grant").on(table.grantId),
+      index("consumer_record_uid").on(table.model, table.uid),
+    ];
+  },
 );
 
 export const consumerAttempt = sqliteTable(
@@ -172,9 +174,11 @@ export const consumerAttempt = sqliteTable(
     groupId: text("group_id"),
     attemptedAt: integer("attempted_at").notNull(),
   },
-  (table) => [
-    index("consumer_attempt_window").on(table.purpose, table.attemptedAt),
-  ],
+  (table) => {
+    return [
+      index("consumer_attempt_window").on(table.purpose, table.attemptedAt),
+    ];
+  },
 );
 
 export const toolCallOutcome = sqliteTable(
