@@ -187,3 +187,58 @@ sequential passing build (5 tasks, 2 cached, 3.357s), typecheck (9 tasks, 6 cach
 `review-types.log`, and `review-lint.log`. No build-output mutation overlapped
 these tests. Reviewed application/test source remains exactly `eb571ad`; later
 report/evidence commits change documentation only.
+
+## Final whole-repository gate
+
+On clean `82c7de14e4107ab6b9269e35c657cc60828ad7e2`, with application, test and
+release inputs identical to reviewed `eb571ad6f710effd790e4f92022bdf1094aecdb0`,
+the complete root **`pnpm test` passed, exit 0**. All **199/199 public runtime
+cases passed in 17.3m**: the 185 existing cases plus 14 T9 cases, with no failures,
+skips or interruptions. Turbo reported six successful tasks, five prerequisite
+build cache hits and the actually executed test task (17m20.539s).
+
+The same command then passed **`test:build-cache`, 1/1 in 27.95s**: all five
+build tasks reported MISS for the cold build, its public Owner journey passed,
+all five reported HIT after a fresh frozen installation, and that restored-build
+public Owner journey passed. No failed, cancelled or skipped cache cases. Total
+root command elapsed **1068.65 seconds**. Exact output is
+`/tmp/patchbay-t9-final-test.log`.
+
+Final prerequisites ran sequentially before that gate:
+
+- `pnpm install --frozen-lockfile`: passed, 61ms (0.08s command elapsed).
+- `pnpm build`: passed, all five tasks restored from cache (0.13s elapsed).
+- `pnpm typecheck`: passed, all nine tasks restored from cache (0.09s elapsed).
+- `pnpm lint`: passed, root Biome plus all five cached package tasks (0.27s
+  elapsed); existing nonfatal warning/informational diagnostics remain.
+
+Their exact logs are `/tmp/patchbay-t9-final-{install,build,types,lint}.log`.
+No tests overlapped build-output mutations during final sequential verification,
+and no application/test/release input changed after the reviewed fix. Final
+documentation records these results without implying packaged integration or
+real-provider/client/platform/Owner acceptance; those remain with the root and
+their published gates.
+
+Ordered commits before this final evidence append:
+
+1. `1a2eb9b0b5e7a928e637bd6a37bf320ed53888d3` — implementation checkpoint.
+2. `eb571ad6f710effd790e4f92022bdf1094aecdb0` — both review fixes and original
+   reports.
+3. `82c7de14e4107ab6b9269e35c657cc60828ad7e2` — clear follow-ups and affected
+   runtime verification, documentation only.
+
+The selected tracked screenshots retain the inspected hashes: desktop
+`42422b6b162393bad7f841ec212837dc397eff6588c0589b3a7f55e5e3674bd1`, mobile
+`82e16f46c4e8698d54848ea80f7ef5e222935e5e22afb7a2c3996666a3550dac`.
+Routine full-suite screenshots remained ignored and did not rewrite either
+selected artifact. Root independently inspected those same pixels; this is
+developer QA, not Owner acceptance.
+
+Final content checks passed for all six changed Markdown files and 41 local
+file/line targets, balanced fences and final newlines; `git diff --check` passed.
+The tested source tree IDs remain `apps:4c53e5aabf4a57da789cee6ac0296666c9dc25a0`
+and `packages:4343c5daa381d1f6d69390c662a5f4bcaa6e6060`. The complete final test
+log SHA-256 is
+`9b3ed2dcab3f5432d2658aa40189de10b0952a786dcc2315ef02b5ce51932195`.
+No checkout-owned Node/pnpm/Playwright processes remained after verification.
+This final evidence update changes only this delivery record.
