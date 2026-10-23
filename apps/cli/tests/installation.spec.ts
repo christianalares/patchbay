@@ -13,6 +13,7 @@ import {
 import { createServer as createHttpServer } from "node:http";
 import { createConnection, createServer } from "node:net";
 import { join } from "node:path";
+import { failureSchema } from "@patchbay/contracts";
 import { tryCatch } from "@patchbay/utils";
 import Database from "better-sqlite3";
 import { expect, test } from "./installation.js";
@@ -497,7 +498,9 @@ test("shutdown drains an existing request while keeping installation ownership",
 
     const contender = await installation.serve().result();
     expect(contender.code).toBe(1);
-    expect(JSON.parse(contender.stderr).error.code).toBe("INSTALLATION_BUSY");
+    const failureBody: unknown = JSON.parse(contender.stderr);
+    const failure = failureSchema.parse(failureBody);
+    expect(failure.error.code).toBe("INSTALLATION_BUSY");
     expect(client.destroyed).toBe(false);
 
     client.end("\r\n");
