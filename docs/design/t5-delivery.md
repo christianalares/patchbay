@@ -31,3 +31,45 @@ Selected [desktop](artifacts/t5-groups-desktop.png) and [mobile](artifacts/t5-gr
 ## Limits and retained gates
 
 Consumer authority and provider dispatch checks arrive in #15/#16, rather than being inferred from saved policies. Only the controlled fixture probe verifies provider credential preservation after Owner recovery here. Real provider/account/client interoperability, cloud reachability, unattended consumer use, native lifecycle and subjective Owner UX acceptance remain their published gates. Developer screenshots are QA, not #40 acceptance.
+
+## Review checkpoint
+
+Implementation checkpoint: `f7ac7378aa003e224e1409e5859c1dc579534d7a` (`feat: manage Access Groups and shared Connection grants (#14)`). Both fresh actual-tool reviewers independently read the nonempty `a3cf20ccd7a563c7bf1efe8995febcaabc1a67c1...f7ac7378aa003e224e1409e5859c1dc579534d7a` diff (38 files). Both original reports arrived before any source was edited. Standards received the source inventory and all 12 Fowler heuristics in full; Spec independently fetched live #1/#14 and the native blocker. The reports below are preserved separately.
+
+## Original Standards report
+
+Reviewed pinned checkpoint `f7ac7378aa003e224e1409e5859c1dc579534d7a` against `a3cf20c...f7ac737`. Verified the requested checkout, refs, clean status, and nonempty 38-file diff. Read-only review; no checks or mutations performed.
+
+**Documented standards:** No breaches found. The shared validation/authority boundary, browser-safe contracts, data registries, dedicated forms, and overlay ownership follow the applicable guides. Tooling-enforced rules were excluded.
+
+**Judgment heuristic — possible Duplicated Code:** `apps/cli/tests/access-groups.spec.ts:65–73`, `:210–218`, and `:694–702` repeat the same authenticated management-request helper:
+
+```ts
+async function request(path: string, method = "GET", input?: unknown) {
+  const response = await fetch(`${base}/${path}`, {
+    method,
+    headers,
+    ...(input === undefined ? {} : { body: JSON.stringify(input) }),
+  });
+  expect(response.status).toBe(200);
+  return response.json();
+}
+```
+
+Extract one test helper accepting the base URL and headers so future request/response-handling changes have one home. This is a maintainability judgment, not a hard documented breach.
+
+No other baseline smells identified. Thin transport and registry wrappers are consistent with the repository’s explicit architecture.
+
+## Original Spec report
+
+0 Spec findings at `f7ac7378aa003e224e1409e5859c1dc579534d7a`, reviewed against the pinned baseline and live #1/#14 bodies/comments. #14 is ready-for-agent; native blocker #13 is closed.
+
+The implementation satisfies the bounded requirement to “manage Access Groups and All tools Connection grants”: dashboard, HTTP API, and authenticated online CLI share Owner-enforced services; immutable IDs, generations, revisions, and independent grants persist. Revision checks reject stale/invalid writes, and global Connection deletion updates only affected group revisions. Public tests cover restart, shared-policy isolation, recovery, safe failures, and retained rename input.
+
+No missing or partial T5 requirements, unrequested behavior, or incorrectly implemented requirements found. Enrollment/OAuth and authorization lists (#15), dispatch (#16), per-tool modes (#17), revoke (#18), and reset (#19) remain explicit deferred gates. The documented #15 atomic initialization requirement covers existing T5 groups.
+
+Read-only review only; no builds, tests, installs, edits, commits, or tracker mutations performed.
+
+## Review response
+
+Consolidated the three identical public-request helpers into one local `successfulManagementRequest(base, headers)` helper. It still drives only public HTTP and asserts expected successful responses; no application behavior or test assertion changed. The final same-axis delta reports and verification follow below.

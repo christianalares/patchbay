@@ -10,6 +10,18 @@ import {
 } from "./management.js";
 import { upstreamFixture } from "./upstream.js";
 
+function successfulManagementRequest(base: string, headers: HeadersInit) {
+  return async (path: string, method = "GET", input?: unknown) => {
+    const response = await fetch(`${base}/${path}`, {
+      method,
+      headers,
+      ...(input === undefined ? {} : { body: JSON.stringify(input) }),
+    });
+    expect(response.status).toBe(200);
+    return response.json();
+  };
+}
+
 test("an Owner creates and inspects an Access Group without exposing enrollment authority", async ({
   installation,
 }) => {
@@ -62,15 +74,7 @@ test("Owner recovery preserves group policies while invalid management authority
     "Content-Type": "application/json",
   };
   const base = `${installation.url}/api/management/v1`;
-  async function request(path: string, method = "GET", input?: unknown) {
-    const response = await fetch(`${base}/${path}`, {
-      method,
-      headers,
-      ...(input === undefined ? {} : { body: JSON.stringify(input) }),
-    });
-    expect(response.status).toBe(200);
-    return response.json();
-  }
+  const request = successfulManagementRequest(base, headers);
   const fixture = await upstreamFixture();
   try {
     const connection = await request("connections", "POST", {
@@ -207,15 +211,7 @@ test("global Connection removal updates every referencing policy and invalidates
     "Content-Type": "application/json",
   };
   const base = `${installation.url}/api/management/v1`;
-  async function request(path: string, method = "GET", input?: unknown) {
-    const response = await fetch(`${base}/${path}`, {
-      method,
-      headers,
-      ...(input === undefined ? {} : { body: JSON.stringify(input) }),
-    });
-    expect(response.status).toBe(200);
-    return response.json();
-  }
+  const request = successfulManagementRequest(base, headers);
   const connection = await request("connections", "POST", {
     name: "Deleted shared",
     providerName: "Memories",
@@ -691,15 +687,7 @@ test("shared Connections have independent All tools grants that survive restart"
     "Content-Type": "application/json",
   };
   const base = `${installation.url}/api/management/v1`;
-  async function request(path: string, method = "GET", input?: unknown) {
-    const response = await fetch(`${base}/${path}`, {
-      method,
-      headers,
-      ...(input === undefined ? {} : { body: JSON.stringify(input) }),
-    });
-    expect(response.status).toBe(200);
-    return response.json();
-  }
+  const request = successfulManagementRequest(base, headers);
   const fixture = await upstreamFixture();
   try {
     const settings = {
