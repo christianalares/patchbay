@@ -224,8 +224,8 @@ export function createOwnerService(
         );
       }
       const passwordHash = await hashPassword(parsed.data.password);
-      const [error] = await tryCatch(() =>
-        db.transaction((tx) => {
+      const [error] = await tryCatch(() => {
+        return db.transaction((tx) => {
           const current = recoveryOwner();
           if (
             current.userId !== observed.userId ||
@@ -251,8 +251,8 @@ export function createOwnerService(
             .run();
           tx.delete(session).where(eq(session.userId, current.userId)).run();
           tx.delete(ownerBootstrap).run();
-        }),
-      );
+        });
+      });
       if (error) {
         if (isOperationError(error)) {
           throw error;

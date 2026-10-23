@@ -29,3 +29,35 @@ Manual developer QA used a separate private temporary installation through a rea
 Frozen install passed on Node 24.21.0, pnpm 12.6.0, macOS arm64. Typecheck, lint and build pass. Final full-suite and committed-source independent Standards/Spec reports will be recorded below before handoff. The linked-workspace/cache pipeline is unchanged.
 
 Desktop/mobile recovery screenshots are produced by the public browser test. Visual inspection found no clipping at 1280×900 and 390×844. The final paths and full-suite results are recorded with final delivery evidence. Published release/platform acceptance, real provider/client behavior and subjective Owner acceptance remain separate gates.
+
+## Committed independent review
+
+Checkpoint `dffad2c53cc794b5d69c47dff70c9187399eb989` contains the complete implementation. Both refs resolved and the seven-file diff was nonempty before dispatch. Captured commands: `git diff 4d023ab179cd948ac0d2b8ed13c26a8a23c0cb57...HEAD` and `git log 4d023ab179cd948ac0d2b8ed13c26a8a23c0cb57..HEAD --oneline`; the commit list was `dffad2c feat: recover Owner access through the local CLI (#12)`. Two fresh actual-tool read-only agents ran in parallel with that exact worktree/baseline/pinned HEAD. Standards received all repository guides and the full twelve-smell baseline. Spec fetched live #12/#1 and #11 closure and read the current contracts. Neither reviewer changed files or tracker state or duplicated the full test run.
+
+### Standards — initial report
+
+Verified the exact worktree, both refs, clean checkpoint HEAD `dffad2c`, commit list, and seven-file comparison. Read all supplied standards and relevant contracts/ADRs. `git diff --check` passed; all 18 local documentation-link targets exist. No files changed or broad checks run.
+
+Three documented readability violations:
+
+- `packages/services/src/owner.ts:227–255`: `tryCatch(() => db.transaction(...))` uses a multiline implicit-return arrow. `docs/agents/code-style.md`, Readability, requires “explicit blocks and `return` statements for multiline arrow-function return expressions.” Add the callback block and explicit return.
+- `apps/cli/src/owner-command.ts:127–134`: the awaited identifier prompt is embedded in conditional/defaulting expressions. The same guide requires naming awaited intermediate results before transforming them. Assign the prompt response, then apply the existing-identifier fallback.
+- `apps/cli/tests/recovery.spec.ts`: nested awaited result/property extraction repeats throughout—for example, `expect((await installation.setupOwner(identifier, password)).code)`. These breach the same awaited-intermediate rule. Name each response/result before asserting its fields.
+
+These rules are not enforced by the configured Biome checks. No additional baseline smells or architectural-boundary violations found.
+
+### Spec — initial report
+
+Spec review: **0 findings**. Reviewed the exact clean checkout at pinned checkpoint against the baseline, confirmed the single commit/nonempty diff, and fetched live #12 body/comments/labels/native blocker, parent #1 body/comments and #11 closure with the explicit repository. #11 remained closed and #12 open/ready-for-agent.
+
+- Missing or partial requirements: None found within the bounded recovery slice.
+- Unrequested behavior or scope creep: None found. Later Management Credentials and consumer/provider features remain deferred.
+- Incorrect implementation: None found. Recovery uses existing private installation validation and exclusive locking, requires explicit unattended confirmation/stdin, hashes outside the synchronous transaction, atomically replaces credentials/increments generation/deletes Owner sessions/bootstrap state, and preserves identity/key/authority epoch. Browser recovery remains instructions only.
+
+Read the requested contracts, ADRs, delivery records and applicable guides. Inspected the CLI/service implementation, inherited installation/auth boundaries, and all four new public recovery tests. `git diff --check` passed; final status remained clean. This was read-only source/spec review; no application tests or independently running full suite/cache regression were duplicated. Concrete Management Credential and future resource-preservation tests remain later slices’ responsibility; human acceptance is unverified.
+
+### Corrections and checkpoint checks
+
+The correction adds an explicit callback block/return, names the prompt result before defaulting, and names awaited public test responses before inspecting them. It changes no recovery behavior or test expectations. All three documented groups are addressed; independent follow-up and corrected-source final verification are recorded below.
+
+At the initial checkpoint, frozen install, typecheck, lint and build passed. `pnpm test` passed **39/39 application tests** (22 installation, 13 Owner, four recovery) in 3m16.371s orchestration, then the unchanged fresh-install/cache regression in 24.30s: five cold `MISS` tasks and five restored `HIT` tasks, with successful public Owner journeys in both builds. There was no application/cache failure. The structured-output defect described above was caught and corrected before this checkpoint.

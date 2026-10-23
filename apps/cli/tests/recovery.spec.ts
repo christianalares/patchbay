@@ -29,7 +29,8 @@ test("stopped local recovery replaces login and revokes every old browser sessio
   installation,
   page,
 }) => {
-  expect((await installation.setupOwner(identifier, password)).code).toBe(0);
+  const setup = await installation.setupOwner(identifier, password);
+  expect(setup.code).toBe(0);
   const keyPath = join(installation.dataDir, "installation.key");
   const publicationPath = join(installation.dataDir, "installation-state.json");
   const previousKey = await readFile(keyPath);
@@ -91,32 +92,41 @@ test("stopped local recovery replaces login and revokes every old browser sessio
   expect(JSON.parse(recovered.stdout).warning).toContain(
     "every Owner browser session and Management Credential",
   );
-  expect(await readFile(keyPath)).toEqual(previousKey);
-  expect(await readFile(publicationPath)).toEqual(previousPublication);
+  const currentKey = await readFile(keyPath);
+  const currentPublication = await readFile(publicationPath);
+  expect(currentKey).toEqual(previousKey);
+  expect(currentPublication).toEqual(previousPublication);
 
   const restarted = installation.serve(["--origin", installation.url]);
   await restarted.ready();
-  expect((await fetch(endpoint)).status).toBe(401);
+  const anonymous = await fetch(endpoint);
+  expect(anonymous.status).toBe(401);
   await page.reload();
   await expect(page).toHaveURL(/\/login/);
   await expect(
     page.getByRole("heading", { name: "Connections", exact: true }),
   ).toHaveCount(0);
   for (const cookie of cookies) {
-    expect(
-      (await fetch(endpoint, { headers: { Cookie: cookie } })).status,
-    ).toBe(401);
+    const staleOwner = await fetch(endpoint, { headers: { Cookie: cookie } });
+    expect(staleOwner.status).toBe(401);
     const session = await fetch(`${installation.url}/api/auth/get-session`, {
       headers: { Cookie: cookie },
     });
-    expect(await session.json()).toBeNull();
+    const sessionBody = await session.json();
+    expect(sessionBody).toBeNull();
   }
-  expect((await login(installation.url, identifier, password)).status).toBe(
-    401,
+  const previousIdentifier = await login(
+    installation.url,
+    identifier,
+    password,
   );
-  expect(
-    (await login(installation.url, "recovered@example.test", password)).status,
-  ).toBe(401);
+  expect(previousIdentifier.status).toBe(401);
+  const previousPassword = await login(
+    installation.url,
+    "recovered@example.test",
+    password,
+  );
+  expect(previousPassword.status).toBe(401);
   await page.goto(`${installation.url}/login`);
   await page
     .getByLabel("Owner identifier", { exact: true })
@@ -128,7 +138,8 @@ test("stopped local recovery replaces login and revokes every old browser sessio
   ).toBeVisible();
   const current = await page.request.get(endpoint);
   expect(current.status()).toBe(200);
-  expect(await current.json()).toEqual({
+  const currentOwner = await current.json();
+  expect(currentOwner).toEqual({
     ...previousOwner,
     identifier: "recovered@example.test",
   });
@@ -137,7 +148,8 @@ test("stopped local recovery replaces login and revokes every old browser sessio
 test("failed recovery leaves previous credentials and sessions usable after invalid input, damaged state and a transaction write fault", async ({
   installation,
 }) => {
-  expect((await installation.setupOwner(identifier, password)).code).toBe(0);
+  const setup = await installation.setupOwner(identifier, password);
+  expect(setup.code).toBe(0);
   const server = installation.serve(["--origin", installation.url]);
   await server.ready();
   const originalLogin = await login(installation.url, identifier, password);
@@ -204,43 +216,48 @@ test("failed recovery leaves previous credentials and sessions usable after inva
   expect(faulted.stdout).not.toContain("recovered");
   const restarted = installation.serve(["--origin", installation.url]);
   await restarted.ready();
-  expect((await login(installation.url, identifier, password)).status).toBe(
-    200,
+  const preservedPassword = await login(installation.url, identifier, password);
+  expect(preservedPassword.status).toBe(200);
+  const uncommittedPassword = await login(
+    installation.url,
+    identifier,
+    replacement,
   );
-  expect((await login(installation.url, identifier, replacement)).status).toBe(
-    401,
+  expect(uncommittedPassword.status).toBe(401);
+  const preservedSession = await fetch(
+    `${installation.url}/api/management/v1/owner`,
+    {
+      headers: { Cookie: cookie },
+    },
   );
-  expect(
-    (
-      await fetch(`${installation.url}/api/management/v1/owner`, {
-        headers: { Cookie: cookie },
-      })
-    ).status,
-  ).toBe(200);
+  expect(preservedSession.status).toBe(200);
   await restarted.stop();
   const retried = await installation.launch(args, false, replacement).result();
   expect(retried.code).toBe(0);
   const recovered = installation.serve(["--origin", installation.url]);
   await recovered.ready();
-  expect((await login(installation.url, identifier, replacement)).status).toBe(
-    200,
+  const replacementPassword = await login(
+    installation.url,
+    identifier,
+    replacement,
   );
-  expect((await login(installation.url, identifier, password)).status).toBe(
-    401,
+  expect(replacementPassword.status).toBe(200);
+  const revokedPassword = await login(installation.url, identifier, password);
+  expect(revokedPassword.status).toBe(401);
+  const revokedSession = await fetch(
+    `${installation.url}/api/management/v1/owner`,
+    {
+      headers: { Cookie: cookie },
+    },
   );
-  expect(
-    (
-      await fetch(`${installation.url}/api/management/v1/owner`, {
-        headers: { Cookie: cookie },
-      })
-    ).status,
-  ).toBe(401);
+  expect(revokedSession.status).toBe(401);
 });
 
 test("recovery refuses network targets and unattended ambiguity before requiring the stopped installation lock", async ({
   installation,
 }) => {
-  expect((await installation.setupOwner(identifier, password)).code).toBe(0);
+  const setup = await installation.setupOwner(identifier, password);
+  expect(setup.code).toBe(0);
   const args = ["owner", "recover", "--data-dir", installation.dataDir];
   for (const target of [
     ["--url", installation.url],
@@ -280,12 +297,14 @@ test("recovery refuses network targets and unattended ambiguity before requiring
   expect(locked.code).toBe(1);
   expect(locked.stderr).toContain("INSTALLATION_BUSY");
   expect(locked.stderr).toContain("Stop its server");
-  expect((await login(installation.url, identifier, password)).status).toBe(
-    200,
+  const preservedPassword = await login(installation.url, identifier, password);
+  expect(preservedPassword.status).toBe(200);
+  const rejectedPassword = await login(
+    installation.url,
+    identifier,
+    replacement,
   );
-  expect((await login(installation.url, identifier, replacement)).status).toBe(
-    401,
-  );
+  expect(rejectedPassword.status).toBe(401);
   for (const path of ["/api/owner/recover", "/api/auth/reset-password"]) {
     const response = await fetch(`${installation.url}${path}`, {
       method: "POST",
@@ -331,7 +350,8 @@ test("recovery never creates an implicit Owner and browser help gives the suppor
   expect(help.stdout).toContain("--yes --password-stdin");
   const server = installation.serve(["--origin", installation.url]);
   await server.ready();
-  expect((await installation.status()).setup).toBe("required");
+  const status = await installation.status();
+  expect(status.setup).toBe("required");
   await page.goto(`${installation.url}/login`);
   await page.getByRole("link", { name: "Recover Owner access" }).click();
   await expect(

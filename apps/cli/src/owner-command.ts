@@ -124,14 +124,13 @@ export async function ownerCommand(args: string[]) {
           );
         }
       }
-      const identifier =
-        values.identifier ??
-        ((values["password-stdin"]
-          ? existingIdentifier
-          : await prompt(
-              `Replacement Owner identifier [${existingIdentifier}]: `,
-            )) ||
-          existingIdentifier);
+      let identifier = values.identifier ?? existingIdentifier;
+      if (values.identifier === undefined && !values["password-stdin"]) {
+        const enteredIdentifier = await prompt(
+          `Replacement Owner identifier [${existingIdentifier}]: `,
+        );
+        identifier = enteredIdentifier || existingIdentifier;
+      }
       const password = values["password-stdin"]
         ? await passwordFromStdin()
         : await prompt("New Owner password (15–128 characters): ", true);
