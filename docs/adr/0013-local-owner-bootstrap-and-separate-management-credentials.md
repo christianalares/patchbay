@@ -1,0 +1,3 @@
+# Bootstrap the owner locally and separate management credentials
+
+Require private installation access to create the first Owner or recover owner credentials, while browser sessions and separately revocable Management Credentials authorize ordinary remote administration. Use Better Auth for the single owner's password login and database-backed browser sessions; keep consumer OAuth and Access Group enrollment outside that authority. This trades an operator bootstrap and explicit CLI credential enrollment for protection against an Internet visitor claiming a new installation or a consumer credential becoming administrative authority; the [D2 contract](../design/owner-access-contract.md) records the journeys, revocation effects, origin rules, and public verification cases.

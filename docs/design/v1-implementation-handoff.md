@@ -4,6 +4,8 @@ The owner approved the 39-issue breakdown and requested publication and a handof
 
 Implementation update (2026-10-23): D1 (#2) is resolved in the [accepted installation contract](installation-contract.md) and [ADR 0012](../adr/0012-installation-key-custody-and-lifecycle.md). T1 (#10) supplies the initial runnable workspace; see its [delivery record](t1-delivery.md) and live issue for current verification/review state. The index and publication status below preserve the original publication snapshot. Continue from live blockers, not that historical state.
 
+D2 (#3) now has a recorded [owner access and remote management contract](owner-access-contract.md) and [ADR 0013](../adr/0013-local-owner-bootstrap-and-separate-management-credentials.md). Consult the live issue for gate state; the contract does not claim owner authentication, local recovery, or remote CLI implementation.
+
 ## Read first
 
 1. Root [AGENTS.md](../../AGENTS.md), the [delivery workflow](../agents/workflow.md), and relevant architecture/dashboard/data-access/code-style guides. `CLAUDE.md` links to the same root instructions.

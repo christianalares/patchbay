@@ -4,6 +4,14 @@ Patchbay brings named external-service connections together for use by selected 
 
 ## Language
 
+**Owner**:
+The installation's single administrative identity, separate from consumers and Access Groups.
+_Avoid_: Consumer account, group administrator.
+
+**Management Credential**:
+A separately revocable credential authorizing a CLI or API caller to administer an installation on behalf of its Owner. It does not represent a consumer Client Authorization or local recovery authority.
+_Avoid_: Client Authorization, Enrollment Password when referring to administrative access.
+
 **Consumer**:
 A person, bot, or other automated system using Patchbay's tools through an MCP client. A consumer does not imply a human user account.
 _Avoid_: User when referring to people and automated systems together.

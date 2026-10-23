@@ -30,7 +30,7 @@ Hold an exclusive transaction on a separate `installation-lock.sqlite` file for 
 
 ## Key custody
 
-Generate a random 256-bit installation key once and keep it at `installation.key`, readable only by the service account. Future reversible credentials use authenticated encryption (AES-256-GCM with fresh nonces and record/purpose binding); password verifiers and token/session contracts are decided in D2/D3. T1 establishes key custody and detects key/database mismatch; it stores no provider credentials.
+Generate a random 256-bit installation key once and keep it at `installation.key`, readable only by the service account. Future reversible credentials use authenticated encryption (AES-256-GCM with fresh nonces and record/purpose binding); the [D2 owner access contract](owner-access-contract.md) settles owner verifiers, sessions, and Management Credentials, while D3 settles consumer authorization. T1 establishes key custody and detects key/database mismatch; it stores no provider credentials.
 
 Bind the database to the installation key using a verifier so a missing, corrupt, or wrong key fails closed. Never regenerate a key for an existing database. The key travels with the durable directory for local/container continuity and must be covered by encrypted export. There is no interactive unlock or external secret-store requirement. This permits unattended restart, but a person/process that can read both the database and key can decrypt stored credentials; host/volume security remains the operator's responsibility. Losing the key requires recovery from a complete backup.
 

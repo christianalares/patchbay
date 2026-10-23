@@ -10,6 +10,8 @@ Services must enforce permissions regardless of the entry point. Establish the A
 
 Administrative operations require owner authority. Access Group enrollment grants consumer access, not dashboard administration. The local and remote CLI use the same operations and policy rules as the dashboard, with authentication appropriate to the entry point.
 
+The [owner access contract](../design/owner-access-contract.md) is authoritative for bootstrap, sessions, local recovery, Management Credentials, and management origin/proxy/CSRF behavior.
+
 Keep upstream credentials and provider-specific transport details behind the backend boundary. Provider definitions are versioned data consumed by supported adapters; catalog updates must not introduce arbitrary downloaded executable code.
 
 ## Organize by responsibility
