@@ -5,6 +5,7 @@ import {
   Outlet,
   Scripts,
 } from "@tanstack/react-router";
+import { alerts, modals, sheets } from "../overlays";
 import styles from "../styles.css?url";
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
@@ -34,6 +35,9 @@ function Root() {
         </head>
         <body>
           <Outlet />
+          <modals.ModalProvider />
+          <alerts.ModalProvider />
+          <sheets.ModalProvider />
           <Scripts />
         </body>
       </html>

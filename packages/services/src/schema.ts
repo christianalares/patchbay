@@ -55,3 +55,33 @@ export const ownerAttempt = sqliteTable(
     return [index("owner_attempt_window").on(table.purpose, table.attemptedAt)];
   },
 );
+
+export const connection = sqliteTable("connection", {
+  id: text().primaryKey(),
+  name: text().notNull(),
+  providerName: text("provider_name").notNull(),
+  endpoint: text().notNull(),
+  network: text().notNull(),
+  allowPlaintextCredentials: integer("allow_plaintext_credentials", {
+    mode: "boolean",
+  }).notNull(),
+  protocolVersion: text("protocol_version").notNull(),
+  credentialType: text("credential_type").notNull(),
+  credentialStatus: text("credential_status").notNull().default("ready"),
+  headerName: text("header_name"),
+  encryptedCredential: text("encrypted_credential"),
+  credentialGeneration: integer("credential_generation").notNull().default(1),
+  revision: integer().notNull().default(1),
+  targetRevision: integer("target_revision").notNull().default(1),
+});
+
+export const connectionTool = sqliteTable("connection_tool", {
+  id: text().primaryKey(),
+  connectionId: text("connection_id")
+    .notNull()
+    .references(() => connection.id, { onDelete: "cascade" }),
+  name: text().notNull(),
+  available: integer({ mode: "boolean" }).notNull(),
+  fingerprint: text(),
+  reason: text(),
+});

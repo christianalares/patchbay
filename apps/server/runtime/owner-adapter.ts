@@ -78,6 +78,26 @@ export function createOwnerAdapter(installation: Installation, origin: string) {
   return {
     assertAuthority,
     assertBrowserMutation,
+    async authorize(headers: Headers) {
+      assertAuthority(headers);
+      if (headers.has("authorization")) {
+        throw new OwnerFailure(
+          "UNAUTHORIZED",
+          "Sign in as the Owner to continue.",
+        );
+      }
+      const proof = await ownerSession.auth.api.getSession({
+        headers: authHeaders(headers),
+        query: { disableCookieCache: true },
+      });
+      const authority = {
+        assert() {
+          ownerSession.currentOwner(proof);
+        },
+      };
+      authority.assert();
+      return authority;
+    },
     currentOwner,
     async setup(input: unknown, headers: Headers, peer: string) {
       assertBrowserMutation(headers);

@@ -1,7 +1,13 @@
-import { KeyRound, LogOut, ShieldCheck } from "lucide-react";
+import { ArrowRight, KeyRound, LogOut, Plus, ShieldCheck } from "lucide-react";
 import type { ComponentProps } from "react";
 
-const icons = { key: KeyRound, logout: LogOut, shield: ShieldCheck };
+const icons = {
+  plus: Plus,
+  arrowRight: ArrowRight,
+  key: KeyRound,
+  logout: LogOut,
+  shield: ShieldCheck,
+};
 export type IconName = keyof typeof icons;
 export function Icon({
   name,

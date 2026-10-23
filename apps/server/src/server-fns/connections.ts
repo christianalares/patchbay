@@ -1,0 +1,64 @@
+import {
+  connectionEditSchema,
+  connectionIdSchema,
+  connectionRemoveSchema,
+  connectionSettingsSchema,
+} from "@patchbay/contracts";
+import { createServerFn } from "@tanstack/react-start";
+import { getRequest } from "@tanstack/react-start/server";
+import { result } from "./result";
+
+export const list = createServerFn({ method: "GET" }).handler(({ context }) => {
+  return result(async () => {
+    const authority = await context.ownerAuth.authorize(getRequest().headers);
+    return context.installation.connections.list(authority);
+  });
+});
+export const inspect = createServerFn({ method: "GET" })
+  .validator(connectionIdSchema)
+  .handler(({ context, data }) => {
+    return result(async () => {
+      const authority = await context.ownerAuth.authorize(getRequest().headers);
+      return context.installation.connections.inspect(authority, data.id);
+    });
+  });
+export const create = createServerFn({ method: "POST" })
+  .validator(connectionSettingsSchema)
+  .handler(({ context, data }) => {
+    return result(async () => {
+      context.ownerAuth.assertBrowserMutation(getRequest().headers);
+      const authority = await context.ownerAuth.authorize(getRequest().headers);
+      return context.installation.connections.create(authority, data);
+    });
+  });
+export const edit = createServerFn({ method: "POST" })
+  .validator(connectionEditSchema)
+  .handler(({ context, data }) => {
+    return result(async () => {
+      context.ownerAuth.assertBrowserMutation(getRequest().headers);
+      const authority = await context.ownerAuth.authorize(getRequest().headers);
+      return context.installation.connections.edit(authority, data);
+    });
+  });
+export const probe = createServerFn({ method: "POST" })
+  .validator(connectionIdSchema)
+  .handler(({ context, data }) => {
+    return result(async () => {
+      context.ownerAuth.assertBrowserMutation(getRequest().headers);
+      const authority = await context.ownerAuth.authorize(getRequest().headers);
+      return context.installation.connections.probe(authority, data.id);
+    });
+  });
+export const remove = createServerFn({ method: "POST" })
+  .validator(connectionRemoveSchema)
+  .handler(({ context, data }) => {
+    return result(async () => {
+      context.ownerAuth.assertBrowserMutation(getRequest().headers);
+      const authority = await context.ownerAuth.authorize(getRequest().headers);
+      return context.installation.connections.remove(
+        authority,
+        data.id,
+        data.revision,
+      );
+    });
+  });

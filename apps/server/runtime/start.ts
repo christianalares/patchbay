@@ -121,6 +121,69 @@ async function start() {
       c.header("Cache-Control", "no-store");
       return c.json(result);
     });
+    app.get("/api/management/v1/connections", async (c) => {
+      const authority = await ownerAuth.authorize(c.req.raw.headers);
+      return c.json(installation.connections.list(authority));
+    });
+    app.get("/api/management/v1/connections/:id", async (c) => {
+      const authority = await ownerAuth.authorize(c.req.raw.headers);
+      return c.json(
+        installation.connections.inspect(authority, c.req.param("id")),
+      );
+    });
+    app.post("/api/management/v1/connections", async (c) => {
+      ownerAuth.assertBrowserMutation(c.req.raw.headers);
+      const authority = await ownerAuth.authorize(c.req.raw.headers);
+      const input: unknown = await c.req.json();
+      return c.json(installation.connections.create(authority, input));
+    });
+    app.patch("/api/management/v1/connections/:id", async (c) => {
+      ownerAuth.assertBrowserMutation(c.req.raw.headers);
+      const authority = await ownerAuth.authorize(c.req.raw.headers);
+      const input: unknown = await c.req.json();
+      if (typeof input !== "object" || input === null) {
+        throw new OperationError(
+          "INPUT_INVALID",
+          "Submit Connection settings as JSON.",
+        );
+      }
+      return c.json(
+        installation.connections.edit(authority, {
+          ...input,
+          id: c.req.param("id"),
+        }),
+      );
+    });
+    app.delete("/api/management/v1/connections/:id", async (c) => {
+      ownerAuth.assertBrowserMutation(c.req.raw.headers);
+      const authority = await ownerAuth.authorize(c.req.raw.headers);
+      const input: unknown = await c.req.json();
+      if (
+        typeof input !== "object" ||
+        input === null ||
+        !("revision" in input) ||
+        typeof input.revision !== "number"
+      ) {
+        throw new OperationError(
+          "INPUT_INVALID",
+          "Submit the current Connection revision.",
+        );
+      }
+      return c.json(
+        installation.connections.remove(
+          authority,
+          c.req.param("id"),
+          input.revision,
+        ),
+      );
+    });
+    app.post("/api/management/v1/connections/:id/probe", async (c) => {
+      ownerAuth.assertBrowserMutation(c.req.raw.headers);
+      const authority = await ownerAuth.authorize(c.req.raw.headers);
+      return c.json(
+        await installation.connections.probe(authority, c.req.param("id")),
+      );
+    });
     app.get("/health/ready", (c) => c.json({ ready: true }));
     app.get("/api/installation/status", (c) => {
       c.header("Cache-Control", "no-store");
@@ -165,6 +228,7 @@ async function start() {
 
       server.close();
       shutdownTimer = setTimeout(() => {
+        installation.connections.stop();
         if ("closeAllConnections" in server) {
           server.closeAllConnections();
         }

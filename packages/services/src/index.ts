@@ -8,6 +8,7 @@ import Database from "better-sqlite3";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import { migrate } from "drizzle-orm/better-sqlite3/migrator";
+import { createConnectionService } from "./connections.js";
 import {
   discardUnpublishedDatabase,
   publishInitializedFile,
@@ -140,6 +141,11 @@ export async function openInstallation(directory: string) {
     opened = true;
     return {
       owner: ownerService,
+      connections: createConnectionService(
+        durableDb,
+        key,
+        status.installationId,
+      ),
       authenticateOwner(origin: string) {
         return createOwnerAuthentication(
           durableDb,

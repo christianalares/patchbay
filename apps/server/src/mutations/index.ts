@@ -1,7 +1,13 @@
+import * as connections from "./connections";
 import { login, logout, setup } from "./owner";
 
-export const mutationOptions = { owner: { login, logout, setup } };
+export const mutationOptions = { connections, owner: { login, logout, setup } };
 export type MutationInput = {
+  connections: {
+    [K in keyof typeof connections]: Parameters<
+      NonNullable<ReturnType<(typeof connections)[K]>["mutationFn"]>
+    >[0];
+  };
   owner: {
     logout: Parameters<NonNullable<ReturnType<typeof logout>["mutationFn"]>>[0];
     login: Parameters<NonNullable<ReturnType<typeof login>["mutationFn"]>>[0];
@@ -9,6 +15,11 @@ export type MutationInput = {
   };
 };
 export type MutationOutput = {
+  connections: {
+    [K in keyof typeof connections]: Awaited<
+      ReturnType<NonNullable<ReturnType<(typeof connections)[K]>["mutationFn"]>>
+    >;
+  };
   owner: {
     logout: Awaited<
       ReturnType<NonNullable<ReturnType<typeof logout>["mutationFn"]>>

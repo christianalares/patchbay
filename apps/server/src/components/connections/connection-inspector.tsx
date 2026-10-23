@@ -1,0 +1,141 @@
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { mutationOptions } from "../../mutations";
+import { alerts, modals } from "../../overlays";
+import { queryOptions } from "../../queries";
+import { Button } from "../ui/button";
+import {
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "../ui/dialog";
+
+export function ConnectionInspector({ id }: { id: string }) {
+  const connectionQuery = useQuery(queryOptions.connections.inspect(id));
+  const probeConnectionMutation = useMutation(
+    mutationOptions.connections.probe(),
+  );
+  const connection = connectionQuery.data;
+  return (
+    <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
+      <DialogHeader>
+        <DialogTitle>{connection?.name ?? "Connection"}</DialogTitle>
+        <DialogDescription>
+          Saved configuration and the last complete tool observation. Probe
+          sends controlled discovery traffic to this endpoint.
+        </DialogDescription>
+      </DialogHeader>
+      {connectionQuery.isPending && <p role="status">Loading Connection…</p>}
+      {connectionQuery.error && (
+        <p role="alert">{connectionQuery.error.message}</p>
+      )}
+      {connection && (
+        <>
+          <dl className="grid gap-3 break-all text-sm">
+            <div>
+              <dt className="text-muted-foreground">Provider</dt>
+              <dd>{connection.providerName}</dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">MCP endpoint</dt>
+              <dd>{connection.endpoint}</dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">Connection ID</dt>
+              <dd>{connection.id}</dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">Profile</dt>
+              <dd>
+                {connection.protocolVersion} · {connection.network} ·{" "}
+                {connection.credential.type}
+                {connection.credential.headerName
+                  ? ` (${connection.credential.headerName})`
+                  : ""}
+              </dd>
+            </div>
+          </dl>
+          {connection.credential.status === "reauth-required" && (
+            <p role="alert">
+              This saved credential was rejected. Edit settings to replace it
+              before probing again.
+            </p>
+          )}
+          {connection.allowPlaintextCredentials && (
+            <p className="text-sm">
+              Plaintext credentials explicitly accepted for this internal
+              endpoint.
+            </p>
+          )}
+          <div>
+            <h3 className="font-medium">Observed tools</h3>
+            {connection.tools.length === 0 ? (
+              <p className="mt-2 text-muted-foreground">
+                No tools observed. Probe this Connection to discover its
+                inventory.
+              </p>
+            ) : (
+              <ul className="mt-2 space-y-3">
+                {connection.tools.map((tool) => {
+                  return (
+                    <li
+                      key={tool.id}
+                      className="break-all rounded-md border p-3"
+                    >
+                      <span className="font-medium">{tool.name}</span>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        {tool.available ? "Available" : tool.reason}
+                      </p>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        {tool.id}
+                      </p>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+          {probeConnectionMutation.error && (
+            <p role="alert">{probeConnectionMutation.error.message}</p>
+          )}
+          {probeConnectionMutation.isSuccess && (
+            <p role="status">
+              Probe complete.{" "}
+              {
+                probeConnectionMutation.data.tools.filter(
+                  (tool) => tool.available,
+                ).length
+              }{" "}
+              supported tools.
+            </p>
+          )}
+          <DialogFooter className="flex-wrap">
+            <Button
+              variant="destructive"
+              onClick={() =>
+                alerts.pushModal("removeConnection", { connection })
+              }
+            >
+              Remove Connection
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() =>
+                modals.replaceWithModal("connectionEditor", { connection })
+              }
+            >
+              Edit settings
+            </Button>
+            <Button
+              disabled={probeConnectionMutation.isPending}
+              onClick={() => probeConnectionMutation.mutate({ id })}
+            >
+              {probeConnectionMutation.isPending ? "Probing…" : "Probe tools"}
+            </Button>
+          </DialogFooter>
+        </>
+      )}
+    </DialogContent>
+  );
+}

@@ -6,6 +6,7 @@ import { parseArgs } from "node:util";
 import { installationStatusSchema } from "@patchbay/contracts";
 import { isOperationError, OperationError, tryCatch } from "@patchbay/utils";
 
+import { connectionCommand } from "./connection-command.js";
 import { ownerCommand } from "./owner-command.js";
 
 async function main() {
@@ -24,6 +25,7 @@ async function main() {
   patchbay owner setup [--data-dir PATH] [--identifier EMAIL] [--password-stdin] [--json]
   patchbay owner bootstrap [--data-dir PATH] [--output NEW_PRIVATE_FILE] [--json]
   patchbay owner recover --data-dir PATH [--identifier EMAIL] [--yes --password-stdin] [--json]
+  patchbay connection create|list|inspect|edit|probe|remove --data-dir PATH --input-stdin [--id UUID] [--json]
 
 serve runs in the foreground; Ctrl-C stops it. Defaults: ~/.patchbay,
 127.0.0.1:3000. PATCHBAY_DATA_DIR, PATCHBAY_HOST, PATCHBAY_PORT, and
@@ -39,7 +41,21 @@ hidden. Every Owner browser session and Management Credential is revoked.
 Unattended recovery requires --yes --password-stdin; passwords are never argv
 or environment inputs. Recovery accepts no --url or remote profile and issues
 no session or token. A missing installation key requires a complete backup.
+
+Connection commands require a stopped server and current Owner password per
+command. --input-stdin reads bounded JSON: {"password":"...","connection":{...}}
+for create/edit, {"password":"..."} for list/inspect/probe, or
+{"password":"...","revision":N} for remove. inspect/edit/probe/remove need --id.
+Edit's connection includes the current revision. Never put passwords or saved
+upstream secrets in arguments or environment variables. All receipts are JSON
+without secrets. Saved credential values cannot be read back; omit the secret
+on edit to retain an unchanged binding. See README for Connection settings.
 `);
+    return;
+  }
+
+  if (command === "connection") {
+    await connectionCommand(args);
     return;
   }
 

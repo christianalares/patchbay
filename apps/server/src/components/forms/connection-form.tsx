@@ -1,0 +1,249 @@
+import { useForm } from "@tanstack/react-form";
+import { ClientOnly } from "@tanstack/react-router";
+import { inputValidators } from "../../server-fns";
+import { Checkbox } from "../ui/checkbox";
+import {
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldGroup,
+  FieldLabel,
+} from "../ui/field";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "../ui/select";
+import { OwnerInput } from "./owner-input";
+
+type FormInput = typeof inputValidators.connections.form._input;
+export function ConnectionForm({
+  id,
+  defaults,
+  pending,
+  error,
+  onSubmit,
+}: {
+  id: string;
+  defaults: FormInput;
+  pending: boolean;
+  error: string | undefined;
+  onSubmit: (input: FormInput) => void;
+}) {
+  const form = useForm({
+    defaultValues: defaults,
+    validators: { onSubmit: inputValidators.connections.form },
+    onSubmit: ({ value }) => onSubmit(value),
+  });
+  return (
+    <ClientOnly fallback={<p>Loading Connection form…</p>}>
+      <form
+        id={id}
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!pending) {
+            void form.handleSubmit();
+          }
+        }}
+      >
+        <FieldGroup>
+          {(
+            [
+              ["name", "Connection name"],
+              ["providerName", "Provider name"],
+              ["endpoint", "MCP endpoint"],
+            ] as const
+          ).map(([name, label]) => {
+            return (
+              <form.Field key={name} name={name}>
+                {(field) => {
+                  return (
+                    <OwnerInput
+                      id={`${id}-${name}`}
+                      label={label}
+                      value={field.state.value}
+                      onChange={field.handleChange}
+                      onBlur={field.handleBlur}
+                      errors={field.state.meta.errors}
+                      pending={pending}
+                    />
+                  );
+                }}
+              </form.Field>
+            );
+          })}
+          <form.Field name="protocolVersion">
+            {(field) => {
+              return (
+                <Field>
+                  <FieldLabel htmlFor={`${id}-protocol`}>
+                    Protocol revision
+                  </FieldLabel>
+                  <Select
+                    value={field.state.value}
+                    onValueChange={(value) => {
+                      if (value) {
+                        field.handleChange(value);
+                      }
+                    }}
+                    disabled={pending}
+                  >
+                    <SelectTrigger id={`${id}-protocol`} className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {(
+                        [
+                          "2026-07-28",
+                          "2025-11-25",
+                          "2025-06-18",
+                          "2025-03-26",
+                        ] as const
+                      ).map((version) => {
+                        return (
+                          <SelectItem key={version} value={version}>
+                            {version}
+                          </SelectItem>
+                        );
+                      })}
+                    </SelectContent>
+                  </Select>
+                </Field>
+              );
+            }}
+          </form.Field>
+          <form.Field name="network">
+            {(field) => {
+              return (
+                <Field>
+                  <FieldLabel htmlFor={`${id}-network`}>
+                    Network access
+                  </FieldLabel>
+                  <Select
+                    value={field.state.value}
+                    onValueChange={(value) => {
+                      if (value) {
+                        field.handleChange(value);
+                      }
+                    }}
+                    disabled={pending}
+                  >
+                    <SelectTrigger id={`${id}-network`} className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="public">Public target</SelectItem>
+                      <SelectItem value="internal">Internal target</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <FieldDescription>
+                    Internal access permits this endpoint to reach private and
+                    loopback addresses. Metadata and link-local destinations
+                    remain blocked.
+                  </FieldDescription>
+                </Field>
+              );
+            }}
+          </form.Field>
+          <form.Field name="credentialType">
+            {(field) => {
+              return (
+                <Field>
+                  <FieldLabel htmlFor={`${id}-credential`}>
+                    Credential profile
+                  </FieldLabel>
+                  <Select
+                    value={field.state.value}
+                    onValueChange={(value) => {
+                      if (value) {
+                        field.handleChange(value);
+                      }
+                    }}
+                    disabled={pending}
+                  >
+                    <SelectTrigger id={`${id}-credential`} className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">No authentication</SelectItem>
+                      <SelectItem value="bearer">Opaque Bearer</SelectItem>
+                      <SelectItem value="header">Header API key</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </Field>
+              );
+            }}
+          </form.Field>
+          <form.Subscribe selector={(state) => state.values.credentialType}>
+            {(credentialType) => {
+              return credentialType !== "none" ? (
+                <>
+                  <form.Field name="headerName">
+                    {(field) => {
+                      return credentialType === "header" ? (
+                        <OwnerInput
+                          id={`${id}-header`}
+                          label="API key header name"
+                          value={field.state.value}
+                          onChange={field.handleChange}
+                          onBlur={field.handleBlur}
+                          errors={field.state.meta.errors}
+                          pending={pending}
+                        />
+                      ) : null;
+                    }}
+                  </form.Field>
+                  <form.Field name="secret">
+                    {(field) => {
+                      return (
+                        <OwnerInput
+                          id={`${id}-secret`}
+                          label="Credential secret"
+                          type="password"
+                          value={field.state.value}
+                          onChange={field.handleChange}
+                          onBlur={field.handleBlur}
+                          errors={field.state.meta.errors}
+                          pending={pending}
+                          autoComplete="new-password"
+                        />
+                      );
+                    }}
+                  </form.Field>
+                  <p className="text-xs text-muted-foreground">
+                    Saved secrets cannot be read back. Leave blank to retain an
+                    unchanged binding, or enter a replacement.
+                  </p>
+                  <form.Field name="allowPlaintextCredentials">
+                    {(field) => {
+                      return (
+                        <Field orientation="horizontal">
+                          <Checkbox
+                            id={`${id}-plaintext`}
+                            checked={field.state.value}
+                            onCheckedChange={(checked) =>
+                              field.handleChange(checked === true)
+                            }
+                            disabled={pending}
+                          />
+                          <FieldLabel htmlFor={`${id}-plaintext`}>
+                            I accept sending credentials without TLS to this
+                            internal HTTP endpoint.
+                          </FieldLabel>
+                        </Field>
+                      );
+                    }}
+                  </form.Field>
+                </>
+              ) : null;
+            }}
+          </form.Subscribe>
+          {error && <FieldError role="alert">{error}</FieldError>}
+        </FieldGroup>
+      </form>
+    </ClientOnly>
+  );
+}

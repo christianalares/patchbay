@@ -1,0 +1,59 @@
+import { useMutation } from "@tanstack/react-query";
+import { mutationOptions } from "../../mutations";
+import { alerts, modals } from "../../overlays";
+import type { QueryOutput } from "../../queries";
+import {
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "../ui/alert-dialog";
+
+export function RemoveConnection({
+  connection,
+}: {
+  connection: QueryOutput["connections"]["list"][number];
+}) {
+  const removeConnectionMutation = useMutation(
+    mutationOptions.connections.remove(),
+  );
+  return (
+    <AlertDialogContent>
+      <AlertDialogHeader>
+        <AlertDialogTitle>Remove {connection.name}?</AlertDialogTitle>
+        <AlertDialogDescription>
+          This erases the local Connection and its credentials. Local deletion
+          does not revoke access at the upstream provider.
+        </AlertDialogDescription>
+      </AlertDialogHeader>
+      {removeConnectionMutation.error && (
+        <p role="alert">{removeConnectionMutation.error.message}</p>
+      )}
+      <AlertDialogFooter>
+        <AlertDialogCancel disabled={removeConnectionMutation.isPending}>
+          Cancel
+        </AlertDialogCancel>
+        <AlertDialogAction
+          variant="destructive"
+          disabled={removeConnectionMutation.isPending}
+          onClick={() =>
+            removeConnectionMutation.mutate(
+              { id: connection.id, revision: connection.revision },
+              {
+                onSuccess: () => {
+                  alerts.popModal();
+                  modals.popModal();
+                },
+              },
+            )
+          }
+        >
+          {removeConnectionMutation.isPending ? "Removing…" : "Confirm removal"}
+        </AlertDialogAction>
+      </AlertDialogFooter>
+    </AlertDialogContent>
+  );
+}

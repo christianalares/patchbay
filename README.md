@@ -2,7 +2,7 @@
 
 Patchbay is a self-hosted MCP toolbox for named external-service Connections, shared through live Access Group policies. One server will provide a browser dashboard, management endpoints, and an MCP interface, with CLI administration.
 
-The runnable workspace starts one durable installation, creates its single Owner through local CLI or private-code browser setup, protects dashboard/management access with persisted password sessions, and recovers Owner access through the stopped-server local CLI. Connection management, consumer MCP/OAuth, remote CLI credentials, native service control, and container packaging follow their published issues.
+The runnable workspace starts one durable installation, creates its single Owner through local CLI or private-code browser setup, protects dashboard/management access with persisted password sessions, recovers Owner access through the stopped-server local CLI, and manages named remote MCP Connections in the dashboard and authenticated stopped-server CLI. Consumer MCP/OAuth, remote CLI credentials, native service control, and container packaging follow their published issues.
 
 ## Run locally
 
@@ -68,3 +68,24 @@ Read [AGENTS.md](AGENTS.md), the [implementation handoff](docs/design/v1-impleme
 - [T1 delivery and verification](docs/design/t1-delivery.md) and [T2 Owner administration](docs/design/t2-delivery.md).
 
 The workspace uses pnpm/Turborepo, TanStack Start/Query with Mira/Base UI primitives, Hono, shared services, browser-safe contracts, and SQLite through Drizzle. These boundaries do not imply independently deployed services. Real provider/client checks, owner UX acceptance, and macOS login/reboot checks remain separate from automated results.
+
+## Remote MCP Connections
+
+The Connections dashboard creates, inspects, edits, probes and removes named remote MCP Connections. Each Connection has its own saved credentials. Choose no authentication, an opaque Bearer secret, or an API key in one fixed non-reserved header. Saved secrets cannot be revealed. A blank secret on edit retains an unchanged binding; changing endpoint, network, protocol or credential header requires a replacement. Removing a Connection erases local credentials and does not revoke a provider grant.
+
+Select modern `2026-07-28`, or an explicit legacy `2025-11-25`, `2025-06-18` or `2025-03-26` revision. Probe performs real bounded discovery and shows supported versus quarantined tools. Failed or incomplete discovery marks old observations unavailable. A rejected credential requires explicit replacement. Probe does not invoke a tool; consumer discovery/dispatch follows its own issue.
+
+Public targets must resolve entirely to public addresses. Explicit internal targets may use private/loopback addresses; metadata and link-local targets are always denied. Credentials require HTTPS, with an explicit plaintext acceptance available for one internal HTTP endpoint. Requests pin validated DNS addresses, verify TLS and never follow redirects.
+
+Stopped-server CLI commands use the same services and require the current Owner password for each command. The running server holds an exclusive lock; stop it before using this local adapter. It creates no reusable login, session, token or profile. Supply bounded JSON through stdin, for example from a private operator input file; never put passwords or upstream secrets in argv or environment variables.
+
+```sh
+pnpm patchbay connection create --data-dir "$HOME/.patchbay" --input-stdin --json < /private/operator-input.json
+pnpm patchbay connection list --data-dir "$HOME/.patchbay" --input-stdin --json < /private/password-input.json
+pnpm patchbay connection inspect --id CONNECTION_UUID --data-dir "$HOME/.patchbay" --input-stdin --json < /private/password-input.json
+pnpm patchbay connection probe --id CONNECTION_UUID --data-dir "$HOME/.patchbay" --input-stdin --json < /private/password-input.json
+pnpm patchbay connection edit --id CONNECTION_UUID --data-dir "$HOME/.patchbay" --input-stdin --json < /private/operator-input.json
+pnpm patchbay connection remove --id CONNECTION_UUID --data-dir "$HOME/.patchbay" --input-stdin --json < /private/removal-input.json
+```
+
+Create input has `password` and `connection` members. Connection settings are `name`, `providerName`, `endpoint`, `network` (`public`/`internal`), `allowPlaintextCredentials` (boolean), `protocolVersion`, and `credential`. The credential is `{ "type": "none" }`, `{ "type": "bearer", "secret": "…" }`, or `{ "type": "header", "headerName": "X-API-Key", "secret": "…" }`. Edit uses the same shape with the current `connection.revision`; omit `secret` to retain it. List/inspect/probe take `{ "password": "…" }`; removal also takes the current top-level `revision`. Success JSON goes to stdout; safe failure JSON goes to stderr with a nonzero exit. Receipts never contain saved secrets. Restart the same installation to see changes in the dashboard. Authenticated online/remote CLI transport remains [#22](https://github.com/christianalares/patchbay/issues/22).

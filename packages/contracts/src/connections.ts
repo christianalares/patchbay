@@ -1,0 +1,88 @@
+import { z } from "zod";
+
+const label = z.string().trim().min(1).max(100);
+const secret = z
+  .string()
+  .min(1)
+  .max(4096)
+  .refine(
+    (value) =>
+      [...value].every(
+        (char) => char.charCodeAt(0) > 31 && char.charCodeAt(0) !== 127,
+      ),
+    "Secrets cannot contain control characters.",
+  );
+export const connectionCredentialSchema = z.discriminatedUnion("type", [
+  z.strictObject({ type: z.literal("none") }),
+  z.strictObject({ type: z.literal("bearer"), secret: secret.optional() }),
+  z.strictObject({
+    type: z.literal("header"),
+    headerName: z.string().regex(/^[A-Za-z][A-Za-z0-9-]{0,63}$/),
+    secret: secret.optional(),
+  }),
+]);
+export const connectionSettingsSchema = z.strictObject({
+  name: label,
+  providerName: label,
+  endpoint: z.url().max(2048),
+  network: z.enum(["public", "internal"]),
+  allowPlaintextCredentials: z.boolean(),
+  protocolVersion: z.enum([
+    "2026-07-28",
+    "2025-11-25",
+    "2025-06-18",
+    "2025-03-26",
+  ]),
+  credential: connectionCredentialSchema,
+});
+export const connectionIdSchema = z.strictObject({ id: z.uuid() });
+export const connectionEditSchema = connectionSettingsSchema.extend({
+  id: z.uuid(),
+  revision: z.int().positive(),
+});
+export type ConnectionSettings = z.infer<typeof connectionSettingsSchema>;
+
+export const connectionRemoveSchema = connectionIdSchema.extend({
+  revision: z.int().positive(),
+});
+const connectionFormInputSchema = connectionSettingsSchema
+  .omit({ credential: true })
+  .extend({
+    credentialType: z.enum(["none", "bearer", "header"]),
+    headerName: z.string().max(64),
+    secret: z.string().max(4096),
+  });
+function formCredential(
+  input: z.infer<typeof connectionFormInputSchema>,
+): ConnectionSettings["credential"] {
+  if (input.credentialType === "none") {
+    return { type: "none" };
+  }
+  const credentialSecret = input.secret ? { secret: input.secret } : {};
+  if (input.credentialType === "bearer") {
+    return { type: "bearer", ...credentialSecret };
+  }
+  return { type: "header", headerName: input.headerName, ...credentialSecret };
+}
+export const connectionFormSchema = connectionFormInputSchema
+  .superRefine((input, context) => {
+    const parsed = connectionCredentialSchema.safeParse(formCredential(input));
+    if (!parsed.success) {
+      for (const issue of parsed.error.issues) {
+        context.addIssue({
+          code: "custom",
+          message: issue.message,
+          path: [issue.path[0] === "headerName" ? "headerName" : "secret"],
+        });
+      }
+    }
+  })
+  .transform((input): ConnectionSettings => {
+    const {
+      credentialType: _credentialType,
+      headerName: _headerName,
+      secret: _secret,
+      ...settings
+    } = input;
+    return { ...settings, credential: formCredential(input) };
+  });

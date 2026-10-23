@@ -6,11 +6,12 @@ import {
 } from "node:crypto";
 import { browserOwnerSetupSchema, ownerSetupSchema } from "@patchbay/contracts";
 import { isOperationError, OperationError, tryCatch } from "@patchbay/utils";
-import { hashPassword } from "better-auth/crypto";
+import { hashPassword, verifyPassword } from "better-auth/crypto";
 import { and, count, eq, gt, lt } from "drizzle-orm";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import {
   account,
+  installation,
   owner,
   ownerAttempt,
   ownerBootstrap,
@@ -211,6 +212,45 @@ export function createOwnerService(
   return {
     create,
     reserveAttempt,
+    async verifyLocalPassword(password: string) {
+      reserveAttempt("password", "stopped-local-cli");
+      const observed = recoveryOwner();
+      const credential = db
+        .select()
+        .from(account)
+        .where(eq(account.id, observed.credentialId))
+        .get();
+      const epoch = db.select().from(installation).get()?.authorityEpoch;
+      if (
+        !credential?.password ||
+        !epoch ||
+        password.length > 128 ||
+        !(await verifyPassword({ hash: credential.password, password }))
+      ) {
+        throw invalidCredentials();
+      }
+      const authority = {
+        assert() {
+          const current = recoveryOwner();
+          const currentEpoch = db
+            .select()
+            .from(installation)
+            .get()?.authorityEpoch;
+          if (
+            current.userId !== observed.userId ||
+            current.generation !== observed.generation ||
+            currentEpoch !== epoch
+          ) {
+            throw new OwnerFailure(
+              "UNAUTHORIZED",
+              "Owner authority changed. Authenticate again.",
+            );
+          }
+        },
+      };
+      authority.assert();
+      return authority;
+    },
     recoveryIdentifier() {
       return recoveryOwner().identifier;
     },
@@ -291,3 +331,5 @@ export function createOwnerService(
     },
   };
 }
+
+export type OwnerAuthority = { assert: () => void };
