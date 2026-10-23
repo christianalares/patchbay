@@ -1,20 +1,52 @@
 # Patchbay
 
-Patchbay is a self-hosted MCP toolbox for named external-service Connections, shared through live Access Group policies. One server provides a browser dashboard, management endpoints, and an MCP interface, with CLI administration.
+Patchbay is a self-hosted MCP toolbox for named external-service Connections, shared through live Access Group policies. One server will provide a browser dashboard, management endpoints, and an MCP interface, with CLI administration.
 
-The v1 specification and delivery plan are approved and published. This repository currently contains the design, accepted code conventions, and implementation handoff; application implementation starts with the published decision/implementation frontier.
+The first slice starts one durable installation and reports its readiness and owner-setup status in the browser and CLI. Owner login, Connection management, MCP/OAuth, native service control, and container packaging follow their published issues.
 
-## Start building
+## Run locally
 
-Read [AGENTS.md](AGENTS.md) and the [implementation handoff](docs/design/v1-implementation-handoff.md). `CLAUDE.md` links to the same agent instructions.
+Use Node.js 24.15–24.x (development patch in `.node-version`) and pnpm 12.6.0.
 
-Start with [D1 — installation and durability contract](https://github.com/christianalares/patchbay/issues/2), then [T1 — start and inspect one installation](https://github.com/christianalares/patchbay/issues/10) once its blocker is resolved. The handoff contains a suggested new-session prompt and the complete issue index.
+```sh
+pnpm install --frozen-lockfile
+pnpm build
+pnpm patchbay serve --data-dir "$HOME/.patchbay" --port 3000
+```
+
+Open [localhost:3000](http://localhost:3000). In another terminal:
+
+```sh
+pnpm patchbay status --url http://localhost:3000
+pnpm patchbay status --url http://localhost:3000 --json
+pnpm patchbay --help
+```
+
+Stop the foreground server with Ctrl-C. Starting with the same directory preserves its identity, creation time, and key. Defaults and failure/recovery behavior are defined in the [installation contract](docs/design/installation-contract.md).
+
+Flags override `PATCHBAY_DATA_DIR`, `PATCHBAY_HOST`, `PATCHBAY_PORT`, and `PATCHBAY_ORIGIN`. A non-loopback bind requires an explicit origin, for example `--host 0.0.0.0 --origin https://patchbay.example`. The operator supplies network exposure and HTTPS. Use one active server per private, durable data directory; retain both SQLite and its installation key. No owner-setup action is available in this initial status slice.
+
+## Verify and assemble
+
+```sh
+pnpm exec playwright install chromium
+pnpm typecheck
+pnpm lint
+pnpm test
+pnpm release
+```
+
+`pnpm test` builds the workspace and runs real CLI/HTTP/browser integration tests with temporary durable state. `pnpm test:installation --grep 'a restart'` runs a targeted test against an existing build.
+
+`pnpm release` assembles `release/patchbay-0.1.0-<os>-<arch>/` and a matching `.tar.gz`, including `bin/patchbay`, the server, dashboard assets, migrations, and production dependencies. Assembly replaces the generated artifact for that version/platform. Keep installation data outside `release/`. Extract and keep the entire directory together; Node is required, pnpm is not required at runtime. Assemble on the target OS/architecture for the native SQLite dependency. Only the recorded macOS arm64 host has been verified so far; Linux/x64, native service, Docker, and cloud acceptance remain separate gates.
 
 ## Planning and conventions
 
-- [Published v1 specification](https://github.com/christianalares/patchbay/issues/1) and [local mirror](docs/design/v1-spec.md).
-- [Approved vertical implementation breakdown](docs/design/v1-ticket-breakdown.md).
-- [Domain glossary](CONTEXT.md) and [architectural decisions](docs/adr).
-- [Delivery workflow](docs/agents/workflow.md) and [GitHub tracker conventions](docs/agents/issue-tracker.md).
+Read [AGENTS.md](AGENTS.md), the [implementation handoff](docs/design/v1-implementation-handoff.md), and the [delivery workflow](docs/agents/workflow.md) before selecting work. Live GitHub blockers are canonical.
 
-The accepted direction is a pnpm/Turborepo workspace, TanStack Start dashboard, shared backend services behind Start/Hono/MCP adapters, and SQLite through Drizzle with durable installation state. Detailed runtime and release contracts remain explicit decision gates.
+- [Published v1 specification](https://github.com/christianalares/patchbay/issues/1) and [local mirror](docs/design/v1-spec.md).
+- [Approved issue breakdown](docs/design/v1-ticket-breakdown.md).
+- [Domain glossary](CONTEXT.md), [ADRs](docs/adr), and [installation contract](docs/design/installation-contract.md).
+- [T1 delivery and verification](docs/design/t1-delivery.md).
+
+The workspace uses pnpm/Turborepo, TanStack Start/Query with Mira/Base UI primitives, Hono, shared services, browser-safe contracts, and SQLite through Drizzle. These boundaries do not imply independently deployed services. Real provider/client checks, owner UX acceptance, and macOS login/reboot checks remain separate from automated results.

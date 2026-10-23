@@ -1,0 +1,348 @@
+import { once } from "node:events";
+import {
+  access,
+  chmod,
+  readdir,
+  readFile,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
+import { createServer as createHttpServer } from "node:http";
+import { createServer } from "node:net";
+import { join } from "node:path";
+import Database from "better-sqlite3";
+import { expect, test } from "./installation.js";
+
+test("the dashboard and CLI inspect the same ready installation requiring setup", async ({
+  installation,
+  page,
+}) => {
+  const server = installation.serve();
+  await server.ready();
+  const status = await installation.status();
+  expect(status).toEqual({
+    ready: true,
+    setup: "required",
+    installationId: expect.any(String),
+    createdAt: expect.any(String),
+  });
+
+  const result = await installation
+    .launch(["status", "--url", installation.url, "--json"])
+    .result();
+  expect(result.code).toBe(0);
+  expect(result.stderr).toBe("");
+  expect(JSON.parse(result.stdout)).toEqual(status);
+
+  await page.goto(installation.url);
+  await expect(
+    page.getByRole("heading", { name: "Installation status" }),
+  ).toBeVisible();
+  await expect(page.getByText("Ready", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText("Owner setup required", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByText(status.installationId, { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText(status.createdAt, { exact: true })).toBeVisible();
+
+  const exit = await server.stop();
+  expect(exit[0]).toBe(0);
+});
+
+test("a corrupt database fails with recovery guidance and is never reset", async ({
+  installation,
+}) => {
+  const server = installation.serve();
+  await server.ready();
+  const before = await installation.status();
+  await server.stop();
+  const path = join(installation.dataDir, "patchbay.sqlite");
+  const original = await readFile(path);
+  const damaged = Buffer.from("not a SQLite database");
+  await writeFile(path, damaged);
+  const result = await installation.serve().result();
+  expect(result.code).toBe(1);
+  expect(JSON.parse(result.stderr).error.code).toBe("STATE_INCOMPATIBLE");
+  expect(await readFile(path)).toEqual(damaged);
+
+  await writeFile(path, original);
+  const recovered = installation.serve();
+  await recovered.ready();
+  expect(await installation.status()).toEqual(before);
+});
+
+test("status reports unreachable or failed servers as structured failures without echoing their bodies", async ({
+  installation,
+}) => {
+  const unavailable = await installation
+    .launch(["status", "--url", installation.url, "--json"])
+    .result();
+  expect(unavailable.code).toBe(1);
+  expect(unavailable.stdout).toBe("");
+  expect(JSON.parse(unavailable.stderr).error.code).toBe("STATUS_UNAVAILABLE");
+
+  const failed = createHttpServer((_request, response) => {
+    response.writeHead(503, { "content-type": "application/json" });
+    response.end(
+      JSON.stringify({
+        ready: true,
+        setup: "required",
+        installationId: "123e4567-e89b-42d3-a456-426614174000",
+        createdAt: "2026-10-23T00:00:00.000Z",
+        secret: "upstream-private-body",
+      }),
+    );
+  });
+  failed.listen(installation.port, "127.0.0.1");
+  await once(failed, "listening");
+
+  try {
+    const result = await installation
+      .launch(["status", "--url", installation.url, "--json"])
+      .result();
+    expect(result.code).toBe(1);
+    expect(result.stdout).toBe("");
+    expect(JSON.parse(result.stderr).error.code).toBe("STATUS_UNAVAILABLE");
+    expect(result.stderr).not.toContain("upstream-private-body");
+  } finally {
+    failed.close();
+    await once(failed, "close");
+  }
+});
+
+test("incompatible migration history is refused and the valid snapshot remains recoverable", async ({
+  installation,
+}) => {
+  const server = installation.serve();
+  await server.ready();
+  const before = await installation.status();
+  await server.stop();
+  const path = join(installation.dataDir, "patchbay.sqlite");
+  const original = await readFile(path);
+
+  // Operator fault injection, not a database assertion: simulate a newer release and edited history.
+  for (const damage of [
+    "UPDATE __drizzle_migrations SET created_at = 9999999999999",
+    "UPDATE __drizzle_migrations SET hash = 'changed'",
+    "DELETE FROM __drizzle_migrations",
+  ]) {
+    const database = new Database(path);
+    database.exec(damage);
+    database.close();
+    const result = await installation.serve().result();
+    expect(result.code).toBe(1);
+    expect(JSON.parse(result.stderr).error.code).toBe("STATE_INCOMPATIBLE");
+    await writeFile(path, original);
+  }
+
+  const recovered = installation.serve();
+  await recovered.ready();
+  expect(await installation.status()).toEqual(before);
+});
+
+test("a busy port returns a safe failure and the installation can start after it is released", async ({
+  installation,
+}) => {
+  const initial = installation.serve();
+  await initial.ready();
+  const before = await installation.status();
+  await initial.stop();
+  const occupant = createServer();
+  occupant.listen(installation.port, "127.0.0.1");
+  await once(occupant, "listening");
+
+  try {
+    const result = await installation.serve().result();
+    expect(result.code).toBe(1);
+    expect(JSON.parse(result.stderr).error).toEqual({
+      code: "LISTEN_FAILED",
+      message:
+        "Could not listen on the configured host/port. Stop the process using that port, choose --port, or check --host and local permissions.",
+    });
+  } finally {
+    occupant.close();
+    await once(occupant, "close");
+  }
+
+  const recovered = installation.serve();
+  await recovered.ready();
+  expect(await installation.status()).toEqual(before);
+});
+
+test("insecure or symlinked storage is refused without changing the referenced file", async ({
+  installation,
+}) => {
+  const server = installation.serve();
+  await server.ready();
+  await server.stop();
+  await chmod(installation.dataDir, 0o755);
+  const insecure = await installation.serve().result();
+  expect(insecure.code).toBe(1);
+  expect(JSON.parse(insecure.stderr).error.code).toBe("STORAGE_UNSAFE");
+  await chmod(installation.dataDir, 0o700);
+
+  const external = join(installation.directory, "external-key");
+  await writeFile(external, Buffer.alloc(32, 9), { mode: 0o600 });
+  const keyPath = join(installation.dataDir, "installation.key");
+  const key = await readFile(keyPath);
+  await rm(keyPath);
+  await symlink(external, keyPath);
+  const linked = await installation.serve().result();
+  expect(linked.code).toBe(1);
+  expect(JSON.parse(linked.stderr).error.code).toBe("STORAGE_UNSAFE");
+  expect(await readFile(external)).toEqual(Buffer.alloc(32, 9));
+
+  await rm(keyPath);
+  await writeFile(keyPath, key, { mode: 0o600 });
+  const recovered = installation.serve();
+  await recovered.ready();
+});
+
+test("installation storage is private to its host account", async ({
+  installation,
+}) => {
+  const server = installation.serve();
+  await server.ready();
+  const directory = await stat(installation.dataDir);
+  expect(directory.mode & 0o777).toBe(0o700);
+
+  for (const name of await readdir(installation.dataDir)) {
+    const file = await stat(join(installation.dataDir, name));
+    expect(file.mode & 0o777, name).toBe(0o600);
+  }
+});
+
+test("non-loopback serving requires an explicit valid origin and never echoes origin secrets", async ({
+  installation,
+}) => {
+  const cases = [
+    ["--host", "0.0.0.0"],
+    ["--origin", "http://private-password@example.com"],
+    ["--origin", "https://example.com/callback"],
+    ["--origin", "ftp://example.com"],
+  ];
+
+  for (const args of cases) {
+    const result = await installation.serve(args).result();
+    expect(result.code).toBe(1);
+    const failure = JSON.parse(result.stderr).error;
+    expect(failure.code).toBe("CONFIG_INVALID");
+    expect(failure.message).toContain("origin");
+    expect(result.stderr).not.toContain("private-password");
+    await expect(access(installation.dataDir)).rejects.toThrow();
+  }
+
+  const server = installation.serve([
+    "--host",
+    "0.0.0.0",
+    "--origin",
+    "https://patchbay.example",
+  ]);
+  await server.ready();
+});
+
+test("one active server owns a data directory even when another requests a different port", async ({
+  installation,
+}) => {
+  const owner = installation.serve();
+  await owner.ready();
+  const before = await installation.status();
+
+  const second = await installation
+    .serve([
+      "--port",
+      String(installation.port === 65535 ? 65534 : installation.port + 1),
+    ])
+    .result();
+  expect(second.code).toBe(1);
+  expect(JSON.parse(second.stderr).error).toEqual({
+    code: "INSTALLATION_BUSY",
+    message:
+      "This installation is already in use. Stop its server before offline changes, or select another --data-dir.",
+  });
+  expect(await installation.status()).toEqual(before);
+
+  // Terminate the server process abruptly. Kernel locks must recover without a stale-lock override.
+  await owner.stop("SIGKILL");
+  const recovered = installation.serve();
+  await recovered.ready();
+  expect(await installation.status()).toEqual(before);
+});
+
+test("a mismatched or corrupt key fails closed and restoring the key recovers the installation", async ({
+  installation,
+}) => {
+  const server = installation.serve();
+  await server.ready();
+  const before = await installation.status();
+  await server.stop();
+  const path = join(installation.dataDir, "installation.key");
+  const original = await readFile(path);
+
+  for (const replacement of [Buffer.alloc(32, 7), Buffer.from("corrupt")]) {
+    await writeFile(path, replacement);
+    const result = await installation.serve().result();
+    expect(result.code).toBe(1);
+    expect(JSON.parse(result.stderr).error.code).toBe("KEY_UNAVAILABLE");
+    expect(result.stderr).not.toContain(replacement.toString("hex"));
+  }
+
+  await writeFile(path, original);
+  const recovered = installation.serve();
+  await recovered.ready();
+  expect(await installation.status()).toEqual(before);
+});
+
+test("an existing database never gets a replacement for a lost installation key", async ({
+  installation,
+}) => {
+  const server = installation.serve();
+  await server.ready();
+  await server.stop();
+  await rm(join(installation.dataDir, "installation.key"), { force: true });
+
+  const result = await installation.serve().result();
+  expect(result.code).toBe(1);
+  expect(JSON.parse(result.stderr).error).toEqual({
+    code: "KEY_UNAVAILABLE",
+    message:
+      "The installation key is missing or invalid. Restore the matching key or a complete backup; no replacement key was generated.",
+  });
+  await expect(
+    access(join(installation.dataDir, "installation.key")),
+  ).rejects.toThrow();
+});
+
+test("invalid ports fail with repair guidance before creating durable state", async ({
+  installation,
+}) => {
+  for (const port of ["banana", "0", "65536", "1.5"]) {
+    const result = await installation.serve(["--port", port]).result();
+    expect(result.code).toBe(1);
+    expect(JSON.parse(result.stderr)).toEqual({
+      error: {
+        code: "CONFIG_INVALID",
+        message:
+          "Port must be an integer from 1 to 65535. Set --port or PATCHBAY_PORT.",
+      },
+    });
+    await expect(access(installation.dataDir)).rejects.toThrow();
+  }
+});
+
+test("a restart reuses the durable installation instead of creating another", async ({
+  installation,
+}) => {
+  const first = installation.serve();
+  await first.ready();
+  const before = await installation.status();
+  await first.stop();
+
+  const restarted = installation.serve();
+  await restarted.ready();
+  expect(await installation.status()).toEqual(before);
+});

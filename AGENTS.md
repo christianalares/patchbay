@@ -24,7 +24,7 @@ Read the applicable guide before changing that area. Keep a single authoritative
 
 ## Working in this repository
 
-The repository currently records design decisions; there is no application scaffold or installed toolchain. The accepted conventions do not themselves authorize implementation of the full product. Exact versions, auth-library selection, package layout, page flows, and visual tuning belong to implementation planning within the agreed scope.
+The initial workspace implements foreground serving and installation status. The accepted conventions do not themselves authorize implementation of the full product. Auth-library selection, later page flows, and visual tuning remain bounded implementation work; the [installation contract](docs/design/installation-contract.md) records the settled runtime and durability decisions.
 
 For implementation sessions, read the [delivery workflow](docs/agents/workflow.md) and [implementation handoff](docs/design/v1-implementation-handoff.md). Work from the approved published issue graph and its live blockers.
 

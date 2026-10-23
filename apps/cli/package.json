@@ -1,0 +1,27 @@
+{
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "name": "@patchbay/cli",
+  "bin": {
+    "patchbay": "dist/main.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json",
+    "lint": "biome check src tests playwright.config.ts",
+    "test": "playwright test"
+  },
+  "dependencies": {
+    "@patchbay/contracts": "workspace:*",
+    "@patchbay/utils": "workspace:*"
+  },
+  "devDependencies": {
+    "@patchbay/server": "workspace:*",
+    "better-sqlite3": "13.0.3",
+    "@types/better-sqlite3": "9.6.0"
+  }
+}

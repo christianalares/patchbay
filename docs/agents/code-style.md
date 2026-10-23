@@ -23,4 +23,4 @@ Use Biome for formatting and linting, alongside strict TypeScript checks. Encode
 
 Use the selected Biome version's supported configuration. Do not copy another project's blanket rule disables or invent a lint rule that the installed tool cannot enforce. Scope generated-file exclusions narrowly.
 
-The toolchain is not installed or configured yet. These are accepted requirements for its setup, not a claim that lint or type checks currently run in this repository.
+The workspace provides `pnpm typecheck`, `pnpm lint`, and `pnpm format`; Turborepo runs package checks and Biome checks code/configuration. Generated route trees and Drizzle snapshot metadata have narrowly scoped exclusions. Documentation changes require content/link checks rather than code formatting.

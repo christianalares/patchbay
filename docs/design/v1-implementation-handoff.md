@@ -2,6 +2,8 @@
 
 The owner approved the 39-issue breakdown and requested publication and a handoff for a new implementation session on 2026-10-23. All issues are published; the application is not yet implemented.
 
+Implementation update (2026-10-23): D1 (#2) is resolved in the [accepted installation contract](installation-contract.md) and [ADR 0012](../adr/0012-installation-key-custody-and-lifecycle.md). T1 (#10) supplies the initial runnable workspace; see its [delivery record](t1-delivery.md) and live issue for current verification/review state. The index and publication status below preserve the original publication snapshot. Continue from live blockers, not that historical state.
+
 ## Read first
 
 1. Root [AGENTS.md](../../AGENTS.md), the [delivery workflow](../agents/workflow.md), and relevant architecture/dashboard/data-access/code-style guides. `CLAUDE.md` links to the same root instructions.

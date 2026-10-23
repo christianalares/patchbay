@@ -1,0 +1,107 @@
+#!/usr/bin/env node
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+import { installationStatusSchema } from "@patchbay/contracts";
+import { OperationError, tryCatch } from "@patchbay/utils";
+
+async function main() {
+  const [command, ...args] = process.argv.slice(2);
+
+  if (
+    !command ||
+    command === "--help" ||
+    command === "-h" ||
+    args.includes("--help")
+  ) {
+    process.stdout.write(`Patchbay — start and inspect one installation
+
+  patchbay serve [--data-dir PATH] [--host HOST] [--port PORT] [--origin URL]
+  patchbay status [--url URL] [--json]
+
+serve runs in the foreground; Ctrl-C stops it. Defaults: ~/.patchbay,
+127.0.0.1:3000. PATCHBAY_DATA_DIR, PATCHBAY_HOST, PATCHBAY_PORT, and
+PATCHBAY_ORIGIN provide defaults; explicit flags take precedence.
+A non-loopback host requires an explicit origin. Keep data on durable storage.
+status reads the live server and never opens its database. JSON failures go to
+stderr with a nonzero exit code. Native service management is tracked in #33.
+`);
+    return;
+  }
+
+  if (command === "serve") {
+    const entry = fileURLToPath(
+      new URL("../../server/dist/runtime/start.js", import.meta.url),
+    );
+    const child = spawn(process.execPath, [entry, ...args], {
+      stdio: "inherit",
+    });
+
+    for (const signal of ["SIGINT", "SIGTERM"] as const) {
+      process.once(signal, () => {
+        child.kill(signal);
+      });
+    }
+
+    const [code] = await once(child, "exit");
+    process.exitCode = typeof code === "number" ? code : 1;
+    return;
+  }
+
+  if (command === "status") {
+    const { values } = parseArgs({
+      args,
+      options: { url: { type: "string" }, json: { type: "boolean" } },
+    });
+    const [error, status] = await tryCatch(async () => {
+      const response = await fetch(
+        new URL(
+          "/api/installation/status",
+          values.url ?? "http://localhost:3000",
+        ),
+        { signal: AbortSignal.timeout(5_000) },
+      );
+
+      if (!response.ok) {
+        throw new Error("Status request failed");
+      }
+
+      const body: unknown = await response.json();
+      return installationStatusSchema.parse(body);
+    });
+
+    if (error) {
+      throw new OperationError(
+        "STATUS_UNAVAILABLE",
+        "Could not read installation status. Start the server and check --url, network reachability, and the server version.",
+      );
+    }
+    process.stdout.write(
+      values.json
+        ? `${JSON.stringify(status)}\n`
+        : `Ready\nOwner setup required\nInstallation: ${status.installationId}\nCreated: ${status.createdAt}\n`,
+    );
+    return;
+  }
+
+  throw new OperationError(
+    "COMMAND_INVALID",
+    "Use patchbay serve or patchbay status. Run patchbay --help for options.",
+  );
+}
+
+const [error] = await tryCatch(main);
+if (error) {
+  const failure =
+    error instanceof OperationError
+      ? error
+      : new OperationError(
+          "COMMAND_FAILED",
+          "Patchbay could not complete the command. Check that the server is running and the options are valid.",
+        );
+  process.stderr.write(
+    `${JSON.stringify({ error: { code: failure.code, message: failure.message } })}\n`,
+  );
+  process.exitCode = 1;
+}
