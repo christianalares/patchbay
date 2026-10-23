@@ -1,14 +1,17 @@
 import type { dataTagSymbol } from "@tanstack/react-query";
 import * as connections from "./connections";
 import { status } from "./installation";
+import * as management from "./management";
 import { current } from "./owner";
 
 export const queryOptions = {
   connections,
+  management,
   installation: { status },
   owner: { current },
 };
 export type QueryInput = {
+  management: { list: Parameters<typeof management.list> };
   connections: {
     list: Parameters<typeof connections.list>;
     inspect: Parameters<typeof connections.inspect>;
@@ -17,6 +20,9 @@ export type QueryInput = {
   owner: { current: Parameters<typeof current> };
 };
 export type QueryOutput = {
+  management: {
+    list: ReturnType<typeof management.list>["queryKey"][typeof dataTagSymbol];
+  };
   connections: {
     list: ReturnType<typeof connections.list>["queryKey"][typeof dataTagSymbol];
     inspect: ReturnType<

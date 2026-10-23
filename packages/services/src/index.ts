@@ -25,6 +25,7 @@ import {
   verifyPublicationIdentity,
   writePublication,
 } from "./installation-publication.js";
+import { createManagementService } from "./management.js";
 import { incompatibleState, verifyMigrationHistory } from "./migrations.js";
 import { createOwnerService } from "./owner.js";
 import { createOwnerAuthentication } from "./owner-auth.js";
@@ -141,6 +142,11 @@ export async function openInstallation(directory: string) {
     opened = true;
     return {
       owner: ownerService,
+      management: createManagementService(
+        durableDb,
+        status.installationId,
+        ownerService,
+      ),
       connections: createConnectionService(
         durableDb,
         key,

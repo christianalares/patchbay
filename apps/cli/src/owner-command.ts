@@ -1,17 +1,21 @@
 import { open } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { createInterface } from "node:readline/promises";
-import { Writable } from "node:stream";
 import { parseArgs } from "node:util";
 import { openInstallation } from "@patchbay/services";
 import { OperationError } from "@patchbay/utils";
+import { onlineOwnerCommand } from "./online-owner-command.js";
+import { passwordFromStdin, prompt } from "./terminal-input.js";
 
 const recoveryWarning =
   "Recovery revokes every Owner browser session and Management Credential. Restart the server and sign in with the replacement credentials.";
 
 export async function ownerCommand(args: string[]) {
   const [operation, ...flags] = args;
+  if (operation === "change" || operation === "logout-all") {
+    await onlineOwnerCommand(operation, flags);
+    return;
+  }
   const { values } = parseArgs({
     args: flags,
     options: {
@@ -23,6 +27,7 @@ export async function ownerCommand(args: string[]) {
       yes: { type: "boolean" },
       url: { type: "string" },
       profile: { type: "string" },
+      "cli-dir": { type: "string" },
     },
   });
   if (values.url !== undefined || values.profile !== undefined) {
@@ -156,51 +161,4 @@ export async function ownerCommand(args: string[]) {
   } finally {
     installation.close();
   }
-}
-
-async function prompt(label: string, hidden = false) {
-  if (!process.stdin.isTTY || !process.stdout.isTTY) {
-    throw new OperationError(
-      "INPUT_REQUIRED",
-      "Unattended setup requires --identifier and --password-stdin.",
-    );
-  }
-  const output = hidden
-    ? new Writable({
-        write(_chunk, _encoding, callback) {
-          callback();
-        },
-      })
-    : process.stdout;
-  const terminal = createInterface({
-    input: process.stdin,
-    output,
-    terminal: true,
-  });
-  try {
-    if (hidden) {
-      process.stdout.write(label);
-    }
-    const value = await terminal.question(hidden ? "" : label);
-    if (hidden) {
-      process.stdout.write("\n");
-    }
-    return value;
-  } finally {
-    terminal.close();
-  }
-}
-
-async function passwordFromStdin() {
-  let input = "";
-  for await (const chunk of process.stdin) {
-    input += chunk.toString();
-    if (input.length > 1024) {
-      throw new OperationError(
-        "INPUT_INVALID",
-        "Supply one password of 15–128 characters through stdin.",
-      );
-    }
-  }
-  return input.replace(/\r?\n$/, "");
 }

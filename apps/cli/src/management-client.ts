@@ -1,0 +1,360 @@
+import { constants } from "node:fs";
+import { lstat, mkdir, open, unlink } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
+import {
+  failureSchema,
+  installationStatusSchema,
+  ownerSummarySchema,
+} from "@patchbay/contracts";
+import { OperationError, tryCatch } from "@patchbay/utils";
+import { z } from "zod";
+
+const profileSchema = z.object({
+  origin: z.url(),
+  installationId: z.uuid(),
+  token: z.string().regex(/^pb_manage_[a-f0-9]{32}\.[A-Za-z0-9_-]{43}$/),
+  allowInsecureHttp: z.boolean(),
+});
+export type TargetFlags = {
+  url?: string;
+  profile?: string;
+  "cli-dir"?: string;
+  "allow-insecure-http"?: boolean;
+};
+export const targetOptions = {
+  url: { type: "string" },
+  profile: { type: "string" },
+  "cli-dir": { type: "string" },
+  "allow-insecure-http": { type: "boolean" },
+} as const;
+
+function canonicalOrigin(value: string, insecure: boolean) {
+  const url = URL.canParse(value) ? new URL(value) : null;
+  if (
+    !url ||
+    !["http:", "https:"].includes(url.protocol) ||
+    url.username ||
+    url.password ||
+    url.pathname !== "/" ||
+    url.search ||
+    url.hash
+  ) {
+    throw new OperationError(
+      "TARGET_INVALID",
+      "Choose an exact HTTP(S) origin without credentials, path, query or fragment.",
+    );
+  }
+  const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+  if (url.protocol === "http:" && !loopback && !insecure) {
+    throw new OperationError(
+      "INSECURE_TARGET",
+      "This HTTP target transmits secrets without TLS. Enroll explicitly with --allow-insecure-http only if intended.",
+    );
+  }
+  return url.origin;
+}
+function profileName(value?: string) {
+  const name = value ?? "default";
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(name)) {
+    throw new OperationError(
+      "PROFILE_INVALID",
+      "Use a profile name of 1–64 letters, digits, underscores or hyphens.",
+    );
+  }
+  return name;
+}
+async function privateDirectory(path?: string, create = false) {
+  const directory = resolve(path ?? join(homedir(), ".patchbay-cli"));
+  if (create) {
+    const [error] = await tryCatch(() => mkdir(directory, { mode: 0o700 }));
+    if (error && !("code" in error && error.code === "EEXIST")) {
+      throw new OperationError(
+        "PROFILE_UNAVAILABLE",
+        "Create the CLI directory under a private writable parent directory.",
+      );
+    }
+  }
+  const [error, info] = await tryCatch(() => lstat(directory));
+  if (
+    error ||
+    !info.isDirectory() ||
+    info.isSymbolicLink() ||
+    (info.mode & 0o777) !== 0o700 ||
+    (process.getuid && info.uid !== process.getuid())
+  ) {
+    throw new OperationError(
+      "PROFILE_UNSAFE",
+      "CLI storage must be an owned directory with mode0700 and no symlink.",
+    );
+  }
+  return directory;
+}
+async function readProfile(flags: TargetFlags) {
+  const directory = await privateDirectory(flags["cli-dir"]);
+  const path = join(directory, `${profileName(flags.profile)}.json`);
+  const [error, file] = await tryCatch(() =>
+    open(path, constants.O_RDONLY | constants.O_NOFOLLOW),
+  );
+  if (error) {
+    throw new OperationError(
+      "PROFILE_UNAVAILABLE",
+      "Enroll this profile using auth login, or check private CLI storage.",
+    );
+  }
+  try {
+    const info = await file.stat();
+    if (
+      !info.isFile() ||
+      info.nlink !== 1 ||
+      (info.mode & 0o777) !== 0o600 ||
+      info.size > 4096 ||
+      (process.getuid && info.uid !== process.getuid())
+    ) {
+      throw new OperationError(
+        "PROFILE_UNSAFE",
+        "CLI profiles must be owned regular mode0600 files without hardlinks or symlinks.",
+      );
+    }
+    const text = await file.readFile("utf8");
+    const [parseError, saved] = await tryCatch(() =>
+      profileSchema.parse(JSON.parse(text)),
+    );
+    if (parseError) {
+      throw new OperationError(
+        "PROFILE_INVALID",
+        "This profile is invalid. Remove it and enroll a new credential.",
+      );
+    }
+    return { ...saved, path };
+  } finally {
+    await file.close();
+  }
+}
+async function publicStatus(origin: string) {
+  const [error, response] = await tryCatch(() =>
+    fetch(`${origin}/api/installation/status`, {
+      redirect: "manual",
+      signal: AbortSignal.timeout(3000),
+    }),
+  );
+  if (error) {
+    throw unreachable();
+  }
+  if (!response.ok) {
+    throw new OperationError(
+      "TARGET_UNAVAILABLE",
+      "Target status is unavailable or redirected. Check the exact origin; no credential was sent.",
+    );
+  }
+  const [parseError, status] = await tryCatch(async () => {
+    const input: unknown = await response.json();
+    return installationStatusSchema.parse(input);
+  });
+  if (parseError) {
+    throw new OperationError(
+      "TARGET_INVALID",
+      "Target did not return a valid Patchbay installation status.",
+    );
+  }
+  return status;
+}
+async function authenticatedRequest(
+  profile: typeof profileSchema._output,
+  path: string,
+  method = "GET",
+  input?: unknown,
+) {
+  const status = await publicStatus(profile.origin);
+  if (status.installationId !== profile.installationId) {
+    throw new OperationError(
+      "INSTALLATION_CHANGED",
+      "This origin now serves a different installation. No credential was sent. Enroll a new profile after checking the target.",
+    );
+  }
+  const [error, response] = await tryCatch(() =>
+    fetch(`${profile.origin}/api/management/v1/${path}`, {
+      method,
+      redirect: "manual",
+      headers: {
+        Authorization: `Bearer ${profile.token}`,
+        ...(method !== "GET" ? { "Content-Type": "application/json" } : {}),
+      },
+      ...(method === "GET" ? {} : { body: JSON.stringify(input ?? {}) }),
+      signal: AbortSignal.timeout(15_000),
+    }),
+  );
+  if (error) {
+    throw unreachable();
+  }
+  if (response.status >= 300 && response.status < 400) {
+    throw new OperationError(
+      "TARGET_REDIRECTED",
+      "Authenticated redirects are refused. Enroll the exact configured origin.",
+    );
+  }
+  const [parseError, result] = await tryCatch(
+    (): Promise<unknown> => response.json(),
+  );
+  if (!response.ok) {
+    const failure = failureSchema.safeParse(result);
+    const code =
+      failure.success && /^[A-Z_]{1,64}$/.test(failure.data.error.code)
+        ? failure.data.error.code
+        : "MANAGEMENT_FAILED";
+    const message =
+      response.status === 401
+        ? "Management Credential is invalid, expired or revoked. Enroll again from Settings → CLI access."
+        : response.status === 429
+          ? "Password verification is throttled. Wait five minutes before trying again."
+          : "Management operation failed. Check current settings, revision and any required current-password proof.";
+    throw new OperationError(code, message);
+  }
+  if (parseError) {
+    throw new OperationError(
+      "TARGET_INVALID",
+      "Target returned an invalid management response.",
+    );
+  }
+  return result;
+}
+export async function managementClient(flags: TargetFlags) {
+  const environmentToken = process.env.PATCHBAY_MANAGEMENT_TOKEN;
+  let profile: typeof profileSchema._output;
+  if (environmentToken !== undefined) {
+    if (!flags.url || flags.profile) {
+      throw new OperationError(
+        "TARGET_REQUIRED",
+        "PATCHBAY_MANAGEMENT_TOKEN requires an explicit --url and no saved profile.",
+      );
+    }
+    const origin = canonicalOrigin(
+      flags.url,
+      flags["allow-insecure-http"] === true,
+    );
+    const status = await publicStatus(origin);
+    const parsed = profileSchema.safeParse({
+      origin,
+      installationId: status.installationId,
+      token: environmentToken,
+      allowInsecureHttp: flags["allow-insecure-http"] === true,
+    });
+    if (!parsed.success) {
+      throw new OperationError(
+        "UNAUTHORIZED",
+        "Supply a valid Management Credential through the environment or enroll a private profile.",
+      );
+    }
+    profile = parsed.data;
+  } else {
+    const saved = await readProfile(flags);
+    if (
+      flags.url &&
+      canonicalOrigin(flags.url, saved.allowInsecureHttp) !== saved.origin
+    ) {
+      throw new OperationError(
+        "TARGET_MISMATCH",
+        "A saved credential cannot be sent to a different origin. Enroll a separate profile for that target.",
+      );
+    }
+    canonicalOrigin(saved.origin, saved.allowInsecureHttp);
+    profile = saved;
+  }
+  return {
+    request(path: string, method = "GET", input?: unknown) {
+      return authenticatedRequest(profile, path, method, input);
+    },
+  };
+}
+export async function enrollProfile(flags: TargetFlags, token: string) {
+  if (!flags.url) {
+    throw new OperationError(
+      "TARGET_REQUIRED",
+      "auth login requires --url and a Management Credential from Settings → CLI access.",
+    );
+  }
+  const origin = canonicalOrigin(
+    flags.url,
+    flags["allow-insecure-http"] === true,
+  );
+  const status = await publicStatus(origin);
+  const parsed = profileSchema.safeParse({
+    origin,
+    installationId: status.installationId,
+    token,
+    allowInsecureHttp: flags["allow-insecure-http"] === true,
+  });
+  if (!parsed.success) {
+    throw new OperationError(
+      "UNAUTHORIZED",
+      "Enter a Management Credential from Settings → CLI access.",
+    );
+  }
+  const result = await authenticatedRequest(parsed.data, "owner");
+  const summary = ownerSummarySchema.safeParse(result);
+  if (
+    !summary.success ||
+    summary.data.installationId !== status.installationId
+  ) {
+    throw new OperationError(
+      "TARGET_INVALID",
+      "Target owner authority does not match its installation status.",
+    );
+  }
+  const directory = await privateDirectory(flags["cli-dir"], true);
+  const path = join(directory, `${profileName(flags.profile)}.json`);
+  const [fileError, file] = await tryCatch(() => open(path, "wx", 0o600));
+  if (fileError) {
+    throw new OperationError(
+      "PROFILE_EXISTS",
+      "The profile already exists or cannot be created. Use auth logout before replacing it.",
+    );
+  }
+  try {
+    await file.writeFile(`${JSON.stringify(parsed.data)}\n`);
+    await file.sync();
+  } finally {
+    await file.close();
+  }
+  return {
+    enrolled: true,
+    profile: profileName(flags.profile),
+    origin,
+    installationId: status.installationId,
+    allowInsecureHttp: parsed.data.allowInsecureHttp,
+  };
+}
+export async function logoutProfile(flags: TargetFlags) {
+  const saved = await readProfile(flags);
+  if (
+    flags.url &&
+    canonicalOrigin(flags.url, saved.allowInsecureHttp) !== saved.origin
+  ) {
+    throw new OperationError(
+      "TARGET_MISMATCH",
+      "Choose the enrolled profile origin to revoke this credential.",
+    );
+  }
+  canonicalOrigin(saved.origin, saved.allowInsecureHttp);
+  const [error] = await tryCatch(async () => {
+    await authenticatedRequest(
+      saved,
+      `credentials/${saved.token.slice(10, 42)}/revoke`,
+      "POST",
+    );
+  });
+  await unlink(saved.path);
+  if (error) {
+    throw new OperationError(
+      "REVOCATION_UNCONFIRMED",
+      "Local credential erased; remote revocation is unconfirmed. Revoke it in Settings → CLI access when the target is available.",
+    );
+  }
+  return { loggedOut: true, remoteRevoked: true };
+}
+function unreachable() {
+  return new OperationError(
+    "TARGET_UNAVAILABLE",
+    "Could not reach the target with normal TLS verification. Check the exact origin, certificate and network.",
+  );
+}

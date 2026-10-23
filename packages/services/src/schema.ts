@@ -56,6 +56,19 @@ export const ownerAttempt = sqliteTable(
   },
 );
 
+export const managementCredential = sqliteTable("management_credential", {
+  id: text().primaryKey(),
+  digest: text().notNull(),
+  ownerId: text("owner_id").notNull(),
+  ownerGeneration: integer("owner_generation").notNull(),
+  authorityEpoch: text("authority_epoch").notNull(),
+  label: text().notNull(),
+  createdAt: integer("created_at").notNull(),
+  expiresAt: integer("expires_at").notNull(),
+  revokedAt: integer("revoked_at"),
+  lastUsedAt: integer("last_used_at"),
+});
+
 export const connection = sqliteTable("connection", {
   id: text().primaryKey(),
   name: text().notNull(),

@@ -6,7 +6,9 @@ import { parseArgs } from "node:util";
 import { installationStatusSchema } from "@patchbay/contracts";
 import { isOperationError, OperationError, tryCatch } from "@patchbay/utils";
 
+import { authCommand } from "./auth-command.js";
 import { connectionCommand } from "./connection-command.js";
+import { credentialCommand } from "./credential-command.js";
 import { ownerCommand } from "./owner-command.js";
 
 async function main() {
@@ -22,10 +24,15 @@ async function main() {
 
   patchbay serve [--data-dir PATH] [--host HOST] [--port PORT] [--origin URL]
   patchbay status [--url URL] [--json]
+  patchbay auth login --url URL --profile NAME [--token-stdin] [--allow-insecure-http] [--cli-dir PATH] [--json]
+  patchbay auth logout [--profile NAME] [--cli-dir PATH] [--json]
+  patchbay credential create|list|revoke --profile NAME [--input-stdin] [--id ID] [--output NEW_PRIVATE_FILE] [--json]
+  patchbay owner change|logout-all --profile NAME [--input-stdin] [--json]
   patchbay owner setup [--data-dir PATH] [--identifier EMAIL] [--password-stdin] [--json]
   patchbay owner bootstrap [--data-dir PATH] [--output NEW_PRIVATE_FILE] [--json]
   patchbay owner recover --data-dir PATH [--identifier EMAIL] [--yes --password-stdin] [--json]
   patchbay connection create|list|inspect|edit|probe|remove --data-dir PATH --input-stdin [--id UUID] [--json]
+  patchbay connection create|list|inspect|edit|probe|remove --profile NAME [--input-stdin] [--id UUID] [--json]
 
 serve runs in the foreground; Ctrl-C stops it. Defaults: ~/.patchbay,
 127.0.0.1:3000. PATCHBAY_DATA_DIR, PATCHBAY_HOST, PATCHBAY_PORT, and
@@ -42,7 +49,7 @@ Unattended recovery requires --yes --password-stdin; passwords are never argv
 or environment inputs. Recovery accepts no --url or remote profile and issues
 no session or token. A missing installation key requires a complete backup.
 
-Connection commands require a stopped server and current Owner password per
+Stopped-local Connection commands require a stopped server and current Owner password per
 command. --input-stdin reads bounded JSON: {"password":"...","connection":{...}}
 for create/edit, {"password":"..."} for list/inspect/probe, or
 {"password":"...","revision":N} for remove. inspect/edit/probe/remove need --id.
@@ -50,7 +57,38 @@ Edit's connection includes the current revision. Never put passwords or saved
 upstream secrets in arguments or environment variables. All receipts are JSON
 without secrets. Saved credential values cannot be read back; omit the secret
 on edit to retain an unchanged binding. See README for Connection settings.
+
+Online commands use the running server and a Management Credential created in
+Settings → CLI access, then auth login. Profiles bind the exact origin and
+installation ID; default private storage is ~/.patchbay-cli (override --cli-dir).
+Never put tokens in argv. --token-stdin reads a token, not an Owner password.
+PATCHBAY_MANAGEMENT_TOKEN works only with an explicit --url and no profile.
+Non-loopback HTTP transmits secrets without TLS and requires an explicit
+--allow-insecure-http for that enrollment/profile. TLS verification stays on;
+redirects are refused. auth logout erases locally and revokes remotely; an
+outage erases locally but reports remote revocation as unconfirmed.
+
+Online list/inspect/probe need no input. Create/edit use {"connection":{...}};
+remove uses {"revision":N}. Use --input-stdin for bounded JSON, without Owner
+password. Credential create takes {"label":"Laptop","days":30,"password":"..."}
+and shows its token once in a terminal or a new private --output file. Ordinary
+JSON excludes that token. Credential revoke needs --id from credential list.
+Owner change takes {"identifier":"...","password":"NEW","currentPassword":"..."}
+and revokes every Owner browser session/Management Credential; sign in again.
+owner logout-all signs out browsers while keeping Management Credentials valid.
+Every online command accepts --cli-dir and an enrolled --profile, or explicit
+--url with PATCHBAY_MANAGEMENT_TOKEN. Recovery/host service controls stay local.
 `);
+    return;
+  }
+
+  if (command === "credential") {
+    await credentialCommand(args);
+    return;
+  }
+
+  if (command === "auth") {
+    await authCommand(args);
     return;
   }
 
@@ -121,7 +159,7 @@ on edit to retain an unchanged binding. See README for Connection settings.
 
   throw new OperationError(
     "COMMAND_INVALID",
-    "Use patchbay serve or patchbay status. Run patchbay --help for options.",
+    "Run patchbay --help for serving, status, Owner access, auth profiles, credentials and Connection commands.",
   );
 }
 

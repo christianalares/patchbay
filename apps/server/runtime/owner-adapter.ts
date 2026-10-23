@@ -79,8 +79,45 @@ export function createOwnerAdapter(installation: Installation, origin: string) {
     return ownerSession.currentOwner(proof);
   }
 
+  async function authorizeManagement(headers: Headers, mutation = false) {
+    assertAuthority(headers);
+    const bearer = headers.get("authorization");
+    if (bearer !== null) {
+      if (headers.has("cookie") || !/^Bearer [^ ,]+$/.test(bearer)) {
+        throw new OwnerFailure(
+          "UNAUTHORIZED",
+          "Use exactly one Management Credential without a browser cookie.",
+        );
+      }
+      if (
+        mutation &&
+        headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() !==
+          "application/json"
+      ) {
+        throw forbidden();
+      }
+      return installation.management.authenticate(bearer.slice(7));
+    }
+    if (mutation) {
+      assertBrowserMutation(headers);
+    }
+    const proof = await readSessionProof(headers);
+    const authority = {
+      assert() {
+        ownerSession.currentOwner(proof);
+      },
+    };
+    authority.assert();
+    return { authority, credential: null };
+  }
+
   return {
     assertAuthority,
+    authorizeManagement,
+    async managementOwner(headers: Headers) {
+      const { authority, credential } = await authorizeManagement(headers);
+      return { ...installation.owner.summary(authority), credential };
+    },
     assertBrowserMutation,
     async authorize(headers: Headers) {
       const proof = await readSessionProof(headers);

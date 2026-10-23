@@ -13,6 +13,7 @@ import { Route as ProtectedRouteRouteImport } from './routes/_protected/route'
 import { Route as PublicRouteRouteImport } from './routes/_public/route'
 import { Route as PublicIndexRouteImport } from './routes/_public/index'
 import { Route as ProtectedConnectionsIndexRouteImport } from './routes/_protected/connections/index'
+import { Route as ProtectedSettingsIndexRouteImport } from './routes/_protected/settings/index'
 import { Route as PublicLoginIndexRouteImport } from './routes/_public/login/index'
 import { Route as PublicRecoveryIndexRouteImport } from './routes/_public/recovery/index'
 import { Route as PublicSetupIndexRouteImport } from './routes/_public/setup/index'
@@ -36,6 +37,11 @@ const ProtectedConnectionsIndexRoute =
     path: '/connections/',
     getParentRoute: () => ProtectedRouteRoute,
   } as any)
+const ProtectedSettingsIndexRoute = ProtectedSettingsIndexRouteImport.update({
+  id: '/settings/',
+  path: '/settings/',
+  getParentRoute: () => ProtectedRouteRoute,
+} as any)
 const PublicLoginIndexRoute = PublicLoginIndexRouteImport.update({
   id: '/login/',
   path: '/login/',
@@ -55,6 +61,7 @@ const PublicSetupIndexRoute = PublicSetupIndexRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof PublicIndexRoute
   '/connections/': typeof ProtectedConnectionsIndexRoute
+  '/settings/': typeof ProtectedSettingsIndexRoute
   '/login/': typeof PublicLoginIndexRoute
   '/recovery/': typeof PublicRecoveryIndexRoute
   '/setup/': typeof PublicSetupIndexRoute
@@ -62,6 +69,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof PublicIndexRoute
   '/connections': typeof ProtectedConnectionsIndexRoute
+  '/settings': typeof ProtectedSettingsIndexRoute
   '/login': typeof PublicLoginIndexRoute
   '/recovery': typeof PublicRecoveryIndexRoute
   '/setup': typeof PublicSetupIndexRoute
@@ -72,21 +80,24 @@ export interface FileRoutesById {
   '/_public': typeof PublicRouteRouteWithChildren
   '/_public/': typeof PublicIndexRoute
   '/_protected/connections/': typeof ProtectedConnectionsIndexRoute
+  '/_protected/settings/': typeof ProtectedSettingsIndexRoute
   '/_public/login/': typeof PublicLoginIndexRoute
   '/_public/recovery/': typeof PublicRecoveryIndexRoute
   '/_public/setup/': typeof PublicSetupIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/connections/' | '/login/' | '/recovery/' | '/setup/'
+  fullPaths:
+    '/' | '/connections/' | '/settings/' | '/login/' | '/recovery/' | '/setup/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/connections' | '/login' | '/recovery' | '/setup'
+  to: '/' | '/connections' | '/settings' | '/login' | '/recovery' | '/setup'
   id:
     | '__root__'
     | '/_protected'
     | '/_public'
     | '/_public/'
     | '/_protected/connections/'
+    | '/_protected/settings/'
     | '/_public/login/'
     | '/_public/recovery/'
     | '/_public/setup/'
@@ -127,6 +138,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProtectedConnectionsIndexRouteImport
       parentRoute: typeof ProtectedRouteRoute
     }
+    '/_protected/settings/': {
+      id: '/_protected/settings/'
+      path: '/settings'
+      fullPath: '/settings/'
+      preLoaderRoute: typeof ProtectedSettingsIndexRouteImport
+      parentRoute: typeof ProtectedRouteRoute
+    }
     '/_public/login/': {
       id: '/_public/login/'
       path: '/login'
@@ -153,10 +171,12 @@ declare module '@tanstack/react-router' {
 
 interface ProtectedRouteRouteChildren {
   ProtectedConnectionsIndexRoute: typeof ProtectedConnectionsIndexRoute
+  ProtectedSettingsIndexRoute: typeof ProtectedSettingsIndexRoute
 }
 
 const ProtectedRouteRouteChildren: ProtectedRouteRouteChildren = {
   ProtectedConnectionsIndexRoute: ProtectedConnectionsIndexRoute,
+  ProtectedSettingsIndexRoute: ProtectedSettingsIndexRoute,
 }
 
 const ProtectedRouteRouteWithChildren = ProtectedRouteRoute._addFileChildren(

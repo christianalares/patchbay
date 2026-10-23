@@ -193,6 +193,9 @@ importers:
       '@patchbay/utils':
         specifier: workspace:*
         version: link:../../packages/utils
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
     devDependencies:
       '@patchbay/server':
         specifier: workspace:*

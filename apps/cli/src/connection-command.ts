@@ -2,13 +2,16 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { openInstallation } from "@patchbay/services";
-import { OperationError, tryCatch } from "@patchbay/utils";
+import { OperationError } from "@patchbay/utils";
+import { managementClient, targetOptions } from "./management-client.js";
+import { readJsonInput } from "./terminal-input.js";
 
 export async function connectionCommand(args: string[]) {
   const [operation, ...flags] = args;
   const { values } = parseArgs({
     args: flags,
     options: {
+      ...targetOptions,
       "data-dir": {
         type: "string",
       },
@@ -21,20 +24,52 @@ export async function connectionCommand(args: string[]) {
       json: {
         type: "boolean",
       },
-      url: {
-        type: "string",
-      },
-      profile: {
-        type: "string",
-      },
     },
   });
 
-  if (values.url !== undefined || values.profile !== undefined) {
-    throw new OperationError(
-      "LOCAL_ONLY",
-      "Connection commands require the private local --data-dir and a stopped server. Online management is unavailable in this build.",
-    );
+  if (
+    values.url !== undefined ||
+    values.profile !== undefined ||
+    process.env.PATCHBAY_MANAGEMENT_TOKEN !== undefined
+  ) {
+    if (values["data-dir"]) {
+      throw new OperationError(
+        "TARGET_INVALID",
+        "Choose either stopped-local --data-dir or an online target/profile.",
+      );
+    }
+    const client = await managementClient(values);
+    let input: unknown = {};
+    if (values["input-stdin"]) {
+      input = await readJsonInput();
+    }
+    if (typeof input !== "object" || input === null) {
+      throw new OperationError("INPUT_INVALID", "Supply a JSON object.");
+    }
+    let result: unknown;
+    const path = values.id
+      ? `connections/${encodeURIComponent(values.id)}`
+      : "connections";
+    if (operation === "list" && !values.id) {
+      result = await client.request(path);
+    } else if (operation === "inspect" && values.id) {
+      result = await client.request(path);
+    } else if (operation === "probe" && values.id) {
+      result = await client.request(`${path}/probe`, "POST");
+    } else if (operation === "remove" && values.id) {
+      result = await client.request(path, "DELETE", input);
+    } else if (operation === "create" && "connection" in input) {
+      result = await client.request(path, "POST", input.connection);
+    } else if (operation === "edit" && values.id && "connection" in input) {
+      result = await client.request(path, "PATCH", input.connection);
+    } else {
+      throw new OperationError(
+        "COMMAND_INVALID",
+        "Use connection create/list/inspect/edit/probe/remove; writes use --input-stdin and resource operations use --id.",
+      );
+    }
+    process.stdout.write(`${JSON.stringify(result)}\n`);
+    return;
   }
 
   if (!values["input-stdin"]) {
@@ -48,28 +83,7 @@ export async function connectionCommand(args: string[]) {
     values["data-dir"] ?? join(homedir(), ".patchbay"),
   );
   try {
-    process.stdin.setEncoding("utf8");
-    let text = "";
-    for await (const chunk of process.stdin) {
-      text += chunk.toString();
-      if (Buffer.byteLength(text) > 16_384) {
-        throw new OperationError(
-          "INPUT_INVALID",
-          "Supply JSON under 16 KiB through stdin.",
-        );
-      }
-    }
-
-    const [parseError, input] = await tryCatch((): unknown => {
-      return JSON.parse(text);
-    });
-
-    if (parseError) {
-      throw new OperationError(
-        "INPUT_INVALID",
-        "Supply valid bounded JSON through stdin. Run patchbay --help for the input shape.",
-      );
-    }
+    const input = await readJsonInput();
 
     if (
       typeof input !== "object" ||

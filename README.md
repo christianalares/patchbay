@@ -2,7 +2,7 @@
 
 Patchbay is a self-hosted MCP toolbox for named external-service Connections, shared through live Access Group policies. One server will provide a browser dashboard, management endpoints, and an MCP interface, with CLI administration.
 
-The runnable workspace starts one durable installation, creates its single Owner through local CLI or private-code browser setup, protects dashboard/management access with persisted password sessions, recovers Owner access through the stopped-server local CLI, and manages named remote MCP Connections in the dashboard and authenticated stopped-server CLI. Consumer MCP/OAuth, remote CLI credentials, native service control, and container packaging follow their published issues.
+The runnable workspace starts one durable installation, creates its single Owner through local CLI or private-code browser setup, protects dashboard/management access with persisted password sessions, recovers Owner access through the stopped-server local CLI, manages named remote MCP Connections in the dashboard and CLI, and supports authenticated online administration through private target-bound CLI profiles. Consumer MCP/OAuth, native service control, and container packaging follow their published issues.
 
 ## Run locally
 
@@ -88,4 +88,30 @@ pnpm patchbay connection edit --id CONNECTION_UUID --data-dir "$HOME/.patchbay" 
 pnpm patchbay connection remove --id CONNECTION_UUID --data-dir "$HOME/.patchbay" --input-stdin --json < /private/removal-input.json
 ```
 
-Create input has `password` and `connection` members. Connection settings are `name`, `providerName`, `endpoint`, `network` (`public`/`internal`), `allowPlaintextCredentials` (boolean), `protocolVersion`, and `credential`. The credential is `{ "type": "none" }`, `{ "type": "bearer", "secret": "…" }`, or `{ "type": "header", "headerName": "X-API-Key", "secret": "…" }`. Edit uses the same shape with the current `connection.revision`; omit `secret` to retain it. List/inspect/probe take `{ "password": "…" }`; removal also takes the current top-level `revision`. Success JSON goes to stdout; safe failure JSON goes to stderr with a nonzero exit. Receipts never contain saved secrets. Restart the same installation to see changes in the dashboard. Authenticated online/remote CLI transport remains [#22](https://github.com/christianalares/patchbay/issues/22).
+Create input has `password` and `connection` members. Connection settings are `name`, `providerName`, `endpoint`, `network` (`public`/`internal`), `allowPlaintextCredentials` (boolean), `protocolVersion`, and `credential`. The credential is `{ "type": "none" }`, `{ "type": "bearer", "secret": "…" }`, or `{ "type": "header", "headerName": "X-API-Key", "secret": "…" }`. Edit uses the same shape with the current `connection.revision`; omit `secret` to retain it. List/inspect/probe take `{ "password": "…" }`; removal also takes the current top-level `revision`. Success JSON goes to stdout; safe failure JSON goes to stderr with a nonzero exit. Receipts never contain saved secrets. Restart the same installation to see changes in the dashboard.
+
+
+## Online CLI administration
+
+Open **Settings → CLI access**, enter a name, 1–90 day expiry (default 30), and your current Owner password. Save the new Management Credential when shown; it cannot be read back. Every credential grants full Owner management access and can be revoked independently. Owner sessions and Management Credentials provide no consumer MCP authority.
+
+```sh
+pnpm patchbay auth login --url https://patchbay.example --profile home
+pnpm patchbay connection list --profile home --json
+pnpm patchbay connection create --profile home --input-stdin --json < private-connection-input.json
+pnpm patchbay connection inspect --profile home --id CONNECTION_UUID --json
+pnpm patchbay connection probe --profile home --id CONNECTION_UUID --json
+pnpm patchbay connection edit --profile home --id CONNECTION_UUID --input-stdin --json < private-connection-input.json
+pnpm patchbay connection remove --profile home --id CONNECTION_UUID --input-stdin --json < private-removal-input.json
+pnpm patchbay auth logout --profile home --json
+```
+
+Login prompts for the credential with echo disabled; `--token-stdin` supports automation. Connection create/edit input contains `connection` settings as above, without an Owner password; removal takes `{ "revision": N }`. Read/probe commands need no stdin. Local online administration uses this same HTTP path. Failures are safe JSON on stderr and have a nonzero exit code.
+
+Profiles are owned mode 0600 regular files inside separate mode 0700 `~/.patchbay-cli` storage; symlinks, hardlinks and unsafe permissions are refused. Use `--cli-dir PATH` to isolate CLI state. Profiles bind the exact canonical origin and stable installation ID. A `--url` override cannot send a saved credential to a different origin, and public installation identity is checked before credential transmission. Authenticated redirects are refused; normal TLS verification remains enabled. Non-loopback HTTP requires explicit `--allow-insecure-http` at enrollment and transmits credentials without TLS; this choice affects only that profile. Scripts may supply `PATCHBAY_MANAGEMENT_TOKEN` with an explicit `--url` and no profile, without saving it. Tokens never belong in arguments, URLs or ordinary JSON output.
+
+`credential list` and `credential revoke --id ID` use the same online target/profile flags. `credential create --input-stdin --output NEW_PRIVATE_FILE` takes `{ "label": "Laptop", "days": 30, "password": "CURRENT_PASSWORD" }`; interactive use prompts instead. The one-time token goes only to an interactive terminal or a new private output file, and JSON returns non-secret metadata. A token alone cannot issue another token.
+
+`owner change --input-stdin` takes `{ "identifier": "owner@example.test", "password": "REPLACEMENT_PASSWORD", "currentPassword": "CURRENT_PASSWORD" }`. Like **Settings → Owner credentials**, it requires current-password proof on that request and atomically revokes every Owner session and Management Credential, including the caller. Sign in and enroll replacement credentials afterwards. `owner logout-all` signs out browsers while preserving CLI credentials. `auth logout` revokes its credential and erases the local profile; during an outage it erases locally, exits unsuccessfully, and reports remote revocation as unconfirmed so the Owner can finish in Settings.
+
+Owner recovery remains a stopped-local operation; it accepts no remote target/profile and revokes every Owner token/session while preserving Connection credentials. Native service control remains the separate local capability in #33. Future resource management extends the shared services and both adapters. See the [Owner access contract](docs/design/owner-access-contract.md).

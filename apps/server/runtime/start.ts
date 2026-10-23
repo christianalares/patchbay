@@ -117,30 +117,38 @@ async function start() {
       );
     });
     app.get("/api/management/v1/owner", async (c) => {
-      const result = await ownerAuth.currentOwner(c.req.raw.headers);
+      const result = await ownerAuth.managementOwner(c.req.raw.headers);
       c.header("Cache-Control", "no-store");
       return c.json(result);
     });
     app.get("/api/management/v1/connections", async (c) => {
-      const authority = await ownerAuth.authorize(c.req.raw.headers);
+      const { authority } = await ownerAuth.authorizeManagement(
+        c.req.raw.headers,
+      );
       return c.json(installation.connections.list(authority));
     });
     app.get("/api/management/v1/connections/:id", async (c) => {
-      const authority = await ownerAuth.authorize(c.req.raw.headers);
+      const { authority } = await ownerAuth.authorizeManagement(
+        c.req.raw.headers,
+      );
       return c.json(
         installation.connections.inspect(authority, c.req.param("id")),
       );
     });
     app.post("/api/management/v1/connections", async (c) => {
-      ownerAuth.assertBrowserMutation(c.req.raw.headers);
-      const authority = await ownerAuth.authorize(c.req.raw.headers);
-      const input: unknown = await c.req.json();
+      const { authority } = await ownerAuth.authorizeManagement(
+        c.req.raw.headers,
+        true,
+      );
+      const input = await managementInput(c.req.raw);
       return c.json(installation.connections.create(authority, input));
     });
     app.patch("/api/management/v1/connections/:id", async (c) => {
-      ownerAuth.assertBrowserMutation(c.req.raw.headers);
-      const authority = await ownerAuth.authorize(c.req.raw.headers);
-      const input: unknown = await c.req.json();
+      const { authority } = await ownerAuth.authorizeManagement(
+        c.req.raw.headers,
+        true,
+      );
+      const input = await managementInput(c.req.raw);
       if (typeof input !== "object" || input === null) {
         throw new OperationError(
           "INPUT_INVALID",
@@ -155,9 +163,11 @@ async function start() {
       );
     });
     app.delete("/api/management/v1/connections/:id", async (c) => {
-      ownerAuth.assertBrowserMutation(c.req.raw.headers);
-      const authority = await ownerAuth.authorize(c.req.raw.headers);
-      const input: unknown = await c.req.json();
+      const { authority } = await ownerAuth.authorizeManagement(
+        c.req.raw.headers,
+        true,
+      );
+      const input = await managementInput(c.req.raw);
       if (
         typeof input !== "object" ||
         input === null ||
@@ -178,11 +188,61 @@ async function start() {
       );
     });
     app.post("/api/management/v1/connections/:id/probe", async (c) => {
-      ownerAuth.assertBrowserMutation(c.req.raw.headers);
-      const authority = await ownerAuth.authorize(c.req.raw.headers);
+      const { authority } = await ownerAuth.authorizeManagement(
+        c.req.raw.headers,
+        true,
+      );
       const result = await installation.connections.probe(
         authority,
         c.req.param("id"),
+      );
+      return c.json(result);
+    });
+    app.get("/api/management/v1/credentials", async (c) => {
+      const { authority } = await ownerAuth.authorizeManagement(
+        c.req.raw.headers,
+      );
+      return c.json(installation.management.list(authority));
+    });
+    app.post("/api/management/v1/credentials", async (c) => {
+      const { authority } = await ownerAuth.authorizeManagement(
+        c.req.raw.headers,
+        true,
+      );
+      const input = await managementInput(c.req.raw);
+      const result = await installation.management.create(
+        authority,
+        input,
+        getConnInfo(c).remote.address ?? "unknown",
+      );
+      return c.json(result);
+    });
+    app.post("/api/management/v1/credentials/:id/revoke", async (c) => {
+      const { authority } = await ownerAuth.authorizeManagement(
+        c.req.raw.headers,
+        true,
+      );
+      return c.json(
+        installation.management.revoke(authority, { id: c.req.param("id") }),
+      );
+    });
+    app.post("/api/management/v1/owner/logout-all", async (c) => {
+      const { authority } = await ownerAuth.authorizeManagement(
+        c.req.raw.headers,
+        true,
+      );
+      return c.json(installation.owner.logoutAll(authority));
+    });
+    app.post("/api/management/v1/owner/change", async (c) => {
+      const { authority } = await ownerAuth.authorizeManagement(
+        c.req.raw.headers,
+        true,
+      );
+      const input = await managementInput(c.req.raw);
+      const result = await installation.owner.change(
+        authority,
+        input,
+        getConnInfo(c).remote.address ?? "unknown",
       );
       return c.json(result);
     });
@@ -265,4 +325,12 @@ if (error) {
     `${JSON.stringify({ error: { code: failure.code, message: failure.message } })}\n`,
   );
   process.exitCode = 1;
+}
+
+async function managementInput(request: Request) {
+  const [error, input] = await tryCatch((): Promise<unknown> => request.json());
+  if (error) {
+    throw new OperationError("INPUT_INVALID", "Submit a valid JSON object.");
+  }
+  return input;
 }

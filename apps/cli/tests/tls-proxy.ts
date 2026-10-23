@@ -31,7 +31,11 @@ export async function createTlsProxy(directory: string, backend: string) {
     readFile(keyPath),
     readFile(certPath),
   ]);
+  const observations: Array<{ authorized: boolean }> = [];
   const proxy = createServer({ key, cert }, (incoming, outgoing) => {
+    observations.push({
+      authorized: incoming.headers.authorization !== undefined,
+    });
     const upstream = httpRequest(
       new URL(incoming.url ?? "/", backend),
       { method: incoming.method, headers: incoming.headers },
@@ -54,6 +58,7 @@ export async function createTlsProxy(directory: string, backend: string) {
   }
   const origin = `https://patchbay.example:${address.port}`;
   return {
+    observations,
     origin,
     request(
       path: string,

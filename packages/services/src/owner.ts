@@ -4,7 +4,11 @@ import {
   randomUUID,
   timingSafeEqual,
 } from "node:crypto";
-import { browserOwnerSetupSchema, ownerSetupSchema } from "@patchbay/contracts";
+import {
+  browserOwnerSetupSchema,
+  ownerChangeSchema,
+  ownerSetupSchema,
+} from "@patchbay/contracts";
 import { isOperationError, OperationError, tryCatch } from "@patchbay/utils";
 import { hashPassword, verifyPassword } from "better-auth/crypto";
 import { and, count, eq, gt, lt } from "drizzle-orm";
@@ -12,6 +16,7 @@ import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import {
   account,
   installation,
+  managementCredential,
   owner,
   ownerAttempt,
   ownerBootstrap,
@@ -209,49 +214,141 @@ export function createOwnerService(
     return { setup: "complete" as const };
   }
 
+  async function verifyCurrentPassword(
+    password: string,
+    peer: string,
+    authority?: OwnerAuthority,
+  ) {
+    authority?.assert();
+    reserveAttempt("password", peer);
+    const observed = recoveryOwner();
+    const credential = db
+      .select()
+      .from(account)
+      .where(eq(account.id, observed.credentialId))
+      .get();
+    const epoch = db.select().from(installation).get()?.authorityEpoch;
+    if (
+      !credential?.password ||
+      !epoch ||
+      password.length < 1 ||
+      password.length > 128
+    ) {
+      throw invalidCredentials();
+    }
+    const verifier = credential.password;
+    const passwordMatches = await verifyPassword({ hash: verifier, password });
+    if (!passwordMatches) {
+      throw invalidCredentials();
+    }
+    const proof = {
+      assert() {
+        authority?.assert();
+        const current = recoveryOwner();
+        const currentEpoch = db
+          .select()
+          .from(installation)
+          .get()?.authorityEpoch;
+        const currentCredential = db
+          .select()
+          .from(account)
+          .where(eq(account.id, current.credentialId))
+          .get();
+        if (
+          current.userId !== observed.userId ||
+          current.generation !== observed.generation ||
+          currentEpoch !== epoch ||
+          currentCredential?.password !== verifier
+        ) {
+          throw new OwnerFailure(
+            "UNAUTHORIZED",
+            "Owner authority changed. Authenticate again.",
+          );
+        }
+      },
+    };
+    proof.assert();
+    return proof;
+  }
+
+  function replaceCredentials(
+    input: typeof ownerSetupSchema._output,
+    passwordHash: string,
+    assert: () => void,
+  ) {
+    db.transaction((tx) => {
+      assert();
+      const current = recoveryOwner();
+      const now = new Date();
+      tx.update(user)
+        .set({ email: input.identifier, updatedAt: now })
+        .where(eq(user.id, current.userId))
+        .run();
+      tx.update(account)
+        .set({ password: passwordHash, updatedAt: now })
+        .where(eq(account.id, current.credentialId))
+        .run();
+      tx.update(owner)
+        .set({ generation: current.generation + 1 })
+        .where(eq(owner.singleton, 1))
+        .run();
+      tx.delete(session).where(eq(session.userId, current.userId)).run();
+      tx.update(managementCredential)
+        .set({ revokedAt: Date.now() })
+        .where(eq(managementCredential.ownerId, current.userId))
+        .run();
+      tx.delete(ownerBootstrap).run();
+    });
+  }
+
   return {
     create,
     reserveAttempt,
-    async verifyLocalPassword(password: string) {
-      reserveAttempt("password", "stopped-local-cli");
-      const observed = recoveryOwner();
-      const credential = db
-        .select()
-        .from(account)
-        .where(eq(account.id, observed.credentialId))
-        .get();
-      const epoch = db.select().from(installation).get()?.authorityEpoch;
-      if (!credential?.password || !epoch || password.length > 128) {
-        throw invalidCredentials();
-      }
-      const passwordMatches = await verifyPassword({
-        hash: credential.password,
-        password,
-      });
-      if (!passwordMatches) {
-        throw invalidCredentials();
-      }
-      const authority = {
-        assert() {
-          const current = recoveryOwner();
-          const currentEpoch = db
-            .select()
-            .from(installation)
-            .get()?.authorityEpoch;
-          if (
-            current.userId !== observed.userId ||
-            current.generation !== observed.generation ||
-            currentEpoch !== epoch
-          ) {
-            throw new OwnerFailure(
-              "UNAUTHORIZED",
-              "Owner authority changed. Authenticate again.",
-            );
-          }
-        },
-      };
+    verifyCurrentPassword,
+    summary(authority: OwnerAuthority) {
       authority.assert();
-      return authority;
+      const current = recoveryOwner();
+      return {
+        installationId,
+        ownerId: current.userId,
+        identifier: current.identifier,
+      };
+    },
+    logoutAll(authority: OwnerAuthority) {
+      authority.assert();
+      db.delete(session).run();
+      return { signedOut: true as const };
+    },
+    async change(authority: OwnerAuthority, input: unknown, peer: string) {
+      authority.assert();
+      if (
+        typeof input === "object" &&
+        input !== null &&
+        !("currentPassword" in input)
+      ) {
+        throw new OwnerFailure(
+          "FORBIDDEN",
+          "Changing Owner credentials requires current-password proof on this request.",
+        );
+      }
+      const parsed = ownerChangeSchema.safeParse(input);
+      if (!parsed.success) {
+        throw new OwnerFailure(
+          "INPUT_INVALID",
+          "Enter your current password, a valid identifier and a replacement password of 15–128 characters.",
+        );
+      }
+      const proof = await verifyCurrentPassword(
+        parsed.data.currentPassword,
+        peer,
+        authority,
+      );
+      const passwordHash = await hashPassword(parsed.data.password);
+      replaceCredentials(parsed.data, passwordHash, proof.assert);
+      return { changed: true as const, signInRequired: true as const };
+    },
+    async verifyLocalPassword(password: string) {
+      return verifyCurrentPassword(password, "stopped-local-cli");
     },
     recoveryIdentifier() {
       return recoveryOwner().identifier;
@@ -267,7 +364,7 @@ export function createOwnerService(
       }
       const passwordHash = await hashPassword(parsed.data.password);
       const [error] = await tryCatch(() => {
-        return db.transaction((tx) => {
+        return replaceCredentials(parsed.data, passwordHash, () => {
           const current = recoveryOwner();
           if (
             current.userId !== observed.userId ||
@@ -278,21 +375,6 @@ export function createOwnerService(
               "Owner credentials changed. Retry recovery with the server stopped.",
             );
           }
-          const now = new Date();
-          tx.update(user)
-            .set({ email: parsed.data.identifier, updatedAt: now })
-            .where(eq(user.id, current.userId))
-            .run();
-          tx.update(account)
-            .set({ password: passwordHash, updatedAt: now })
-            .where(eq(account.id, current.credentialId))
-            .run();
-          tx.update(owner)
-            .set({ generation: current.generation + 1 })
-            .where(eq(owner.singleton, 1))
-            .run();
-          tx.delete(session).where(eq(session.userId, current.userId)).run();
-          tx.delete(ownerBootstrap).run();
         });
       });
       if (error) {

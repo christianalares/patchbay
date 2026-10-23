@@ -37,7 +37,7 @@ export const test = base.extend<{
   },
 });
 
-async function createInstallation() {
+export async function createInstallation() {
   const directory = await mkdtemp(join(tmpdir(), "patchbay-test-"));
   const dataDir = join(directory, "state");
   const socket = createServer();
@@ -63,6 +63,7 @@ async function createInstallation() {
     args: string[],
     limitFileWrites: boolean | number = false,
     input?: string,
+    environment: Record<string, string> = {},
   ) {
     const env = { ...process.env };
     delete env.FORCE_COLOR;
@@ -73,6 +74,8 @@ async function createInstallation() {
         delete env[name];
       }
     }
+
+    Object.assign(env, environment);
 
     if (clockEnabled) {
       env.NODE_OPTIONS = `${env.NODE_OPTIONS ?? ""} --import ${clockPath}`;
