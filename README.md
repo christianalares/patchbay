@@ -46,7 +46,7 @@ pnpm test
 pnpm release
 ```
 
-`pnpm test` builds the workspace and runs real CLI/HTTP/browser integration tests with temporary durable state. `pnpm test:installation --grep 'a restart'` runs a targeted test against an existing build.
+`pnpm test` builds the workspace and runs real CLI/HTTP/browser integration tests with temporary durable state, followed by a fresh-install build-cache regression. `pnpm test:build-cache` runs that regression alone; it checks the public Owner journey on cold builds and restored builds. Workspace linking and cache requirements are defined in the [architecture guide](docs/agents/architecture.md#organize-by-responsibility). `pnpm test:installation --grep 'a restart'` runs a targeted test against an existing build.
 
 `pnpm release` assembles `release/patchbay-0.1.0-<os>-<arch>/` and a matching `.tar.gz`, including `bin/patchbay`, the server, dashboard assets, migrations, and production dependencies. Assembly replaces the generated artifact for that version/platform. Keep installation data outside `release/`. Extract and keep the entire directory together; Node is required, pnpm is not required at runtime. Assemble on the target OS/architecture for the native SQLite dependency. Only the recorded macOS arm64 host has been verified so far; Linux/x64, native service, Docker, and cloud acceptance remain separate gates.
 

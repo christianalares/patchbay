@@ -7,9 +7,7 @@ allowBuilds:
   esbuild: true
   "@tailwindcss/oxide": true
 
-injectWorkspacePackages: true
-syncInjectedDepsAfterScripts:
-  - build
+injectWorkspacePackages: false
 
 minimumReleaseAgeExclude:
   - '@tanstack/react-router@1.170.46'

@@ -26,6 +26,8 @@ The [required provider routes contract](../design/provider-routes-contract.md) s
 
 Use pnpm workspaces with Turborepo for build, type, lint, and test orchestration. The accepted initial boundaries are server and CLI applications, shared backend services, and browser-safe contracts. Extract a small utility library when code such as `tryCatch` has concrete consumers across packages. See [ADR 0011](../adr/0011-pnpm-workspaces-and-turborepo.md).
 
+Keep workspace dependencies linked (`injectWorkspacePackages: false`). Turbo restores build outputs on cache hits without running package build scripts, so script-triggered synchronization of injected copies cannot establish runtime correctness. The pinned pnpm supports ordinary linked workspaces in `deploy`; release assembly uses that default implementation. The root test command verifies a public Owner journey after both a cold build and a fresh frozen install whose builds all restore from cache. See [pnpm deploy](https://pnpm.io/cli/deploy), [pnpm 12.2 release notes](https://github.com/pnpm/pnpm/releases/tag/v12.2.0), and [Turbo caching](https://turborepo.dev/docs/crafting-your-repository/caching).
+
 - Use `apps/` for executable/deployable programs and `packages/` for imported libraries when those boundaries exist. A folder boundary does not imply another deployed service.
 - Treat application packages as entry points; share libraries rather than importing one application from another. Keep browser-safe contract exports separate from server-only implementations.
 - Group business operations by domain capability, such as connections or Access Groups. Keep adapters thin and dependencies directed toward shared services and contracts.

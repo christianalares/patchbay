@@ -11,10 +11,11 @@
     "typecheck": "turbo run typecheck",
     "lint": "biome check . && turbo run lint",
     "format": "biome check --write .",
-    "test": "turbo run test",
+    "test": "turbo run test && pnpm test:build-cache",
     "test:installation": "pnpm --filter @patchbay/cli test",
     "patchbay": "node apps/cli/dist/main.js",
-    "release": "pnpm build && node scripts/assemble-release.mjs"
+    "release": "pnpm build && node scripts/assemble-release.mjs",
+    "test:build-cache": "node --test scripts/tests/build-cache.test.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.2",
