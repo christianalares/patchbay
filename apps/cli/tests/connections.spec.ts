@@ -1577,14 +1577,16 @@ test("public DNS targets, credentials and browser authority fail closed before u
       data: {},
     });
     expect(missingBrowserProofResponse.status()).toBe(403);
-    const consumerCredentialResponse = await request.post(probe, {
+    const ambiguousCredentialResponse = await request.post(probe, {
       headers: {
         ...headers,
         Authorization: "Bearer consumer-secret-canary",
       },
       data: {},
     });
-    expect(consumerCredentialResponse.status()).toBe(403);
+    expect(ambiguousCredentialResponse.status()).toBe(401);
+    const ambiguousCredentialBody = await ambiguousCredentialResponse.json();
+    expect(ambiguousCredentialBody.error.code).toBe("UNAUTHORIZED");
     expect(fixture.calls).toEqual([]);
   } finally {
     await fixture.close();

@@ -88,6 +88,36 @@ Review remains pinned to `e496079`; subsequent screenshot synchronization/artifa
 
 The documented callback and named-await rules are applied throughout the new source/tests. The stdin reader is named `secretFromStdin` and reports a generic bounded-secret input error for its password/token callers. `checkedProfile` owns origin/binding checks shared by normal commands and logout. These changes preserve existing public behavior. The Owner change explanation now distinguishes browser sessions from Management Credentials precisely.
 
-The desktop capture initially measured while a ClientOnly form was hydrating; the browser test now waits for its replacement-password control before full-page capture. The selected desktop artifact is complete at1280×1278; mobile is390×1466. A focused browser rerun passed1/1 in5.4s and the worker inspected the refreshed full desktop image. A separate actual PTY public smoke check passed: `auth login` enrolled a private0600 profile through its hidden terminal prompt without echoing the generated credential. No real user secrets were used or printed.
+The desktop capture initially measured while a ClientOnly form was hydrating; the browser test now waits for its replacement-password control before full-page capture. The selected desktop artifact is complete at 1280×1278; mobile is 390×1466. A focused browser rerun passed 1/1 in 5.4s and the worker inspected the refreshed full desktop image. A separate actual PTY public smoke check passed: `auth login` enrolled a private 0600 profile through its hidden terminal prompt without echoing the generated credential. No real user secrets were used or printed.
 
-The interim16-test focused rerun after the first corrections passed in1.3m; final named-await corrections are additionally covered by the final suite below. Strict typecheck and lint passed after the complete readability changes. Same-axis follow-up results and final checks follow separately.
+The interim 16-test focused rerun after the first corrections passed in 1.3m; final named-await corrections are additionally covered by the final suite below. Strict typecheck and lint passed after the complete readability changes. Same-axis follow-up results and final checks follow separately.
+
+## Standards follow-up (2595841)
+
+Standards follow-up: actual checkout, clean status and committed HEAD `2595841d19033bb5098bedf8d7ccaf633b3963fd` verified. Reviewed `e496079...2595841` against the original baseline and repository rules.
+
+Both documented breach groups are resolved: multiline arrows now have explicit blocks, and awaited values are named before transformation or assertion. Both heuristics are resolved through `checkedProfile()` and the shared `secretFromStdin()` name/message.
+
+The additional Settings wording and screenshot readiness assertion introduce no standards concern. `git diff --check` passed. No further actionable findings in this delta; no redundant test suite run.
+
+**Standards: 0 remaining documented breaches; 0 remaining heuristic findings.**
+
+## Spec follow-up (2595841)
+
+**Zero findings** for committed delta `e496079…2595841`; the original baseline remains `062d74c`. Verified HEAD and clean checkout.
+
+`checkedProfile` preserves exact-origin matching, saved HTTP opt-in and validation before authenticated requests for both ordinary commands and logout. Logout still erases locally after an attempted remote revocation and reports unconfirmed revocation on failure. The `secretFromStdin` rename preserves bounded input and newline handling across token enrollment, setup and recovery.
+
+Named intermediates and explicit arrow bodies preserve public-test actions, assertions and ordering. The screenshot wait and clarified Owner-change text introduce no specification conflict or scope expansion.
+
+`git diff --check` passed. No additional runtime suite was run during this follow-up; the worker’s focused checks and final suite remain separate evidence.
+
+**Spec: 0 initial findings; 0 delta findings.**
+
+## Final verification
+
+After the complete review corrections, five focused public cases passed **5/5 in 32.9s**: two-installation target isolation, outage logout, all online Connection operations, Settings and CLI Settings parity. The final frozen install passed in 972ms on Node 24.21.0 / pnpm 12.6.0. Application source is fixed at `2595841d19033bb5098bedf8d7ccaf633b3963fd`; subsequent delivery-record/artifact commits do not alter it.
+
+### Inherited negative assertion exposed by the full run
+
+The first full run exposed an inherited T4 assertion: its protected Connection probe supplied both the browser cookie and a consumer-looking Bearer string and expected403, reflecting the pre-T13 browser-only mutation adapter. D2 requires ambiguous cookie-plus-Bearer management authority to be rejected, and the new adapter returns401 `UNAUTHORIZED`; the test still observed no upstream traffic. The assertion is corrected to that settled contract and names the ambiguous-authority response explicitly. This changes only a test, preserving the reviewed application behavior. The failed run is retained as evidence rather than counted as a successful full check; the corrected final full result follows below.
