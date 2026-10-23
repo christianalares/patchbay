@@ -28,7 +28,7 @@ Frozen install, formatting, typecheck, lint and build passed. The first complete
 
 ## Review and remaining slices
 
-A committed checkpoint and fresh independent Standards/Spec review are required before integration; their results and any fixes are recorded below after completion.
+The committed checkpoint received fresh independent Standards/Spec review; findings, corrections, follow-up results and final checks are recorded below.
 
 [#12](https://github.com/christianalares/patchbay/issues/12) retains stopped-server Owner recovery and its full invalidation proof. [#22](https://github.com/christianalares/patchbay/issues/22) retains Management Credential issuance/enrollment/revocation, remote CLI profiles and owner credential changes/step-up; those operations must preserve the existing generation/epoch and captured-login boundary. Restore remains #31/#32 and must replace the epoch unpredictably. No consumer OAuth, MCP dispatch, provider, cloud-host, native-service, or real-client acceptance is claimed. [#40](https://github.com/christianalares/patchbay/issues/40) retains human Owner UX acceptance.
 
@@ -43,3 +43,21 @@ Spec identified one P2 protocol issue: Start errors denied correctly but seriali
 Initial totals: Standards four documented groups plus three heuristics; Spec one P2. Follow-up review and final checks are recorded below. #22 also retains D2's logout-all-browsers operation; #11 implements current-session logout only.
 
 Packaging evidence at checkpoint `d7b0183`: `pnpm release` assembled the macOS arm64 production directory/archive. `PATCHBAY_TEST_CLI=/Users/christian/.codex/worktrees/t2-owner-administration/patchbay/release/patchbay-0.1.0-darwin-arm64/apps/cli/dist/main.js pnpm --filter @patchbay/cli test owner.spec.ts --grep 'local Owner setup'` passed the same public CLI setup/login/restart/logout tracer (5.1 seconds). This is assembled-directory evidence at that checkpoint; the integrator retains a final extracted-archive smoke check after review fixes integrate.
+
+
+## Final verification
+
+Correction commit `fbba0f839158f044565a9eb8b74014f1354ae2af` received independent follow-up on both original axes. Standards confirmed all four documented groups and all three heuristics resolved, with **0 documented / 0 heuristic findings remaining**. Spec confirmed its P2 resolved and independently passed three focused public tests, with **0 Spec findings outstanding**. No reviewer edited files or tracker state.
+
+On Node 24.21.0, pnpm 12.6.0, macOS arm64, after the correction commit:
+
+- `pnpm install --frozen-lockfile` — passed.
+- `pnpm typecheck` — passed across the workspace.
+- `pnpm lint` — passed across the workspace.
+- `pnpm build` — passed.
+- `pnpm test` — **35 passed**, including all 22 original installation tests and 13 Owner tests; 2m51.56s total orchestration time.
+- `git diff --check` and README/delivery-record content and relative-link checks — passed.
+
+All 13 Owner tests also passed separately after the fixes (48.8 seconds). No further application code changed after those checks. This final record update is documentation-only. Visual QA images were produced at `/tmp/patchbay-t2-setup-desktop.png`, `/tmp/patchbay-t2-setup-mobile.png`, `/tmp/patchbay-t2-login-desktop.png`, and `/tmp/patchbay-t2-login-mobile.png`; the integrator preserved copies outside this managed worktree. No binary fixtures were added to Git.
+
+T2's bounded implementation is ready for integration. The worker made no push, pull-request, tracker, root-checkout or orchestration-ledger mutation. The integrator owns those actions and the final extracted-archive smoke check. T3/T13 and the published real-world acceptance issues retain the work listed above.
