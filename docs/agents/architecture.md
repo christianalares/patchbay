@@ -12,6 +12,8 @@ Administrative operations require owner authority. Access Group enrollment grant
 
 The [owner access contract](../design/owner-access-contract.md) is authoritative for bootstrap, sessions, local recovery, Management Credentials, and management origin/proxy/CSRF behavior.
 
+The [consumer OAuth contract](../design/consumer-oauth-contract.md) is authoritative for group resource URLs, enrollment, consumer protocol/browser binding, continuing-delegation consent, credential continuity, and revocation. Consumer and Owner authority remain separate at every entry point.
+
 Keep upstream credentials and provider-specific transport details behind the backend boundary. Provider definitions are versioned data consumed by supported adapters; catalog updates must not introduce arbitrary downloaded executable code.
 
 ## Organize by responsibility
