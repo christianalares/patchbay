@@ -1,5 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { ClientOnly } from "@tanstack/react-router";
+import { useState } from "react";
 import { mutationOptions } from "../../mutations";
 import { alerts, modals } from "../../overlays";
 import { queryOptions } from "../../queries";
@@ -15,6 +16,7 @@ import {
 } from "../ui/dialog";
 
 export function AccessGroupInspector({ id }: { id: string }) {
+  const [grantFormVersion, setGrantFormVersion] = useState(0);
   const groupQuery = useQuery(queryOptions.accessGroups.inspect(id));
   const connectionsQuery = useQuery(queryOptions.connections.list());
   const grantMutation = useMutation(mutationOptions.accessGroups.grant());
@@ -25,9 +27,6 @@ export function AccessGroupInspector({ id }: { id: string }) {
     queryOptions.accessGroups.authorizations(id),
   );
   const group = groupQuery.data;
-  const available = connectionsQuery.data?.filter((connection) => {
-    return !group?.grants.some((grant) => grant.connectionId === connection.id);
-  });
   const pending = grantMutation.isPending || removeGrantMutation.isPending;
   return (
     <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
@@ -45,10 +44,14 @@ export function AccessGroupInspector({ id }: { id: string }) {
         disabled={
           pending || groupQuery.isFetching || connectionsQuery.isFetching
         }
-        onClick={() => {
-          void groupQuery.refetch();
-          void connectionsQuery.refetch();
-          void authorizationsQuery.refetch();
+        onClick={async () => {
+          const groupResult = await groupQuery.refetch();
+          await connectionsQuery.refetch();
+          await authorizationsQuery.refetch();
+          if (!groupResult.error) {
+            grantMutation.reset();
+            setGrantFormVersion((version) => version + 1);
+          }
         }}
       >
         Refresh policy
@@ -137,12 +140,12 @@ export function AccessGroupInspector({ id }: { id: string }) {
                       <Button
                         className="mt-3 mr-2"
                         variant="outline"
-                        onClick={() =>
-                          modals.pushModal("toolPolicyInspector", {
+                        onClick={() => {
+                          return modals.pushModal("toolPolicyInspector", {
                             id,
                             connectionId: grant.connectionId,
-                          })
-                        }
+                          });
+                        }}
                       >
                         Manage {name} tools
                       </Button>
@@ -175,30 +178,26 @@ export function AccessGroupInspector({ id }: { id: string }) {
           {connectionsQuery.isPending && (
             <p role="status">Loading shared Connections…</p>
           )}
-          {available &&
-            (available.length > 0 ? (
-              <AccessGroupGrantForm
-                key={group.revision}
-                id="access-group-grant"
-                connections={available}
-                pending={pending}
-                error={grantMutation.error?.message}
-                onSubmit={(input) => {
-                  grantMutation.mutate({
-                    ...input,
-                    id,
-                    revision: group.revision,
-                    mode: "all",
-                  });
-                }}
-              />
-            ) : (
-              <p className="text-sm text-muted-foreground">
-                {connectionsQuery.data?.length === 0
-                  ? "Add a Connection to the shared catalog before granting it here."
-                  : "Every current Connection is granted to this group."}
-              </p>
-            ))}
+          {connectionsQuery.data && (
+            <AccessGroupGrantForm
+              key={grantFormVersion}
+              id="access-group-grant"
+              policy={{ id, revision: group.revision }}
+              connections={connectionsQuery.data}
+              grantedConnectionIds={group.grants.map(
+                (grant) => grant.connectionId,
+              )}
+              pending={pending}
+              error={grantMutation.error?.message}
+              onSubmit={(input) => {
+                grantMutation.mutate(input, {
+                  onSuccess: () => {
+                    setGrantFormVersion((version) => version + 1);
+                  },
+                });
+              }}
+            />
+          )}
           {removeGrantMutation.error && (
             <p role="alert">{removeGrantMutation.error.message}</p>
           )}

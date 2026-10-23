@@ -17,6 +17,7 @@ import {
 import {
   effectiveClassification,
   effectiveToolPolicy,
+  hasCurrentSelection,
   savedToolPolicy,
 } from "./tool-policy.js";
 
@@ -67,18 +68,16 @@ export function createToolPolicyService(
           name: tool.name,
           fingerprint: tool.fingerprint,
           observationRevision: tool.observationRevision,
+          classificationRevision: tool.classificationRevision,
           available: tool.available,
           reason: tool.reason,
           blocked: policy?.blocked ?? false,
           selection: policy?.selectedFingerprint
             ? {
                 fingerprint: policy.selectedFingerprint,
-                state:
-                  policy.selectedFingerprint === tool.fingerprint &&
-                  policy.selectedRevision === tool.observationRevision &&
-                  tool.available
-                    ? "current"
-                    : "invalidated",
+                state: hasCurrentSelection(tool, policy)
+                  ? "current"
+                  : "invalidated",
               }
             : null,
           classification: effectiveClassification(tool),
@@ -138,11 +137,12 @@ export function createToolPolicyService(
           !tool.available ||
           !tool.definition ||
           tool.fingerprint !== args.definitionFingerprint ||
-          tool.observationRevision !== args.observationRevision
+          tool.observationRevision !== args.observationRevision ||
+          tool.classificationRevision !== args.classificationRevision
         ) {
           throw new OperationError(
             "TOOL_POLICY_CHANGED",
-            "The tool definition changed. Probe and refresh policy, review the current definition, and try again.",
+            "The tool definition or classification changed. Probe and refresh policy, review the current definition and classification, and try again.",
           );
         }
         db.update(connectionTool)
@@ -158,6 +158,7 @@ export function createToolPolicyService(
           connectionId: args.connectionId,
           toolId: tool.id,
           classification: args.classification,
+          classificationRevision: tool.classificationRevision + 1,
         };
       });
     },

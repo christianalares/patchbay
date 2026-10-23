@@ -33,7 +33,7 @@ export async function toolPolicyCommand(args: string[]) {
   if (operation !== "inspect" && !values["input-stdin"]) {
     throw new OperationError(
       "INPUT_REQUIRED",
-      "Use --input-stdin with current definitionFingerprint/observationRevision. set also needs revision and selected/blocked; classify needs classification (unknown/read-only/mutating). Inspect and refresh policy before retrying.",
+      "Use --input-stdin with current definitionFingerprint/observationRevision. set also needs revision and selected/blocked; classify needs classificationRevision and classification (unknown/read-only/mutating). Inspect and refresh policy before retrying.",
     );
   }
   const client = await managementClient(values);

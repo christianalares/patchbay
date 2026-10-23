@@ -1,10 +1,15 @@
-import { readFile, unlink, writeFile } from "node:fs/promises";
+import { readFile, rm, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { controlledClient } from "./consumer-client.js";
 import { consumerInstallation } from "./consumer-installation.js";
 import { expect, test } from "./installation.js";
 import { identifier, issue, password } from "./management.js";
 import { upstreamFixture } from "./upstream.js";
+
+async function expectManagementSuccess(request: Promise<{ status: number }>) {
+  const response = await request;
+  expect(response.status).toBe(200);
+}
 
 async function rpc(
   resource: string,
@@ -55,7 +60,8 @@ async function policyHarness(
       headers: app.headers,
       ...(input === undefined ? {} : { body: JSON.stringify(input) }),
     });
-    return { status: response.status, body: await response.json() };
+    const body = await response.json();
+    return { status: response.status, body };
   }
   const created = await request("connections", "POST", {
     name: "Work",
@@ -78,10 +84,11 @@ async function policyHarness(
       mode,
     });
   }
-  expect((await mode("all")).status).toBe(200);
+  await expectManagementSuccess(mode("all"));
   const tokens = await client.enroll(page, group.resource, group.password);
-  const search = () =>
-    rpc(group.resource, tokens.access_token, "patchbay.search");
+  const search = () => {
+    return rpc(group.resource, tokens.access_token, "patchbay.search");
+  };
   const searched = await search();
   const item = searched.result.structuredContent.items[0];
   return {
@@ -96,13 +103,14 @@ async function policyHarness(
     mode,
     search,
     tokens,
-    call: (target = item, args: unknown = { query: "invoice" }) =>
-      rpc(group.resource, tokens.access_token, "patchbay.call", {
+    call: (target = item, args: unknown = { query: "invoice" }) => {
+      return rpc(group.resource, tokens.access_token, "patchbay.call", {
         connectionId: work.id,
         toolId: target.toolId,
         definitionFingerprint: target.definitionFingerprint,
         arguments: args,
-      }),
+      });
+    },
     async close() {
       await client.close();
       await upstream.close();
@@ -136,7 +144,7 @@ test("Owner selection admits only the exact current tool and explicit block wins
 }) => {
   const h = await policyHarness(installation, page);
   try {
-    expect((await h.mode("selected")).status).toBe(200);
+    await expectManagementSuccess(h.mode("selected"));
     const path = `access-groups/${h.group.id}/grants/${h.work.id}/tools`;
     const inventory = await h.request(path);
     expect(inventory.status).toBe(200);
@@ -186,7 +194,7 @@ test("Read-only requires Owner classification and selection never overrides its 
     ];
     const refreshed = await h.search();
     const item = refreshed.result.structuredContent.items[0];
-    expect((await h.mode("read-only")).status).toBe(200);
+    await expectManagementSuccess(h.mode("read-only"));
     const path = `access-groups/${h.group.id}/grants/${h.work.id}/tools`;
     const inventory = await h.request(path);
     const tool = inventory.body.tools.find(
@@ -212,6 +220,7 @@ test("Read-only requires Owner classification and selection never overrides its 
         definitionFingerprint: tool.fingerprint,
         observationRevision: tool.observationRevision,
         classification: "read-only",
+        classificationRevision: tool.classificationRevision,
       },
     );
     expect(classified.status).toBe(200);
@@ -224,12 +233,13 @@ test("Read-only requires Owner classification and selection never overrides its 
         definitionFingerprint: tool.fingerprint,
         observationRevision: tool.observationRevision,
         classification: "mutating",
+        classificationRevision: classified.body.classificationRevision,
       },
     );
     expect(mutating.status).toBe(200);
     const deniedAgain = await h.call(item, {});
     expect(deniedAgain.error?.data.code).toBe("TOOL_UNAVAILABLE");
-    expect((await h.mode("all")).status).toBe(200);
+    await expectManagementSuccess(h.mode("all"));
     const allMutating = await h.call(item, {});
     expect(allMutating.result).toBeDefined();
     expect(h.upstream.sideEffects()).toBe(2);
@@ -259,25 +269,25 @@ for (const change of [
         definitionFingerprint: tool.fingerprint,
         observationRevision: tool.observationRevision,
       };
-      expect(
-        (
-          await h.request(`${path}/${tool.id}`, "PUT", {
+      await expectManagementSuccess(
+        h.request(`${path}/${tool.id}`, "PUT", {
+          ...input,
+          revision: inventory.body.revision,
+          selected: true,
+          blocked: true,
+        }),
+      );
+      await expectManagementSuccess(
+        h.request(
+          `connections/${h.work.id}/tools/${tool.id}/classification`,
+          "PUT",
+          {
             ...input,
-            revision: inventory.body.revision,
-            selected: true,
-            blocked: true,
-          })
-        ).status,
-      ).toBe(200);
-      expect(
-        (
-          await h.request(
-            `connections/${h.work.id}/tools/${tool.id}/classification`,
-            "PUT",
-            { ...input, classification: "read-only" },
-          )
-        ).status,
-      ).toBe(200);
+            classificationRevision: tool.classificationRevision,
+            classification: "read-only",
+          },
+        ),
+      );
       const original = {
         name: "search",
         description: "Search the selected account",
@@ -357,14 +367,18 @@ for (const change of [
       const staleClassification = await h.request(
         `connections/${h.work.id}/tools/${tool.id}/classification`,
         "PUT",
-        { ...input, classification: "read-only" },
+        {
+          ...input,
+          classificationRevision: current.classificationRevision,
+          classification: "read-only",
+        },
       );
       expect(staleClassification.body.error.code).toBe("TOOL_POLICY_CHANGED");
       if (change === "missing") {
         h.upstream.controls.tools = [original];
-        expect(
-          (await h.request(`connections/${h.work.id}/probe`, "POST")).status,
-        ).toBe(200);
+        await expectManagementSuccess(
+          h.request(`connections/${h.work.id}/probe`, "POST"),
+        );
       }
       const restored = await h.request(path);
       const latest = restored.body.tools[0];
@@ -377,14 +391,14 @@ for (const change of [
         blocked: false,
       });
       expect(unblocked.status).toBe(200);
-      expect((await h.mode("selected")).status).toBe(200);
+      await expectManagementSuccess(h.mode("selected"));
       const deniedSelection = await h.call();
       expect(deniedSelection.error?.data.code).toBe("TOOL_UNAVAILABLE");
-      expect((await h.mode("read-only")).status).toBe(200);
+      await expectManagementSuccess(h.mode("read-only"));
       const deniedClassification = await h.call();
       expect(deniedClassification.error?.data.code).toBe("TOOL_UNAVAILABLE");
       expect(h.upstream.sideEffects()).toBe(0);
-      expect((await h.mode("all")).status).toBe(200);
+      await expectManagementSuccess(h.mode("all"));
       const described = await rpc(
         h.group.resource,
         h.tokens.access_token,
@@ -462,8 +476,20 @@ test("management CLI configures modes, selections, blocks and global classificat
       definitionFingerprint: tool.fingerprint,
       observationRevision: tool.observationRevision,
       classification: "read-only",
+      classificationRevision: tool.classificationRevision,
     });
     expect(classified.code, classified.stderr).toBe(0);
+    const staleClassification = await command("classify", {
+      definitionFingerprint: tool.fingerprint,
+      observationRevision: tool.observationRevision,
+      classificationRevision: tool.classificationRevision,
+      classification: "mutating",
+    });
+    expect(staleClassification.code).toBe(1);
+    expect(JSON.parse(staleClassification.stderr).error).toMatchObject({
+      code: "TOOL_POLICY_CHANGED",
+      message: expect.stringContaining("Refresh"),
+    });
     for (const mode of ["selected", "read-only", "all"]) {
       const current = await h.request(`access-groups/${h.group.id}`);
       const result = await installation
@@ -523,11 +549,10 @@ test("search applies a mode change acknowledged during held discovery", async ({
     ).length;
     const pending = h.search();
     await expect
-      .poll(
-        () =>
-          h.upstream.calls.filter((call) => call.method === "tools/list")
-            .length,
-      )
+      .poll(() => {
+        return h.upstream.calls.filter((call) => call.method === "tools/list")
+          .length;
+      })
       .toBe(before + 1);
     const changed = await h.mode("selected");
     expect(changed.status).toBe(200);
@@ -607,12 +632,34 @@ test("dashboard edits effective policies and retains failed stale form input", a
     await expect(
       tool.getByRole("checkbox", { name: "Select / allow", exact: true }),
     ).toBeChecked();
+    await page.evaluate(() => {
+      window.dispatchEvent(new Event("visibilitychange"));
+    });
+    await expect(
+      tool.getByText("Allowed · all-tools", { exact: true }),
+    ).toBeVisible();
+    await expect(tool.getByRole("alert")).toContainText("Refresh");
+    await expect(
+      tool.getByRole("checkbox", { name: "Block", exact: true }),
+    ).toBeChecked();
+    await expect(
+      tool.getByRole("checkbox", { name: "Select / allow", exact: true }),
+    ).toBeChecked();
+    await tool
+      .getByRole("button", { name: "Save tool rules", exact: true })
+      .click();
+    await expect(tool.getByRole("alert")).toContainText("Refresh");
+    const retainedPolicy = await policyControls(h).inventory();
+    expect(retainedPolicy.tools[0].blocked).toBe(false);
     await dialog
       .getByRole("button", {
         name: "Refresh definitions and policy",
         exact: true,
       })
       .click();
+    await expect(
+      tool.getByRole("checkbox", { name: "Block", exact: true }),
+    ).not.toBeChecked();
     await expect(
       tool.getByText("Allowed · all-tools", { exact: true }),
     ).toBeVisible();
@@ -707,13 +754,13 @@ syncBuiltinESMExports();`,
         { NODE_OPTIONS: `--import ${loader}` },
       );
       await server.ready();
-      expect(
-        (await h.request(`connections/${h.work.id}/probe`, "POST")).status,
-      ).toBe(200);
+      await expectManagementSuccess(
+        h.request(`connections/${h.work.id}/probe`, "POST"),
+      );
       const path = `access-groups/${h.group.id}/grants/${h.work.id}/tools`;
       if (policyChange.startsWith("classification")) {
         await policyControls(h).classify("read-only");
-        expect((await h.mode("read-only")).status).toBe(200);
+        await expectManagementSuccess(h.mode("read-only"));
       }
       const inventory = await h.request(path);
       const tool = inventory.body.tools[0];
@@ -740,7 +787,7 @@ syncBuiltinESMExports();`,
           await policyControls(h).classify("read-only");
         }
       } else if (policyChange === "mode") {
-        expect((await h.mode("selected")).status).toBe(200);
+        await expectManagementSuccess(h.mode("selected"));
       } else {
         const blocked = await h.request(`${path}/${tool.id}`, "PUT", {
           ...input,
@@ -774,7 +821,7 @@ syncBuiltinESMExports();`,
         expect(h.upstream.sideEffects()).toBe(0);
       }
     } finally {
-      await unlink(hold).catch(() => undefined);
+      await rm(hold, { force: true });
       await h.close();
     }
   });
@@ -800,7 +847,7 @@ for (const [mode, label] of [
         credential: { type: "none" },
       });
       expect(privateConnection.status).toBe(200);
-      expect((await h.mode(mode ?? "selected")).status).toBe(200);
+      await expectManagementSuccess(h.mode(mode ?? "selected"));
       const authorization = h.client.authorization(h.group.resource);
       await page.goto(authorization.url);
       const permissions = page.getByRole("region", {
@@ -867,6 +914,7 @@ function policyControls(
         "PUT",
         {
           classification,
+          classificationRevision: tool.classificationRevision,
           definitionFingerprint: tool.fingerprint,
           observationRevision: tool.observationRevision,
         },
@@ -895,19 +943,19 @@ test("new tools follow each mode and classification does not select a tool", asy
     const item = found.result.structuredContent.items[0];
     const all = await h.call(item, {});
     expect(all.result).toBeDefined();
-    expect((await h.mode("selected")).status).toBe(200);
+    await expectManagementSuccess(h.mode("selected"));
     const deniedSelected = await h.call(item, {
       wrong: "schema-detail-canary",
     });
     expect(deniedSelected.error?.data.code).toBe("TOOL_UNAVAILABLE");
-    expect((await h.mode("read-only")).status).toBe(200);
+    await expectManagementSuccess(h.mode("read-only"));
     const deniedReadOnly = await h.call(item, {});
     expect(deniedReadOnly.error?.data.code).toBe("TOOL_UNAVAILABLE");
     expect(h.upstream.sideEffects()).toBe(1);
     await controls.classify("read-only", item.toolId);
     const read = await h.call(item, {});
     expect(read.result).toBeDefined();
-    expect((await h.mode("selected")).status).toBe(200);
+    await expectManagementSuccess(h.mode("selected"));
     const stillUnselected = await h.call(item, {});
     expect(stillUnselected.error?.data.code).toBe("TOOL_UNAVAILABLE");
     await controls.write({ selected: true }, item.toolId);
@@ -915,7 +963,7 @@ test("new tools follow each mode and classification does not select a tool", asy
     expect(selected.result).toBeDefined();
     await controls.write({ blocked: true }, item.toolId);
     for (const mode of ["all", "selected", "read-only"]) {
-      expect((await h.mode(mode)).status).toBe(200);
+      await expectManagementSuccess(h.mode(mode));
       const before = h.upstream.calls.length;
       const blocked = await h.call(item, {});
       expect(blocked.error?.data.code).toBe("TOOL_UNAVAILABLE");
@@ -962,13 +1010,13 @@ test("renamed and ambiguous keys cannot inherit approval or hide valid siblings"
     expect(renamed.toolId).not.toBe(h.item.toolId);
     const old = await h.call();
     expect(old.error?.data.code).toBe("TOOL_UNAVAILABLE");
-    expect((await h.mode("selected")).status).toBe(200);
+    await expectManagementSuccess(h.mode("selected"));
     const unselected = await h.call(renamed, {});
     expect(unselected.error?.data.code).toBe("TOOL_UNAVAILABLE");
-    expect((await h.mode("read-only")).status).toBe(200);
+    await expectManagementSuccess(h.mode("read-only"));
     const unknown = await h.call(renamed, {});
     expect(unknown.error?.data.code).toBe("TOOL_UNAVAILABLE");
-    expect((await h.mode("all")).status).toBe(200);
+    await expectManagementSuccess(h.mode("all"));
     const sibling = items.find(
       (item: { toolName: string }) => item.toolName === "send",
     );
@@ -999,7 +1047,7 @@ test("saved modes, approvals, classification and blocks survive rename and resta
     const controls = policyControls(h);
     await controls.write({ selected: true, blocked: true });
     await controls.classify("read-only");
-    expect((await h.mode("read-only")).status).toBe(200);
+    await expectManagementSuccess(h.mode("read-only"));
     const renamed = await h.request(`connections/${h.work.id}`, "PATCH", {
       revision: h.work.revision,
       name: "Work renamed",
@@ -1032,7 +1080,7 @@ test("saved modes, approvals, classification and blocks survive rename and resta
     expect(denied.error?.data.code).toBe("TOOL_UNAVAILABLE");
     await controls.write({ blocked: false });
     for (const mode of ["read-only", "selected", "all"]) {
-      expect((await h.mode(mode)).status).toBe(200);
+      await expectManagementSuccess(h.mode(mode));
       const permitted = await h.call();
       expect(permitted.result).toBeDefined();
     }
@@ -1056,31 +1104,34 @@ test("classification is shared only for the exact Connection while group approva
   try {
     const controls = policyControls(h);
     await controls.classify("read-only");
-    expect((await h.mode("read-only")).status).toBe(200);
+    await expectManagementSuccess(h.mode("read-only"));
     const otherGroup = await h.createGroup("Other clients");
     const otherTokens = await h.client.enroll(
       page,
       otherGroup.resource,
       otherGroup.password,
     );
-    const otherCall = () =>
-      rpc(otherGroup.resource, otherTokens.access_token, "patchbay.call", {
-        connectionId: h.work.id,
-        toolId: h.item.toolId,
-        definitionFingerprint: h.item.definitionFingerprint,
-        arguments: { query: "invoice" },
-      });
+    const otherCall = () => {
+      return rpc(
+        otherGroup.resource,
+        otherTokens.access_token,
+        "patchbay.call",
+        {
+          connectionId: h.work.id,
+          toolId: h.item.toolId,
+          definitionFingerprint: h.item.definitionFingerprint,
+          arguments: { query: "invoice" },
+        },
+      );
+    };
     const ungranted = await otherCall();
     expect(ungranted.error?.data.code).toBe("TOOL_UNAVAILABLE");
-    expect(
-      (
-        await h.request(
-          `access-groups/${otherGroup.id}/grants/${h.work.id}`,
-          "PUT",
-          { revision: otherGroup.revision, mode: "selected" },
-        )
-      ).status,
-    ).toBe(200);
+    await expectManagementSuccess(
+      h.request(`access-groups/${otherGroup.id}/grants/${h.work.id}`, "PUT", {
+        revision: otherGroup.revision,
+        mode: "selected",
+      }),
+    );
     const unselected = await otherCall();
     expect(unselected.error?.data.code).toBe("TOOL_UNAVAILABLE");
     const other = policyControls(h, otherGroup.id);
@@ -1104,31 +1155,29 @@ test("classification is shared only for the exact Connection while group approva
     });
     expect(created.status).toBe(200);
     const privateConnection = created.body;
-    expect(
-      (await h.request(`connections/${privateConnection.id}/probe`, "POST"))
-        .status,
-    ).toBe(200);
+    await expectManagementSuccess(
+      h.request(`connections/${privateConnection.id}/probe`, "POST"),
+    );
     const currentGroup = await h.request(`access-groups/${h.group.id}`);
-    expect(
-      (
-        await h.request(
-          `access-groups/${h.group.id}/grants/${privateConnection.id}`,
-          "PUT",
-          { revision: currentGroup.body.revision, mode: "read-only" },
-        )
-      ).status,
-    ).toBe(200);
+    await expectManagementSuccess(
+      h.request(
+        `access-groups/${h.group.id}/grants/${privateConnection.id}`,
+        "PUT",
+        { revision: currentGroup.body.revision, mode: "read-only" },
+      ),
+    );
     const privatePolicy = policyControls(h, h.group.id, privateConnection.id);
     const privateInventory = await privatePolicy.inventory();
     const privateTool = privateInventory.tools[0];
     expect(privateTool.classification.value).toBe("unknown");
-    const privateCall = () =>
-      rpc(h.group.resource, h.tokens.access_token, "patchbay.call", {
+    const privateCall = () => {
+      return rpc(h.group.resource, h.tokens.access_token, "patchbay.call", {
         connectionId: privateConnection.id,
         toolId: privateTool.id,
         definitionFingerprint: privateTool.fingerprint,
         arguments: { query: "private" },
       });
+    };
     const privateDenied = await privateCall();
     expect(privateDenied.error?.data.code).toBe("TOOL_UNAVAILABLE");
     expect(privateUpstream.sideEffects()).toBe(0);
@@ -1161,7 +1210,7 @@ for (const change of ["block", "mode", "classification"] as const) {
       const controls = policyControls(h);
       if (change === "classification") {
         await controls.classify("read-only");
-        expect((await h.mode("read-only")).status).toBe(200);
+        await expectManagementSuccess(h.mode("read-only"));
       }
       h.upstream.controls.holdList = true;
       const before = h.upstream.calls.filter(
@@ -1169,16 +1218,15 @@ for (const change of ["block", "mode", "classification"] as const) {
       ).length;
       const pending = h.call();
       await expect
-        .poll(
-          () =>
-            h.upstream.calls.filter((call) => call.method === "tools/list")
-              .length,
-        )
+        .poll(() => {
+          return h.upstream.calls.filter((call) => call.method === "tools/list")
+            .length;
+        })
         .toBe(before + 1);
       if (change === "block") {
         await controls.write({ blocked: true });
       } else if (change === "mode") {
-        expect((await h.mode("selected")).status).toBe(200);
+        await expectManagementSuccess(h.mode("selected"));
       } else {
         await controls.classify("mutating");
       }
@@ -1206,7 +1254,7 @@ for (const change of ["block", "mode", "classification"] as const) {
       const controls = policyControls(h);
       if (change === "classification") {
         await controls.classify("read-only");
-        expect((await h.mode("read-only")).status).toBe(200);
+        await expectManagementSuccess(h.mode("read-only"));
       }
       h.upstream.controls.callMode = "hold";
       const pending = h.call();
@@ -1214,7 +1262,7 @@ for (const change of ["block", "mode", "classification"] as const) {
       if (change === "block") {
         await controls.write({ blocked: true });
       } else if (change === "mode") {
-        expect((await h.mode("selected")).status).toBe(200);
+        await expectManagementSuccess(h.mode("selected"));
       } else {
         await controls.classify("unknown");
       }
@@ -1243,9 +1291,9 @@ test("invalidated approvals and block tombstones survive restart and identical r
     await controls.write({ selected: true, blocked: true });
     await controls.classify("read-only");
     h.upstream.controls.tools = [];
-    expect(
-      (await h.request(`connections/${h.work.id}/probe`, "POST")).status,
-    ).toBe(200);
+    await expectManagementSuccess(
+      h.request(`connections/${h.work.id}/probe`, "POST"),
+    );
     await h.server.stop();
     const server = h.serve();
     await server.ready();
@@ -1258,9 +1306,9 @@ test("invalidated approvals and block tombstones survive restart and identical r
       classification: { value: "unknown", saved: { state: "invalidated" } },
     });
     delete h.upstream.controls.tools;
-    expect(
-      (await h.request(`connections/${h.work.id}/probe`, "POST")).status,
-    ).toBe(200);
+    await expectManagementSuccess(
+      h.request(`connections/${h.work.id}/probe`, "POST"),
+    );
     inventory = await controls.inventory();
     expect(inventory.tools[0]).toMatchObject({
       id: h.item.toolId,
@@ -1271,7 +1319,7 @@ test("invalidated approvals and block tombstones survive restart and identical r
     });
     await controls.write({ blocked: false });
     for (const mode of ["selected", "read-only"]) {
-      expect((await h.mode(mode)).status).toBe(200);
+      await expectManagementSuccess(h.mode(mode));
       const denied = await h.call();
       expect(denied.error?.data.code).toBe("TOOL_UNAVAILABLE");
     }
@@ -1315,7 +1363,11 @@ test("consumer and enrollment credentials cannot inspect or change Owner tool po
         [
           `connections/${h.work.id}/tools/${tool.id}/classification`,
           "PUT",
-          { ...definition, classification: "read-only" },
+          {
+            ...definition,
+            classificationRevision: tool.classificationRevision,
+            classification: "read-only",
+          },
         ],
       ] as const) {
         const response = await fetch(
@@ -1337,6 +1389,332 @@ test("consumer and enrollment credentials cannot inspect or change Owner tool po
       blocked: false,
       classification: { value: "unknown" },
     });
+    expect(h.upstream.sideEffects()).toBe(0);
+  } finally {
+    await h.close();
+  }
+});
+
+for (const [mode, label] of [
+  ["selected", "Selected tools"],
+  ["read-only", "Read-only"],
+] as const) {
+  test(`dashboard grants ${mode} directly to an existing client without All tools exposure`, async ({
+    installation,
+    page,
+  }) => {
+    const h = await policyHarness(installation, page);
+    try {
+      const created = await h.request("connections", "POST", {
+        name: "Private",
+        providerName: "Memories",
+        endpoint: h.upstream.endpoint,
+        network: "internal",
+        allowPlaintextCredentials: true,
+        protocolVersion: "2026-07-28",
+        credential: {
+          type: "bearer",
+          secret: "Private-policy-credential-canary",
+        },
+      });
+      expect(created.status).toBe(200);
+      const probed = await h.request(
+        `connections/${created.body.id}/probe`,
+        "POST",
+      );
+      expect(probed.status).toBe(200);
+      const target = probed.body.tools[0];
+      await page.goto(`${installation.url}/login`);
+      await page
+        .getByLabel("Owner identifier", { exact: true })
+        .fill(identifier);
+      await page.getByLabel("Password", { exact: true }).fill(password);
+      await page.getByRole("button", { name: "Sign in", exact: true }).click();
+      await page
+        .getByRole("link", { name: "Access Groups", exact: true })
+        .click();
+      await page
+        .getByRole("button", { name: "Inspect Policy users", exact: true })
+        .click();
+      await page.getByLabel("Connection to grant", { exact: true }).click();
+      await page
+        .getByRole("option", { name: "Private · Memories", exact: true })
+        .click();
+      await page.getByLabel("Access mode", { exact: true }).click();
+      await page.getByRole("option", { name: label, exact: true }).click();
+      const submitted = page.waitForRequest((request) => {
+        return (
+          request.url().includes("/_serverFn/") && request.method() === "POST"
+        );
+      });
+      await page
+        .getByRole("button", { name: `Grant ${label}`, exact: true })
+        .click();
+      const request = await submitted;
+      expect(request.postData()).toContain(mode);
+      await expect(
+        page.getByRole("button", { name: "Manage Private tools", exact: true }),
+      ).toBeVisible();
+      const saved = await h.request(`access-groups/${h.group.id}`);
+      expect(
+        saved.body.grants.find((grant: { connectionId: string }) => {
+          return grant.connectionId === created.body.id;
+        }).mode,
+      ).toBe(mode);
+      const denied = await rpc(
+        h.group.resource,
+        h.tokens.access_token,
+        "patchbay.call",
+        {
+          connectionId: created.body.id,
+          toolId: target.id,
+          definitionFingerprint: target.fingerprint,
+          arguments: { query: "private" },
+        },
+      );
+      expect(denied.error?.data.code).toBe("TOOL_UNAVAILABLE");
+      expect(h.upstream.sideEffects()).toBe(0);
+    } finally {
+      await h.close();
+    }
+  });
+}
+
+test("background refresh retains a failed access mode and its stale revision", async ({
+  installation,
+  page,
+}) => {
+  const h = await policyHarness(installation, page);
+  try {
+    await page.goto(`${installation.url}/login`);
+    await page.getByLabel("Owner identifier", { exact: true }).fill(identifier);
+    await page.getByLabel("Password", { exact: true }).fill(password);
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await page
+      .getByRole("link", { name: "Access Groups", exact: true })
+      .click();
+    await page
+      .getByRole("button", { name: "Inspect Policy users", exact: true })
+      .click();
+    await page
+      .getByRole("button", { name: "Manage Work tools", exact: true })
+      .click();
+    const dialog = page.getByRole("dialog").last();
+    await dialog.getByLabel("Access mode", { exact: true }).click();
+    await page.getByRole("option", { name: "Read-only", exact: true }).click();
+    const changed = await h.mode("selected");
+    expect(changed.status).toBe(200);
+    await dialog
+      .getByRole("button", { name: "Save access mode", exact: true })
+      .click();
+    await expect(dialog.getByRole("alert")).toContainText("Refresh");
+    await page.evaluate(() => {
+      window.dispatchEvent(new Event("visibilitychange"));
+    });
+    await expect(
+      dialog.getByText("Denied · not-selected", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      dialog.getByLabel("Access mode", { exact: true }),
+    ).toContainText("Read-only");
+    await expect(dialog.getByRole("alert")).toContainText("Refresh");
+    await dialog
+      .getByRole("button", { name: "Save access mode", exact: true })
+      .click();
+    await expect(dialog.getByRole("alert")).toContainText("Refresh");
+    const current = await policyControls(h).inventory();
+    expect(current.mode).toBe("selected");
+    const denied = await h.call();
+    expect(denied.error?.data.code).toBe("TOOL_UNAVAILABLE");
+    expect(h.upstream.sideEffects()).toBe(0);
+    await dialog
+      .getByRole("button", {
+        name: "Refresh definitions and policy",
+        exact: true,
+      })
+      .click();
+    await expect(
+      dialog.getByLabel("Access mode", { exact: true }),
+    ).toContainText("Selected tools");
+    await expect(dialog.getByRole("alert")).toHaveCount(0);
+  } finally {
+    await h.close();
+  }
+});
+
+test("same-definition classification writes reject stale Owner forms and retain failed input across refresh", async ({
+  installation,
+  page,
+}) => {
+  const h = await policyHarness(installation, page);
+  try {
+    const mode = await h.mode("read-only");
+    expect(mode.status).toBe(200);
+    await page.goto(`${installation.url}/login`);
+    await page.getByLabel("Owner identifier", { exact: true }).fill(identifier);
+    await page.getByLabel("Password", { exact: true }).fill(password);
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await page
+      .getByRole("link", { name: "Access Groups", exact: true })
+      .click();
+    await page
+      .getByRole("button", { name: "Inspect Policy users", exact: true })
+      .click();
+    await page
+      .getByRole("button", { name: "Manage Work tools", exact: true })
+      .click();
+    const dialog = page.getByRole("dialog").last();
+    const tool = dialog.getByRole("region", { name: "search", exact: true });
+    await tool.getByLabel("Owner classification", { exact: true }).click();
+    await page.getByRole("option", { name: "Read-only", exact: true }).click();
+    const controls = policyControls(h);
+    await controls.classify("mutating");
+    await tool
+      .getByRole("button", { name: "Save classification", exact: true })
+      .click();
+    await expect(tool.getByRole("alert")).toContainText(/refresh/i);
+    await expect(
+      tool.getByLabel("Owner classification", { exact: true }),
+    ).toContainText("Read-only");
+    await page.evaluate(() => {
+      window.dispatchEvent(new Event("visibilitychange"));
+    });
+    await expect(
+      tool.getByText("mutating · owner", { exact: true }),
+    ).toBeVisible();
+    await expect(tool.getByRole("alert")).toContainText(/refresh/i);
+    await expect(
+      tool.getByLabel("Owner classification", { exact: true }),
+    ).toContainText("Read-only");
+    await tool
+      .getByRole("button", { name: "Save classification", exact: true })
+      .click();
+    await expect(tool.getByRole("alert")).toContainText(/refresh/i);
+    const current = await controls.inventory();
+    expect(current.tools[0].classification.value).toBe("mutating");
+    const denied = await h.call();
+    expect(denied.error?.data.code).toBe("TOOL_UNAVAILABLE");
+    expect(h.upstream.sideEffects()).toBe(0);
+    await dialog
+      .getByRole("button", {
+        name: "Refresh definitions and policy",
+        exact: true,
+      })
+      .click();
+    await expect(
+      tool.getByLabel("Owner classification", { exact: true }),
+    ).toContainText("Mutating");
+    await tool.getByLabel("Owner classification", { exact: true }).click();
+    await page.getByRole("option", { name: "Read-only", exact: true }).click();
+    await tool
+      .getByRole("button", { name: "Save classification", exact: true })
+      .click();
+    await expect(
+      tool.getByText("read-only · owner", { exact: true }),
+    ).toBeVisible();
+    const permitted = await h.call();
+    expect(permitted.result).toBeDefined();
+    expect(h.upstream.sideEffects()).toBe(1);
+  } finally {
+    await h.close();
+  }
+});
+
+test("background refresh retains a failed initial restricted grant and its stale revision", async ({
+  installation,
+  page,
+}) => {
+  const h = await policyHarness(installation, page);
+  try {
+    const created = await h.request("connections", "POST", {
+      name: "Private",
+      providerName: "Memories",
+      endpoint: h.upstream.endpoint,
+      network: "internal",
+      allowPlaintextCredentials: true,
+      protocolVersion: "2026-07-28",
+      credential: {
+        type: "bearer",
+        secret: "Private-policy-credential-canary",
+      },
+    });
+    expect(created.status).toBe(200);
+    await page.goto(`${installation.url}/login`);
+    await page.getByLabel("Owner identifier", { exact: true }).fill(identifier);
+    await page.getByLabel("Password", { exact: true }).fill(password);
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await page
+      .getByRole("link", { name: "Access Groups", exact: true })
+      .click();
+    await page
+      .getByRole("button", { name: "Inspect Policy users", exact: true })
+      .click();
+    await page.getByLabel("Connection to grant", { exact: true }).click();
+    await page
+      .getByRole("option", { name: "Private · Memories", exact: true })
+      .click();
+    await page.getByLabel("Access mode", { exact: true }).click();
+    await page.getByRole("option", { name: "Read-only", exact: true }).click();
+    const changed = await h.mode("selected");
+    expect(changed.status).toBe(200);
+    await page
+      .getByRole("button", { name: "Grant Read-only", exact: true })
+      .click();
+    await expect(page.getByRole("alert")).toContainText("Refresh");
+    await page.evaluate(() => {
+      window.dispatchEvent(new Event("visibilitychange"));
+    });
+    await expect(
+      page
+        .getByRole("region", { name: "Connection grants", exact: true })
+        .getByText("Selected tools", { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByLabel("Access mode", { exact: true })).toContainText(
+      "Read-only",
+    );
+    await expect(
+      page.getByLabel("Connection to grant", { exact: true }),
+    ).toContainText("Private");
+    await expect(page.getByRole("alert")).toContainText("Refresh");
+    await page
+      .getByRole("button", { name: "Grant Read-only", exact: true })
+      .click();
+    await expect(page.getByRole("alert")).toContainText("Refresh");
+    const current = await h.request(`access-groups/${h.group.id}`);
+    expect(current.body.grants).toHaveLength(1);
+    const grantedElsewhere = await h.request(
+      `access-groups/${h.group.id}/grants/${created.body.id}`,
+      "PUT",
+      {
+        revision: current.body.revision,
+        mode: "selected",
+      },
+    );
+    expect(grantedElsewhere.status).toBe(200);
+    await page.evaluate(() => {
+      window.dispatchEvent(new Event("visibilitychange"));
+    });
+    await expect(
+      page.getByRole("button", { name: "Manage Private tools", exact: true }),
+    ).toBeVisible();
+    await expect(page.getByLabel("Access mode", { exact: true })).toContainText(
+      "Read-only",
+    );
+    await expect(
+      page.getByLabel("Connection to grant", { exact: true }),
+    ).toContainText("Private");
+    await expect(page.getByRole("alert")).toContainText("Refresh");
+    await page
+      .getByRole("button", { name: "Refresh policy", exact: true })
+      .click();
+    await expect(
+      page.getByText("Every current Connection is granted to this group.", {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(page.getByLabel("Access mode", { exact: true })).toHaveCount(
+      0,
+    );
     expect(h.upstream.sideEffects()).toBe(0);
   } finally {
     await h.close();

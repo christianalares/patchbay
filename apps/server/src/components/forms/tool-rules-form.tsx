@@ -4,26 +4,24 @@ import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
 import { Field, FieldError, FieldLabel } from "../ui/field";
 
-const validator = inputValidators.toolPolicies.rules;
+const validator = inputValidators.toolPolicies.write;
 export function ToolRulesForm({
   id,
-  selected,
-  blocked,
+  defaults,
   available,
   pending,
   error,
   onSubmit,
 }: {
   id: string;
-  selected: boolean;
-  blocked: boolean;
+  defaults: typeof validator._input;
   available: boolean;
   pending: boolean;
   error: string | undefined;
   onSubmit: (input: typeof validator._input) => void;
 }) {
   const form = useForm({
-    defaultValues: { selected, blocked },
+    defaultValues: defaults,
     validators: { onSubmit: validator },
     onSubmit: ({ value }) => onSubmit(value),
   });
@@ -48,7 +46,7 @@ export function ToolRulesForm({
                   <div className="flex items-center gap-3">
                     <Checkbox
                       id={`${id}-${name}`}
-                      checked={field.state.value}
+                      checked={field.state.value ?? false}
                       disabled={pending || (name === "selected" && !available)}
                       onCheckedChange={field.handleChange}
                       onBlur={field.handleBlur}

@@ -10,7 +10,7 @@ import {
   SelectValue,
 } from "../ui/select";
 
-const validator = inputValidators.accessGroups.grant.pick({ mode: true });
+const validator = inputValidators.accessGroups.grant;
 export const accessModeLabels = {
   all: "All tools",
   selected: "Selected tools",
@@ -18,19 +18,19 @@ export const accessModeLabels = {
 };
 export function AccessModeForm({
   id,
-  mode,
+  defaults,
   pending,
   error,
   onSubmit,
 }: {
   id: string;
-  mode: typeof validator._input.mode;
+  defaults: typeof validator._input;
   pending: boolean;
   error: string | undefined;
   onSubmit: (input: typeof validator._input) => void;
 }) {
   const form = useForm({
-    defaultValues: { mode },
+    defaultValues: defaults,
     validators: { onSubmit: validator },
     onSubmit: ({ value }) => onSubmit(value),
   });

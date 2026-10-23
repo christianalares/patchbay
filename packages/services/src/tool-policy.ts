@@ -35,6 +35,18 @@ export function effectiveClassification(
   } as const;
 }
 
+export function hasCurrentSelection(
+  tool: typeof connectionTool.$inferSelect,
+  policy: ReturnType<typeof savedToolPolicy>,
+) {
+  return !!(
+    tool.available &&
+    tool.definition &&
+    policy?.selectedFingerprint === tool.fingerprint &&
+    policy?.selectedRevision === tool.observationRevision
+  );
+}
+
 export function effectiveToolPolicy(
   mode: typeof accessGroupGrant.$inferSelect.mode,
   tool: typeof connectionTool.$inferSelect,
@@ -49,11 +61,7 @@ export function effectiveToolPolicy(
   if (mode === "all") {
     return { allowed: true, reason: "all-tools" };
   }
-  if (
-    mode === "selected" &&
-    policy?.selectedFingerprint === tool.fingerprint &&
-    policy?.selectedRevision === tool.observationRevision
-  ) {
+  if (mode === "selected" && hasCurrentSelection(tool, policy)) {
     return { allowed: true, reason: "selected" };
   }
   if (

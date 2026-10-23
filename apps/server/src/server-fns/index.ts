@@ -20,7 +20,6 @@ import {
   ownerLoginSchema,
   toolClassificationWriteSchema,
   toolPolicyInventorySchema,
-  toolPolicyRulesSchema,
   toolPolicyWriteSchema,
 } from "@patchbay/contracts";
 import * as accessGroups from "./access-groups";
@@ -43,7 +42,6 @@ export const serverFns = {
 
 export const inputValidators = {
   toolPolicies: {
-    rules: toolPolicyRulesSchema,
     inventory: toolPolicyInventorySchema,
     write: toolPolicyWriteSchema,
     classify: toolClassificationWriteSchema,

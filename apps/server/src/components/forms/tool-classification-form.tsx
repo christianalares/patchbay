@@ -10,24 +10,24 @@ import {
   SelectValue,
 } from "../ui/select";
 
-const validator = inputValidators.toolPolicies.classify.pick({
-  classification: true,
-});
+const validator = inputValidators.toolPolicies.classify;
 export function ToolClassificationForm({
   id,
-  classification,
+  defaults,
+  available,
   pending,
   error,
   onSubmit,
 }: {
   id: string;
-  classification: typeof validator._input.classification;
+  defaults: typeof validator._input;
+  available: boolean;
   pending: boolean;
   error: string | undefined;
   onSubmit: (input: typeof validator._input) => void;
 }) {
   const form = useForm({
-    defaultValues: { classification },
+    defaultValues: defaults,
     validators: { onSubmit: validator },
     onSubmit: ({ value }) => onSubmit(value),
   });
@@ -38,7 +38,7 @@ export function ToolClassificationForm({
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
-        if (!pending) {
+        if (!pending && available) {
           void form.handleSubmit();
         }
       }}
@@ -52,7 +52,7 @@ export function ToolClassificationForm({
               </FieldLabel>
               <Select
                 value={field.state.value}
-                disabled={pending}
+                disabled={pending || !available}
                 onValueChange={(value) => {
                   const parsed =
                     validator.shape.classification.safeParse(value);
@@ -94,7 +94,7 @@ export function ToolClassificationForm({
         }}
       </form.Field>
       {error && <p role="alert">{error}</p>}
-      <Button type="submit" disabled={pending}>
+      <Button type="submit" disabled={pending || !available}>
         {pending ? "Saving…" : "Save classification"}
       </Button>
     </form>

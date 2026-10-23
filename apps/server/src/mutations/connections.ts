@@ -25,6 +25,9 @@ const mutationDefaults = {
     context: MutationFunctionContext,
   ) => {
     await context.client.invalidateQueries(queryOptions.connections.list());
+    await context.client.invalidateQueries(
+      queryOptions.toolPolicies.inventory(),
+    );
   },
 };
 

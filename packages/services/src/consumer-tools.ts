@@ -261,14 +261,13 @@ export function createConsumerToolService(
             .from(connectionTool)
             .where(eq(connectionTool.connectionId, saved.id))
             .all()
-            .filter(
-              (tool) =>
-                effectiveToolPolicy(
-                  currentGrant.mode,
-                  tool,
-                  savedToolPolicy(db, auth.groupId, tool.id),
-                ).allowed,
-            )
+            .filter((tool) => {
+              return effectiveToolPolicy(
+                currentGrant.mode,
+                tool,
+                savedToolPolicy(db, auth.groupId, tool.id),
+              ).allowed;
+            })
             .map((tool) => {
               const definition = definitionSchema.parse(
                 JSON.parse(tool.definition ?? "null"),

@@ -29,5 +29,6 @@ export const toolClassificationWriteSchema = z.strictObject({
   toolId: z.uuid(),
   definitionFingerprint: z.string().regex(/^sha256:[a-f0-9]{64}$/),
   observationRevision: z.int().positive(),
+  classificationRevision: z.int().positive(),
   classification: z.enum(["unknown", "read-only", "mutating"]),
 });

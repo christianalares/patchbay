@@ -206,7 +206,7 @@ async function authenticatedRequest(
       "Management operation failed. Check current settings, revision and any required current-password proof.";
     if (code === "INPUT_INVALID" && path.includes("/tools")) {
       message =
-        "Supply current definitionFingerprint/observationRevision and selected/blocked with revision, or classification (unknown/read-only/mutating). Refresh with tool-policy inspect before retrying.";
+        "Supply current definitionFingerprint/observationRevision and selected/blocked with revision, or classificationRevision with classification (unknown/read-only/mutating). Refresh with tool-policy inspect before retrying.";
     } else if (code === "INPUT_INVALID" && path.startsWith("access-groups")) {
       message =
         'Supply valid Access Group JSON: create {name}, rename {name,revision}, grant {revision,mode:"all"|"selected"|"read-only"}, or remove/remove-grant {revision}. Resource commands require current UUIDs.';

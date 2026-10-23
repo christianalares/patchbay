@@ -1,5 +1,6 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ClientOnly } from "@tanstack/react-router";
+import { useState } from "react";
 import { mutationOptions } from "../../mutations";
 import { type QueryOutput, queryOptions } from "../../queries";
 import { AccessModeForm } from "../forms/access-mode-form";
@@ -20,6 +21,9 @@ export function ToolPolicyInspector({
   id: string;
   connectionId: string;
 }) {
+  const queryClient = useQueryClient();
+  const [refreshVersion, setRefreshVersion] = useState(0);
+  const [modeSavedVersion, setModeSavedVersion] = useState(0);
   const inventoryQuery = useQuery(
     queryOptions.toolPolicies.inventory(id, connectionId),
   );
@@ -47,7 +51,14 @@ export function ToolPolicyInspector({
             { id: connectionId },
             {
               onSuccess: () => {
-                void inventoryQuery.refetch();
+                const current = queryClient.getQueryState(
+                  queryOptions.toolPolicies.inventory(id, connectionId)
+                    .queryKey,
+                );
+                if (current?.status === "success") {
+                  grantMutation.reset();
+                  setRefreshVersion((value) => value + 1);
+                }
               },
             },
           );
@@ -80,17 +91,21 @@ export function ToolPolicyInspector({
       {inventory && (
         <ClientOnly fallback={<p>Loading policy forms…</p>}>
           <AccessModeForm
-            key={inventory.revision}
+            key={`${refreshVersion}:${modeSavedVersion}`}
             id="tool-access-mode"
-            mode={inventory.mode}
+            defaults={{
+              id,
+              connectionId,
+              revision: inventory.revision,
+              mode: inventory.mode,
+            }}
             pending={grantMutation.isPending}
             error={grantMutation.error?.message}
             onSubmit={(input) => {
-              grantMutation.mutate({
-                ...input,
-                id,
-                connectionId,
-                revision: inventory.revision,
+              grantMutation.mutate(input, {
+                onSuccess: () => {
+                  setModeSavedVersion((value) => value + 1);
+                },
               });
             }}
           />
@@ -103,7 +118,7 @@ export function ToolPolicyInspector({
           {inventory.tools.map((tool) => {
             return (
               <ToolPolicyRow
-                key={`${tool.id}:${tool.observationRevision}:${inventory.revision}:${tool.classification.value}:${tool.classification.provenance}`}
+                key={`${refreshVersion}:${tool.id}`}
                 inventory={inventory}
                 tool={tool}
               />
@@ -122,6 +137,9 @@ function ToolPolicyRow({
   inventory: QueryOutput["toolPolicies"]["inventory"];
   tool: QueryOutput["toolPolicies"]["inventory"]["tools"][number];
 }) {
+  const [rulesSavedVersion, setRulesSavedVersion] = useState(0);
+  const [classificationSavedVersion, setClassificationSavedVersion] =
+    useState(0);
   const writeMutation = useMutation(mutationOptions.toolPolicies.write());
   const classifyMutation = useMutation(mutationOptions.toolPolicies.classify());
   const pending = writeMutation.isPending || classifyMutation.isPending;
@@ -170,36 +188,46 @@ function ToolPolicyRow({
         </pre>
       </details>
       <ToolRulesForm
+        key={`rules-${rulesSavedVersion}`}
         id={`rules-${tool.id}`}
-        selected={tool.selection?.state === "current"}
-        blocked={tool.blocked}
+        defaults={{
+          ...definition,
+          id: inventory.id,
+          revision: inventory.revision,
+          selected: tool.selection?.state === "current",
+          blocked: tool.blocked,
+        }}
         available={tool.available}
         pending={pending}
         error={writeMutation.error?.message}
         onSubmit={(input) => {
-          writeMutation.mutate({
-            ...input,
-            ...definition,
-            id: inventory.id,
-            revision: inventory.revision,
+          writeMutation.mutate(input, {
+            onSuccess: () => {
+              setRulesSavedVersion((value) => value + 1);
+            },
           });
         }}
       />
-      {tool.available && tool.fingerprint && (
-        <ToolClassificationForm
-          id={`classification-${tool.id}`}
-          classification={tool.classification.value}
-          pending={pending}
-          error={classifyMutation.error?.message}
-          onSubmit={(input) => {
-            classifyMutation.mutate({
-              ...input,
-              ...definition,
-              definitionFingerprint: tool.fingerprint ?? "",
-            });
-          }}
-        />
-      )}
+      <ToolClassificationForm
+        key={`classification-${classificationSavedVersion}`}
+        id={`classification-${tool.id}`}
+        defaults={{
+          ...definition,
+          definitionFingerprint: tool.fingerprint ?? "",
+          classification: tool.classification.value,
+          classificationRevision: tool.classificationRevision,
+        }}
+        available={tool.available && !!tool.fingerprint}
+        pending={pending}
+        error={classifyMutation.error?.message}
+        onSubmit={(input) => {
+          classifyMutation.mutate(input, {
+            onSuccess: () => {
+              setClassificationSavedVersion((value) => value + 1);
+            },
+          });
+        }}
+      />
     </section>
   );
 }
