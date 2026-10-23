@@ -30,7 +30,7 @@ Fingerprints detect advertised/configured changes, not dishonest behavior. A pro
 
 ## Policy authority and precedence
 
-Only the Owner, through the shared management services, approves selections, allows/blocks, and a Connection/tool's current-fingerprint classification: `read-only`, `mutating`, or `unknown` (default). Read-only means the Owner has reviewed the operation as not intentionally modifying its environment; incidental provider telemetry/billing may still occur, and read access can disclose sensitive data. There is no automatic name/HTTP-method heuristic. Catalog/upstream claims are review suggestions. D6 [#7](https://github.com/christianalares/patchbay/issues/7) owns catalog provenance/update trust; catalog refresh cannot silently create trusted classifications or owner approvals. Classification is installation-wide for that Connection/tool/fingerprint; group grants and blocks remain group-specific.
+Only the Owner, through the shared management services, approves selections, allows/blocks, and a Connection/tool's current-fingerprint classification: `read-only`, `mutating`, or `unknown` (default). Read-only means the Owner has reviewed the operation as not intentionally modifying its environment; incidental provider telemetry/billing may still occur, and read access can disclose sensitive data. There is no automatic name/HTTP-method heuristic. Catalog/upstream claims are review suggestions. The [D6 catalog contract](catalog-contract.md) owns provenance/update trust; catalog refresh cannot silently create trusted classifications or owner approvals. Classification is installation-wide for that Connection/tool/fingerprint; group grants and blocks remain group-specific.
 
 Evaluate in this order, with all conditions required:
 

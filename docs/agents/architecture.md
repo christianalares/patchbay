@@ -16,6 +16,8 @@ The [consumer OAuth contract](../design/consumer-oauth-contract.md) is authorita
 
 Keep upstream credentials and provider-specific transport details behind the backend boundary. Provider definitions are versioned data consumed by supported adapters; catalog updates must not introduce arbitrary downloaded executable code.
 
+The [catalog contract](../design/catalog-contract.md) is authoritative for definition/setup formats, source trust and replay protection, compatibility, refresh/offline behavior, local definitions, setup guidance and revision-checked Owner application to existing Connections.
+
 The [upstream profiles contract](../design/upstream-profiles-contract.md) is authoritative for supported MCP/OpenAPI features, per-Connection credentials, upstream OAuth completion, network authority, bounded schema work, and the adapter's final outbound handoff.
 
 ## Organize by responsibility
