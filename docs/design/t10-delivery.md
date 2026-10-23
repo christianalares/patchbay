@@ -191,3 +191,43 @@ Start replay/foreign-Origin/Management-Credential denial alongside Hono boundary
 checks, all committed-response/output uncertainty cases, and every race/policy/
 restart case above. This is focused evidence; the complete repository/cache gate
 must still run after independent review and any fixes.
+
+## Independent original reviews and corrections
+
+Clean checkpoint `639d55ea5dddf3b2091d6bbb2d5b71bd18b1cd71` contains the
+nonempty 17-file comparison from the fixed baseline and one issue commit.
+Exactly two fresh fork-none actual-tool read-only reviewers checked that pinned
+source in parallel. Standards received the complete source inventory and all
+12 labeled Fowler heuristics with repository overrides/tooling exclusions. Spec
+independently read the live issue/parent/native blocker and contracts. No tracked
+edits were made until both original reports returned. Their originals remain
+separate and verbatim:
+
+- [Standards original](t10-review-standards-original.md): one P3 documented
+  readability finding across three multiline arrow callbacks; no other
+  documented breaches or actionable heuristics.
+- [Spec original](t10-review-spec-original.md): one P2, a closed stdout receipt
+  pipe could emit an unhandled stream error after reset committed, bypassing
+  structured uncertainty/reveal guidance. No additional missing/wrong behavior
+  or scope creep was found.
+
+The Standards correction gives all three callbacks explicit blocks/returns.
+The Spec public regression destroys the real CLI child's stdout read pipe before
+its reset receipt. **RED** `review-red-pipe.log` produced a raw `node:events`
+crash instead of structured JSON after the reset. The delivery promise now also
+owns the stdout error event; success removes that listener, and an error retains
+it through the corresponding stream event. Normal failure cleanup and
+`RESET_OUTPUT_UNCONFIRMED`/password-checked reveal guidance can then complete.
+This uses the external OS pipe boundary, with no application test hook or
+internal mock. Subsequent focused checks, the committed fix, same-axis exact-delta
+follow-ups and final whole-repository gate follow below.
+
+The correction passed **3/3 public cases in 18.1s**
+(`/tmp/patchbay-t10-review-green-pipe.log`): closed receipt pipe with exactly one
+committed reset/reveal recovery, CLI private-file/profile parity, and the
+hydrated dashboard/Start security journey. The RED remains intact. Sequential
+review checks passed: build five tasks/three cached (2.14s), typecheck nine
+ tasks/seven cached (1.228s), lint five tasks/three cached (154ms), in
+`review-build.log`, `review-types.log`, and `review-lint.log`. Existing nonfatal
+warning/informational diagnostics remain. The closed-pipe case is the 22nd reset
+case; the final full repository run must include it.

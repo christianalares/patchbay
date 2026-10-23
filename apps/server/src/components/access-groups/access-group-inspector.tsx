@@ -79,16 +79,16 @@ export function AccessGroupInspector({ id }: { id: string }) {
             </Button>
             <Button
               variant="destructive"
-              onClick={() =>
-                modals.pushModal("enrollmentReveal", {
+              onClick={() => {
+                return modals.pushModal("enrollmentReveal", {
                   id,
                   resetGroup: {
                     name: group.name,
                     revision: group.revision,
                     generation: group.generation,
                   },
-                })
-              }
+                });
+              }}
             >
               Reset access
             </Button>

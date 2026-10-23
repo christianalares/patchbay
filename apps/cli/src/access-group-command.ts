@@ -61,15 +61,15 @@ export async function accessGroupCommand(args: string[]) {
           : {}),
       },
       async () => {
-        const [requestError, result] = await tryCatch(() =>
-          client.request(
+        const [requestError, result] = await tryCatch(() => {
+          return client.request(
             operation === "reset-access"
               ? `${resource}/access/reset`
               : `${resource}/enrollment/reveal`,
             "POST",
             input,
-          ),
-        );
+          );
+        });
         if (requestError) {
           if (
             operation === "reset-access" &&

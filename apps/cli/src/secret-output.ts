@@ -55,10 +55,13 @@ export async function secretOutput<T>(
 
 async function writeOutput(value: string) {
   await new Promise<void>((resolve, reject) => {
+    const onError = (error: Error) => reject(error);
+    process.stdout.once("error", onError);
     process.stdout.write(value, (error) => {
       if (error) {
         reject(error);
       } else {
+        process.stdout.removeListener("error", onError);
         resolve();
       }
     });

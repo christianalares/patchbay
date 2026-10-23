@@ -408,11 +408,12 @@ test("dashboard confirms reset effects, retains a failed Owner password, and rev
     await dialog
       .getByLabel("Current Owner password", { exact: true })
       .fill(password);
-    const response = page.waitForResponse(
-      (response) =>
+    const response = page.waitForResponse((response) => {
+      return (
         response.url().includes("/_serverFn/") &&
-        response.request().method() === "POST",
-    );
+        response.request().method() === "POST"
+      );
+    });
     await dialog
       .getByRole("button", { name: "Confirm reset", exact: true })
       .click();
@@ -1068,6 +1069,7 @@ for (const failure of [
   "output write failure",
   "malformed receipt",
   "output close failure",
+  "receipt pipe closure",
 ] as const) {
   test(`CLI ${failure} after a committed reset reports uncertainty and recovers by reveal without a second reset`, async ({
     installation,
@@ -1157,34 +1159,36 @@ syncBuiltinESMExports();`,
         );
         environment.NODE_OPTIONS = `--import ${loader}`;
       }
-      const result = await installation
-        .launch(
-          [
-            "access-group",
-            "reset-access",
-            "--url",
-            `http://127.0.0.1:${address.port}`,
-            "--id",
-            h.group.id,
-            "--input-stdin",
-            "--output",
-            output,
-            "--json",
-          ],
-          false,
-          JSON.stringify({
-            currentPassword: password,
-            revision: h.group.revision,
-            generation: h.group.generation,
-          }),
-          environment,
-        )
-        .result();
+      const command = installation.launch(
+        [
+          "access-group",
+          "reset-access",
+          "--url",
+          `http://127.0.0.1:${address.port}`,
+          "--id",
+          h.group.id,
+          "--input-stdin",
+          "--output",
+          output,
+          "--json",
+        ],
+        false,
+        JSON.stringify({
+          currentPassword: password,
+          revision: h.group.revision,
+          generation: h.group.generation,
+        }),
+        environment,
+      );
+      if (failure === "receipt pipe closure") {
+        command.child.stdout?.destroy();
+      }
+      const result = await command.result();
       expect(result.code).toBe(1);
       expect(JSON.parse(result.stderr).error.code).toBe(
-        failure.startsWith("output ")
-          ? "RESET_OUTPUT_UNCONFIRMED"
-          : "RESET_UNCONFIRMED",
+        failure === "response loss" || failure === "malformed receipt"
+          ? "RESET_UNCONFIRMED"
+          : "RESET_OUTPUT_UNCONFIRMED",
       );
       expect(result.stderr).toContain("Do not reset again");
       expect(result.stderr).toContain("reveal");
