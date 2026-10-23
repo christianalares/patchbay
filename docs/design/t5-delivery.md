@@ -73,3 +73,35 @@ Read-only review only; no builds, tests, installs, edits, commits, or tracker mu
 ## Review response
 
 Consolidated the three identical public-request helpers into one local `successfulManagementRequest(base, headers)` helper. It still drives only public HTTP and asserts expected successful responses; no application behavior or test assertion changed. The final same-axis delta reports and verification follow below.
+
+Review-fix commit: `080eaa193e1f6a2c6841c583ecab04c7b290da27` (`refactor: consolidate public group test requests after review (#14)`). The three affected public tests passed **3/3 in 15.2s**; strict typecheck passed. Both same-axis reviewers checked the pinned `f7ac7378aa003e224e1409e5859c1dc579534d7a...080eaa193e1f6a2c6841c583ecab04c7b290da27` delta. Application implementation remains the original `f7ac737` checkpoint; this fix changes only the tests and this record.
+
+## Final Standards report
+
+Reviewed `f7ac737...080eaa1` in the verified clean checkout, using pinned reads.
+
+The previous **possible Duplicated Code** finding is resolved: `successfulManagementRequest(base, headers)` now owns the shared request handling, and all three tests use it. Request behavior and assertions remain unchanged.
+
+**Final Standards result:** 0 documented-standard breaches; 0 unresolved baseline smells. No new findings in the delta.
+
+Read-only review; no builds, tests, edits, or tracker mutations performed.
+
+## Final Spec report
+
+0 Spec findings in `f7ac7378aa003e224e1409e5859c1dc579534d7a...080eaa193e1f6a2c6841c583ecab04c7b290da27`.
+
+The extracted `successfulManagementRequest(base, headers)` preserves all three helpers’ request construction, status assertions, and JSON responses. Tests still use the required public HTTP seam; application behavior and coverage are unchanged. Documentation preserves both original reports, the response, and deferred issue gates.
+
+No spec regressions, missing requirements, or scope creep found. Read-only review; no builds, tests, edits, or mutations performed.
+
+Review totals: Standards originally 0 documented breaches / 1 judgment heuristic, now 0 outstanding; Spec 0 original / 0 final. No cross-axis reranking.
+
+## Final verification
+
+At source/test commit `080eaa193e1f6a2c6841c583ecab04c7b290da27`, `pnpm test` passed with no failures:
+
+- **77/77 application tests**, 6.5 minutes; Turbo 6 successful tasks, 4 cached, total 6m31.145s.
+- **1/1 cold/fresh-install cache regression**, 26.109s: all 5 build tasks reported MISS on the cold build and HIT after a fresh frozen install, and both public Owner journeys passed.
+- `pnpm lint` passed again before the full test run (5 successful tasks, 122ms). Strict `pnpm typecheck` and formatting passed after the review fix. No source changed after this full run; only the final evidence record was completed.
+
+Full-run output is `/tmp/patchbay-t5-full-test.log`; focused build/type/lint outputs use `/tmp/patchbay-t5-{build,typecheck,lint}.log` in this worker session. Content/relative-link checks and `git diff --check` passed after completing this record. All test-owned installations/upstreams/processes were disposed by the public fixtures; the final process audit found no running CLI/server from this checkout. Selected QA images are intentionally preserved above. No manual test installation was retained. Root owns final integration/release assembly and packaged-runtime evidence; this worker did not duplicate it.
