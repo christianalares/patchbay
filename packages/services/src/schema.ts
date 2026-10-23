@@ -100,6 +100,18 @@ export const connectionTool = sqliteTable("connection_tool", {
   reason: text(),
   definition: text(),
   observationRevision: integer("observation_revision").notNull().default(1),
+  ownerClassification: text("owner_classification", {
+    enum: ["unknown", "read-only", "mutating"],
+  })
+    .notNull()
+    .default("unknown"),
+  classificationFingerprint: text("classification_fingerprint"),
+  classificationObservationRevision: integer(
+    "classification_observation_revision",
+  ),
+  classificationRevision: integer("classification_revision")
+    .notNull()
+    .default(1),
 });
 
 export const accessGroup = sqliteTable("access_group", {
@@ -118,7 +130,7 @@ export const accessGroupGrant = sqliteTable(
     connectionId: text("connection_id")
       .notNull()
       .references(() => connection.id, { onDelete: "cascade" }),
-    mode: text({ enum: ["all"] }).notNull(),
+    mode: text({ enum: ["all", "selected", "read-only"] }).notNull(),
   },
   (table) => [primaryKey({ columns: [table.groupId, table.connectionId] })],
 );
@@ -198,4 +210,20 @@ export const toolCallOutcome = sqliteTable(
     }).notNull(),
   },
   (table) => [index("tool_call_outcome_time").on(table.startedAt)],
+);
+
+export const toolPolicy = sqliteTable(
+  "tool_policy",
+  {
+    groupId: text("group_id")
+      .notNull()
+      .references(() => accessGroup.id, { onDelete: "cascade" }),
+    toolId: text("tool_id")
+      .notNull()
+      .references(() => connectionTool.id, { onDelete: "cascade" }),
+    blocked: integer({ mode: "boolean" }).notNull().default(false),
+    selectedFingerprint: text("selected_fingerprint"),
+    selectedRevision: integer("selected_revision"),
+  },
+  (table) => [primaryKey({ columns: [table.groupId, table.toolId] })],
 );

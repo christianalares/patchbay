@@ -11,6 +11,7 @@ import { connectionCommand } from "./connection-command.js";
 import { credentialCommand } from "./credential-command.js";
 import { oauthClientCommand } from "./oauth-client-command.js";
 import { ownerCommand } from "./owner-command.js";
+import { toolPolicyCommand } from "./tool-policy-command.js";
 
 async function main() {
   const [command, ...args] = process.argv.slice(2);
@@ -35,6 +36,7 @@ async function main() {
   patchbay connection create|list|inspect|edit|probe|remove --data-dir PATH --input-stdin [--id UUID] [--json]
   patchbay connection create|list|inspect|edit|probe|remove --profile NAME [--input-stdin] [--id UUID] [--json]
   patchbay oauth-client list|register|remove --profile NAME [--input-stdin] [--id CLIENT_ID] [--output NEW_PRIVATE_FILE] [--json]
+  patchbay tool-policy inspect|set|classify --profile NAME --connection-id UUID [--group-id UUID] [--tool-id UUID] [--input-stdin] [--json]
   patchbay access-group create|list|inspect|rename|remove|grant|remove-grant|authorizations|reveal --profile NAME [--input-stdin] [--id UUID] [--connection-id UUID] [--json]
 
 serve runs in the foreground; Ctrl-C stops it. Defaults: ~/.patchbay,
@@ -84,11 +86,20 @@ Every online command accepts --cli-dir and an enrolled --profile, or explicit
 
 Access Group commands use authenticated online management. Create takes
 {"name":"Work clients"}; rename takes {"name":"New name","revision":N}.
-Grant takes {"revision":N,"mode":"all"} with --id GROUP_ID --connection-id CONNECTION_ID;
+Grant takes {"revision":N,"mode":"all"} (or selected/read-only) with --id GROUP_ID --connection-id CONNECTION_ID;
 remove-grant takes {"revision":N} with those same IDs. Remove takes {"revision":N}
-with --id. Inspect returns the current revision and saved All tools grants.
+with --id. Inspect returns the current revision and saved Connection modes.
 List/inspect need no stdin; all writes require --input-stdin. Names are display
 text, IDs remain stable on rename, and grants reference shared Connections.
+tool-policy inspect --group-id GROUP --connection-id CONNECTION shows exact current
+fingerprints, observation revisions, saved/invalidated approvals, Owner classification,
+untrusted definitions, and effective reasons. set also takes --tool-id and JSON
+{definitionFingerprint,observationRevision,revision,selected?,blocked?}; selection
+and allow are one approval. classify takes --connection-id/--tool-id and JSON
+{definitionFingerprint,observationRevision,classification:"read-only"} (or unknown/mutating).
+Classification is installation-wide for that exact Connection/tool definition.
+Read-only never admits unknown/mutating tools through selection. Blocks win in all
+modes. Probe the Connection and inspect again after a definition/stale-write error.
 access-group authorizations --id lists independent consumer authorizations.
 access-group reveal --id --input-stdin takes {"currentPassword":"..."} and
 requires a terminal or new private --output file. Never put Enrollment Passwords
@@ -106,6 +117,11 @@ Consumer OAuth requires an HTTPS origin. --dev-consumer-oauth is an explicit
 HTTP development exception restricted to loopback host AND advertised origin.
 It does not establish production transport or real-client acceptance.
 `);
+    return;
+  }
+
+  if (command === "tool-policy") {
+    await toolPolicyCommand(args);
     return;
   }
 

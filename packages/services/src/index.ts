@@ -34,6 +34,7 @@ import { createOwnerService } from "./owner.js";
 import { createOwnerAuthentication } from "./owner-auth.js";
 import { installation, owner } from "./schema.js";
 import { prepareStorage } from "./storage.js";
+import { createToolPolicyService } from "./tool-policies.js";
 
 export async function openInstallation(directory: string) {
   const dataDir = prepareStorage(directory);
@@ -157,6 +158,7 @@ export async function openInstallation(directory: string) {
         consumer.coordinator,
       ),
       consumer,
+      toolPolicies: createToolPolicyService(durableDb, consumer.coordinator),
       tools: createConsumerToolService(
         durableDb,
         key,

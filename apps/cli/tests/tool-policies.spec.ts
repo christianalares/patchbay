@@ -1,0 +1,1344 @@
+import { readFile, unlink, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { controlledClient } from "./consumer-client.js";
+import { consumerInstallation } from "./consumer-installation.js";
+import { expect, test } from "./installation.js";
+import { identifier, issue, password } from "./management.js";
+import { upstreamFixture } from "./upstream.js";
+
+async function rpc(
+  resource: string,
+  token: string,
+  name: string,
+  args: unknown = {},
+) {
+  const response = await fetch(resource, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json, text/event-stream",
+      Authorization: `Bearer ${token}`,
+      "MCP-Protocol-Version": "2025-06-18",
+    },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 10,
+      method: "tools/call",
+      params: { name, arguments: args },
+    }),
+  });
+  expect(response.status).toBe(200);
+  const text = await response.text();
+  const payload = response.headers
+    .get("content-type")
+    ?.includes("text/event-stream")
+    ? text
+        .split("\n")
+        .filter((line) => line.startsWith("data:"))
+        .map((line) => line.slice(5))
+        .join("\n")
+    : text;
+  return JSON.parse(payload);
+}
+
+async function policyHarness(
+  installation: Parameters<typeof consumerInstallation>[0],
+  page: Parameters<Awaited<ReturnType<typeof controlledClient>>["enroll"]>[0],
+) {
+  const upstream = await upstreamFixture();
+  const app = await consumerInstallation(installation);
+  const client = await controlledClient(installation.url);
+  const root = `${installation.url}/api/management/v1`;
+  async function request(path: string, method = "GET", input?: unknown) {
+    const response = await fetch(`${root}/${path}`, {
+      method,
+      headers: app.headers,
+      ...(input === undefined ? {} : { body: JSON.stringify(input) }),
+    });
+    return { status: response.status, body: await response.json() };
+  }
+  const created = await request("connections", "POST", {
+    name: "Work",
+    providerName: "Memories",
+    endpoint: upstream.endpoint,
+    network: "internal",
+    allowPlaintextCredentials: true,
+    protocolVersion: "2026-07-28",
+    credential: { type: "bearer", secret: "Work-policy-credential-canary" },
+  });
+  expect(created.status).toBe(200);
+  const work = created.body;
+  const probe = await request(`connections/${work.id}/probe`, "POST");
+  expect(probe.status).toBe(200);
+  const group = await app.group("Policy users");
+  async function mode(mode: string) {
+    const current = await request(`access-groups/${group.id}`);
+    return request(`access-groups/${group.id}/grants/${work.id}`, "PUT", {
+      revision: current.body.revision,
+      mode,
+    });
+  }
+  expect((await mode("all")).status).toBe(200);
+  const tokens = await client.enroll(page, group.resource, group.password);
+  const search = () =>
+    rpc(group.resource, tokens.access_token, "patchbay.search");
+  const searched = await search();
+  const item = searched.result.structuredContent.items[0];
+  return {
+    ...app,
+    createGroup: app.group,
+    upstream,
+    client,
+    work,
+    group,
+    item,
+    request,
+    mode,
+    search,
+    tokens,
+    call: (target = item, args: unknown = { query: "invoice" }) =>
+      rpc(group.resource, tokens.access_token, "patchbay.call", {
+        connectionId: work.id,
+        toolId: target.toolId,
+        definitionFingerprint: target.definitionFingerprint,
+        arguments: args,
+      }),
+    async close() {
+      await client.close();
+      await upstream.close();
+    },
+  };
+}
+
+test("Selected tools mode immediately denies a cached client until selected", async ({
+  installation,
+  page,
+}) => {
+  const h = await policyHarness(installation, page);
+  try {
+    const initial = await h.call();
+    expect(initial.result).toBeDefined();
+    const changed = await h.mode("selected");
+    expect(changed.status).toBe(200);
+    const denied = await h.call();
+    expect(denied.error?.data.code).toBe("TOOL_UNAVAILABLE");
+    const searched = await h.search();
+    expect(searched.result.structuredContent.items).toEqual([]);
+    expect(h.upstream.sideEffects()).toBe(1);
+  } finally {
+    await h.close();
+  }
+});
+
+test("Owner selection admits only the exact current tool and explicit block wins", async ({
+  installation,
+  page,
+}) => {
+  const h = await policyHarness(installation, page);
+  try {
+    expect((await h.mode("selected")).status).toBe(200);
+    const path = `access-groups/${h.group.id}/grants/${h.work.id}/tools`;
+    const inventory = await h.request(path);
+    expect(inventory.status).toBe(200);
+    const tool = inventory.body.tools[0];
+    expect(tool.effective).toEqual({ allowed: false, reason: "not-selected" });
+    const selected = await h.request(`${path}/${tool.id}`, "PUT", {
+      revision: inventory.body.revision,
+      definitionFingerprint: tool.fingerprint,
+      observationRevision: tool.observationRevision,
+      selected: true,
+    });
+    expect(selected.status).toBe(200);
+    expect(selected.body.tools[0].effective).toEqual({
+      allowed: true,
+      reason: "selected",
+    });
+    const permitted = await h.call();
+    expect(permitted.result).toBeDefined();
+    const blocked = await h.request(`${path}/${tool.id}`, "PUT", {
+      revision: selected.body.revision,
+      definitionFingerprint: tool.fingerprint,
+      observationRevision: tool.observationRevision,
+      blocked: true,
+    });
+    expect(blocked.status).toBe(200);
+    const denied = await h.call();
+    expect(denied.error?.data.code).toBe("TOOL_UNAVAILABLE");
+    expect(h.upstream.sideEffects()).toBe(1);
+  } finally {
+    await h.close();
+  }
+});
+
+test("Read-only requires Owner classification and selection never overrides its ceiling", async ({
+  installation,
+  page,
+}) => {
+  const h = await policyHarness(installation, page);
+  try {
+    h.upstream.controls.tools = [
+      {
+        name: "get_records",
+        description: "Claimed read",
+        annotations: { readOnlyHint: true },
+        inputSchema: { type: "object" },
+      },
+    ];
+    const refreshed = await h.search();
+    const item = refreshed.result.structuredContent.items[0];
+    expect((await h.mode("read-only")).status).toBe(200);
+    const path = `access-groups/${h.group.id}/grants/${h.work.id}/tools`;
+    const inventory = await h.request(path);
+    const tool = inventory.body.tools.find(
+      (tool: { name: string }) => tool.name === "get_records",
+    );
+    expect(tool.classification).toMatchObject({
+      value: "unknown",
+      provenance: "unreviewed",
+    });
+    const selected = await h.request(`${path}/${tool.id}`, "PUT", {
+      revision: inventory.body.revision,
+      definitionFingerprint: tool.fingerprint,
+      observationRevision: tool.observationRevision,
+      selected: true,
+    });
+    expect(selected.status).toBe(200);
+    const denied = await h.call(item, {});
+    expect(denied.error?.data.code).toBe("TOOL_UNAVAILABLE");
+    const classified = await h.request(
+      `connections/${h.work.id}/tools/${tool.id}/classification`,
+      "PUT",
+      {
+        definitionFingerprint: tool.fingerprint,
+        observationRevision: tool.observationRevision,
+        classification: "read-only",
+      },
+    );
+    expect(classified.status).toBe(200);
+    const permitted = await h.call(item, {});
+    expect(permitted.result).toBeDefined();
+    const mutating = await h.request(
+      `connections/${h.work.id}/tools/${tool.id}/classification`,
+      "PUT",
+      {
+        definitionFingerprint: tool.fingerprint,
+        observationRevision: tool.observationRevision,
+        classification: "mutating",
+      },
+    );
+    expect(mutating.status).toBe(200);
+    const deniedAgain = await h.call(item, {});
+    expect(deniedAgain.error?.data.code).toBe("TOOL_UNAVAILABLE");
+    expect((await h.mode("all")).status).toBe(200);
+    const allMutating = await h.call(item, {});
+    expect(allMutating.result).toBeDefined();
+    expect(h.upstream.sideEffects()).toBe(2);
+  } finally {
+    await h.close();
+  }
+});
+
+for (const change of [
+  "description",
+  "schema",
+  "annotation",
+  "route",
+  "account",
+  "missing",
+] as const) {
+  test(`${change} changes invalidate approvals durably and stale Owner writes fail`, async ({
+    installation,
+    page,
+  }) => {
+    const h = await policyHarness(installation, page);
+    try {
+      const path = `access-groups/${h.group.id}/grants/${h.work.id}/tools`;
+      const inventory = await h.request(path);
+      const tool = inventory.body.tools[0];
+      const input = {
+        definitionFingerprint: tool.fingerprint,
+        observationRevision: tool.observationRevision,
+      };
+      expect(
+        (
+          await h.request(`${path}/${tool.id}`, "PUT", {
+            ...input,
+            revision: inventory.body.revision,
+            selected: true,
+            blocked: true,
+          })
+        ).status,
+      ).toBe(200);
+      expect(
+        (
+          await h.request(
+            `connections/${h.work.id}/tools/${tool.id}/classification`,
+            "PUT",
+            { ...input, classification: "read-only" },
+          )
+        ).status,
+      ).toBe(200);
+      const original = {
+        name: "search",
+        description: "Search the selected account",
+        inputSchema: {
+          type: "object",
+          properties: { query: { type: "string" } },
+          required: ["query"],
+        },
+      };
+      if (change === "route" || change === "account") {
+        const connection = await h.request(`connections/${h.work.id}`);
+        const {
+          id: _id,
+          revision,
+          tools: _tools,
+          credential: _credential,
+          ...settings
+        } = connection.body;
+        const edited = await h.request(`connections/${h.work.id}`, "PATCH", {
+          ...settings,
+          revision,
+          endpoint:
+            change === "route"
+              ? `${h.upstream.endpoint}/changed-route`
+              : settings.endpoint,
+          credential: {
+            type: "bearer",
+            secret:
+              change === "account"
+                ? "Replacement-account-canary"
+                : "Work-policy-credential-canary",
+          },
+        });
+        expect(edited.status).toBe(200);
+      } else {
+        h.upstream.controls.tools =
+          change === "missing"
+            ? []
+            : [
+                {
+                  ...original,
+                  ...(change === "description"
+                    ? { description: "Revised description" }
+                    : {}),
+                  ...(change === "schema"
+                    ? {
+                        inputSchema: {
+                          type: "object",
+                          properties: { query: { type: "integer" } },
+                          required: ["query"],
+                        },
+                      }
+                    : {}),
+                  ...(change === "annotation"
+                    ? { annotations: { readOnlyHint: true } }
+                    : {}),
+                },
+              ];
+      }
+      const probe = await h.request(`connections/${h.work.id}/probe`, "POST");
+      expect(probe.status).toBe(200);
+      const changed = await h.request(path);
+      const current = changed.body.tools[0];
+      expect(current.id).toBe(tool.id);
+      expect(current.blocked).toBe(true);
+      expect(current.selection.state).toBe("invalidated");
+      expect(current.classification).toMatchObject({
+        value: "unknown",
+        saved: { state: "invalidated" },
+      });
+      const stale = await h.request(`${path}/${tool.id}`, "PUT", {
+        ...input,
+        revision: changed.body.revision,
+        selected: true,
+      });
+      expect(stale.body.error.code).toBe("TOOL_POLICY_CHANGED");
+      const staleClassification = await h.request(
+        `connections/${h.work.id}/tools/${tool.id}/classification`,
+        "PUT",
+        { ...input, classification: "read-only" },
+      );
+      expect(staleClassification.body.error.code).toBe("TOOL_POLICY_CHANGED");
+      if (change === "missing") {
+        h.upstream.controls.tools = [original];
+        expect(
+          (await h.request(`connections/${h.work.id}/probe`, "POST")).status,
+        ).toBe(200);
+      }
+      const restored = await h.request(path);
+      const latest = restored.body.tools[0];
+      expect(latest.id).toBe(tool.id);
+      expect(latest.blocked).toBe(true);
+      const unblocked = await h.request(`${path}/${tool.id}`, "PUT", {
+        definitionFingerprint: latest.fingerprint,
+        observationRevision: latest.observationRevision,
+        revision: restored.body.revision,
+        blocked: false,
+      });
+      expect(unblocked.status).toBe(200);
+      expect((await h.mode("selected")).status).toBe(200);
+      const deniedSelection = await h.call();
+      expect(deniedSelection.error?.data.code).toBe("TOOL_UNAVAILABLE");
+      expect((await h.mode("read-only")).status).toBe(200);
+      const deniedClassification = await h.call();
+      expect(deniedClassification.error?.data.code).toBe("TOOL_UNAVAILABLE");
+      expect(h.upstream.sideEffects()).toBe(0);
+      expect((await h.mode("all")).status).toBe(200);
+      const described = await rpc(
+        h.group.resource,
+        h.tokens.access_token,
+        "patchbay.describe",
+        { connectionId: h.work.id, toolId: latest.id },
+      );
+      expect(described.result).toBeDefined();
+      const fresh = {
+        toolId: latest.id,
+        definitionFingerprint:
+          described.result.structuredContent.definitionFingerprint,
+      };
+      const allowed = await h.call(fresh, {
+        query: change === "schema" ? 12 : "invoice",
+      });
+      expect(allowed.result).toBeDefined();
+      expect(h.upstream.sideEffects()).toBe(1);
+    } finally {
+      await h.close();
+    }
+  });
+}
+
+test("management CLI configures modes, selections, blocks and global classification with safe stale feedback", async ({
+  installation,
+  page,
+}) => {
+  const h = await policyHarness(installation, page);
+  try {
+    const credential = await issue(installation.url, h.cookie);
+    const environment = { PATCHBAY_MANAGEMENT_TOKEN: credential.token };
+    async function command(operation: string, input?: unknown) {
+      return installation
+        .launch(
+          [
+            "tool-policy",
+            operation,
+            "--url",
+            installation.url,
+            "--group-id",
+            h.group.id,
+            "--connection-id",
+            h.work.id,
+            ...(operation === "inspect"
+              ? []
+              : ["--tool-id", h.item.toolId, "--input-stdin"]),
+            "--json",
+          ],
+          false,
+          input === undefined ? undefined : JSON.stringify(input),
+          environment,
+        )
+        .result();
+    }
+    const inspected = await command("inspect");
+    expect(inspected.code, inspected.stderr).toBe(0);
+    const inventory = JSON.parse(inspected.stdout);
+    const tool = inventory.tools[0];
+    const input = {
+      revision: inventory.revision,
+      definitionFingerprint: tool.fingerprint,
+      observationRevision: tool.observationRevision,
+      selected: true,
+      blocked: false,
+    };
+    const selected = await command("set", input);
+    expect(selected.code, selected.stderr).toBe(0);
+    const stale = await command("set", input);
+    expect(stale.code).toBe(1);
+    expect(JSON.parse(stale.stderr).error).toMatchObject({
+      code: "TOOL_POLICY_CHANGED",
+      message: expect.stringContaining("Refresh"),
+    });
+    const classified = await command("classify", {
+      definitionFingerprint: tool.fingerprint,
+      observationRevision: tool.observationRevision,
+      classification: "read-only",
+    });
+    expect(classified.code, classified.stderr).toBe(0);
+    for (const mode of ["selected", "read-only", "all"]) {
+      const current = await h.request(`access-groups/${h.group.id}`);
+      const result = await installation
+        .launch(
+          [
+            "access-group",
+            "grant",
+            "--url",
+            installation.url,
+            "--id",
+            h.group.id,
+            "--connection-id",
+            h.work.id,
+            "--input-stdin",
+            "--json",
+          ],
+          false,
+          JSON.stringify({ revision: current.body.revision, mode }),
+          environment,
+        )
+        .result();
+      expect(result.code, result.stderr).toBe(0);
+      const allowed = await h.call();
+      expect(allowed.result).toBeDefined();
+    }
+    const latest = await command("inspect");
+    const latestInventory = JSON.parse(latest.stdout);
+    const blocked = await command("set", {
+      ...input,
+      revision: latestInventory.revision,
+      blocked: true,
+    });
+    expect(blocked.code, blocked.stderr).toBe(0);
+    expect(JSON.parse(blocked.stdout).tools[0].effective.reason).toBe(
+      "blocked",
+    );
+    const denied = await h.call();
+    expect(denied.error?.data.code).toBe("TOOL_UNAVAILABLE");
+    expect(h.upstream.sideEffects()).toBe(3);
+    expect(selected.stdout + stale.stderr + classified.stdout).not.toContain(
+      credential.token,
+    );
+  } finally {
+    await h.close();
+  }
+});
+
+test("search applies a mode change acknowledged during held discovery", async ({
+  installation,
+  page,
+}) => {
+  const h = await policyHarness(installation, page);
+  try {
+    h.upstream.controls.holdList = true;
+    const before = h.upstream.calls.filter(
+      (call) => call.method === "tools/list",
+    ).length;
+    const pending = h.search();
+    await expect
+      .poll(
+        () =>
+          h.upstream.calls.filter((call) => call.method === "tools/list")
+            .length,
+      )
+      .toBe(before + 1);
+    const changed = await h.mode("selected");
+    expect(changed.status).toBe(200);
+    h.upstream.controls.holdList = false;
+    h.upstream.release();
+    const searched = await pending;
+    expect(searched.result.structuredContent.items).toEqual([]);
+    expect(h.upstream.sideEffects()).toBe(0);
+  } finally {
+    h.upstream.release();
+    await h.close();
+  }
+});
+
+test("dashboard edits effective policies and retains failed stale form input", async ({
+  installation,
+  page,
+}, testInfo) => {
+  const h = await policyHarness(installation, page);
+  try {
+    await page.setViewportSize({ width: 1280, height: 1000 });
+    await page.goto(`${installation.url}/login`);
+    await page.getByLabel("Owner identifier", { exact: true }).fill(identifier);
+    await page.getByLabel("Password", { exact: true }).fill(password);
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await page
+      .getByRole("link", { name: "Access Groups", exact: true })
+      .click();
+    await page
+      .getByRole("button", { name: "Inspect Policy users", exact: true })
+      .click();
+    await page
+      .getByRole("button", { name: "Manage Work tools", exact: true })
+      .click();
+    const dialog = page.getByRole("dialog").last();
+    await expect(
+      dialog.getByRole("heading", { name: "Tool policy", exact: true }),
+    ).toBeVisible();
+    await dialog.getByLabel("Access mode", { exact: true }).click();
+    await page
+      .getByRole("option", { name: "Selected tools", exact: true })
+      .click();
+    await dialog
+      .getByRole("button", { name: "Save access mode", exact: true })
+      .click();
+    const tool = dialog.getByRole("region", { name: "search", exact: true });
+    await expect(
+      tool.getByText("Denied · not-selected", { exact: true }),
+    ).toBeVisible();
+    await tool
+      .getByRole("checkbox", { name: "Select / allow", exact: true })
+      .check();
+    await tool
+      .getByRole("button", { name: "Save tool rules", exact: true })
+      .click();
+    await expect(
+      tool.getByText("Allowed · selected", { exact: true }),
+    ).toBeVisible();
+    await tool.getByLabel("Owner classification", { exact: true }).click();
+    await page.getByRole("option", { name: "Read-only", exact: true }).click();
+    await tool
+      .getByRole("button", { name: "Save classification", exact: true })
+      .click();
+    await expect(
+      tool.getByText("read-only · owner", { exact: true }),
+    ).toBeVisible();
+    await tool.getByRole("checkbox", { name: "Block", exact: true }).check();
+    const changed = await h.mode("all");
+    expect(changed.status).toBe(200);
+    await tool
+      .getByRole("button", { name: "Save tool rules", exact: true })
+      .click();
+    await expect(tool.getByRole("alert")).toContainText("Refresh");
+    await expect(
+      tool.getByRole("checkbox", { name: "Block", exact: true }),
+    ).toBeChecked();
+    await expect(
+      tool.getByRole("checkbox", { name: "Select / allow", exact: true }),
+    ).toBeChecked();
+    await dialog
+      .getByRole("button", {
+        name: "Refresh definitions and policy",
+        exact: true,
+      })
+      .click();
+    await expect(
+      tool.getByText("Allowed · all-tools", { exact: true }),
+    ).toBeVisible();
+    await tool.getByRole("checkbox", { name: "Block", exact: true }).check();
+    await tool
+      .getByRole("button", { name: "Save tool rules", exact: true })
+      .click();
+    await expect(
+      tool.getByText("Denied · blocked", { exact: true }),
+    ).toBeVisible();
+    await dialog
+      .getByRole("heading", { name: "Tool policy", exact: true })
+      .scrollIntoViewIfNeeded();
+    await page.screenshot({
+      path: testInfo.outputPath("t8-policy-desktop.png"),
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(dialog).toBeVisible();
+    await tool.scrollIntoViewIfNeeded();
+    await page.screenshot({
+      path: testInfo.outputPath("t8-policy-mobile.png"),
+    });
+    const denied = await h.call();
+    expect(denied.error?.data.code).toBe("TOOL_UNAVAILABLE");
+    expect(h.upstream.sideEffects()).toBe(0);
+  } finally {
+    await h.close();
+  }
+});
+
+for (const policyChange of [
+  "restored",
+  "block",
+  "mode",
+  "classification",
+  "classification-restored",
+]) {
+  test(`final DNS ${policyChange} ordering denies stale or disallowed preparation`, async ({
+    installation,
+    page,
+  }) => {
+    const h = await policyHarness(installation, page);
+    const loader = join(installation.directory, "policy-dns.mjs");
+    const counter = join(installation.directory, "policy-dns-count");
+    const hold = join(installation.directory, "policy-dns-hold");
+    try {
+      const edited = await h.request(`connections/${h.work.id}`, "PATCH", {
+        revision: h.work.revision,
+        name: "Work",
+        providerName: "Memories",
+        endpoint: h.upstream.endpoint.replace(
+          "127.0.0.1",
+          "patchbay-policy.test",
+        ),
+        network: "internal",
+        allowPlaintextCredentials: true,
+        protocolVersion: "2026-07-28",
+        credential: { type: "bearer", secret: "Work-policy-credential-canary" },
+      });
+      expect(edited.status).toBe(200);
+      await h.server.stop();
+      await writeFile(counter, "0");
+      await writeFile(
+        loader,
+        `import dns from "node:dns/promises";
+import { readFileSync, writeFileSync, existsSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+import { setTimeout } from "node:timers/promises";
+const original = dns.lookup;
+dns.lookup = async (hostname, options) => {
+  if (hostname !== "patchbay-policy.test") { return original(hostname, options); }
+  const count = Number(readFileSync(${JSON.stringify(counter)}, "utf8")) + 1;
+  writeFileSync(${JSON.stringify(counter)}, String(count));
+  while (count === 4 && existsSync(${JSON.stringify(hold)})) { await setTimeout(10); }
+  return [{ address: "127.0.0.1", family: 4 }];
+};
+syncBuiltinESMExports();`,
+      );
+      const server = installation.launch(
+        [
+          "serve",
+          "--data-dir",
+          installation.dataDir,
+          "--port",
+          String(installation.port),
+          "--origin",
+          installation.url,
+          "--dev-consumer-oauth",
+        ],
+        false,
+        undefined,
+        { NODE_OPTIONS: `--import ${loader}` },
+      );
+      await server.ready();
+      expect(
+        (await h.request(`connections/${h.work.id}/probe`, "POST")).status,
+      ).toBe(200);
+      const path = `access-groups/${h.group.id}/grants/${h.work.id}/tools`;
+      if (policyChange.startsWith("classification")) {
+        await policyControls(h).classify("read-only");
+        expect((await h.mode("read-only")).status).toBe(200);
+      }
+      const inventory = await h.request(path);
+      const tool = inventory.body.tools[0];
+      const target = {
+        toolId: tool.id,
+        definitionFingerprint: tool.fingerprint,
+      };
+      await writeFile(counter, "0");
+      await writeFile(hold, "hold final DNS");
+      const pending = h.call(target);
+      await expect
+        .poll(async () => {
+          const count = await readFile(counter, "utf8");
+          return Number(count);
+        })
+        .toBe(4);
+      const input = {
+        definitionFingerprint: tool.fingerprint,
+        observationRevision: tool.observationRevision,
+      };
+      if (policyChange.startsWith("classification")) {
+        await policyControls(h).classify("mutating");
+        if (policyChange === "classification-restored") {
+          await policyControls(h).classify("read-only");
+        }
+      } else if (policyChange === "mode") {
+        expect((await h.mode("selected")).status).toBe(200);
+      } else {
+        const blocked = await h.request(`${path}/${tool.id}`, "PUT", {
+          ...input,
+          revision: inventory.body.revision,
+          blocked: true,
+        });
+        expect(blocked.status).toBe(200);
+        if (policyChange === "restored") {
+          const unblocked = await h.request(`${path}/${tool.id}`, "PUT", {
+            ...input,
+            revision: blocked.body.revision,
+            blocked: false,
+          });
+          expect(unblocked.status).toBe(200);
+        }
+      }
+      await unlink(hold);
+      const denied = await pending;
+      expect(denied.error?.data.code).toBe(
+        policyChange.endsWith("restored")
+          ? "TOOL_DEFINITION_CHANGED"
+          : "TOOL_UNAVAILABLE",
+      );
+      expect(h.upstream.sideEffects()).toBe(0);
+      const fresh = await h.call(target);
+      if (policyChange.endsWith("restored")) {
+        expect(fresh.result).toBeDefined();
+        expect(h.upstream.sideEffects()).toBe(1);
+      } else {
+        expect(fresh.error?.data.code).toBe("TOOL_UNAVAILABLE");
+        expect(h.upstream.sideEffects()).toBe(0);
+      }
+    } finally {
+      await unlink(hold).catch(() => undefined);
+      await h.close();
+    }
+  });
+}
+
+for (const [mode, label] of [
+  ["selected", "Selected tools"],
+  ["read-only", "Read-only"],
+]) {
+  test(`consumer consent accurately previews ${mode} without foreign inventory`, async ({
+    installation,
+    page,
+  }) => {
+    const h = await policyHarness(installation, page);
+    try {
+      const privateConnection = await h.request("connections", "POST", {
+        name: "Private",
+        providerName: "Memories",
+        endpoint: h.upstream.endpoint,
+        network: "internal",
+        allowPlaintextCredentials: false,
+        protocolVersion: "2026-07-28",
+        credential: { type: "none" },
+      });
+      expect(privateConnection.status).toBe(200);
+      expect((await h.mode(mode ?? "selected")).status).toBe(200);
+      const authorization = h.client.authorization(h.group.resource);
+      await page.goto(authorization.url);
+      const permissions = page.getByRole("region", {
+        name: "Current permissions",
+      });
+      await expect(permissions).toContainText(`Work · ${label}`);
+      await expect(permissions).not.toContainText("Private");
+      await expect(permissions).not.toContainText("All tools");
+      await expect(
+        page.getByText(
+          "The Owner can add or remove Connections and tools later",
+          { exact: false },
+        ),
+      ).toBeVisible();
+      await page
+        .getByRole("button", { name: "Cancel authorization", exact: true })
+        .click();
+      expect(h.upstream.sideEffects()).toBe(0);
+    } finally {
+      await h.close();
+    }
+  });
+}
+
+function policyControls(
+  h: Awaited<ReturnType<typeof policyHarness>>,
+  groupId = h.group.id,
+  connectionId = h.work.id,
+) {
+  const path = `access-groups/${groupId}/grants/${connectionId}/tools`;
+  async function inventory() {
+    const result = await h.request(path);
+    expect(result.status).toBe(200);
+    return result.body;
+  }
+  async function currentTool(toolId: string) {
+    const current = await inventory();
+    const tool = current.tools.find(
+      (tool: { id: string }) => tool.id === toolId,
+    );
+    expect(tool).toBeDefined();
+    return { current, tool };
+  }
+  return {
+    inventory,
+    async write(
+      change: { selected?: boolean; blocked?: boolean },
+      toolId = h.item.toolId,
+    ) {
+      const { current, tool } = await currentTool(toolId);
+      const result = await h.request(`${path}/${toolId}`, "PUT", {
+        ...change,
+        revision: current.revision,
+        definitionFingerprint: tool.fingerprint,
+        observationRevision: tool.observationRevision,
+      });
+      expect(result.status).toBe(200);
+      return result.body;
+    },
+    async classify(classification: string, toolId = h.item.toolId) {
+      const { tool } = await currentTool(toolId);
+      const result = await h.request(
+        `connections/${connectionId}/tools/${toolId}/classification`,
+        "PUT",
+        {
+          classification,
+          definitionFingerprint: tool.fingerprint,
+          observationRevision: tool.observationRevision,
+        },
+      );
+      expect(result.status).toBe(200);
+      return result.body;
+    },
+  };
+}
+
+test("new tools follow each mode and classification does not select a tool", async ({
+  installation,
+  page,
+}) => {
+  const h = await policyHarness(installation, page);
+  try {
+    const controls = policyControls(h);
+    h.upstream.controls.tools = [
+      {
+        name: "export",
+        annotations: { readOnlyHint: true, idempotentHint: true },
+        inputSchema: { type: "object" },
+      },
+    ];
+    const found = await h.search();
+    const item = found.result.structuredContent.items[0];
+    const all = await h.call(item, {});
+    expect(all.result).toBeDefined();
+    expect((await h.mode("selected")).status).toBe(200);
+    const deniedSelected = await h.call(item, {
+      wrong: "schema-detail-canary",
+    });
+    expect(deniedSelected.error?.data.code).toBe("TOOL_UNAVAILABLE");
+    expect((await h.mode("read-only")).status).toBe(200);
+    const deniedReadOnly = await h.call(item, {});
+    expect(deniedReadOnly.error?.data.code).toBe("TOOL_UNAVAILABLE");
+    expect(h.upstream.sideEffects()).toBe(1);
+    await controls.classify("read-only", item.toolId);
+    const read = await h.call(item, {});
+    expect(read.result).toBeDefined();
+    expect((await h.mode("selected")).status).toBe(200);
+    const stillUnselected = await h.call(item, {});
+    expect(stillUnselected.error?.data.code).toBe("TOOL_UNAVAILABLE");
+    await controls.write({ selected: true }, item.toolId);
+    const selected = await h.call(item, {});
+    expect(selected.result).toBeDefined();
+    await controls.write({ blocked: true }, item.toolId);
+    for (const mode of ["all", "selected", "read-only"]) {
+      expect((await h.mode(mode)).status).toBe(200);
+      const before = h.upstream.calls.length;
+      const blocked = await h.call(item, {});
+      expect(blocked.error?.data.code).toBe("TOOL_UNAVAILABLE");
+      expect(h.upstream.calls).toHaveLength(before);
+    }
+    expect(h.upstream.sideEffects()).toBe(3);
+    expect(
+      h.upstream.calls
+        .filter((call) => call.method === "tools/call")
+        .map((call) => call.toolName),
+    ).toEqual(["export", "export", "export"]);
+  } finally {
+    await h.close();
+  }
+});
+
+test("renamed and ambiguous keys cannot inherit approval or hide valid siblings", async ({
+  installation,
+  page,
+}) => {
+  const h = await policyHarness(installation, page);
+  try {
+    const controls = policyControls(h);
+    await controls.write({ selected: true, blocked: true });
+    await controls.classify("read-only");
+    h.upstream.controls.tools = [
+      { name: "renamed_search", inputSchema: { type: "object" } },
+      { name: "send", inputSchema: { type: "object" } },
+      { name: "search", inputSchema: { type: "object" } },
+      {
+        name: "search",
+        description: "Ambiguous duplicate",
+        inputSchema: { type: "object" },
+      },
+    ];
+    const searched = await h.search();
+    const items = searched.result.structuredContent.items;
+    expect(
+      items.map((item: { toolName: string }) => item.toolName).sort(),
+    ).toEqual(["renamed_search", "send"]);
+    const renamed = items.find(
+      (item: { toolName: string }) => item.toolName === "renamed_search",
+    );
+    expect(renamed.toolId).not.toBe(h.item.toolId);
+    const old = await h.call();
+    expect(old.error?.data.code).toBe("TOOL_UNAVAILABLE");
+    expect((await h.mode("selected")).status).toBe(200);
+    const unselected = await h.call(renamed, {});
+    expect(unselected.error?.data.code).toBe("TOOL_UNAVAILABLE");
+    expect((await h.mode("read-only")).status).toBe(200);
+    const unknown = await h.call(renamed, {});
+    expect(unknown.error?.data.code).toBe("TOOL_UNAVAILABLE");
+    expect((await h.mode("all")).status).toBe(200);
+    const sibling = items.find(
+      (item: { toolName: string }) => item.toolName === "send",
+    );
+    const permitted = await h.call(sibling, {});
+    expect(permitted.result).toBeDefined();
+    const inventory = await controls.inventory();
+    const blocked = inventory.tools.find(
+      (tool: { id: string }) => tool.id === h.item.toolId,
+    );
+    expect(blocked.blocked).toBe(true);
+    expect(blocked.selection.state).toBe("invalidated");
+    expect(h.upstream.sideEffects()).toBe(1);
+    expect(
+      h.upstream.calls.filter((call) => call.method === "tools/call")[0]
+        ?.toolName,
+    ).toBe("send");
+  } finally {
+    await h.close();
+  }
+});
+
+test("saved modes, approvals, classification and blocks survive rename and restart", async ({
+  installation,
+  page,
+}) => {
+  const h = await policyHarness(installation, page);
+  try {
+    const controls = policyControls(h);
+    await controls.write({ selected: true, blocked: true });
+    await controls.classify("read-only");
+    expect((await h.mode("read-only")).status).toBe(200);
+    const renamed = await h.request(`connections/${h.work.id}`, "PATCH", {
+      revision: h.work.revision,
+      name: "Work renamed",
+      providerName: "Memories",
+      endpoint: h.upstream.endpoint,
+      network: "internal",
+      allowPlaintextCredentials: true,
+      protocolVersion: "2026-07-28",
+      credential: { type: "bearer" },
+    });
+    expect(renamed.status).toBe(200);
+    await h.server.stop();
+    const restarted = h.serve();
+    await restarted.ready();
+    const inventory = await controls.inventory();
+    expect(inventory.mode).toBe("read-only");
+    expect(inventory.connection.name).toBe("Work renamed");
+    expect(inventory.tools[0]).toMatchObject({
+      id: h.item.toolId,
+      fingerprint: h.item.definitionFingerprint,
+      blocked: true,
+      selection: { state: "current" },
+      classification: {
+        value: "read-only",
+        provenance: "owner",
+        saved: { state: "current" },
+      },
+    });
+    const denied = await h.call();
+    expect(denied.error?.data.code).toBe("TOOL_UNAVAILABLE");
+    await controls.write({ blocked: false });
+    for (const mode of ["read-only", "selected", "all"]) {
+      expect((await h.mode(mode)).status).toBe(200);
+      const permitted = await h.call();
+      expect(permitted.result).toBeDefined();
+    }
+    expect(h.upstream.sideEffects()).toBe(3);
+    expect(
+      h.upstream.calls
+        .filter((call) => call.method === "tools/call")
+        .map((call) => call.authorization),
+    ).toEqual(Array(3).fill("Bearer Work-policy-credential-canary"));
+  } finally {
+    await h.close();
+  }
+});
+
+test("classification is shared only for the exact Connection while group approvals and blocks stay independent", async ({
+  installation,
+  page,
+}) => {
+  const h = await policyHarness(installation, page);
+  const privateUpstream = await upstreamFixture();
+  try {
+    const controls = policyControls(h);
+    await controls.classify("read-only");
+    expect((await h.mode("read-only")).status).toBe(200);
+    const otherGroup = await h.createGroup("Other clients");
+    const otherTokens = await h.client.enroll(
+      page,
+      otherGroup.resource,
+      otherGroup.password,
+    );
+    const otherCall = () =>
+      rpc(otherGroup.resource, otherTokens.access_token, "patchbay.call", {
+        connectionId: h.work.id,
+        toolId: h.item.toolId,
+        definitionFingerprint: h.item.definitionFingerprint,
+        arguments: { query: "invoice" },
+      });
+    const ungranted = await otherCall();
+    expect(ungranted.error?.data.code).toBe("TOOL_UNAVAILABLE");
+    expect(
+      (
+        await h.request(
+          `access-groups/${otherGroup.id}/grants/${h.work.id}`,
+          "PUT",
+          { revision: otherGroup.revision, mode: "selected" },
+        )
+      ).status,
+    ).toBe(200);
+    const unselected = await otherCall();
+    expect(unselected.error?.data.code).toBe("TOOL_UNAVAILABLE");
+    const other = policyControls(h, otherGroup.id);
+    await other.write({ selected: true });
+    await controls.write({ blocked: true });
+    const ownDenied = await h.call();
+    expect(ownDenied.error?.data.code).toBe("TOOL_UNAVAILABLE");
+    const otherAllowed = await otherCall();
+    expect(otherAllowed.result).toBeDefined();
+    const created = await h.request("connections", "POST", {
+      name: "Private",
+      providerName: "Memories",
+      endpoint: privateUpstream.endpoint,
+      network: "internal",
+      allowPlaintextCredentials: true,
+      protocolVersion: "2026-07-28",
+      credential: {
+        type: "bearer",
+        secret: "Private-policy-credential-canary",
+      },
+    });
+    expect(created.status).toBe(200);
+    const privateConnection = created.body;
+    expect(
+      (await h.request(`connections/${privateConnection.id}/probe`, "POST"))
+        .status,
+    ).toBe(200);
+    const currentGroup = await h.request(`access-groups/${h.group.id}`);
+    expect(
+      (
+        await h.request(
+          `access-groups/${h.group.id}/grants/${privateConnection.id}`,
+          "PUT",
+          { revision: currentGroup.body.revision, mode: "read-only" },
+        )
+      ).status,
+    ).toBe(200);
+    const privatePolicy = policyControls(h, h.group.id, privateConnection.id);
+    const privateInventory = await privatePolicy.inventory();
+    const privateTool = privateInventory.tools[0];
+    expect(privateTool.classification.value).toBe("unknown");
+    const privateCall = () =>
+      rpc(h.group.resource, h.tokens.access_token, "patchbay.call", {
+        connectionId: privateConnection.id,
+        toolId: privateTool.id,
+        definitionFingerprint: privateTool.fingerprint,
+        arguments: { query: "private" },
+      });
+    const privateDenied = await privateCall();
+    expect(privateDenied.error?.data.code).toBe("TOOL_UNAVAILABLE");
+    expect(privateUpstream.sideEffects()).toBe(0);
+    await privatePolicy.classify("read-only", privateTool.id);
+    const privateAllowed = await privateCall();
+    expect(privateAllowed.result).toBeDefined();
+    expect(
+      h.upstream.calls.filter((call) => call.method === "tools/call"),
+    ).toMatchObject([
+      { authorization: "Bearer Work-policy-credential-canary" },
+    ]);
+    expect(
+      privateUpstream.calls.filter((call) => call.method === "tools/call"),
+    ).toMatchObject([
+      { authorization: "Bearer Private-policy-credential-canary" },
+    ]);
+  } finally {
+    await privateUpstream.close();
+    await h.close();
+  }
+});
+
+for (const change of ["block", "mode", "classification"] as const) {
+  test(`${change} acknowledged during held discovery denies every later handoff`, async ({
+    installation,
+    page,
+  }) => {
+    const h = await policyHarness(installation, page);
+    try {
+      const controls = policyControls(h);
+      if (change === "classification") {
+        await controls.classify("read-only");
+        expect((await h.mode("read-only")).status).toBe(200);
+      }
+      h.upstream.controls.holdList = true;
+      const before = h.upstream.calls.filter(
+        (call) => call.method === "tools/list",
+      ).length;
+      const pending = h.call();
+      await expect
+        .poll(
+          () =>
+            h.upstream.calls.filter((call) => call.method === "tools/list")
+              .length,
+        )
+        .toBe(before + 1);
+      if (change === "block") {
+        await controls.write({ blocked: true });
+      } else if (change === "mode") {
+        expect((await h.mode("selected")).status).toBe(200);
+      } else {
+        await controls.classify("mutating");
+      }
+      h.upstream.controls.holdList = false;
+      h.upstream.release();
+      const denied = await pending;
+      expect(denied.error?.data.code).toBe("TOOL_UNAVAILABLE");
+      const traffic = h.upstream.calls.length;
+      const later = await h.call();
+      expect(later.error?.data.code).toBe("TOOL_UNAVAILABLE");
+      expect(h.upstream.calls).toHaveLength(traffic);
+      expect(h.upstream.sideEffects()).toBe(0);
+    } finally {
+      h.upstream.release();
+      await h.close();
+    }
+  });
+
+  test(`dispatch-first completion survives a later ${change} and later calls are denied`, async ({
+    installation,
+    page,
+  }) => {
+    const h = await policyHarness(installation, page);
+    try {
+      const controls = policyControls(h);
+      if (change === "classification") {
+        await controls.classify("read-only");
+        expect((await h.mode("read-only")).status).toBe(200);
+      }
+      h.upstream.controls.callMode = "hold";
+      const pending = h.call();
+      await expect.poll(() => h.upstream.sideEffects()).toBe(1);
+      if (change === "block") {
+        await controls.write({ blocked: true });
+      } else if (change === "mode") {
+        expect((await h.mode("selected")).status).toBe(200);
+      } else {
+        await controls.classify("unknown");
+      }
+      h.upstream.release();
+      const completed = await pending;
+      expect(completed.result.content).toEqual([
+        { type: "text", text: "Selected account result" },
+      ]);
+      const later = await h.call();
+      expect(later.error?.data.code).toBe("TOOL_UNAVAILABLE");
+      expect(h.upstream.sideEffects()).toBe(1);
+    } finally {
+      h.upstream.release();
+      await h.close();
+    }
+  });
+}
+
+test("invalidated approvals and block tombstones survive restart and identical reappearance", async ({
+  installation,
+  page,
+}) => {
+  const h = await policyHarness(installation, page);
+  try {
+    const controls = policyControls(h);
+    await controls.write({ selected: true, blocked: true });
+    await controls.classify("read-only");
+    h.upstream.controls.tools = [];
+    expect(
+      (await h.request(`connections/${h.work.id}/probe`, "POST")).status,
+    ).toBe(200);
+    await h.server.stop();
+    const server = h.serve();
+    await server.ready();
+    let inventory = await controls.inventory();
+    expect(inventory.tools[0]).toMatchObject({
+      id: h.item.toolId,
+      available: false,
+      blocked: true,
+      selection: { state: "invalidated" },
+      classification: { value: "unknown", saved: { state: "invalidated" } },
+    });
+    delete h.upstream.controls.tools;
+    expect(
+      (await h.request(`connections/${h.work.id}/probe`, "POST")).status,
+    ).toBe(200);
+    inventory = await controls.inventory();
+    expect(inventory.tools[0]).toMatchObject({
+      id: h.item.toolId,
+      fingerprint: h.item.definitionFingerprint,
+      blocked: true,
+      selection: { state: "invalidated" },
+      classification: { value: "unknown", saved: { state: "invalidated" } },
+    });
+    await controls.write({ blocked: false });
+    for (const mode of ["selected", "read-only"]) {
+      expect((await h.mode(mode)).status).toBe(200);
+      const denied = await h.call();
+      expect(denied.error?.data.code).toBe("TOOL_UNAVAILABLE");
+    }
+    expect(h.upstream.sideEffects()).toBe(0);
+  } finally {
+    await h.close();
+  }
+});
+
+test("consumer and enrollment credentials cannot inspect or change Owner tool policies", async ({
+  installation,
+  page,
+}) => {
+  const h = await policyHarness(installation, page);
+  try {
+    const inventory = await policyControls(h).inventory();
+    const tool = inventory.tools[0];
+    const path = `access-groups/${h.group.id}/grants/${h.work.id}/tools`;
+    const definition = {
+      definitionFingerprint: tool.fingerprint,
+      observationRevision: tool.observationRevision,
+    };
+    for (const credential of [
+      undefined,
+      h.tokens.access_token,
+      h.group.password,
+    ]) {
+      const headers = {
+        Origin: installation.url,
+        "X-Patchbay-Request": "1",
+        "Content-Type": "application/json",
+        ...(credential ? { Authorization: `Bearer ${credential}` } : {}),
+      };
+      for (const [target, method, input] of [
+        [path, "GET", undefined],
+        [
+          `${path}/${tool.id}`,
+          "PUT",
+          { ...definition, revision: inventory.revision, blocked: true },
+        ],
+        [
+          `connections/${h.work.id}/tools/${tool.id}/classification`,
+          "PUT",
+          { ...definition, classification: "read-only" },
+        ],
+      ] as const) {
+        const response = await fetch(
+          `${installation.url}/api/management/v1/${target}`,
+          {
+            method,
+            headers,
+            ...(input === undefined ? {} : { body: JSON.stringify(input) }),
+          },
+        );
+        expect(response.status).toBe(401);
+        const body = await response.text();
+        expect(body).not.toContain(tool.fingerprint);
+        expect(body).not.toContain("Work-policy-credential-canary");
+      }
+    }
+    const unchanged = await policyControls(h).inventory();
+    expect(unchanged.tools[0]).toMatchObject({
+      blocked: false,
+      classification: { value: "unknown" },
+    });
+    expect(h.upstream.sideEffects()).toBe(0);
+  } finally {
+    await h.close();
+  }
+});

@@ -107,7 +107,7 @@ export async function accessGroupCommand(args: string[]) {
   if (method !== "GET" && !values["input-stdin"]) {
     throw new OperationError(
       "INPUT_REQUIRED",
-      'Use --input-stdin with JSON: create {name}, rename {name,revision}, grant {revision,mode:"all"}, or remove/remove-grant {revision}. Read the current revision with access-group inspect.',
+      'Use --input-stdin with JSON: create {name}, rename {name,revision}, grant {revision,mode:"all"|"selected"|"read-only"}, or remove/remove-grant {revision}. Read the current revision with access-group inspect.',
     );
   }
   const client = await managementClient(values);

@@ -69,7 +69,7 @@ function createAccessGroupOperations(
     if (!parsed.success) {
       throw new OperationError(
         "INPUT_INVALID",
-        "Supply the current Access Group revision and Connection ID; grants require All tools (mode: all).",
+        "Supply the current Access Group revision and Connection ID; choose all, selected, or read-only mode.",
       );
     }
     const { id, revision, connectionId } = parsed.data;
@@ -99,8 +99,15 @@ function createAccessGroupOperations(
           .run();
       } else {
         tx.insert(accessGroupGrant)
-          .values({ groupId: id, connectionId, mode: "all" })
-          .onConflictDoNothing()
+          .values({
+            groupId: id,
+            connectionId,
+            mode: accessGroupGrantSchema.parse(input).mode,
+          })
+          .onConflictDoUpdate({
+            target: [accessGroupGrant.groupId, accessGroupGrant.connectionId],
+            set: { mode: accessGroupGrantSchema.parse(input).mode },
+          })
           .run();
       }
       const updated = { ...saved, revision: saved.revision + 1 };

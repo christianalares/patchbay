@@ -5,6 +5,7 @@ import { gzipSync } from "node:zlib";
 export async function upstreamFixture() {
   const calls: Array<{
     method: string;
+    toolName: string | undefined;
     authorization: string | undefined;
     apiKey: string | undefined;
     cookie: string | undefined;
@@ -77,6 +78,7 @@ export async function upstreamFixture() {
         : controls.mode;
     calls.push({
       method: message.method,
+      toolName: message.params?.name,
       authorization: request.headers.authorization,
       apiKey: request.headers["x-account-key"]?.toString(),
       cookie: request.headers.cookie,

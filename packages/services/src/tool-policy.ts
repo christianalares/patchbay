@@ -1,0 +1,69 @@
+import { and, eq } from "drizzle-orm";
+import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
+import type { accessGroupGrant, connectionTool } from "./schema.js";
+import { toolPolicy } from "./schema.js";
+
+export function savedToolPolicy(
+  db: BetterSQLite3Database,
+  groupId: string,
+  toolId: string,
+) {
+  return db
+    .select()
+    .from(toolPolicy)
+    .where(and(eq(toolPolicy.groupId, groupId), eq(toolPolicy.toolId, toolId)))
+    .get();
+}
+
+export function effectiveClassification(
+  tool: typeof connectionTool.$inferSelect,
+) {
+  const current =
+    tool.available &&
+    tool.classificationFingerprint === tool.fingerprint &&
+    tool.classificationObservationRevision === tool.observationRevision;
+  return {
+    value: current ? tool.ownerClassification : "unknown",
+    provenance: current ? "owner" : "unreviewed",
+    saved: tool.classificationFingerprint
+      ? {
+          value: tool.ownerClassification,
+          state: current ? "current" : "invalidated",
+          fingerprint: tool.classificationFingerprint,
+        }
+      : null,
+  } as const;
+}
+
+export function effectiveToolPolicy(
+  mode: typeof accessGroupGrant.$inferSelect.mode,
+  tool: typeof connectionTool.$inferSelect,
+  policy: ReturnType<typeof savedToolPolicy>,
+) {
+  if (!tool.available || !tool.definition) {
+    return { allowed: false, reason: "unavailable" };
+  }
+  if (policy?.blocked) {
+    return { allowed: false, reason: "blocked" };
+  }
+  if (mode === "all") {
+    return { allowed: true, reason: "all-tools" };
+  }
+  if (
+    mode === "selected" &&
+    policy?.selectedFingerprint === tool.fingerprint &&
+    policy?.selectedRevision === tool.observationRevision
+  ) {
+    return { allowed: true, reason: "selected" };
+  }
+  if (
+    mode === "read-only" &&
+    effectiveClassification(tool).value === "read-only"
+  ) {
+    return { allowed: true, reason: "owner-read-only" };
+  }
+  return {
+    allowed: false,
+    reason: mode === "selected" ? "not-selected" : "not-read-only",
+  };
+}

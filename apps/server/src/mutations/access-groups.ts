@@ -24,6 +24,9 @@ const defaults = {
     context: MutationFunctionContext,
   ) => {
     await context.client.invalidateQueries(queryOptions.accessGroups.list());
+    await context.client.invalidateQueries(
+      queryOptions.toolPolicies.inventory(),
+    );
   },
 };
 

@@ -1,0 +1,102 @@
+import { useForm } from "@tanstack/react-form";
+import { inputValidators } from "../../server-fns";
+import { Button } from "../ui/button";
+import { Field, FieldError, FieldLabel } from "../ui/field";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "../ui/select";
+
+const validator = inputValidators.toolPolicies.classify.pick({
+  classification: true,
+});
+export function ToolClassificationForm({
+  id,
+  classification,
+  pending,
+  error,
+  onSubmit,
+}: {
+  id: string;
+  classification: typeof validator._input.classification;
+  pending: boolean;
+  error: string | undefined;
+  onSubmit: (input: typeof validator._input) => void;
+}) {
+  const form = useForm({
+    defaultValues: { classification },
+    validators: { onSubmit: validator },
+    onSubmit: ({ value }) => onSubmit(value),
+  });
+  return (
+    <form
+      id={id}
+      className="space-y-3"
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!pending) {
+          void form.handleSubmit();
+        }
+      }}
+    >
+      <form.Field name="classification">
+        {(field) => {
+          return (
+            <Field data-invalid={field.state.meta.errors.length > 0}>
+              <FieldLabel htmlFor={`${id}-value`}>
+                Owner classification
+              </FieldLabel>
+              <Select
+                value={field.state.value}
+                disabled={pending}
+                onValueChange={(value) => {
+                  const parsed =
+                    validator.shape.classification.safeParse(value);
+                  if (parsed.success) {
+                    field.handleChange(parsed.data);
+                  }
+                }}
+              >
+                <SelectTrigger
+                  id={`${id}-value`}
+                  className="w-full"
+                  onBlur={field.handleBlur}
+                  aria-invalid={field.state.meta.errors.length > 0}
+                  aria-describedby={`${id}-help ${id}-error`}
+                >
+                  <SelectValue>
+                    {field.state.value === "read-only"
+                      ? "Read-only"
+                      : field.state.value === "mutating"
+                        ? "Mutating"
+                        : "Unknown"}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="unknown">Unknown</SelectItem>
+                  <SelectItem value="read-only">Read-only</SelectItem>
+                  <SelectItem value="mutating">Mutating</SelectItem>
+                </SelectContent>
+              </Select>
+              <p id={`${id}-help`} className="text-sm text-muted-foreground">
+                Review the full definition, arguments, provider and account
+                scope. This classification applies to this Connection/tool
+                across all groups. Upstream hints and names do not establish
+                trust.
+              </p>
+              <FieldError id={`${id}-error`} errors={field.state.meta.errors} />
+            </Field>
+          );
+        }}
+      </form.Field>
+      {error && <p role="alert">{error}</p>}
+      <Button type="submit" disabled={pending}>
+        {pending ? "Saving…" : "Save classification"}
+      </Button>
+    </form>
+  );
+}

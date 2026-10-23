@@ -4,6 +4,7 @@ import { mutationOptions } from "../../mutations";
 import { alerts, modals } from "../../overlays";
 import { queryOptions } from "../../queries";
 import { AccessGroupGrantForm } from "../forms/access-group-grant-form";
+import { accessModeLabels } from "../forms/access-mode-form";
 import { Button } from "../ui/button";
 import {
   DialogContent,
@@ -128,11 +129,23 @@ export function AccessGroupInspector({ id }: { id: string }) {
                         </p>
                       )}
                       <p className="mt-2 text-sm">
-                        All tools · current and future tools
+                        {accessModeLabels[grant.mode]}
                       </p>
                       <p className="mt-1 break-all text-xs text-muted-foreground">
                         {grant.connectionId}
                       </p>
+                      <Button
+                        className="mt-3 mr-2"
+                        variant="outline"
+                        onClick={() =>
+                          modals.pushModal("toolPolicyInspector", {
+                            id,
+                            connectionId: grant.connectionId,
+                          })
+                        }
+                      >
+                        Manage {name} tools
+                      </Button>
                       <Button
                         className="mt-3"
                         variant="outline"

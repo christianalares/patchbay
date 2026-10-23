@@ -3,15 +3,22 @@ import * as connections from "./connections";
 import * as consumer from "./consumer";
 import * as management from "./management";
 import { login, logout, setup } from "./owner";
+import * as toolPolicies from "./tool-policies";
 
 export const mutationOptions = {
   consumer,
+  toolPolicies,
   accessGroups,
   management,
   connections,
   owner: { login, logout, setup },
 };
 export type MutationInput = {
+  toolPolicies: {
+    [K in keyof typeof toolPolicies]: Parameters<
+      NonNullable<ReturnType<(typeof toolPolicies)[K]>["mutationFn"]>
+    >[0];
+  };
   consumer: {
     [K in keyof typeof consumer]: Parameters<
       NonNullable<ReturnType<(typeof consumer)[K]>["mutationFn"]>
@@ -39,6 +46,13 @@ export type MutationInput = {
   };
 };
 export type MutationOutput = {
+  toolPolicies: {
+    [K in keyof typeof toolPolicies]: Awaited<
+      ReturnType<
+        NonNullable<ReturnType<(typeof toolPolicies)[K]>["mutationFn"]>
+      >
+    >;
+  };
   consumer: {
     [K in keyof typeof consumer]: Awaited<
       ReturnType<NonNullable<ReturnType<(typeof consumer)[K]>["mutationFn"]>>

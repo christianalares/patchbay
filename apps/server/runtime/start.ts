@@ -257,6 +257,53 @@ async function start() {
         return c.json(saved);
       },
     );
+    app.put(
+      "/api/management/v1/connections/:id/tools/:toolId/classification",
+      async (c) => {
+        const { authority } = await ownerAuth.authorizeManagement(
+          c.req.raw.headers,
+          true,
+        );
+        const input = await managementInput(c.req.raw);
+        const result = await installation.toolPolicies.classify(authority, {
+          ...(typeof input === "object" && input !== null ? input : {}),
+          connectionId: c.req.param("id"),
+          toolId: c.req.param("toolId"),
+        });
+        return c.json(result);
+      },
+    );
+    app.get(
+      "/api/management/v1/access-groups/:id/grants/:connectionId/tools",
+      async (c) => {
+        const { authority } = await ownerAuth.authorizeManagement(
+          c.req.raw.headers,
+        );
+        const result = installation.toolPolicies.inventory(authority, {
+          id: c.req.param("id"),
+          connectionId: c.req.param("connectionId"),
+        });
+        c.header("Cache-Control", "no-store");
+        return c.json(result);
+      },
+    );
+    app.put(
+      "/api/management/v1/access-groups/:id/grants/:connectionId/tools/:toolId",
+      async (c) => {
+        const { authority } = await ownerAuth.authorizeManagement(
+          c.req.raw.headers,
+          true,
+        );
+        const input = await managementInput(c.req.raw);
+        const result = await installation.toolPolicies.write(authority, {
+          ...(typeof input === "object" && input !== null ? input : {}),
+          id: c.req.param("id"),
+          connectionId: c.req.param("connectionId"),
+          toolId: c.req.param("toolId"),
+        });
+        return c.json(result);
+      },
+    );
     app.get("/api/management/v1/connections/:id", async (c) => {
       const { authority } = await ownerAuth.authorizeManagement(
         c.req.raw.headers,

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { accessModeSchema } from "./access-groups.js";
 
 export const consumerInteractionSchema = z.object({
   uid: z.string(),
@@ -11,7 +12,7 @@ export const consumerInteractionSchema = z.object({
   groupName: z.string().nullable(),
   refresh: z.boolean(),
   connections: z.array(
-    z.object({ id: z.string(), name: z.string(), mode: z.literal("all") }),
+    z.object({ id: z.string(), name: z.string(), mode: accessModeSchema }),
   ),
 });
 export const enrollmentRevealSchema = z.strictObject({

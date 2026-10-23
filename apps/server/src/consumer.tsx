@@ -118,7 +118,12 @@ function ConsumerPage() {
                 {interaction.connections.map((item) => {
                   return (
                     <li key={item.id}>
-                      {item.name} · All tools, including future tools
+                      {item.name} ·{" "}
+                      {item.mode === "all"
+                        ? "All tools, including future tools"
+                        : item.mode === "selected"
+                          ? "Selected tools, requiring current Owner selection"
+                          : "Read-only, requiring current Owner classification"}
                     </li>
                   );
                 })}

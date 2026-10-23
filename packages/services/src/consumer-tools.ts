@@ -26,6 +26,11 @@ import {
 import { createToolExecution } from "./tool-execution.js";
 import { invokeRemoteTool } from "./tool-invocation.js";
 import { installToolObservation } from "./tool-observations.js";
+import {
+  effectiveClassification,
+  effectiveToolPolicy,
+  savedToolPolicy,
+} from "./tool-policy.js";
 import { validateToolValue } from "./tool-preparation.js";
 
 export type ConsumerToolAuthority = {
@@ -109,7 +114,14 @@ export function createConsumerToolService(
       : undefined;
     if (
       !grant ||
-      grant.mode !== "all" ||
+      (tool &&
+        (savedToolPolicy(db, authorization.groupId, tool.id)?.blocked ||
+          ((requireDefinition || grant.mode !== "all") &&
+            !effectiveToolPolicy(
+              grant.mode,
+              tool,
+              savedToolPolicy(db, authorization.groupId, tool.id),
+            ).allowed))) ||
       !saved ||
       (toolId &&
         (!tool || (requireDefinition && (!tool.available || !tool.definition))))
@@ -122,7 +134,12 @@ export function createConsumerToolService(
         "Replace this Connection's rejected credential before trying again.",
       );
     }
-    return { saved, tool };
+    return {
+      saved,
+      tool,
+      grant,
+      policyRevision: consumer.currentGroup(authorization.groupId)?.revision,
+    };
   }
   async function persistCredentialRejection(
     error: Error,
@@ -235,13 +252,23 @@ export function createConsumerToolService(
           if (args.connectionId && args.connectionId !== grant.connectionId) {
             return [];
           }
-          const { saved } = permitted(context, grant.connectionId);
+          const { saved, grant: currentGrant } = permitted(
+            context,
+            grant.connectionId,
+          );
           return db
             .select()
             .from(connectionTool)
             .where(eq(connectionTool.connectionId, saved.id))
             .all()
-            .filter((tool) => tool.available && tool.definition)
+            .filter(
+              (tool) =>
+                effectiveToolPolicy(
+                  currentGrant.mode,
+                  tool,
+                  savedToolPolicy(db, auth.groupId, tool.id),
+                ).allowed,
+            )
             .map((tool) => {
               const definition = definitionSchema.parse(
                 JSON.parse(tool.definition ?? "null"),
@@ -296,6 +323,7 @@ export function createConsumerToolService(
               .select({
                 id: connectionTool.id,
                 revision: connectionTool.observationRevision,
+                classificationRevision: connectionTool.classificationRevision,
                 available: connectionTool.available,
               })
               .from(connectionTool)
@@ -385,7 +413,9 @@ export function createConsumerToolService(
         ...(definition.outputSchema === undefined
           ? {}
           : { outputSchema: definition.outputSchema }),
-        classification: { value: "unknown", provenance: "unreviewed" },
+        classification: tool
+          ? effectiveClassification(tool)
+          : { value: "unknown", provenance: "unreviewed" },
         untrusted: true,
       };
     },
@@ -405,7 +435,11 @@ export function createConsumerToolService(
       permitted(context, args.connectionId, args.toolId, false);
       const discoveryDeadline = Date.now() + 10_000;
       const prepared = await refresh(context, args.connectionId, signal);
-      const { tool } = permitted(context, args.connectionId, args.toolId);
+      const { tool, policyRevision } = permitted(
+        context,
+        args.connectionId,
+        args.toolId,
+      );
       if (tool?.fingerprint !== args.definitionFingerprint) {
         throw changed();
       }
@@ -446,7 +480,11 @@ export function createConsumerToolService(
                     prepared.saved.targetRevision ||
                   current.saved.credentialGeneration !==
                     prepared.saved.credentialGeneration ||
-                  current.tool?.observationRevision !== tool.observationRevision
+                  current.tool?.observationRevision !==
+                    tool.observationRevision ||
+                  current.tool.classificationRevision !==
+                    tool.classificationRevision ||
+                  current.policyRevision !== policyRevision
                 ) {
                   throw changed();
                 }

@@ -6,6 +6,7 @@ import { RemoveAccessGroup } from "../components/access-groups/remove-access-gro
 import { ConnectionEditor } from "../components/connections/connection-editor";
 import { ConnectionInspector } from "../components/connections/connection-inspector";
 import { RemoveConnection } from "../components/connections/remove-connection";
+import { ToolPolicyInspector } from "../components/tool-policies/tool-policy-inspector";
 import { AlertDialog } from "../components/ui/alert-dialog";
 import { Dialog } from "../components/ui/dialog";
 import { Sheet } from "../components/ui/sheet";
@@ -13,6 +14,7 @@ import { Sheet } from "../components/ui/sheet";
 export const modals = createPushModal({
   Wrapper: Dialog,
   modals: {
+    toolPolicyInspector: ToolPolicyInspector,
     enrollmentReveal: EnrollmentReveal,
     accessGroupEditor: AccessGroupEditor,
     accessGroupInspector: AccessGroupInspector,

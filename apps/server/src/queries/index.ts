@@ -5,9 +5,11 @@ import * as consumer from "./consumer";
 import { status } from "./installation";
 import * as management from "./management";
 import { current } from "./owner";
+import * as toolPolicies from "./tool-policies";
 
 export const queryOptions = {
   consumer,
+  toolPolicies,
   accessGroups,
   connections,
   management,
@@ -15,6 +17,7 @@ export const queryOptions = {
   owner: { current },
 };
 export type QueryInput = {
+  toolPolicies: { inventory: Parameters<typeof toolPolicies.inventory> };
   consumer: { registrations: Parameters<typeof consumer.registrations> };
   accessGroups: {
     list: Parameters<typeof accessGroups.list>;
@@ -30,6 +33,11 @@ export type QueryInput = {
   owner: { current: Parameters<typeof current> };
 };
 export type QueryOutput = {
+  toolPolicies: {
+    inventory: ReturnType<
+      typeof toolPolicies.inventory
+    >["queryKey"][typeof dataTagSymbol];
+  };
   consumer: {
     registrations: ReturnType<
       typeof consumer.registrations

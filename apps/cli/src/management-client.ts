@@ -204,15 +204,21 @@ async function authenticatedRequest(
         : "MANAGEMENT_FAILED";
     let message =
       "Management operation failed. Check current settings, revision and any required current-password proof.";
-    if (code === "INPUT_INVALID" && path.startsWith("access-groups")) {
+    if (code === "INPUT_INVALID" && path.includes("/tools")) {
       message =
-        'Supply valid Access Group JSON: create {name}, rename {name,revision}, grant {revision,mode:"all"}, or remove/remove-grant {revision}. Resource commands require current UUIDs.';
+        "Supply current definitionFingerprint/observationRevision and selected/blocked with revision, or classification (unknown/read-only/mutating). Refresh with tool-policy inspect before retrying.";
+    } else if (code === "INPUT_INVALID" && path.startsWith("access-groups")) {
+      message =
+        'Supply valid Access Group JSON: create {name}, rename {name,revision}, grant {revision,mode:"all"|"selected"|"read-only"}, or remove/remove-grant {revision}. Resource commands require current UUIDs.';
     } else if (code === "OAUTH_CLIENT_IN_USE") {
       message =
         "This registration has active Client Authorizations. Inspect its groups and revoke those authorizations before removing it.";
     } else if (path.startsWith("oauth-clients") && response.status === 400) {
       message =
         "Client registration was rejected. Use native HTTP loopback or web HTTPS callbacks, code/refresh grants, mcp scope, and none/client_secret_basic/client_secret_post authentication. Remote metadata and private-use callbacks are unsupported.";
+    } else if (code === "TOOL_POLICY_CHANGED") {
+      message =
+        "Tool policy or definition changed. Refresh with connection probe and tool-policy inspect, review the current definition/revisions, and try again.";
     } else if (code === "ACCESS_GROUP_CHANGED") {
       message =
         "This Access Group changed. Refresh with access-group inspect and retry with its current revision.";

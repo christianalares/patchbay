@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+export const accessModeSchema = z.enum(["all", "selected", "read-only"]);
+
 export const accessGroupCreateSchema = z.strictObject({
   name: z.string().trim().min(1).max(100),
 });
@@ -19,5 +21,5 @@ export const accessGroupGrantRemoveSchema = accessGroupWriteSchema.extend({
 });
 
 export const accessGroupGrantSchema = accessGroupGrantRemoveSchema.extend({
-  mode: z.literal("all"),
+  mode: accessModeSchema,
 });

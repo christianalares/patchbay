@@ -18,6 +18,10 @@ import {
   oauthClientRegistrationSchema,
   ownerChangeSchema,
   ownerLoginSchema,
+  toolClassificationWriteSchema,
+  toolPolicyInventorySchema,
+  toolPolicyRulesSchema,
+  toolPolicyWriteSchema,
 } from "@patchbay/contracts";
 import * as accessGroups from "./access-groups";
 import * as connections from "./connections";
@@ -25,9 +29,11 @@ import * as consumer from "./consumer";
 import { status } from "./installation";
 import * as management from "./management";
 import { current, setup } from "./owner";
+import * as toolPolicies from "./tool-policies";
 
 export const serverFns = {
   consumer,
+  toolPolicies,
   accessGroups,
   connections,
   management,
@@ -36,6 +42,12 @@ export const serverFns = {
 };
 
 export const inputValidators = {
+  toolPolicies: {
+    rules: toolPolicyRulesSchema,
+    inventory: toolPolicyInventorySchema,
+    write: toolPolicyWriteSchema,
+    classify: toolClassificationWriteSchema,
+  },
   consumer: {
     register: oauthClientRegistrationSchema,
     removeRegistration: oauthClientIdSchema,
