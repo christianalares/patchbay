@@ -86,4 +86,16 @@ The existing OS write-limit regression now precreates only the lifetime lock, an
 
 Focused results after the fix: database-loss and matching restore passed (2.2 seconds); OS write-failure plus the four interruption windows plus database-loss passed together (3 tests, 13.6 seconds); older-state compatibility passed (3.1 seconds); metadata/identity integrity passed (4.0 seconds); final/staged metadata file safety passed (4.2 seconds). Frozen install, typecheck, lint, and build passed on the previously recorded macOS arm64 / Node 24.21.0 / pnpm 12.6.0 host. Physical power-loss, native lifecycle, release/archive relocation, other platforms, providers/clients, and subjective owner acceptance were not rerun or established by this follow-up.
 
-`pnpm test`: all 22 real CLI/HTTP/browser integration tests passed (59.6 seconds). The independent committed-checkpoint Standards/Spec review follows below; its checkpoint is not itself completion evidence.
+`pnpm test`: all 22 real CLI/HTTP/browser integration tests passed (59.6 seconds). Documentation content/local-link checks passed for the three changed documents and all 16 relative links; `git diff --check` passed.
+
+### Established-state Standards review
+
+The fresh read-only reviewer inspected the actual committed checkout against the follow-up baseline at checkpoint `4f507ac`. Zero documented-standard violations and one minor possible Duplicated Code finding: the publication identity comparison appeared before existing-state migrations and again after status construction. Commit `e631d15` centralizes that comparison in `verifyPublicationIdentity`, preserving both validation checkpoints. Typecheck, lint, build, and the three relevant public interruption/database-loss/integrity tests passed again (15.0 seconds). The reviewer rechecked the committed correction and confirmed zero outstanding documented violations or baseline smells.
+
+### Established-state Spec review
+
+The independent reviewer inspected the actual committed diff, live #10 and parent #1 comments, sole closed blocker #2, D1 contract, ADR 0012, and delivery claims. Zero Spec findings. The reviewer independently passed all six focused public durability/publication tests (24.5 seconds), then rechecked the committed helper correction at `e631d15` and confirmed both validation checkpoints remain intact. Both reviewers had actual filesystem/tool access and made no source or tracker changes.
+
+Follow-up review totals: Standards 0 documented violations and 1 minor smell judgment (fixed and rechecked); Spec 0. No outstanding findings on either axis.
+
+Final post-review `pnpm test`: all 22 integration tests passed again (59.0 seconds). Final content/local-link checks passed for all three changed documents and 16 relative links; `git diff --check` passed. No platform, release, provider/client, or owner-acceptance gate is implied.
