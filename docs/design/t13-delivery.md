@@ -35,3 +35,59 @@ Consumer OAuth/MCP authority, Access Groups, backup restore and native service c
 ## Pre-review checkpoint verification
 
 The focused public suite passed **16/16 in 1.3m**, including the corrected malformed-JSON outcome and explicit invalid-TLS no-HTTP-request observation. `pnpm build`, `pnpm typecheck` and `pnpm lint` passed; `git diff --check` passed. Selected [desktop](artifacts/t13-settings-desktop.png) and [mobile](artifacts/t13-settings-mobile.png) Settings screenshots were deliberately copied from ignored Playwright output and inspected by the worker: labels, forms, credential metadata/actions and narrow-screen wrapping are readable without horizontal clipping. Ordinary runs write only `testInfo.outputPath` screenshots. These are automated developer QA, not #40 Owner acceptance.
+
+## Initial Standards report (checkpoint e496079)
+
+Standards review: actual tool access verified in `/Users/christian/.codex/worktrees/t13-remote-cli/patchbay`. Baseline `062d74c37ce9891213d3e518fc1cedc956c77e55` and checkpoint `e49607994e761f95b916126fe6721fb21f1c1ce1` resolve; the committed diff contains 42 files. Reviewed the checkpoint, excluding the subsequently added screenshot wait.
+
+**Documented breaches**
+
+1. `apps/cli/src/management-client.ts:96,120,135,175` and `apps/server/src/components/forms/management-credential-form.tsx:73` use multiline expression-bodied arrows, for example:
+   ```ts
+   await tryCatch(() =>
+     open(path, constants.O_RDONLY | constants.O_NOFOLLOW),
+   );
+   ```
+   `docs/agents/code-style.md`, Readability, requires explicit blocks and return statements for multiline arrow return expressions. Convert the four callbacks and the form’s `onChange` accordingly.
+
+2. `apps/cli/src/credential-command.ts:67` transforms an unnamed awaited result:
+   ```ts
+   days: Number((await prompt("Expiry in days [30]: ")) || "30"),
+   ```
+   The same readability rule requires named awaited intermediates before transformation. Related occurrences in the new tests include `management-targets.spec.ts:51–52,153,241,275,280,287,293,318,383` and `management.spec.ts:660,717,777`: nested login/issuance calls, `JSON.parse((await …).stderr)`, and `(await readFile(…)).trim()`. Name results before consuming them.
+
+**Heuristics**
+
+- Possible **Duplicated Code**: `management-client.ts:250–260,328–338` repeats saved-profile URL validation:
+   ```ts
+   flags.url &&
+   canonicalOrigin(flags.url, saved.allowInsecureHttp) !== saved.origin
+   ```
+   Consider one checked-profile loader used by ordinary commands and logout.
+- Possible **Mysterious Name**: `auth-command.ts:31–33` reads a Management Credential through `passwordFromStdin()`. A shared secret-input name would communicate both existing password callers and this token caller accurately; its password-specific overflow message should likewise reflect the caller.
+
+Generated files and prescribed adapter/registry repetition were excluded from smell findings. No further non-tooling standards findings.
+
+**Total: 2 documented breach groups; 2 heuristic findings.**
+
+## Initial Spec report (checkpoint e496079)
+
+**Zero confirmed findings** against `062d74c…e496079` for live #22, parent #1 and D2/ADR 0013/D7. Native blocker #13 is closed.
+
+- **Missing or partial requirements:** None identified within this slice. All six Connection operations share dashboard services; credential issuance, revocation, Owner changes and logout-all follow their allocated contracts.
+- **Scope creep:** None identified. Owner Settings effects were explicitly allocated to #22 by prior delivery records.
+- **Incorrect implementations:** None confirmed. Source checks establish current Owner/generation/epoch validation, per-request password proof with durable throttling and commit-time rechecks, target-bound profiles, redirect/TLS protections and local recovery scope.
+
+Independently ran four public tests: all six remote Connection operations, concurrent Owner changes, replacement-installation/redirect safeguards, and private profile permissions/symlink/hardlink rejection. **4/4 passed in 20.4s.** Committed diff whitespace check passed.
+
+Review remains pinned to `e496079`; subsequent screenshot synchronization/artifact changes are outside this checkpoint. Future consumer authority, actual restore and native service behavior remain their separate slices.
+
+**Spec: 0 findings.**
+
+## Review corrections
+
+The documented callback and named-await rules are applied throughout the new source/tests. The stdin reader is named `secretFromStdin` and reports a generic bounded-secret input error for its password/token callers. `checkedProfile` owns origin/binding checks shared by normal commands and logout. These changes preserve existing public behavior. The Owner change explanation now distinguishes browser sessions from Management Credentials precisely.
+
+The desktop capture initially measured while a ClientOnly form was hydrating; the browser test now waits for its replacement-password control before full-page capture. The selected desktop artifact is complete at1280×1278; mobile is390×1466. A focused browser rerun passed1/1 in5.4s and the worker inspected the refreshed full desktop image. A separate actual PTY public smoke check passed: `auth login` enrolled a private0600 profile through its hidden terminal prompt without echoing the generated credential. No real user secrets were used or printed.
+
+The interim16-test focused rerun after the first corrections passed in1.3m; final named-await corrections are additionally covered by the final suite below. Strict typecheck and lint passed after the complete readability changes. Same-axis follow-up results and final checks follow separately.

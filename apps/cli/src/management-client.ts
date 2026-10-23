@@ -93,9 +93,9 @@ async function privateDirectory(path?: string, create = false) {
 async function readProfile(flags: TargetFlags) {
   const directory = await privateDirectory(flags["cli-dir"]);
   const path = join(directory, `${profileName(flags.profile)}.json`);
-  const [error, file] = await tryCatch(() =>
-    open(path, constants.O_RDONLY | constants.O_NOFOLLOW),
-  );
+  const [error, file] = await tryCatch(() => {
+    return open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+  });
   if (error) {
     throw new OperationError(
       "PROFILE_UNAVAILABLE",
@@ -117,9 +117,9 @@ async function readProfile(flags: TargetFlags) {
       );
     }
     const text = await file.readFile("utf8");
-    const [parseError, saved] = await tryCatch(() =>
-      profileSchema.parse(JSON.parse(text)),
-    );
+    const [parseError, saved] = await tryCatch(() => {
+      return profileSchema.parse(JSON.parse(text));
+    });
     if (parseError) {
       throw new OperationError(
         "PROFILE_INVALID",
@@ -132,12 +132,12 @@ async function readProfile(flags: TargetFlags) {
   }
 }
 async function publicStatus(origin: string) {
-  const [error, response] = await tryCatch(() =>
-    fetch(`${origin}/api/installation/status`, {
+  const [error, response] = await tryCatch(() => {
+    return fetch(`${origin}/api/installation/status`, {
       redirect: "manual",
       signal: AbortSignal.timeout(3000),
-    }),
-  );
+    });
+  });
   if (error) {
     throw unreachable();
   }
@@ -172,8 +172,8 @@ async function authenticatedRequest(
       "This origin now serves a different installation. No credential was sent. Enroll a new profile after checking the target.",
     );
   }
-  const [error, response] = await tryCatch(() =>
-    fetch(`${profile.origin}/api/management/v1/${path}`, {
+  const [error, response] = await tryCatch(() => {
+    return fetch(`${profile.origin}/api/management/v1/${path}`, {
       method,
       redirect: "manual",
       headers: {
@@ -182,8 +182,8 @@ async function authenticatedRequest(
       },
       ...(method === "GET" ? {} : { body: JSON.stringify(input ?? {}) }),
       signal: AbortSignal.timeout(15_000),
-    }),
-  );
+    });
+  });
   if (error) {
     throw unreachable();
   }
@@ -247,17 +247,7 @@ export async function managementClient(flags: TargetFlags) {
     }
     profile = parsed.data;
   } else {
-    const saved = await readProfile(flags);
-    if (
-      flags.url &&
-      canonicalOrigin(flags.url, saved.allowInsecureHttp) !== saved.origin
-    ) {
-      throw new OperationError(
-        "TARGET_MISMATCH",
-        "A saved credential cannot be sent to a different origin. Enroll a separate profile for that target.",
-      );
-    }
-    canonicalOrigin(saved.origin, saved.allowInsecureHttp);
+    const saved = await checkedProfile(flags);
     profile = saved;
   }
   return {
@@ -325,17 +315,7 @@ export async function enrollProfile(flags: TargetFlags, token: string) {
   };
 }
 export async function logoutProfile(flags: TargetFlags) {
-  const saved = await readProfile(flags);
-  if (
-    flags.url &&
-    canonicalOrigin(flags.url, saved.allowInsecureHttp) !== saved.origin
-  ) {
-    throw new OperationError(
-      "TARGET_MISMATCH",
-      "Choose the enrolled profile origin to revoke this credential.",
-    );
-  }
-  canonicalOrigin(saved.origin, saved.allowInsecureHttp);
+  const saved = await checkedProfile(flags);
   const [error] = await tryCatch(async () => {
     await authenticatedRequest(
       saved,
@@ -357,4 +337,19 @@ function unreachable() {
     "TARGET_UNAVAILABLE",
     "Could not reach the target with normal TLS verification. Check the exact origin, certificate and network.",
   );
+}
+
+async function checkedProfile(flags: TargetFlags) {
+  const saved = await readProfile(flags);
+  if (
+    flags.url &&
+    canonicalOrigin(flags.url, saved.allowInsecureHttp) !== saved.origin
+  ) {
+    throw new OperationError(
+      "TARGET_MISMATCH",
+      "A saved credential cannot be sent to a different origin. Enroll a separate profile for that target.",
+    );
+  }
+  canonicalOrigin(saved.origin, saved.allowInsecureHttp);
+  return saved;
 }

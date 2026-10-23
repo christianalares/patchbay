@@ -70,9 +70,9 @@ export function ManagementCredentialForm({
                     max={90}
                     value={field.state.value}
                     disabled={pending}
-                    onChange={(event) =>
-                      field.handleChange(Number(event.target.value))
-                    }
+                    onChange={(event) => {
+                      return field.handleChange(Number(event.target.value));
+                    }}
                     onBlur={field.handleBlur}
                     aria-invalid={field.state.meta.errors.length > 0}
                     aria-describedby={`${id}-expiry-help ${id}-days-error`}

@@ -35,14 +35,14 @@ export async function prompt(label: string, hidden = false) {
   }
 }
 
-export async function passwordFromStdin() {
+export async function secretFromStdin() {
   let input = "";
   for await (const chunk of process.stdin) {
     input += chunk.toString();
     if (input.length > 1024) {
       throw new OperationError(
         "INPUT_INVALID",
-        "Supply one password of 15–128 characters through stdin.",
+        "Supply one secret of at most 1024 characters through stdin.",
       );
     }
   }

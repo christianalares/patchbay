@@ -167,9 +167,9 @@ function Settings() {
           <div>
             <h2 className="text-xl font-semibold">Owner credentials</h2>
             <p className="mt-2 text-sm text-muted-foreground">
-              Changing these credentials signs out every Owner browser and
-              revokes every Management Credential, including this session. Sign
-              in again afterwards.
+              Changing these credentials signs out this browser and every other
+              Owner browser, and revokes every Management Credential. Sign in
+              again afterwards.
             </p>
           </div>
           <OwnerChangeForm

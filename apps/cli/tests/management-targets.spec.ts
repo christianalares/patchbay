@@ -42,14 +42,17 @@ test("two installations keep profiles isolated and a URL override cannot send th
   const second = await createInstallation();
   try {
     for (const current of [installation, second]) {
-      expect((await current.setupOwner(identifier, password)).code).toBe(0);
+      const ownerSetupResult = await current.setupOwner(identifier, password);
+      expect(ownerSetupResult.code).toBe(0);
     }
     const firstServer = installation.serve(["--origin", installation.url]);
     const secondServer = second.serve(["--origin", second.url]);
     await Promise.all([firstServer.ready(), secondServer.ready()]);
     const cliDir = join(installation.directory, "cli");
-    const first = await issue(installation.url, await login(installation.url));
-    const other = await issue(second.url, await login(second.url));
+    const ownerCookie = await login(installation.url);
+    const first = await issue(installation.url, ownerCookie);
+    const ownerCookie2 = await login(second.url);
+    const other = await issue(second.url, ownerCookie2);
     for (const [profile, current, token] of [
       ["one", installation, first.token],
       ["two", second, other.token],
@@ -88,13 +91,10 @@ test("two installations keep profiles isolated and a URL override cannot send th
       ])
       .result();
     expect(JSON.parse(override.stderr).error.code).toBe("TARGET_MISMATCH");
-    expect(
-      (
-        await fetch(`${second.url}/api/management/v1/owner`, {
-          headers: { Authorization: `Bearer ${first.token}` },
-        })
-      ).status,
-    ).toBe(401);
+    const ownerResponse = await fetch(`${second.url}/api/management/v1/owner`, {
+      headers: { Authorization: `Bearer ${first.token}` },
+    });
+    expect(ownerResponse.status).toBe(401);
     for (const profile of ["one", "two"]) {
       const listed = await installation
         .launch([
@@ -147,10 +147,12 @@ test("two installations keep profiles isolated and a URL override cannot send th
 test("replaced installation status prevents saved credential transmission and authenticated redirects are refused", async ({
   installation,
 }) => {
-  expect((await installation.setupOwner(identifier, password)).code).toBe(0);
+  const ownerSetupResult = await installation.setupOwner(identifier, password);
+  expect(ownerSetupResult.code).toBe(0);
   const server = installation.serve(["--origin", installation.url]);
   await server.ready();
-  const issued = await issue(installation.url, await login(installation.url));
+  const ownerCookie = await login(installation.url);
+  const issued = await issue(installation.url, ownerCookie);
   const originalStatus = await installation.status();
   const cliDir = join(installation.directory, "cli");
   const enrolled = await installation
@@ -199,7 +201,11 @@ test("replaced installation status prevents saved credential transmission and au
       { path: "/api/installation/status", authorized: false },
     ]);
     await target.close();
-    target = await targetFixture(installation.port, originalStatus);
+    const operationResult = await targetFixture(
+      installation.port,
+      originalStatus,
+    );
+    target = operationResult;
     const redirected = await installation
       .launch(
         [
@@ -235,10 +241,12 @@ test("replaced installation status prevents saved credential transmission and au
 test("private profile storage refuses unsafe permissions, symlinks and hardlinks", async ({
   installation,
 }) => {
-  expect((await installation.setupOwner(identifier, password)).code).toBe(0);
+  const ownerSetupResult = await installation.setupOwner(identifier, password);
+  expect(ownerSetupResult.code).toBe(0);
   const server = installation.serve(["--origin", installation.url]);
   await server.ready();
-  const issued = await issue(installation.url, await login(installation.url));
+  const ownerCookie = await login(installation.url);
+  const issued = await issue(installation.url, ownerCookie);
   const cliDir = join(installation.directory, "cli");
   const enrolled = await installation
     .launch(
@@ -260,7 +268,8 @@ test("private profile storage refuses unsafe permissions, symlinks and hardlinks
     .result();
   expect(enrolled.code).toBe(0);
   const path = join(cliDir, "safe.json");
-  expect((await stat(path)).mode & 0o777).toBe(0o600);
+  const fileInfo = await stat(path);
+  expect(fileInfo.mode & 0o777).toBe(0o600);
   await chmod(path, 0o644);
   const flags = [
     "connection",
@@ -271,27 +280,31 @@ test("private profile storage refuses unsafe permissions, symlinks and hardlinks
     cliDir,
     "--json",
   ];
-  expect(
-    JSON.parse((await installation.launch(flags).result()).stderr).error.code,
-  ).toBe("PROFILE_UNSAFE");
+  const unsafePermissionResult = await installation.launch(flags).result();
+  expect(JSON.parse(unsafePermissionResult.stderr).error.code).toBe(
+    "PROFILE_UNSAFE",
+  );
   await chmod(path, 0o600);
   await link(path, join(cliDir, "linked.json"));
-  expect(
-    JSON.parse((await installation.launch(flags).result()).stderr).error.code,
-  ).toBe("PROFILE_UNSAFE");
+  const hardlinkedProfileResult = await installation.launch(flags).result();
+  expect(JSON.parse(hardlinkedProfileResult.stderr).error.code).toBe(
+    "PROFILE_UNSAFE",
+  );
   const { unlink } = await import("node:fs/promises");
   await unlink(join(cliDir, "linked.json"));
   await rename(path, join(cliDir, "original.json"));
   await symlink(join(cliDir, "original.json"), path);
-  expect(
-    JSON.parse((await installation.launch(flags).result()).stderr).error.code,
-  ).toBe("PROFILE_UNAVAILABLE");
+  const symlinkedProfileResult = await installation.launch(flags).result();
+  expect(JSON.parse(symlinkedProfileResult.stderr).error.code).toBe(
+    "PROFILE_UNAVAILABLE",
+  );
   await unlink(path);
   await rename(join(cliDir, "original.json"), path);
   await chmod(cliDir, 0o755);
-  expect(
-    JSON.parse((await installation.launch(flags).result()).stderr).error.code,
-  ).toBe("PROFILE_UNSAFE");
+  const unsafeDirectoryResult = await installation.launch(flags).result();
+  expect(JSON.parse(unsafeDirectoryResult.stderr).error.code).toBe(
+    "PROFILE_UNSAFE",
+  );
   await chmod(cliDir, 0o700);
   const alias = join(installation.directory, "alias");
   await symlink(cliDir, alias);
@@ -312,33 +325,32 @@ test("private profile storage refuses unsafe permissions, symlinks and hardlinks
 test("logout during an outage erases the local credential and reports unconfirmed remote revocation", async ({
   installation,
 }) => {
-  expect((await installation.setupOwner(identifier, password)).code).toBe(0);
+  const ownerSetupResult = await installation.setupOwner(identifier, password);
+  expect(ownerSetupResult.code).toBe(0);
   const server = installation.serve(["--origin", installation.url]);
   await server.ready();
-  const issued = await issue(installation.url, await login(installation.url));
+  const ownerCookie = await login(installation.url);
+  const issued = await issue(installation.url, ownerCookie);
   const cliDir = join(installation.directory, "cli");
-  expect(
-    (
-      await installation
-        .launch(
-          [
-            "auth",
-            "login",
-            "--url",
-            installation.url,
-            "--profile",
-            "outage",
-            "--cli-dir",
-            cliDir,
-            "--token-stdin",
-            "--json",
-          ],
-          false,
-          issued.token,
-        )
-        .result()
-    ).code,
-  ).toBe(0);
+  const enrollmentResult = await installation
+    .launch(
+      [
+        "auth",
+        "login",
+        "--url",
+        installation.url,
+        "--profile",
+        "outage",
+        "--cli-dir",
+        cliDir,
+        "--token-stdin",
+        "--json",
+      ],
+      false,
+      issued.token,
+    )
+    .result();
+  expect(enrollmentResult.code).toBe(0);
   await server.stop();
   const logout = await installation
     .launch([
@@ -357,13 +369,13 @@ test("logout during an outage erases the local credential and reports unconfirme
   await expect(readFile(join(cliDir, "outage.json"))).rejects.toThrow();
   const restarted = installation.serve(["--origin", installation.url]);
   await restarted.ready();
-  expect(
-    (
-      await fetch(`${installation.url}/api/management/v1/owner`, {
-        headers: { Authorization: `Bearer ${issued.token}` },
-      })
-    ).status,
-  ).toBe(200);
+  const ownerResponse = await fetch(
+    `${installation.url}/api/management/v1/owner`,
+    {
+      headers: { Authorization: `Bearer ${issued.token}` },
+    },
+  );
+  expect(ownerResponse.status).toBe(200);
 });
 
 test("non-loopback HTTP requires an enrollment-specific opt-in while invalid TLS sends no credential", async ({
@@ -377,10 +389,12 @@ test("non-loopback HTTP requires an enrollment-specific opt-in while invalid TLS
     "This machine must expose a non-loopback IPv4 interface for the explicit HTTP test",
   ).toBeDefined();
   const origin = `http://${address}:${installation.port}`;
-  expect((await installation.setupOwner(identifier, password)).code).toBe(0);
+  const ownerSetupResult = await installation.setupOwner(identifier, password);
+  expect(ownerSetupResult.code).toBe(0);
   const server = installation.serve(["--host", "0.0.0.0", "--origin", origin]);
   await server.ready();
-  const issued = await issue(origin, await login(origin));
+  const ownerCookie = await login(origin);
+  const issued = await issue(origin, ownerCookie);
   const cliDir = join(installation.directory, "cli");
   const flags = [
     "auth",

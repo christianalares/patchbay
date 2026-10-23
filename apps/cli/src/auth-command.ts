@@ -5,7 +5,7 @@ import {
   logoutProfile,
   targetOptions,
 } from "./management-client.js";
-import { passwordFromStdin, prompt } from "./terminal-input.js";
+import { prompt, secretFromStdin } from "./terminal-input.js";
 
 export async function authCommand(args: string[]) {
   const [operation, ...flags] = args;
@@ -29,7 +29,7 @@ export async function authCommand(args: string[]) {
     );
   }
   const token = values["token-stdin"]
-    ? await passwordFromStdin()
+    ? await secretFromStdin()
     : await prompt("Management Credential (hidden): ", true);
   const result = await enrollProfile(values, token);
   process.stdout.write(`${JSON.stringify(result)}\n`);

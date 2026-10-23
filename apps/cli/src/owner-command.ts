@@ -5,7 +5,7 @@ import { parseArgs } from "node:util";
 import { openInstallation } from "@patchbay/services";
 import { OperationError } from "@patchbay/utils";
 import { onlineOwnerCommand } from "./online-owner-command.js";
-import { passwordFromStdin, prompt } from "./terminal-input.js";
+import { prompt, secretFromStdin } from "./terminal-input.js";
 
 const recoveryWarning =
   "Recovery revokes every Owner browser session and Management Credential. Restart the server and sign in with the replacement credentials.";
@@ -137,7 +137,7 @@ export async function ownerCommand(args: string[]) {
         identifier = enteredIdentifier || existingIdentifier;
       }
       const password = values["password-stdin"]
-        ? await passwordFromStdin()
+        ? await secretFromStdin()
         : await prompt("New Owner password (15–128 characters): ", true);
       const result = await installation.owner.recover({ identifier, password });
       process.stdout.write(
@@ -150,7 +150,7 @@ export async function ownerCommand(args: string[]) {
     const identifier =
       values.identifier ?? (await prompt("Owner identifier: "));
     const password = values["password-stdin"]
-      ? await passwordFromStdin()
+      ? await secretFromStdin()
       : await prompt("Owner password (15–128 characters): ", true);
     const result = await installation.owner.create({ identifier, password });
     process.stdout.write(

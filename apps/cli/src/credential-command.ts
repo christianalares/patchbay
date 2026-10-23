@@ -62,11 +62,7 @@ export async function credentialCommand(args: string[]) {
   }
   const input: unknown = values["input-stdin"]
     ? await readJsonInput()
-    : {
-        label: await prompt("Credential name: "),
-        days: Number((await prompt("Expiry in days [30]: ")) || "30"),
-        password: await prompt("Current Owner password (hidden): ", true),
-      };
+    : await interactiveCredentialInput();
   const [fileError, file] = await tryCatch(async () => {
     return values.output ? open(values.output, "wx", 0o600) : undefined;
   });
@@ -107,4 +103,11 @@ export async function credentialCommand(args: string[]) {
       await unlink(values.output);
     }
   }
+}
+
+async function interactiveCredentialInput() {
+  const label = await prompt("Credential name: ");
+  const enteredDays = await prompt("Expiry in days [30]: ");
+  const password = await prompt("Current Owner password (hidden): ", true);
+  return { label, days: Number(enteredDays || "30"), password };
 }
