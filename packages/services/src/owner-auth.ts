@@ -1,10 +1,15 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { hkdfSync } from "node:crypto";
 import { drizzleAdapter } from "@better-auth/drizzle-adapter";
+import { ownerLoginSchema } from "@patchbay/contracts";
 import { betterAuth } from "better-auth";
 import { eq } from "drizzle-orm";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
-import { OwnerFailure } from "./owner.js";
+import {
+  type createOwnerService,
+  invalidCredentials,
+  OwnerFailure,
+} from "./owner.js";
 import * as schema from "./schema.js";
 
 export function createOwnerAuthentication(
@@ -12,6 +17,7 @@ export function createOwnerAuthentication(
   key: Buffer,
   installationId: string,
   origin: string,
+  ownerService: ReturnType<typeof createOwnerService>,
 ) {
   function binding() {
     const currentOwner = db.select().from(schema.owner).get();
@@ -101,12 +107,23 @@ export function createOwnerAuthentication(
 
   return {
     auth,
-    async withLogin<T>(operation: () => Promise<T>) {
+    async login<T>(
+      input: unknown,
+      peer: string,
+      authenticate: (
+        credentials: typeof ownerLoginSchema._output,
+      ) => Promise<T>,
+    ) {
+      ownerService.reserveAttempt("password", peer);
+      const parsed = ownerLoginSchema.safeParse(input);
+      if (!parsed.success) {
+        throw invalidCredentials();
+      }
       const observed = binding();
       if (!observed) {
         throw invalidCredentials();
       }
-      return loginBinding.run(observed, operation);
+      return loginBinding.run(observed, () => authenticate(parsed.data));
     },
     currentOwner(proof: Awaited<ReturnType<typeof auth.api.getSession>>) {
       const current = binding();
@@ -150,11 +167,4 @@ export function createOwnerAuthentication(
 function unauthorized() {
   return new OwnerFailure("UNAUTHORIZED", "Sign in as the Owner to continue.");
 }
-function invalidCredentials() {
-  return new OwnerFailure(
-    "INVALID_CREDENTIALS",
-    "The identifier or password is incorrect.",
-  );
-}
-
 export type OwnerAuthentication = ReturnType<typeof createOwnerAuthentication>;

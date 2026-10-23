@@ -146,6 +146,7 @@ export async function openInstallation(directory: string) {
           key,
           status.installationId,
           origin,
+          ownerService,
         );
       },
       getStatus() {
@@ -178,5 +179,5 @@ function configureDurability(database: Database.Database) {
   database.pragma("synchronous = FULL");
 }
 
-export { OwnerFailure } from "./owner.js";
+export { invalidCredentials, OwnerFailure } from "./owner.js";
 export type { OwnerAuthentication } from "./owner-auth.js";

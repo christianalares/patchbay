@@ -15,22 +15,7 @@ function browserHeaders(origin: string) {
 test("local Owner setup persists and normal login protects management until logout", async ({
   installation,
 }) => {
-  const setup = await installation
-    .launch(
-      [
-        "owner",
-        "setup",
-        "--data-dir",
-        installation.dataDir,
-        "--identifier",
-        " OWNER@example.test ",
-        "--password-stdin",
-        "--json",
-      ],
-      false,
-      password,
-    )
-    .result();
+  const setup = await installation.setupOwner(" OWNER@example.test ", password);
   expect(setup.code).toBe(0);
   expect(JSON.parse(setup.stdout)).toMatchObject({ setup: "complete" });
   expect(setup.stdout + setup.stderr).not.toContain(password);
@@ -76,22 +61,14 @@ test("a private bootstrap code enables browser setup, preserves failed input and
   installation,
   page,
 }) => {
-  const output = `${installation.directory}/setup-code`;
-  const bootstrap = await installation
-    .launch([
-      "owner",
-      "bootstrap",
-      "--data-dir",
-      installation.dataDir,
-      "--output",
-      output,
-      "--json",
-    ])
-    .result();
-  expect(bootstrap.code).toBe(0);
-  const { readFile, stat } = await import("node:fs/promises");
-  const code = (await readFile(output, "utf8")).trim();
-  expect((await stat(output)).mode & 0o777).toBe(0o600);
+  const {
+    code,
+    output,
+    result: bootstrap,
+  } = await installation.bootstrapOwner("setup-code");
+  const { stat } = await import("node:fs/promises");
+  const file = await stat(output);
+  expect(file.mode & 0o777).toBe(0o600);
   expect(bootstrap.stdout + bootstrap.stderr).not.toContain(code);
   const server = installation.serve(["--origin", installation.url]);
   await server.ready();
@@ -126,21 +103,7 @@ test("anonymous dashboard redirects, failed login retains fields and browser sig
   installation,
   page,
 }) => {
-  const created = await installation
-    .launch(
-      [
-        "owner",
-        "setup",
-        "--data-dir",
-        installation.dataDir,
-        "--identifier",
-        identifier,
-        "--password-stdin",
-      ],
-      false,
-      password,
-    )
-    .result();
+  const created = await installation.setupOwner(identifier, password);
   expect(created.code).toBe(0);
   const server = installation.serve(["--origin", installation.url]);
   await server.ready();
@@ -164,7 +127,12 @@ test("anonymous dashboard redirects, failed login retains fields and browser sig
     page.getByLabel("Owner identifier", { exact: true }),
   ).toHaveValue(identifier);
   await page.getByLabel("Password", { exact: true }).fill(password);
+  const ownerRead = page.waitForRequest((request) => {
+    return request.url().includes("/_serverFn/") && request.method() === "GET";
+  });
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  const ownerRequest = await ownerRead;
+  const ownerRequestHeaders = await ownerRequest.allHeaders();
   await expect(
     page.getByRole("heading", { name: "Connections", exact: true }),
   ).toBeVisible();
@@ -182,26 +150,16 @@ test("anonymous dashboard redirects, failed login retains fields and browser sig
   await page.goto(`${installation.url}/connections`);
   await expect(page).toHaveURL(/\/login/);
   await expect(page.getByText(`Signed in as ${identifier}`)).toHaveCount(0);
+  const staleOwner = await httpRequest(ownerRequest.url(), {
+    headers: ownerRequestHeaders,
+  });
+  expect(staleOwner.status).toBe(401);
 });
 
 test("Owner browser authority rejects forged mutations and consumer credentials at every HTTP entry", async ({
   installation,
 }) => {
-  const { readFile } = await import("node:fs/promises");
-  const output = `${installation.directory}/bootstrap`;
-  const issued = await installation
-    .launch([
-      "owner",
-      "bootstrap",
-      "--data-dir",
-      installation.dataDir,
-      "--output",
-      output,
-      "--json",
-    ])
-    .result();
-  expect(issued.code).toBe(0);
-  const code = (await readFile(output, "utf8")).trim();
+  const { code } = await installation.bootstrapOwner("bootstrap");
   const server = installation.serve(["--origin", installation.url]);
   await server.ready();
   const getSession = await httpRequest(
@@ -328,25 +286,8 @@ test("Owner browser authority rejects forged mutations and consumer credentials 
 test("replaced bootstrap codes fail and simultaneous valid submissions have one durable winner", async ({
   installation,
 }) => {
-  const { readFile } = await import("node:fs/promises");
-  async function issue(name: string) {
-    const output = `${installation.directory}/${name}`;
-    const result = await installation
-      .launch([
-        "owner",
-        "bootstrap",
-        "--data-dir",
-        installation.dataDir,
-        "--output",
-        output,
-        "--json",
-      ])
-      .result();
-    expect(result.code).toBe(0);
-    return (await readFile(output, "utf8")).trim();
-  }
-  const oldCode = await issue("old");
-  const code = await issue("current");
+  const { code: oldCode } = await installation.bootstrapOwner("old");
+  const { code } = await installation.bootstrapOwner("current");
   const server = installation.serve(["--origin", installation.url]);
   await server.ready();
   function setup(enteredCode: string) {
@@ -360,22 +301,10 @@ test("replaced bootstrap codes fail and simultaneous valid submissions have one 
   const results = await Promise.all([setup(code), setup(code)]);
   expect(results.map((result) => result.status).sort()).toEqual([200, 409]);
   await server.stop();
-  const repeatCli = await installation
-    .launch(
-      [
-        "owner",
-        "setup",
-        "--data-dir",
-        installation.dataDir,
-        "--identifier",
-        "other@example.test",
-        "--password-stdin",
-        "--json",
-      ],
-      false,
-      "short",
-    )
-    .result();
+  const repeatCli = await installation.setupOwner(
+    "other@example.test",
+    "short",
+  );
   expect(repeatCli.code).toBe(1);
   expect(JSON.parse(repeatCli.stderr).error.code).toBe("SETUP_COMPLETE");
   const reissue = await installation
@@ -400,24 +329,7 @@ test("expired bootstrap codes and seven-day absolute Owner sessions fail at thei
   installation,
 }) => {
   await installation.advanceClock(0);
-  const { readFile } = await import("node:fs/promises");
-  async function issue(name: string) {
-    const path = `${installation.directory}/${name}`;
-    const result = await installation
-      .launch([
-        "owner",
-        "bootstrap",
-        "--data-dir",
-        installation.dataDir,
-        "--output",
-        path,
-        "--json",
-      ])
-      .result();
-    expect(result.code).toBe(0);
-    return (await readFile(path, "utf8")).trim();
-  }
-  const expired = await issue("expired-code");
+  const { code: expired } = await installation.bootstrapOwner("expired-code");
   await installation.advanceClock(16 * 60_000);
   const server = installation.serve(["--origin", installation.url]);
   await server.ready();
@@ -431,7 +343,7 @@ test("expired bootstrap codes and seven-day absolute Owner sessions fail at thei
   expect((await setup(expired)).status).toBe(400);
   expect((await installation.status()).setup).toBe("required");
   await server.stop();
-  const current = await issue("current-code");
+  const { code: current } = await installation.bootstrapOwner("current-code");
   const restarted = installation.serve(["--origin", installation.url]);
   await restarted.ready();
   expect((await setup(current)).status).toBe(200);
@@ -470,21 +382,7 @@ test("password verification throttling is safe, survives restart and ignores for
   installation,
 }) => {
   await installation.advanceClock(0);
-  const created = await installation
-    .launch(
-      [
-        "owner",
-        "setup",
-        "--data-dir",
-        installation.dataDir,
-        "--identifier",
-        identifier,
-        "--password-stdin",
-      ],
-      false,
-      password,
-    )
-    .result();
+  const created = await installation.setupOwner(identifier, password);
   expect(created.code).toBe(0);
   const server = installation.serve(["--origin", installation.url]);
   await server.ready();
@@ -530,20 +428,7 @@ test("setup proof budget persists separately from password login and admits retr
   installation,
 }) => {
   await installation.advanceClock(0);
-  const { readFile } = await import("node:fs/promises");
-  const output = `${installation.directory}/code`;
-  const issued = await installation
-    .launch([
-      "owner",
-      "bootstrap",
-      "--data-dir",
-      installation.dataDir,
-      "--output",
-      output,
-    ])
-    .result();
-  expect(issued.code).toBe(0);
-  const code = (await readFile(output, "utf8")).trim();
+  const { code } = await installation.bootstrapOwner("code");
   const server = installation.serve(["--origin", installation.url]);
   await server.ready();
   function setup(entered: string) {
@@ -590,21 +475,7 @@ test("browser auth rejects bearer proofs and malformed authorities instead of tr
 test("TLS termination preserves canonical HTTPS authority and Secure Owner cookies over an HTTP backend", async ({
   installation,
 }) => {
-  const created = await installation
-    .launch(
-      [
-        "owner",
-        "setup",
-        "--data-dir",
-        installation.dataDir,
-        "--identifier",
-        identifier,
-        "--password-stdin",
-      ],
-      false,
-      password,
-    )
-    .result();
+  const created = await installation.setupOwner(identifier, password);
   expect(created.code).toBe(0);
   const { createTlsProxy } = await import("./tls-proxy.js");
   const proxy = await createTlsProxy(installation.directory, installation.url);
@@ -623,9 +494,9 @@ test("TLS termination preserves canonical HTTPS authority and Secure Owner cooki
     });
     expect(response.status).toBe(200);
     const cookies = response.headers.getSetCookie();
-    const tokenCookie = cookies.find((cookie) =>
-      cookie.includes("session_token"),
-    );
+    const tokenCookie = cookies.find((cookie) => {
+      return cookie.includes("session_token");
+    });
     expect(tokenCookie).toContain("__Secure-patchbay-owner");
     expect(tokenCookie).toContain("Secure");
     expect(tokenCookie).toContain("HttpOnly");
@@ -656,30 +527,17 @@ test("TLS termination preserves canonical HTTPS authority and Secure Owner cooki
 test("failed setup writes preserve the previous code and local creation requires the stopped-server lock", async ({
   installation,
 }) => {
-  const { readFile } = await import("node:fs/promises");
   const { tryCatch } = await import("@patchbay/utils");
-  const output = `${installation.directory}/recoverable-code`;
-  const issued = await installation
-    .launch([
-      "owner",
-      "bootstrap",
-      "--data-dir",
-      installation.dataDir,
-      "--output",
-      output,
-    ])
-    .result();
-  expect(issued.code).toBe(0);
-  const code = (await readFile(output, "utf8")).trim();
+  const { code } = await installation.bootstrapOwner("recoverable-code");
   const faulted = installation.serve(["--origin", installation.url], 32);
   await faulted.ready();
-  const [error, response] = await tryCatch(() =>
-    fetch(`${installation.url}/api/owner/setup`, {
+  const [error, response] = await tryCatch(() => {
+    return fetch(`${installation.url}/api/owner/setup`, {
       method: "POST",
       headers: browserHeaders(installation.url),
       body: JSON.stringify({ code, identifier, password }),
-    }),
-  );
+    });
+  });
   expect(error !== null || response?.status !== 200).toBe(true);
   await faulted.stop();
   const server = installation.serve(["--origin", installation.url]);
@@ -716,28 +574,17 @@ test("direct Start setup calls retain their own same-origin and custom-header pr
   installation,
   page,
 }) => {
-  const output = `${installation.directory}/code`;
-  const issued = await installation
-    .launch([
-      "owner",
-      "bootstrap",
-      "--data-dir",
-      installation.dataDir,
-      "--output",
-      output,
-    ])
-    .result();
-  expect(issued.code).toBe(0);
+  await installation.advanceClock(0);
+  const { code } = await installation.bootstrapOwner("code");
   const server = installation.serve(["--origin", installation.url]);
   await server.ready();
   await page.goto(`${installation.url}/setup`);
   await page.getByLabel("Setup code", { exact: true }).fill("wrong-code");
   await page.getByLabel("Owner identifier", { exact: true }).fill(identifier);
   await page.getByLabel("Password", { exact: true }).fill(password);
-  const sent = page.waitForRequest(
-    (request) =>
-      request.url().includes("/_serverFn/") && request.method() === "POST",
-  );
+  const sent = page.waitForRequest((request) => {
+    return request.url().includes("/_serverFn/") && request.method() === "POST";
+  });
   await page.getByRole("button", { name: "Create Owner" }).click();
   const original = await sent;
   const body = original.postData();
@@ -758,14 +605,39 @@ test("direct Start setup calls retain their own same-origin and custom-header pr
       headers,
       body,
     });
-    expect([200, 403]).toContain(response.status);
+    expect(response.status).toBe(403);
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect(response.headers.get("referrer-policy")).toBe("no-referrer");
-    if (response.status === 200) {
-      expect(await response.text()).toContain("FORBIDDEN");
-    }
+    const failure = await response.text();
+    expect(failure).toContain("FORBIDDEN");
   }
-  expect((await installation.status()).setup).toBe("required");
+  const statusBeforeSetup = await installation.status();
+  expect(statusBeforeSetup.setup).toBe("required");
+  for (let attempt = 1; attempt < 10; attempt += 1) {
+    const invalidCode = await httpRequest(original.url(), {
+      method: "POST",
+      headers: originalHeaders,
+      body,
+    });
+    expect(invalidCode.status).toBe(400);
+  }
+  const throttled = await httpRequest(original.url(), {
+    method: "POST",
+    headers: originalHeaders,
+    body,
+  });
+  expect(throttled.status).toBe(429);
+  expect(Number(throttled.headers.get("retry-after"))).toBeGreaterThan(0);
+  await installation.advanceClock(301_000);
+  await page.getByLabel("Setup code", { exact: true }).fill(code);
+  await page.getByRole("button", { name: "Create Owner" }).click();
+  await expect(page).toHaveURL(`${installation.url}/login`);
+  const repeated = await httpRequest(original.url(), {
+    method: "POST",
+    headers: originalHeaders,
+    body,
+  });
+  expect(repeated.status).toBe(409);
 });
 
 test("Owner pages, protocol reads and denied administration prevent caching and referrer disclosure", async ({

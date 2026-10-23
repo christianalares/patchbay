@@ -4,13 +4,14 @@ import type { HttpBindings } from "@hono/node-server";
 import { serve } from "@hono/node-server";
 import { getConnInfo } from "@hono/node-server/conninfo";
 import { serveStatic } from "@hono/node-server/serve-static";
-import { OwnerFailure, openInstallation } from "@patchbay/services";
+import { openInstallation } from "@patchbay/services";
 import { isOperationError, OperationError, tryCatch } from "@patchbay/utils";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import type {} from "../src/request-context.js";
 import { readConfiguration } from "./configuration.js";
 import { createOwnerAdapter } from "./owner-adapter.js";
+import { ownerFailure, ownerFailureStatus } from "./owner-failure.js";
 
 async function start() {
   const config = await readConfiguration(process.argv.slice(2), process.env);
@@ -25,28 +26,10 @@ async function start() {
     const ownerAuth = createOwnerAdapter(installation, config.origin);
     const app = new Hono<{ Bindings: HttpBindings }>();
     app.onError((error, c) => {
-      const failure = isOperationError(error)
-        ? error
-        : new OperationError(
-            "OPERATION_FAILED",
-            "The operation could not be completed. Check the installation and try again.",
-          );
-      const status =
-        failure.code === "UNAUTHORIZED" ||
-        failure.code === "INVALID_CREDENTIALS"
-          ? 401
-          : failure.code === "FORBIDDEN"
-            ? 403
-            : failure.code === "SETUP_COMPLETE"
-              ? 409
-              : failure.code === "RATE_LIMITED"
-                ? 429
-                : failure.code === "INPUT_INVALID" ||
-                    failure.code === "INVALID_SETUP_CODE"
-                  ? 400
-                  : 503;
-      if (error instanceof OwnerFailure && error.retryAfterSeconds) {
-        c.header("Retry-After", String(error.retryAfterSeconds));
+      const failure = ownerFailure(error);
+      const status = ownerFailureStatus(failure.code);
+      if (failure.retryAfterSeconds) {
+        c.header("Retry-After", String(failure.retryAfterSeconds));
       }
       c.header("Cache-Control", "no-store");
       return c.req.path.startsWith("/api/auth/")
@@ -66,8 +49,8 @@ async function start() {
     app.use(
       bodyLimit({
         maxSize: 16_384,
-        onError: (c) =>
-          c.json(
+        onError: (c) => {
+          return c.json(
             {
               error: {
                 code: "INPUT_TOO_LARGE",
@@ -75,7 +58,8 @@ async function start() {
               },
             },
             413,
-          ),
+          );
+        },
       }),
     );
     app.use(async (c, next) => {
@@ -87,8 +71,11 @@ async function start() {
         !c.req.path.startsWith("/_serverFn/")
       ) {
         const authorities = c.env.incoming.rawHeaders.filter(
-          (_value, index, entries) =>
-            index % 2 === 1 && entries[index - 1]?.toLowerCase() === "host",
+          (_value, index, entries) => {
+            return (
+              index % 2 === 1 && entries[index - 1]?.toLowerCase() === "host"
+            );
+          },
         );
         if (authorities.length !== 1) {
           return c.json(
@@ -123,9 +110,12 @@ async function start() {
       );
       return c.json(result);
     });
-    app.all("/api/auth/*", (c) =>
-      ownerAuth.handle(c.req.raw, getConnInfo(c).remote.address ?? "unknown"),
-    );
+    app.all("/api/auth/*", (c) => {
+      return ownerAuth.handle(
+        c.req.raw,
+        getConnInfo(c).remote.address ?? "unknown",
+      );
+    });
     app.get("/api/management/v1/owner", async (c) => {
       const result = await ownerAuth.currentOwner(c.req.raw.headers);
       c.header("Cache-Control", "no-store");
@@ -142,15 +132,15 @@ async function start() {
         root: fileURLToPath(new URL("../client", import.meta.url)),
       }),
     );
-    app.all("*", (c) =>
-      entry.fetch(c.req.raw, {
+    app.all("*", (c) => {
+      return entry.fetch(c.req.raw, {
         context: {
           installation,
           ownerAuth,
           peer: getConnInfo(c).remote.address ?? "unknown",
         },
-      }),
-    );
+      });
+    });
 
     const server = serve({
       fetch: app.fetch,

@@ -27,6 +27,13 @@ export class OwnerFailure extends OperationError {
   }
 }
 
+export function invalidCredentials() {
+  return new OwnerFailure(
+    "INVALID_CREDENTIALS",
+    "The identifier or password is incorrect.",
+  );
+}
+
 export function setupComplete() {
   return new OwnerFailure(
     "SETUP_COMPLETE",

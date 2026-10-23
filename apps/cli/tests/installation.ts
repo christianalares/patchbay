@@ -1,6 +1,13 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  rename,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -154,6 +161,37 @@ async function createInstallation() {
     port,
     url,
     launch,
+    setupOwner(identifier: string, password: string) {
+      return launch(
+        [
+          "owner",
+          "setup",
+          "--data-dir",
+          dataDir,
+          "--identifier",
+          identifier,
+          "--password-stdin",
+          "--json",
+        ],
+        false,
+        password,
+      ).result();
+    },
+    async bootstrapOwner(name: string) {
+      const output = join(directory, name);
+      const result = await launch([
+        "owner",
+        "bootstrap",
+        "--data-dir",
+        dataDir,
+        "--output",
+        output,
+        "--json",
+      ]).result();
+      expect(result.code).toBe(0);
+      const contents = await readFile(output, "utf8");
+      return { code: contents.trim(), output, result };
+    },
     async advanceClock(milliseconds: number) {
       clockOffset += milliseconds;
       await writeFile(`${offsetPath}.next`, String(clockOffset));

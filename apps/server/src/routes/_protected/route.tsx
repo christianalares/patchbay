@@ -10,29 +10,30 @@ import {
 import { Icon } from "../../components/icon";
 import { Button } from "../../components/ui/button";
 import { OwnerRequestError } from "../../lib/owner-client";
+import { clearProtectedQueries } from "../../lib/protected-cache";
 import { mutationOptions } from "../../mutations";
 import { queryOptions } from "../../queries";
 
 export const Route = createFileRoute("/_protected")({
   beforeLoad: async ({ context }) => {
-    const [error] = await tryCatch(() =>
-      context.queryClient.fetchQuery(queryOptions.owner.current()),
-    );
+    const [error] = await tryCatch(() => {
+      return context.queryClient.fetchQuery(queryOptions.owner.current());
+    });
     if (error instanceof OwnerRequestError && error.code === "UNAUTHORIZED") {
-      context.queryClient.removeQueries({
-        predicate: (query) => query.meta?.protected === true,
-      });
+      clearProtectedQueries(context.queryClient);
       throw redirect({ to: "/login", search: { returnTo: "/connections" } });
     }
     if (error) {
       throw error;
     }
   },
-  errorComponent: () => (
-    <p role="alert">
-      Owner access could not be confirmed. Reload to try again.
-    </p>
-  ),
+  errorComponent: () => {
+    return (
+      <p role="alert">
+        Owner access could not be confirmed. Reload to try again.
+      </p>
+    );
+  },
   component: ProtectedLayout,
 });
 function ProtectedLayout() {
@@ -47,13 +48,13 @@ function ProtectedLayout() {
         <Button
           variant="outline"
           disabled={logoutOwnerMutation.isPending}
-          onClick={() =>
-            logoutOwnerMutation.mutate(undefined, {
+          onClick={() => {
+            return logoutOwnerMutation.mutate(undefined, {
               onSuccess: () => {
                 void navigate({ to: "/login" });
               },
-            })
-          }
+            });
+          }}
         >
           <Icon name="logout" />
           {logoutOwnerMutation.isPending ? "Signing out…" : "Sign out"}

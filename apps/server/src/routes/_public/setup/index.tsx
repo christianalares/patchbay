@@ -50,13 +50,13 @@ function OwnerSetup() {
             defaults={{ code: "", identifier: "", password: "" }}
             pending={setupOwnerMutation.isPending}
             error={setupOwnerMutation.error?.message}
-            onSubmit={(input) =>
-              setupOwnerMutation.mutate(input, {
+            onSubmit={(input) => {
+              return setupOwnerMutation.mutate(input, {
                 onSuccess: () => {
                   void navigate({ to: "/login" });
                 },
-              })
-            }
+              });
+            }}
           />
           <Button
             type="submit"

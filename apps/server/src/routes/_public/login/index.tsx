@@ -35,13 +35,13 @@ function OwnerLogin() {
             defaults={{ email: "", password: "" }}
             pending={loginOwnerMutation.isPending}
             error={loginOwnerMutation.error?.message}
-            onSubmit={(input) =>
-              loginOwnerMutation.mutate(input, {
+            onSubmit={(input) => {
+              return loginOwnerMutation.mutate(input, {
                 onSuccess: () => {
                   void navigate({ to: returnTo ?? "/connections" });
                 },
-              })
-            }
+              });
+            }}
           />
           <Button
             type="submit"

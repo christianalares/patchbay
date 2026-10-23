@@ -1,0 +1,33 @@
+import { isOperationError } from "@patchbay/utils";
+
+const failureStatuses: Record<string, 400 | 401 | 403 | 409 | 429 | 503> = {
+  INPUT_INVALID: 400,
+  INVALID_SETUP_CODE: 400,
+  UNAUTHORIZED: 401,
+  INVALID_CREDENTIALS: 401,
+  FORBIDDEN: 403,
+  SETUP_COMPLETE: 409,
+  RATE_LIMITED: 429,
+};
+
+export function ownerFailureStatus(code: string) {
+  return failureStatuses[code] ?? 503;
+}
+
+export function ownerFailure(error: unknown) {
+  if (!isOperationError(error)) {
+    return {
+      code: "OPERATION_FAILED",
+      message:
+        "The operation could not be completed. Check the installation and try again.",
+    };
+  }
+  const retryAfterSeconds =
+    "retryAfterSeconds" in error &&
+    typeof error.retryAfterSeconds === "number" &&
+    Number.isFinite(error.retryAfterSeconds) &&
+    error.retryAfterSeconds > 0
+      ? Math.ceil(error.retryAfterSeconds)
+      : undefined;
+  return { code: error.code, message: error.message, retryAfterSeconds };
+}

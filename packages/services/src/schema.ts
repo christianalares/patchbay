@@ -51,7 +51,7 @@ export const ownerAttempt = sqliteTable(
     peer: text().notNull(),
     attemptedAt: integer("attempted_at").notNull(),
   },
-  (table) => [
-    index("owner_attempt_window").on(table.purpose, table.attemptedAt),
-  ],
+  (table) => {
+    return [index("owner_attempt_window").on(table.purpose, table.attemptedAt)];
+  },
 );

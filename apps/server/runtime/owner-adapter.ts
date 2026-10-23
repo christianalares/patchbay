@@ -1,5 +1,8 @@
-import { ownerLoginSchema } from "@patchbay/contracts";
-import { type Installation, OwnerFailure } from "@patchbay/services";
+import {
+  type Installation,
+  invalidCredentials,
+  OwnerFailure,
+} from "@patchbay/services";
 import { tryCatch } from "@patchbay/utils";
 
 export function createOwnerAdapter(installation: Installation, origin: string) {
@@ -87,9 +90,9 @@ export function createOwnerAdapter(installation: Installation, origin: string) {
         throw forbidden();
       }
       if (path === "/api/auth/get-session" && request.method === "GET") {
-        const [error, result] = await tryCatch(() =>
-          currentOwner(request.headers),
-        );
+        const [error, result] = await tryCatch(() => {
+          return currentOwner(request.headers);
+        });
         if (
           error &&
           (!(error instanceof OwnerFailure) || error.code !== "UNAUTHORIZED")
@@ -134,12 +137,11 @@ export function createOwnerAdapter(installation: Installation, origin: string) {
           { headers: responseHeaders(result) },
         );
       }
-      installation.owner.reserveAttempt("password", peer);
-      const [error, input] = await tryCatch(
-        () => request.json() as Promise<unknown>,
-      );
-      const parsed = ownerLoginSchema.safeParse(input);
-      if (error || !parsed.success) {
+      const [error, input] = await tryCatch(async () => {
+        const input: unknown = await request.json();
+        return input;
+      });
+      if (error) {
         throw invalidCredentials();
       }
       if (
@@ -151,15 +153,15 @@ export function createOwnerAdapter(installation: Installation, origin: string) {
       ) {
         throw forbidden();
       }
-      const result = await ownerSession.withLogin(() =>
-        ownerSession.auth.handler(
+      const result = await ownerSession.login(input, peer, (credentials) => {
+        return ownerSession.auth.handler(
           new Request(`${origin}${path}`, {
             method: "POST",
             headers,
-            body: JSON.stringify({ ...parsed.data, rememberMe: true }),
+            body: JSON.stringify({ ...credentials, rememberMe: true }),
           }),
-        ),
-      );
+        );
+      });
       if (!result.ok) {
         throw invalidCredentials();
       }
@@ -182,12 +184,6 @@ function forbidden() {
   return new OwnerFailure(
     "FORBIDDEN",
     "Use the configured Patchbay origin and a same-origin JSON request.",
-  );
-}
-function invalidCredentials() {
-  return new OwnerFailure(
-    "INVALID_CREDENTIALS",
-    "The identifier or password is incorrect.",
   );
 }
 export type OwnerAdapter = ReturnType<typeof createOwnerAdapter>;

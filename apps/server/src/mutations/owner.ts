@@ -6,6 +6,7 @@ import {
   ownerAuthClient,
   unwrapOwnerResult,
 } from "../lib/owner-client";
+import { clearProtectedQueries } from "../lib/protected-cache";
 import { queryOptions } from "../queries";
 import { type inputValidators, serverFns } from "../server-fns";
 
@@ -62,9 +63,7 @@ export function logout() {
       }
     },
     onSuccess: (_data, _input, _result, context) => {
-      context.client.removeQueries({
-        predicate: (query) => query.meta?.protected === true,
-      });
+      clearProtectedQueries(context.client);
     },
   });
 }
