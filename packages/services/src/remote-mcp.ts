@@ -15,15 +15,29 @@ export async function discoverRemoteTools(
   assertCurrent: () => void,
 ) {
   const client = new Client(
-    { name: "Patchbay Connection probe", version: "0.1.0" },
+    {
+      name: "Patchbay Connection probe",
+      version: "0.1.0",
+    },
     {
       capabilities: {},
-      inputRequired: { autoFulfill: false },
+      inputRequired: {
+        autoFulfill: false,
+      },
       enforceStrictCapabilities: true,
       versionNegotiation:
         settings.protocolVersion === "2026-07-28"
-          ? { mode: { pin: "2026-07-28" }, probe: { maxRetries: 0 } }
-          : { mode: "legacy" },
+          ? {
+              mode: {
+                pin: "2026-07-28",
+              },
+              probe: {
+                maxRetries: 0,
+              },
+            }
+          : {
+              mode: "legacy",
+            },
       supportedProtocolVersions: [settings.protocolVersion],
       jsonSchemaValidator: {
         getValidator() {
@@ -36,6 +50,7 @@ export async function discoverRemoteTools(
   if (secret && settings.credential.type === "bearer") {
     headers.set("Authorization", `Bearer ${secret}`);
   }
+
   if (secret && settings.credential.type === "header") {
     headers.set(settings.credential.headerName, secret);
   }
@@ -44,9 +59,15 @@ export async function discoverRemoteTools(
   const transport = new StreamableHTTPClientTransport(
     new URL(settings.endpoint),
     {
-      requestInit: { headers, redirect: "error" },
+      requestInit: {
+        headers,
+        redirect: "error",
+      },
       fetch: async (...args) => {
-        const [error, response] = await tryCatch(() => boundedFetch(...args));
+        const [error, response] = await tryCatch(() => {
+          return boundedFetch(...args);
+        });
+
         if (error) {
           outboundFailure = isOperationError(error)
             ? error
@@ -56,6 +77,7 @@ export async function discoverRemoteTools(
               );
           throw outboundFailure;
         }
+
         return response;
       },
       onInsufficientScope: "throw",
@@ -84,7 +106,13 @@ export async function discoverRemoteTools(
       const result = await client.request(
         {
           method: "tools/list",
-          params: { ...(cursor === undefined ? {} : { cursor }) },
+          params: {
+            ...(cursor === undefined
+              ? {}
+              : {
+                  cursor,
+                }),
+          },
         },
         options,
       );
@@ -92,6 +120,7 @@ export async function discoverRemoteTools(
       if (list.length > 2_000) {
         throw invalid();
       }
+
       if (result.nextCursor === undefined) {
         return prepareTools(
           list,
@@ -112,6 +141,7 @@ export async function discoverRemoteTools(
     }
     throw invalid();
   });
+
   await client.close();
   if (error) {
     if (signal.aborted) {
@@ -120,16 +150,20 @@ export async function discoverRemoteTools(
         "Discovery timed out or was cancelled. Check the endpoint and retry explicitly.",
       );
     }
+
     if (outboundFailure) {
       throw outboundFailure;
     }
+
     if (isOperationError(error)) {
       throw error;
     }
     throw invalid();
   }
+
   return tools;
 }
+
 function invalid() {
   return new OperationError(
     "UPSTREAM_INVALID_RESULT",

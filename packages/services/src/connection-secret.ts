@@ -4,7 +4,7 @@ import {
   hkdfSync,
   randomBytes,
 } from "node:crypto";
-import { OperationError } from "@patchbay/utils";
+import { OperationError, tryCatch } from "@patchbay/utils";
 import type { connection } from "./schema.js";
 
 type Binding = Pick<
@@ -17,6 +17,7 @@ type Binding = Pick<
   | "headerName"
   | "credentialGeneration"
 >;
+
 export function connectionSecretStore(key: Buffer, installationId: string) {
   const encryptionKey = Buffer.from(
     hkdfSync(
@@ -27,8 +28,8 @@ export function connectionSecretStore(key: Buffer, installationId: string) {
       32,
     ),
   );
-  const aad = (binding: Binding) =>
-    Buffer.from(
+  const aad = (binding: Binding) => {
+    return Buffer.from(
       JSON.stringify([
         "patchbay-connection-static-credential-v1",
         installationId,
@@ -41,6 +42,7 @@ export function connectionSecretStore(key: Buffer, installationId: string) {
         binding.credentialGeneration,
       ]),
     );
+  };
   return {
     encrypt(binding: Binding, secret: string) {
       const nonce = randomBytes(12);
@@ -56,22 +58,27 @@ export function connectionSecretStore(key: Buffer, installationId: string) {
         cipher.getAuthTag().toString("base64"),
       ]);
     },
-    decrypt(binding: Binding, encrypted: string) {
-      try {
+    async decrypt(binding: Binding, encrypted: string) {
+      const [error, secret] = await tryCatch(() => {
         const parts: unknown = JSON.parse(encrypted);
         if (
           !Array.isArray(parts) ||
           parts.length !== 3 ||
-          !parts.every((part) => typeof part === "string")
+          !parts.every((part) => {
+            return typeof part === "string";
+          })
         ) {
           throw new Error("Invalid ciphertext");
         }
-        const [nonce, ciphertext, tag] = parts.map((part) =>
-          Buffer.from(part, "base64"),
-        );
+
+        const [nonce, ciphertext, tag] = parts.map((part) => {
+          return Buffer.from(part, "base64");
+        });
+
         if (!nonce || !ciphertext || !tag) {
           throw new Error("Invalid ciphertext");
         }
+
         const decipher = createDecipheriv("aes-256-gcm", encryptionKey, nonce);
         decipher.setAAD(aad(binding));
         decipher.setAuthTag(tag);
@@ -79,12 +86,16 @@ export function connectionSecretStore(key: Buffer, installationId: string) {
           decipher.update(ciphertext),
           decipher.final(),
         ]).toString("utf8");
-      } catch {
+      });
+
+      if (error) {
         throw new OperationError(
           "CREDENTIAL_UNAVAILABLE",
           "The Connection credential cannot be read. Restore matching installation state or replace the credential.",
         );
       }
+
+      return secret;
     },
   };
 }

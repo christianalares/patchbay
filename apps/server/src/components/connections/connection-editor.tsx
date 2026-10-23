@@ -70,12 +70,22 @@ export function ConnectionEditor({
           const settings = inputValidators.connections.form.parse(input);
           if (connection) {
             editConnectionMutation.mutate(
-              { ...settings, id: connection.id, revision: connection.revision },
-              { onSuccess: () => modals.popModal() },
+              {
+                ...settings,
+                id: connection.id,
+                revision: connection.revision,
+              },
+              {
+                onSuccess: () => {
+                  return modals.popModal();
+                },
+              },
             );
           } else {
             createConnectionMutation.mutate(settings, {
-              onSuccess: () => modals.popModal(),
+              onSuccess: () => {
+                return modals.popModal();
+              },
             });
           }
         }}
@@ -84,7 +94,9 @@ export function ConnectionEditor({
         <Button
           variant="outline"
           disabled={pending}
-          onClick={() => modals.popModal()}
+          onClick={() => {
+            return modals.popModal();
+          }}
         >
           Cancel
         </Button>

@@ -11,6 +11,7 @@ export function OwnerInput({
   type = "text",
   autoComplete,
   pending,
+  descriptionId,
 }: {
   id: string;
   label: string;
@@ -21,8 +22,13 @@ export function OwnerInput({
   type?: "text" | "password" | "email";
   autoComplete?: string;
   pending: boolean;
+  descriptionId?: string;
 }) {
   const invalid = errors.length > 0;
+  const describedBy =
+    [descriptionId, invalid ? `${id}-error` : undefined]
+      .filter(Boolean)
+      .join(" ") || undefined;
   return (
     <Field data-invalid={invalid}>
       <FieldLabel htmlFor={id}>{label}</FieldLabel>
@@ -34,7 +40,7 @@ export function OwnerInput({
         value={value}
         disabled={pending}
         aria-invalid={invalid}
-        aria-describedby={invalid ? `${id}-error` : undefined}
+        aria-describedby={describedBy}
         onChange={(event) => onChange(event.target.value)}
         onBlur={onBlur}
       />

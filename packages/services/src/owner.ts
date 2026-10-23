@@ -221,12 +221,14 @@ export function createOwnerService(
         .where(eq(account.id, observed.credentialId))
         .get();
       const epoch = db.select().from(installation).get()?.authorityEpoch;
-      if (
-        !credential?.password ||
-        !epoch ||
-        password.length > 128 ||
-        !(await verifyPassword({ hash: credential.password, password }))
-      ) {
+      if (!credential?.password || !epoch || password.length > 128) {
+        throw invalidCredentials();
+      }
+      const passwordMatches = await verifyPassword({
+        hash: credential.password,
+        password,
+      });
+      if (!passwordMatches) {
         throw invalidCredentials();
       }
       const authority = {

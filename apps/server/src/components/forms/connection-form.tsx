@@ -34,9 +34,14 @@ export function ConnectionForm({
 }) {
   const form = useForm({
     defaultValues: defaults,
-    validators: { onSubmit: inputValidators.connections.form },
-    onSubmit: ({ value }) => onSubmit(value),
+    validators: {
+      onSubmit: inputValidators.connections.form,
+    },
+    onSubmit: ({ value }) => {
+      return onSubmit(value);
+    },
   });
+
   return (
     <ClientOnly fallback={<p>Loading Connection form…</p>}>
       <form
@@ -78,7 +83,7 @@ export function ConnectionForm({
           <form.Field name="protocolVersion">
             {(field) => {
               return (
-                <Field>
+                <Field data-invalid={field.state.meta.errors.length > 0}>
                   <FieldLabel htmlFor={`${id}-protocol`}>
                     Protocol revision
                   </FieldLabel>
@@ -91,7 +96,17 @@ export function ConnectionForm({
                     }}
                     disabled={pending}
                   >
-                    <SelectTrigger id={`${id}-protocol`} className="w-full">
+                    <SelectTrigger
+                      id={`${id}-protocol`}
+                      className="w-full"
+                      onBlur={field.handleBlur}
+                      aria-invalid={field.state.meta.errors.length > 0}
+                      aria-describedby={
+                        field.state.meta.errors.length > 0
+                          ? `${id}-protocol-error`
+                          : undefined
+                      }
+                    >
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -111,6 +126,10 @@ export function ConnectionForm({
                       })}
                     </SelectContent>
                   </Select>
+                  <FieldError
+                    id={`${id}-protocol-error`}
+                    errors={field.state.meta.errors}
+                  />
                 </Field>
               );
             }}
@@ -118,7 +137,7 @@ export function ConnectionForm({
           <form.Field name="network">
             {(field) => {
               return (
-                <Field>
+                <Field data-invalid={field.state.meta.errors.length > 0}>
                   <FieldLabel htmlFor={`${id}-network`}>
                     Network access
                   </FieldLabel>
@@ -131,7 +150,13 @@ export function ConnectionForm({
                     }}
                     disabled={pending}
                   >
-                    <SelectTrigger id={`${id}-network`} className="w-full">
+                    <SelectTrigger
+                      id={`${id}-network`}
+                      className="w-full"
+                      onBlur={field.handleBlur}
+                      aria-invalid={field.state.meta.errors.length > 0}
+                      aria-describedby={`${id}-network-description${field.state.meta.errors.length > 0 ? ` ${id}-network-error` : ""}`}
+                    >
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -139,7 +164,11 @@ export function ConnectionForm({
                       <SelectItem value="internal">Internal target</SelectItem>
                     </SelectContent>
                   </Select>
-                  <FieldDescription>
+                  <FieldError
+                    id={`${id}-network-error`}
+                    errors={field.state.meta.errors}
+                  />
+                  <FieldDescription id={`${id}-network-description`}>
                     Internal access permits this endpoint to reach private and
                     loopback addresses. Metadata and link-local destinations
                     remain blocked.
@@ -151,7 +180,7 @@ export function ConnectionForm({
           <form.Field name="credentialType">
             {(field) => {
               return (
-                <Field>
+                <Field data-invalid={field.state.meta.errors.length > 0}>
                   <FieldLabel htmlFor={`${id}-credential`}>
                     Credential profile
                   </FieldLabel>
@@ -164,7 +193,17 @@ export function ConnectionForm({
                     }}
                     disabled={pending}
                   >
-                    <SelectTrigger id={`${id}-credential`} className="w-full">
+                    <SelectTrigger
+                      id={`${id}-credential`}
+                      className="w-full"
+                      onBlur={field.handleBlur}
+                      aria-invalid={field.state.meta.errors.length > 0}
+                      aria-describedby={
+                        field.state.meta.errors.length > 0
+                          ? `${id}-credential-error`
+                          : undefined
+                      }
+                    >
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -173,11 +212,19 @@ export function ConnectionForm({
                       <SelectItem value="header">Header API key</SelectItem>
                     </SelectContent>
                   </Select>
+                  <FieldError
+                    id={`${id}-credential-error`}
+                    errors={field.state.meta.errors}
+                  />
                 </Field>
               );
             }}
           </form.Field>
-          <form.Subscribe selector={(state) => state.values.credentialType}>
+          <form.Subscribe
+            selector={(state) => {
+              return state.values.credentialType;
+            }}
+          >
             {(credentialType) => {
               return credentialType !== "none" ? (
                 <>
@@ -209,11 +256,15 @@ export function ConnectionForm({
                           errors={field.state.meta.errors}
                           pending={pending}
                           autoComplete="new-password"
+                          descriptionId={`${id}-credential-help`}
                         />
                       );
                     }}
                   </form.Field>
-                  <p className="text-xs text-muted-foreground">
+                  <p
+                    id={`${id}-credential-help`}
+                    className="text-xs text-muted-foreground"
+                  >
                     Saved secrets cannot be read back. Leave blank to retain an
                     unchanged binding, or enter a replacement.
                   </p>
@@ -224,9 +275,9 @@ export function ConnectionForm({
                           <Checkbox
                             id={`${id}-plaintext`}
                             checked={field.state.value}
-                            onCheckedChange={(checked) =>
-                              field.handleChange(checked === true)
-                            }
+                            onCheckedChange={(checked) => {
+                              return field.handleChange(checked === true);
+                            }}
                             disabled={pending}
                           />
                           <FieldLabel htmlFor={`${id}-plaintext`}>

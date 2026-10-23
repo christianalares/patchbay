@@ -60,7 +60,7 @@ export function createOwnerAdapter(installation: Installation, origin: string) {
     return sanitized;
   }
 
-  async function currentOwner(headers: Headers) {
+  async function readSessionProof(headers: Headers) {
     assertAuthority(headers);
     if (headers.has("authorization")) {
       throw new OwnerFailure(
@@ -72,6 +72,10 @@ export function createOwnerAdapter(installation: Installation, origin: string) {
       headers: authHeaders(headers),
       query: { disableCookieCache: true },
     });
+    return proof;
+  }
+  async function currentOwner(headers: Headers) {
+    const proof = await readSessionProof(headers);
     return ownerSession.currentOwner(proof);
   }
 
@@ -79,17 +83,7 @@ export function createOwnerAdapter(installation: Installation, origin: string) {
     assertAuthority,
     assertBrowserMutation,
     async authorize(headers: Headers) {
-      assertAuthority(headers);
-      if (headers.has("authorization")) {
-        throw new OwnerFailure(
-          "UNAUTHORIZED",
-          "Sign in as the Owner to continue.",
-        );
-      }
-      const proof = await ownerSession.auth.api.getSession({
-        headers: authHeaders(headers),
-        query: { disableCookieCache: true },
-      });
+      const proof = await readSessionProof(headers);
       const authority = {
         assert() {
           ownerSession.currentOwner(proof);

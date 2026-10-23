@@ -39,17 +39,20 @@ export function RemoveConnection({
         <AlertDialogAction
           variant="destructive"
           disabled={removeConnectionMutation.isPending}
-          onClick={() =>
-            removeConnectionMutation.mutate(
-              { id: connection.id, revision: connection.revision },
+          onClick={() => {
+            return removeConnectionMutation.mutate(
+              {
+                id: connection.id,
+                revision: connection.revision,
+              },
               {
                 onSuccess: () => {
                   alerts.popModal();
                   modals.popModal();
                 },
               },
-            )
-          }
+            );
+          }}
         >
           {removeConnectionMutation.isPending ? "Removing…" : "Confirm removal"}
         </AlertDialogAction>

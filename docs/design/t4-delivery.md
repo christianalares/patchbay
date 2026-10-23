@@ -10,11 +10,11 @@ Initial profiles are no authentication, opaque Bearer, and one fixed named heade
 
 The CLI takes bounded JSON through explicit `--input-stdin`, requires a current Owner password per command, reserves the shared persisted password-attempt budget before Better Auth's public verifier, and establishes command-local durable Owner ID/generation/epoch authority. It uses the same private installation/key and exclusive lock. It creates no cookie, token or profile. [README](../../README.md#remote-mcp-connections) and `patchbay --help` document the grammar; #22 retains online bearer transport.
 
-The exact MCP client/core `2.3.1` uses pinned modern `2026-07-28` or one explicitly selected supported legacy revision. Discovery has a ten-second deadline, cumulative 4 MiB decoded-response bound, 32 pages and 2,000 tools, repeated-cursor denial, no redirects/retries or incoming header passthrough. Targets require explicit public/internal authority; validated DNS addresses are pinned to the actual request with normal TLS verification. Metadata, link-local, special and mapped addresses are denied, including canonical/expanded AWS IPv6 metadata. Credentials require HTTPS or explicit internal plaintext acceptance.
+The exact MCP client/core `2.3.1` uses pinned modern `2026-07-28` or one explicitly selected supported legacy revision. Discovery has a ten-second deadline, separate cumulative 4 MiB wire/decoded-response bounds, 32 pages and 2,000 tools, repeated-cursor denial, no redirects/retries or incoming header passthrough. Targets require explicit public/internal authority; validated DNS addresses are pinned to the actual request with normal TLS verification. Metadata, link-local, special and mapped addresses are denied, including canonical/expanded AWS and GCP IPv6 metadata. Credentials require HTTPS or explicit internal plaintext acceptance.
 
 Schema preparation and canonical fingerprints run in at most two same-process workers with 64 MiB old-generation limits and one-second jobs. The bounded schema profile rejects unsupported keywords/references/cycles/header mirrors and quarantines unsupported/ambiguous tools. Workers receive definitions and non-secret binding metadata, never credentials/database state. This does not implement upstream OAuth, OpenAPI, catalog, Access Groups, consumer invocation, Activity or backup.
 
-The dashboard uses registered Query/mutation/Start factories, shared browser-safe validators, a dedicated TanStack form and container, generated Base UI/Mira primitives, Lucide registry icons and separate pushmodal registries. Failed server submissions retain values, including entered credential secrets. Successful writes close overlays and refresh registered queries; lost Owner authority clears protected content and overlays.
+The dashboard groups distinct named Connections under their Provider and uses registered Query/mutation/Start factories, shared browser-safe validators, a dedicated TanStack form and container, generated Base UI/Mira primitives, Lucide registry icons and separate pushmodal registries. Failed server submissions retain values, including entered credential secrets. Successful writes close overlays and refresh registered queries; lost Owner authority clears protected content and overlays.
 
 ## Public red/green evidence
 
@@ -42,3 +42,41 @@ Actual developer QA inspected [desktop](artifacts/t4-connections-desktop.png) an
 Frozen install, build, typecheck, lint and focused public cases passed during the vertical loops. Final combined checks, archive evidence and the independent committed-source Standards/Spec reports are recorded below after review; no completion is claimed by this checkpoint alone.
 
 Primary component evidence: installed client/core 2.3.1 public types/source were checked for version selection, public `Client.request` paging, timeout/cancellation, transport fetch/header behavior and disabled fallback/reauthorization/reconnection. Public request paging avoids `listTools`' synchronous header scan and provider-text warning path. Consulted [MCP Streamable HTTP](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http), [Node HTTP](https://nodejs.org/docs/latest-v24.x/api/http.html), [Ajv security](https://ajv.js.org/security.html), and installed [pushmodal Base UI documentation](https://github.com/lindesvard/pushmodal). UI primitives were generated with installed shadcn `4.22.1` official registry.
+
+## Initial independent Standards report
+
+Reviewed commit `b5cb680a1d03dc982d2d2c0dae3a50d43e256f35` against `9be0ecdbcfb722bf513766836209b8a0b07d62d5` using `git diff 9be0ecdbcfb722bf513766836209b8a0b07d62d5...HEAD`. Actual shell access/pwd verified; clean checkout; one commit, `b5cb680 feat(connections): manage and probe remote MCP Connections (#13)`; nonempty 54-file diff. Inspected committed services, adapters, contracts, dashboard, tests, migrations and documentation. No edits or tests run.
+
+Documented breaches:
+
+- **Error convention:** `packages/services/src/connection-secret.ts:60–87`, `tool-preparation-worker.ts:192–233`, and `upstream-target.ts:272–294` use native catches for translation/quarantine without framework or cleanup requirements. `docs/agents/data-access.md:45–49` requires shared error-first `tryCatch`; `syncDepth` additionally recreates its tuple convention locally. Conversely, `upstream-target.ts:137–269` wraps a promise only to `if (error) { throw error; }`; the same rule requires plain propagation.
+- **Multiline arrow bodies:** contrary to `docs/agents/code-style.md:8`, blocks/returns are absent in `packages/contracts/src/connections.ts:9–12`; `packages/services/src/connection-secret.ts:30–43`, `connections.ts:255–262`, `tool-preparation.ts:59–65`, `tool-preparation-worker.ts:144–147`, `upstream-target.ts:138–264`; `apps/server/src/components/connections/remove-connection.tsx:42–51`; `apps/server/src/routes/_protected/connections/index.tsx:78–81`; and `apps/cli/tests/connections.spec.ts:91–106,764–780,865–874`.
+- **Awaited intermediates:** `apps/server/runtime/start.ts:183–185` nests `await ...probe(...)` inside `c.json`; `packages/services/src/owner.ts:228` immediately negates an awaited verifier. `apps/cli/tests/connections.spec.ts` repeatedly accesses awaited values inline and nests fetching/parsing, notably `333,881–890,935–946`. These breach `docs/agents/code-style.md:7`.
+- **Control associations:** `apps/server/src/components/forms/connection-form.tsx:118–147` renders `<FieldDescription>` without an ID/control association. Its select fields (`78–179`) also omit field errors/invalid state; credential guidance (`216–219`) is unassociated. `docs/agents/dashboard.md:25` explicitly requires these associations.
+
+Fowler heuristics, not automatic violations:
+
+- **Duplicated Code:** `apps/server/runtime/owner-adapter.ts:63–100` repeats authority/header rejection and `getSession` preparation in `currentOwner`/`authorize`.
+- **Duplicated Code:** reserved-header predicates repeat in `packages/services/src/connections.ts:68` and `tool-preparation-worker.ts:124`, already differing at `"te$"` versus `"te"`.
+- **Duplicated Code:** `apps/server/src/mutations/connections.ts:12–70` repeats `gcTime: 0`, request headers, unwrapping and identical `invalidateQueries(queryOptions.connections.list())` four times.
+
+Tooling-enforced issues excluded; no Spec-axis conclusion.
+
+## Initial independent Spec report
+
+Two requirements are partially implemented:
+
+1. **Cloud metadata denial misses GCP IPv6.** D5:50 requires: “Deny unspecified, multicast, link-local and cloud metadata destinations in both modes”. `packages/services/src/upstream-target.ts:55–68` permits internal `uniqueLocal` addresses and explicitly excludes AWS metadata, but permits `fd20:ce::254`, Google’s documented [IPv6 metadata address](https://docs.cloud.google.com/compute/docs/metadata/overview). Public CLI reproduction saved `http://[fd20:ce::254]/computeMetadata/v1` successfully; the AWS comparison correctly returned `TARGET_DENIED`. Deny the GCP address in normalized form, including DNS results.
+2. **The cumulative response limit counts decoded bytes only.** D5:84 requires: “Count streamed/decompressed bytes before SDK buffering (including SSE comments/events and error bodies), bound headers, and abort at the limit.” At `packages/services/src/upstream-target.ts:207–225`, the counter receives decompressor output without separately counting incoming compressed bytes. A controlled public CLI probe accepted **4,400,279 wire-body bytes** containing concatenated empty gzip members plus valid MCP JSON; decoded responses totaled only **296 bytes**. The probe returned success with an available tool despite exceeding 4 MiB. Enforce cumulative bounds on both streams.
+
+No additional missing CRUD/profile requirements or scope creep identified. Consumer invocation, upstream OAuth, OpenAPI, catalog and online bearer management remain appropriately deferred.
+
+Reviewed `b5cb680a1d03dc982d2d2c0dae3a50d43e256f35`, with a nonempty 54-file baseline diff and clean status before/after. The agent used actual shell tools, read source/tests/contracts/guides, fetched live #13/#1 and blockers with the explicit repository, and reproduced both findings through built CLI/controlled HTTP fixtures in temporary installations. No source edits, installs, tracker writes or commits.
+
+## Review corrections
+
+The integrator separately checked parent #1 Implementation Decision 11 ([local mirror](v1-spec.md#implementation-decisions)) and identified the required Provider grouping. This was an additional parent-spec check, not an initial Spec-agent finding. A public browser RED could not find the shared Memories region; GREEN now shows two distinct named Connections under its Provider heading. Desktop/mobile captures were refreshed.
+
+The Spec corrections each had a public RED/GREEN: canonical/expanded GCP IPv6 metadata now fails before traffic, and a gzip body with over 4 MiB of header overhead plus tiny valid decoded MCP JSON now fails `UPSTREAM_TOO_LARGE`. The fetch path separately budgets cumulative wire and decoded bytes, composes transport/parent cancellation, and cleans up DNS abort listeners. Response decoding/depth work has a focused module; errors never include upstream bodies.
+
+Standards corrections use shared error-first handling where translation/quarantine is needed and ordinary propagation otherwise, explicit arrow blocks/returns, named awaited results, associated field guidance/errors/invalid state, and shared reserved-header/session-proof/mutation mechanics. No tooling rule was disabled. Initial review counts: Standards four documented groups and three judgment heuristics; Spec two findings. Follow-up results and final checks follow below.

@@ -4,13 +4,21 @@ import { Icon } from "../../../components/icon";
 import { Button } from "../../../components/ui/button";
 import { Card, CardContent } from "../../../components/ui/card";
 import { modals } from "../../../overlays";
-import { queryOptions } from "../../../queries";
+import { type QueryOutput, queryOptions } from "../../../queries";
 
 export const Route = createFileRoute("/_protected/connections/")({
   component: Connections,
 });
+
 function Connections() {
   const connectionsQuery = useQuery(queryOptions.connections.list());
+  const providers = new Map<string, QueryOutput["connections"]["list"]>();
+  for (const connection of connectionsQuery.data ?? []) {
+    const connections = providers.get(connection.providerName) ?? [];
+    connections.push(connection);
+    providers.set(connection.providerName, connections);
+  }
+
   return (
     <main>
       <div className="flex flex-wrap items-start justify-between gap-5">
@@ -21,9 +29,11 @@ function Connections() {
           </p>
         </div>
         <Button
-          onClick={() =>
-            modals.pushModal("connectionEditor", { connection: undefined })
-          }
+          onClick={() => {
+            modals.pushModal("connectionEditor", {
+              connection: undefined,
+            });
+          }}
         >
           <Icon name="plus" />
           Add Connection
@@ -48,7 +58,7 @@ function Connections() {
         </p>
       )}
       {connectionsQuery.data && (
-        <div className="mt-8 grid gap-4">
+        <div className="mt-8 grid gap-8">
           {connectionsQuery.data.length === 0 ? (
             <Card>
               <CardContent>
@@ -59,35 +69,52 @@ function Connections() {
               </CardContent>
             </Card>
           ) : (
-            connectionsQuery.data.map((connection) => {
-              return (
-                <Card key={connection.id}>
-                  <CardContent className="flex flex-wrap items-center justify-between gap-4">
-                    <div className="min-w-0">
-                      <h2 className="font-medium">{connection.name}</h2>
-                      <p className="mt-1 text-sm text-muted-foreground">
-                        {connection.providerName} · {connection.credential.type}
-                      </p>
-                      <p className="mt-2 break-all text-xs text-muted-foreground">
-                        {connection.endpoint}
-                      </p>
+            [...providers]
+              .sort(([left], [right]) => {
+                return left.localeCompare(right);
+              })
+              .map(([providerName, connections]) => {
+                return (
+                  <section key={providerName} aria-label={providerName}>
+                    <h2 className="mb-3 text-lg font-semibold">
+                      {providerName}
+                    </h2>
+                    <div className="grid gap-4">
+                      {connections.map((connection) => {
+                        return (
+                          <Card key={connection.id}>
+                            <CardContent className="flex flex-wrap items-center justify-between gap-4">
+                              <div className="min-w-0">
+                                <h3 className="font-medium">
+                                  {connection.name}
+                                </h3>
+                                <p className="mt-1 text-sm text-muted-foreground">
+                                  {connection.credential.type}
+                                </p>
+                                <p className="mt-2 break-all text-xs text-muted-foreground">
+                                  {connection.endpoint}
+                                </p>
+                              </div>
+                              <Button
+                                variant="outline"
+                                aria-label={`Inspect ${connection.name}`}
+                                onClick={() => {
+                                  modals.pushModal("connectionInspector", {
+                                    id: connection.id,
+                                  });
+                                }}
+                              >
+                                Inspect
+                                <Icon name="arrowRight" />
+                              </Button>
+                            </CardContent>
+                          </Card>
+                        );
+                      })}
                     </div>
-                    <Button
-                      variant="outline"
-                      aria-label={`Inspect ${connection.name}`}
-                      onClick={() =>
-                        modals.pushModal("connectionInspector", {
-                          id: connection.id,
-                        })
-                      }
-                    >
-                      Inspect
-                      <Icon name="arrowRight" />
-                    </Button>
-                  </CardContent>
-                </Card>
-              );
-            })
+                  </section>
+                );
+              })
           )}
         </div>
       )}

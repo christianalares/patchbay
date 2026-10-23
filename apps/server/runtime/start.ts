@@ -180,9 +180,11 @@ async function start() {
     app.post("/api/management/v1/connections/:id/probe", async (c) => {
       ownerAuth.assertBrowserMutation(c.req.raw.headers);
       const authority = await ownerAuth.authorize(c.req.raw.headers);
-      return c.json(
-        await installation.connections.probe(authority, c.req.param("id")),
+      const result = await installation.connections.probe(
+        authority,
+        c.req.param("id"),
       );
+      return c.json(result);
     });
     app.get("/health/ready", (c) => c.json({ ready: true }));
     app.get("/api/installation/status", (c) => {

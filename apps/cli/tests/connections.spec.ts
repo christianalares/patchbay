@@ -2,12 +2,12 @@ import { expect, test } from "./installation.js";
 
 const password = "connection-owner-password-canary";
 const identifier = "owner@example.test";
-
 test("stopped local Owner creates a named Connection visible after restart", async ({
   installation,
   request,
 }) => {
-  expect((await installation.setupOwner(identifier, password)).code).toBe(0);
+  const ownerSetupResult = await installation.setupOwner(identifier, password);
+  expect(ownerSetupResult.code).toBe(0);
   const input = {
     password,
     connection: {
@@ -17,7 +17,9 @@ test("stopped local Owner creates a named Connection visible after restart", asy
       network: "public",
       allowPlaintextCredentials: false,
       protocolVersion: "2026-07-28",
-      credential: { type: "none" },
+      credential: {
+        type: "none",
+      },
     },
   };
   const created = await installation
@@ -39,7 +41,10 @@ test("stopped local Owner creates a named Connection visible after restart", asy
   expect(connection).toMatchObject({
     name: "Memories Work",
     providerName: "Memories",
-    credential: { type: "none", configured: false },
+    credential: {
+      type: "none",
+      configured: false,
+    },
   });
   expect(connection.id).toMatch(/^[a-f0-9-]{36}$/);
   for (const operation of ["inspect", "list"]) {
@@ -55,7 +60,9 @@ test("stopped local Owner creates a named Connection visible after restart", asy
           ...(operation === "inspect" ? ["--id", connection.id] : []),
         ],
         false,
-        JSON.stringify({ password }),
+        JSON.stringify({
+          password,
+        }),
       )
       .result();
     expect(result.code, result.stderr).toBe(0);
@@ -63,13 +70,20 @@ test("stopped local Owner creates a named Connection visible after restart", asy
       operation === "inspect" ? connection : [connection],
     );
   }
+
   const server = installation.serve(["--origin", installation.url]);
   await server.ready();
   const login = await request.post(
     `${installation.url}/api/auth/sign-in/email`,
     {
-      headers: { Origin: installation.url, "X-Patchbay-Request": "1" },
-      data: { email: identifier, password },
+      headers: {
+        Origin: installation.url,
+        "X-Patchbay-Request": "1",
+      },
+      data: {
+        email: identifier,
+        password,
+      },
     },
   );
   expect(login.status()).toBe(200);
@@ -77,7 +91,8 @@ test("stopped local Owner creates a named Connection visible after restart", asy
     `${installation.url}/api/management/v1/connections`,
   );
   expect(listed.status()).toBe(200);
-  expect(await listed.json()).toEqual([connection]);
+  const listedBody = await listed.json();
+  expect(listedBody).toEqual([connection]);
 });
 
 test("independent static credentials probe their selected Connection after restart", async ({
@@ -87,9 +102,13 @@ test("independent static credentials probe their selected Connection after resta
   const { upstreamFixture } = await import("./upstream.js");
   const fixture = await upstreamFixture();
   try {
-    expect((await installation.setupOwner(identifier, password)).code).toBe(0);
-    const command = (operation: string, input: unknown, id?: string) =>
-      installation
+    const ownerSetupResult = await installation.setupOwner(
+      identifier,
+      password,
+    );
+    expect(ownerSetupResult.code).toBe(0);
+    const command = (operation: string, input: unknown, id?: string) => {
+      return installation
         .launch(
           [
             "connection",
@@ -104,6 +123,7 @@ test("independent static credentials probe their selected Connection after resta
           JSON.stringify(input),
         )
         .result();
+    };
     const settings = {
       name: "Private",
       providerName: "Memories",
@@ -116,7 +136,10 @@ test("independent static credentials probe their selected Connection after resta
       password,
       connection: {
         ...settings,
-        credential: { type: "bearer", secret: "private-account-secret-canary" },
+        credential: {
+          type: "bearer",
+          secret: "private-account-secret-canary",
+        },
       },
     });
     expect(privateResult.code, privateResult.stderr).toBe(0);
@@ -137,18 +160,31 @@ test("independent static credentials probe their selected Connection after resta
     const workConnection = JSON.parse(workResult.stdout);
     const denied = await command(
       "probe",
-      { password: "incorrect-owner-password" },
+      {
+        password: "incorrect-owner-password",
+      },
       privateConnection.id,
     );
     expect(denied.code).toBe(1);
     expect(fixture.calls).toEqual([]);
-    const probed = await command("probe", { password }, privateConnection.id);
+    const probed = await command(
+      "probe",
+      {
+        password,
+      },
+      privateConnection.id,
+    );
     expect(probed.code, probed.stderr).toBe(0);
     expect(JSON.parse(probed.stdout).tools).toMatchObject([
-      { name: "search", available: true },
+      {
+        name: "search",
+        available: true,
+      },
     ]);
     expect(
-      fixture.calls.filter((call) => call.method === "tools/list"),
+      fixture.calls.filter((call) => {
+        return call.method === "tools/list";
+      }),
     ).toEqual([
       expect.objectContaining({
         authorization: "Bearer private-account-secret-canary",
@@ -158,24 +194,36 @@ test("independent static credentials probe their selected Connection after resta
     ]);
     const server = installation.serve(["--origin", installation.url]);
     await server.ready();
-    expect(
-      (
-        await request.post(`${installation.url}/api/auth/sign-in/email`, {
-          headers: { Origin: installation.url, "X-Patchbay-Request": "1" },
-          data: { email: identifier, password },
-        })
-      ).status(),
-    ).toBe(200);
+    const loginResponse = await request.post(
+      `${installation.url}/api/auth/sign-in/email`,
+      {
+        headers: {
+          Origin: installation.url,
+          "X-Patchbay-Request": "1",
+        },
+        data: {
+          email: identifier,
+          password,
+        },
+      },
+    );
+    expect(loginResponse.status()).toBe(200);
     const workProbe = await request.post(
       `${installation.url}/api/management/v1/connections/${workConnection.id}/probe`,
       {
-        headers: { Origin: installation.url, "X-Patchbay-Request": "1" },
+        headers: {
+          Origin: installation.url,
+          "X-Patchbay-Request": "1",
+        },
         data: {},
       },
     );
-    expect(workProbe.status(), await workProbe.text()).toBe(200);
+    const workProbeText = await workProbe.text();
+    expect(workProbe.status(), workProbeText).toBe(200);
     expect(
-      fixture.calls.filter((call) => call.method === "tools/list"),
+      fixture.calls.filter((call) => {
+        return call.method === "tools/list";
+      }),
     ).toEqual([
       expect.objectContaining({
         authorization: "Bearer private-account-secret-canary",
@@ -206,18 +254,28 @@ test("Owner edits retain a credential until explicit replacement and remove the 
   const { upstreamFixture } = await import("./upstream.js");
   const fixture = await upstreamFixture();
   try {
-    expect((await installation.setupOwner(identifier, password)).code).toBe(0);
+    const ownerSetupResult = await installation.setupOwner(
+      identifier,
+      password,
+    );
+    expect(ownerSetupResult.code).toBe(0);
     const server = installation.serve(["--origin", installation.url]);
     await server.ready();
-    const headers = { Origin: installation.url, "X-Patchbay-Request": "1" };
-    expect(
-      (
-        await request.post(`${installation.url}/api/auth/sign-in/email`, {
-          headers,
-          data: { email: identifier, password },
-        })
-      ).status(),
-    ).toBe(200);
+    const headers = {
+      Origin: installation.url,
+      "X-Patchbay-Request": "1",
+    };
+    const loginResponse = await request.post(
+      `${installation.url}/api/auth/sign-in/email`,
+      {
+        headers,
+        data: {
+          email: identifier,
+          password,
+        },
+      },
+    );
+    expect(loginResponse.status()).toBe(200);
     const base = `${installation.url}/api/management/v1/connections`;
     const settings = {
       name: "Private",
@@ -226,15 +284,23 @@ test("Owner edits retain a credential until explicit replacement and remove the 
       network: "internal",
       allowPlaintextCredentials: true,
       protocolVersion: "2025-11-25",
-      credential: { type: "bearer", secret: "initial-secret-canary" },
+      credential: {
+        type: "bearer",
+        secret: "initial-secret-canary",
+      },
     };
-    const created = await request.post(base, { headers, data: settings });
+    const created = await request.post(base, {
+      headers,
+      data: settings,
+    });
     expect(created.status()).toBe(200);
     const connection = await created.json();
     const edit = {
       ...settings,
       name: "Renamed",
-      credential: { type: "bearer" },
+      credential: {
+        type: "bearer",
+      },
       revision: connection.revision,
     };
     const edited = await request.patch(`${base}/${connection.id}`, {
@@ -242,20 +308,20 @@ test("Owner edits retain a credential until explicit replacement and remove the 
       data: edit,
     });
     expect(edited.status()).toBe(200);
+    const postResponse = await request.post(`${base}/${connection.id}/probe`, {
+      headers,
+      data: {},
+    });
+    expect(postResponse.status()).toBe(200);
     expect(
-      (
-        await request.post(`${base}/${connection.id}/probe`, {
-          headers,
-          data: {},
-        })
-      ).status(),
-    ).toBe(200);
-    expect(
-      fixture.calls.find((call) => call.method === "tools/list")?.authorization,
+      fixture.calls.find((call) => {
+        return call.method === "tools/list";
+      })?.authorization,
     ).toBe("Bearer initial-secret-canary");
     const inspected = await request.get(`${base}/${connection.id}`);
     expect(inspected.status()).toBe(200);
-    expect((await inspected.json()).name).toBe("Renamed");
+    const inspectedBody = await inspected.json();
+    expect(inspectedBody.name).toBe("Renamed");
     const stale = await request.patch(`${base}/${connection.id}`, {
       headers,
       data: edit,
@@ -280,7 +346,10 @@ test("Owner edits retain a credential until explicit replacement and remove the 
           connection: {
             ...edit,
             revision: 2,
-            credential: { type: "bearer", secret: "replacement-secret-canary" },
+            credential: {
+              type: "bearer",
+              secret: "replacement-secret-canary",
+            },
           },
         }),
       )
@@ -299,14 +368,20 @@ test("Owner edits retain a credential until explicit replacement and remove the 
           "--json",
         ],
         false,
-        JSON.stringify({ password }),
+        JSON.stringify({
+          password,
+        }),
       )
       .result();
     expect(probed.code, probed.stderr).toBe(0);
     expect(
       fixture.calls
-        .filter((call) => call.method === "tools/list")
-        .map((call) => call.authorization),
+        .filter((call) => {
+          return call.method === "tools/list";
+        })
+        .map((call) => {
+          return call.authorization;
+        }),
     ).toEqual([
       "Bearer initial-secret-canary",
       "Bearer replacement-secret-canary",
@@ -324,20 +399,27 @@ test("Owner edits retain a credential until explicit replacement and remove the 
           "--json",
         ],
         false,
-        JSON.stringify({ password, revision: 3 }),
+        JSON.stringify({
+          password,
+          revision: 3,
+        }),
       )
       .result();
     expect(removed.code).toBe(0);
     const restarted = installation.serve(["--origin", installation.url]);
     await restarted.ready();
-    expect(await (await request.get(base)).json()).toEqual([]);
+    const getResponse = await request.get(base);
+    const getResponseBody = await getResponse.json();
+    expect(getResponseBody).toEqual([]);
     const absent = await request.post(`${base}/${connection.id}/probe`, {
       headers,
       data: {},
     });
     expect(absent.status()).toBe(409);
     expect(
-      fixture.calls.filter((call) => call.method === "tools/list"),
+      fixture.calls.filter((call) => {
+        return call.method === "tools/list";
+      }),
     ).toHaveLength(2);
   } finally {
     await fixture.close();
@@ -351,80 +433,190 @@ test("dashboard retains failed Connection input and supports inspect, probe, edi
   const { upstreamFixture } = await import("./upstream.js");
   const fixture = await upstreamFixture();
   try {
-    expect((await installation.setupOwner(identifier, password)).code).toBe(0);
+    const ownerSetupResult = await installation.setupOwner(
+      identifier,
+      password,
+    );
+    expect(ownerSetupResult.code).toBe(0);
     const server = installation.serve(["--origin", installation.url]);
     await server.ready();
     await page.goto(`${installation.url}/login`);
-    await page.getByLabel("Owner identifier", { exact: true }).fill(identifier);
-    await page.getByLabel("Password", { exact: true }).fill(password);
-    await page.getByRole("button", { name: "Sign in", exact: true }).click();
     await page
-      .getByRole("button", { name: "Add Connection", exact: true })
+      .getByLabel("Owner identifier", {
+        exact: true,
+      })
+      .fill(identifier);
+    await page
+      .getByLabel("Password", {
+        exact: true,
+      })
+      .fill(password);
+    await page
+      .getByRole("button", {
+        name: "Sign in",
+        exact: true,
+      })
+      .click();
+    await page
+      .getByRole("button", {
+        name: "Add Connection",
+        exact: true,
+      })
       .click();
     const dialog = page.getByRole("dialog");
     await dialog
-      .getByLabel("Connection name", { exact: true })
+      .getByLabel("Connection name", {
+        exact: true,
+      })
       .fill("Memories Private");
-    await dialog.getByLabel("Provider name", { exact: true }).fill("Memories");
     await dialog
-      .getByLabel("MCP endpoint", { exact: true })
+      .getByLabel("Provider name", {
+        exact: true,
+      })
+      .fill("Memories");
+    await dialog
+      .getByLabel("MCP endpoint", {
+        exact: true,
+      })
       .fill(fixture.endpoint);
     await dialog
-      .getByRole("combobox", { name: "Credential profile", exact: true })
+      .getByRole("combobox", {
+        name: "Credential profile",
+        exact: true,
+      })
       .click();
     await page
-      .getByRole("option", { name: "Opaque Bearer", exact: true })
+      .getByRole("option", {
+        name: "Opaque Bearer",
+        exact: true,
+      })
       .click();
     await dialog
-      .getByLabel("Credential secret", { exact: true })
+      .getByLabel("Credential secret", {
+        exact: true,
+      })
       .fill("dashboard-credential-secret-canary");
     await dialog
-      .getByRole("button", { name: "Save Connection", exact: true })
+      .getByRole("button", {
+        name: "Save Connection",
+        exact: true,
+      })
       .click();
     await expect(dialog.getByRole("alert")).toContainText("Public access");
     await expect(
-      dialog.getByLabel("Credential secret", { exact: true }),
+      dialog.getByLabel("Credential secret", {
+        exact: true,
+      }),
     ).toHaveValue("dashboard-credential-secret-canary");
     await expect(
-      dialog.getByLabel("Connection name", { exact: true }),
+      dialog.getByLabel("Connection name", {
+        exact: true,
+      }),
     ).toHaveValue("Memories Private");
     await dialog
-      .getByRole("combobox", { name: "Network access", exact: true })
+      .getByRole("combobox", {
+        name: "Network access",
+        exact: true,
+      })
       .click();
     await page
-      .getByRole("option", { name: "Internal target", exact: true })
+      .getByRole("option", {
+        name: "Internal target",
+        exact: true,
+      })
       .click();
     await dialog.getByRole("checkbox").check();
     await dialog
-      .getByRole("button", { name: "Save Connection", exact: true })
+      .getByRole("button", {
+        name: "Save Connection",
+        exact: true,
+      })
       .click();
     await expect(dialog).toBeHidden();
+    const workCreated = await page.request.post(
+      `${installation.url}/api/management/v1/connections`,
+      {
+        headers: {
+          Origin: installation.url,
+          "X-Patchbay-Request": "1",
+        },
+        data: {
+          name: "Memories Work",
+          providerName: "Memories",
+          endpoint: fixture.endpoint,
+          network: "internal",
+          allowPlaintextCredentials: false,
+          protocolVersion: "2026-07-28",
+          credential: {
+            type: "none",
+          },
+        },
+      },
+    );
+    expect(workCreated.status()).toBe(200);
+    await page.reload();
+    const providerGroup = page.getByRole("region", {
+      name: "Memories",
+      exact: true,
+    });
+
+    await expect(
+      providerGroup.getByRole("heading", {
+        name: "Memories",
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(
+      providerGroup.getByRole("button", {
+        name: /^Inspect Memories/,
+      }),
+    ).toHaveCount(2);
     await page
-      .getByRole("button", { name: "Inspect Memories Private", exact: true })
+      .getByRole("button", {
+        name: "Inspect Memories Private",
+        exact: true,
+      })
       .click();
     await expect(page.getByRole("dialog")).toContainText(fixture.endpoint);
-    const probeRequest = page.waitForRequest(
-      (request) =>
-        request.url().includes("/_serverFn/") && request.method() === "POST",
-    );
+    const probeRequest = page.waitForRequest((request) => {
+      return (
+        request.url().includes("/_serverFn/") && request.method() === "POST"
+      );
+    });
+
     await page
-      .getByRole("button", { name: "Probe tools", exact: true })
+      .getByRole("button", {
+        name: "Probe tools",
+        exact: true,
+      })
       .click();
     const recordedProbe = await probeRequest;
     await expect(page.getByRole("dialog")).toContainText("search");
     expect(
       fixture.calls
-        .filter((call) => call.method === "tools/list")
-        .map((call) => call.authorization),
+        .filter((call) => {
+          return call.method === "tools/list";
+        })
+        .map((call) => {
+          return call.authorization;
+        }),
     ).toEqual(["Bearer dashboard-credential-secret-canary"]);
     await page
-      .getByRole("button", { name: "Edit settings", exact: true })
+      .getByRole("button", {
+        name: "Edit settings",
+        exact: true,
+      })
       .click();
     await page
-      .getByLabel("Connection name", { exact: true })
+      .getByLabel("Connection name", {
+        exact: true,
+      })
       .fill("Memories Personal");
     await page
-      .getByRole("button", { name: "Save Connection", exact: true })
+      .getByRole("button", {
+        name: "Save Connection",
+        exact: true,
+      })
       .click();
     await expect(
       page.getByRole("button", {
@@ -438,9 +630,17 @@ test("dashboard retains failed Connection input and supports inspect, probe, edi
       path: "../../docs/design/artifacts/t4-connections-desktop.png",
       fullPage: true,
     });
-    await page.setViewportSize({ width: 390, height: 844 });
+
+    await page.setViewportSize({
+      width: 390,
+      height: 844,
+    });
+
     await page
-      .getByRole("button", { name: "Inspect Memories Personal", exact: true })
+      .getByRole("button", {
+        name: "Inspect Memories Personal",
+        exact: true,
+      })
       .click();
     await expect(page.getByRole("dialog")).toBeVisible();
     await expect(page.getByRole("dialog")).toContainText(fixture.endpoint);
@@ -449,18 +649,52 @@ test("dashboard retains failed Connection input and supports inspect, probe, edi
       path: "../../docs/design/artifacts/t4-connections-mobile.png",
       fullPage: true,
     });
+
     await page
-      .getByRole("button", { name: "Remove Connection", exact: true })
+      .getByRole("button", {
+        name: "Remove Connection",
+        exact: true,
+      })
       .click();
     await page
-      .getByRole("button", { name: "Confirm removal", exact: true })
+      .getByRole("button", {
+        name: "Confirm removal",
+        exact: true,
+      })
+      .click();
+    await expect(page.getByRole("alertdialog")).toBeHidden();
+    await expect(page.getByRole("dialog")).toBeHidden();
+    await page
+      .getByRole("button", {
+        name: "Inspect Memories Work",
+        exact: true,
+      })
+      .click();
+    await page
+      .getByRole("button", {
+        name: "Remove Connection",
+        exact: true,
+      })
+      .click();
+    await page
+      .getByRole("button", {
+        name: "Confirm removal",
+        exact: true,
+      })
       .click();
     await expect(
-      page.getByText("No Connections yet", { exact: true }),
+      page.getByText("No Connections yet", {
+        exact: true,
+      }),
     ).toBeVisible();
     await expect(page.getByRole("alertdialog")).toBeHidden();
     await expect(page.getByRole("dialog")).toBeHidden();
-    await page.getByRole("button", { name: "Sign out", exact: true }).click();
+    await page
+      .getByRole("button", {
+        name: "Sign out",
+        exact: true,
+      })
+      .click();
     await expect(page).toHaveURL(`${installation.url}/login`);
     const replay = await fetch(recordedProbe.url(), {
       method: "POST",
@@ -474,20 +708,25 @@ test("dashboard retains failed Connection input and supports inspect, probe, edi
     });
     expect(replay.status).toBe(401);
     expect(
-      fixture.calls.filter((call) => call.method === "tools/list"),
+      fixture.calls.filter((call) => {
+        return call.method === "tools/list";
+      }),
     ).toHaveLength(1);
   } finally {
     await fixture.close();
   }
 });
 
-test("even internal Owner-selected targets deny IPv6 metadata authority before traffic", async ({
+test("even internal Owner-selected targets deny AWS and GCP IPv6 metadata authority before traffic", async ({
   installation,
 }) => {
-  expect((await installation.setupOwner(identifier, password)).code).toBe(0);
+  const ownerSetupResult = await installation.setupOwner(identifier, password);
+  expect(ownerSetupResult.code).toBe(0);
   for (const endpoint of [
     "http://[fd00:ec2::254]/mcp",
     "http://[fd00:0ec2:0000:0000:0000:0000:0000:0254]/mcp",
+    "http://[fd20:ce::254]/mcp",
+    "http://[fd20:00ce:0000:0000:0000:0000:0000:0254]/mcp",
   ]) {
     const result = await installation
       .launch(
@@ -509,7 +748,9 @@ test("even internal Owner-selected targets deny IPv6 metadata authority before t
             network: "internal",
             allowPlaintextCredentials: true,
             protocolVersion: "2026-07-28",
-            credential: { type: "none" },
+            credential: {
+              type: "none",
+            },
           },
         }),
       )
@@ -526,18 +767,28 @@ test("MCP SSE depth bound covers a complete multiline event", async ({
   const { upstreamFixture } = await import("./upstream.js");
   const fixture = await upstreamFixture();
   try {
-    expect((await installation.setupOwner(identifier, password)).code).toBe(0);
+    const ownerSetupResult = await installation.setupOwner(
+      identifier,
+      password,
+    );
+    expect(ownerSetupResult.code).toBe(0);
     const server = installation.serve(["--origin", installation.url]);
     await server.ready();
-    const headers = { Origin: installation.url, "X-Patchbay-Request": "1" };
-    expect(
-      (
-        await request.post(`${installation.url}/api/auth/sign-in/email`, {
-          headers,
-          data: { email: identifier, password },
-        })
-      ).status(),
-    ).toBe(200);
+    const headers = {
+      Origin: installation.url,
+      "X-Patchbay-Request": "1",
+    };
+    const loginResponse = await request.post(
+      `${installation.url}/api/auth/sign-in/email`,
+      {
+        headers,
+        data: {
+          email: identifier,
+          password,
+        },
+      },
+    );
+    expect(loginResponse.status()).toBe(200);
     const base = `${installation.url}/api/management/v1/connections`;
     const created = await request.post(base, {
       headers,
@@ -548,27 +799,27 @@ test("MCP SSE depth bound covers a complete multiline event", async ({
         network: "internal",
         allowPlaintextCredentials: false,
         protocolVersion: "2026-07-28",
-        credential: { type: "none" },
+        credential: {
+          type: "none",
+        },
       },
     });
     expect(created.status()).toBe(200);
     const connection = await created.json();
     fixture.controls.mode = "sse";
-    expect(
-      (
-        await request.post(`${base}/${connection.id}/probe`, {
-          headers,
-          data: {},
-        })
-      ).status(),
-    ).toBe(200);
+    const postResponse = await request.post(`${base}/${connection.id}/probe`, {
+      headers,
+      data: {},
+    });
+    expect(postResponse.status()).toBe(200);
     fixture.controls.mode = "sse-deep";
     const rejected = await request.post(`${base}/${connection.id}/probe`, {
       headers,
       data: {},
     });
     expect(rejected.status()).toBe(503);
-    expect((await rejected.json()).error.code).toBe("UPSTREAM_INVALID_RESULT");
+    const rejectedBody = await rejected.json();
+    expect(rejectedBody.error.code).toBe("UPSTREAM_INVALID_RESULT");
   } finally {
     await fixture.close();
   }
@@ -581,18 +832,28 @@ test("tool quarantine rejects inherited JSON Pointers and credential header mirr
   const { upstreamFixture } = await import("./upstream.js");
   const fixture = await upstreamFixture();
   try {
-    expect((await installation.setupOwner(identifier, password)).code).toBe(0);
+    const ownerSetupResult = await installation.setupOwner(
+      identifier,
+      password,
+    );
+    expect(ownerSetupResult.code).toBe(0);
     const server = installation.serve(["--origin", installation.url]);
     await server.ready();
-    const headers = { Origin: installation.url, "X-Patchbay-Request": "1" };
-    expect(
-      (
-        await request.post(`${installation.url}/api/auth/sign-in/email`, {
-          headers,
-          data: { email: identifier, password },
-        })
-      ).status(),
-    ).toBe(200);
+    const headers = {
+      Origin: installation.url,
+      "X-Patchbay-Request": "1",
+    };
+    const loginResponse = await request.post(
+      `${installation.url}/api/auth/sign-in/email`,
+      {
+        headers,
+        data: {
+          email: identifier,
+          password,
+        },
+      },
+    );
+    expect(loginResponse.status()).toBe(200);
     const base = `${installation.url}/api/management/v1/connections`;
     const created = await request.post(base, {
       headers,
@@ -613,13 +874,22 @@ test("tool quarantine rejects inherited JSON Pointers and credential header mirr
     expect(created.status()).toBe(200);
     const connection = await created.json();
     fixture.controls.tools = [
-      { name: "safe", inputSchema: { type: "object" } },
+      {
+        name: "safe",
+        inputSchema: {
+          type: "object",
+        },
+      },
       {
         name: "inherited",
         inputSchema: {
           type: "object",
           $defs: {},
-          properties: { value: { $ref: "#/$defs/__proto__" } },
+          properties: {
+            value: {
+              $ref: "#/$defs/__proto__",
+            },
+          },
         },
       },
       {
@@ -627,7 +897,10 @@ test("tool quarantine rejects inherited JSON Pointers and credential header mirr
         inputSchema: {
           type: "object",
           properties: {
-            value: { type: "string", "x-mcp-header": "X-Account-Key" },
+            value: {
+              type: "string",
+              "x-mcp-header": "X-Account-Key",
+            },
           },
         },
       },
@@ -635,14 +908,23 @@ test("tool quarantine rejects inherited JSON Pointers and credential header mirr
         name: "regex",
         inputSchema: {
           type: "object",
-          properties: { value: { type: "string", pattern: "(a+)+$" } },
+          properties: {
+            value: {
+              type: "string",
+              pattern: "(a+)+$",
+            },
+          },
         },
       },
       {
         name: "remote_ref",
         inputSchema: {
           type: "object",
-          properties: { value: { $ref: "http://169.254.169.254/schema" } },
+          properties: {
+            value: {
+              $ref: "http://169.254.169.254/schema",
+            },
+          },
         },
       },
     ];
@@ -651,17 +933,34 @@ test("tool quarantine rejects inherited JSON Pointers and credential header mirr
       data: {},
     });
     expect(probe.status()).toBe(200);
-    expect((await probe.json()).tools).toMatchObject([
-      { name: "safe", available: true },
-      { name: "inherited", available: false },
-      { name: "credential_mirror", available: false },
-      { name: "regex", available: false },
-      { name: "remote_ref", available: false },
+    const probeBody = await probe.json();
+    expect(probeBody.tools).toMatchObject([
+      {
+        name: "safe",
+        available: true,
+      },
+      {
+        name: "inherited",
+        available: false,
+      },
+      {
+        name: "credential_mirror",
+        available: false,
+      },
+      {
+        name: "regex",
+        available: false,
+      },
+      {
+        name: "remote_ref",
+        available: false,
+      },
     ]);
-    expect(fixture.calls.map((call) => call.method)).toEqual([
-      "server/discover",
-      "tools/list",
-    ]);
+    expect(
+      fixture.calls.map((call) => {
+        return call.method;
+      }),
+    ).toEqual(["server/discover", "tools/list"]);
   } finally {
     await fixture.close();
   }
@@ -674,18 +973,28 @@ test("authentication rejection requires explicit credential replacement before a
   const { upstreamFixture } = await import("./upstream.js");
   const fixture = await upstreamFixture();
   try {
-    expect((await installation.setupOwner(identifier, password)).code).toBe(0);
+    const ownerSetupResult = await installation.setupOwner(
+      identifier,
+      password,
+    );
+    expect(ownerSetupResult.code).toBe(0);
     const server = installation.serve(["--origin", installation.url]);
     await server.ready();
-    const headers = { Origin: installation.url, "X-Patchbay-Request": "1" };
-    expect(
-      (
-        await request.post(`${installation.url}/api/auth/sign-in/email`, {
-          headers,
-          data: { email: identifier, password },
-        })
-      ).status(),
-    ).toBe(200);
+    const headers = {
+      Origin: installation.url,
+      "X-Patchbay-Request": "1",
+    };
+    const loginResponse = await request.post(
+      `${installation.url}/api/auth/sign-in/email`,
+      {
+        headers,
+        data: {
+          email: identifier,
+          password,
+        },
+      },
+    );
+    expect(loginResponse.status()).toBe(200);
     const base = `${installation.url}/api/management/v1/connections`;
     const created = await request.post(base, {
       headers,
@@ -696,7 +1005,10 @@ test("authentication rejection requires explicit credential replacement before a
         network: "internal",
         allowPlaintextCredentials: true,
         protocolVersion: "2026-07-28",
-        credential: { type: "bearer", secret: "rejected-secret-canary" },
+        credential: {
+          type: "bearer",
+          secret: "rejected-secret-canary",
+        },
       },
     });
     expect(created.status()).toBe(200);
@@ -707,19 +1019,21 @@ test("authentication rejection requires explicit credential replacement before a
       data: {},
     });
     expect(rejected.status()).toBe(503);
-    expect((await rejected.json()).error.code).toBe(
-      "CONNECTION_REAUTH_REQUIRED",
-    );
+    const rejectedBody = await rejected.json();
+    expect(rejectedBody.error.code).toBe("CONNECTION_REAUTH_REQUIRED");
     const count = fixture.calls.length;
     fixture.controls.mode = "normal";
     const second = await request.post(`${base}/${connection.id}/probe`, {
       headers,
       data: {},
     });
-    expect((await second.json()).error.code).toBe("CONNECTION_REAUTH_REQUIRED");
+
+    const secondBody = await second.json();
+    expect(secondBody.error.code).toBe("CONNECTION_REAUTH_REQUIRED");
     expect(fixture.calls).toHaveLength(count);
     const inspected = await request.get(`${base}/${connection.id}`);
-    expect((await inspected.json()).credential.status).toBe("reauth-required");
+    const inspectedBody = await inspected.json();
+    expect(inspectedBody.credential.status).toBe("reauth-required");
   } finally {
     await fixture.close();
   }
@@ -732,18 +1046,28 @@ test("Connection management shares persisted password limits and denies a runnin
   const { upstreamFixture } = await import("./upstream.js");
   const fixture = await upstreamFixture();
   try {
-    expect((await installation.setupOwner(identifier, password)).code).toBe(0);
+    const ownerSetupResult = await installation.setupOwner(
+      identifier,
+      password,
+    );
+    expect(ownerSetupResult.code).toBe(0);
     let server = installation.serve(["--origin", installation.url]);
     await server.ready();
-    const headers = { Origin: installation.url, "X-Patchbay-Request": "1" };
-    expect(
-      (
-        await request.post(`${installation.url}/api/auth/sign-in/email`, {
-          headers,
-          data: { email: identifier, password },
-        })
-      ).status(),
-    ).toBe(200);
+    const headers = {
+      Origin: installation.url,
+      "X-Patchbay-Request": "1",
+    };
+    const loginResponse = await request.post(
+      `${installation.url}/api/auth/sign-in/email`,
+      {
+        headers,
+        data: {
+          email: identifier,
+          password,
+        },
+      },
+    );
+    expect(loginResponse.status()).toBe(200);
     const created = await request.post(
       `${installation.url}/api/management/v1/connections`,
       {
@@ -755,14 +1079,16 @@ test("Connection management shares persisted password limits and denies a runnin
           network: "internal",
           allowPlaintextCredentials: false,
           protocolVersion: "2026-07-28",
-          credential: { type: "none" },
+          credential: {
+            type: "none",
+          },
         },
       },
     );
     expect(created.status()).toBe(200);
     const connection = await created.json();
-    const probe = (supplied: string) =>
-      installation
+    const probe = (supplied: string) => {
+      return installation
         .launch(
           [
             "connection",
@@ -775,9 +1101,12 @@ test("Connection management shares persisted password limits and denies a runnin
             "--json",
           ],
           false,
-          JSON.stringify({ password: supplied }),
+          JSON.stringify({
+            password: supplied,
+          }),
         )
         .result();
+    };
     const locked = await probe(password);
     expect(locked.code).toBe(1);
     expect(JSON.parse(locked.stderr).error.code).toBe("INSTALLATION_BUSY");
@@ -791,28 +1120,35 @@ test("Connection management shares persisted password limits and denies a runnin
     server = installation.serve(["--origin", installation.url]);
     await server.ready();
     for (let attempt = 0; attempt < 4; attempt += 1) {
-      expect(
-        (
-          await request.post(`${installation.url}/api/auth/sign-in/email`, {
-            headers,
-            data: { email: identifier, password: "wrong-password" },
-          })
-        ).status(),
-      ).toBe(401);
+      const loginResponse3 = await request.post(
+        `${installation.url}/api/auth/sign-in/email`,
+        {
+          headers,
+          data: {
+            email: identifier,
+            password: "wrong-password",
+          },
+        },
+      );
+      expect(loginResponse3.status()).toBe(401);
     }
+
     await server.stop();
     const limited = await probe(password);
     expect(JSON.parse(limited.stderr).error.code).toBe("RATE_LIMITED");
     server = installation.serve(["--origin", installation.url]);
     await server.ready();
-    expect(
-      (
-        await request.post(`${installation.url}/api/auth/sign-in/email`, {
-          headers,
-          data: { email: identifier, password },
-        })
-      ).status(),
-    ).toBe(429);
+    const loginResponse2 = await request.post(
+      `${installation.url}/api/auth/sign-in/email`,
+      {
+        headers,
+        data: {
+          email: identifier,
+          password,
+        },
+      },
+    );
+    expect(loginResponse2.status()).toBe(429);
     expect(fixture.calls).toEqual([]);
   } finally {
     await fixture.close();
@@ -825,7 +1161,11 @@ test("local Owner recovery preserves two Connection IDs, configuration and accou
   const { upstreamFixture } = await import("./upstream.js");
   const fixture = await upstreamFixture();
   try {
-    expect((await installation.setupOwner(identifier, password)).code).toBe(0);
+    const ownerSetupResult = await installation.setupOwner(
+      identifier,
+      password,
+    );
+    expect(ownerSetupResult.code).toBe(0);
     const settings = {
       providerName: "Memories",
       endpoint: fixture.endpoint,
@@ -853,7 +1193,10 @@ test("local Owner recovery preserves two Connection IDs, configuration and accou
             connection: {
               ...settings,
               name,
-              credential: { type: "bearer", secret },
+              credential: {
+                type: "bearer",
+                secret,
+              },
             },
           }),
         )
@@ -862,32 +1205,46 @@ test("local Owner recovery preserves two Connection IDs, configuration and accou
     }
     let server = installation.serve(["--origin", installation.url]);
     await server.ready();
-    const login = async (secret: string, email = identifier) =>
-      fetch(`${installation.url}/api/auth/sign-in/email`, {
+    const login = async (secret: string, email = identifier) => {
+      return fetch(`${installation.url}/api/auth/sign-in/email`, {
         method: "POST",
         headers: {
           Origin: installation.url,
           "Content-Type": "application/json",
           "X-Patchbay-Request": "1",
         },
-        body: JSON.stringify({ email, password: secret }),
+        body: JSON.stringify({
+          email,
+          password: secret,
+        }),
       });
+    };
     const signedIn = await login(password);
     expect(signedIn.status).toBe(200);
     const cookie = signedIn.headers
       .getSetCookie()
-      .map((value) => value.split(";")[0])
+      .map((value) => {
+        return value.split(";")[0];
+      })
       .join("; ");
-    const before = await (
-      await fetch(`${installation.url}/api/management/v1/connections`, {
-        headers: { Cookie: cookie },
-      })
-    ).json();
-    const ownerBefore = await (
-      await fetch(`${installation.url}/api/management/v1/owner`, {
-        headers: { Cookie: cookie },
-      })
-    ).json();
+    const httpResponse = await fetch(
+      `${installation.url}/api/management/v1/connections`,
+      {
+        headers: {
+          Cookie: cookie,
+        },
+      },
+    );
+    const before = await httpResponse.json();
+    const httpResponse2 = await fetch(
+      `${installation.url}/api/management/v1/owner`,
+      {
+        headers: {
+          Cookie: cookie,
+        },
+      },
+    );
+    const ownerBefore = await httpResponse2.json();
     await server.stop();
     const recovered = await installation
       .launch(
@@ -909,14 +1266,17 @@ test("local Owner recovery preserves two Connection IDs, configuration and accou
     expect(recovered.code, recovered.stderr).toBe(0);
     server = installation.serve(["--origin", installation.url]);
     await server.ready();
-    expect(
-      (
-        await fetch(`${installation.url}/api/management/v1/connections`, {
-          headers: { Cookie: cookie },
-        })
-      ).status,
-    ).toBe(401);
-    expect((await login(password)).status).toBe(401);
+    const httpResponse3 = await fetch(
+      `${installation.url}/api/management/v1/connections`,
+      {
+        headers: {
+          Cookie: cookie,
+        },
+      },
+    );
+    expect(httpResponse3.status).toBe(401);
+    const loginResponse = await login(password);
+    expect(loginResponse.status).toBe(401);
     const freshLogin = await login(
       "recovered-connection-owner-password",
       "recovered@example.test",
@@ -924,7 +1284,9 @@ test("local Owner recovery preserves two Connection IDs, configuration and accou
     expect(freshLogin.status).toBe(200);
     const freshCookie = freshLogin.headers
       .getSetCookie()
-      .map((value) => value.split(";")[0])
+      .map((value) => {
+        return value.split(";")[0];
+      })
       .join("; ");
     const freshHeaders = {
       Cookie: freshCookie,
@@ -932,33 +1294,42 @@ test("local Owner recovery preserves two Connection IDs, configuration and accou
       "Content-Type": "application/json",
       "X-Patchbay-Request": "1",
     };
-    const after = await (
-      await fetch(`${installation.url}/api/management/v1/connections`, {
+    const httpResponse4 = await fetch(
+      `${installation.url}/api/management/v1/connections`,
+      {
         headers: freshHeaders,
-      })
-    ).json();
+      },
+    );
+    const after = await httpResponse4.json();
     expect(after).toEqual(before);
-    const ownerAfter = await (
-      await fetch(`${installation.url}/api/management/v1/owner`, {
+    const httpResponse5 = await fetch(
+      `${installation.url}/api/management/v1/owner`,
+      {
         headers: freshHeaders,
-      })
-    ).json();
+      },
+    );
+    const ownerAfter = await httpResponse5.json();
     expect(ownerAfter.ownerId).toBe(ownerBefore.ownerId);
     expect(ownerAfter.installationId).toBe(ownerBefore.installationId);
     for (const connection of after) {
-      expect(
-        (
-          await fetch(
-            `${installation.url}/api/management/v1/connections/${connection.id}/probe`,
-            { method: "POST", headers: freshHeaders, body: "{}" },
-          )
-        ).status,
-      ).toBe(200);
+      const httpResponse6 = await fetch(
+        `${installation.url}/api/management/v1/connections/${connection.id}/probe`,
+        {
+          method: "POST",
+          headers: freshHeaders,
+          body: "{}",
+        },
+      );
+      expect(httpResponse6.status).toBe(200);
     }
     expect(
       fixture.calls
-        .filter((call) => call.method === "tools/list")
-        .map((call) => call.authorization)
+        .filter((call) => {
+          return call.method === "tools/list";
+        })
+        .map((call) => {
+          return call.authorization;
+        })
         .sort(),
     ).toEqual([
       "Bearer recovery-private-secret-canary",
@@ -980,18 +1351,28 @@ test("bounded discovery fails safely without redirect, retry or stale available 
   const { upstreamFixture } = await import("./upstream.js");
   const fixture = await upstreamFixture();
   try {
-    expect((await installation.setupOwner(identifier, password)).code).toBe(0);
+    const ownerSetupResult = await installation.setupOwner(
+      identifier,
+      password,
+    );
+    expect(ownerSetupResult.code).toBe(0);
     const server = installation.serve(["--origin", installation.url]);
     await server.ready();
-    const headers = { Origin: installation.url, "X-Patchbay-Request": "1" };
-    expect(
-      (
-        await request.post(`${installation.url}/api/auth/sign-in/email`, {
-          headers,
-          data: { email: identifier, password },
-        })
-      ).status(),
-    ).toBe(200);
+    const headers = {
+      Origin: installation.url,
+      "X-Patchbay-Request": "1",
+    };
+    const loginResponse = await request.post(
+      `${installation.url}/api/auth/sign-in/email`,
+      {
+        headers,
+        data: {
+          email: identifier,
+          password,
+        },
+      },
+    );
+    expect(loginResponse.status()).toBe(200);
     const base = `${installation.url}/api/management/v1/connections`;
     const settings = {
       name: "Bounds",
@@ -1000,21 +1381,33 @@ test("bounded discovery fails safely without redirect, retry or stale available 
       network: "internal",
       allowPlaintextCredentials: true,
       protocolVersion: "2026-07-28",
-      credential: { type: "bearer", secret: "bounds-secret-canary" },
+      credential: {
+        type: "bearer",
+        secret: "bounds-secret-canary",
+      },
     };
-    const created = await request.post(base, { headers, data: settings });
+    const created = await request.post(base, {
+      headers,
+      data: settings,
+    });
     expect(created.status()).toBe(200);
     const connection = await created.json();
-    const probe = () =>
-      request.post(`${base}/${connection.id}/probe`, { headers, data: {} });
+    const probe = () => {
+      return request.post(`${base}/${connection.id}/probe`, {
+        headers,
+        data: {},
+      });
+    };
     const first = await probe();
     expect(first.status()).toBe(200);
-    const observed = (await first.json()).tools[0];
+    const firstBody = await first.json();
+    const observed = firstBody.tools[0];
     for (const [mode, code, requests] of [
       ["redirect", "UPSTREAM_REDIRECT", 1],
       ["malformed", "UPSTREAM_INVALID_RESULT", 1],
       ["oversize", "UPSTREAM_TOO_LARGE", 1],
       ["compressed-oversize", "UPSTREAM_TOO_LARGE", 1],
+      ["wire-oversize", "UPSTREAM_TOO_LARGE", 1],
       ["cursor-cycle", "UPSTREAM_INVALID_RESULT", 3],
     ] as const) {
       fixture.controls.mode = mode;
@@ -1026,15 +1419,18 @@ test("bounded discovery fails safely without redirect, retry or stale available 
       expect(failure).not.toContain("secret-canary");
       expect(fixture.calls.length - before).toBe(requests);
       const inspected = await request.get(`${base}/${connection.id}`);
-      expect((await inspected.json()).tools[0].available).toBe(false);
-      expect(
-        (await request.get(`${installation.url}/health/ready`)).status(),
-      ).toBe(200);
+      const inspectedBody = await inspected.json();
+      expect(inspectedBody.tools[0].available).toBe(false);
+      const readinessResponse = await request.get(
+        `${installation.url}/health/ready`,
+      );
+      expect(readinessResponse.status()).toBe(200);
     }
     fixture.controls.mode = "normal";
     const again = await probe();
     expect(again.status()).toBe(200);
-    expect((await again.json()).tools[0]).toMatchObject({
+    const againBody = await again.json();
+    expect(againBody.tools[0]).toMatchObject({
       id: observed.id,
       fingerprint: observed.fingerprint,
     });
@@ -1042,20 +1438,25 @@ test("bounded discovery fails safely without redirect, retry or stale available 
       {
         name: "search",
         description: "A changed definition",
-        inputSchema: { type: "object" },
+        inputSchema: {
+          type: "object",
+        },
       },
     ];
     const changed = await probe();
     expect(changed.status()).toBe(200);
-    const currentTool = (await changed.json()).tools[0];
+    const changedBody = await changed.json();
+    const currentTool = changedBody.tools[0];
     expect(currentTool.id).toBe(observed.id);
     expect(currentTool.fingerprint).not.toBe(observed.fingerprint);
     await server.stop();
     const logs = await server.result();
     expect(logs.stdout + logs.stderr).not.toContain("secret-canary");
-    expect(fixture.calls.some((call) => call.method === "tools/call")).toBe(
-      false,
-    );
+    expect(
+      fixture.calls.some((call) => {
+        return call.method === "tools/call";
+      }),
+    ).toBe(false);
   } finally {
     await fixture.close();
   }
@@ -1068,20 +1469,31 @@ test("public DNS targets, credentials and browser authority fail closed before u
   const { upstreamFixture } = await import("./upstream.js");
   const fixture = await upstreamFixture();
   try {
-    expect((await installation.setupOwner(identifier, password)).code).toBe(0);
+    const ownerSetupResult = await installation.setupOwner(
+      identifier,
+      password,
+    );
+    expect(ownerSetupResult.code).toBe(0);
     const server = installation.serve(["--origin", installation.url]);
     await server.ready();
-    const headers = { Origin: installation.url, "X-Patchbay-Request": "1" };
+    const headers = {
+      Origin: installation.url,
+      "X-Patchbay-Request": "1",
+    };
     const base = `${installation.url}/api/management/v1/connections`;
-    expect((await request.get(base)).status()).toBe(401);
-    expect(
-      (
-        await request.post(`${installation.url}/api/auth/sign-in/email`, {
-          headers,
-          data: { email: identifier, password },
-        })
-      ).status(),
-    ).toBe(200);
+    const getResponse = await request.get(base);
+    expect(getResponse.status()).toBe(401);
+    const loginResponse = await request.post(
+      `${installation.url}/api/auth/sign-in/email`,
+      {
+        headers,
+        data: {
+          email: identifier,
+          password,
+        },
+      },
+    );
+    expect(loginResponse.status()).toBe(200);
     const settings = {
       name: "Denied",
       providerName: "Memories",
@@ -1089,16 +1501,30 @@ test("public DNS targets, credentials and browser authority fail closed before u
       network: "public",
       allowPlaintextCredentials: false,
       protocolVersion: "2026-07-28",
-      credential: { type: "none" },
+      credential: {
+        type: "none",
+      },
     };
     for (const override of [
       {},
-      { endpoint: "http://2130706433/mcp", network: "internal" },
-      { endpoint: "http://169.254.169.254/mcp", network: "internal" },
-      { endpoint: "http://[::ffff:127.0.0.1]/mcp", network: "internal" },
+      {
+        endpoint: "http://2130706433/mcp",
+        network: "internal",
+      },
+      {
+        endpoint: "http://169.254.169.254/mcp",
+        network: "internal",
+      },
+      {
+        endpoint: "http://[::ffff:127.0.0.1]/mcp",
+        network: "internal",
+      },
       {
         network: "internal",
-        credential: { type: "bearer", secret: "plaintext-secret-canary" },
+        credential: {
+          type: "bearer",
+          secret: "plaintext-secret-canary",
+        },
       },
       {
         network: "internal",
@@ -1112,11 +1538,16 @@ test("public DNS targets, credentials and browser authority fail closed before u
     ]) {
       const denied = await request.post(base, {
         headers,
-        data: { ...settings, ...override },
+        data: {
+          ...settings,
+          ...override,
+        },
       });
       expect(denied.status()).toBe(400);
-      expect(await denied.text()).not.toContain("secret-canary");
+      const deniedText = await denied.text();
+      expect(deniedText).not.toContain("secret-canary");
     }
+
     const created = await request.post(base, {
       headers,
       data: {
@@ -1127,29 +1558,33 @@ test("public DNS targets, credentials and browser authority fail closed before u
     expect(created.status()).toBe(200);
     const connection = await created.json();
     const probe = `${base}/${connection.id}/probe`;
-    const dnsDenied = await request.post(probe, { headers, data: {} });
+    const dnsDenied = await request.post(probe, {
+      headers,
+      data: {},
+    });
     expect(dnsDenied.status()).toBe(400);
-    expect((await dnsDenied.json()).error.code).toBe("TARGET_DENIED");
-    expect(
-      (
-        await request.post(probe, {
-          headers: { ...headers, Origin: "https://foreign.example" },
-          data: {},
-        })
-      ).status(),
-    ).toBe(403);
-    expect((await request.post(probe, { data: {} })).status()).toBe(403);
-    expect(
-      (
-        await request.post(probe, {
-          headers: {
-            ...headers,
-            Authorization: "Bearer consumer-secret-canary",
-          },
-          data: {},
-        })
-      ).status(),
-    ).toBe(403);
+    const dnsDeniedBody = await dnsDenied.json();
+    expect(dnsDeniedBody.error.code).toBe("TARGET_DENIED");
+    const postResponse = await request.post(probe, {
+      headers: {
+        ...headers,
+        Origin: "https://foreign.example",
+      },
+      data: {},
+    });
+    expect(postResponse.status()).toBe(403);
+    const postResponse2 = await request.post(probe, {
+      data: {},
+    });
+    expect(postResponse2.status()).toBe(403);
+    const postResponse3 = await request.post(probe, {
+      headers: {
+        ...headers,
+        Authorization: "Bearer consumer-secret-canary",
+      },
+      data: {},
+    });
+    expect(postResponse3.status()).toBe(403);
     expect(fixture.calls).toEqual([]);
   } finally {
     await fixture.close();
@@ -1164,18 +1599,28 @@ test("discovery deadlines release capacity and held upstream shutdown remains bo
   const { upstreamFixture } = await import("./upstream.js");
   const fixture = await upstreamFixture();
   try {
-    expect((await installation.setupOwner(identifier, password)).code).toBe(0);
+    const ownerSetupResult = await installation.setupOwner(
+      identifier,
+      password,
+    );
+    expect(ownerSetupResult.code).toBe(0);
     const server = installation.serve(["--origin", installation.url]);
     await server.ready();
-    const headers = { Origin: installation.url, "X-Patchbay-Request": "1" };
-    expect(
-      (
-        await request.post(`${installation.url}/api/auth/sign-in/email`, {
-          headers,
-          data: { email: identifier, password },
-        })
-      ).status(),
-    ).toBe(200);
+    const headers = {
+      Origin: installation.url,
+      "X-Patchbay-Request": "1",
+    };
+    const loginResponse = await request.post(
+      `${installation.url}/api/auth/sign-in/email`,
+      {
+        headers,
+        data: {
+          email: identifier,
+          password,
+        },
+      },
+    );
+    expect(loginResponse.status()).toBe(200);
     const base = `${installation.url}/api/management/v1/connections`;
     const created = await request.post(base, {
       headers,
@@ -1186,31 +1631,48 @@ test("discovery deadlines release capacity and held upstream shutdown remains bo
         network: "internal",
         allowPlaintextCredentials: false,
         protocolVersion: "2026-07-28",
-        credential: { type: "none" },
+        credential: {
+          type: "none",
+        },
       },
     });
     expect(created.status()).toBe(200);
     const connection = await created.json();
     fixture.controls.mode = "hold";
-    const probe = () =>
-      request.post(`${base}/${connection.id}/probe`, { headers, data: {} });
+    const probe = () => {
+      return request.post(`${base}/${connection.id}/probe`, {
+        headers,
+        data: {},
+      });
+    };
     const started = Date.now();
     const pending = probe();
-    await expect.poll(() => fixture.calls.length).toBe(1);
-    expect(
-      (await request.get(`${installation.url}/health/ready`)).status(),
-    ).toBe(200);
+    await expect
+      .poll(() => {
+        return fixture.calls.length;
+      })
+      .toBe(1);
+    const readinessResponse = await request.get(
+      `${installation.url}/health/ready`,
+    );
+    expect(readinessResponse.status()).toBe(200);
     const rejected = await pending;
     expect(rejected.status()).toBe(503);
-    expect((await rejected.json()).error.code).toBe("CALL_TIMEOUT");
+    const rejectedBody = await rejected.json();
+    expect(rejectedBody.error.code).toBe("CALL_TIMEOUT");
     expect(Date.now() - started).toBeLessThan(13_000);
     expect(fixture.calls).toHaveLength(1);
     fixture.controls.mode = "normal";
-    expect((await probe()).status()).toBe(200);
+    const probeResponse = await probe();
+    expect(probeResponse.status()).toBe(200);
     fixture.controls.mode = "hold";
     const count = fixture.calls.length;
     const held = tryCatch(probe);
-    await expect.poll(() => fixture.calls.length).toBe(count + 1);
+    await expect
+      .poll(() => {
+        return fixture.calls.length;
+      })
+      .toBe(count + 1);
     const stopping = Date.now();
     await server.stop();
     expect(Date.now() - stopping).toBeLessThan(6_500);
@@ -1227,18 +1689,28 @@ test("each explicit legacy revision probes once and removal denies a later disco
   const { upstreamFixture } = await import("./upstream.js");
   const fixture = await upstreamFixture();
   try {
-    expect((await installation.setupOwner(identifier, password)).code).toBe(0);
+    const ownerSetupResult = await installation.setupOwner(
+      identifier,
+      password,
+    );
+    expect(ownerSetupResult.code).toBe(0);
     const server = installation.serve(["--origin", installation.url]);
     await server.ready();
-    const headers = { Origin: installation.url, "X-Patchbay-Request": "1" };
-    expect(
-      (
-        await request.post(`${installation.url}/api/auth/sign-in/email`, {
-          headers,
-          data: { email: identifier, password },
-        })
-      ).status(),
-    ).toBe(200);
+    const headers = {
+      Origin: installation.url,
+      "X-Patchbay-Request": "1",
+    };
+    const loginResponse = await request.post(
+      `${installation.url}/api/auth/sign-in/email`,
+      {
+        headers,
+        data: {
+          email: identifier,
+          password,
+        },
+      },
+    );
+    expect(loginResponse.status()).toBe(200);
     const base = `${installation.url}/api/management/v1/connections`;
     const settings = {
       name: "Legacy",
@@ -1246,12 +1718,17 @@ test("each explicit legacy revision probes once and removal denies a later disco
       endpoint: fixture.endpoint,
       network: "internal",
       allowPlaintextCredentials: false,
-      credential: { type: "none" },
+      credential: {
+        type: "none",
+      },
     };
     for (const protocolVersion of ["2025-11-25", "2025-06-18", "2025-03-26"]) {
       const created = await request.post(base, {
         headers,
-        data: { ...settings, protocolVersion },
+        data: {
+          ...settings,
+          protocolVersion,
+        },
       });
       expect(created.status()).toBe(200);
       const connection = await created.json();
@@ -1260,25 +1737,37 @@ test("each explicit legacy revision probes once and removal denies a later disco
         data: {},
       });
       expect(probed.status()).toBe(200);
-      expect((await probed.json()).tools[0]).toMatchObject({
+      const probedBody = await probed.json();
+      expect(probedBody.tools[0]).toMatchObject({
         name: "search",
         available: true,
       });
     }
     expect(
-      fixture.calls.filter((call) => call.method === "initialize"),
+      fixture.calls.filter((call) => {
+        return call.method === "initialize";
+      }),
     ).toHaveLength(3);
     expect(
-      fixture.calls.filter((call) => call.method === "tools/list"),
+      fixture.calls.filter((call) => {
+        return call.method === "tools/list";
+      }),
     ).toHaveLength(3);
     const unsupported = await request.post(base, {
       headers,
-      data: { ...settings, protocolVersion: "2024-11-05" },
+      data: {
+        ...settings,
+        protocolVersion: "2024-11-05",
+      },
     });
     expect(unsupported.status()).toBe(400);
     const created = await request.post(base, {
       headers,
-      data: { ...settings, name: "Held modern", protocolVersion: "2026-07-28" },
+      data: {
+        ...settings,
+        name: "Held modern",
+        protocolVersion: "2026-07-28",
+      },
     });
     expect(created.status()).toBe(200);
     const connection = await created.json();
@@ -1288,15 +1777,19 @@ test("each explicit legacy revision probes once and removal denies a later disco
       headers,
       data: {},
     });
-    await expect.poll(() => fixture.calls.length).toBe(count + 1);
-    expect(
-      (
-        await request.delete(`${base}/${connection.id}`, {
-          headers,
-          data: { revision: connection.revision },
-        })
-      ).status(),
-    ).toBe(200);
+
+    await expect
+      .poll(() => {
+        return fixture.calls.length;
+      })
+      .toBe(count + 1);
+    const deleteResponse = await request.delete(`${base}/${connection.id}`, {
+      headers,
+      data: {
+        revision: connection.revision,
+      },
+    });
+    expect(deleteResponse.status()).toBe(200);
     fixture.controls.mode = "normal";
     fixture.release();
     const denied = await pending;

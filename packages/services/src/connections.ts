@@ -3,6 +3,7 @@ import {
   connectionEditSchema,
   connectionIdSchema,
   connectionSettingsSchema,
+  isReservedUpstreamHeader,
 } from "@patchbay/contracts";
 import { isOperationError, OperationError, tryCatch } from "@patchbay/utils";
 import { and, eq } from "drizzle-orm";
@@ -22,9 +23,14 @@ export function createConnectionService(
   const active = new Set<AbortController>();
   let stopping = false;
   function selected(id: string) {
-    if (!connectionIdSchema.safeParse({ id }).success) {
+    if (
+      !connectionIdSchema.safeParse({
+        id,
+      }).success
+    ) {
       throw inputInvalid();
     }
+
     const saved = db
       .select()
       .from(connection)
@@ -36,6 +42,7 @@ export function createConnectionService(
         "This Connection is unavailable. Refresh the Connections list.",
       );
     }
+
     return saved;
   }
   function settingsFrom(saved: typeof connection.$inferSelect) {
@@ -48,7 +55,11 @@ export function createConnectionService(
       protocolVersion: saved.protocolVersion,
       credential: {
         type: saved.credentialType,
-        ...(saved.headerName ? { headerName: saved.headerName } : {}),
+        ...(saved.headerName
+          ? {
+              headerName: saved.headerName,
+            }
+          : {}),
       },
     });
   }
@@ -60,20 +71,20 @@ export function createConnectionService(
     if (!parsed.success) {
       throw inputInvalid();
     }
+
     const settings = parsed.data;
     const credential = settings.credential;
     validateTarget(settings, credential.type !== "none");
     if (
       credential.type === "header" &&
-      /^(authorization|cookie|host|origin|proxy|forwarded|x-forwarded|connection|keep-alive|transfer-encoding|te$|trailer|upgrade|content-|accept|sec-|mcp-)/i.test(
-        credential.headerName,
-      )
+      isReservedUpstreamHeader(credential.headerName)
     ) {
       throw new OperationError(
         "INPUT_INVALID",
         "Choose a fixed non-reserved API key header name.",
       );
     }
+
     const headerName =
       credential.type === "header" ? credential.headerName : null;
     const bindingChanged =
@@ -95,6 +106,7 @@ export function createConnectionService(
         "Supply a credential for the selected endpoint, protocol and header. Leave it blank only to retain an unchanged saved binding.",
       );
     }
+
     const targetChanged =
       !!bindingChanged ||
       replacing ||
@@ -127,7 +139,11 @@ export function createConnectionService(
     if (credential.type !== "none" && credential.secret !== undefined) {
       saved.encryptedCredential = secrets.encrypt(saved, credential.secret);
     }
-    return { saved, targetChanged };
+
+    return {
+      saved,
+      targetChanged,
+    };
   }
   function summary(saved: typeof connection.$inferSelect) {
     const { credential, ...settings } = settingsFrom(saved);
@@ -151,8 +167,10 @@ export function createConnectionService(
         "The Connection changed. Refresh its settings and try again.",
       );
     }
+
     return saved;
   }
+
   return {
     stop() {
       stopping = true;
@@ -184,7 +202,10 @@ export function createConnectionService(
         .where(eq(connectionTool.connectionId, id))
         .orderBy(connectionTool.name)
         .all();
-      return { ...summary(saved), tools };
+      return {
+        ...summary(saved),
+        tools,
+      };
     },
     create(authority: OwnerAuthority, input: unknown) {
       authority.assert();
@@ -199,6 +220,7 @@ export function createConnectionService(
       if (!parsed.success) {
         throw inputInvalid();
       }
+
       const { id, revision, ...settings } = parsed.data;
       const existing = assertRevision(id, revision);
       const { saved, targetChanged } = configured(settings, existing);
@@ -217,13 +239,17 @@ export function createConnectionService(
             .run();
         }
       });
+
       return summary(saved);
     },
     remove(authority: OwnerAuthority, id: string, revision: number) {
       authority.assert();
       assertRevision(id, revision);
       db.delete(connection).where(eq(connection.id, id)).run();
-      return { removed: true as const, connectionId: id };
+      return {
+        removed: true as const,
+        connectionId: id,
+      };
     },
     async probe(authority: OwnerAuthority, id: string) {
       authority.assert();
@@ -233,16 +259,20 @@ export function createConnectionService(
           "Connection probes are busy or stopping. Retry shortly.",
         );
       }
+
       const saved = selected(id);
       if (saved.credentialStatus !== "ready") {
         throw reauthRequired();
       }
+
       const settings = settingsFrom(saved);
       const secret = saved.encryptedCredential
-        ? secrets.decrypt(saved, saved.encryptedCredential)
+        ? await secrets.decrypt(saved, saved.encryptedCredential)
         : null;
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 10_000);
+      const timer = setTimeout(() => {
+        return controller.abort();
+      }, 10_000);
       active.add(controller);
       try {
         const assertCurrent = () => {
@@ -252,15 +282,16 @@ export function createConnectionService(
           }
           controller.signal.throwIfAborted();
         };
-        const [error, tools] = await tryCatch(() =>
-          discoverRemoteTools(
+        const [error, tools] = await tryCatch(() => {
+          return discoverRemoteTools(
             settings,
             secret,
             saved.targetRevision,
             controller.signal,
             assertCurrent,
-          ),
-        );
+          );
+        });
+
         if (error) {
           authority.assert();
           assertRevision(id, saved.revision);
@@ -270,7 +301,9 @@ export function createConnectionService(
               error.code === "CONNECTION_REAUTH_REQUIRED"
             ) {
               tx.update(connection)
-                .set({ credentialStatus: "reauth-required" })
+                .set({
+                  credentialStatus: "reauth-required",
+                })
                 .where(eq(connection.id, id))
                 .run();
             }
@@ -312,7 +345,10 @@ export function createConnectionService(
             };
             tx.insert(connectionTool)
               .values(record)
-              .onConflictDoUpdate({ target: connectionTool.id, set: tool })
+              .onConflictDoUpdate({
+                target: connectionTool.id,
+                set: tool,
+              })
               .run();
             return {
               id: record.id,
@@ -323,7 +359,11 @@ export function createConnectionService(
             };
           });
         });
-        return { connectionId: id, tools: observed };
+
+        return {
+          connectionId: id,
+          tools: observed,
+        };
       } finally {
         clearTimeout(timer);
         controller.abort();
@@ -332,6 +372,7 @@ export function createConnectionService(
     },
   };
 }
+
 function inputInvalid() {
   return new OperationError(
     "INPUT_INVALID",

@@ -103,9 +103,9 @@ export function ConnectionInspector({ id }: { id: string }) {
             <p role="status">
               Probe complete.{" "}
               {
-                probeConnectionMutation.data.tools.filter(
-                  (tool) => tool.available,
-                ).length
+                probeConnectionMutation.data.tools.filter((tool) => {
+                  return tool.available;
+                }).length
               }{" "}
               supported tools.
             </p>
@@ -113,23 +113,31 @@ export function ConnectionInspector({ id }: { id: string }) {
           <DialogFooter className="flex-wrap">
             <Button
               variant="destructive"
-              onClick={() =>
-                alerts.pushModal("removeConnection", { connection })
-              }
+              onClick={() => {
+                return alerts.pushModal("removeConnection", {
+                  connection,
+                });
+              }}
             >
               Remove Connection
             </Button>
             <Button
               variant="outline"
-              onClick={() =>
-                modals.replaceWithModal("connectionEditor", { connection })
-              }
+              onClick={() => {
+                return modals.replaceWithModal("connectionEditor", {
+                  connection,
+                });
+              }}
             >
               Edit settings
             </Button>
             <Button
               disabled={probeConnectionMutation.isPending}
-              onClick={() => probeConnectionMutation.mutate({ id })}
+              onClick={() => {
+                return probeConnectionMutation.mutate({
+                  id,
+                });
+              }}
             >
               {probeConnectionMutation.isPending ? "Probing…" : "Probe tools"}
             </Button>

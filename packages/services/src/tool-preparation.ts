@@ -10,6 +10,7 @@ const preparedToolsSchema = z.array(
     reason: z.string().nullable(),
   }),
 );
+
 let active = 0;
 export function prepareTools(
   tools: unknown[],
@@ -28,8 +29,14 @@ export function prepareTools(
   const worker = new Worker(
     new URL("./tool-preparation-worker.js", import.meta.url),
     {
-      workerData: { tools, targetRevision, credentialHeader },
-      resourceLimits: { maxOldGenerationSizeMb: 64 },
+      workerData: {
+        tools,
+        targetRevision,
+        credentialHeader,
+      },
+      resourceLimits: {
+        maxOldGenerationSizeMb: 64,
+      },
       execArgv: [],
     },
   );
@@ -45,10 +52,12 @@ export function prepareTools(
       void worker.terminate().finally(() => {
         active -= 1;
       });
+
       if (error) {
         reject(error);
         return;
       }
+
       const parsed = preparedToolsSchema.safeParse(value);
       if (!parsed.success) {
         reject(invalid());
@@ -56,17 +65,26 @@ export function prepareTools(
       }
       resolve(parsed.data);
     };
-    const abort = () =>
-      finish(
+    const abort = () => {
+      return finish(
         new OperationError(
           "CALL_TIMEOUT",
           "Discovery timed out. Check the endpoint and retry explicitly.",
         ),
       );
-    const timer = setTimeout(() => finish(invalid()), 1_000);
-    signal.addEventListener("abort", abort, { once: true });
-    worker.once("message", (value) => finish(undefined, value));
-    worker.once("error", () => finish(invalid()));
+    };
+    const timer = setTimeout(() => {
+      return finish(invalid());
+    }, 1_000);
+    signal.addEventListener("abort", abort, {
+      once: true,
+    });
+    worker.once("message", (value) => {
+      return finish(undefined, value);
+    });
+    worker.once("error", () => {
+      return finish(invalid());
+    });
     worker.once("exit", () => {
       if (!settled) {
         finish(invalid());
@@ -74,6 +92,7 @@ export function prepareTools(
     });
   });
 }
+
 function invalid() {
   return new OperationError(
     "UPSTREAM_INVALID_RESULT",
