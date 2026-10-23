@@ -2,7 +2,7 @@
 
 Patchbay is a self-hosted MCP toolbox for named external-service Connections, shared through live Access Group policies. One server will provide a browser dashboard, management endpoints, and an MCP interface, with CLI administration.
 
-The runnable workspace starts one durable installation, creates its single Owner through local CLI or private-code browser setup, protects dashboard/management access with persisted password sessions, recovers Owner access through the stopped-server local CLI, manages named remote MCP Connections in the dashboard and CLI, and supports authenticated online administration through private target-bound CLI profiles. Consumer MCP/OAuth, native service control, and container packaging follow their published issues.
+The runnable workspace starts one durable installation, creates its single Owner through local CLI or private-code browser setup, protects dashboard/management access with persisted password sessions, recovers Owner access through the stopped-server local CLI, manages named remote MCP Connections and Access Group grants in the dashboard and CLI, and supports authenticated online administration through private target-bound CLI profiles. Consumer MCP/OAuth, native service control, and container packaging follow their published issues.
 
 ## Run locally
 
@@ -114,4 +114,24 @@ Profiles are owned mode 0600 regular files inside separate mode 0700 `~/.patchba
 
 `owner change --input-stdin` takes `{ "identifier": "owner@example.test", "password": "REPLACEMENT_PASSWORD", "currentPassword": "CURRENT_PASSWORD" }`. Like **Settings → Owner credentials**, it requires current-password proof on that request and atomically revokes every Owner session and Management Credential, including the caller. Sign in and enroll replacement credentials afterwards. `owner logout-all` signs out browsers while preserving CLI credentials. `auth logout` revokes its credential and erases the local profile; during an outage it erases locally, exits unsuccessfully, and reports remote revocation as unconfirmed so the Owner can finish in Settings.
 
-Owner recovery remains a stopped-local operation; it accepts no remote target/profile and revokes every Owner token/session while preserving Connection credentials. Native service control remains the separate local capability in #33. Future resource management extends the shared services and both adapters. See the [Owner access contract](docs/design/owner-access-contract.md).
+Owner recovery remains a stopped-local operation; it accepts no remote target/profile and revokes every Owner token/session while preserving Connection credentials and Access Group IDs/policies. Native service control remains the separate local capability in #33. Future resource management extends the shared services and both adapters. See the [Owner access contract](docs/design/owner-access-contract.md).
+
+## Access Groups and grants
+
+The Access Groups dashboard creates, lists, inspects, renames and deletes policies over the shared Connection catalog. Explicitly grant a Connection using **All tools**, including its current and future tools, or remove that grant. Several groups can share a Connection with independent saved policies; removing one group's grant leaves the Connection and every other group unchanged. Global Connection removal removes its references from all groups. Group deletion keeps shared Connections and discards that group's grants. Names are display text: rename preserves the ID, and reusing a deleted name creates a new ID without inherited grants.
+
+Access Group CLI management uses the running server and the same Management Credential path for local-online and remote targets. It requires no additional Owner password. Read the saved revision with inspect before writing:
+
+```sh
+pnpm patchbay access-group create --profile home --input-stdin --json < group.json
+pnpm patchbay access-group list --profile home --json
+pnpm patchbay access-group inspect --profile home --id GROUP_ID --json
+pnpm patchbay access-group rename --profile home --id GROUP_ID --input-stdin --json < rename.json
+pnpm patchbay access-group grant --profile home --id GROUP_ID --connection-id CONNECTION_ID --input-stdin --json < grant.json
+pnpm patchbay access-group remove-grant --profile home --id GROUP_ID --connection-id CONNECTION_ID --input-stdin --json < revision.json
+pnpm patchbay access-group remove --profile home --id GROUP_ID --input-stdin --json < revision.json
+```
+
+Create input is `{ "name": "Work clients" }`; rename is `{ "name": "New name", "revision": N }`; grant is `{ "revision": N, "mode": "all" }`; remove/remove-grant use `{ "revision": N }`. IDs come from the corresponding list/inspect operations. Stale writes return `ACCESS_GROUP_CHANGED` without applying changes; inspect again and retry with the current revision. The dashboard retains failed form input. The HTTP API uses `/api/management/v1/access-groups` (GET/POST), `/:id` (GET/PATCH/DELETE) and `/:id/grants/:connectionId` (PUT/DELETE) with those same JSON bodies. Ordinary output contains saved policy metadata only.
+
+Enrollment Passwords and consumer authorization arrive in #15; consumer tool dispatch in #16; Selected/Read-only modes and per-tool controls in #17. No enrollment or consumer access is activated by this management slice. See the [T5 delivery record](docs/design/t5-delivery.md).

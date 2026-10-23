@@ -80,6 +80,10 @@ export function probe() {
 export function remove() {
   return mutationOptions({
     ...mutationDefaults,
+    onSuccess: async (data, input, result, context) => {
+      await mutationDefaults.onSuccess(data, input, result, context);
+      await context.client.invalidateQueries(queryOptions.accessGroups.list());
+    },
     mutationFn: (input: typeof connectionRemoveSchema._input) => {
       return connectionResult(() => {
         return serverFns.connections.remove({

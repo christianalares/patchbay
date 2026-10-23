@@ -25,8 +25,9 @@ export function RemoveConnection({
       <AlertDialogHeader>
         <AlertDialogTitle>Remove {connection.name}?</AlertDialogTitle>
         <AlertDialogDescription>
-          This erases the local Connection and its credentials. Local deletion
-          does not revoke access at the upstream provider.
+          This erases the local Connection, its credentials, and its grants in
+          every Access Group. Local deletion does not revoke access at the
+          upstream provider.
         </AlertDialogDescription>
       </AlertDialogHeader>
       {removeConnectionMutation.error && (

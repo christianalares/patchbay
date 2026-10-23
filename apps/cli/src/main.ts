@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { installationStatusSchema } from "@patchbay/contracts";
 import { isOperationError, OperationError, tryCatch } from "@patchbay/utils";
-
+import { accessGroupCommand } from "./access-group-command.js";
 import { authCommand } from "./auth-command.js";
 import { connectionCommand } from "./connection-command.js";
 import { credentialCommand } from "./credential-command.js";
@@ -33,6 +33,7 @@ async function main() {
   patchbay owner recover --data-dir PATH [--identifier EMAIL] [--yes --password-stdin] [--json]
   patchbay connection create|list|inspect|edit|probe|remove --data-dir PATH --input-stdin [--id UUID] [--json]
   patchbay connection create|list|inspect|edit|probe|remove --profile NAME [--input-stdin] [--id UUID] [--json]
+  patchbay access-group create|list|inspect|rename|remove|grant|remove-grant --profile NAME [--input-stdin] [--id UUID] [--connection-id UUID] [--json]
 
 serve runs in the foreground; Ctrl-C stops it. Defaults: ~/.patchbay,
 127.0.0.1:3000. PATCHBAY_DATA_DIR, PATCHBAY_HOST, PATCHBAY_PORT, and
@@ -78,12 +79,24 @@ and revokes every Owner browser session/Management Credential; sign in again.
 owner logout-all signs out browsers while keeping Management Credentials valid.
 Every online command accepts --cli-dir and an enrolled --profile, or explicit
 --url with PATCHBAY_MANAGEMENT_TOKEN. Recovery/host service controls stay local.
+
+Access Group commands use authenticated online management. Create takes
+{"name":"Work clients"}; rename takes {"name":"New name","revision":N}.
+Grant takes {"revision":N,"mode":"all"} with --id GROUP_ID --connection-id CONNECTION_ID;
+remove-grant takes {"revision":N} with those same IDs. Remove takes {"revision":N}
+with --id. Inspect returns the current revision and saved All tools grants.
+List/inspect need no stdin; all writes require --input-stdin. Names are display
+text, IDs remain stable on rename, and grants reference shared Connections.
 `);
     return;
   }
 
   if (command === "credential") {
     await credentialCommand(args);
+    return;
+  }
+  if (command === "access-group") {
+    await accessGroupCommand(args);
     return;
   }
 
@@ -159,7 +172,7 @@ Every online command accepts --cli-dir and an enrolled --profile, or explicit
 
   throw new OperationError(
     "COMMAND_INVALID",
-    "Run patchbay --help for serving, status, Owner access, auth profiles, credentials and Connection commands.",
+    "Run patchbay --help for serving, status, Owner access, auth profiles, credentials, Connection and Access Group commands.",
   );
 }
 

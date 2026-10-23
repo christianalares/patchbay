@@ -1,0 +1,63 @@
+import { parseArgs } from "node:util";
+import { OperationError } from "@patchbay/utils";
+import { managementClient, targetOptions } from "./management-client.js";
+import { readJsonInput } from "./terminal-input.js";
+
+export async function accessGroupCommand(args: string[]) {
+  const [operation, ...flags] = args;
+  const { values } = parseArgs({
+    args: flags,
+    options: {
+      ...targetOptions,
+      "data-dir": { type: "string" },
+      "input-stdin": { type: "boolean" },
+      id: { type: "string" },
+      "connection-id": { type: "string" },
+      json: { type: "boolean" },
+    },
+  });
+  if (values["data-dir"] !== undefined) {
+    throw new OperationError(
+      "ONLINE_REQUIRED",
+      "Start Patchbay and use an enrolled --profile, or --url with PATCHBAY_MANAGEMENT_TOKEN. Access Group management uses authenticated HTTP.",
+    );
+  }
+  const resource = values.id
+    ? `access-groups/${encodeURIComponent(values.id)}`
+    : "access-groups";
+  let path = resource;
+  let method: string;
+  if (operation === "list" && !values.id && !values["connection-id"]) {
+    method = "GET";
+  } else if (operation === "inspect" && values.id && !values["connection-id"]) {
+    method = "GET";
+  } else if (operation === "create" && !values.id && !values["connection-id"]) {
+    method = "POST";
+  } else if (operation === "rename" && values.id && !values["connection-id"]) {
+    method = "PATCH";
+  } else if (operation === "remove" && values.id && !values["connection-id"]) {
+    method = "DELETE";
+  } else if (
+    (operation === "grant" || operation === "remove-grant") &&
+    values.id &&
+    values["connection-id"]
+  ) {
+    method = operation === "grant" ? "PUT" : "DELETE";
+    path = `${resource}/grants/${encodeURIComponent(values["connection-id"])}`;
+  } else {
+    throw new OperationError(
+      "COMMAND_INVALID",
+      "Use access-group create/list/inspect/rename/remove/grant/remove-grant. Resource operations need --id; grant/remove-grant also need --connection-id. Run patchbay --help for JSON input examples.",
+    );
+  }
+  if (method !== "GET" && !values["input-stdin"]) {
+    throw new OperationError(
+      "INPUT_REQUIRED",
+      'Use --input-stdin with JSON: create {name}, rename {name,revision}, grant {revision,mode:"all"}, or remove/remove-grant {revision}. Read the current revision with access-group inspect.',
+    );
+  }
+  const client = await managementClient(values);
+  const input = values["input-stdin"] ? await readJsonInput() : undefined;
+  const result = await client.request(path, method, input);
+  process.stdout.write(`${JSON.stringify(result)}\n`);
+}

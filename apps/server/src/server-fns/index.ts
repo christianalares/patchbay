@@ -1,4 +1,10 @@
 import {
+  accessGroupCreateSchema,
+  accessGroupGrantRemoveSchema,
+  accessGroupGrantSchema,
+  accessGroupIdSchema,
+  accessGroupRenameSchema,
+  accessGroupWriteSchema,
   browserOwnerSetupSchema,
   connectionEditSchema,
   connectionFormSchema,
@@ -10,12 +16,14 @@ import {
   ownerChangeSchema,
   ownerLoginSchema,
 } from "@patchbay/contracts";
+import * as accessGroups from "./access-groups";
 import * as connections from "./connections";
 import { status } from "./installation";
 import * as management from "./management";
 import { current, setup } from "./owner";
 
 export const serverFns = {
+  accessGroups,
   connections,
   management,
   installation: { status },
@@ -23,6 +31,14 @@ export const serverFns = {
 };
 
 export const inputValidators = {
+  accessGroups: {
+    create: accessGroupCreateSchema,
+    inspect: accessGroupIdSchema,
+    rename: accessGroupRenameSchema,
+    remove: accessGroupWriteSchema,
+    grant: accessGroupGrantSchema,
+    removeGrant: accessGroupGrantRemoveSchema,
+  },
   management: {
     create: managementCredentialCreateSchema,
     revoke: managementCredentialIdSchema,

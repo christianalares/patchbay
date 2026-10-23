@@ -47,6 +47,7 @@ function ProtectedLayout() {
         </Link>
         <nav className="flex items-center gap-4">
           <Link to="/connections">Connections</Link>
+          <Link to="/access-groups">Access Groups</Link>
           <Link to="/settings">Settings</Link>
         </nav>
         <Button

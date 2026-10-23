@@ -50,6 +50,20 @@
       "when": 1792777451581,
       "tag": "0006_daily_blob",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1792780570777,
+      "tag": "0007_real_selene",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1792780624752,
+      "tag": "0008_smart_scarlet_witch",
+      "breakpoints": true
     }
   ]
 }

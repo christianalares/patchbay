@@ -3,6 +3,7 @@ import {
   check,
   index,
   integer,
+  primaryKey,
   sqliteTable,
   text,
 } from "drizzle-orm/sqlite-core";
@@ -98,3 +99,24 @@ export const connectionTool = sqliteTable("connection_tool", {
   fingerprint: text(),
   reason: text(),
 });
+
+export const accessGroup = sqliteTable("access_group", {
+  id: text().primaryKey(),
+  name: text().notNull(),
+  generation: integer().notNull().default(1),
+  revision: integer().notNull().default(1),
+});
+
+export const accessGroupGrant = sqliteTable(
+  "access_group_grant",
+  {
+    groupId: text("group_id")
+      .notNull()
+      .references(() => accessGroup.id, { onDelete: "cascade" }),
+    connectionId: text("connection_id")
+      .notNull()
+      .references(() => connection.id, { onDelete: "cascade" }),
+    mode: text({ enum: ["all"] }).notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.groupId, table.connectionId] })],
+);

@@ -1,0 +1,166 @@
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { mutationOptions } from "../../mutations";
+import { alerts, modals } from "../../overlays";
+import { queryOptions } from "../../queries";
+import { AccessGroupGrantForm } from "../forms/access-group-grant-form";
+import { Button } from "../ui/button";
+import {
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "../ui/dialog";
+
+export function AccessGroupInspector({ id }: { id: string }) {
+  const groupQuery = useQuery(queryOptions.accessGroups.inspect(id));
+  const connectionsQuery = useQuery(queryOptions.connections.list());
+  const grantMutation = useMutation(mutationOptions.accessGroups.grant());
+  const removeGrantMutation = useMutation(
+    mutationOptions.accessGroups.removeGrant(),
+  );
+  const group = groupQuery.data;
+  const available = connectionsQuery.data?.filter((connection) => {
+    return !group?.grants.some((grant) => grant.connectionId === connection.id);
+  });
+  const pending = grantMutation.isPending || removeGrantMutation.isPending;
+  return (
+    <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
+      <DialogHeader>
+        <DialogTitle>{group?.name ?? "Access Group"}</DialogTitle>
+        <DialogDescription>
+          Saved permissions over shared Connections. Each group keeps its own
+          grants.
+        </DialogDescription>
+      </DialogHeader>
+      {groupQuery.isPending && <p role="status">Loading Access Group…</p>}
+      {groupQuery.error && <p role="alert">{groupQuery.error.message}</p>}
+      <Button
+        variant="outline"
+        disabled={
+          pending || groupQuery.isFetching || connectionsQuery.isFetching
+        }
+        onClick={() => {
+          void groupQuery.refetch();
+          void connectionsQuery.refetch();
+        }}
+      >
+        Refresh policy
+      </Button>
+      {group && (
+        <>
+          <dl className="text-sm">
+            <dt className="text-muted-foreground">Access Group ID</dt>
+            <dd className="mt-1 break-all">{group.id}</dd>
+          </dl>
+          <section aria-label="Connection grants">
+            <h3 className="font-medium">Connection grants</h3>
+            {group.grants.length === 0 ? (
+              <p className="mt-2 text-sm text-muted-foreground">
+                No Connections granted.
+              </p>
+            ) : (
+              <ul className="mt-3 space-y-3">
+                {group.grants.map((grant) => {
+                  const connection = connectionsQuery.data?.find(
+                    (item) => item.id === grant.connectionId,
+                  );
+                  const name = connection?.name ?? grant.connectionId;
+                  return (
+                    <li
+                      key={grant.connectionId}
+                      className="rounded-lg border p-3"
+                    >
+                      <p className="font-medium">{name}</p>
+                      {connection && (
+                        <p className="mt-1 text-sm text-muted-foreground">
+                          {connection.providerName}
+                        </p>
+                      )}
+                      <p className="mt-2 text-sm">
+                        All tools · current and future tools
+                      </p>
+                      <p className="mt-1 break-all text-xs text-muted-foreground">
+                        {grant.connectionId}
+                      </p>
+                      <Button
+                        className="mt-3"
+                        variant="outline"
+                        disabled={pending}
+                        aria-label={`Remove ${name} grant`}
+                        onClick={() => {
+                          removeGrantMutation.mutate({
+                            id,
+                            revision: group.revision,
+                            connectionId: grant.connectionId,
+                          });
+                        }}
+                      >
+                        Remove grant
+                      </Button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+          {connectionsQuery.error && (
+            <p role="alert">
+              {connectionsQuery.error.message} Refresh policy to retry.
+            </p>
+          )}
+          {connectionsQuery.isPending && (
+            <p role="status">Loading shared Connections…</p>
+          )}
+          {available &&
+            (available.length > 0 ? (
+              <AccessGroupGrantForm
+                key={group.revision}
+                id="access-group-grant"
+                connections={available}
+                pending={pending}
+                error={grantMutation.error?.message}
+                onSubmit={(input) => {
+                  grantMutation.mutate({
+                    ...input,
+                    id,
+                    revision: group.revision,
+                    mode: "all",
+                  });
+                }}
+              />
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                {connectionsQuery.data?.length === 0
+                  ? "Add a Connection to the shared catalog before granting it here."
+                  : "Every current Connection is granted to this group."}
+              </p>
+            ))}
+          {removeGrantMutation.error && (
+            <p role="alert">{removeGrantMutation.error.message}</p>
+          )}
+          <DialogFooter className="flex-wrap">
+            <Button
+              variant="destructive"
+              disabled={pending}
+              onClick={() => {
+                return alerts.pushModal("removeAccessGroup", { group });
+              }}
+            >
+              Delete Access Group
+            </Button>
+            <Button
+              variant="outline"
+              disabled={pending}
+              onClick={() => {
+                return modals.replaceWithModal("accessGroupEditor", { group });
+              }}
+            >
+              Rename
+            </Button>
+          </DialogFooter>
+        </>
+      )}
+    </DialogContent>
+  );
+}

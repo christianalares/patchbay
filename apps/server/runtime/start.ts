@@ -127,6 +127,78 @@ async function start() {
       );
       return c.json(installation.connections.list(authority));
     });
+    app.get("/api/management/v1/access-groups", async (c) => {
+      const { authority } = await ownerAuth.authorizeManagement(
+        c.req.raw.headers,
+      );
+      return c.json(installation.accessGroups.list(authority));
+    });
+    app.get("/api/management/v1/access-groups/:id", async (c) => {
+      const { authority } = await ownerAuth.authorizeManagement(
+        c.req.raw.headers,
+      );
+      return c.json(
+        installation.accessGroups.inspect(authority, c.req.param("id")),
+      );
+    });
+    app.post("/api/management/v1/access-groups", async (c) => {
+      const { authority } = await ownerAuth.authorizeManagement(
+        c.req.raw.headers,
+        true,
+      );
+      const input = await managementInput(c.req.raw);
+      return c.json(installation.accessGroups.create(authority, input));
+    });
+    app.on(
+      ["PATCH", "DELETE"],
+      "/api/management/v1/access-groups/:id",
+      async (c) => {
+        const { authority } = await ownerAuth.authorizeManagement(
+          c.req.raw.headers,
+          true,
+        );
+        const input = await managementInput(c.req.raw);
+        if (typeof input !== "object" || input === null) {
+          throw new OperationError(
+            "INPUT_INVALID",
+            "Submit the current Access Group revision as JSON.",
+          );
+        }
+        const data = { ...input, id: c.req.param("id") };
+        return c.json(
+          c.req.method === "PATCH"
+            ? installation.accessGroups.rename(authority, data)
+            : installation.accessGroups.remove(authority, data),
+        );
+      },
+    );
+    app.on(
+      ["PUT", "DELETE"],
+      "/api/management/v1/access-groups/:id/grants/:connectionId",
+      async (c) => {
+        const { authority } = await ownerAuth.authorizeManagement(
+          c.req.raw.headers,
+          true,
+        );
+        const input = await managementInput(c.req.raw);
+        if (typeof input !== "object" || input === null) {
+          throw new OperationError(
+            "INPUT_INVALID",
+            "Submit the current Access Group revision as JSON.",
+          );
+        }
+        const data = {
+          ...input,
+          id: c.req.param("id"),
+          connectionId: c.req.param("connectionId"),
+        };
+        return c.json(
+          c.req.method === "PUT"
+            ? installation.accessGroups.grant(authority, data)
+            : installation.accessGroups.removeGrant(authority, data),
+        );
+      },
+    );
     app.get("/api/management/v1/connections/:id", async (c) => {
       const { authority } = await ownerAuth.authorizeManagement(
         c.req.raw.headers,

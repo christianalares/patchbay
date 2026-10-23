@@ -6,12 +6,17 @@ import {
   isReservedUpstreamHeader,
 } from "@patchbay/contracts";
 import { isOperationError, OperationError, tryCatch } from "@patchbay/utils";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import { connectionSecretStore } from "./connection-secret.js";
 import type { OwnerAuthority } from "./owner.js";
 import { discoverRemoteTools } from "./remote-mcp.js";
-import { connection, connectionTool } from "./schema.js";
+import {
+  accessGroup,
+  accessGroupGrant,
+  connection,
+  connectionTool,
+} from "./schema.js";
 import { validateTarget } from "./upstream-target.js";
 
 export function createConnectionService(
@@ -244,8 +249,23 @@ export function createConnectionService(
     },
     remove(authority: OwnerAuthority, id: string, revision: number) {
       authority.assert();
-      assertRevision(id, revision);
-      db.delete(connection).where(eq(connection.id, id)).run();
+      db.transaction((tx) => {
+        authority.assert();
+        assertRevision(id, revision);
+        tx.update(accessGroup)
+          .set({ revision: sql`${accessGroup.revision} + 1` })
+          .where(
+            inArray(
+              accessGroup.id,
+              tx
+                .select({ id: accessGroupGrant.groupId })
+                .from(accessGroupGrant)
+                .where(eq(accessGroupGrant.connectionId, id)),
+            ),
+          )
+          .run();
+        tx.delete(connection).where(eq(connection.id, id)).run();
+      });
       return {
         removed: true as const,
         connectionId: id,

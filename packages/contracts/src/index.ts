@@ -13,6 +13,7 @@ export const failureSchema = z.object({
   error: z.object({ code: z.string(), message: z.string() }),
 });
 
+export * from "./access-groups.js";
 export * from "./connections.js";
 export * from "./management.js";
 export * from "./owner.js";
