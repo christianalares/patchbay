@@ -1,5 +1,312 @@
+import { tryCatch } from "@patchbay/utils";
 import { consumerInstallation } from "./consumer-installation.js";
 import { expect, test } from "./installation.js";
+
+test("cache validation budget cannot block startup and transient quarantine is reconsidered", async ({
+  installation,
+}) => {
+  const { join } = await import("node:path");
+  const { writeFile } = await import("node:fs/promises");
+  const runtime = await consumerInstallation(installation);
+  let server = runtime.server;
+  const request = async (path = "", input?: unknown) => {
+    const response = await fetch(
+      `${installation.url}/api/management/v1/catalog${path}`,
+      {
+        method: input === undefined ? "GET" : "POST",
+        headers: runtime.headers,
+        ...(input === undefined ? {} : { body: JSON.stringify(input) }),
+      },
+    );
+    const body = await response.json();
+    return { status: response.status, body };
+  };
+  try {
+    const imported = await request("/local/import", definition());
+    expect(imported.status).toBe(200);
+    const input = {
+      origin: "local",
+      providerId: imported.body.providerId,
+      revision: 1,
+      digest: imported.body.digest,
+      setupId: "remote",
+      name: "Offline connection",
+      network: "public",
+      allowPlaintextCredentials: false,
+      acknowledgeStale: false,
+      account: "Unverified account",
+      resource: "Granted resources",
+    };
+    const preview = await request("/create/preview", input);
+    const created = await request("/create", {
+      ...input,
+      confirmation: preview.body.confirmation,
+    });
+    expect(created.status).toBe(200);
+    await server.stop();
+    const preload = join(installation.directory, "catalog-budget-fault.mjs");
+    await writeFile(
+      preload,
+      `const timeout = AbortSignal.timeout.bind(AbortSignal); AbortSignal.timeout = (delay) => timeout(delay === 30000 ? 1 : delay);`,
+    );
+    server = installation.launch(
+      [
+        "serve",
+        "--data-dir",
+        installation.dataDir,
+        "--port",
+        String(installation.port),
+        "--origin",
+        installation.url,
+        "--dev-consumer-oauth",
+      ],
+      false,
+      undefined,
+      { NODE_OPTIONS: `--import ${preload}` },
+    );
+    await server.ready();
+    const unavailable = await request();
+    expect(unavailable.body.providers[0]).toMatchObject({
+      providerId: imported.body.providerId,
+      revision: 1,
+      digest: imported.body.digest,
+      status: "quarantined",
+    });
+    const saved = await fetch(
+      `${installation.url}/api/management/v1/connections/${created.body.id}`,
+      { headers: runtime.headers },
+    );
+    expect(saved.status).toBe(200);
+    const savedBody = await saved.json();
+    expect(savedBody.catalog.applied).toEqual(created.body.catalog.applied);
+    await server.stop();
+    server = installation.serve([
+      "--origin",
+      installation.url,
+      "--dev-consumer-oauth",
+    ]);
+    await server.ready();
+    const recovered = await request();
+    expect(recovered.body.providers[0]).toMatchObject({
+      providerId: imported.body.providerId,
+      revision: 1,
+      digest: imported.body.digest,
+      status: "compatible",
+    });
+    expect(recovered.body.providers[0].definitionJson).toBe(
+      imported.body.definitionJson,
+    );
+    const unchanged = await fetch(
+      `${installation.url}/api/management/v1/connections/${created.body.id}`,
+      { headers: runtime.headers },
+    );
+    const unchangedBody = await unchanged.json();
+    expect(unchangedBody.catalog.applied).toEqual(created.body.catalog.applied);
+  } finally {
+    await server.stop();
+  }
+});
+
+test("source selection preserves another origin's concurrently accepted cache and replay floor", async ({
+  installation,
+}) => {
+  test.setTimeout(90_000);
+  const app = await catalogHarness(installation);
+  const secondary = await catalogFixture();
+  try {
+    const initial = await app.request();
+    const originalOrigin = initial.body.source.origin;
+    const large = Array.from({ length: 80 }, (_, index) => {
+      const value = definition(`cached-${index}`);
+      return {
+        ...value,
+        setups: value.setups.map((setup) => {
+          return {
+            ...setup,
+            guidance: {
+              prerequisites: [],
+              steps: Array.from({ length: 29 }, (_, step) => {
+                return {
+                  id: `step-${step}`,
+                  text: "x".repeat(2000),
+                  values: [],
+                };
+              }),
+            },
+          };
+        }),
+      };
+    });
+    secondary.snapshot(41, large, [], { catalogId: "secondary" });
+    const secondConfiguration = {
+      ...app.configuration,
+      url: secondary.url,
+      catalogId: "secondary",
+      publicKeys: [secondary.key.publicKey],
+    };
+    await app.configure(secondConfiguration);
+    const secondRefresh = await app.refresh();
+    expect(
+      secondRefresh.status,
+      `secondary refresh: ${JSON.stringify(secondRefresh.body)}`,
+    ).toBe(200);
+    await app.configure(app.configuration);
+    const active = await app.request();
+    const sourceInput = {
+      revision: active.body.source.revision,
+      source: secondConfiguration,
+    };
+    const preview = await app.request("/source/preview", sourceInput);
+    app.source.snapshot(42, [definition("notes", 2)]);
+    await installation.advanceClock(61_000);
+    const count = app.source.traffic.length;
+    const order: string[] = [];
+    const refreshing = app.request("/refresh", {}).then((response) => {
+      order.push("refresh");
+      return response;
+    });
+    await expect
+      .poll(() => app.source.traffic.length, { intervals: [1] })
+      .toBe(count + 1);
+    const selecting = app
+      .request("/source", {
+        ...sourceInput,
+        confirmation: preview.body.confirmation,
+      })
+      .then((response) => {
+        order.push("selection");
+        return response;
+      });
+    const [refreshed, selected] = await Promise.all([refreshing, selecting]);
+    expect(
+      refreshed.status,
+      `concurrent refresh: ${JSON.stringify(refreshed.body)}`,
+    ).toBe(200);
+    expect(
+      selected.status,
+      `concurrent selection: ${JSON.stringify(selected.body)}`,
+    ).toBe(200);
+    expect(order).toEqual(["refresh", "selection"]);
+    const after = await app.request();
+    expect(
+      after.body.providers.find(
+        (provider: { origin: string }) => provider.origin === originalOrigin,
+      ),
+    ).toMatchObject({ revision: 2 });
+    await app.configure(app.configuration);
+    const reselected = await app.request();
+    expect(reselected.body.source.sequence).toBe(42);
+    app.source.snapshot(41);
+    const replayed = await app.refresh();
+    expect(replayed.body.error.code).toBe("CATALOG_ROLLBACK");
+    const preserved = await app.request();
+    expect(preserved.body.source.sequence).toBe(42);
+  } finally {
+    await secondary.close();
+    await app.close();
+  }
+});
+
+test("catalog quarantines OAuth recipes outside the installed fixed-parameter profile", async ({
+  installation,
+}) => {
+  const app = await catalogHarness(installation);
+  const oauth = (providerId: string, settings: Record<string, unknown>) => {
+    const base = definition(providerId);
+    return {
+      ...base,
+      setups: base.setups.map((setup) => {
+        return {
+          ...setup,
+          authentication: {
+            type: "oauth-code",
+            setup: {
+              appId: "controlled",
+              issuer: "https://issuer.example",
+              authorizationEndpoint: "https://issuer.example/authorize",
+              tokenEndpoint: "https://issuer.example/token",
+              clientAuthMethod: "none",
+              scopes: ["notes"],
+              pkceS256: true,
+              ...settings,
+            },
+          },
+        };
+      }),
+    };
+  };
+  try {
+    const invalid = [
+      { authorizationParameters: { state: "fixed" } },
+      { authorizationParameters: { CODE_CHALLENGE: "fixed" } },
+      { ignoredCallbackParameters: ["code"] },
+      { scopes: ["notes", "notes"] },
+      { scopes: ['notes"quoted'] },
+    ].map((settings, index) => oauth(`unsupported-${index}`, settings));
+    const valid = oauth("supported", {
+      authorizationParameters: { prompt: "consent" },
+      ignoredCallbackParameters: ["provider_hint"],
+    });
+    app.source.snapshot(42, [definition(), valid, ...invalid]);
+    const refreshed = await app.refresh();
+    expect(refreshed.status).toBe(200);
+    const catalog = await app.request();
+    expect(catalog.body.providers).toHaveLength(7);
+    for (const provider of catalog.body.providers) {
+      expect(provider.status).toBe(
+        provider.providerId.startsWith("unsupported-")
+          ? "quarantined"
+          : "compatible",
+      );
+    }
+    const local = await app.request("/local/import", invalid[0]);
+    expect(local.status).not.toBe(200);
+    expect(local.body.error.code).toBe("CATALOG_INCOMPATIBLE");
+    expect(app.source.traffic).toHaveLength(2);
+  } finally {
+    await app.close();
+  }
+});
+
+test("dashboard import clears protected content after Owner authority is revoked", async ({
+  installation,
+  page,
+}) => {
+  const runtime = await consumerInstallation(installation);
+  try {
+    await page.context().addCookies(
+      runtime.cookie.split("; ").map((pair) => {
+        const at = pair.indexOf("=");
+        return {
+          name: pair.slice(0, at),
+          value: pair.slice(at + 1),
+          url: installation.url,
+        };
+      }),
+    );
+    await page.goto(`${installation.url}/catalog`);
+    await page
+      .getByRole("button", { name: "Import local definition", exact: true })
+      .click();
+    await page
+      .getByLabel("Complete Provider Definition JSON")
+      .fill(JSON.stringify(definition()));
+    const revoked = await fetch(
+      `${installation.url}/api/management/v1/owner/logout-all`,
+      { method: "POST", headers: runtime.headers },
+    );
+    expect(revoked.status).toBe(200);
+    await page
+      .getByRole("button", { name: "Import definition", exact: true })
+      .click();
+    await expect(page).toHaveURL(`${installation.url}/login`);
+    await expect(
+      page.getByRole("heading", { name: "Provider Catalog", exact: true }),
+    ).toHaveCount(0);
+  } finally {
+    await runtime.server.stop();
+  }
+});
 
 test("unconfigured catalog is Owner-only, offline and honest", async ({
   installation,
@@ -552,7 +859,7 @@ test("remote profile CLI and hydrated dashboard browse and create the same pinne
       .getByRole("button", { name: "Import definition", exact: true })
       .click();
     await expect(page.getByRole("alert")).toContainText(
-      "Definition import failed",
+      "Unsupported definition schema or setup",
     );
     await expect(
       page.getByLabel("Complete Provider Definition JSON"),
@@ -1404,12 +1711,13 @@ test("crashed refresh releases its process claim and preserves durable schedule 
     app.source.hold();
     await installation.advanceClock(61_000);
     const count = app.source.traffic.length;
-    const pending = app.request("/refresh", {}).catch(() => null);
+    const pending = tryCatch(() => app.request("/refresh", {}));
     await expect.poll(() => app.source.traffic.length).toBe(count + 1);
     const beforeResponse = await app.request();
     const before = beforeResponse.body.source;
     await app.server.stop("SIGKILL");
-    await pending;
+    const [crashError] = await pending;
+    expect(crashError).not.toBeNull();
     app.source.release();
     restarted = installation.serve([
       "--origin",
@@ -1430,12 +1738,13 @@ test("crashed refresh releases its process claim and preserves durable schedule 
     expect(app.source.traffic).toHaveLength(count + 1);
     app.source.hold();
     await installation.advanceClock(61_000);
-    const next = app.request("/refresh", {}).catch(() => null);
+    const next = tryCatch(() => app.request("/refresh", {}));
     await expect.poll(() => app.source.traffic.length).toBe(count + 2);
     const start = performance.now();
     await restarted.stop();
     expect(performance.now() - start).toBeLessThan(5000);
-    await next;
+    const [stopError, stopped] = await next;
+    expect(stopError ? null : stopped?.status).not.toBe(200);
   } finally {
     app.source.release();
     await restarted?.stop();
@@ -1469,11 +1778,13 @@ test("a failed catalog storage commit exposes the whole old snapshot and permits
       }),
     ]);
     const receivedBefore = app.source.traffic.length;
-    const response = await fetch(
-      `${installation.url}/api/management/v1/catalog/refresh`,
-      { method: "POST", headers: app.headers },
-    ).catch(() => null);
-    expect(response?.status).not.toBe(200);
+    const [writeError, response] = await tryCatch(() => {
+      return fetch(`${installation.url}/api/management/v1/catalog/refresh`, {
+        method: "POST",
+        headers: app.headers,
+      });
+    });
+    expect(writeError ? null : response?.status).not.toBe(200);
     expect(app.source.traffic).toHaveLength(receivedBefore + 1);
     await server.stop();
     server = installation.serve(flags);
@@ -1503,13 +1814,17 @@ test("cancelling manual refresh aborts its source request and releases the share
     await installation.advanceClock(61_000);
     const controller = new AbortController();
     const count = app.source.traffic.length;
-    const pending = fetch(
-      `${installation.url}/api/management/v1/catalog/refresh`,
-      { method: "POST", headers: app.headers, signal: controller.signal },
-    ).catch(() => null);
+    const pending = tryCatch(() => {
+      return fetch(`${installation.url}/api/management/v1/catalog/refresh`, {
+        method: "POST",
+        headers: app.headers,
+        signal: controller.signal,
+      });
+    });
     await expect.poll(() => app.source.traffic.length).toBe(count + 1);
     controller.abort();
-    await pending;
+    const [cancellationError] = await pending;
+    expect(cancellationError).not.toBeNull();
     await expect.poll(() => app.source.aborted(), { timeout: 2000 }).toBe(1);
     await expect
       .poll(async () => {

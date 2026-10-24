@@ -1,6 +1,7 @@
 import type { AddClientAuthentication } from "@modelcontextprotocol/client";
 import {
   type ConnectionSettings,
+  supportsOAuthSetupValues,
   type UpstreamOAuthSetup,
   upstreamOAuthProtocolValueSchema,
   upstreamOAuthSecretValueSchema,
@@ -153,20 +154,7 @@ export async function validateOAuthEndpoints(
       await assertTargetResolvable(endpointSettings(endpoint, dev), signal);
     }
   }
-  const reserved =
-    /^(response_type|client_id|redirect_uri|scope|state|code_challenge|code_challenge_method|resource|iss|code|error|error_description|error_uri)$/i;
-  if (
-    Object.keys(setup.authorizationParameters).some((name) => {
-      return reserved.test(name);
-    }) ||
-    setup.ignoredCallbackParameters.some((name) => {
-      return reserved.test(name);
-    }) ||
-    new Set(setup.scopes).size !== setup.scopes.length ||
-    setup.scopes.some((scope) => {
-      return /["\\]/.test(scope);
-    })
-  ) {
+  if (!supportsOAuthSetupValues(setup)) {
     throw oauthInput();
   }
 }

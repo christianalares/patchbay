@@ -1,4 +1,5 @@
 import type {
+  catalogSelectionSchema,
   catalogSourceSchema,
   ProviderDefinition,
 } from "@patchbay/contracts";
@@ -13,12 +14,7 @@ export type CatalogProvider = ValidatedDefinition & {
     sourceGeneration: number;
     release?: string;
     seedDigest?: string;
-    parent?: {
-      origin: string;
-      providerId: string;
-      revision: number;
-      digest: string;
-    };
+    parent?: typeof catalogSelectionSchema._output;
   };
 };
 export type CatalogHistory = {
@@ -45,11 +41,7 @@ export type CatalogState = {
   nextAttemptAt: number | null;
   lastResult: string | null;
 };
-export type CatalogPin = {
-  origin: string;
-  providerId: string;
-  revision: number;
-  digest: string;
+export type CatalogPin = typeof catalogSelectionSchema._output & {
   setupId: string;
   definition: ProviderDefinition;
   definitionJson: string;
@@ -74,4 +66,28 @@ export function emptyCatalog(): CatalogState {
 
 export function catalogEntry<T>(entries: Record<string, T>, key: string) {
   return Object.hasOwn(entries, key) ? entries[key] : undefined;
+}
+
+export function catalogCandidate(
+  state: CatalogState,
+  selection: Pick<
+    typeof catalogSelectionSchema._output,
+    "origin" | "providerId"
+  >,
+) {
+  const remote = Object.entries(state.histories).find(
+    ([, source]) => source.origin === selection.origin,
+  );
+  const providers =
+    selection.origin === "local"
+      ? state.local
+      : selection.origin === "bundled"
+        ? state.bundled
+        : remote?.[1].providers;
+  return {
+    remote,
+    provider: providers
+      ? catalogEntry(providers, selection.providerId)
+      : undefined,
+  };
 }

@@ -1,5 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
-import { mutationOptions } from "../../mutations";
+import { type MutationInput, mutationOptions } from "../../mutations";
 import { modals } from "../../overlays";
 import { CatalogImportForm } from "../forms/catalog-import-form";
 import { Button } from "../ui/button";
@@ -13,7 +13,7 @@ import {
 export function CatalogImport({
   editing,
 }: {
-  editing: { providerId: string; revision: number } | null;
+  editing: MutationInput["catalog"]["withdraw"] | null;
 }) {
   const providerId = editing?.providerId;
   const revision = editing?.revision;

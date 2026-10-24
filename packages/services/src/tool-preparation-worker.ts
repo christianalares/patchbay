@@ -234,12 +234,10 @@ if (object(input) && object(input.catalog)) {
       return validation.verifyCatalog(catalog.envelope, catalog.publicKeys);
     }
     if (catalog.kind === "definition") {
+      const { parseStrictJson } = await import("./strict-json.js");
       const value =
         typeof catalog.document === "string"
-          ? (await import("./strict-json.js")).parseStrictJson(
-              catalog.document,
-              32,
-            )
+          ? parseStrictJson(catalog.document, 32)
           : catalog.value;
       if (
         typeof catalog.localId === "string" &&

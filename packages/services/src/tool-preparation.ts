@@ -1,6 +1,6 @@
 import { Worker } from "node:worker_threads";
 import type { ConnectionSettings } from "@patchbay/contracts";
-import { OperationError } from "@patchbay/utils";
+import { OperationError, tryCatch } from "@patchbay/utils";
 import { z } from "zod";
 
 const preparedToolsSchema = z.array(
@@ -110,16 +110,16 @@ export function runBoundedPreparation(
       settled = true;
       clearTimeout(timer);
       signal.removeEventListener("abort", abort);
-      void worker.terminate().finally(() => {
+      const complete = async () => {
+        const [terminationError] = await tryCatch(() => worker.terminate());
         active -= 1;
-      });
-
-      if (error) {
-        reject(error);
-        return;
-      }
-
-      resolve(value);
+        if (error || terminationError) {
+          reject(error ?? invalid());
+          return;
+        }
+        resolve(value);
+      };
+      void complete();
     };
     const abort = () => {
       return finish(

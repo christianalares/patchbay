@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
-import { catalogEntry } from "./catalog-state.js";
+import { catalogCandidate } from "./catalog-state.js";
 import { catalogState, connectionCatalog } from "./schema.js";
 
 export function connectionCatalogStatus(db: BetterSQLite3Database, id: string) {
@@ -13,23 +13,7 @@ export function connectionCatalogStatus(db: BetterSQLite3Database, id: string) {
     return null;
   }
   const state = db.select().from(catalogState).get()?.value;
-  const history =
-    state &&
-    Object.values(state.histories).find(
-      (source) => source.origin === pin.origin,
-    );
-  const candidate =
-    pin.origin === "local"
-      ? state
-        ? catalogEntry(state.local, pin.providerId)
-        : undefined
-      : pin.origin === "bundled"
-        ? state
-          ? catalogEntry(state.bundled, pin.providerId)
-          : undefined
-        : history
-          ? catalogEntry(history.providers, pin.providerId)
-          : undefined;
+  const candidate = state ? catalogCandidate(state, pin).provider : undefined;
   const {
     definition: _definition,
     definitionJson: _definitionJson,

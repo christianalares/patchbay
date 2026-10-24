@@ -5,6 +5,7 @@ import {
   catalogTextSchema,
   providerDefinitionSchema,
 } from "@patchbay/contracts";
+import { tryCatch } from "@patchbay/utils";
 import { z } from "zod";
 import { compileOpenapi } from "./openapi-definition.js";
 import { parseStrictJson } from "./strict-json.js";
@@ -238,7 +239,8 @@ export async function validateDefinition(
       };
     }
     if ("document" in setup.target) {
-      const document = JSON.stringify(setup.target.document);
+      const target = setup.target;
+      const document = JSON.stringify(target.document);
       if (Buffer.byteLength(document) > 4 * 1024 * 1024) {
         return {
           ...id,
@@ -248,12 +250,12 @@ export async function validateDefinition(
           reason: "Embedded OpenAPI description exceeds 4 MiB.",
         };
       }
-      try {
+      const [profileError] = await tryCatch(async () => {
         const auth = setup.authentication;
         const tools = await compileOpenapi(document, {
-          endpoint: setup.target.baseUrl,
-          securityScheme: setup.target.securityScheme,
-          securitySelections: setup.target.securitySelections,
+          endpoint: target.baseUrl,
+          securityScheme: target.securityScheme,
+          securitySelections: target.securitySelections,
           credentialType:
             auth.type === "header-key"
               ? "header"
@@ -272,11 +274,12 @@ export async function validateDefinition(
               }
             : {}),
         });
-        const available = tools.some((tool) => {
+        let available = false;
+        for (const tool of tools) {
           if ("unavailableReason" in tool) {
-            return false;
+            continue;
           }
-          try {
+          const [schemaError] = await tryCatch(() => {
             validateSchema(
               tool.inputSchema,
               auth.type === "header-key" ? auth.headerName : null,
@@ -301,15 +304,17 @@ export async function validateDefinition(
                 }
               }
             }
-            return true;
-          } catch {
-            return false;
+          });
+          if (!schemaError) {
+            available = true;
+            break;
           }
-        });
+        }
         if (!available) {
           throw new Error("No supported operation/schema");
         }
-      } catch {
+      });
+      if (profileError) {
         return {
           ...id,
           digest: definitionDigest,

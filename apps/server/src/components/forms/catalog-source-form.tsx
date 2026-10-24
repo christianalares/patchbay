@@ -1,5 +1,6 @@
 import { useForm } from "@tanstack/react-form";
 import { inputValidators } from "../../server-fns";
+import { Checkbox } from "../ui/checkbox";
 import { Field, FieldError, FieldGroup, FieldLabel } from "../ui/field";
 import { Input } from "../ui/input";
 import { Textarea } from "../ui/textarea";
@@ -105,18 +106,15 @@ export function CatalogSourceForm({
             <form.Field name={name} key={name}>
               {(field) => {
                 return (
-                  <Field>
-                    <label className="flex items-center gap-2">
-                      <input
-                        type="checkbox"
-                        checked={field.state.value}
-                        disabled={pending}
-                        onChange={(event) =>
-                          field.handleChange(event.target.checked)
-                        }
-                      />
-                      {label}
-                    </label>
+                  <Field orientation="horizontal">
+                    <Checkbox
+                      id={`${id}-${name}`}
+                      checked={field.state.value}
+                      disabled={pending}
+                      onCheckedChange={field.handleChange}
+                      onBlur={field.handleBlur}
+                    />
+                    <FieldLabel htmlFor={`${id}-${name}`}>{label}</FieldLabel>
                   </Field>
                 );
               }}

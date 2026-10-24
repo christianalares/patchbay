@@ -1,14 +1,20 @@
-import type {
-  catalogCreateSchema,
-  catalogCreateWriteSchema,
-  catalogForkSchema,
-  catalogLocalWithdrawSchema,
-  catalogLocalWriteSchema,
-  catalogSourcePreviewSchema,
-  catalogSourceWriteSchema,
+import {
+  type catalogCreateSchema,
+  type catalogCreateWriteSchema,
+  type catalogForkSchema,
+  type catalogLocalWithdrawSchema,
+  type catalogLocalWriteSchema,
+  type catalogSourcePreviewSchema,
+  type catalogSourceWriteSchema,
+  failureSchema,
 } from "@patchbay/contracts";
+import { tryCatch } from "@patchbay/utils";
 import { mutationOptions } from "@tanstack/react-query";
-import { OwnerRequestError, unwrapOwnerResult } from "../lib/owner-client";
+import {
+  authError,
+  OwnerRequestError,
+  unwrapOwnerResult,
+} from "../lib/owner-client";
 import { queryOptions } from "../queries";
 import { serverFns } from "../server-fns";
 
@@ -115,6 +121,11 @@ export function importLocal() {
         },
       );
       if (!response.ok) {
+        const [error, body] = await tryCatch(() => response.json());
+        const parsed = failureSchema.safeParse(body);
+        if (!error && parsed.success) {
+          throw authError(parsed.data.error);
+        }
         throw new OwnerRequestError(
           "CATALOG_INCOMPATIBLE",
           "Definition import failed. Check strict JSON, the supported setup profile and current revision. Your input is retained.",

@@ -295,7 +295,8 @@ async function start() {
         true,
       );
       const input: unknown = await c.req.json();
-      return c.json(await installation.catalog.configure(authority, input));
+      const configured = await installation.catalog.configure(authority, input);
+      return c.json(configured);
     });
     app.post("/api/management/v1/catalog/create/preview", async (c) => {
       const { authority } = await ownerAuth.authorizeManagement(
@@ -311,7 +312,8 @@ async function start() {
         true,
       );
       const input: unknown = await c.req.json();
-      return c.json(await installation.catalog.create(authority, input));
+      const created = await installation.catalog.create(authority, input);
+      return c.json(created);
     });
     app.post("/api/management/v1/catalog/local/fork", async (c) => {
       const { authority } = await ownerAuth.authorizeManagement(
@@ -319,7 +321,8 @@ async function start() {
         true,
       );
       const input: unknown = await c.req.json();
-      return c.json(await installation.catalog.fork(authority, input));
+      const forked = await installation.catalog.fork(authority, input);
+      return c.json(forked);
     });
     app.post("/api/management/v1/catalog/local/withdraw", async (c) => {
       const { authority } = await ownerAuth.authorizeManagement(
@@ -348,9 +351,11 @@ async function start() {
       };
       c.env.outgoing.once("close", closed);
       try {
-        return c.json(
-          await installation.catalog.refresh(authority, cancellation.signal),
+        const refreshed = await installation.catalog.refresh(
+          authority,
+          cancellation.signal,
         );
+        return c.json(refreshed);
       } finally {
         c.env.outgoing.off("close", closed);
       }

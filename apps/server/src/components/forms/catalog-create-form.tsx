@@ -1,7 +1,15 @@
 import { useForm } from "@tanstack/react-form";
 import { inputValidators } from "../../server-fns";
+import { Checkbox } from "../ui/checkbox";
 import { Field, FieldError, FieldGroup, FieldLabel } from "../ui/field";
 import { Input } from "../ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "../ui/select";
 
 const schema = inputValidators.catalog.createForm;
 type InputValue = typeof schema._input;
@@ -87,23 +95,25 @@ export function CatalogCreateForm({
                 <FieldLabel htmlFor={`${id}-network`}>
                   Network permission
                 </FieldLabel>
-                <select
-                  id={`${id}-network`}
+                <Select
                   value={field.state.value}
                   disabled={pending}
-                  onChange={(event) => {
+                  onValueChange={(value) => {
                     return field.handleChange(
-                      event.target.value === "internal" ? "internal" : "public",
+                      value === "internal" ? "internal" : "public",
                     );
                   }}
-                  onBlur={field.handleBlur}
-                  className="h-9 rounded border px-3"
                 >
-                  <option value="public">Public addresses</option>
-                  <option value="internal">
-                    Explicit internal destination permission
-                  </option>
-                </select>
+                  <SelectTrigger id={`${id}-network`} onBlur={field.handleBlur}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="public">Public addresses</SelectItem>
+                    <SelectItem value="internal">
+                      Explicit internal destination permission
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
               </Field>
             );
           }}
@@ -121,18 +131,15 @@ export function CatalogCreateForm({
             <form.Field key={name} name={name}>
               {(field) => {
                 return (
-                  <Field>
-                    <label className="flex items-center gap-2">
-                      <input
-                        type="checkbox"
-                        checked={field.state.value}
-                        disabled={pending}
-                        onChange={(event) =>
-                          field.handleChange(event.target.checked)
-                        }
-                      />
-                      {label}
-                    </label>
+                  <Field orientation="horizontal">
+                    <Checkbox
+                      id={`${id}-${name}`}
+                      checked={field.state.value}
+                      disabled={pending}
+                      onCheckedChange={field.handleChange}
+                      onBlur={field.handleBlur}
+                    />
+                    <FieldLabel htmlFor={`${id}-${name}`}>{label}</FieldLabel>
                   </Field>
                 );
               }}

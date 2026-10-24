@@ -53,6 +53,23 @@ export const upstreamOAuthSetupSchema = z.strictObject({
     .max(8)
     .default([]),
 });
+export function supportsOAuthSetupValues(
+  setup: Pick<
+    z.infer<typeof upstreamOAuthSetupSchema>,
+    "authorizationParameters" | "ignoredCallbackParameters" | "scopes"
+  >,
+) {
+  const reserved =
+    /^(response_type|client_id|redirect_uri|scope|state|code_challenge|code_challenge_method|resource|iss|code|error|error_description|error_uri)$/i;
+  return (
+    !Object.keys(setup.authorizationParameters).some((name) =>
+      reserved.test(name),
+    ) &&
+    !setup.ignoredCallbackParameters.some((name) => reserved.test(name)) &&
+    new Set(setup.scopes).size === setup.scopes.length &&
+    !setup.scopes.some((scope) => /["\\]/.test(scope))
+  );
+}
 export const upstreamOAuthConfigureSchema = z.strictObject({
   id: z.uuid(),
   revision: z.int().positive(),

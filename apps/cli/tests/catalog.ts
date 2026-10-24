@@ -130,37 +130,19 @@ export async function catalogFixture() {
       } = {},
     ) {
       const now = Math.floor(Date.now() / 1000) * 1000;
-      const payload = Buffer.from(
-        JSON.stringify({
-          schemaVersion: 1,
-          catalogId: options.catalogId ?? "controlled",
-          sequence,
-          issuedAt:
-            options.issuedAt ??
-            new Date(now).toISOString().replace(".000Z", "Z"),
-          expiresAt:
-            options.expiresAt ??
-            new Date(now + 86400000).toISOString().replace(".000Z", "Z"),
-          definitions,
-          tombstones,
-        }),
-      );
-      body = JSON.stringify({
-        formatVersion: 1,
-        payload: payload.toString("base64url"),
-        signatures: (options.keys ?? [key]).map((signer) => {
-          return {
-            keyId: signer.keyId,
-            signature: sign(
-              null,
-              Buffer.concat([Buffer.from("patchbay.catalog.v1\0"), payload]),
-              signer.privateKey,
-            ).toString("base64url"),
-          };
-        }),
+      const payload = JSON.stringify({
+        schemaVersion: 1,
+        catalogId: options.catalogId ?? "controlled",
+        sequence,
+        issuedAt:
+          options.issuedAt ?? new Date(now).toISOString().replace(".000Z", "Z"),
+        expiresAt:
+          options.expiresAt ??
+          new Date(now + 86400000).toISOString().replace(".000Z", "Z"),
+        definitions,
+        tombstones,
       });
-      status = 200;
-      return body;
+      return fixture.signPayload(payload, options.keys ?? [key]);
     },
     close() {
       this.release();

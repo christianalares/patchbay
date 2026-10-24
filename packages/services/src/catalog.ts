@@ -6,6 +6,7 @@ import {
   catalogLocalWithdrawSchema,
   catalogLocalWriteSchema,
   catalogOAuthPublicSetup,
+  type catalogSelectionSchema,
   catalogSourcePreviewSchema,
   catalogSourceWriteSchema,
 } from "@patchbay/contracts";
@@ -16,6 +17,7 @@ import { catalogSeed } from "./catalog-seed.js";
 import {
   type CatalogHistory,
   type CatalogProvider,
+  catalogCandidate,
   catalogEntry,
   emptyCatalog,
 } from "./catalog-state.js";
@@ -139,8 +141,12 @@ export function createCatalogService(
     }
     const delay = Math.max(0, (state.nextAttemptAt ?? Date.now()) - Date.now());
     timer = setTimeout(
-      () => {
-        void refresh(undefined, false).catch(() => undefined);
+      async () => {
+        const [error] = await tryCatch(() => refresh(undefined, false));
+        if (error) {
+          // The refresh operation records its safe failure and schedules the next check.
+          return;
+        }
       },
       Math.min(delay, 2_147_483_647),
     );
@@ -414,25 +420,10 @@ export function createCatalogService(
     return running;
   }
   function select(
-    input: {
-      origin: string;
-      providerId: string;
-      revision: number;
-      digest: string;
-    },
+    input: typeof catalogSelectionSchema._output,
     acknowledgeStale: boolean,
   ) {
-    const remote = Object.entries(state.histories).find(
-      ([, source]) => source.origin === input.origin,
-    );
-    const provider =
-      input.origin === "local"
-        ? catalogEntry(state.local, input.providerId)
-        : input.origin === "bundled"
-          ? catalogEntry(state.bundled, input.providerId)
-          : remote
-            ? catalogEntry(remote[1].providers, input.providerId)
-            : undefined;
+    const { remote, provider } = catalogCandidate(state, input);
     if (
       !provider?.definition ||
       provider.status !== "compatible" ||
@@ -543,7 +534,7 @@ export function createCatalogService(
       const revalidate = async (providers: Record<string, CatalogProvider>) => {
         const checked = { ...providers };
         for (const [id, provider] of Object.entries(providers)) {
-          if (!provider.definition || provider.status === "withdrawn") {
+          if (!provider.definitionJson || provider.status === "withdrawn") {
             continue;
           }
           const [error, received] = await tryCatch(() => {
@@ -573,20 +564,28 @@ export function createCatalogService(
       const bundled = await revalidate(state.bundled);
       const histories = { ...state.histories };
       for (const [id, history] of Object.entries(histories)) {
+        const providers = await revalidate(history.providers);
         histories[id] = {
           ...history,
-          providers: await revalidate(history.providers),
+          providers,
         };
       }
-      const seed = await catalogJob<{ digest: string }>(
-        { kind: "seedDigest", value: catalogSeed.definitions },
-        signal,
-      );
-      for (const value of catalogSeed.definitions) {
-        const received = await catalogJob<ValidatedDefinition>(
-          { kind: "definition", value },
+      const [seedError, seed] = await tryCatch(() => {
+        return catalogJob<{ digest: string }>(
+          { kind: "seedDigest", value: catalogSeed.definitions },
           signal,
         );
+      });
+      for (const value of seedError ? [] : catalogSeed.definitions) {
+        const [entryError, received] = await tryCatch(() => {
+          return catalogJob<ValidatedDefinition>(
+            { kind: "definition", value },
+            signal,
+          );
+        });
+        if (entryError || !seed) {
+          continue;
+        }
         const prior = bundled[received.providerId];
         if (
           !received.definition ||
@@ -906,12 +905,12 @@ export function createCatalogService(
         );
       }
       const source = parsed.data.source;
-      const histories = { ...state.histories };
       const observed = source
-        ? catalogEntry(histories, source.catalogId)
+        ? catalogEntry(state.histories, source.catalogId)
         : undefined;
+      let reviewed = observed;
       if (source) {
-        const existing = catalogEntry(histories, source.catalogId);
+        const existing = observed;
         let trusted = false;
         if (existing?.envelope) {
           const [error] = await tryCatch(() => {
@@ -926,7 +925,7 @@ export function createCatalogService(
           });
           trusted = !error;
         }
-        histories[source.catalogId] = existing
+        reviewed = existing
           ? { ...existing, trusted }
           : {
               origin: randomUUID(),
@@ -957,7 +956,10 @@ export function createCatalogService(
         ...state,
         revision: state.revision + 1,
         source,
-        histories,
+        histories:
+          source && reviewed
+            ? { ...state.histories, [source.catalogId]: reviewed }
+            : state.histories,
         nextAttemptAt: source?.enabled
           ? (state.nextAttemptAt ??
             Date.now() + 6 * 60 * 60_000 + randomInt(300_001))

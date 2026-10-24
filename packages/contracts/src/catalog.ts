@@ -4,7 +4,10 @@ import {
   oauthGuidanceContentsSchema,
   oauthGuidanceLinkSchema,
 } from "./oauth-guidance.js";
-import { upstreamOAuthSetupSchema } from "./upstream-oauth.js";
+import {
+  supportsOAuthSetupValues,
+  upstreamOAuthSetupSchema,
+} from "./upstream-oauth.js";
 
 export const catalogSlugSchema = z
   .string()
@@ -56,7 +59,8 @@ export const catalogOAuthSchema = upstreamOAuthSetupSchema
     authorizationEndpoint: targetUrl,
     tokenEndpoint: targetUrl,
     registrationEndpoint: targetUrl.optional(),
-  });
+  })
+  .refine(supportsOAuthSetupValues);
 const authentication = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("none") }),
   z.strictObject({ type: z.literal("bearer") }),
