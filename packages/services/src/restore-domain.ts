@@ -227,9 +227,14 @@ export async function validateRestoreDomain(database: Database.Database) {
   }
   for (const attempt of db.select().from(consumerAttempt).all()) {
     z.uuid().parse(attempt.id);
-    z.enum(["enroll", "register", "authorize", "token", "revoke"]).parse(
-      attempt.purpose,
-    );
+    z.enum([
+      "enroll",
+      "register",
+      "authorize",
+      "token",
+      "revoke",
+      "tool-call",
+    ]).parse(attempt.purpose);
     z.string().min(1).max(512).parse(attempt.peer);
     z.uuid().nullable().parse(attempt.groupId);
   }
