@@ -244,6 +244,15 @@ overlapped tests. Original report SHA-256 values are Standards
 `d0273835f1cca09741127db579b532ab28a86686792f6e6dd062e3609abf0c53`
 and Spec `0568aa4a5260153057997f666a88086e2d5c1163978ad08998c1eb44374e74ea`.
 
-Committed correction checkpoint, exact-delta followups and final complete root
-`pnpm test`, including the existing cold/fresh-install cache regression, remain
-pending. No final gate is claimed by focused checks.
+The clean correction checkpoint is
+`6bc2d3c5f4c10611ad7a6793285ddf604ac7d349`. The complete focused run passed30/30
+in2.7m; build elapsed240ms. Both original actual-tool reviewers inspected the
+exact committed delta from `ba2b8b9`, retaining their original obligations, before
+the final full-suite run. Reports remain separate and verbatim:
+[Standards follow-up](t12-review-standards-followup.md),
+[Spec follow-up](t12-review-spec-followup.md). Standards confirms both documented
+groups and the duplication judgment resolved, with zero new findings. Spec
+confirms both P2s resolved, with zero unresolved/new findings or scope creep.
+
+The final complete root `pnpm test`, including the existing cold/fresh-install
+cache regression, is next. No final gate is claimed by focused/source review.
