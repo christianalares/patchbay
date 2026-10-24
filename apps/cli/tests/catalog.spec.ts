@@ -109,14 +109,21 @@ test("cache validation budget cannot block startup and transient quarantine is r
 
 test("source selection preserves another origin's concurrently accepted cache and replay floor", async ({
   installation,
-}) => {
+}, testInfo) => {
   test.setTimeout(90_000);
+  const { mkdir, readFile, writeFile } = await import("node:fs/promises");
+  const { join } = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
   const app = await catalogHarness(installation);
   const secondary = await catalogFixture();
+  let server = app.server;
+  const gate = join(installation.directory, "worker-event-gate");
+  const release = join(gate, "release");
+  await mkdir(gate);
   try {
     const initial = await app.request();
     const originalOrigin = initial.body.source.origin;
-    const large = Array.from({ length: 80 }, (_, index) => {
+    const large = Array.from({ length: 8 }, (_, index) => {
       const value = definition(`cached-${index}`);
       return {
         ...value,
@@ -151,6 +158,30 @@ test("source selection preserves another origin's concurrently accepted cache an
       `secondary refresh: ${JSON.stringify(secondRefresh.body)}`,
     ).toBe(200);
     await app.configure(app.configuration);
+    await server.stop();
+    const preload = fileURLToPath(
+      new URL("./fixtures/worker-event-gate.mjs", import.meta.url),
+    );
+    server = installation.launch(
+      [
+        "serve",
+        "--data-dir",
+        installation.dataDir,
+        "--port",
+        String(installation.port),
+        "--origin",
+        installation.url,
+        "--dev-consumer-oauth",
+        "--dev-catalog",
+      ],
+      false,
+      undefined,
+      {
+        NODE_OPTIONS: `--import ${preload}`,
+        WORKER_EVENT_GATE_DIRECTORY: gate,
+      },
+    );
+    await server.ready();
     const active = await app.request();
     const sourceInput = {
       revision: active.body.source.revision,
@@ -159,15 +190,9 @@ test("source selection preserves another origin's concurrently accepted cache an
     const preview = await app.request("/source/preview", sourceInput);
     app.source.snapshot(42, [definition("notes", 2)]);
     await installation.advanceClock(61_000);
-    const count = app.source.traffic.length;
     const order: string[] = [];
-    const refreshing = app.request("/refresh", {}).then((response) => {
-      order.push("refresh");
-      return response;
-    });
-    await expect
-      .poll(() => app.source.traffic.length, { intervals: [1] })
-      .toBe(count + 1);
+    const synchronization: string[] = [];
+    await writeFile(join(gate, "armed"), "");
     const selecting = app
       .request("/source", {
         ...sourceInput,
@@ -177,16 +202,69 @@ test("source selection preserves another origin's concurrently accepted cache an
         order.push("selection");
         return response;
       });
-    const [refreshed, selected] = await Promise.all([refreshing, selecting]);
-    expect(
-      refreshed.status,
-      `concurrent refresh: ${JSON.stringify(refreshed.body)}`,
-    ).toBe(200);
+    // The gate observes only real serialized message size, never operation kinds
+    // or application state. The public refresh must commit while selection waits.
+    let held: unknown;
+    try {
+      await expect
+        .poll(
+          async () => {
+            const [error, contents] = await tryCatch(() =>
+              readFile(join(gate, "held.json"), "utf8"),
+            );
+            if (error) {
+              return false;
+            }
+            held = JSON.parse(contents);
+            return true;
+          },
+          { intervals: [1], timeout: 5_000 },
+        )
+        .toBe(true);
+      synchronization.push("held");
+      const refreshed = await app.request("/refresh", {});
+      order.push("refresh");
+      expect(
+        refreshed.status,
+        `concurrent refresh: ${JSON.stringify(refreshed.body)}`,
+      ).toBe(200);
+      synchronization.push("refresh200");
+    } finally {
+      await writeFile(release, "");
+      synchronization.push("release");
+    }
+    const selected = await selecting;
     expect(
       selected.status,
       `concurrent selection: ${JSON.stringify(selected.body)}`,
     ).toBe(200);
+    synchronization.push("selection200");
     expect(order).toEqual(["refresh", "selection"]);
+    const releasedContents = await readFile(
+      join(gate, "released.json"),
+      "utf8",
+    );
+    const released = JSON.parse(releasedContents);
+    const receipt = testInfo.outputPath("worker-event-gate.json");
+    await writeFile(
+      receipt,
+      JSON.stringify({ held, released, order, synchronization }, null, 2),
+    );
+    await testInfo.attach("worker-event-gate", {
+      path: receipt,
+      contentType: "application/json",
+    });
+    expect(held).toMatchObject({ bytes: expect.any(Number) });
+    expect(released).toMatchObject({
+      reason: "released",
+      events: ["message", "exit"],
+    });
+    expect(synchronization).toEqual([
+      "held",
+      "refresh200",
+      "release",
+      "selection200",
+    ]);
     const after = await app.request();
     expect(
       after.body.providers.find(
@@ -202,6 +280,8 @@ test("source selection preserves another origin's concurrently accepted cache an
     const preserved = await app.request();
     expect(preserved.body.source.sequence).toBe(42);
   } finally {
+    await writeFile(release, "");
+    await server.stop();
     await secondary.close();
     await app.close();
   }
