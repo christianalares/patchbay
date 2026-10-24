@@ -148,7 +148,7 @@ test("quiet history expires at exactly thirty days and retains newer records thr
   installation,
   page,
 }) => {
-  const began = Date.UTC(2026, 9, 24, 12);
+  const began = Date.now();
   await installation.freezeClock(began);
   const h = await activityHarness(installation, page);
   try {
@@ -475,12 +475,15 @@ test("time filters compare instants across equivalent ISO fractional precision",
   installation,
   page,
 }) => {
-  await installation.freezeClock(Date.UTC(2026, 9, 24, 12, 0, 0, 100));
+  const began = Math.floor(Date.now() / 1000) * 1000 + 100;
+  const preciseInstant = new Date(began).toISOString();
+  const shorterInstant = preciseInstant.replace(".100Z", ".1Z");
+  await installation.freezeClock(began);
   const h = await activityHarness(installation, page);
   try {
     await h.call();
     const exact = await h.history(
-      "?from=2026-10-24T12%3A00%3A00.1Z&to=2026-10-24T12%3A00%3A00.100Z",
+      `?from=${encodeURIComponent(shorterInstant)}&to=${encodeURIComponent(preciseInstant)}`,
     );
     expect(exact.items).toHaveLength(1);
   } finally {
@@ -757,7 +760,10 @@ test("same-time keyset pages cover each record once and all exact-identity filte
   installation,
   page,
 }) => {
-  await installation.freezeClock(Date.UTC(2026, 9, 24, 12));
+  const began = Math.floor(Date.now() / 1000) * 1000;
+  const preciseInstant = new Date(began).toISOString();
+  const shorterInstant = preciseInstant.replace(".000Z", "Z");
+  await installation.freezeClock(began);
   const h = await activityHarness(installation, page);
   try {
     for (let call = 0; call < 3; call++) {
@@ -775,7 +781,7 @@ test("same-time keyset pages cover each record once and all exact-identity filte
     expect(third.nextCursor).toBeUndefined();
     const authorizationId = first.items[0].authorizationId;
     const filtered = await h.history(
-      `?authorizationId=${authorizationId}&toolId=${h.item.toolId}&outcome=success&from=2026-10-24T12%3A00%3A00Z&to=2026-10-24T12%3A00%3A00.000Z&limit=100`,
+      `?authorizationId=${authorizationId}&toolId=${h.item.toolId}&outcome=success&from=${encodeURIComponent(shorterInstant)}&to=${encodeURIComponent(preciseInstant)}&limit=100`,
     );
     expect(filtered.items).toHaveLength(3);
     const absent = await h.history(
