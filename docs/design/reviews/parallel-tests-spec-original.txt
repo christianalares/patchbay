@@ -1,0 +1,7 @@
+Spec findings: **0**.
+
+The change matches the request to “safely run independent tests in parallel”: two file workers, sequential tests within each file, and documented isolation and serial fallback. Assertions remain unchanged, and no product implementation was added.
+
+The read-only audit found no concrete cross-file shared-state blocker: installations use private temporary directories, subprocess environments and working directories; fixtures use ephemeral ports; artifacts use Playwright output paths.
+
+Full execution with two workers remains pending, so runtime stability and speedup are not yet verified.
