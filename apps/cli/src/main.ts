@@ -8,6 +8,7 @@ import { isOperationError, OperationError, tryCatch } from "@patchbay/utils";
 import { accessGroupCommand } from "./access-group-command.js";
 import { activityCommand } from "./activity-command.js";
 import { authCommand } from "./auth-command.js";
+import { backupCommand } from "./backup-command.js";
 import { catalogCommand } from "./catalog-command.js";
 import { connectionCommand } from "./connection-command.js";
 import { consumerCommand } from "./consumer-command.js";
@@ -27,6 +28,8 @@ async function main() {
   ) {
     process.stdout.write(`Patchbay — start and inspect one installation
 
+  patchbay backup export --url URL|--profile NAME --output NEW_PRIVATE_FILE [--backup-secret-stdin|--backup-secret-file PATH] [--password-stdin|--password-file PATH] [--json]
+  patchbay backup export --data-dir PATH --output NEW_PRIVATE_FILE [--origin URL] [--backup-secret-stdin|--backup-secret-file PATH] [--json]
   patchbay catalog list|source-preview|source-set|refresh|create-preview|create|fork|withdraw --profile NAME [--input-stdin] [--json]
   patchbay catalog setup-guidance|setup-prompt --profile NAME --input-stdin [--json]
   patchbay catalog update-preview|update-prepare|update-apply|update-cancel --profile NAME --input-stdin [--json]
@@ -59,6 +62,22 @@ PATCHBAY_ORIGIN provide defaults; explicit flags take precedence.
 A non-loopback host requires an explicit origin. Keep data on durable storage.
 status reads the live server and never opens its database. JSON failures go to
 stderr with a nonzero exit code. Native service management is tracked in #33.
+
+Backup export encrypts a complete committed SQLite snapshot, installation key
+and published identity. Keep its separate 16–1024 UTF-8-byte secret safe: no
+reset, hint or escrow exists. Hidden export prompts confirm the backup secret.
+Private secret files require owned regular single-link mode0600 files in private
+storage. One terminal LF/CRLF is framing; spaces and Unicode are preserved.
+Never put the backup secret or Owner password in argv or environment variables.
+Two secret inputs cannot consume stdin together. Online export also requires a
+Management Credential and the current Owner password on that request. --output
+selects only a local new private file, never a server path. No backup is overwritten.
+Online capture closes new mutation/tool handoffs briefly; status stays responsive.
+Already dispatched provider work may finish once. Export never retries a tool.
+For large/busy installations stop the server and export using its private data
+and exclusive lock. --origin supplies recovery metadata only when needed for an
+older/setup-only installation; hosting still uses serve configuration. Restore
+requires fresh authority and provider/catalog repair; implementation is #32.
 
 Owner recovery is local: stop Patchbay, run owner recover against its private
 data directory, restart with that same directory, then sign in at /login.
@@ -175,6 +194,11 @@ and erases locally; an outage reports unconfirmed remote revocation. After a
 crashed process, inspect its private .PROFILE.lock file before removing that
 lock; an uncertain refresh requires consumer logout/login, never token replay.
 `);
+    return;
+  }
+
+  if (command === "backup") {
+    await backupCommand(args);
     return;
   }
 

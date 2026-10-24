@@ -322,6 +322,86 @@ export async function managementClient(flags: TargetFlags) {
     profile = saved;
   }
   return {
+    async backup(input: unknown, signal: AbortSignal) {
+      const status = await publicStatus(profile.origin);
+      if (status.installationId !== profile.installationId) {
+        throw new OperationError(
+          "INSTALLATION_CHANGED",
+          "The target installation changed. Enroll again after checking its identity.",
+        );
+      }
+      const response = await fetch(
+        `${profile.origin}/api/management/v1/backup/export`,
+        {
+          method: "POST",
+          redirect: "manual",
+          headers: {
+            Authorization: `Bearer ${profile.token}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(input),
+          signal,
+        },
+      );
+      if (!response.ok) {
+        const [error, input] = await tryCatch(
+          (): Promise<unknown> => response.json(),
+        );
+        const failure = error ? null : failureSchema.safeParse(input);
+        const code =
+          failure?.success && /^[A-Z_]{1,64}$/.test(failure.data.error.code)
+            ? failure.data.error.code
+            : "BACKUP_FAILED";
+        throw new OperationError(
+          code,
+          code === "INVALID_CREDENTIALS"
+            ? "The current Owner password is incorrect."
+            : code === "UNAUTHORIZED"
+              ? "Enroll a current Management Credential from Settings → CLI access."
+              : "Backup export did not complete. Check authority/private storage; for a large or busy installation, stop it and use local export. Retry explicitly, at most once per minute online.",
+        );
+      }
+      if (
+        response.headers.get("content-type") !== "application/octet-stream" ||
+        !response.body
+      ) {
+        throw new OperationError(
+          "BACKUP_INVALID",
+          "The target did not return an encrypted backup.",
+        );
+      }
+      const receipt = z
+        .strictObject({
+          exportId: z.uuid(),
+          snapshotTime: z.iso.datetime(),
+          byteCount: z
+            .number()
+            .int()
+            .min(64)
+            .max(1024 ** 3 + 128 * 1024),
+        })
+        .safeParse({
+          exportId: response.headers.get("x-patchbay-export-id"),
+          snapshotTime: response.headers.get("x-patchbay-snapshot-time"),
+          byteCount: Number(response.headers.get("content-length")),
+        });
+      if (!receipt.success) {
+        await response.body.cancel();
+        throw new OperationError(
+          "BACKUP_INVALID",
+          "The target returned invalid encrypted-backup framing.",
+        );
+      }
+      return {
+        body: response.body,
+        receipt: {
+          ...receipt.data,
+          completed: true,
+          formatVersion: 1,
+          producerVersion: "0.1.0",
+        },
+      };
+    },
     importCatalog(path: string, document: string) {
       return authenticatedRequest(profile, path, "POST", undefined, document);
     },

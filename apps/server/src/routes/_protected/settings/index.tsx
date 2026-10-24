@@ -21,6 +21,7 @@ export const Route = createFileRoute("/_protected/settings/")({
 });
 function Settings() {
   const navigate = useNavigate();
+  const backupQuery = useSuspenseQuery(queryOptions.backup.status());
   const ownerQuery = useSuspenseQuery(queryOptions.owner.current());
   const credentialsQuery = useSuspenseQuery(queryOptions.management.list());
   const createCredentialMutation = useMutation(
@@ -44,6 +45,63 @@ function Settings() {
           Manage Owner access and the credentials used by your CLI.
         </p>
       </div>
+      <Card>
+        <CardContent className="space-y-4">
+          <h2 className="text-xl font-semibold">
+            Encrypted installation backup
+          </h2>
+          <p role="status" className="text-sm text-muted-foreground">
+            {backupQuery.data.busy
+              ? "An export is in progress."
+              : "Encrypted CLI export is available."}{" "}
+            Format {backupQuery.data.formatVersion} · Patchbay{" "}
+            {backupQuery.data.producerVersion}.
+          </p>
+          <p className="text-sm">
+            Enroll a Management Credential in CLI access below, then run:
+          </p>
+          <pre className="max-w-full overflow-x-auto rounded-md bg-muted p-3 text-xs">
+            <code>
+              patchbay backup export --url {backupQuery.data.origin} --profile
+              laptop --output NEW_PRIVATE_FILE
+            </code>
+          </pre>
+          <p className="text-sm text-muted-foreground">
+            Choose a new file in an owned private directory. The CLI prompts for
+            your current Owner password and a separate backup secret. Both are
+            hidden; the backup secret is confirmed. For scripts, use separate
+            private --password-file and --backup-secret-file inputs. Secrets
+            never belong in arguments or environment variables.
+          </p>
+          <p className="text-sm text-muted-foreground">
+            No backup secret reset or escrow is available. Keep a strong unique
+            secret separately from the encrypted artifact; losing either
+            prevents recovery. Each online start is limited to once per minute.
+          </p>
+          <p className="text-sm text-muted-foreground">
+            Export briefly pauses new credential and configuration changes and
+            tool handoffs while taking a committed snapshot. The receipt records
+            its snapshot time. Provider effects and token rotations outside that
+            committed boundary cannot be rolled back; Activity may finish after
+            the snapshot.
+          </p>
+          <p className="text-sm text-muted-foreground">
+            For a large or busy installation, stop its server and run{" "}
+            <code>
+              patchbay backup export --data-dir PATH --output NEW_PRIVATE_FILE
+            </code>{" "}
+            on its host. The private installation lock prevents simultaneous
+            ownership.
+          </p>
+          <p className="text-sm text-muted-foreground">
+            Every restore requires fresh Owner and consumer authority, Access
+            Group review, provider reconnection or credential review, and
+            catalog trust review. Moving origins also needs new client targets
+            and provider callback registration. Restore is not yet available;
+            keep the original private installation and your backup secret safe.
+          </p>
+        </CardContent>
+      </Card>
       <OAuthClientManagement />
       <Card>
         <CardContent className="space-y-5">
@@ -74,7 +132,8 @@ function Settings() {
               <p className="text-sm">
                 Run{" "}
                 <code>
-                  patchbay auth login --url {locationOrigin()} --profile laptop
+                  patchbay auth login --url {backupQuery.data.origin} --profile
+                  laptop
                 </code>{" "}
                 and paste the credential into its hidden prompt.
               </p>
@@ -223,7 +282,4 @@ function Settings() {
       </Card>
     </main>
   );
-}
-function locationOrigin() {
-  return typeof window === "undefined" ? "YOUR_ORIGIN" : window.location.origin;
 }

@@ -18,7 +18,7 @@ import { tryCatch } from "@patchbay/utils";
 import { test as base, expect } from "@playwright/test";
 import Database from "better-sqlite3";
 
-const cli =
+export const installationCliPath =
   process.env.PATCHBAY_TEST_CLI ??
   fileURLToPath(new URL("../dist/main.js", import.meta.url));
 
@@ -90,10 +90,10 @@ export async function createInstallation() {
           `ulimit -f ${typeof limitFileWrites === "number" ? limitFileWrites : 1}; exec "$@"`,
           "patchbay-write-fault",
           process.execPath,
-          cli,
+          installationCliPath,
           ...args,
         ]
-      : [cli, ...args];
+      : [installationCliPath, ...args];
     const child = spawn(command, commandArgs, {
       cwd: directory,
       env,

@@ -15,6 +15,7 @@ import { and, eq } from "drizzle-orm";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import { z } from "zod";
 import { pruneActivity } from "./activity.js";
+import type { BackupFence } from "./backup-fence.js";
 import { connectionSecretStore } from "./connection-secret.js";
 import type { createConsumerService } from "./consumer.js";
 import { invokeOpenapiTool } from "./openapi-invocation.js";
@@ -73,8 +74,9 @@ export function createConsumerToolService(
   upstreamOAuth: ReturnType<
     typeof import("./upstream-oauth.js").createUpstreamOAuthService
   >,
+  work: BackupFence,
 ) {
-  const execution = createToolExecution(db, consumer.coordinator);
+  const execution = createToolExecution(db, consumer.coordinator, work);
   const secrets = connectionSecretStore(key, installationId);
   function authority(context: ConsumerToolAuthority) {
     const saved = consumer.binding(context.authorizationId);
@@ -164,6 +166,7 @@ export function createConsumerToolService(
     ) {
       return;
     }
+    await work.beforeCredentialCompletion();
     await consumer.coordinator.run(() => {
       db.update(connection)
         .set({ credentialStatus: "reauth-required" })
@@ -550,6 +553,7 @@ export function createConsumerToolService(
                 ) {
                   throw changed();
                 }
+                work.assertAdmission();
                 assertLive();
                 markDispatched();
                 return { response: start() };
@@ -594,105 +598,115 @@ export function createConsumerToolService(
       input: unknown,
       signal: AbortSignal,
     ) {
-      const authorization = authority(context);
-      const target = z
-        .object({ connectionId: z.uuid(), toolId: z.uuid() })
-        .safeParse(input);
-      // Resolve display metadata only through the same verified permission check.
-      // Guessed/unavailable IDs never trigger a broader catalog lookup.
-      const [targetError, savedTarget] = await tryCatch(() => {
-        return target.success
-          ? permitted(context, target.data.connectionId, target.data.toolId)
-          : null;
-      });
-      const groupName =
-        consumer.currentGroup(authorization.groupId)?.name ?? null;
-      const startedAt = Date.now();
-      const [error, result] = await tryCatch(() => {
-        return execution.run(context.authorizationId, signal, (live) => {
-          return operations.call(
-            context,
-            input,
-            live.signal,
-            live.deadline,
-            live.assertCurrent,
-            live.markDispatched,
-          );
-        });
-      });
-      const code =
-        error && isOperationError(error)
-          ? error.code
-          : error
-            ? "INTERNAL_ERROR"
+      const releaseCompletion = work.reserveCompletion();
+      try {
+        const authorization = authority(context);
+        const target = z
+          .object({ connectionId: z.uuid(), toolId: z.uuid() })
+          .safeParse(input);
+        // Resolve display metadata only through the same verified permission check.
+        // Guessed/unavailable IDs never trigger a broader catalog lookup.
+        const [targetError, savedTarget] = await tryCatch(() => {
+          return target.success
+            ? permitted(context, target.data.connectionId, target.data.toolId)
             : null;
-      const resolvedTarget =
-        !targetError && code !== "TOOL_UNAVAILABLE" ? savedTarget : null;
-      const uncertain =
-        error !== null &&
-        "mayHaveExecuted" in error &&
-        error.mayHaveExecuted === true;
-      const correlationId =
-        error &&
-        "correlationId" in error &&
-        typeof error.correlationId === "string"
-          ? error.correlationId
-          : randomUUID();
-      const [outcomeError] = await tryCatch(() => {
-        db.transaction(() => {
-          pruneActivity(db);
-          db.insert(toolCallOutcome)
-            .values({
-              id: correlationId,
-              startedAt,
-              groupId: authorization.groupId,
-              authorizationId: authorization.id,
-              groupName,
-              clientLabel: authorization.label,
-              connectionId: target.success ? target.data.connectionId : null,
-              connectionName: resolvedTarget?.saved.name ?? null,
-              toolId: target.success ? target.data.toolId : null,
-              toolName: resolvedTarget?.tool?.name ?? null,
-              code,
-              durationMs: Math.max(0, Date.now() - startedAt),
-              mayHaveExecuted: uncertain,
-              outcome: uncertain
-                ? "unknown-after-dispatch"
-                : code === "CALL_CANCELLED"
-                  ? "cancelled"
-                  : code === "CALL_TIMEOUT"
-                    ? "timed-out"
-                    : code &&
-                        [
-                          "TOOL_UNAVAILABLE",
-                          "INPUT_INVALID",
-                          "TOOL_DEFINITION_CHANGED",
-                          "SERVER_BUSY",
-                          "SERVER_STOPPING",
-                        ].includes(code)
-                      ? "denied"
-                      : error
-                        ? "provider-error"
-                        : result.isError
-                          ? "tool-error"
-                          : "success",
-            })
-            .run();
         });
-      });
-      if (outcomeError) {
-        throw Object.assign(
-          new OperationError(
-            "INTERNAL_ERROR",
-            "Call metadata could not be saved. Inspect provider state before retrying.",
-          ),
-          { correlationId, mayHaveExecuted: uncertain || error === null },
+        const groupName =
+          consumer.currentGroup(authorization.groupId)?.name ?? null;
+        const startedAt = Date.now();
+        const [error, result] = await tryCatch(() => {
+          return execution.run(context.authorizationId, signal, (live) => {
+            return operations.call(
+              context,
+              input,
+              live.signal,
+              live.deadline,
+              live.assertCurrent,
+              live.markDispatched,
+            );
+          });
+        });
+        const code =
+          error && isOperationError(error)
+            ? error.code
+            : error
+              ? "INTERNAL_ERROR"
+              : null;
+        const resolvedTarget =
+          !targetError && code !== "TOOL_UNAVAILABLE" ? savedTarget : null;
+        const uncertain =
+          error !== null &&
+          "mayHaveExecuted" in error &&
+          error.mayHaveExecuted === true;
+        const correlationId =
+          error &&
+          "correlationId" in error &&
+          typeof error.correlationId === "string"
+            ? error.correlationId
+            : randomUUID();
+        const [outcomeError] = await tryCatch(() =>
+          work.completeActivity(() => {
+            db.transaction(() => {
+              pruneActivity(db);
+              db.insert(toolCallOutcome)
+                .values({
+                  id: correlationId,
+                  startedAt,
+                  groupId: authorization.groupId,
+                  authorizationId: authorization.id,
+                  groupName,
+                  clientLabel: authorization.label,
+                  connectionId: target.success
+                    ? target.data.connectionId
+                    : null,
+                  connectionName: resolvedTarget?.saved.name ?? null,
+                  toolId: target.success ? target.data.toolId : null,
+                  toolName: resolvedTarget?.tool?.name ?? null,
+                  code,
+                  durationMs: Math.max(0, Date.now() - startedAt),
+                  mayHaveExecuted: uncertain,
+                  outcome: uncertain
+                    ? "unknown-after-dispatch"
+                    : code === "CALL_CANCELLED"
+                      ? "cancelled"
+                      : code === "CALL_TIMEOUT"
+                        ? "timed-out"
+                        : code &&
+                            [
+                              "TOOL_UNAVAILABLE",
+                              "INPUT_INVALID",
+                              "TOOL_DEFINITION_CHANGED",
+                              "SERVER_BUSY",
+                              "SERVER_STOPPING",
+                              "BACKUP_BUSY",
+                            ].includes(code)
+                          ? "denied"
+                          : error
+                            ? "provider-error"
+                            : result.isError
+                              ? "tool-error"
+                              : "success",
+                })
+                .run();
+            });
+          }),
         );
+        if (outcomeError) {
+          throw Object.assign(
+            new OperationError(
+              "INTERNAL_ERROR",
+              "Call metadata could not be saved. Inspect provider state before retrying.",
+            ),
+            { correlationId, mayHaveExecuted: uncertain || error === null },
+          );
+        }
+        if (error) {
+          throw Object.assign(error, { correlationId });
+        }
+        return result;
+      } finally {
+        releaseCompletion();
       }
-      if (error) {
-        throw Object.assign(error, { correlationId });
-      }
-      return result;
     },
   };
 }

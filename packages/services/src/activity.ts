@@ -4,6 +4,7 @@ import { OperationError, tryCatch } from "@patchbay/utils";
 import { and, desc, eq, gt, gte, lt, lte, or } from "drizzle-orm";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import { z } from "zod";
+import type { BackupFence } from "./backup-fence.js";
 import type { OwnerAuthority } from "./owner.js";
 import { toolCallOutcome as calls, installation, owner } from "./schema.js";
 
@@ -28,6 +29,7 @@ export function createActivityService(
   db: BetterSQLite3Database,
   key: Buffer,
   installationId: string,
+  work: BackupFence,
 ) {
   pruneActivity(db);
   const cursorKey = createHmac("sha256", key)
@@ -35,6 +37,9 @@ export function createActivityService(
     .digest();
   return {
     prune() {
+      if (work.isPaused()) {
+        return;
+      }
       pruneActivity(db);
     },
     async list(authority: OwnerAuthority, input: unknown = {}) {
@@ -83,7 +88,9 @@ export function createActivityService(
       }
       // Parsing may yield; recheck live Owner authority before any history read.
       authority.assert();
-      pruneActivity(db);
+      if (!work.isPaused()) {
+        pruneActivity(db);
+      }
       const rows = db
         .select()
         .from(calls)

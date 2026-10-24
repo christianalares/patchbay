@@ -10,6 +10,8 @@ import { drizzle } from "drizzle-orm/better-sqlite3";
 import { migrate } from "drizzle-orm/better-sqlite3/migrator";
 import { createAccessGroupService } from "./access-groups.js";
 import { createActivityService } from "./activity.js";
+import { backupOrigin, createBackupService } from "./backup.js";
+import { createBackupFence } from "./backup-fence.js";
 import { createCatalogService } from "./catalog.js";
 import { createConnectionService } from "./connections.js";
 import { createConsumerService } from "./consumer.js";
@@ -151,12 +153,23 @@ export async function openInstallation(
     } else if (!savedEpoch || !/^[a-f0-9]{64}$/.test(savedEpoch)) {
       throw incompatibleState();
     }
-    const ownerService = createOwnerService(durableDb, status.installationId);
+    const work = createBackupFence();
+    const ownerService = createOwnerService(
+      durableDb,
+      status.installationId,
+      work,
+    );
+    const backup = createBackupService(database, dataDir, {
+      pause: work.pause,
+      owner: ownerService,
+    });
+    work.onCancelCapture(backup.cancel);
     const consumer = createConsumerService(
       durableDb,
       key,
       status.installationId,
       ownerService,
+      work,
     );
     const upstreamOAuth = createUpstreamOAuthService(
       durableDb,
@@ -164,6 +177,7 @@ export async function openInstallation(
       status.installationId,
       consumer.coordinator,
       options.upstreamOAuthDevelopment ?? false,
+      work,
     );
     const connections = createConnectionService(
       durableDb,
@@ -171,6 +185,7 @@ export async function openInstallation(
       status.installationId,
       consumer.coordinator,
       upstreamOAuth,
+      work,
     );
     const catalog = createCatalogService(
       durableDb,
@@ -179,13 +194,28 @@ export async function openInstallation(
       status.installationId,
       connections,
       upstreamOAuth,
+      work,
     );
     await catalog.initialize();
     const installationServices = {
+      work,
+      backup,
+      recordOrigin(origin: string) {
+        durableDb
+          .update(installation)
+          .set({ recoveryOrigin: backupOrigin(origin) })
+          .where(eq(installation.singleton, 1))
+          .run();
+      },
       catalog,
       upstreamOAuth,
       owner: ownerService,
-      activity: createActivityService(durableDb, key, status.installationId),
+      activity: createActivityService(
+        durableDb,
+        key,
+        status.installationId,
+        work,
+      ),
       accessGroups: createAccessGroupService(
         durableDb,
         { initialize: consumer.initialize, revokeGroup: consumer.revokeGroup },
@@ -199,11 +229,13 @@ export async function openInstallation(
         status.installationId,
         consumer,
         upstreamOAuth,
+        work,
       ),
       management: createManagementService(
         durableDb,
         status.installationId,
         ownerService,
+        work,
       ),
       connections,
       authenticateOwner(origin: string) {
@@ -213,6 +245,7 @@ export async function openInstallation(
           status.installationId,
           origin,
           ownerService,
+          work,
         );
       },
       getStatus() {
@@ -223,7 +256,10 @@ export async function openInstallation(
             : ("required" as const),
         };
       },
-      close() {
+      async close() {
+        backup.stop();
+        work.stop();
+        await backup.cancel();
         database.close();
         releaseLock();
       },
@@ -247,5 +283,10 @@ function configureDurability(database: Database.Database) {
   database.pragma("synchronous = FULL");
 }
 
+export {
+  backupSecretBytes,
+  exportStoppedInstallation,
+  maxBackupBytes,
+} from "./backup.js";
 export { invalidCredentials, OwnerFailure } from "./owner.js";
 export type { OwnerAuthentication } from "./owner-auth.js";

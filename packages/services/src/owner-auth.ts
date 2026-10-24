@@ -5,6 +5,7 @@ import { ownerLoginSchema } from "@patchbay/contracts";
 import { betterAuth } from "better-auth";
 import { eq } from "drizzle-orm";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
+import type { BackupFence } from "./backup-fence.js";
 import {
   type createOwnerService,
   invalidCredentials,
@@ -18,6 +19,7 @@ export function createOwnerAuthentication(
   installationId: string,
   origin: string,
   ownerService: ReturnType<typeof createOwnerService>,
+  work: BackupFence,
 ) {
   function binding() {
     const currentOwner = db.select().from(schema.owner).get();
@@ -63,6 +65,7 @@ export function createOwnerAuthentication(
     session: {
       expiresIn: 604800,
       disableSessionRefresh: true,
+      deferSessionRefresh: true,
       cookieCache: { enabled: false },
       additionalFields: {
         ownerGeneration: { type: "number", required: true, input: false },
@@ -114,16 +117,18 @@ export function createOwnerAuthentication(
         credentials: typeof ownerLoginSchema._output,
       ) => Promise<T>,
     ) {
-      ownerService.reserveAttempt("password", peer);
-      const parsed = ownerLoginSchema.safeParse(input);
-      if (!parsed.success) {
-        throw invalidCredentials();
-      }
-      const observed = binding();
-      if (!observed) {
-        throw invalidCredentials();
-      }
-      return loginBinding.run(observed, () => authenticate(parsed.data));
+      return work.run(async () => {
+        ownerService.reserveAttempt("password", peer);
+        const parsed = ownerLoginSchema.safeParse(input);
+        if (!parsed.success) {
+          throw invalidCredentials();
+        }
+        const observed = binding();
+        if (!observed) {
+          throw invalidCredentials();
+        }
+        return loginBinding.run(observed, () => authenticate(parsed.data));
+      });
     },
     sessionBinding(proof: Awaited<ReturnType<typeof auth.api.getSession>>) {
       this.currentOwner(proof);

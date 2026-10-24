@@ -30,6 +30,10 @@ export function verifyMigrationHistory(
   ) {
     throw incompatibleState();
   }
+  return supported.slice(0, applied.length).map((migration) => ({
+    id: migration.folderMillis,
+    checksum: migration.hash,
+  }));
 }
 
 export function incompatibleState() {

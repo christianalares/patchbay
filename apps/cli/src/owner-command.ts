@@ -159,6 +159,6 @@ export async function ownerCommand(args: string[]) {
         : "Owner created. Start Patchbay and sign in at /login.\n",
     );
   } finally {
-    installation.close();
+    await installation.close();
   }
 }

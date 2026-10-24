@@ -270,6 +270,6 @@ export async function connectionCommand(args: string[]) {
     );
     process.stdout.write(`${JSON.stringify(result)}\n`);
   } finally {
-    installation.close();
+    await installation.close();
   }
 }

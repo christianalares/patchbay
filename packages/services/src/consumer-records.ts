@@ -2,6 +2,7 @@ import { OperationError } from "@patchbay/utils";
 import { and, eq, gt, isNull, lt, or } from "drizzle-orm";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import { z } from "zod";
+import type { BackupFence } from "./backup-fence.js";
 import type { consumerSecrets } from "./consumer-secrets.js";
 import { consumerRecord } from "./schema.js";
 
@@ -10,6 +11,7 @@ export function consumerRecords(
   db: BetterSQLite3Database,
   secrets: ReturnType<typeof consumerSecrets>,
   namespace: () => string,
+  work: BackupFence,
 ) {
   const lookup = (model: string, id: string) =>
     secrets.index(`model:${namespace()}:${model}`, id);
@@ -60,6 +62,7 @@ export function consumerRecords(
       payload: Record<string, unknown>,
       seconds?: number,
     ) {
+      work.assertWritable();
       db.delete(consumerRecord)
         .where(lt(consumerRecord.expiresAt, Date.now()))
         .run();
@@ -90,6 +93,7 @@ export function consumerRecords(
         .run();
     },
     consume(model: string, id: string) {
+      work.assertWritable();
       const result = db
         .update(consumerRecord)
         .set({ consumedAt: Math.floor(Date.now() / 1000) })
@@ -109,11 +113,13 @@ export function consumerRecords(
       }
     },
     remove(model: string, id: string) {
+      work.assertWritable();
       db.delete(consumerRecord)
         .where(eq(consumerRecord.id, lookup(model, id)))
         .run();
     },
     revoke(grantId: string) {
+      work.assertWritable();
       db.delete(consumerRecord)
         .where(
           and(

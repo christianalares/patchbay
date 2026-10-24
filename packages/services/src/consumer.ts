@@ -15,6 +15,7 @@ import { OperationError } from "@patchbay/utils";
 import { and, eq, gt, isNull, lt } from "drizzle-orm";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import { z } from "zod";
+import type { BackupFence } from "./backup-fence.js";
 import { createConsumerCoordinator } from "./consumer-coordinator.js";
 import { consumerRecords } from "./consumer-records.js";
 import { consumerSecrets } from "./consumer-secrets.js";
@@ -34,6 +35,7 @@ export function createConsumerService(
   key: Buffer,
   installationId: string,
   owner: ReturnType<typeof createOwnerService>,
+  work: BackupFence,
 ) {
   const epoch = z
     .string()
@@ -47,16 +49,21 @@ export function createConsumerService(
   }
   const secrets = consumerSecrets(key, installationId, epoch);
   let issuer: string | undefined;
-  const records = consumerRecords(db, secrets, () => {
-    if (!issuer) {
-      throw new OperationError(
-        "CONSUMER_UNAVAILABLE",
-        "Configure the consumer issuer before using protocol authority.",
-      );
-    }
-    return `${issuer}:${epoch}`;
-  });
-  const coordinator = createConsumerCoordinator();
+  const records = consumerRecords(
+    db,
+    secrets,
+    () => {
+      if (!issuer) {
+        throw new OperationError(
+          "CONSUMER_UNAVAILABLE",
+          "Configure the consumer issuer before using protocol authority.",
+        );
+      }
+      return `${issuer}:${epoch}`;
+    },
+    work,
+  );
+  const coordinator = createConsumerCoordinator(work);
   function binding(id: string) {
     const saved = db
       .select()
@@ -75,6 +82,8 @@ export function createConsumerService(
       : undefined;
   }
   function revoke(id: string) {
+    work.assertWritable();
+
     db.transaction(() => {
       db.update(clientAuthorization)
         .set({ revokedAt: Date.now() })
@@ -108,6 +117,8 @@ export function createConsumerService(
       .digest();
   }
   function initialize(group: typeof accessGroup.$inferSelect) {
+    work.assertWritable();
+
     const saved = db
       .select()
       .from(consumerEnrollment)
@@ -153,6 +164,8 @@ export function createConsumerService(
     );
   }
   function pruneRegistrations() {
+    work.assertWritable();
+
     const active = new Set<string>();
     const ended = new Map<string, number>();
     const references = db
@@ -295,6 +308,8 @@ export function createConsumerService(
       resource: string,
       label: string,
     ) {
+      work.assertWritable();
+
       const group = currentGroup(groupId);
       if (!group || group.generation !== generation) {
         throw new OperationError(
@@ -402,6 +417,8 @@ export function createConsumerService(
       peer: string,
       groupId?: string,
     ) {
+      work.assertWritable();
+
       const window =
         purpose === "enroll"
           ? 300_000
@@ -452,112 +469,119 @@ export function createConsumerService(
       });
     },
     async resetAccess(authority: OwnerAuthority, input: unknown, peer: string) {
-      authority.assert();
-      const parsed = accessGroupResetSchema.safeParse(input);
-      if (!parsed.success) {
-        throw new OperationError(
-          "INPUT_INVALID",
-          "Supply the Access Group ID, current revision and generation, and current Owner password to reset access.",
+      return work.run(async () => {
+        authority.assert();
+        const parsed = accessGroupResetSchema.safeParse(input);
+        if (!parsed.success) {
+          throw new OperationError(
+            "INPUT_INVALID",
+            "Supply the Access Group ID, current revision and generation, and current Owner password to reset access.",
+          );
+        }
+        const { id, revision, generation, currentPassword } = parsed.data;
+        const proof = await owner.verifyCurrentPassword(
+          currentPassword,
+          peer,
+          authority,
         );
-      }
-      const { id, revision, generation, currentPassword } = parsed.data;
-      const proof = await owner.verifyCurrentPassword(
-        currentPassword,
-        peer,
-        authority,
-      );
-      return coordinator.run(() => {
-        return db.transaction(() => {
-          proof.assert();
-          const group = currentGroup(id);
-          if (!group) {
-            throw new OperationError(
-              "ACCESS_GROUP_UNAVAILABLE",
-              "This Access Group is unavailable. Refresh the Access Groups list.",
-            );
-          }
-          if (group.revision !== revision || group.generation !== generation) {
-            throw new OperationError(
-              "ACCESS_GROUP_CHANGED",
-              "This Access Group changed. Inspect it before resetting access again. If an earlier reset was unconfirmed, reveal the current Enrollment Password instead.",
-            );
-          }
-          initialize(group);
-          const next = generation + 1;
-          const enrollmentPassword = `pb_enroll_${randomBytes(32).toString("base64url")}`;
-          db.update(consumerEnrollment)
-            .set({
+        return coordinator.run(() => {
+          return db.transaction(() => {
+            proof.assert();
+            const group = currentGroup(id);
+            if (!group) {
+              throw new OperationError(
+                "ACCESS_GROUP_UNAVAILABLE",
+                "This Access Group is unavailable. Refresh the Access Groups list.",
+              );
+            }
+            if (
+              group.revision !== revision ||
+              group.generation !== generation
+            ) {
+              throw new OperationError(
+                "ACCESS_GROUP_CHANGED",
+                "This Access Group changed. Inspect it before resetting access again. If an earlier reset was unconfirmed, reveal the current Enrollment Password instead.",
+              );
+            }
+            initialize(group);
+            const next = generation + 1;
+            const enrollmentPassword = `pb_enroll_${randomBytes(32).toString("base64url")}`;
+            db.update(consumerEnrollment)
+              .set({
+                generation: next,
+                digest: digest(id, next, enrollmentPassword).toString("hex"),
+                encryptedPassword: secrets.seal(
+                  "enrollment",
+                  `${id}:${next}`,
+                  enrollmentPassword,
+                ),
+              })
+              .where(eq(consumerEnrollment.groupId, id))
+              .run();
+            db.update(accessGroup)
+              .set({ generation: next, revision: revision + 1 })
+              .where(eq(accessGroup.id, id))
+              .run();
+            revokeGroup(id);
+            return {
+              reset: true,
+              accessGroupId: id,
               generation: next,
-              digest: digest(id, next, enrollmentPassword).toString("hex"),
-              encryptedPassword: secrets.seal(
-                "enrollment",
-                `${id}:${next}`,
-                enrollmentPassword,
-              ),
-            })
-            .where(eq(consumerEnrollment.groupId, id))
-            .run();
-          db.update(accessGroup)
-            .set({ generation: next, revision: revision + 1 })
-            .where(eq(accessGroup.id, id))
-            .run();
-          revokeGroup(id);
-          return {
-            reset: true,
-            accessGroupId: id,
-            generation: next,
-            revision: revision + 1,
-            enrollmentPassword,
-          };
+              revision: revision + 1,
+              enrollmentPassword,
+            };
+          });
         });
       });
     },
     async reveal(authority: OwnerAuthority, input: unknown, peer: string) {
-      authority.assert();
-      const parsed = enrollmentRevealSchema.safeParse(input);
-      if (!parsed.success) {
-        throw new OperationError(
-          "INPUT_INVALID",
-          "Supply the Access Group ID and current Owner password to reveal its Enrollment Password.",
+      return work.run(async () => {
+        authority.assert();
+        const parsed = enrollmentRevealSchema.safeParse(input);
+        if (!parsed.success) {
+          throw new OperationError(
+            "INPUT_INVALID",
+            "Supply the Access Group ID and current Owner password to reveal its Enrollment Password.",
+          );
+        }
+        const proof = await owner.verifyCurrentPassword(
+          parsed.data.currentPassword,
+          peer,
+          authority,
         );
-      }
-      const proof = await owner.verifyCurrentPassword(
-        parsed.data.currentPassword,
-        peer,
-        authority,
-      );
-      proof.assert();
-      const group = currentGroup(parsed.data.id);
-      const saved =
-        group &&
-        db
-          .select()
-          .from(consumerEnrollment)
-          .where(
-            and(
-              eq(consumerEnrollment.groupId, group.id),
-              eq(consumerEnrollment.generation, group.generation),
-              eq(consumerEnrollment.epoch, epoch),
+        proof.assert();
+        const group = currentGroup(parsed.data.id);
+        const saved =
+          group &&
+          db
+            .select()
+            .from(consumerEnrollment)
+            .where(
+              and(
+                eq(consumerEnrollment.groupId, group.id),
+                eq(consumerEnrollment.generation, group.generation),
+                eq(consumerEnrollment.epoch, epoch),
+              ),
+            )
+            .get();
+        if (!group || !saved) {
+          throw new OperationError(
+            "ACCESS_GROUP_UNAVAILABLE",
+            "This Access Group is unavailable. Refresh the Access Groups list.",
+          );
+        }
+        return {
+          enrollmentPassword: z
+            .string()
+            .parse(
+              secrets.open(
+                "enrollment",
+                `${group.id}:${group.generation}`,
+                saved.encryptedPassword,
+              ),
             ),
-          )
-          .get();
-      if (!group || !saved) {
-        throw new OperationError(
-          "ACCESS_GROUP_UNAVAILABLE",
-          "This Access Group is unavailable. Refresh the Access Groups list.",
-        );
-      }
-      return {
-        enrollmentPassword: z
-          .string()
-          .parse(
-            secrets.open(
-              "enrollment",
-              `${group.id}:${group.generation}`,
-              saved.encryptedPassword,
-            ),
-          ),
-      };
+        };
+      });
     },
     verifyPassword(id: string, password: string) {
       const group = currentGroup(id);

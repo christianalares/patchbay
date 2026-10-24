@@ -3,6 +3,7 @@ import { publicOAuthSetup } from "@patchbay/contracts";
 import { tryCatch } from "@patchbay/utils";
 import { eq } from "drizzle-orm";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
+import type { BackupFence } from "./backup-fence.js";
 import type { createConsumerCoordinator } from "./consumer-coordinator.js";
 import { connection } from "./schema.js";
 import {
@@ -26,6 +27,7 @@ export function createUpstreamOAuthCredentials(
   coordinator: ReturnType<typeof createConsumerCoordinator>,
   development: boolean,
   shutdown: AbortSignal,
+  work: BackupFence,
 ) {
   const secrets = upstreamOAuthSecretStore(key, installationId);
   const refreshing = new Map<string, Promise<void>>();
@@ -87,119 +89,121 @@ export function createUpstreamOAuthCredentials(
     signal: AbortSignal,
     assertCurrent: () => void,
   ) {
-    const [error] = await tryCatch(async () => {
-      const prior = grant(saved);
-      if (saved.oauthRefreshPending || !prior.tokens.refresh_token) {
-        throw upstreamReconnect();
-      }
-      await coordinator.run(() => {
-        const latest = current(saved, assertCurrent);
-        if (
-          latest.credentialRevision !== saved.credentialRevision ||
-          latest.oauthRefreshPending
-        ) {
+    return work.run(async () => {
+      const [error] = await tryCatch(async () => {
+        const prior = grant(saved);
+        if (saved.oauthRefreshPending || !prior.tokens.refresh_token) {
           throw upstreamReconnect();
         }
-        db.update(connection)
-          .set({ oauthRefreshPending: true })
-          .where(eq(connection.id, saved.id))
-          .run();
-      });
-      const prepared = prior.prepared;
-      const budget = AbortSignal.any([
-        signal,
-        shutdown,
-        AbortSignal.timeout(10_000),
-      ]);
-      const tokens = await refreshAuthorization(prepared.setup.issuer, {
-        metadata: prepared.metadata,
-        clientInformation: prepared.client,
-        refreshToken: prior.tokens.refresh_token,
-        ...(prepared.resource ? { resource: prepared.resource } : {}),
-        addClientAuthentication: exactClientAuthentication(prepared),
-        fetchFn: oauthFetch(
-          prepared.setup.tokenEndpoint,
-          development,
-          "oauth",
-          budget,
-          () => {
-            const latest = current(saved, assertCurrent);
-            if (
-              latest.credentialRevision !== saved.credentialRevision ||
-              !latest.oauthRefreshPending
-            ) {
-              throw upstreamReconnect();
-            }
-          },
-        ),
-      });
-      const replacement = checkedGrant(prepared, {
-        ...tokens,
-        issuer: prepared.setup.issuer,
-      });
-      const scopes = replacement.tokens.scope?.split(" ").filter(Boolean);
-      const reviewedScopes = prior.scopeEvidence ?? prepared.setup.scopes;
-      if (
-        scopes &&
-        JSON.stringify([...new Set(scopes)].sort()) !==
-          JSON.stringify([...new Set(reviewedScopes)].sort())
-      ) {
-        throw upstreamReconnect();
-      }
-      // Keep scope evidence separate so the SDK token object stays verbatim.
-      if (replacement.tokens.scope === undefined) {
-        replacement.scopeEvidence = prior.scopeEvidence;
-      }
-      if (
-        replacement.expiresAt !== null &&
-        replacement.expiresAt <= Date.now()
-      ) {
-        throw upstreamReconnect();
-      }
-      if (
-        scopes &&
-        prepared.setup.scopes.some((scope) => {
-          return !scopes.includes(scope);
-        })
-      ) {
-        throw upstreamReconnect();
-      }
-      const encrypted = secrets.encrypt("grant", binding(saved), replacement);
-      await coordinator.run(() => {
-        const latest = current(saved, assertCurrent);
-        if (
-          latest.credentialRevision !== saved.credentialRevision ||
-          !latest.oauthRefreshPending
-        ) {
-          throw upstreamReconnect();
-        }
-        db.update(connection)
-          .set({
-            encryptedCredential: encrypted,
-            credentialRevision: saved.credentialRevision + 1,
-            oauthRefreshPending: false,
-          })
-          .where(eq(connection.id, saved.id))
-          .run();
-      });
-    });
-    if (error) {
-      // If even this commit fails, the preflight marker still prevents replay after restart.
-      await coordinator.run(() => {
-        const latest = db
-          .select()
-          .from(connection)
-          .where(eq(connection.id, saved.id))
-          .get();
-        if (latest?.credentialGeneration === saved.credentialGeneration) {
+        await coordinator.run(() => {
+          const latest = current(saved, assertCurrent);
+          if (
+            latest.credentialRevision !== saved.credentialRevision ||
+            latest.oauthRefreshPending
+          ) {
+            throw upstreamReconnect();
+          }
           db.update(connection)
-            .set({ credentialStatus: "reauth-required" })
+            .set({ oauthRefreshPending: true })
             .where(eq(connection.id, saved.id))
             .run();
+        });
+        const prepared = prior.prepared;
+        const budget = AbortSignal.any([
+          signal,
+          shutdown,
+          AbortSignal.timeout(10_000),
+        ]);
+        const tokens = await refreshAuthorization(prepared.setup.issuer, {
+          metadata: prepared.metadata,
+          clientInformation: prepared.client,
+          refreshToken: prior.tokens.refresh_token,
+          ...(prepared.resource ? { resource: prepared.resource } : {}),
+          addClientAuthentication: exactClientAuthentication(prepared),
+          fetchFn: oauthFetch(
+            prepared.setup.tokenEndpoint,
+            development,
+            "oauth",
+            budget,
+            () => {
+              const latest = current(saved, assertCurrent);
+              if (
+                latest.credentialRevision !== saved.credentialRevision ||
+                !latest.oauthRefreshPending
+              ) {
+                throw upstreamReconnect();
+              }
+            },
+          ),
+        });
+        const replacement = checkedGrant(prepared, {
+          ...tokens,
+          issuer: prepared.setup.issuer,
+        });
+        const scopes = replacement.tokens.scope?.split(" ").filter(Boolean);
+        const reviewedScopes = prior.scopeEvidence ?? prepared.setup.scopes;
+        if (
+          scopes &&
+          JSON.stringify([...new Set(scopes)].sort()) !==
+            JSON.stringify([...new Set(reviewedScopes)].sort())
+        ) {
+          throw upstreamReconnect();
         }
+        // Keep scope evidence separate so the SDK token object stays verbatim.
+        if (replacement.tokens.scope === undefined) {
+          replacement.scopeEvidence = prior.scopeEvidence;
+        }
+        if (
+          replacement.expiresAt !== null &&
+          replacement.expiresAt <= Date.now()
+        ) {
+          throw upstreamReconnect();
+        }
+        if (
+          scopes &&
+          prepared.setup.scopes.some((scope) => {
+            return !scopes.includes(scope);
+          })
+        ) {
+          throw upstreamReconnect();
+        }
+        const encrypted = secrets.encrypt("grant", binding(saved), replacement);
+        await coordinator.run(() => {
+          const latest = current(saved, assertCurrent);
+          if (
+            latest.credentialRevision !== saved.credentialRevision ||
+            !latest.oauthRefreshPending
+          ) {
+            throw upstreamReconnect();
+          }
+          db.update(connection)
+            .set({
+              encryptedCredential: encrypted,
+              credentialRevision: saved.credentialRevision + 1,
+              oauthRefreshPending: false,
+            })
+            .where(eq(connection.id, saved.id))
+            .run();
+        });
       });
-      throw upstreamReconnect();
-    }
+      if (error) {
+        // If even this commit fails, the preflight marker still prevents replay after restart.
+        await coordinator.run(() => {
+          const latest = db
+            .select()
+            .from(connection)
+            .where(eq(connection.id, saved.id))
+            .get();
+          if (latest?.credentialGeneration === saved.credentialGeneration) {
+            db.update(connection)
+              .set({ credentialStatus: "reauth-required" })
+              .where(eq(connection.id, saved.id))
+              .run();
+          }
+        });
+        throw upstreamReconnect();
+      }
+    });
   }
   return {
     publicSetup(saved: SavedConnection) {

@@ -11,6 +11,7 @@ import { isOperationError, OperationError, tryCatch } from "@patchbay/utils";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import type {} from "../src/request-context.js";
+import { createBackupAdapter } from "./backup-adapter.js";
 import { readConfiguration } from "./configuration.js";
 import { createConsumerAdapter } from "./consumer-adapter.js";
 import { createOwnerAdapter } from "./owner-adapter.js";
@@ -216,6 +217,7 @@ async function start() {
         },
       }),
     );
+    app.route("/", createBackupAdapter(installation, ownerAuth, config.origin));
     app.route(
       "/",
       createUpstreamOAuthAdapter(
@@ -508,6 +510,7 @@ async function start() {
         const { authority } = await ownerAuth.authorizeManagement(
           c.req.raw.headers,
           true,
+          true,
         );
         const result = await installation.consumer.revokeAuthorization(
           authority,
@@ -543,6 +546,7 @@ async function start() {
       c.header("Cache-Control", "no-store");
       const { authority } = await ownerAuth.authorizeManagement(
         c.req.raw.headers,
+        true,
         true,
       );
       const input = await managementInput(c.req.raw);
@@ -786,6 +790,7 @@ async function start() {
       const { authority } = await ownerAuth.authorizeManagement(
         c.req.raw.headers,
         true,
+        true,
       );
       return c.json(
         installation.management.revoke(authority, { id: c.req.param("id") }),
@@ -795,12 +800,14 @@ async function start() {
       const { authority } = await ownerAuth.authorizeManagement(
         c.req.raw.headers,
         true,
+        true,
       );
       return c.json(installation.owner.logoutAll(authority));
     });
     app.post("/api/management/v1/owner/change", async (c) => {
       const { authority } = await ownerAuth.authorizeManagement(
         c.req.raw.headers,
+        true,
         true,
       );
       const input = await managementInput(c.req.raw);
@@ -853,12 +860,22 @@ async function start() {
       );
     }
 
+    try {
+      installation.recordOrigin(config.origin);
+    } catch (error) {
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      throw error;
+    }
+
     let shutdownTimer: ReturnType<typeof setTimeout> | undefined;
     const shutdown = () => {
       if (shutdownTimer) {
         return;
       }
 
+      installation.backup.stop();
+      installation.work.stop();
       installation.tools.closeAdmission();
       installation.catalog.stop();
       server.close();
@@ -885,7 +902,8 @@ async function start() {
     }
   } finally {
     clearInterval(retention);
-    installation.close();
+    installation.catalog.stop();
+    await installation.close();
   }
 }
 

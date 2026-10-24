@@ -17,6 +17,7 @@ const failureStatuses: Record<string, 400 | 401 | 403 | 409 | 429 | 503> = {
   FORBIDDEN: 403,
   SETUP_COMPLETE: 409,
   RATE_LIMITED: 429,
+  BACKUP_RATE_LIMITED: 429,
 };
 
 export function ownerFailureStatus(code: string) {

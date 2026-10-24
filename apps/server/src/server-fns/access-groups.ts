@@ -86,7 +86,10 @@ export const revokeAuthorization = createServerFn({ method: "POST" })
   .handler(({ context, data }) => {
     return result(async () => {
       context.ownerAuth.assertBrowserMutation(getRequest().headers);
-      const authority = await context.ownerAuth.authorize(getRequest().headers);
+      const authority = await context.ownerAuth.authorize(
+        getRequest().headers,
+        true,
+      );
       return context.installation.consumer.revokeAuthorization(authority, data);
     });
   });
@@ -111,7 +114,10 @@ export const resetAccess = createServerFn({ method: "POST" })
     setResponseHeader("Cache-Control", "no-store");
     return result(async () => {
       context.ownerAuth.assertBrowserMutation(getRequest().headers);
-      const authority = await context.ownerAuth.authorize(getRequest().headers);
+      const authority = await context.ownerAuth.authorize(
+        getRequest().headers,
+        true,
+      );
       return context.installation.consumer.resetAccess(
         authority,
         data,

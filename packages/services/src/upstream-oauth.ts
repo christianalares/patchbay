@@ -20,6 +20,7 @@ import { OperationError, tryCatch } from "@patchbay/utils";
 import { and, eq, lt } from "drizzle-orm";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import { z } from "zod";
+import type { BackupFence } from "./backup-fence.js";
 import { assertCatalogOAuthSetup } from "./catalog-oauth.js";
 import type { createConsumerCoordinator } from "./consumer-coordinator.js";
 import {
@@ -71,6 +72,7 @@ export function createUpstreamOAuthService(
   installationId: string,
   coordinator: ReturnType<typeof createConsumerCoordinator>,
   development = false,
+  work: BackupFence,
 ) {
   const shutdown = new AbortController();
   const budget = () => {
@@ -84,6 +86,7 @@ export function createUpstreamOAuthService(
     coordinator,
     development,
     shutdown.signal,
+    work,
   );
   function selected(id: string, revision?: number) {
     const saved = db
@@ -533,39 +536,41 @@ export function createUpstreamOAuthService(
       updateId: string,
       assertCurrent: () => void,
     ) {
-      const prepared = await prepareConfiguration(
-        saved,
-        setup,
-        origin,
-        dev,
-        assertCurrent,
-        true,
-      );
-      assertCurrent();
-      const row = {
-        connectionId: saved.id,
-        generation: 0,
-        issuer: setup.issuer,
-        appId: setup.appId,
-        resource: prepared.resource ?? "",
-      };
-      const started = await startPrepared(
-        authority,
-        saved.id,
-        saved.revision,
-        row,
-        prepared,
-        dev,
-        assertCurrent,
-        updateId,
-      );
-      return {
-        ...started,
-        publicSetup: {
-          ...publicOAuthSetup(prepared.setup),
-          clientId: prepared.client.client_id,
-        },
-      };
+      return work.run(async () => {
+        const prepared = await prepareConfiguration(
+          saved,
+          setup,
+          origin,
+          dev,
+          assertCurrent,
+          true,
+        );
+        assertCurrent();
+        const row = {
+          connectionId: saved.id,
+          generation: 0,
+          issuer: setup.issuer,
+          appId: setup.appId,
+          resource: prepared.resource ?? "",
+        };
+        const started = await startPrepared(
+          authority,
+          saved.id,
+          saved.revision,
+          row,
+          prepared,
+          dev,
+          assertCurrent,
+          updateId,
+        );
+        return {
+          ...started,
+          publicSetup: {
+            ...publicOAuthSetup(prepared.setup),
+            clientId: prepared.client.client_id,
+          },
+        };
+      });
     },
     async stagedUpdate(
       authority: UpstreamOwnerAuthority,
@@ -574,92 +579,108 @@ export function createUpstreamOAuthService(
       attemptId: string,
       candidate: typeof connection.$inferSelect,
     ) {
-      const row = currentAttempt(authority, attemptId, flowBindings, "staged");
-      if (
-        row.catalogUpdateId !== updateId ||
-        row.connectionId !== candidate.id
-      ) {
-        throw callbackFailed();
-      }
-      const grant = grantSchema.parse(
-        secrets.decrypt(`staged:${row.id}`, attemptBinding(row), row.encrypted),
-      );
-      if (preview(row, grant).requiredScopesMissing) {
-        throw new OperationError(
-          "UPSTREAM_OAUTH_SCOPES_MISSING",
-          "Required scopes are missing. Cancel and authorize again; the old grant remains applied.",
+      return work.run(async () => {
+        const row = currentAttempt(
+          authority,
+          attemptId,
+          flowBindings,
+          "staged",
         );
-      }
-      await validateOAuthEndpoints(grant.prepared.setup, development, budget());
-      currentAttempt(authority, attemptId, flowBindings, "staged");
-      const generation = candidate.credentialGeneration + 1;
-      const credential = {
-        encryptedCredential: secrets.encrypt(
-          "grant",
-          {
-            connectionId: candidate.id,
+        if (
+          row.catalogUpdateId !== updateId ||
+          row.connectionId !== candidate.id
+        ) {
+          throw callbackFailed();
+        }
+        const grant = grantSchema.parse(
+          secrets.decrypt(
+            `staged:${row.id}`,
+            attemptBinding(row),
+            row.encrypted,
+          ),
+        );
+        if (preview(row, grant).requiredScopesMissing) {
+          throw new OperationError(
+            "UPSTREAM_OAUTH_SCOPES_MISSING",
+            "Required scopes are missing. Cancel and authorize again; the old grant remains applied.",
+          );
+        }
+        await validateOAuthEndpoints(
+          grant.prepared.setup,
+          development,
+          budget(),
+        );
+        currentAttempt(authority, attemptId, flowBindings, "staged");
+        const generation = candidate.credentialGeneration + 1;
+        const credential = {
+          encryptedCredential: secrets.encrypt(
+            "grant",
+            {
+              connectionId: candidate.id,
+              issuer: row.issuer,
+              appId: row.appId,
+              resource: row.resource,
+              generation,
+            },
+            grant,
+          ),
+          credentialStatus: "ready",
+          oauthBinding: {
             issuer: row.issuer,
             appId: row.appId,
             resource: row.resource,
-            generation,
           },
-          grant,
-        ),
-        credentialStatus: "ready",
-        oauthBinding: {
+          oauthRefreshPending: false,
+          credentialGeneration: generation,
+          credentialRevision: candidate.credentialRevision + 1,
+        };
+        const previous = db
+          .select()
+          .from(upstreamOAuthSetup)
+          .where(eq(upstreamOAuthSetup.connectionId, candidate.id))
+          .get();
+        const setup = {
+          connectionId: candidate.id,
+          generation: (previous?.generation ?? 0) + 1,
           issuer: row.issuer,
           appId: row.appId,
           resource: row.resource,
-        },
-        oauthRefreshPending: false,
-        credentialGeneration: generation,
-        credentialRevision: candidate.credentialRevision + 1,
-      };
-      const previous = db
-        .select()
-        .from(upstreamOAuthSetup)
-        .where(eq(upstreamOAuthSetup.connectionId, candidate.id))
-        .get();
-      const setup = {
-        connectionId: candidate.id,
-        generation: (previous?.generation ?? 0) + 1,
-        issuer: row.issuer,
-        appId: row.appId,
-        resource: row.resource,
-      };
-      const encryptedSetup = secrets.encrypt(
-        "setup",
-        binding(setup),
-        grant.prepared,
-      );
-      return {
-        credential,
-        secret: grant.tokens.access_token,
-        profile: {
-          issuer: row.issuer,
-          authorizationEndpoint: grant.prepared.setup.authorizationEndpoint.url,
-          tokenEndpoint: grant.prepared.setup.tokenEndpoint.url,
-          scopes: grant.scopeEvidence ?? grant.prepared.setup.scopes,
-        },
-        assertCurrent: () => {
-          currentAttempt(authority, attemptId, flowBindings, "staged");
-        },
-        publish: () => {
-          db.insert(upstreamOAuthSetup)
-            .values({
-              ...setup,
-              encrypted: encryptedSetup,
-            })
-            .onConflictDoUpdate({
-              target: upstreamOAuthSetup.connectionId,
-              set: {
+        };
+        const encryptedSetup = secrets.encrypt(
+          "setup",
+          binding(setup),
+          grant.prepared,
+        );
+        return {
+          credential,
+          secret: grant.tokens.access_token,
+          profile: {
+            issuer: row.issuer,
+            authorizationEndpoint:
+              grant.prepared.setup.authorizationEndpoint.url,
+            tokenEndpoint: grant.prepared.setup.tokenEndpoint.url,
+            scopes: grant.scopeEvidence ?? grant.prepared.setup.scopes,
+          },
+          assertCurrent: () => {
+            currentAttempt(authority, attemptId, flowBindings, "staged");
+          },
+          publish: () => {
+            db.insert(upstreamOAuthSetup)
+              .values({
                 ...setup,
                 encrypted: encryptedSetup,
-              },
-            })
-            .run();
-        },
-      };
+              })
+              .onConflictDoUpdate({
+                target: upstreamOAuthSetup.connectionId,
+                set: {
+                  ...setup,
+                  encrypted: encryptedSetup,
+                },
+              })
+              .run();
+          },
+        };
+      });
     },
     stop() {
       shutdown.abort();
@@ -769,46 +790,48 @@ export function createUpstreamOAuthService(
       dev: boolean,
       input: unknown,
     ) {
-      authority.assert();
-      assertUpstreamOAuthOrigin(origin, dev);
-      const parsed = upstreamOAuthGuidanceInputSchema.safeParse(input);
-      if (!parsed.success) {
-        throw oauthInput();
-      }
-      const { id, revision, setup } = parsed.data;
-      const saved = selected(id, revision);
-      const complete = upstreamOAuthSetupSchema.parse(setup);
-      await validateOAuthEndpoints(complete, dev, budget());
-      authority.assert();
-      selected(id, revision);
-      if (
-        (saved.adapter === "remote-mcp" &&
-          (!setup.resourceMetadataEndpoint ||
-            (setup.resource && setup.resource !== saved.endpoint))) ||
-        (setup.registration === "dynamic" &&
-          (saved.adapter !== "remote-mcp" ||
-            !setup.metadataEndpoint ||
-            !setup.registrationEndpoint ||
-            setup.clientId))
-      ) {
-        throw oauthInput();
-      }
-      return compileOAuthGuidance({
-        setup: {
-          ...setup,
-          resource:
-            saved.adapter === "remote-mcp" ? saved.endpoint : setup.resource,
-        },
-        provider: saved.providerName,
-        connectionId: id,
-        origin,
-        mode: "draft-preview",
-        state:
-          setup.registration === "dynamic"
-            ? "registration-available"
-            : setup.clientId
-              ? "authorization-needed"
-              : "registration-needed",
+      return work.run(async () => {
+        authority.assert();
+        assertUpstreamOAuthOrigin(origin, dev);
+        const parsed = upstreamOAuthGuidanceInputSchema.safeParse(input);
+        if (!parsed.success) {
+          throw oauthInput();
+        }
+        const { id, revision, setup } = parsed.data;
+        const saved = selected(id, revision);
+        const complete = upstreamOAuthSetupSchema.parse(setup);
+        await validateOAuthEndpoints(complete, dev, budget());
+        authority.assert();
+        selected(id, revision);
+        if (
+          (saved.adapter === "remote-mcp" &&
+            (!setup.resourceMetadataEndpoint ||
+              (setup.resource && setup.resource !== saved.endpoint))) ||
+          (setup.registration === "dynamic" &&
+            (saved.adapter !== "remote-mcp" ||
+              !setup.metadataEndpoint ||
+              !setup.registrationEndpoint ||
+              setup.clientId))
+        ) {
+          throw oauthInput();
+        }
+        return compileOAuthGuidance({
+          setup: {
+            ...setup,
+            resource:
+              saved.adapter === "remote-mcp" ? saved.endpoint : setup.resource,
+          },
+          provider: saved.providerName,
+          connectionId: id,
+          origin,
+          mode: "draft-preview",
+          state:
+            setup.registration === "dynamic"
+              ? "registration-available"
+              : setup.clientId
+                ? "authorization-needed"
+                : "registration-needed",
+        });
       });
     },
     async configure(
@@ -817,57 +840,59 @@ export function createUpstreamOAuthService(
       dev: boolean,
       input: unknown,
     ) {
-      authority.assert();
-      assertUpstreamOAuthOrigin(origin, dev);
-      const parsed = upstreamOAuthConfigureSchema.safeParse(input);
-      if (!parsed.success) {
-        throw oauthInput();
-      }
-      const { id, revision, setup } = parsed.data;
-      const saved = selected(id, revision);
-      const assertCurrent = () => {
+      return work.run(async () => {
         authority.assert();
-        selected(id, revision);
-      };
-      const prepared = await prepareConfiguration(
-        saved,
-        setup,
-        origin,
-        dev,
-        assertCurrent,
-      );
-      return coordinator.run(() => {
-        assertCurrent();
-        const old = db
-          .select()
-          .from(upstreamOAuthSetup)
-          .where(eq(upstreamOAuthSetup.connectionId, id))
-          .get();
-        const row = {
-          connectionId: id,
-          generation: (old?.generation ?? 0) + 1,
-          issuer: setup.issuer,
-          appId: setup.appId,
-          resource: prepared.resource ?? "",
+        assertUpstreamOAuthOrigin(origin, dev);
+        const parsed = upstreamOAuthConfigureSchema.safeParse(input);
+        if (!parsed.success) {
+          throw oauthInput();
+        }
+        const { id, revision, setup } = parsed.data;
+        const saved = selected(id, revision);
+        const assertCurrent = () => {
+          authority.assert();
+          selected(id, revision);
         };
-        const encrypted = secrets.encrypt("setup", binding(row), prepared);
-        db.transaction(() => {
-          db.insert(upstreamOAuthSetup)
-            .values({ ...row, encrypted })
-            .onConflictDoUpdate({
-              target: upstreamOAuthSetup.connectionId,
-              set: { ...row, encrypted },
-            })
-            .run();
-          db.delete(upstreamOAuthAttempt)
-            .where(eq(upstreamOAuthAttempt.connectionId, id))
-            .run();
-          db.update(connection)
-            .set({ revision: revision + 1 })
-            .where(eq(connection.id, id))
-            .run();
+        const prepared = await prepareConfiguration(
+          saved,
+          setup,
+          origin,
+          dev,
+          assertCurrent,
+        );
+        return coordinator.run(() => {
+          assertCurrent();
+          const old = db
+            .select()
+            .from(upstreamOAuthSetup)
+            .where(eq(upstreamOAuthSetup.connectionId, id))
+            .get();
+          const row = {
+            connectionId: id,
+            generation: (old?.generation ?? 0) + 1,
+            issuer: setup.issuer,
+            appId: setup.appId,
+            resource: prepared.resource ?? "",
+          };
+          const encrypted = secrets.encrypt("setup", binding(row), prepared);
+          db.transaction(() => {
+            db.insert(upstreamOAuthSetup)
+              .values({ ...row, encrypted })
+              .onConflictDoUpdate({
+                target: upstreamOAuthSetup.connectionId,
+                set: { ...row, encrypted },
+              })
+              .run();
+            db.delete(upstreamOAuthAttempt)
+              .where(eq(upstreamOAuthAttempt.connectionId, id))
+              .run();
+            db.update(connection)
+              .set({ revision: revision + 1 })
+              .where(eq(connection.id, id))
+              .run();
+          });
+          return status(authority, id, origin);
         });
-        return status(authority, id, origin);
       });
     },
     async start(
@@ -876,47 +901,57 @@ export function createUpstreamOAuthService(
       dev: boolean,
       input: unknown,
     ) {
-      authority.assert();
-      assertUpstreamOAuthOrigin(origin, dev);
-      const parsed = upstreamOAuthStartSchema.safeParse(input);
-      if (!parsed.success) {
-        throw oauthInput();
-      }
-      const { id, revision } = parsed.data;
-      const selectedConnection = selected(id, revision);
-      const { row, prepared } = configured(id);
-      const pin = db
-        .select()
-        .from(connectionCatalog)
-        .where(eq(connectionCatalog.connectionId, id))
-        .get()?.snapshot;
-      const alternative = pin?.definition.setups.find(
-        (entry) => entry.id === pin.setupId,
-      );
-      if (alternative) {
-        if (alternative.authentication.type !== "oauth-code") {
+      return work.run(async () => {
+        authority.assert();
+        assertUpstreamOAuthOrigin(origin, dev);
+        const parsed = upstreamOAuthStartSchema.safeParse(input);
+        if (!parsed.success) {
           throw oauthInput();
         }
-        assertCatalogOAuthSetup(
-          alternative.authentication.setup,
-          prepared.setup,
+        const { id, revision } = parsed.data;
+        const selectedConnection = selected(id, revision);
+        const { row, prepared } = configured(id);
+        const pin = db
+          .select()
+          .from(connectionCatalog)
+          .where(eq(connectionCatalog.connectionId, id))
+          .get()?.snapshot;
+        const alternative = pin?.definition.setups.find(
+          (entry) => entry.id === pin.setupId,
         );
-      }
-      if (
-        selectedConnection.adapter === "remote-mcp" &&
-        row.resource !== selectedConnection.endpoint
-      ) {
-        throw oauthInput();
-      }
-      if (
-        prepared.origin !== origin ||
-        prepared.callback !== callback(origin, row.issuer, row.appId)
-      ) {
-        throw oauthInput();
-      }
-      return startPrepared(authority, id, revision, row, prepared, dev, () => {
-        authority.assert();
-        selected(id, revision);
+        if (alternative) {
+          if (alternative.authentication.type !== "oauth-code") {
+            throw oauthInput();
+          }
+          assertCatalogOAuthSetup(
+            alternative.authentication.setup,
+            prepared.setup,
+          );
+        }
+        if (
+          selectedConnection.adapter === "remote-mcp" &&
+          row.resource !== selectedConnection.endpoint
+        ) {
+          throw oauthInput();
+        }
+        if (
+          prepared.origin !== origin ||
+          prepared.callback !== callback(origin, row.issuer, row.appId)
+        ) {
+          throw oauthInput();
+        }
+        return startPrepared(
+          authority,
+          id,
+          revision,
+          row,
+          prepared,
+          dev,
+          () => {
+            authority.assert();
+            selected(id, revision);
+          },
+        );
       });
     },
     async complete(
@@ -927,129 +962,131 @@ export function createUpstreamOAuthService(
       dev: boolean,
       input: unknown,
     ) {
-      authority.assert();
-      const parsed = upstreamOAuthCompleteSchema.safeParse(input);
-      if (!parsed.success) {
-        throw callbackFailed();
-      }
-      const params = new URLSearchParams(parsed.data.query);
-      const state = params.get("state");
-      if (!state || !/^[A-Za-z0-9_-]{43}$/.test(state)) {
-        throw callbackFailed();
-      }
-      const row = db
-        .select()
-        .from(upstreamOAuthAttempt)
-        .where(eq(upstreamOAuthAttempt.stateDigest, digest(state)))
-        .get();
-      if (!row || row.bindingId !== bindingId) {
-        throw callbackFailed();
-      }
-      const attempt = currentAttempt(
-        authority,
-        row.id,
-        flowBindings,
-        "pending",
-      );
-      const payload = attemptPayloadSchema.parse(
-        secrets.decrypt(
-          `attempt:${row.id}`,
-          attemptBinding(attempt),
-          attempt.encrypted,
-        ),
-      );
-      const { prepared, codeVerifier } = payload;
-      assertUpstreamOAuthOrigin(origin, dev);
-      if (prepared.origin !== origin) {
-        throw callbackFailed();
-      }
-      const allowed = new Set([
-        "state",
-        "code",
-        "iss",
-        "error",
-        "error_description",
-        "error_uri",
-        ...prepared.setup.ignoredCallbackParameters,
-      ]);
-      for (const [name, value] of params) {
+      return work.run(async () => {
+        authority.assert();
+        const parsed = upstreamOAuthCompleteSchema.safeParse(input);
+        if (!parsed.success) {
+          throw callbackFailed();
+        }
+        const params = new URLSearchParams(parsed.data.query);
+        const state = params.get("state");
+        if (!state || !/^[A-Za-z0-9_-]{43}$/.test(state)) {
+          throw callbackFailed();
+        }
+        const row = db
+          .select()
+          .from(upstreamOAuthAttempt)
+          .where(eq(upstreamOAuthAttempt.stateDigest, digest(state)))
+          .get();
+        if (!row || row.bindingId !== bindingId) {
+          throw callbackFailed();
+        }
+        const attempt = currentAttempt(
+          authority,
+          row.id,
+          flowBindings,
+          "pending",
+        );
+        const payload = attemptPayloadSchema.parse(
+          secrets.decrypt(
+            `attempt:${row.id}`,
+            attemptBinding(attempt),
+            attempt.encrypted,
+          ),
+        );
+        const { prepared, codeVerifier } = payload;
+        assertUpstreamOAuthOrigin(origin, dev);
+        if (prepared.origin !== origin) {
+          throw callbackFailed();
+        }
+        const allowed = new Set([
+          "state",
+          "code",
+          "iss",
+          "error",
+          "error_description",
+          "error_uri",
+          ...prepared.setup.ignoredCallbackParameters,
+        ]);
+        for (const [name, value] of params) {
+          if (
+            !allowed.has(name) ||
+            params.getAll(name).length !== 1 ||
+            value.length > 4096
+          ) {
+            throw callbackFailed();
+          }
+        }
+        const [issuerError] = await tryCatch(() => {
+          return validateAuthorizationResponseIssuer({
+            iss: params.get("iss") ?? undefined,
+            expectedIssuer: prepared.setup.issuer,
+            issParameterSupported:
+              prepared.metadata
+                .authorization_response_iss_parameter_supported === true,
+          });
+        });
         if (
-          !allowed.has(name) ||
-          params.getAll(name).length !== 1 ||
-          value.length > 4096
+          issuerError ||
+          prepared.client.issuer !== attempt.issuer ||
+          prepared.metadata.issuer !== attempt.issuer ||
+          new URL(prepared.callback).pathname !==
+            `/api/upstream/oauth/callback/${bindingId}` ||
+          (params.has("error") && params.has("code")) ||
+          (!params.has("error") && !params.get("code"))
         ) {
           throw callbackFailed();
         }
-      }
-      const [issuerError] = await tryCatch(() => {
-        return validateAuthorizationResponseIssuer({
-          iss: params.get("iss") ?? undefined,
-          expectedIssuer: prepared.setup.issuer,
-          issParameterSupported:
-            prepared.metadata.authorization_response_iss_parameter_supported ===
-            true,
+        await coordinator.run(() => {
+          currentAttempt(authority, row.id, flowBindings, "pending");
+          db.update(upstreamOAuthAttempt)
+            .set({ status: "consumed", encrypted: "" })
+            .where(eq(upstreamOAuthAttempt.id, row.id))
+            .run();
         });
-      });
-      if (
-        issuerError ||
-        prepared.client.issuer !== attempt.issuer ||
-        prepared.metadata.issuer !== attempt.issuer ||
-        new URL(prepared.callback).pathname !==
-          `/api/upstream/oauth/callback/${bindingId}` ||
-        (params.has("error") && params.has("code")) ||
-        (!params.has("error") && !params.get("code"))
-      ) {
-        throw callbackFailed();
-      }
-      await coordinator.run(() => {
-        currentAttempt(authority, row.id, flowBindings, "pending");
-        db.update(upstreamOAuthAttempt)
-          .set({ status: "consumed", encrypted: "" })
-          .where(eq(upstreamOAuthAttempt.id, row.id))
-          .run();
-      });
-      if (params.has("error")) {
-        throw callbackFailed();
-      }
-      const [error, grant] = await tryCatch(async () => {
-        const tokens = await exchangeAuthorization(attempt.issuer, {
-          metadata: prepared.metadata,
-          clientInformation: prepared.client,
-          authorizationCode: params.get("code") ?? "",
-          ...(params.has("iss") ? { iss: params.get("iss") ?? "" } : {}),
-          codeVerifier,
-          redirectUri: prepared.callback,
-          ...(prepared.resource ? { resource: prepared.resource } : {}),
-          addClientAuthentication: exactClientAuthentication(prepared),
-          fetchFn: oauthFetch(
-            prepared.setup.tokenEndpoint,
-            dev,
-            "oauth",
-            budget(),
-            () => {
-              currentAttempt(authority, row.id, flowBindings, "consumed");
-            },
-          ),
-        });
-        return checkedGrant(prepared, { ...tokens, issuer: attempt.issuer });
-      });
-      if (error) {
-        throw callbackFailed();
-      }
-      return coordinator.run(() => {
-        currentAttempt(authority, row.id, flowBindings, "consumed");
-        db.update(upstreamOAuthAttempt)
-          .set({
-            status: "staged",
-            encrypted: secrets.encrypt(
-              `staged:${row.id}`,
-              attemptBinding(attempt),
-              grant,
+        if (params.has("error")) {
+          throw callbackFailed();
+        }
+        const [error, grant] = await tryCatch(async () => {
+          const tokens = await exchangeAuthorization(attempt.issuer, {
+            metadata: prepared.metadata,
+            clientInformation: prepared.client,
+            authorizationCode: params.get("code") ?? "",
+            ...(params.has("iss") ? { iss: params.get("iss") ?? "" } : {}),
+            codeVerifier,
+            redirectUri: prepared.callback,
+            ...(prepared.resource ? { resource: prepared.resource } : {}),
+            addClientAuthentication: exactClientAuthentication(prepared),
+            fetchFn: oauthFetch(
+              prepared.setup.tokenEndpoint,
+              dev,
+              "oauth",
+              budget(),
+              () => {
+                currentAttempt(authority, row.id, flowBindings, "consumed");
+              },
             ),
-          })
-          .where(eq(upstreamOAuthAttempt.id, row.id))
-          .run();
-        return preview(attempt, grant);
+          });
+          return checkedGrant(prepared, { ...tokens, issuer: attempt.issuer });
+        });
+        if (error) {
+          throw callbackFailed();
+        }
+        return coordinator.run(() => {
+          currentAttempt(authority, row.id, flowBindings, "consumed");
+          db.update(upstreamOAuthAttempt)
+            .set({
+              status: "staged",
+              encrypted: secrets.encrypt(
+                `staged:${row.id}`,
+                attemptBinding(attempt),
+                grant,
+              ),
+            })
+            .where(eq(upstreamOAuthAttempt.id, row.id))
+            .run();
+          return preview(attempt, grant);
+        });
       });
     },
     preview(
@@ -1072,85 +1109,87 @@ export function createUpstreamOAuthService(
       flowBindings: ReadonlyMap<string, readonly string[]>,
       input: unknown,
     ) {
-      const parsed = upstreamOAuthConfirmSchema.safeParse(input);
-      if (!parsed.success) {
-        throw callbackFailed();
-      }
-      return coordinator.run(() => {
-        const { id, revision, attemptId } = parsed.data;
-        const attempt = currentAttempt(
-          authority,
-          attemptId,
-          flowBindings,
-          "staged",
-        );
-        if (
-          attempt.catalogUpdateId !== null ||
-          attempt.connectionId !== id ||
-          attempt.connectionRevision !== revision
-        ) {
+      return work.run(async () => {
+        const parsed = upstreamOAuthConfirmSchema.safeParse(input);
+        if (!parsed.success) {
           throw callbackFailed();
         }
-        const saved = selected(id, revision);
-        const grant = grantSchema.parse(
-          secrets.decrypt(
-            `staged:${attemptId}`,
-            attemptBinding(attempt),
-            attempt.encrypted,
-          ),
-        );
-        if (preview(attempt, grant).requiredScopesMissing) {
-          throw new OperationError(
-            "UPSTREAM_OAUTH_SCOPES_MISSING",
-            "Required upstream scopes are missing. Cancel this attempt and authorize again; previous working credentials remain in place.",
+        return coordinator.run(() => {
+          const { id, revision, attemptId } = parsed.data;
+          const attempt = currentAttempt(
+            authority,
+            attemptId,
+            flowBindings,
+            "staged",
           );
-        }
-        const generation = saved.credentialGeneration + 1;
-        const encrypted = secrets.encrypt(
-          "grant",
-          {
+          if (
+            attempt.catalogUpdateId !== null ||
+            attempt.connectionId !== id ||
+            attempt.connectionRevision !== revision
+          ) {
+            throw callbackFailed();
+          }
+          const saved = selected(id, revision);
+          const grant = grantSchema.parse(
+            secrets.decrypt(
+              `staged:${attemptId}`,
+              attemptBinding(attempt),
+              attempt.encrypted,
+            ),
+          );
+          if (preview(attempt, grant).requiredScopesMissing) {
+            throw new OperationError(
+              "UPSTREAM_OAUTH_SCOPES_MISSING",
+              "Required upstream scopes are missing. Cancel this attempt and authorize again; previous working credentials remain in place.",
+            );
+          }
+          const generation = saved.credentialGeneration + 1;
+          const encrypted = secrets.encrypt(
+            "grant",
+            {
+              connectionId: id,
+              issuer: attempt.issuer,
+              appId: attempt.appId,
+              resource: attempt.resource,
+              generation,
+            },
+            grant,
+          );
+          db.transaction(() => {
+            db.update(connection)
+              .set({
+                encryptedCredential: encrypted,
+                credentialStatus: "ready",
+                oauthBinding: {
+                  issuer: attempt.issuer,
+                  appId: attempt.appId,
+                  resource: attempt.resource,
+                },
+                oauthRefreshPending: false,
+                credentialGeneration: generation,
+                credentialRevision: saved.credentialRevision + 1,
+                targetRevision: saved.targetRevision + 1,
+                revision: revision + 1,
+              })
+              .where(eq(connection.id, id))
+              .run();
+            db.delete(upstreamOAuthAttempt)
+              .where(eq(upstreamOAuthAttempt.id, attemptId))
+              .run();
+            db.update(connectionTool)
+              .set({
+                available: false,
+                reason: "OAuth grant changed. Probe this Connection again.",
+              })
+              .where(eq(connectionTool.connectionId, id))
+              .run();
+          });
+          return {
             connectionId: id,
-            issuer: attempt.issuer,
-            appId: attempt.appId,
-            resource: attempt.resource,
-            generation,
-          },
-          grant,
-        );
-        db.transaction(() => {
-          db.update(connection)
-            .set({
-              encryptedCredential: encrypted,
-              credentialStatus: "ready",
-              oauthBinding: {
-                issuer: attempt.issuer,
-                appId: attempt.appId,
-                resource: attempt.resource,
-              },
-              oauthRefreshPending: false,
-              credentialGeneration: generation,
-              credentialRevision: saved.credentialRevision + 1,
-              targetRevision: saved.targetRevision + 1,
-              revision: revision + 1,
-            })
-            .where(eq(connection.id, id))
-            .run();
-          db.delete(upstreamOAuthAttempt)
-            .where(eq(upstreamOAuthAttempt.id, attemptId))
-            .run();
-          db.update(connectionTool)
-            .set({
-              available: false,
-              reason: "OAuth grant changed. Probe this Connection again.",
-            })
-            .where(eq(connectionTool.connectionId, id))
-            .run();
+            revision: revision + 1,
+            applied: true as const,
+          };
         });
-        return {
-          connectionId: id,
-          revision: revision + 1,
-          applied: true as const,
-        };
       });
     },
     cancel(authority: OwnerAuthority, input: unknown) {

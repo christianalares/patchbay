@@ -2,12 +2,14 @@ import { randomUUID } from "node:crypto";
 import { isOperationError, OperationError, tryCatch } from "@patchbay/utils";
 import { and, eq, gt, lt } from "drizzle-orm";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
+import type { BackupFence } from "./backup-fence.js";
 import type { createConsumerCoordinator } from "./consumer-coordinator.js";
 import { consumerAttempt } from "./schema.js";
 
 export function createToolExecution(
   db: BetterSQLite3Database,
   coordinator: ReturnType<typeof createConsumerCoordinator>,
+  work: BackupFence,
 ) {
   const active = new Map<
     string,
@@ -45,6 +47,7 @@ export function createToolExecution(
         markDispatched: () => void;
       }) => Promise<T>,
     ) {
+      work.assertAdmission();
       const id = randomUUID();
       let dispatched = false;
       const controller = new AbortController();
@@ -147,14 +150,18 @@ export function createToolExecution(
         assertCurrent();
         const [error, value] = await tryCatch(() => {
           return Promise.race([
-            operation({
-              signal,
-              deadline,
-              assertCurrent,
-              markDispatched: () => {
-                dispatched = true;
-              },
-            }),
+            work.run((handoff) =>
+              operation({
+                signal,
+                deadline,
+                assertCurrent,
+                markDispatched: () => {
+                  work.assertAdmission();
+                  dispatched = true;
+                  handoff();
+                },
+              }),
+            ),
             cancelled,
           ]);
         });

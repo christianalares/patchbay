@@ -16,6 +16,7 @@ export const installation = sqliteTable(
     createdAt: text("created_at").notNull(),
     keyVerifier: text("key_verifier"),
     authorityEpoch: text("authority_epoch"),
+    recoveryOrigin: text("recovery_origin"),
   },
   (table) => {
     return [check("one_installation", sql`${table.singleton} = 1`)];

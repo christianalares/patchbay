@@ -1,7 +1,7 @@
 import { consumerInstallation } from "./consumer-installation.js";
 import { expect, test } from "./installation.js";
 import { browserHeaders } from "./management.js";
-import { upstreamOAuthFixture } from "./upstream-oauth.js";
+import { connectUpstream, upstreamOAuthFixture } from "./upstream-oauth.js";
 
 test("Owner stages an independent upstream grant through inert callback and explicitly applies it", async ({
   installation,
@@ -137,80 +137,6 @@ test("Owner stages an independent upstream grant through inert callback and expl
     await upstream.close();
   }
 });
-
-async function connectUpstream(
-  installation: Parameters<typeof consumerInstallation>[0],
-  headers: Record<string, string>,
-  upstream: Awaited<ReturnType<typeof upstreamOAuthFixture>>,
-  account: string,
-  settings: Record<string, unknown> = {},
-  oauthSetup: unknown = upstream.setup(account),
-) {
-  const base = `${installation.url}/api/management/v1/connections`;
-  const created = await fetch(base, {
-    method: "POST",
-    headers,
-    body: JSON.stringify({
-      name: account,
-      providerName: "Controlled OAuth",
-      endpoint: upstream.resource.endpoint,
-      network: "internal",
-      allowPlaintextCredentials: true,
-      protocolVersion: "2026-07-28",
-      credential: { type: "oauth" },
-      ...settings,
-    }),
-  });
-  expect(created.status).toBe(200);
-  const connection = await created.json();
-  const configured = await fetch(`${base}/${connection.id}/oauth/setup`, {
-    method: "POST",
-    headers,
-    body: JSON.stringify({ revision: connection.revision, setup: oauthSetup }),
-  });
-  expect(configured.status).toBe(200);
-  const setup = await configured.json();
-  const started = await fetch(`${base}/${connection.id}/oauth/start`, {
-    method: "POST",
-    headers,
-    body: JSON.stringify({ revision: setup.revision }),
-  });
-  expect(started.status).toBe(200);
-  const attempt = await started.json();
-  const flowCookie = started.headers
-    .getSetCookie()
-    .map((value) => {
-      return value.split(";")[0];
-    })
-    .join("; ");
-  const callback = await upstream.callback(attempt.authorizationUrl);
-  const boundHeaders = {
-    ...headers,
-    Cookie: `${headers.Cookie}; ${flowCookie}`,
-  };
-  const staged = await fetch(
-    `${callback.origin}${callback.pathname}/complete`,
-    {
-      method: "POST",
-      headers: boundHeaders,
-      body: JSON.stringify({ query: callback.search }),
-    },
-  );
-  expect(staged.status).toBe(200);
-  const preview = await staged.json();
-  const applied = await fetch(`${base}/${connection.id}/oauth/confirm`, {
-    method: "POST",
-    headers: boundHeaders,
-    body: JSON.stringify({
-      attemptId: preview.attemptId,
-      revision: setup.revision,
-      confirmUnverifiedAccount: true,
-    }),
-  });
-  expect(applied.status).toBe(200);
-  const appliedBody = await applied.json();
-  return { ...connection, revision: appliedBody.revision };
-}
 
 test("two same-app grants survive restart and concurrent expiry uses one durable rotation", async ({
   installation,

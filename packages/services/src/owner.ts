@@ -13,6 +13,7 @@ import { isOperationError, OperationError, tryCatch } from "@patchbay/utils";
 import { hashPassword, verifyPassword } from "better-auth/crypto";
 import { and, count, eq, gt, lt } from "drizzle-orm";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
+import type { BackupFence } from "./backup-fence.js";
 import {
   account,
   installation,
@@ -51,6 +52,7 @@ export function setupComplete() {
 export function createOwnerService(
   db: BetterSQLite3Database,
   installationId: string,
+  work: BackupFence,
 ) {
   function recoveryOwner() {
     const current = db.select().from(owner).get();
@@ -122,6 +124,8 @@ export function createOwnerService(
   }
 
   function reserveAttempt(purpose: "setup" | "password", peer: string) {
+    work.assertWritable();
+
     db.transaction((tx) => {
       const now = Date.now();
       tx.delete(ownerAttempt)
@@ -168,50 +172,52 @@ export function createOwnerService(
   }
 
   async function create(input: unknown, code?: string) {
-    assertSetupRequired();
-    const parsed = ownerSetupSchema.safeParse(input);
-    if (!parsed.success) {
-      throw new OwnerFailure(
-        "INPUT_INVALID",
-        "Enter a valid email-shaped identifier and a password of 15–128 characters.",
-      );
-    }
-    if (code !== undefined) {
-      checkCode(code);
-    }
-    const passwordHash = await hashPassword(parsed.data.password);
-    db.transaction((tx) => {
+    return work.run(async () => {
       assertSetupRequired();
+      const parsed = ownerSetupSchema.safeParse(input);
+      if (!parsed.success) {
+        throw new OwnerFailure(
+          "INPUT_INVALID",
+          "Enter a valid email-shaped identifier and a password of 15–128 characters.",
+        );
+      }
       if (code !== undefined) {
         checkCode(code);
       }
-      const id = randomUUID();
-      const now = new Date();
-      tx.insert(user)
-        .values({
-          id,
-          name: "Owner",
-          email: parsed.data.identifier,
-          emailVerified: false,
-          createdAt: now,
-          updatedAt: now,
-        })
-        .run();
-      tx.insert(account)
-        .values({
-          id: randomUUID(),
-          userId: id,
-          accountId: id,
-          providerId: "credential",
-          password: passwordHash,
-          createdAt: now,
-          updatedAt: now,
-        })
-        .run();
-      tx.insert(owner).values({ userId: id, generation: 1 }).run();
-      tx.delete(ownerBootstrap).run();
+      const passwordHash = await hashPassword(parsed.data.password);
+      db.transaction((tx) => {
+        assertSetupRequired();
+        if (code !== undefined) {
+          checkCode(code);
+        }
+        const id = randomUUID();
+        const now = new Date();
+        tx.insert(user)
+          .values({
+            id,
+            name: "Owner",
+            email: parsed.data.identifier,
+            emailVerified: false,
+            createdAt: now,
+            updatedAt: now,
+          })
+          .run();
+        tx.insert(account)
+          .values({
+            id: randomUUID(),
+            userId: id,
+            accountId: id,
+            providerId: "credential",
+            password: passwordHash,
+            createdAt: now,
+            updatedAt: now,
+          })
+          .run();
+        tx.insert(owner).values({ userId: id, generation: 1 }).run();
+        tx.delete(ownerBootstrap).run();
+      });
+      return { setup: "complete" as const };
     });
-    return { setup: "complete" as const };
   }
 
   async function verifyCurrentPassword(
@@ -219,56 +225,61 @@ export function createOwnerService(
     peer: string,
     authority?: OwnerAuthority,
   ) {
-    authority?.assert();
-    reserveAttempt("password", peer);
-    const observed = recoveryOwner();
-    const credential = db
-      .select()
-      .from(account)
-      .where(eq(account.id, observed.credentialId))
-      .get();
-    const epoch = db.select().from(installation).get()?.authorityEpoch;
-    if (
-      !credential?.password ||
-      !epoch ||
-      password.length < 1 ||
-      password.length > 128
-    ) {
-      throw invalidCredentials();
-    }
-    const verifier = credential.password;
-    const passwordMatches = await verifyPassword({ hash: verifier, password });
-    if (!passwordMatches) {
-      throw invalidCredentials();
-    }
-    const proof = {
-      assert() {
-        authority?.assert();
-        const current = recoveryOwner();
-        const currentEpoch = db
-          .select()
-          .from(installation)
-          .get()?.authorityEpoch;
-        const currentCredential = db
-          .select()
-          .from(account)
-          .where(eq(account.id, current.credentialId))
-          .get();
-        if (
-          current.userId !== observed.userId ||
-          current.generation !== observed.generation ||
-          currentEpoch !== epoch ||
-          currentCredential?.password !== verifier
-        ) {
-          throw new OwnerFailure(
-            "UNAUTHORIZED",
-            "Owner authority changed. Authenticate again.",
-          );
-        }
-      },
-    };
-    proof.assert();
-    return proof;
+    return work.run(async () => {
+      authority?.assert();
+      reserveAttempt("password", peer);
+      const observed = recoveryOwner();
+      const credential = db
+        .select()
+        .from(account)
+        .where(eq(account.id, observed.credentialId))
+        .get();
+      const epoch = db.select().from(installation).get()?.authorityEpoch;
+      if (
+        !credential?.password ||
+        !epoch ||
+        password.length < 1 ||
+        password.length > 128
+      ) {
+        throw invalidCredentials();
+      }
+      const verifier = credential.password;
+      const passwordMatches = await verifyPassword({
+        hash: verifier,
+        password,
+      });
+      if (!passwordMatches) {
+        throw invalidCredentials();
+      }
+      const proof = {
+        assert() {
+          authority?.assert();
+          const current = recoveryOwner();
+          const currentEpoch = db
+            .select()
+            .from(installation)
+            .get()?.authorityEpoch;
+          const currentCredential = db
+            .select()
+            .from(account)
+            .where(eq(account.id, current.credentialId))
+            .get();
+          if (
+            current.userId !== observed.userId ||
+            current.generation !== observed.generation ||
+            currentEpoch !== epoch ||
+            currentCredential?.password !== verifier
+          ) {
+            throw new OwnerFailure(
+              "UNAUTHORIZED",
+              "Owner authority changed. Authenticate again.",
+            );
+          }
+        },
+      };
+      proof.assert();
+      return proof;
+    });
   }
 
   function replaceCredentials(
@@ -276,6 +287,8 @@ export function createOwnerService(
     passwordHash: string,
     assert: () => void,
   ) {
+    work.assertWritable();
+
     db.transaction((tx) => {
       assert();
       const current = recoveryOwner();
@@ -315,37 +328,41 @@ export function createOwnerService(
       };
     },
     logoutAll(authority: OwnerAuthority) {
+      work.assertWritable();
+
       authority.assert();
       db.delete(session).run();
       return { signedOut: true as const };
     },
     async change(authority: OwnerAuthority, input: unknown, peer: string) {
-      authority.assert();
-      if (
-        typeof input === "object" &&
-        input !== null &&
-        !("currentPassword" in input)
-      ) {
-        throw new OwnerFailure(
-          "FORBIDDEN",
-          "Changing Owner credentials requires current-password proof on this request.",
+      return work.run(async () => {
+        authority.assert();
+        if (
+          typeof input === "object" &&
+          input !== null &&
+          !("currentPassword" in input)
+        ) {
+          throw new OwnerFailure(
+            "FORBIDDEN",
+            "Changing Owner credentials requires current-password proof on this request.",
+          );
+        }
+        const parsed = ownerChangeSchema.safeParse(input);
+        if (!parsed.success) {
+          throw new OwnerFailure(
+            "INPUT_INVALID",
+            "Enter your current password, a valid identifier and a replacement password of 15–128 characters.",
+          );
+        }
+        const proof = await verifyCurrentPassword(
+          parsed.data.currentPassword,
+          peer,
+          authority,
         );
-      }
-      const parsed = ownerChangeSchema.safeParse(input);
-      if (!parsed.success) {
-        throw new OwnerFailure(
-          "INPUT_INVALID",
-          "Enter your current password, a valid identifier and a replacement password of 15–128 characters.",
-        );
-      }
-      const proof = await verifyCurrentPassword(
-        parsed.data.currentPassword,
-        peer,
-        authority,
-      );
-      const passwordHash = await hashPassword(parsed.data.password);
-      replaceCredentials(parsed.data, passwordHash, proof.assert);
-      return { changed: true as const, signInRequired: true as const };
+        const passwordHash = await hashPassword(parsed.data.password);
+        replaceCredentials(parsed.data, passwordHash, proof.assert);
+        return { changed: true as const, signInRequired: true as const };
+      });
     },
     async verifyLocalPassword(password: string) {
       return verifyCurrentPassword(password, "stopped-local-cli");
@@ -354,39 +371,41 @@ export function createOwnerService(
       return recoveryOwner().identifier;
     },
     async recover(input: unknown) {
-      const observed = recoveryOwner();
-      const parsed = ownerSetupSchema.safeParse(input);
-      if (!parsed.success) {
-        throw new OwnerFailure(
-          "INPUT_INVALID",
-          "Enter a valid email-shaped identifier and a password of 15–128 characters.",
-        );
-      }
-      const passwordHash = await hashPassword(parsed.data.password);
-      const [error] = await tryCatch(() => {
-        return replaceCredentials(parsed.data, passwordHash, () => {
-          const current = recoveryOwner();
-          if (
-            current.userId !== observed.userId ||
-            current.generation !== observed.generation
-          ) {
-            throw new OwnerFailure(
-              "OWNER_CHANGED",
-              "Owner credentials changed. Retry recovery with the server stopped.",
-            );
-          }
-        });
-      });
-      if (error) {
-        if (isOperationError(error)) {
-          throw error;
+      return work.run(async () => {
+        const observed = recoveryOwner();
+        const parsed = ownerSetupSchema.safeParse(input);
+        if (!parsed.success) {
+          throw new OwnerFailure(
+            "INPUT_INVALID",
+            "Enter a valid email-shaped identifier and a password of 15–128 characters.",
+          );
         }
-        throw new OwnerFailure(
-          "RECOVERY_FAILED",
-          "Recovery could not be committed. Previous Owner credentials remain in place; check writable storage and retry with the server stopped.",
-        );
-      }
-      return { recovered: true as const };
+        const passwordHash = await hashPassword(parsed.data.password);
+        const [error] = await tryCatch(() => {
+          return replaceCredentials(parsed.data, passwordHash, () => {
+            const current = recoveryOwner();
+            if (
+              current.userId !== observed.userId ||
+              current.generation !== observed.generation
+            ) {
+              throw new OwnerFailure(
+                "OWNER_CHANGED",
+                "Owner credentials changed. Retry recovery with the server stopped.",
+              );
+            }
+          });
+        });
+        if (error) {
+          if (isOperationError(error)) {
+            throw error;
+          }
+          throw new OwnerFailure(
+            "RECOVERY_FAILED",
+            "Recovery could not be committed. Previous Owner credentials remain in place; check writable storage and retry with the server stopped.",
+          );
+        }
+        return { recovered: true as const };
+      });
     },
     issueBootstrap() {
       assertSetupRequired();

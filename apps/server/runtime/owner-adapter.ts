@@ -86,7 +86,7 @@ export function createOwnerAdapter(installation: Installation, origin: string) {
     }
     const proof = await ownerSession.auth.api.getSession({
       headers: authHeaders(headers),
-      query: { disableCookieCache: true },
+      query: { disableCookieCache: true, disableRefresh: true },
     });
     return proof;
   }
@@ -95,7 +95,11 @@ export function createOwnerAdapter(installation: Installation, origin: string) {
     return ownerSession.currentOwner(proof);
   }
 
-  async function authorizeManagement(headers: Headers, mutation = false) {
+  async function authorizeManagement(
+    headers: Headers,
+    mutation = false,
+    preempt = false,
+  ) {
     assertAuthority(headers);
     const bearer = headers.get("authorization");
     if (bearer !== null) {
@@ -112,6 +116,14 @@ export function createOwnerAdapter(installation: Installation, origin: string) {
       ) {
         throw forbidden();
       }
+      if (preempt) {
+        const checked = installation.management.authenticate(
+          bearer.slice(7),
+          false,
+        );
+        await installation.backup.cancel();
+        checked.authority.assert();
+      }
       return installation.management.authenticate(bearer.slice(7));
     }
     if (mutation) {
@@ -125,6 +137,10 @@ export function createOwnerAdapter(installation: Installation, origin: string) {
       },
     };
     authority.assert();
+    if (preempt) {
+      await installation.backup.cancel();
+      authority.assert();
+    }
     return { authority, credential: null };
   }
 
@@ -137,7 +153,7 @@ export function createOwnerAdapter(installation: Installation, origin: string) {
       return { ...installation.owner.summary(authority), credential };
     },
     assertBrowserMutation,
-    async authorize(headers: Headers) {
+    async authorize(headers: Headers, preempt = false) {
       const proof = await readSessionProof(headers);
       const authority = {
         updateBinding: JSON.stringify(ownerSession.sessionBinding(proof)),
@@ -146,6 +162,10 @@ export function createOwnerAdapter(installation: Installation, origin: string) {
         },
       };
       authority.assert();
+      if (preempt) {
+        await installation.backup.cancel();
+        authority.assert();
+      }
       return authority;
     },
     async authorizeUpstream(headers: Headers, mutation = true) {
@@ -187,72 +207,74 @@ export function createOwnerAdapter(installation: Installation, origin: string) {
           headers: { "Cache-Control": "no-store" },
         });
       }
-      if (
-        request.method !== "POST" ||
-        !["/api/auth/sign-in/email", "/api/auth/sign-out"].includes(path)
-      ) {
-        return Response.json(
-          {
-            code: "NOT_FOUND",
-            message: "This authentication operation is unavailable.",
-          },
-          { status: 404 },
-        );
-      }
-      assertBrowserMutation(request.headers);
-      const headers = authHeaders(request.headers);
-      if (path === "/api/auth/sign-out") {
-        await currentOwner(request.headers);
-        const result = await ownerSession.auth.handler(
-          new Request(`${origin}${path}`, {
-            method: "POST",
-            headers,
-            body: "{}",
-          }),
-        );
-        if (!result.ok) {
-          throw new OwnerFailure(
-            "AUTH_UNAVAILABLE",
-            "Sign-out could not be confirmed. Try again.",
+      return installation.work.run(async () => {
+        if (
+          request.method !== "POST" ||
+          !["/api/auth/sign-in/email", "/api/auth/sign-out"].includes(path)
+        ) {
+          return Response.json(
+            {
+              code: "NOT_FOUND",
+              message: "This authentication operation is unavailable.",
+            },
+            { status: 404 },
           );
+        }
+        assertBrowserMutation(request.headers);
+        const headers = authHeaders(request.headers);
+        if (path === "/api/auth/sign-out") {
+          await currentOwner(request.headers);
+          const result = await ownerSession.auth.handler(
+            new Request(`${origin}${path}`, {
+              method: "POST",
+              headers,
+              body: "{}",
+            }),
+          );
+          if (!result.ok) {
+            throw new OwnerFailure(
+              "AUTH_UNAVAILABLE",
+              "Sign-out could not be confirmed. Try again.",
+            );
+          }
+          return Response.json(
+            { success: true },
+            { headers: responseHeaders(result) },
+          );
+        }
+        const [error, input] = await tryCatch(async () => {
+          const input: unknown = await request.json();
+          return input;
+        });
+        if (error) {
+          throw invalidCredentials();
+        }
+        if (
+          typeof input === "object" &&
+          input !== null &&
+          "callbackURL" in input &&
+          input.callbackURL !== undefined &&
+          input.callbackURL !== "/connections"
+        ) {
+          throw forbidden();
+        }
+        const result = await ownerSession.login(input, peer, (credentials) => {
+          return ownerSession.auth.handler(
+            new Request(`${origin}${path}`, {
+              method: "POST",
+              headers,
+              body: JSON.stringify({ ...credentials, rememberMe: true }),
+            }),
+          );
+        });
+        if (!result.ok) {
+          throw invalidCredentials();
         }
         return Response.json(
           { success: true },
           { headers: responseHeaders(result) },
         );
-      }
-      const [error, input] = await tryCatch(async () => {
-        const input: unknown = await request.json();
-        return input;
       });
-      if (error) {
-        throw invalidCredentials();
-      }
-      if (
-        typeof input === "object" &&
-        input !== null &&
-        "callbackURL" in input &&
-        input.callbackURL !== undefined &&
-        input.callbackURL !== "/connections"
-      ) {
-        throw forbidden();
-      }
-      const result = await ownerSession.login(input, peer, (credentials) => {
-        return ownerSession.auth.handler(
-          new Request(`${origin}${path}`, {
-            method: "POST",
-            headers,
-            body: JSON.stringify({ ...credentials, rememberMe: true }),
-          }),
-        );
-      });
-      if (!result.ok) {
-        throw invalidCredentials();
-      }
-      return Response.json(
-        { success: true },
-        { headers: responseHeaders(result) },
-      );
     },
   };
 }

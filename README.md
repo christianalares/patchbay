@@ -116,6 +116,24 @@ Profiles are owned mode 0600 regular files inside separate mode 0700 `~/.patchba
 
 Owner recovery remains a stopped-local operation; it accepts no remote target/profile and revokes every Owner token/session while preserving Connection credentials and Access Group IDs/policies. Native service control remains the separate local capability in #33. Future resource management extends the shared services and both adapters. See the [Owner access contract](docs/design/owner-access-contract.md).
 
+## Encrypted installation export
+
+Settings shows export status and CLI guidance. Online export requires an enrolled Management Credential and your current Owner password on this request. The CLI prompts for that password and a separate backup secret with echo disabled; confirm the backup secret and keep it separately from the artifact.
+
+```sh
+pnpm patchbay backup export --profile home --output /private/backups/new-installation.pby --json
+pnpm patchbay backup export --profile home --output /private/backups/another.pby --backup-secret-file /private/backup-secret --password-file /private/owner-password --json
+pnpm patchbay backup export --data-dir "$HOME/.patchbay" --output /private/backups/stopped.pby --backup-secret-stdin --json
+```
+
+The last command requires the server to be stopped and exclusive private-directory ownership. It does not need an Owner password. Online `--url URL` with `PATCHBAY_MANAGEMENT_TOKEN` also works under the management transport rules above. Secret input files must be owned regular single-link mode-0600 files in private directories. Use a unique passphrase of 16–1,024 UTF-8 bytes or a generated random secret; preserve spaces exactly. Neither backup secret nor password belongs in argv or environment variables. Two inputs cannot share stdin. There is no backup-secret reset, escrow or recovery shortcut.
+
+Choose an absent output filename in an owned private directory. Export writes an exclusive private temporary file, checks framing, requests file/parent durability and publishes without overwriting an existing file. An unconfirmed-publication error means a complete backup may already exist: inspect it and choose a new filename. Never overwrite an earlier backup on retry. Interrupted downloads are incomplete. Private plaintext staging is removed after completion/cancellation; cleanup failures require inspecting the private installation directory before retrying.
+
+Export includes the complete committed SQLite snapshot, matching installation key and authenticated published marker. It pauses new writes/tool handoffs for a bounded drain/capture, then resumes ordinary work before encryption/download. Already dispatched provider work may finish once, and its Activity may fall after the snapshot. Online starts are limited to one per minute, with one active export through download; drain and capture each allow ten seconds and the entire operation allows 180 seconds. A large/busy installation should use stopped export. Revoking the initiating credential or changing Owner authority cancels an unfinished export.
+
+The manifest records the current online origin or last successfully listened origin for stopped export. Legacy/setup-only installations without that recovery metadata require stopped `--origin URL`; the value never configures server hosting. WAL/locks/logs/binaries/host configuration and separate CLI profiles are excluded. Encryption protects contents but reveals approximate size. Restore is not yet implemented in this slice; the [recovery contract](docs/design/backup-restore-contract.md) requires fresh Owner/consumer authority, group/provider/catalog review and any changed-origin callback/client repairs. An export does not prove restored provider or consumer continuity.
+
 ## Access Groups and grants
 
 The Access Groups dashboard creates, lists, inspects, renames and deletes policies over the shared Connection catalog. Grant a Connection with **All tools**, **Selected tools**, or **Read-only**, then use **Manage tools** to review definitions and configure its rules. All tools includes current and future valid tools; Selected tools requires explicit current-definition selection; Read-only requires Owner classification. Explicit blocks deny in every mode. Several groups can share a Connection with independent saved policies; removing one group's grant leaves the Connection and every other group unchanged. Global Connection removal removes its references from all groups. Group deletion keeps shared Connections and discards that group's grants. Names are display text: rename preserves the ID, and reusing a deleted name creates a new ID without inherited grants.

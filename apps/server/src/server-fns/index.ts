@@ -44,6 +44,7 @@ import {
 } from "@patchbay/contracts";
 import * as accessGroups from "./access-groups";
 import * as activity from "./activity";
+import * as backup from "./backup";
 import * as catalog from "./catalog";
 import * as connections from "./connections";
 import * as consumer from "./consumer";
@@ -53,6 +54,7 @@ import { current, setup } from "./owner";
 import * as toolPolicies from "./tool-policies";
 
 export const serverFns = {
+  backup,
   catalog,
   activity,
   consumer,

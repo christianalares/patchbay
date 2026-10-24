@@ -1,7 +1,8 @@
 import { OperationError } from "@patchbay/utils";
+import type { BackupFence } from "./backup-fence.js";
 
 /** Orders bounded protocol mutations and live authority changes in one installation. */
-export function createConsumerCoordinator() {
+export function createConsumerCoordinator(work: BackupFence) {
   let tail: Promise<unknown> = Promise.resolve();
   let pending = 0;
   function busy() {
@@ -15,31 +16,33 @@ export function createConsumerCoordinator() {
   }
   return {
     async run<T>(operation: () => T | Promise<T>): Promise<T> {
-      if (pending >= 64) {
-        throw busy();
-      }
-      pending++;
-      let cancelled = false;
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const timeout = new Promise<never>((_resolve, reject) => {
-        timer = setTimeout(() => {
-          cancelled = true;
-          reject(busy());
-        }, 5000);
-      });
-      const current = tail
-        .then(() => {
-          clearTimeout(timer);
-          if (cancelled) {
-            throw busy();
-          }
-          return operation();
-        })
-        .finally(() => {
-          pending--;
+      return work.run(async () => {
+        if (pending >= 64) {
+          throw busy();
+        }
+        pending++;
+        let cancelled = false;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const timeout = new Promise<never>((_resolve, reject) => {
+          timer = setTimeout(() => {
+            cancelled = true;
+            reject(busy());
+          }, 5000);
         });
-      tail = current.catch(() => undefined);
-      return Promise.race([current, timeout]);
+        const current = tail
+          .then(() => {
+            clearTimeout(timer);
+            if (cancelled) {
+              throw busy();
+            }
+            return operation();
+          })
+          .finally(() => {
+            pending--;
+          });
+        tail = current.catch(() => undefined);
+        return Promise.race([current, timeout]);
+      });
     },
   };
 }
