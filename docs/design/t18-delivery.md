@@ -64,3 +64,14 @@ This inventory identifies existing writers extended by T18; it does not implemen
 ## Limits
 
 Controlled fixture success is not real account eligibility, provider consent, client interoperability, cloud reachability, publication or Owner acceptance. Comprehensive packaged/retained-installation catalog/provider milestone coverage is batched by the root under the accepted verification cadence; this slice targets its schema/credential/publication risks through public restart and real file-size-limit tests.
+
+
+## Root integration outcome
+
+Root integrated the five ordered worker commits through `aa0044be57e81f3d8a7f2c75d04024e33e11723d` as `0bbcdffa16302ab3f94464508b357c054aa65e6a`. Exact comparison confirms identical application, test, package, dependency, configuration and release inputs to reviewed `1c4bf226587be502c6a3ca52a682751ba1534f99`; only the root orchestration ledger differs. Production remains the reviewed `9117133` tree. All six reports were read verbatim and their earlier findings remain preserved.
+
+Root passed frozen installation, build 5/5 cached tasks, typecheck 9/9 (8 cached), lint 5/5 cached tasks with existing notices, and the public static/browser update journey 1/1 in 8.0 seconds. The serial driver exited 0 (`/tmp/patchbay-t18-root-final-checks.json`); no second complete suite was run. The complete worker log is 73,996 bytes, SHA-256 `979a40463bfe418d64d32ccec72af45bc4aa118da1f4f757f91e2c2440992be7`. Its actual cache test took 27170.998 ms (runner 27222.675541 ms), with five MISS then five HIT and zero failures/cancellations/skips/todos.
+
+Root actually viewed all three tracked images at `abcbec25` and rechecked their unchanged hashes at the reviewed source: desktop 67,001 bytes (`sha256:1e7723364cd891fd26e22ce39e16e0aaba5f7d57310fa90c57cdd24e385cd3bb`), mobile form 48,250 bytes (`sha256:7808d4e34b6a9d3a31c7152467e77afd89a98dd12469cc92d93e9752a67c2336`), mobile actions 62,303 bytes (`sha256:77fbdcdc043f46360b8380699fc1bab5e3003210ab398ccda314ee47a159d94a`). The viewport/capture and partial-diff coverage limits above remain in force. Root's corrected process audit at 09:53:27 UTC checked 115 candidates and found zero owned jobs, separately retaining nine Codex tool runtimes and two editor services.
+
+No new archive, extracted-package run or retained-installation upgrade was performed for T18. Its changed credential/schema/publication risks have the public held-refresh, final-handoff, restart and real file-size-failure evidence above; comprehensive package/upgrade coverage remains deferred to the catalog/Provider milestone under the accepted workflow. Actual account/consent/client/platform/Owner acceptance retains its own issues. Root proceeds with tracker closure, managed checkout archival and the next eligible Provider slice; parent #1 remains open.
