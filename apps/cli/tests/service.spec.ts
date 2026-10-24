@@ -45,13 +45,25 @@ async function cli(args: string[]) {
   return { code: 0, ...result };
 }
 
-async function jobPid(label: string) {
+async function jobObservation(label: string) {
   const listed = await execute("/bin/launchctl", ["list"]);
   const row = listed.stdout
     .split("\n")
     .map((line) => line.trim().split(/\s+/))
     .find((parts) => parts[2] === label);
-  return row?.[0] && /^\d+$/.test(row[0]) ? Number(row[0]) : undefined;
+  if (!row) {
+    return undefined;
+  }
+  return {
+    pid: row[0],
+    exitStatus: row[1],
+  };
+}
+async function jobPid(label: string) {
+  const observed = await jobObservation(label);
+  return observed?.pid && /^\d+$/.test(observed.pid)
+    ? Number(observed.pid)
+    : undefined;
 }
 async function processGone(pid: number) {
   const [error] = await tryCatch(() => process.kill(pid, 0));
@@ -955,12 +967,8 @@ test("a missing adapter on automatic restart stops without a persistent startup 
     await expect
       .poll(
         async () => {
-          const table = await execute("/bin/launchctl", ["list"]);
-          const row = table.stdout
-            .split("\n")
-            .map((line) => line.trim().split(/\s+/))
-            .find((fields) => fields[2] === receipt.label);
-          return row?.[0] === "-" && row[1] === "0";
+          const observed = await jobObservation(receipt.label);
+          return observed?.pid === "-" && observed.exitStatus === "0";
         },
         { timeout: 20_000 },
       )
