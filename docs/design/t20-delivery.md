@@ -65,3 +65,24 @@ The same two axes also inspected the exact test-only `c929fa3...1b72646` delta, 
 Ordered work commits are `6b2c550` (bounded Gmail journey), `c929fa3` (review fixes/pinned recipe enforcement) and `1b72646` (two-field existing fixture alignment). This final outcome/report commit changes documentation only. The evidence composes the 418 unchanged runtime passes, the corrected remaining public case, type/lint checks and actual cold/fresh-install cache regression; the original whole command remains a recorded failure. Final documentation verification passes for eight Markdown files and all 19 local links, terminal newlines, whitespace and balanced fences. The four copied follow-ups match their raw `/tmp` files byte-for-byte; original report hashes remain unchanged. QA dimensions/receipt agree with the inspected captures and current definition digest. `git diff --check` passes.
 
 The final actual `ps` command-path plus `lsof` cwd audit at 2026-10-24T12:20:27Z inspects both checkouts and fixture/cache prefixes, checks 104 runtime candidates and finds **zero owned runtime/build/test/browser jobs** (`/tmp/patchbay-t20-worker-final-process-audit.json`). Auditor ancestors, pre-existing editor services and persistent Codex tool infrastructure are classified separately; unrelated jobs are untouched. Root independently verified production/dependency/build object equality and the exact two-field fixture delta. The final clean HEAD and full ordered commit SHAs are returned in the worker handoff. H3, H4, H5 and D7's later implementation/acceptance remain bounded as above.
+
+## Integrated verification and closure
+
+Root integrated the ordered worker commits without production changes:
+
+| Worker commit | Integration commit |
+| --- | --- |
+| `6b2c550bd4b5de4d9e0f8150b98c91e75e3a2608` | `5b81fe012069e3f4521373dbd57ad1849d637e9e` |
+| `c929fa3dbe4251bae85479a8a9956cd73e78ecfc` | `d1030f7947d33096bdcecbf0d48474a3b23ce141` |
+| `1b72646957e9b04e23c3eb536a0750009c2aac71` | `78b80d5896d3773ec7bf161dcfcd71d6f47aa9ef` |
+| `56487334b9c58e5af6d35926d5507e6ce6d78fc3` | `106575cc8f968032b36396adba2d01477fe3f0ec` |
+
+At integrated `106575cc8f968032b36396adba2d01477fe3f0ec`, root verified exact application, test, dependency, build and release inputs against corrected-test/cache source `1b72646957e9b04e23c3eb536a0750009c2aac71`. The only worker/integration tree differences were the historical T19 outcome and orchestration ledger. All six separate raw reports and the two viewed QA images/public receipt retain their verified committed bytes. The fixture checkpoint's only change from whole-attempt source `c929fa3` is the two-field catalog test correction; production/dependency/build objects are identical.
+
+Root independently read the complete **418-pass/1-failure** result, original 503 assertion and exit 1, then the corrected case **1/1 pass (5.6 seconds)** and explicit actual cache **1/1 pass** with both five-MISS/five-HIT phases and Owner journeys. The original whole log is 80,685 bytes, SHA-256 `f2965bd18daa8a542d2265cf784d888d83848d265ddef0179b7f05207ace6e77`; the separate actual cache log is 468 bytes, SHA-256 `be6a634c1b8a1fb698fa34298cc2436d7e1db2c4bc706f917c6debeb629a4f5a`. Composed coverage preserves the failed whole command honestly; no second full run was started for the fixture correction.
+
+The integrated checkout passed frozen installation, build **5/5 (4 cached)**, typecheck **9/9 cached**, lint **5/5 cached**, and one public pinned-recipe setup/reconnect integration smoke **1/1 (6.0 seconds; test 5.5 seconds)**. Root consumed the actual command exit 0. The corrected `ps` argv/`lsof` cwd audit at 2026-10-24T12:21:43Z checked 104 runtime candidates and found **zero owned jobs**, separately classifying nine persistent Codex tool runtimes and two editor services. These are integration checks, not a repeated whole or packaged run.
+
+[Issue #29 is CLOSED](https://github.com/christianalares/patchbay/issues/29#issuecomment-6384153254) with all three criteria checked/read back and readiness removed. The pushed integration head and exact closure body/comment were verified. After preserving commits, six reports and inspected QA, root invoked managed archival once, verified archived attachment `01a16ddc-bda4-7433-b038-fedaf254c99e`, and confirmed the T20 checkout was removed. Package/retained-installation upgrade coverage remains at the catalog/Provider milestone; no T20 release assembly was run. Parent #1 and H3 #38 remain OPEN.
+
+Root final outcome content/link and whitespace checks pass for eight Markdown files and 66 local targets, including three archived source references resolved against their pinned Git objects. These documentation-only changes do not alter the worker or integration behavior inputs.
