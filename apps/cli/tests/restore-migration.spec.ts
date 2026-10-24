@@ -497,7 +497,12 @@ test("restore preserves real applied OpenAPI recipes and cancels a prepared cata
       "Another restored Owner password 123!",
       { mode: 0o600 },
     );
-    for (const location of ["applied", "pending", "history"] as const) {
+    for (const location of [
+      "applied-cache",
+      "applied",
+      "pending",
+      "history",
+    ] as const) {
       for (const field of ["version", "profile"] as const) {
         const label = `${location}-${field}`;
         const invalid = join(installation.directory, `${label}.pby`);

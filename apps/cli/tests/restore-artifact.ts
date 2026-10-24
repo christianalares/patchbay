@@ -143,7 +143,7 @@ export async function damageRequiredSnapshot(
   components: Buffer[],
   path: string,
   installationId: string,
-  location: "applied" | "pending" | "history",
+  location: "applied" | "applied-cache" | "pending" | "history",
   field: "version" | "profile",
 ) {
   await damageSnapshot(components, path, (database) => {
@@ -167,7 +167,7 @@ export async function damageRequiredSnapshot(
         .digest("hex")}`;
       return snapshot;
     }
-    if (location === "applied") {
+    if (location === "applied" || location === "applied-cache") {
       const row = z
         .object({ connection_id: z.string(), snapshot: z.string() })
         .parse(
@@ -177,11 +177,32 @@ export async function damageRequiredSnapshot(
             )
             .get(),
         );
+      const snapshot = changedSnapshot(row.snapshot);
       database
         .prepare(
           "UPDATE connection_catalog SET snapshot = ? WHERE connection_id = ?",
         )
-        .run(JSON.stringify(changedSnapshot(row.snapshot)), row.connection_id);
+        .run(JSON.stringify(snapshot), row.connection_id);
+      if (location === "applied-cache") {
+        const catalog = z
+          .object({ value: z.string() })
+          .parse(database.prepare("SELECT value FROM catalog_state").get());
+        const state = JSON.parse(catalog.value);
+        const collection =
+          snapshot.origin === "local"
+            ? state.local
+            : snapshot.origin === "bundled"
+              ? state.bundled
+              : state.histories[snapshot.origin].providers;
+        const cached = collection[snapshot.providerId];
+        cached.definition = snapshot.definition;
+        cached.definitionJson = snapshot.definitionJson;
+        cached.digest = snapshot.digest;
+        database
+          .prepare("UPDATE catalog_state SET value = ?")
+          .run(JSON.stringify(state));
+        database.prepare("DELETE FROM connection_update").run();
+      }
       return;
     }
     const archived =
