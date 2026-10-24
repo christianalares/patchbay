@@ -207,3 +207,13 @@ hits in 2.773s. These checks ran sequentially, without output mutation during te
 Original reports and both public RED failures remain intact; no full gate is
 inferred from this focused evidence. The committed fix and both same-axis
 exact-delta follow-up reports follow below.
+
+The correction is committed as `2d9848ebf4f4a249fa06d5b0139ab1714be51cee`.
+Both same-axis actual-tool read-only reviewers checked its clean pinned HEAD and
+complete six-file delta while retaining the original obligations. Their separate
+verbatim [Standards follow-up](t11-review-standards-followup.md) and
+[Spec follow-up](t11-review-spec-followup.md) confirm **zero outstanding/new
+findings on either axis**. They performed no tests/builds/output mutations.
+Application, test and release inputs remain exactly that reviewed source; this
+follow-up record changes documentation only. The complete root `pnpm test`,
+including the cold/fresh-install cached-build regression, follows these reviews.
