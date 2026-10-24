@@ -14,7 +14,7 @@ docker compose up --detach --wait
 
 The origin is mandatory. Use the exact URL the browser and MCP clients will use, with no path. The default published listener is `127.0.0.1:3000`; `PATCHBAY_PUBLISH_HOST` and `PATCHBAY_PUBLISH_PORT` change the host listener. `PATCHBAY_IMAGE` selects an already built versioned tag. Compose build uses the local Dockerfile; `docker compose up --no-build` avoids rebuilding a selected image. Compose runs one application with one named `installation` volume and a readiness check at `/health/ready`.
 
-For remote use, configure your own HTTPS reverse proxy and canonical HTTPS origin. Preserve the external Host and Origin, cookies and authorization headers, and keep the backend private. For a proxy in the same Compose network, route to `patchbay:3000`; for a host proxy, use the published loopback port. Public ingress, certificates, DNS and tailnet access belong to the operator. Do not scale the service or attach the same state to another active replica.
+The HTTP example supports installation status and Owner management. MCP consumer enrollment requires an HTTPS advertised origin, including local Docker use, as specified by the [consumer OAuth contract](../design/consumer-oauth-contract.md). Configure your own trusted HTTPS reverse proxy and canonical HTTPS origin. Preserve the external Host and Origin, cookies and authorization headers, and keep the backend private. For a proxy in the same Compose network, route to `patchbay:3000`; for a host proxy, use the published loopback port. Public ingress, certificates, DNS and tailnet access belong to the operator. Do not scale the service or attach the same state to another active replica.
 
 Create the Owner while the service is stopped. The password travels through stdin, with terminal echo disabled by the interactive command:
 
@@ -39,7 +39,7 @@ The image initializes no host paths and changes no existing mount permissions. A
 
 Image defaults can be overridden with the existing `PATCHBAY_HOST`, `PATCHBAY_PORT`, `PATCHBAY_DATA_DIR` and `PATCHBAY_ORIGIN`, or foreground flags. If changing the internal port, update the mapping/readiness URL together. Keep the full release tree together; the launcher resolves its server, dashboard and migrations from its installed location. The exec entry point forwards SIGTERM to the normal CLI/server lifecycle; Compose allows ten seconds around the server's five-second request drain.
 
-To run the opt-in public Docker smoke journey after building a selected target:
+To run the opt-in public Docker smoke journey after building a selected target, use a prepared checkout with the pinned Node/pnpm dependencies and Playwright Chromium installed. Run `pnpm build` on that host first so its CLI and shared helpers are available:
 
 ```sh
 PATCHBAY_DOCKER_IMAGE=patchbay:0.1.0 PATCHBAY_DOCKER_PLATFORM=linux/arm64 \
