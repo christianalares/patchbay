@@ -299,3 +299,71 @@ root handoff to avoid a self-referential commit ID.
 Final content/newline/fence checks passed for all six changed Markdown files and
 36 local file/line targets; full baseline-diff and working-tree whitespace checks
 passed. The raw final log and both selected QA hashes matched independently.
+
+
+## Root integration and exact-package verification
+
+Root integrated the ordered worker commits as `19e0262`, `27b5120`, `57132ff`
+and `badd5fbf9372cd7081481eceeb5237003ced32a5`. Compared with clean worker
+`01c1a237597135536b9c0f25365b62234a855e7a`, only the root orchestration ledger
+differs. Application/test/release inputs are identical; the `apps` and `packages`
+tree IDs above match. Root read all four original/follow-up reports verbatim.
+Both review axes have zero outstanding findings.
+
+Root frozen installation passed (24ms, no downloads). Build restored all five
+tasks (92ms), typecheck all nine (11ms), and package lint all five (12ms).
+Fresh root Biome checked 187 files in 106ms: zero errors, the existing one warning
+and one informational suggestion. Six changed Markdown files and 36 local targets
+passed content/link checks, and whitespace checks passed. These are cached check
+results where identified, not a second full runtime run.
+
+`pnpm release` passed. The exact macOS arm64 archive is retained locally at
+`release/evidence/t10-7526227/patchbay-0.1.0-darwin-arm64.tar.gz`:
+**260,640,568 bytes**, SHA-256
+`54a9b10c7d722bce3b14face3e3549ae145915e8863629ec4fd7607ac8362e5e`.
+Source and retained copy sizes/digests match independently. The first one-off
+checksum helper used `hashlib.file_digest`, unavailable in the host Python;
+chunked SHA-256 verification corrected that helper after the copy. No application
+source changed and the actual hash check passed before upgrade verification.
+
+All **22/22 reset cases passed in 1.8m against the exact extracted package**,
+including every delivery/pipe fault, public authority/race boundary, browser/CLI
+journey and failed-write/restart preservation. All **1,241 symbolic links** resolve
+inside the extraction. Its private temporary extraction was removed. Output:
+`/tmp/patchbay-t10-packaged-tests.log`; runner
+`/tmp/patchbay-t10-package-smoke.py` uses the existing public `PATCHBAY_TEST_CLI`
+fixture seam. No test overlapped build-output mutation.
+
+The retained T9 archive (SHA-256
+`f84623809a93fc2bf63169a46d02369a6dbb7a9bb69d74c47bc171b55308c2f0`)
+then passed the complete public launcher/browser upgrade to this exact T10
+archive. Its old installation contained two same-provider Connections with
+distinct Bearer/header credentials, two groups sharing a Connection, three
+client authorizations (two sharing client ID/group), old tool IDs and remembered
+browser proof for both groups. After upgrade, existing access/rotating refresh
+worked. Current-password reset rotated the password/generation and invalidated
+old access/refresh/proof/password while retaining the same URL and Selected tool
+approval. New-password enrollment and the other group's remembered proof worked.
+Restart and local Owner recovery retained these outcomes. Exactly **four intended
+upstream calls**, **zero denied dispatches**, no forwarded cookies or foreign
+Connection credentials, and no checked secret canaries in ordinary output.
+
+The first upgrade attempt stopped before browser enrollment: the temporary
+Playwright flow directory lacked its ESM `package.json` marker, so importing the
+public helper failed. Added that marker, verified one selected test with `--list`,
+and reran the entire journey from fresh temporary state; no product change or
+clock advancement was used. Original failure is retained in
+`/tmp/patchbay-t10-upgrade-complete.log`; final passing output is
+`/tmp/patchbay-t10-upgrade-final.log`. The runner is
+`/tmp/patchbay-reset-upgrade-smoke.py`, with temporary public browser flows in
+`/tmp/patchbay-t10-upgrade-flow`. The successful private installation was cleaned
+up. This harness correction is distinct from product RED/GREEN and does not
+replace or conceal the first result.
+
+Root actually inspected the tracked 1280×720 desktop and 390×844 mobile captures.
+Warnings, selected group, retained masked failed password, actionable feedback and
+controls fit without horizontal clipping. Final integrated hashes match both
+inspected images above. This developer QA is separate from #40 Owner acceptance.
+All root release/package/upgrade commands have completed; their owned temporary
+server/fixture processes stopped. Actual provider/client/platform/Owner gates
+and parent #1 remain open; #20 Activity and #21 consumer CLI retain their scope.
