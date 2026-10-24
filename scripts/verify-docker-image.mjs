@@ -133,7 +133,11 @@ try {
   receipt.elapsedSeconds = (performance.now() - started) / 1000;
   const finalInputs = await source();
   receipt.endHead = finalInputs.head;
-  receipt.changedInputs = Object.keys(inputs.hashes).filter(
+  const trackedPaths = new Set([
+    ...Object.keys(inputs.hashes),
+    ...Object.keys(finalInputs.hashes),
+  ]);
+  receipt.changedInputs = [...trackedPaths].filter(
     (path) => inputs.hashes[path] !== finalInputs.hashes[path],
   );
   const finalImage = await command("docker", [
