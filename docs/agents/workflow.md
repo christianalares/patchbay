@@ -16,6 +16,8 @@ Use `implement` for a selected implementation slice and `tdd` where behavior ben
 
 Run available type, lint and relevant behavior checks, with one final full test-suite run per implementation slice. Run broader checks again when changed production behavior or a new failure warrants them. After a passing full suite, documentation-only edits and test-only fixture or synchronization corrections need the affected tests and relevant harness regression; they do not automatically require another full run. Record exactly which source each result covers. At the initial planning baseline there are no application commands or tests; T1 establishes the runnable workspace and its checks.
 
+The Playwright suite runs independent test files with two workers; tests within each file remain sequential. Keep installation data, ports, subprocesses and output paths isolated. Use `pnpm --filter @patchbay/cli test --workers=1` for a serial comparison. Do not overlap the suite with another full run or changes to its source, build output or release assembly.
+
 The installed `code-review` compares committed changes using `<baseline>...HEAD`. Make a local checkpoint commit before invoking it so the implementation is in that diff. Commit any review fixes and verify them before declaring the slice complete. Review against the current originating issue/spec and repository standards; a committed checkpoint is not itself proof of completion.
 
 Accept worker evidence for the exact reviewed source. On integration, verify that application, test, dependency and release inputs match, then use cached checks and a focused integration smoke check. Cherry-picking identical code alone does not require rebuilding it or repeating the full suite.
