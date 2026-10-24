@@ -294,3 +294,70 @@ Integration, extracted-package and retained-installation upgrade checks,
 push/PR/tracker updates, release evidence, archival and the rest of the approved
 issue graph remain with the root orchestrator. None of those pending root checks
 is claimed by this worker's successful source/runtime/cache gate.
+
+## Root integration and exact-package verification
+
+Root integrated the four ordered commits as `be2c956`, `a5c68af`, `6dbbe09`
+and `ef3d6cc6d06333703e2902087392bc1055bf6453`. The only difference from the
+clean worker handoff is the orchestration selection ledger. Application, tests,
+dependencies and release inputs match the reviewed and fully tested source.
+The application tree is `f71da66364cd68737cd9b736d443181a4e4c2e89`, packages
+`ee1d788f5fe583788553f70058331c9348b169df`, and scripts
+`d87e57b19d9de5ca6aeb5c267d521435d017ea1a`.
+
+Sequential root checks passed after the entire worker runtime/cache command
+exited: frozen installation141ms, build5/5 cached96ms, typecheck9/9 cached12ms,
+and lint5/5 cached12ms. The repository-wide Biome check freshly inspected201
+files in90ms, with one nonfatal warning and two informational messages. Release
+assembly passed in78.494 seconds. Logs and exact command/timing metadata are
+`/tmp/patchbay-t12-root-{install,build,types,lint,release}.log` and
+`/tmp/patchbay-t12-root-checks.json`. These cached checks do not substitute for
+the worker's actual264-case run and cold/fresh-install regression above.
+
+The exact macOS arm64 archive is preserved at
+`release/evidence/t12-6bc2d3c/patchbay-0.1.0-darwin-arm64.tar.gz`:
+**261,006,035 bytes**, SHA-256
+`ac9eb8a7e3db1718273f7bb6f2f2eac6526802af35720d96e8f01206aa35fb5f`.
+Source/copy chunked SHA-256 and byte counts match. Root independently extracted
+that archive, verified all1,241 symbolic links remained contained, and passed
+the complete30-case consumer CLI file against its extracted CLI in2.8 minutes
+(215.989 seconds including extraction/cleanup). This covers actual browser
+enrollment, isolated private profiles, concurrent rotating refresh/restart,
+readable/JSON tools, no invocation/rotation replay, revoked/expired authority,
+TLS, metadata substitution, callbacks, cancellation and interrupted-file cleanup.
+The successful temporary extraction was removed.
+
+The complete retained-T11-to-T12 launcher/browser upgrade passed in124.353
+seconds. The retained T11 archive is the exact260,991,394-byte package with
+SHA-256 `1545ed77cc53f0576fe42ff590ebb79383c20f5767f5f8574cb2414cc5356549`.
+The new CLI first enrolled and searched/described against that old server.
+Upgrade preserved three old browser access/rotating-refresh authorizations,
+tool/Connection IDs, independent credentials, and the exact three old history
+rows with their existing labels. The same private CLI profile then invoked
+after upgrade and Owner recovery, and again after another ordinary server and
+consumer restart, without enrollment. Final history had eight metadata-only
+rows, including all three original IDs/labels, and the fixture observed exactly
+seven intended calls, zero denied dispatches, no cookies and no foreign
+Connection credentials. This upgrade uses no controlled clock; CLI expiry and
+serialized refresh are independently covered by the extracted-package cases.
+
+The first root upgrade attempt failed after99.266 seconds because the temporary
+browser verifier used an ambiguous heading selector: three consent headings
+matched before callback. It is retained as
+`/tmp/patchbay-t12-root-upgrade-initial-failed.log`, with its private failure
+evidence and initial metadata preserved. Root changed only that temporary
+verifier to await the exact `Client authorized` callback heading, then reran the
+entire upgrade from a fresh installation. No product source changed; the first
+attempt is not an upgrade pass. The successful result is in
+`/tmp/patchbay-t12-root-upgrade.log`; package output is
+`/tmp/patchbay-t12-root-packaged.log`, and both attempts/timings remain in
+`/tmp/patchbay-t12-root-public-checks.json`.
+
+Root had already visually inspected the actual1280×750 desktop and390×890 mobile
+consent artifacts. Final integrated bytes and hashes exactly match those images;
+no additional visual acceptance is inferred. Post-check process inspection found
+no owned worker/cache/package/upgrade/Playwright jobs. Successful temporary
+installations were cleaned; private evidence from the failed verifier remains
+separate. Root checks never overlapped the worker gate or one another. Main
+merge, public release and real-provider/client/bot/platform/Owner acceptance
+remain separate from this verified integration.
