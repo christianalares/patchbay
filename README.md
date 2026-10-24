@@ -2,7 +2,7 @@
 
 Patchbay is a self-hosted MCP toolbox for named external-service Connections, shared through live Access Group policies. One server will provide a browser dashboard, management endpoints, and an MCP interface, with CLI administration.
 
-The runnable workspace starts one durable installation, creates its single Owner through local CLI or private-code browser setup, protects dashboard/management access with persisted password sessions, recovers Owner access through the stopped-server local CLI, manages named remote MCP Connections and Access Group grants in the dashboard and CLI, and supports authenticated online administration through private target-bound CLI profiles. Consumers enroll independent OAuth clients into Access Groups, search permitted tools, and invoke the intended Connection through the protected MCP endpoint. Native service control and container packaging follow their published issues.
+The runnable workspace starts one durable installation, creates its single Owner through local CLI or private-code browser setup, protects dashboard/management access with persisted password sessions, recovers Owner access through the stopped-server local CLI, manages named remote MCP Connections and Access Group grants in the dashboard and CLI, and supports authenticated online administration through private target-bound CLI profiles. Consumers enroll independent OAuth clients into Access Groups, search permitted tools, and invoke the intended Connection through the protected MCP endpoint. Container packaging uses the same foreground application; native service control follows its published issue.
 
 ## Run locally
 
@@ -56,7 +56,7 @@ pnpm release
 
 `pnpm test` builds the workspace and runs real CLI/HTTP/browser integration tests with temporary durable state, followed by a fresh-install build-cache regression. `pnpm test:build-cache` runs that regression alone; it checks the public Owner journey on cold builds and restored builds. Workspace linking and cache requirements are defined in the [architecture guide](docs/agents/architecture.md#organize-by-responsibility). `pnpm test:installation --grep 'a restart'` runs a targeted test against an existing build.
 
-`pnpm release` assembles `release/patchbay-0.1.0-<os>-<arch>/` and a matching `.tar.gz`, including `bin/patchbay`, the server, dashboard assets, migrations, and production dependencies. Assembly replaces the generated artifact for that version/platform. Keep installation data outside `release/`. Extract and keep the entire directory together; Node is required, pnpm is not required at runtime. Assemble on the target OS/architecture for the native SQLite dependency. Only the recorded macOS arm64 host has been verified so far; Linux/x64, native service, Docker, and cloud acceptance remain separate gates.
+`pnpm release` assembles `release/patchbay-0.1.0-<os>-<arch>/` and a matching `.tar.gz`, including `bin/patchbay`, the server, dashboard assets, migrations, and production dependencies. Assembly replaces the generated artifact for that version/platform. Keep installation data outside `release/`. Extract and keep the entire directory together; Node is required, pnpm is not required at runtime. Assemble on the target OS/architecture for the native SQLite dependency. Platform evidence is recorded per delivery; native service and cloud acceptance remain separate gates. See [Docker installation](docs/operations/docker.md) for versioned target builds, Compose, private volumes and upgrades.
 
 ## Planning and conventions
 

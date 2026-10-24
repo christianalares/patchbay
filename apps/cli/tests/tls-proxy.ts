@@ -95,6 +95,7 @@ export async function createTlsProxy(
       });
     },
     async close() {
+      proxy.closeAllConnections();
       proxy.close();
       await once(proxy, "close");
     },

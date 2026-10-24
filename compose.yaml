@@ -1,0 +1,28 @@
+services:
+  patchbay:
+    image: ${PATCHBAY_IMAGE:-patchbay:0.1.0}
+    build:
+      context: .
+    environment:
+      PATCHBAY_ORIGIN: ${PATCHBAY_ORIGIN:?Set the canonical browser origin, for example http://localhost:3000}
+      PATCHBAY_HOST: 0.0.0.0
+      PATCHBAY_PORT: "3000"
+      PATCHBAY_DATA_DIR: /var/lib/patchbay
+    ports:
+      - "${PATCHBAY_PUBLISH_HOST:-127.0.0.1}:${PATCHBAY_PUBLISH_PORT:-3000}:3000"
+    volumes:
+      - installation:/var/lib/patchbay
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health/ready').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      start_period: 30s
+      retries: 3
+    restart: unless-stopped
+    stop_grace_period: 10s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+volumes:
+  installation:
