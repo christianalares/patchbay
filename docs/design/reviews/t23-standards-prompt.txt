@@ -1,0 +1,21 @@
+Perform ONLY the fresh independent Standards axis of the explicitly requested code-review for christianalares/patchbay#32 “T23 — Restore and migrate an installation safely.” Read-only review in /Users/christian/.codex/worktrees/t23-restore/patchbay; every exec tool workdir must be that checkout. No edits, commits, tests, builds, runtime jobs, tracker changes, extra reviewers/subagents or orchestration. Return your original report via final, under400 words; preserve independence. User authorizes autonomous whole approved v1; approval policy never; never pass sandbox_permissions.
+
+Fixed baseline verified56125d2d36887c620d05b04f3d6f38058bd21d95. Clean HEAD9796bf01d25878ca73f85f7f1d17240551128729. Exact nonempty diff command: git diff 56125d2d36887c620d05b04f3d6f38058bd21d95...HEAD. Ordered commits: 4ea188483a9bb56090cbfeafa60c5c016c18d3ee feat: validate and stage fresh-authority restores (#32); 9796bf01d25878ca73f85f7f1d17240551128729 feat: expose reviewed restore repair and preserve inactive history (#32). Read actual diff and relevant source context.
+
+Standards source inventory: AGENTS.md; CONTEXT.md; every docs/agents/*.md (architecture, dashboard, data-access, code-style, workflow, issue-tracker, domain); accepted docs/adr/*.md where relevant (especially0011 pnpm/Turbo,0013–0018 authority/upstream/catalog/restore); docs/design/v1-implementation-handoff.md and linked authoritative D1–D7 contracts where a guide defers to them. Search for any additional CONTRIBUTING.md/CODING_STANDARDS.md/AGENTS.md standards sources; none were found in initial inventory beyond root. biome.json/package.json/tsconfigs mechanically enforce formatting/type/lint: skip findings tooling already enforces. Root/user instructions take precedence. One active self-hosted application, shared service validation across transport adapters, dedicated TanStack forms/registries, public test seams and domain language are central.
+
+Smell baseline, pasted in full, is heuristic only and repo rules override:
+- Mysterious Name: a function, variable, or type whose name doesn't reveal what it does or holds. → rename it; if no honest name comes, the design's murky.
+- Duplicated Code: the same logic shape appears in more than one hunk or file in the change. → extract the shared shape, call it from both.
+- Feature Envy: a method that reaches into another object's data more than its own. → move the method onto the data it envies.
+- Data Clumps: the same few fields or params keep travelling together (a type wanting to be born). → bundle them into one type, pass that.
+- Primitive Obsession: a primitive or string standing in for a domain concept that deserves its own type. → give the concept its own small type.
+- Repeated Switches: the same switch/if-cascade on the same type recurs across the change. → replace with polymorphism, or one map both sites share.
+- Shotgun Surgery: one logical change forces scattered edits across many files in the diff. → gather what changes together into one module.
+- Divergent Change: one file or module is edited for several unrelated reasons. → split so each module changes for one reason.
+- Speculative Generality: abstraction, parameters, or hooks added for needs the spec doesn't have. → delete it; inline back until a real need shows.
+- Message Chains: long a.b().c().d() navigation the caller shouldn't depend on. → hide the walk behind one method on the first object.
+- Middle Man: a class or function that mostly just delegates onward. → cut it, call the real target direct.
+- Refused Bequest: a subclass or implementer that ignores or overrides most of what it inherits. → drop the inheritance, use composition.
+
+Brief: Report, per file/hunk where relevant, (a) every place the diff violates a documented standard: cite the standard (file + rule); and (b) any baseline smell you spot: name it and quote the hunk. Distinguish hard violations from judgement calls: documented-standard breaches can be hard, baseline smells always judgement calls, and a documented repo standard overrides the baseline. Skip anything tooling enforces. Under400 words. Include file/line locations for actionable findings; do not substitute a generic approval for examining all relevant changed hunks. Only Standards axis, not a third Spec review.

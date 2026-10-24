@@ -1141,6 +1141,46 @@ test("restored catalog requires independent trust review higher floors and fresh
     ]);
     await resumed.ready();
     app.source.snapshot(42, [definition("notes", 2)]);
+    app.source.hold();
+    await installation.advanceClock(61_000);
+    const beforeHeld = app.source.traffic.length;
+    const heldRefresh = fetch(
+      `${installation.url}/api/management/v1/catalog/refresh`,
+      { method: "POST", headers, body: "{}" },
+    );
+    await expect
+      .poll(() => app.source.traffic.length)
+      .toBeGreaterThan(beforeHeld);
+    const raised = await fetch(
+      `${installation.url}/api/management/v1/restore/catalog`,
+      {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          revision: catalog.source.revision,
+          source: app.configuration,
+          keyIds: prior.body.source.keyIds,
+          currentPassword: replacement,
+          acknowledgeUnknownPostBackupRevocations: true,
+          minimumSequence: 43,
+          providerFloors: { notes: 3 },
+        }),
+      },
+    );
+    expect(raised.status).toBe(200);
+    app.source.release();
+    const overtaken = await heldRefresh;
+    expect(overtaken.status).toBe(503);
+    const overtakenBody = await overtaken.json();
+    expect(overtakenBody.error.code).toBe("CATALOG_ROLLBACK");
+    const stillPending = await fetch(
+      `${installation.url}/api/management/v1/restore`,
+      { headers },
+    );
+    const pendingReport = await stillPending.json();
+    expect(pendingReport.catalog.state).toBe("refresh-required");
+    expect(pendingReport.catalog.minimumSequence).toBe(43);
+    app.source.snapshot(43, [definition("notes", 3)]);
     await installation.advanceClock(61_000);
     const fresh = await fetch(
       `${installation.url}/api/management/v1/catalog/refresh`,

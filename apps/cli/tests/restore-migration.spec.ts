@@ -468,3 +468,116 @@ test("restore preserves real applied OpenAPI recipes and cancels a prepared cata
     await h.close();
   }
 });
+
+test("a reviewed restored OpenAPI Connection can finish its missing description without changing identity", async ({
+  installation,
+}) => {
+  const { restoreFixture } = await import("./restore-fixture.js");
+  const { openapiFixture, description } = await import("./openapi.js");
+  const upstream = await openapiFixture();
+  let id = "";
+  try {
+    const fixture = await restoreFixture(installation, async (headers) => {
+      const created = await fetch(
+        `${installation.url}/api/management/v1/connections`,
+        {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            adapter: "openapi",
+            securityScheme: "",
+            securitySelections: {},
+            name: "Unfinished API",
+            providerName: "Controlled API",
+            endpoint: upstream.endpoint,
+            network: "internal",
+            allowPlaintextCredentials: false,
+            protocolVersion: "2026-07-28",
+            credential: { type: "none" },
+          }),
+        },
+      );
+      expect(created.status).toBe(200);
+      const saved = await created.json();
+      id = saved.id;
+    });
+    const destination = join(installation.directory, "unfinished-copy");
+    const restored = await fixture.restore(destination).result();
+    expect(restored.code, restored.stderr).toBe(0);
+    const report = JSON.parse(restored.stdout);
+    const server = installation.launch([
+      "serve",
+      "--data-dir",
+      destination,
+      "--port",
+      String(installation.port),
+      "--origin",
+      installation.url,
+    ]);
+    await server.ready();
+    const signedIn = await fetch(`${installation.url}/api/auth/sign-in/email`, {
+      method: "POST",
+      headers: browserHeaders(installation.url),
+      body: JSON.stringify({
+        email: identifier,
+        password: restoreOwnerPassword,
+      }),
+    });
+    expect(signedIn.status).toBe(200);
+    const cookie = signedIn.headers
+      .getSetCookie()
+      .map((value) => value.split(";")[0])
+      .join("; ");
+    const headers = browserHeaders(installation.url, cookie);
+    const inspected = await fetch(
+      `${installation.url}/api/management/v1/connections/${id}`,
+      { headers },
+    );
+    const saved = await inspected.json();
+    const binding = report.connections[0];
+    const review = await fetch(
+      `${installation.url}/api/management/v1/restore/connection`,
+      {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          id,
+          revision: saved.revision,
+          endpoint: saved.endpoint,
+          network: saved.network,
+          account: binding.account,
+          resource: binding.resource,
+          currentPassword: restoreOwnerPassword,
+          confirm: true,
+        }),
+      },
+    );
+    expect(review.status).toBe(200);
+    const imported = await fetch(
+      `${installation.url}/api/management/v1/connections/${id}/openapi?revision=${saved.revision}`,
+      {
+        method: "PUT",
+        headers,
+        body: JSON.stringify(description(upstream.endpoint)),
+      },
+    );
+    expect(imported.status).toBe(200);
+    const probe = await fetch(
+      `${installation.url}/api/management/v1/connections/${id}/probe`,
+      { method: "POST", headers, body: "{}" },
+    );
+    expect(probe.status).toBe(200);
+    const repaired = await fetch(
+      `${installation.url}/api/management/v1/restore`,
+      { headers },
+    );
+    const repairedReport = await repaired.json();
+    expect(repairedReport.connections[0]).toMatchObject({
+      id,
+      state: "repaired",
+    });
+    await server.stop();
+  } finally {
+    await upstream.close();
+  }
+});

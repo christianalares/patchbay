@@ -464,3 +464,66 @@ test("the real whole restore deadline terminates a held derivation and cleans pr
   const childPid = Number(await readFile(entered, "utf8"));
   expect(() => process.kill(childPid, 0)).toThrow();
 });
+
+test("unsupported authenticated inner versions and profiles give upgrade guidance before publication", async ({
+  installation,
+}) => {
+  const fixture = await restoreFixture(installation, async (headers) => {
+    const created = await fetch(
+      `${installation.url}/api/management/v1/connections`,
+      {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          name: "Recognized adapter",
+          providerName: "Controlled",
+          endpoint: "https://example.test/mcp",
+          network: "public",
+          allowPlaintextCredentials: false,
+          protocolVersion: "2026-07-28",
+          credential: { type: "none" },
+        }),
+      },
+    );
+    expect(created.status).toBe(200);
+  });
+  for (const category of [
+    "manifest",
+    "publication",
+    "adapter",
+    "credential",
+  ] as const) {
+    const input = join(installation.directory, `unsupported-${category}.pby`);
+    await transformArtifact(
+      fixture.archive,
+      input,
+      restoreBackupSecret,
+      async (value) => {
+        if (category === "manifest") {
+          value.manifest.version = 2;
+        } else if (category === "publication") {
+          const publication = JSON.parse(
+            value.components[1]?.toString() ?? "null",
+          );
+          publication.version = 2;
+          value.components[1] = Buffer.from(JSON.stringify(publication));
+        } else {
+          await damageSnapshot(
+            value.components,
+            join(installation.directory, `${category}.sqlite`),
+            category === "adapter"
+              ? "UPDATE connection SET adapter = 'future-adapter-v2'"
+              : "UPDATE connection SET credential_type = 'future-credential-v2'",
+          );
+        }
+      },
+    );
+    const destination = join(installation.directory, `unsupported-${category}`);
+    const result = await fixture.restore(destination, input).result();
+    expect(result.code, category).toBe(1);
+    const body = JSON.parse(result.stderr);
+    expect(body.error.code, category).toBe("BACKUP_INCOMPATIBLE");
+    expect(body.error.message).toContain("release");
+    await expect(access(destination)).rejects.toThrow();
+  }
+});
