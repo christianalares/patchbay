@@ -55,6 +55,7 @@ export async function createInstallation() {
   const url = `http://127.0.0.1:${port}`;
   const processes: ChildProcess[] = [];
   let clockOffset = 0;
+  let frozenTime: number | undefined;
   let clockEnabled = false;
   const clockPath = join(directory, "operator-clock.mjs");
   const offsetPath = join(directory, "operator-clock-offset");
@@ -197,21 +198,31 @@ export async function createInstallation() {
     },
     async advanceClock(milliseconds: number) {
       clockOffset += milliseconds;
-      await writeFile(`${offsetPath}.next`, String(clockOffset));
+      if (frozenTime !== undefined) {
+        frozenTime += milliseconds;
+      }
+      await writeFile(
+        `${offsetPath}.next`,
+        frozenTime === undefined ? String(clockOffset) : `at:${frozenTime}`,
+      );
       await rename(`${offsetPath}.next`, offsetPath);
       if (!clockEnabled) {
         await writeFile(
           clockPath,
           `import { readFileSync } from "node:fs";
 const NativeDate = Date;
-function offset() { return Number(readFileSync(${JSON.stringify(offsetPath)}, "utf8")); }
+function now() { const value = readFileSync(${JSON.stringify(offsetPath)}, "utf8"); return value.startsWith("at:") ? Number(value.slice(3)) : NativeDate.now() + Number(value); }
 globalThis.Date = class extends NativeDate {
-  constructor(...args) { if (args.length === 0) { super(NativeDate.now() + offset()); } else { super(...args); } }
-  static now() { return NativeDate.now() + offset(); }
+  constructor(...args) { if (args.length === 0) { super(now()); } else { super(...args); } }
+  static now() { return now(); }
 };`,
         );
         clockEnabled = true;
       }
+    },
+    async freezeClock(timestamp: number) {
+      frozenTime = timestamp;
+      await this.advanceClock(0);
     },
     async prepareWriteFault() {
       await mkdir(dataDir, { mode: 0o700 });

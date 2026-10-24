@@ -201,4 +201,49 @@ Protected modern and stateless legacy MCP expose exactly `patchbay.search`, `pat
 
 Calls refresh the upstream definition, validate without coercion, and recheck current authorization, Connection grant, tool policy, and definition revisions immediately before the native outbound request starts. Grant changes apply to existing clients. Already dispatched work may finish after removal; cancellation cannot undo provider effects. Patchbay never retries a tool invocation automatically. A failure with `mayHaveExecuted: true` requires checking provider state before repeating a possible write. Calls have a 60-second total budget, 256 KiB input and 4 MiB wire/decoded output limits, four active calls per authorization and sixteen per installation, and rolling-minute admission ceilings of 120/600 respectively.
 
-Selected/Read-only policy follows the tool-policy controls above. Activity/history views and retention verification are #20, and consumer CLI profiles are #21. Actual third-party client/account compatibility remains #39. See the [consumer contract](docs/design/consumer-oauth-contract.md) and [T6 delivery record](docs/design/t6-delivery.md) for the bounded profile and exact evidence.
+Selected/Read-only policy follows the tool-policy controls above. Owner Activity history is available in the dashboard and management CLI; consumer CLI profiles remain #21. Actual third-party client/account compatibility remains #39. See the [consumer contract](docs/design/consumer-oauth-contract.md) and [T6 delivery record](docs/design/t6-delivery.md) for the bounded profile and exact evidence.
+
+## Activity
+
+The Owner's **Activity** page and authenticated online/remote CLI show call time,
+Access Group and Client Authorization, Connection/tool, outcome, duration and a
+non-secret correlation ID. Use that ID from a safe MCP error to find its call.
+Client labels are self-reported text. New records preserve call-time labels across
+renaming/deletion; existing records from earlier versions retain their IDs with
+unavailable labels. Unavailable or guessed targets have no resolved labels.
+
+```sh
+pnpm patchbay activity list --profile home --json
+pnpm patchbay activity list --profile home --outcome denied --group-id GROUP_ID
+pnpm patchbay activity list --profile home --correlation-id CORRELATION_ID --json
+```
+
+The read-only management endpoint is `GET /api/management/v1/activity`. Optional
+filters are `groupId`, `authorizationId`, `connectionId`, `toolId`, `correlationId`,
+`outcome`, inclusive UTC ISO `from`/`to`, `limit` (1–100, default 50), and `cursor`.
+CLI flags use kebab case (`--authorization-id`, `--connection-id`, and so on).
+Results are `{items,nextCursor?}`, newest first by call time and correlation ID.
+Pass `nextCursor` with unchanged filters and page size. Cursors are authenticated
+and installation/Owner-generation bound; restart pagination after an Owner
+credential change or rejected cursor. Pages follow stable keys rather than a
+snapshot of concurrent calls. They never grant authority.
+
+Outcomes distinguish `success`, `denied`, intentional provider `tool-error`,
+`provider-error`, `cancelled`, `timed-out`, and `unknown-after-dispatch`. A failed
+call that crossed the provider handoff has `mayHaveExecuted: true`; inspect provider
+state before explicitly retrying it. Patchbay never automatically retries calls.
+Unauthenticated MCP requests fail before a trusted call binding exists and are
+not attributed to an invented group/client. Search/describe content is not call
+history. No exactly-once execution journal is promised.
+
+Activity stores an explicit metadata allowlist. Request arguments, search text,
+results, error bodies, cancellation reasons, credentials and headers are excluded.
+No diagnostic payload capture/export is provided. A record expires exactly when
+its start time is 30 × 24 hours old. Startup, call completion, history reads and
+a 60-second background sweep delete expired metadata; reads always exclude it at
+the exact boundary, including quiet installations. SQLite filesystem/free-page
+secure erasure and removal from operator backups are not promised by retention.
+
+See [ADR 0006](docs/adr/0006-client-controlled-interactive-confirmations.md), the
+[tool contract](docs/design/tool-policy-contract.md) and the
+[T11 delivery record](docs/design/t11-delivery.md) for policy and evidence.

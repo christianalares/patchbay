@@ -9,6 +9,7 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import { migrate } from "drizzle-orm/better-sqlite3/migrator";
 import { createAccessGroupService } from "./access-groups.js";
+import { createActivityService } from "./activity.js";
 import { createConnectionService } from "./connections.js";
 import { createConsumerService } from "./consumer.js";
 import { createConsumerToolService } from "./consumer-tools.js";
@@ -152,6 +153,7 @@ export async function openInstallation(directory: string) {
     opened = true;
     return {
       owner: ownerService,
+      activity: createActivityService(durableDb, key, status.installationId),
       accessGroups: createAccessGroupService(
         durableDb,
         { initialize: consumer.initialize, revokeGroup: consumer.revokeGroup },

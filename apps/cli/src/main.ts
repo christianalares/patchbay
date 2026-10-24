@@ -6,6 +6,7 @@ import { parseArgs } from "node:util";
 import { installationStatusSchema } from "@patchbay/contracts";
 import { isOperationError, OperationError, tryCatch } from "@patchbay/utils";
 import { accessGroupCommand } from "./access-group-command.js";
+import { activityCommand } from "./activity-command.js";
 import { authCommand } from "./auth-command.js";
 import { connectionCommand } from "./connection-command.js";
 import { credentialCommand } from "./credential-command.js";
@@ -24,6 +25,7 @@ async function main() {
   ) {
     process.stdout.write(`Patchbay — start and inspect one installation
 
+  patchbay activity list --profile NAME [--group-id UUID] [--authorization-id ID] [--connection-id UUID] [--tool-id UUID] [--correlation-id UUID] [--outcome CATEGORY] [--from ISO_UTC] [--to ISO_UTC] [--limit 1-100] [--cursor CURSOR] [--json]
   patchbay serve [--data-dir PATH] [--host HOST] [--port PORT] [--origin URL] [--dev-consumer-oauth]
   patchbay status [--url URL] [--json]
   patchbay auth login --url URL --profile NAME [--token-stdin] [--allow-insecure-http] [--cli-dir PATH] [--json]
@@ -72,6 +74,14 @@ Non-loopback HTTP transmits secrets without TLS and requires an explicit
 --allow-insecure-http for that enrollment/profile. TLS verification stays on;
 redirects are refused. auth logout erases locally and revokes remotely; an
 outage erases locally but reports remote revocation as unconfirmed.
+
+Activity list reads metadata from the running server, newest first, retained for
+30 days. Outcomes: success, denied, tool-error, provider-error, cancelled,
+timed-out, unknown-after-dispatch. Times are inclusive UTC ISO filters; cursors
+require unchanged filters/page size. Call-time labels are display text; older
+records can have null labels. Correlation IDs connect safe call errors to history.
+No arguments/results/error bodies are available. Quiet installations prune expired
+metadata at startup, on history reads and in a background sweep.
 
 Online list/inspect/probe need no input. Create/edit use {"connection":{...}};
 remove uses {"revision":N}. Use --input-stdin for bounded JSON, without Owner
@@ -128,6 +138,11 @@ Consumer OAuth requires an HTTPS origin. --dev-consumer-oauth is an explicit
 HTTP development exception restricted to loopback host AND advertised origin.
 It does not establish production transport or real-client acceptance.
 `);
+    return;
+  }
+
+  if (command === "activity") {
+    await activityCommand(args);
     return;
   }
 

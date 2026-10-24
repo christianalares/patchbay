@@ -45,9 +45,10 @@ function ProtectedLayout() {
         <Link to="/connections" className="text-xl font-semibold">
           Patchbay
         </Link>
-        <nav className="flex items-center gap-4">
+        <nav className="flex flex-wrap items-center gap-4">
           <Link to="/connections">Connections</Link>
           <Link to="/access-groups">Access Groups</Link>
+          <Link to="/activity">Activity</Link>
           <Link to="/settings">Settings</Link>
         </nav>
         <Button

@@ -204,7 +204,10 @@ async function authenticatedRequest(
         : "MANAGEMENT_FAILED";
     let message =
       "Management operation failed. Check current settings, revision and any required current-password proof.";
-    if (
+    if (path.startsWith("activity") && code === "INPUT_INVALID") {
+      message =
+        "Activity filters or cursor are invalid. Use activity list --help, keep filters/page size unchanged, or restart pagination.";
+    } else if (
       path.includes("/authorizations/") &&
       ["INPUT_INVALID", "CLIENT_AUTHORIZATION_UNAVAILABLE"].includes(code)
     ) {

@@ -11,9 +11,10 @@ import {
   toolTargetSchema as targetSchema,
 } from "@patchbay/contracts";
 import { isOperationError, OperationError, tryCatch } from "@patchbay/utils";
-import { and, eq, lt } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import { z } from "zod";
+import { pruneActivity } from "./activity.js";
 import { connectionSecretStore } from "./connection-secret.js";
 import type { createConsumerService } from "./consumer.js";
 import { discoverRemoteTools } from "./remote-mcp.js";
@@ -535,6 +536,20 @@ export function createConsumerToolService(
       const target = z
         .object({ connectionId: z.uuid(), toolId: z.uuid() })
         .safeParse(input);
+      // Resolve display metadata only through the same verified permission check.
+      // Guessed/unavailable IDs never trigger a broader catalog lookup.
+      const [targetError, savedTarget] = await tryCatch(() => {
+        return target.success
+          ? permitted(
+              context,
+              target.data.connectionId,
+              target.data.toolId,
+              false,
+            )
+          : null;
+      });
+      const groupName =
+        consumer.currentGroup(authorization.groupId)?.name ?? null;
       const startedAt = Date.now();
       const [error, result] = await tryCatch(() => {
         return execution.run(context.authorizationId, signal, (live) => {
@@ -566,17 +581,23 @@ export function createConsumerToolService(
           : randomUUID();
       const [outcomeError] = await tryCatch(() => {
         db.transaction(() => {
-          db.delete(toolCallOutcome)
-            .where(lt(toolCallOutcome.startedAt, Date.now() - 30 * 86400_000))
-            .run();
+          pruneActivity(db);
           db.insert(toolCallOutcome)
             .values({
               id: correlationId,
               startedAt,
               groupId: authorization.groupId,
               authorizationId: authorization.id,
+              groupName,
+              clientLabel: authorization.label,
               connectionId: target.success ? target.data.connectionId : null,
+              connectionName:
+                !targetError && savedTarget ? savedTarget.saved.name : null,
               toolId: target.success ? target.data.toolId : null,
+              toolName:
+                !targetError && savedTarget
+                  ? (savedTarget.tool?.name ?? null)
+                  : null,
               code,
               durationMs: Math.max(0, Date.now() - startedAt),
               mayHaveExecuted: uncertain,

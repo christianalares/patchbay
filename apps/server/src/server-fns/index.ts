@@ -6,6 +6,9 @@ import {
   accessGroupRenameSchema,
   accessGroupResetSchema,
   accessGroupWriteSchema,
+  activityFilterFormSchema,
+  activityListSchema,
+  activityOutcomeSchema,
   browserOwnerSetupSchema,
   clientAuthorizationRevokeSchema,
   connectionEditSchema,
@@ -25,6 +28,7 @@ import {
   toolPolicyWriteSchema,
 } from "@patchbay/contracts";
 import * as accessGroups from "./access-groups";
+import * as activity from "./activity";
 import * as connections from "./connections";
 import * as consumer from "./consumer";
 import { status } from "./installation";
@@ -33,6 +37,7 @@ import { current, setup } from "./owner";
 import * as toolPolicies from "./tool-policies";
 
 export const serverFns = {
+  activity,
   consumer,
   toolPolicies,
   accessGroups,
@@ -43,6 +48,11 @@ export const serverFns = {
 };
 
 export const inputValidators = {
+  activity: {
+    list: activityListSchema,
+    filters: activityFilterFormSchema,
+    outcome: activityOutcomeSchema,
+  },
   toolPolicies: {
     inventory: toolPolicyInventorySchema,
     write: toolPolicyWriteSchema,

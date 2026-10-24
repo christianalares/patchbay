@@ -1,5 +1,6 @@
 import type { dataTagSymbol } from "@tanstack/react-query";
 import * as accessGroups from "./access-groups";
+import * as activity from "./activity";
 import * as connections from "./connections";
 import * as consumer from "./consumer";
 import { status } from "./installation";
@@ -8,6 +9,7 @@ import { current } from "./owner";
 import * as toolPolicies from "./tool-policies";
 
 export const queryOptions = {
+  activity,
   consumer,
   toolPolicies,
   accessGroups,
@@ -17,6 +19,7 @@ export const queryOptions = {
   owner: { current },
 };
 export type QueryInput = {
+  activity: { list: Parameters<typeof activity.list> };
   toolPolicies: { inventory: Parameters<typeof toolPolicies.inventory> };
   consumer: { registrations: Parameters<typeof consumer.registrations> };
   accessGroups: {
@@ -33,6 +36,9 @@ export type QueryInput = {
   owner: { current: Parameters<typeof current> };
 };
 export type QueryOutput = {
+  activity: {
+    list: ReturnType<typeof activity.list>["queryKey"][typeof dataTagSymbol];
+  };
   toolPolicies: {
     inventory: ReturnType<
       typeof toolPolicies.inventory

@@ -19,6 +19,15 @@ import { ownerFailure, ownerFailureStatus } from "./owner-failure.js";
 async function start() {
   const config = await readConfiguration(process.argv.slice(2), process.env);
   const installation = await openInstallation(config.dataDir);
+  const retention = setInterval(async () => {
+    const [error] = await tryCatch(() => installation.activity.prune());
+    if (error) {
+      process.stderr.write(
+        '{"error":{"code":"ACTIVITY_CLEANUP_FAILED","message":"Activity retention cleanup failed; check installation storage."}}\n',
+      );
+    }
+  }, 60_000);
+  retention.unref();
   try {
     const entryUrl = new URL("../server/server.js", import.meta.url);
     const {
@@ -151,6 +160,23 @@ async function start() {
         c.req.raw.headers,
       );
       return c.json(installation.connections.list(authority));
+    });
+    app.get("/api/management/v1/activity", async (c) => {
+      const { authority } = await ownerAuth.authorizeManagement(
+        c.req.raw.headers,
+      );
+      const params = new URL(c.req.url).searchParams;
+      if (new Set(params.keys()).size !== [...params.keys()].length) {
+        throw new OperationError(
+          "INPUT_INVALID",
+          "Supply each Activity filter once.",
+        );
+      }
+      const result = await installation.activity.list(
+        authority,
+        Object.fromEntries(params),
+      );
+      return c.json(result);
     });
     app.get("/api/management/v1/access-groups", async (c) => {
       const { authority } = await ownerAuth.authorizeManagement(
@@ -549,6 +575,7 @@ async function start() {
       process.off("SIGTERM", shutdown);
     }
   } finally {
+    clearInterval(retention);
     installation.close();
   }
 }

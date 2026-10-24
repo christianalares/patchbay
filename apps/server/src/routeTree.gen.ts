@@ -13,6 +13,7 @@ import { Route as ProtectedRouteRouteImport } from './routes/_protected/route'
 import { Route as PublicRouteRouteImport } from './routes/_public/route'
 import { Route as PublicIndexRouteImport } from './routes/_public/index'
 import { Route as ProtectedAccessGroupsIndexRouteImport } from './routes/_protected/access-groups/index'
+import { Route as ProtectedActivityIndexRouteImport } from './routes/_protected/activity/index'
 import { Route as ProtectedConnectionsIndexRouteImport } from './routes/_protected/connections/index'
 import { Route as ProtectedSettingsIndexRouteImport } from './routes/_protected/settings/index'
 import { Route as PublicLoginIndexRouteImport } from './routes/_public/login/index'
@@ -38,6 +39,11 @@ const ProtectedAccessGroupsIndexRoute =
     path: '/access-groups/',
     getParentRoute: () => ProtectedRouteRoute,
   } as any)
+const ProtectedActivityIndexRoute = ProtectedActivityIndexRouteImport.update({
+  id: '/activity/',
+  path: '/activity/',
+  getParentRoute: () => ProtectedRouteRoute,
+} as any)
 const ProtectedConnectionsIndexRoute =
   ProtectedConnectionsIndexRouteImport.update({
     id: '/connections/',
@@ -68,6 +74,7 @@ const PublicSetupIndexRoute = PublicSetupIndexRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof PublicIndexRoute
   '/access-groups/': typeof ProtectedAccessGroupsIndexRoute
+  '/activity/': typeof ProtectedActivityIndexRoute
   '/connections/': typeof ProtectedConnectionsIndexRoute
   '/settings/': typeof ProtectedSettingsIndexRoute
   '/login/': typeof PublicLoginIndexRoute
@@ -77,6 +84,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof PublicIndexRoute
   '/access-groups': typeof ProtectedAccessGroupsIndexRoute
+  '/activity': typeof ProtectedActivityIndexRoute
   '/connections': typeof ProtectedConnectionsIndexRoute
   '/settings': typeof ProtectedSettingsIndexRoute
   '/login': typeof PublicLoginIndexRoute
@@ -89,6 +97,7 @@ export interface FileRoutesById {
   '/_public': typeof PublicRouteRouteWithChildren
   '/_public/': typeof PublicIndexRoute
   '/_protected/access-groups/': typeof ProtectedAccessGroupsIndexRoute
+  '/_protected/activity/': typeof ProtectedActivityIndexRoute
   '/_protected/connections/': typeof ProtectedConnectionsIndexRoute
   '/_protected/settings/': typeof ProtectedSettingsIndexRoute
   '/_public/login/': typeof PublicLoginIndexRoute
@@ -100,6 +109,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/access-groups/'
+    | '/activity/'
     | '/connections/'
     | '/settings/'
     | '/login/'
@@ -109,6 +119,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/access-groups'
+    | '/activity'
     | '/connections'
     | '/settings'
     | '/login'
@@ -120,6 +131,7 @@ export interface FileRouteTypes {
     | '/_public'
     | '/_public/'
     | '/_protected/access-groups/'
+    | '/_protected/activity/'
     | '/_protected/connections/'
     | '/_protected/settings/'
     | '/_public/login/'
@@ -162,6 +174,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProtectedAccessGroupsIndexRouteImport
       parentRoute: typeof ProtectedRouteRoute
     }
+    '/_protected/activity/': {
+      id: '/_protected/activity/'
+      path: '/activity'
+      fullPath: '/activity/'
+      preLoaderRoute: typeof ProtectedActivityIndexRouteImport
+      parentRoute: typeof ProtectedRouteRoute
+    }
     '/_protected/connections/': {
       id: '/_protected/connections/'
       path: '/connections'
@@ -202,12 +221,14 @@ declare module '@tanstack/react-router' {
 
 interface ProtectedRouteRouteChildren {
   ProtectedAccessGroupsIndexRoute: typeof ProtectedAccessGroupsIndexRoute
+  ProtectedActivityIndexRoute: typeof ProtectedActivityIndexRoute
   ProtectedConnectionsIndexRoute: typeof ProtectedConnectionsIndexRoute
   ProtectedSettingsIndexRoute: typeof ProtectedSettingsIndexRoute
 }
 
 const ProtectedRouteRouteChildren: ProtectedRouteRouteChildren = {
   ProtectedAccessGroupsIndexRoute: ProtectedAccessGroupsIndexRoute,
+  ProtectedActivityIndexRoute: ProtectedActivityIndexRoute,
   ProtectedConnectionsIndexRoute: ProtectedConnectionsIndexRoute,
   ProtectedSettingsIndexRoute: ProtectedSettingsIndexRoute,
 }
