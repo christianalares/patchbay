@@ -158,3 +158,38 @@ not establish provider accounts, real client interoperability, cloud reachabilit
 packaged platform behavior or Owner acceptance. Root owns separate final-package
 and retained-T12 upgrade evidence. Final review reports, exact source commits,
 selected inspected QA and the complete post-review root gate follow below.
+
+## Independent review and corrections
+
+Clean committed checkpoint `0f26d68a5c44081df55762b50b78285cb8351903`
+(`feat: connect bounded OpenAPI services (#23)`) resolved the exact baseline and
+nonempty three-dot diff. Exactly two fresh actual-tool read-only reviewers ran in
+parallel against that pin. The checkout stayed unchanged until both originals
+returned. Their reports are preserved verbatim, separately:
+
+- [Standards original](t14-review-standards-original.md): one P3 handled-error
+  convention finding in the DNS sentinel poll; no production-source violation or
+  actionable Fowler smell.
+- [Spec original](t14-review-spec-original.md): one P1 assembled dot-segment
+  routing finding and two P2 findings, explicit-null security fallback and JSON
+  numeric overflow being changed to null.
+
+`review-red.log` reproduced all three behavioral failures against the unchanged
+application. Corrections were then verified sequentially:
+
+- `review-path-green.log`: 1/1, 4.3s. Validate the assembled path segments before
+  constructing a URL; an empty suffix cannot turn an approved template into a
+  normalized sibling route. A safe suffix still invokes the exact route once.
+- `review-security-green.log`: 1/1, 4.0s. Distinguish absent security fields from
+  present malformed values. Both root and operation `null` requirements make
+  affected tools unavailable without falling back to no-auth.
+- `review-number-green.log`: 1/1, 4.6s. The shared bounded-value walk rejects
+  nonfinite numbers before worker validation or result serialization, including
+  nested unconstrained JSON. Failures remain safe and do not retry invocation.
+
+The DNS poll now uses `tryCatch`, tolerates only the expected `ENOENT` sentinel
+state, and propagates other filesystem errors. Fix typecheck passed 9/9 (6 cached),
+1.637s; lint passed 5/5 (3 cached), 387ms. `review-fix-focused.log` passed 10/10 in
+48.7s, covering all five final-DNS mutation races, modern JSON values, describe
+schemas and the three review regressions. Exact-delta followups and the complete
+post-review root test gate remain to be recorded below.

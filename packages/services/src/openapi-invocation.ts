@@ -92,6 +92,17 @@ export async function invokeOpenapiTool(
       headers.set(parameter.name, String(value));
     }
   }
+  const [pathError] = await tryCatch(() => {
+    for (const segment of path.split("/").slice(1)) {
+      assertOpenapiPathValue(segment);
+    }
+  });
+  if (pathError) {
+    throw new OperationError(
+      "INPUT_INVALID",
+      "The assembled operation path must contain safe single segments.",
+    );
+  }
   const url = new URL(
     `${settings.endpoint.replace(/\/$/, "")}${path}${query.length > 0 ? `?${query.join("&")}` : ""}`,
   );

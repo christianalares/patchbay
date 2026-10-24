@@ -1,3 +1,4 @@
+import { tryCatch } from "@patchbay/utils";
 import { expect, test } from "./installation.js";
 import { openapiHarness } from "./openapi.js";
 
@@ -1024,7 +1025,15 @@ for (const mutation of [
       const pending = h.call(item);
       await expect
         .poll(async () => {
-          const bytes = await readFile(entered, "utf8").catch(() => "");
+          const [error, bytes] = await tryCatch(() =>
+            readFile(entered, "utf8"),
+          );
+          if (error) {
+            if (!("code" in error) || error.code !== "ENOENT") {
+              throw error;
+            }
+            return "";
+          }
           return bytes;
         })
         .toBe("entered");
@@ -1577,6 +1586,128 @@ test("consumer describes the current OpenAPI output schema and exact response al
       },
     ]);
     expect(h.upstream.requests).toHaveLength(0);
+  } finally {
+    await h.close();
+  }
+});
+
+test("OpenAPI assembled path segments cannot normalize into an undeclared route", async ({
+  installation,
+  page,
+}) => {
+  const h = await openapiHarness(installation, page);
+  try {
+    const { description } = await import("./openapi.js");
+    const base = description(h.upstream.endpoint);
+    const template = "/allowed/..{suffix}/admin";
+    const imported = await h.upload(
+      JSON.stringify({
+        ...base,
+        paths: {
+          [template]: {
+            get: {
+              parameters: [
+                {
+                  in: "path",
+                  name: "suffix",
+                  required: true,
+                  schema: { type: "string" },
+                },
+              ],
+              responses: base.paths["/items/{id}"].get.responses,
+            },
+          },
+        },
+      }),
+    );
+    expect(imported.status).toBe(200);
+    const item = await h.item();
+    const denied = await h.call(item, { path: { suffix: "" } });
+    expect(denied.error?.data.code).toBe("INPUT_INVALID");
+    expect(h.upstream.requests).toHaveLength(0);
+    const allowed = await h.call(item, { path: { suffix: "safe" } });
+    expect(allowed.result, JSON.stringify(allowed)).toBeDefined();
+    expect(h.upstream.requests[0]?.url).toBe("/api/v1/allowed/..safe/admin");
+  } finally {
+    await h.close();
+  }
+});
+
+test("OpenAPI explicit null security never inherits or falls back to no auth", async ({
+  installation,
+  page,
+}) => {
+  const h = await openapiHarness(installation, page);
+  try {
+    const { description } = await import("./openapi.js");
+    const base = description(h.upstream.endpoint);
+    const op = base.paths["/items/{id}"].get;
+    for (const security of [
+      { security: null },
+      { paths: { "/items/{id}": { get: { ...op, security: null } } } },
+    ]) {
+      const imported = await h.upload(JSON.stringify({ ...base, ...security }));
+      expect(imported.status).toBe(200);
+      const inspected = await h.request(`connections/${h.work().id}`);
+      expect(inspected.body.tools[0]).toMatchObject({
+        available: false,
+        fingerprint: null,
+      });
+      const search = await h.rpc("patchbay.search");
+      expect(search.result.structuredContent.items).toEqual([]);
+    }
+    expect(h.upstream.requests).toHaveLength(0);
+  } finally {
+    await h.close();
+  }
+});
+
+test("OpenAPI unconstrained JSON results reject numeric overflow without changing it to null", async ({
+  installation,
+  page,
+}) => {
+  const h = await openapiHarness(installation, page);
+  try {
+    const { description } = await import("./openapi.js");
+    const base = description(h.upstream.endpoint);
+    const op = base.paths["/items/{id}"].get;
+    const imported = await h.upload(
+      JSON.stringify({
+        ...base,
+        paths: {
+          "/items/{id}": {
+            get: {
+              ...op,
+              responses: {
+                "200": {
+                  description: "Any JSON",
+                  content: { "application/json": { schema: true } },
+                },
+              },
+            },
+          },
+        },
+      }),
+    );
+    expect(imported.status).toBe(200);
+    const item = await h.item();
+    for (const body of [
+      "1e999",
+      "-1e999",
+      "[1e999]",
+      '{"nested":[{"number":1e999,"secret":"overflow-secret-canary"}]}',
+    ]) {
+      h.upstream.controls.body = body;
+      const before = h.upstream.requests.length;
+      const rejected = await h.call(item);
+      expect(rejected.error?.data).toMatchObject({
+        code: "UPSTREAM_INVALID_RESULT",
+        mayHaveExecuted: true,
+      });
+      expect(rejected.result).toBeUndefined();
+      expect(JSON.stringify(rejected)).not.toContain("overflow-secret-canary");
+      expect(h.upstream.requests).toHaveLength(before + 1);
+    }
   } finally {
     await h.close();
   }

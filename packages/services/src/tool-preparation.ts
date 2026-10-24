@@ -172,6 +172,12 @@ function assertValueDepth(value: unknown, output: boolean) {
     if (!item) {
       break;
     }
+    if (typeof item.value === "number" && !Number.isFinite(item.value)) {
+      throw new OperationError(
+        output ? "UPSTREAM_INVALID_RESULT" : "INPUT_INVALID",
+        "Tool data must contain finite JSON numbers.",
+      );
+    }
     if (item.depth > 32) {
       throw new OperationError(
         output ? "UPSTREAM_INVALID_RESULT" : "INPUT_INVALID",

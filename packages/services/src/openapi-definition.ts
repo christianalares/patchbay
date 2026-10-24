@@ -247,7 +247,11 @@ export async function compileOpenapi(text: string, setup: unknown) {
             "Unsupported HTTP method, alternate server, callback or extension.",
           );
         }
-        const security = operation.security ?? doc.security ?? [];
+        const security = Object.hasOwn(operation, "security")
+          ? operation.security
+          : Object.hasOwn(doc, "security")
+            ? doc.security
+            : [];
         if (!Array.isArray(security)) {
           fail("Unsupported security requirement.");
         }
