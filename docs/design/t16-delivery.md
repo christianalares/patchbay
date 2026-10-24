@@ -379,3 +379,25 @@ All review reports remain separately preserved verbatim. Provider Catalog
 publication/ingestion/application, actual provider accounts and consent, client
 interoperability, platform/cloud lifecycle and Owner acceptance retain their
 published issues. Parent #1 remains open.
+
+
+## Published completion and managed cleanup
+
+[Issue #25](https://github.com/christianalares/patchbay/issues/25) is CLOSED with
+all three criteria checked, no unchecked criteria and readiness removed. The
+[completion comment](https://github.com/christianalares/patchbay/issues/25#issuecomment-6380678399)
+and exact body/state/label readback are preserved at
+`/tmp/patchbay-25-t16-closed-readback.json`. Draft PR42 remains OPEN, attached and
+unmerged; its title/body/head were read back exactly after pushing verification
+commit `8ed8dd4c9e19fc8c06367901f796b50c42b65bb1`. Parent #1 remains OPEN.
+
+The assigned managed checkout was archived once after preserving the exact
+release, QA, all reports, commits and delivery evidence. Artifact readback
+confirms `archived_worktree` ID `01a16c81-c1fd-7a83-8832-dd4c18d9b10d` for
+`/Users/christian/.codex/worktrees/t16-oauth-app-setup/patchbay`, and actual
+filesystem inspection confirms its checkout is removed. Historical source links
+inside verbatim reviews are preserved and checked against the original
+`6a174dea842a449db980069c3845d97ee7619280` and follow-up
+`2196b1a74b124b3c5fca1870a209b24dc6365152` Git objects. They are not rewritten to
+pretend the archived path still exists. T13's earlier queued cleanup remains a
+separate unconfirmed exception; it was not retried or manually removed.
