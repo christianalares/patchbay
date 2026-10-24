@@ -98,7 +98,8 @@ async function verifyLinks(directory, releaseRoot) {
   return count;
 }
 
-const pinnedNode = (await readFile(join(root, ".node-version"), "utf8")).trim();
+const pinnedNodeText = await readFile(join(root, ".node-version"), "utf8");
+const pinnedNode = pinnedNodeText.trim();
 
 if (
   process.platform !== "darwin" ||
@@ -130,13 +131,15 @@ const releaseName = `patchbay-${version}-darwin-x64`;
 const archive = join(root, "release", `${releaseName}.tar.gz`);
 const archiveHash = await hashFile(archive);
 const archiveInfo = await lstat(archive);
+await copyFile(archive, join(evidence, `${releaseName}.tar.gz`));
 const members = run("tar", ["-tzf", archive]).trim().split("\n");
 
 if (
-  members.some(
-    (name) =>
-      !name.startsWith(`${releaseName}/`) || name.split("/").includes(".."),
-  )
+  members.some((name) => {
+    return (
+      !name.startsWith(`${releaseName}/`) || name.split("/").includes("..")
+    );
+  })
 ) {
   throw new Error("Unexpected release archive member");
 }
@@ -194,10 +197,9 @@ try {
   if (
     native.platform !== "darwin" ||
     native.arch !== "x64" ||
-    !native.addons.some(
-      (path) =>
-        path.startsWith(releaseRoot) && path.endsWith("darwin-x64.node"),
-    )
+    !native.addons.some((path) => {
+      return path.startsWith(releaseRoot) && path.endsWith("darwin-x64.node");
+    })
   ) {
     throw new Error(
       "Extracted release did not load its native macOS x64 SQLite addon",
@@ -261,7 +263,6 @@ try {
     throw new Error("Tracked source changed during the native release check");
   }
 
-  await copyFile(archive, join(evidence, `${releaseName}.tar.gz`));
   receipt.complete = true;
 } finally {
   await writeFile(

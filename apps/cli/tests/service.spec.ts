@@ -5,6 +5,12 @@ import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import {
+  Client,
+  StreamableHTTPClientTransport,
+} from "@modelcontextprotocol/client";
+import { z } from "zod";
+import { controlledClient } from "./consumer-client.js";
 import { expect, installationCliPath, test } from "./installation.js";
 
 const execute = promisify(execFile);
@@ -229,13 +235,15 @@ test("a disconnected PTY and a process crash preserve saved credentials and Owne
   test.skip(process.platform !== "darwin", "actual macOS LaunchAgent");
   test.setTimeout(120_000);
   const { upstreamFixture } = await import("./upstream.js");
-  const { identifier, password, login, issue } = await import(
+  const { identifier, password, login, issue, browserHeaders } = await import(
     "./management.js"
   );
   const { readFile } = await import("node:fs/promises");
   const upstream = await upstreamFixture();
   const serviceDir = join(installation.directory, "terminal-service");
   const flags = ["--service-dir", serviceDir];
+  let consumer: Awaited<ReturnType<typeof controlledClient>> | undefined;
+  const consumerSecrets: string[] = [];
   const setup = await installation.setupOwner(identifier, password);
   expect(setup.code, setup.stderr).toBe(0);
   const created = await installation
@@ -285,6 +293,7 @@ test("a disconnected PTY and a process crash preserve saved credentials and Owne
         String(installation.port),
         "--origin",
         installation.url,
+        "--dev-consumer-oauth",
         "--json",
       ],
       {
@@ -347,6 +356,113 @@ test("a disconnected PTY and a process crash preserve saved credentials and Owne
         ])
         .result();
     expect((await probe()).code).toBe(0);
+    const headers = browserHeaders(installation.url, cookie);
+    const groupResponse = await fetch(
+      `${installation.url}/api/management/v1/access-groups`,
+      {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ name: "Native consumers" }),
+      },
+    );
+    expect(groupResponse.status).toBe(200);
+    const groupBody: unknown = await groupResponse.json();
+    const group = z
+      .object({ id: z.string(), revision: z.number() })
+      .parse(groupBody);
+    const reveal = await fetch(
+      `${installation.url}/api/management/v1/access-groups/${group.id}/enrollment/reveal`,
+      {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ currentPassword: password }),
+      },
+    );
+    expect(reveal.status).toBe(200);
+    const enrollmentBody: unknown = await reveal.json();
+    const enrollment = z
+      .object({ enrollmentPassword: z.string() })
+      .parse(enrollmentBody);
+    consumerSecrets.push(enrollment.enrollmentPassword);
+    const grant = await fetch(
+      `${installation.url}/api/management/v1/access-groups/${group.id}/grants/${connection.id}`,
+      {
+        method: "PUT",
+        headers,
+        body: JSON.stringify({ revision: group.revision, mode: "all" }),
+      },
+    );
+    expect(grant.status).toBe(200);
+    const resource = `${installation.url}/mcp/${group.id}`;
+    consumer = await controlledClient(
+      installation.url,
+      "Native lifecycle consumer",
+    );
+    let tokens = await consumer.enroll(
+      page,
+      resource,
+      enrollment.enrollmentPassword,
+    );
+    consumerSecrets.push(tokens.access_token, tokens.refresh_token);
+    const callConsumer = async () => {
+      if (!consumer) {
+        throw new Error("Consumer not enrolled");
+      }
+      const refreshed = await consumer.refresh(tokens.refresh_token, resource);
+      expect(refreshed.status).toBe(200);
+      const refreshedBody: unknown = await refreshed.json();
+      tokens = z
+        .object({
+          access_token: z.string(),
+          refresh_token: z.string(),
+          expires_in: z.number(),
+        })
+        .parse(refreshedBody);
+      consumerSecrets.push(tokens.access_token, tokens.refresh_token);
+      const client = new Client({
+        name: "Native lifecycle caller",
+        version: "1.0",
+      });
+      try {
+        await client.connect(
+          new StreamableHTTPClientTransport(new URL(resource), {
+            requestInit: {
+              headers: { Authorization: `Bearer ${tokens.access_token}` },
+            },
+          }),
+        );
+        const result = await client.callTool({
+          name: "patchbay.search",
+          arguments: { query: "search" },
+        });
+        const discovery = z
+          .object({
+            items: z.array(
+              z.object({
+                connectionId: z.string(),
+                toolId: z.string(),
+                definitionFingerprint: z.string(),
+              }),
+            ),
+          })
+          .parse(result.structuredContent);
+        const tool = discovery.items.find(
+          (item) => item.connectionId === connection.id,
+        );
+        expect(tool).toBeDefined();
+        const called = await client.callTool({
+          name: "patchbay.call",
+          arguments: { ...tool, arguments: { query: "invoice" } },
+        });
+        expect(called.content).toEqual([
+          { type: "text", text: "Selected account result" },
+        ]);
+      } finally {
+        await client.close();
+      }
+    };
+    await callConsumer();
+    await page.goto(`${installation.url}/connections`);
     const recovery = await installation
       .launch(
         [
@@ -368,6 +484,7 @@ test("a disconnected PTY and a process crash preserve saved credentials and Owne
     expect(JSON.parse(recovery.stderr).error.code).toBe("INSTALLATION_BUSY");
     expect((await cli(["restart", ...flags])).code).toBe(0);
     expect((await probe()).code).toBe(0);
+    await callConsumer();
     await page.reload();
     await expect(
       page.getByRole("heading", { name: "Connections", exact: true }),
@@ -427,6 +544,7 @@ test("a disconnected PTY and a process crash preserve saved credentials and Owne
         .toBe(true);
       expect(await installation.status()).toEqual(before);
       expect((await probe()).code).toBe(0);
+      await callConsumer();
     }
     expect(
       upstream.calls
@@ -443,6 +561,7 @@ test("a disconnected PTY and a process crash preserve saved credentials and Owne
         password,
         credential.token,
         "private-account-secret-canary",
+        ...consumerSecrets,
       ]) {
         expect(contents).not.toContain(secret);
       }
@@ -477,6 +596,7 @@ test("a disconnected PTY and a process crash preserve saved credentials and Owne
     ).toBe(0);
   } finally {
     await cleanup(serviceDir);
+    await consumer?.close();
     await upstream.close();
   }
 });
