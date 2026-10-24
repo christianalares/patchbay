@@ -47,3 +47,5 @@ PATCHBAY_DOCKER_IMAGE=patchbay:0.1.0 PATCHBAY_DOCKER_PLATFORM=linux/arm64 \
 ```
 
 Run it for each target with an explicit image tag/platform. It creates and removes only uniquely named test containers, networks and volumes. The ordinary host suite skips this environment-specific journey when no image/platform is selected. The [T25 delivery record](../design/t25-delivery.md) records actual image IDs, platforms, execution conditions and persistence evidence; real providers/clients and cloud hosting retain their own acceptance checks.
+
+The repository also includes a source/image-bound receipt driver: `node scripts/verify-docker-image.mjs IMAGE linux/amd64 NEW_EVIDENCE_DIR` (or `linux/arm64`). It records the loaded image, native Node/SQLite/glibc execution and exact public Compose case, with source hashes before/after. The pinned GitHub workflow runs native Ubuntu x64 only for its named verification branch or manual dispatch after it is available on the default branch. It uploads private, seven-day image/log artifacts and publishes no registry image.

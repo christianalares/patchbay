@@ -1,0 +1,54 @@
+name: Docker amd64 public smoke
+on:
+  push:
+    branches: [codex/t25-docker-native-check]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      PATCHBAY_DOCKER_IMAGE: patchbay:0.1.0-t25-amd64
+      PATCHBAY_DOCKER_PLATFORM: linux/amd64
+      PATCHBAY_DOCKER_EVIDENCE_DIR: /tmp/patchbay-native-evidence
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          architecture: x64
+          package-manager-cache: false
+      - name: Verify native host and install pinned workspace
+        run: |
+          test "$(uname -m)" = x86_64
+          test "$(docker version --format '{{.Server.Arch}}')" = amd64
+          npm install --global pnpm@12.6.0
+          pnpm install --frozen-lockfile
+          pnpm exec playwright install --with-deps chromium
+          pnpm build
+      - name: Build and load the selected image
+        run: |
+          docker buildx build --platform linux/amd64 --load --tag "$PATCHBAY_DOCKER_IMAGE" --progress plain . > /tmp/patchbay-native-build.log 2>&1
+      - name: Execute the unchanged public Compose journey
+        run: node scripts/verify-docker-image.mjs "$PATCHBAY_DOCKER_IMAGE" "$PATCHBAY_DOCKER_PLATFORM" "$PATCHBAY_DOCKER_EVIDENCE_DIR"
+      - name: Retain image and build evidence
+        if: always()
+        run: |
+          mkdir -p "$PATCHBAY_DOCKER_EVIDENCE_DIR"
+          cp /tmp/patchbay-native-build.log "$PATCHBAY_DOCKER_EVIDENCE_DIR/build.log" || true
+          if docker image inspect "$PATCHBAY_DOCKER_IMAGE" >/dev/null 2>&1; then
+            docker image save "$PATCHBAY_DOCKER_IMAGE" | gzip > "$PATCHBAY_DOCKER_EVIDENCE_DIR/patchbay-amd64.tar.gz"
+            sha256sum "$PATCHBAY_DOCKER_EVIDENCE_DIR/patchbay-amd64.tar.gz" > "$PATCHBAY_DOCKER_EVIDENCE_DIR/image-archive.sha256"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: patchbay-native-amd64-${{ github.sha }}-${{ github.run_attempt }}
+          path: /tmp/patchbay-native-evidence
+          retention-days: 7
+          compression-level: 0
+          if-no-files-found: error

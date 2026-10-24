@@ -1,4 +1,4 @@
-# Native production dependencies are built on each selected target, never copied from the host.
+# Native production dependencies are installed on each selected target, never copied from the host.
 FROM node:24.21.0-bookworm-slim@sha256:d6aa754f16b3197301076f047b5def2f02ea1dbbc2ca920407d46d7ec7f87b20 AS build
 RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
