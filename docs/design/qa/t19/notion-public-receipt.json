@@ -1,0 +1,23 @@
+{
+  "origin": "bundled",
+  "providerId": "notion",
+  "revision": 1,
+  "digest": "sha256:ef470052e6426bc3fd952baa4d3fb6033f292f612f4a25974b922facd6c52081",
+  "status": "compatible",
+  "provenance": {
+    "kind": "bundled",
+    "keyIds": [],
+    "payloadDigest": null,
+    "sourceGeneration": 0,
+    "release": "0.1.0",
+    "seedDigest": "sha256:022bd103fb408940cec60b02795bc51ce61df4346cfd7636ed55e0ae6127b1fc"
+  },
+  "setups": [
+    {
+      "id": "internal-rest",
+      "profile": "openapi-json-v1",
+      "authentication": "bearer",
+      "endpoint": "https://api.notion.com/v1"
+    }
+  ]
+}

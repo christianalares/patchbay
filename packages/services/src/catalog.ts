@@ -3,6 +3,7 @@ import {
   catalogCreateSchema,
   catalogCreateWriteSchema,
   catalogForkSchema,
+  catalogGuidanceSchema,
   catalogLocalWithdrawSchema,
   catalogLocalWriteSchema,
   catalogOAuthPublicSetup,
@@ -11,8 +12,10 @@ import {
   catalogSourceWriteSchema,
 } from "@patchbay/contracts";
 import { isOperationError, OperationError, tryCatch } from "@patchbay/utils";
+import { eq } from "drizzle-orm";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import { fetchCatalog, validateCatalogUrl } from "./catalog-fetch.js";
+import { compileCatalogGuidance } from "./catalog-guidance.js";
 import { catalogSeed } from "./catalog-seed.js";
 import {
   type CatalogHistory,
@@ -30,7 +33,7 @@ import {
   type VerifiedCatalog,
 } from "./catalog-validation.js";
 import type { OwnerAuthority } from "./owner.js";
-import { catalogState } from "./schema.js";
+import { catalogState, connectionCatalog } from "./schema.js";
 import { runBoundedPreparation } from "./tool-preparation.js";
 
 function failure(
@@ -872,6 +875,57 @@ export function createCatalogService(
       };
     },
     sourcePreview,
+    guidance(authority: OwnerAuthority, origin: string, input: unknown) {
+      authority.assert();
+      const parsed = catalogGuidanceSchema.safeParse(input);
+      if (!parsed.success) {
+        throw failure(
+          "INPUT_INVALID",
+          "Choose a saved Connection or exact Provider revision and setup.",
+        );
+      }
+      const selection = parsed.data;
+      const pin =
+        "id" in selection
+          ? db
+              .select()
+              .from(connectionCatalog)
+              .where(eq(connectionCatalog.connectionId, selection.id))
+              .get()?.snapshot
+          : null;
+      if ("id" in selection) {
+        connections.inspect(authority, selection.id);
+      }
+      const provider =
+        "id" in selection ? null : select(selection, true).provider;
+      const definition = pin?.definition ?? provider?.definition;
+      const setupId = "id" in selection ? pin?.setupId : selection.setupId;
+      const setup = definition?.setups.find((entry) => entry.id === setupId);
+      const provenance = pin ?? ("id" in selection ? null : selection);
+      if (
+        !definition ||
+        !setup ||
+        !provenance ||
+        setup.authentication.type === "oauth-code"
+      ) {
+        throw failure(
+          "CATALOG_INCOMPATIBLE",
+          "Choose an applied or selected static credential recipe. OAuth apps use the existing OAuth guidance flow.",
+        );
+      }
+      return compileCatalogGuidance({
+        mode: "id" in selection ? "applied-connection" : "catalog-preview",
+        origin,
+        provider: definition.name,
+        provenance: {
+          origin: provenance.origin,
+          providerId: provenance.providerId,
+          revision: provenance.revision,
+          digest: provenance.digest,
+        },
+        setup,
+      });
+    },
     createPreview,
     async create(authority: OwnerAuthority, input: unknown) {
       const parsed = catalogCreateWriteSchema.safeParse(input);

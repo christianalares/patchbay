@@ -2,6 +2,7 @@ import {
   type catalogCreateSchema,
   type catalogCreateWriteSchema,
   type catalogForkSchema,
+  type catalogGuidanceSchema,
   type catalogLocalWithdrawSchema,
   type catalogLocalWriteSchema,
   type catalogSourcePreviewSchema,
@@ -80,6 +81,14 @@ export function createPreview() {
         headers,
         data: input,
       });
+      return unwrapOwnerResult(result);
+    },
+  });
+}
+export function guidance() {
+  return mutationOptions({
+    mutationFn: async (input: typeof catalogGuidanceSchema._input) => {
+      const result = await serverFns.catalog.guidance({ headers, data: input });
       return unwrapOwnerResult(result);
     },
   });

@@ -2,6 +2,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { mutationOptions } from "../../mutations";
 import { alerts, modals } from "../../overlays";
 import { queryOptions } from "../../queries";
+import { CatalogGuidance } from "../catalog/catalog-guidance";
 import { Button } from "../ui/button";
 import {
   DialogContent,
@@ -98,6 +99,9 @@ export function ConnectionInspector({ id }: { id: string }) {
               >
                 Review provider update
               </Button>
+              {connection.credential.type !== "oauth" && (
+                <CatalogGuidance input={{ id: connection.id }} />
+              )}
             </section>
           )}
           <div>

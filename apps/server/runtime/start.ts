@@ -388,6 +388,16 @@ async function start() {
         "Choose preview, prepare, apply or cancel for this provider update.",
       );
     });
+    app.post("/api/management/v1/catalog/guidance", async (c) => {
+      const { authority } = await ownerAuth.authorizeManagement(
+        c.req.raw.headers,
+        true,
+      );
+      const input: unknown = await c.req.json();
+      return c.json(
+        installation.catalog.guidance(authority, config.origin, input),
+      );
+    });
     app.post("/api/management/v1/catalog/create/preview", async (c) => {
       const { authority } = await ownerAuth.authorizeManagement(
         c.req.raw.headers,

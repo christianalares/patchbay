@@ -2,6 +2,7 @@ import {
   catalogCreateSchema,
   catalogCreateWriteSchema,
   catalogForkSchema,
+  catalogGuidanceSchema,
   catalogLocalWithdrawSchema,
   catalogSourcePreviewSchema,
   catalogSourceWriteSchema,
@@ -11,6 +12,19 @@ import {
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
 import { result } from "./result";
+export const guidance = createServerFn({ method: "POST" })
+  .validator(catalogGuidanceSchema)
+  .handler(({ context, data }) => {
+    return result(async () => {
+      context.ownerAuth.assertBrowserMutation(getRequest().headers);
+      const authority = await context.ownerAuth.authorize(getRequest().headers);
+      return context.installation.catalog.guidance(
+        authority,
+        context.origin,
+        data,
+      );
+    });
+  });
 export const browse = createServerFn({ method: "GET" }).handler(
   ({ context }) => {
     return result(async () => {

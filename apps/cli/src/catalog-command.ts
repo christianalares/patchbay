@@ -44,6 +44,8 @@ export async function catalogCommand(args: string[]) {
       "source-preview": "source/preview",
       "source-set": "source",
       "create-preview": "create/preview",
+      "setup-guidance": "guidance",
+      "setup-prompt": "guidance",
       "update-preview": "update/preview",
       "update-prepare": "update/prepare",
       "update-apply": "update/apply",
@@ -56,11 +58,22 @@ export async function catalogCommand(args: string[]) {
     if (!route || !values["input-stdin"]) {
       throw new OperationError(
         "COMMAND_INVALID",
-        "Use catalog list/refresh or source-preview/source-set/create-preview/create/update-preview/update-prepare/update-apply/update-cancel/fork/withdraw --input-stdin; import uses --document PATH. Use an online --url or --profile.",
+        "Use catalog list/refresh or setup-guidance/setup-prompt/source-preview/source-set/create-preview/create/update-preview/update-prepare/update-apply/update-cancel/fork/withdraw --input-stdin; import uses --document PATH. Use an online --url or --profile.",
       );
     }
     const input = await readJsonInput();
     result = await client.request(`catalog/${route}`, "POST", input);
+    if (
+      operation === "setup-prompt" &&
+      !values.json &&
+      typeof result === "object" &&
+      result !== null &&
+      "prompt" in result &&
+      typeof result.prompt === "string"
+    ) {
+      process.stdout.write(`${result.prompt}\n`);
+      return;
+    }
   }
   process.stdout.write(
     `${JSON.stringify(result, null, values.json ? undefined : 2)}\n`,

@@ -1,6 +1,55 @@
 import { tryCatch } from "@patchbay/utils";
+import { z } from "zod";
 import { consumerInstallation } from "./consumer-installation.js";
 import { expect, test } from "./installation.js";
+
+// Receipts remain complete: assert released bundled identities and every expected
+// non-bundled origin count instead of assuming the first global entry is a fixture.
+function expectCatalogCounts(
+  catalog: { providers: { origin: string; providerId: string }[] },
+  counts: Record<string, number>,
+) {
+  const bundledIds = ["notion"];
+  expect(
+    catalog.providers
+      .filter((entry) => entry.origin === "bundled")
+      .map((entry) => entry.providerId)
+      .sort(),
+  ).toEqual(bundledIds);
+  expect(catalog.providers).toHaveLength(
+    bundledIds.length +
+      Object.values(counts).reduce((total, count) => total + count, 0),
+  );
+  for (const [origin, count] of Object.entries(counts)) {
+    expect(
+      catalog.providers.filter((entry) => entry.origin === origin),
+    ).toHaveLength(count);
+  }
+}
+const receiptProvider = z
+  .object({
+    origin: z.string(),
+    providerId: z.string(),
+    revision: z.number(),
+    digest: z.string(),
+    definitionJson: z.string().nullable(),
+  })
+  .passthrough();
+function catalogProvider(
+  catalog: { providers: unknown[] },
+  origin: string,
+  providerId: string,
+) {
+  const providers = z.array(receiptProvider).parse(catalog.providers);
+  const provider = providers.find(
+    (entry) => entry.origin === origin && entry.providerId === providerId,
+  );
+  expect(provider, `${origin}/${providerId}`).toBeDefined();
+  if (!provider) {
+    throw new Error("Missing expected public Provider identity");
+  }
+  return provider;
+}
 
 test("cache validation budget cannot block startup and transient quarantine is reconsidered", async ({
   installation,
@@ -66,7 +115,9 @@ test("cache validation budget cannot block startup and transient quarantine is r
     );
     await server.ready();
     const unavailable = await request();
-    expect(unavailable.body.providers[0]).toMatchObject({
+    expect(
+      catalogProvider(unavailable.body, "local", imported.body.providerId),
+    ).toMatchObject({
       providerId: imported.body.providerId,
       revision: 1,
       digest: imported.body.digest,
@@ -87,15 +138,18 @@ test("cache validation budget cannot block startup and transient quarantine is r
     ]);
     await server.ready();
     const recovered = await request();
-    expect(recovered.body.providers[0]).toMatchObject({
+    expect(
+      catalogProvider(recovered.body, "local", imported.body.providerId),
+    ).toMatchObject({
       providerId: imported.body.providerId,
       revision: 1,
       digest: imported.body.digest,
       status: "compatible",
     });
-    expect(recovered.body.providers[0].definitionJson).toBe(
-      imported.body.definitionJson,
-    );
+    expect(
+      catalogProvider(recovered.body, "local", imported.body.providerId)
+        .definitionJson,
+    ).toBe(imported.body.definitionJson);
     const unchanged = await fetch(
       `${installation.url}/api/management/v1/connections/${created.body.id}`,
       { headers: runtime.headers },
@@ -331,7 +385,7 @@ test("catalog quarantines OAuth recipes outside the installed fixed-parameter pr
     const refreshed = await app.refresh();
     expect(refreshed.status).toBe(200);
     const catalog = await app.request();
-    expect(catalog.body.providers).toHaveLength(7);
+    expectCatalogCounts(catalog.body, { [catalog.body.source.origin]: 7 });
     for (const provider of catalog.body.providers) {
       expect(provider.status).toBe(
         provider.providerId.startsWith("unsupported-")
@@ -401,8 +455,8 @@ test("unconfigured catalog is Owner-only, offline and honest", async ({
     const responseBody = await response.json();
     expect(responseBody).toMatchObject({
       source: { state: "unconfigured", nextAttemptAt: null },
-      providers: [],
     });
+    expectCatalogCounts(responseBody, {});
     const anonymous = await fetch(
       `${installation.url}/api/management/v1/catalog`,
     );
@@ -469,13 +523,17 @@ test("Owner pins trusted source and discovers signed additions without contactin
     const refreshed = await call("/refresh", {});
     expect(refreshed.body).toMatchObject({ result: "accepted", sequence: 41 });
     const first = await call("");
-    expect(first.body.providers).toHaveLength(1);
-    expect(first.body.providers[0]).toMatchObject({
+    expectCatalogCounts(first.body, { [first.body.source.origin]: 1 });
+    expect(
+      catalogProvider(first.body, first.body.source.origin, "notes"),
+    ).toMatchObject({
       providerId: "notes",
       revision: 1,
       status: "compatible",
     });
-    expect(first.body.providers[0].digest).toMatch(/^sha256:[a-f0-9]{64}$/);
+    expect(
+      catalogProvider(first.body, first.body.source.origin, "notes").digest,
+    ).toMatch(/^sha256:[a-f0-9]{64}$/);
     await installation.advanceClock(61000);
     source.snapshot(42, [definition(), definition("second")]);
     const catalogResponse = await call("/refresh", {});
@@ -484,7 +542,9 @@ test("Owner pins trusted source and discovers signed additions without contactin
       sequence: 42,
     });
     const catalogResponse2 = await call("");
-    expect(catalogResponse2.body.providers).toHaveLength(2);
+    expectCatalogCounts(catalogResponse2.body, {
+      [catalogResponse2.body.source.origin]: 2,
+    });
     expect(
       source.traffic.every(({ headers }) => {
         return (
@@ -561,7 +621,11 @@ test("catalog creation pins independent Connections and newer setup remains pend
     });
     await call("/refresh", {});
     const selectedResponse = await call("");
-    const selected = selectedResponse.body.providers[0];
+    const selected = catalogProvider(
+      selectedResponse.body,
+      selectedResponse.body.source.origin,
+      "notes",
+    );
     const selection = {
       origin: selected.origin,
       providerId: selected.providerId,
@@ -733,7 +797,11 @@ test("catalog creation pins independent Connections and newer setup remains pend
     const catalogResponse = await login(installation.url);
     headers = { ...runtime.headers, Cookie: catalogResponse };
     const offlineResponse = await call("");
-    const offline = offlineResponse.body.providers[0];
+    const offline = catalogProvider(
+      offlineResponse.body,
+      selection.origin,
+      selection.providerId,
+    );
     expect(offline).toMatchObject({ revision: 2, stale: true });
     const staleInput = {
       ...selection,
@@ -823,7 +891,7 @@ test("Owner-local import, fork, edit and withdrawal keep complete distinct prove
       revision: 2,
     });
     const catalogResponse = await call("");
-    expect(catalogResponse.body.providers).toHaveLength(2);
+    expectCatalogCounts(catalogResponse.body, { local: 2 });
     const catalogResponse2 = await call("/local/withdraw", {
       providerId: imported.body.providerId,
       revision: 2,
@@ -906,7 +974,9 @@ test("remote profile CLI and hydrated dashboard browse and create the same pinne
     const provider = JSON.parse(imported.stdout);
     const listed = await command(["list"]);
     expect(listed.code, listed.stderr).toBe(0);
-    expect(JSON.parse(listed.stdout).providers[0]).toMatchObject({
+    expect(
+      catalogProvider(JSON.parse(listed.stdout), "local", provider.providerId),
+    ).toMatchObject({
       providerId: provider.providerId,
       digest: provider.digest,
     });
@@ -945,7 +1015,11 @@ test("remote profile CLI and hydrated dashboard browse and create the same pinne
       page.getByLabel("Complete Provider Definition JSON"),
     ).toHaveValue(invalidDocument);
     await page.getByRole("button", { name: "Cancel", exact: true }).click();
-    await page.getByRole("button", { name: "Create Connection" }).click();
+    await page
+      .locator("article")
+      .filter({ has: page.getByText(provider.digest, { exact: true }) })
+      .getByRole("button", { name: "Create Connection", exact: true })
+      .click();
     await page.getByLabel("Connection name").fill("Browser account");
     await page.getByLabel("Account decision").fill("Unverified account");
     await page
@@ -1192,8 +1266,11 @@ test("signed snapshot trust, lexical ambiguity and aggregate limits preserve the
     const afterResponse = await app.request();
     const after = afterResponse.body;
     expect(after.providers).toEqual(
-      initial.providers.map((provider: { stale: boolean }) => {
-        return { ...provider, stale: true };
+      initial.providers.map((provider: { origin: string; stale: boolean }) => {
+        return {
+          ...provider,
+          stale: provider.origin === initial.source.origin,
+        };
       }),
     );
     expect(after.source.sequence).toBe(41);
@@ -1352,7 +1429,9 @@ test("Owner key rotation, source removal and identity changes preserve replay hi
     const catalogResponse5 = await app.request();
     expect(catalogResponse5.body.source.origin).not.toBe(origin);
     const catalogResponse6 = await app.request();
-    expect(catalogResponse6.body.providers[0].origin).toBe(origin);
+    expect(catalogProvider(catalogResponse6.body, origin, "notes").origin).toBe(
+      origin,
+    );
   } finally {
     await app.close();
   }
@@ -1513,7 +1592,7 @@ globalThis.setTimeout = (callback, delay, ...args) => {
       })
       .toBe(42);
     const scheduled = await request();
-    expect(scheduled.providers).toHaveLength(2);
+    expectCatalogCounts(scheduled, { [scheduled.source.origin]: 2 });
     expect(source.traffic).toHaveLength(2);
     await server.stop();
     server = serve();
@@ -1814,7 +1893,7 @@ test("crashed refresh releases its process claim and preserves durable schedule 
       lastResult: "interrupted",
       nextAttemptAt: before.nextAttemptAt,
     });
-    expect(after.providers).toHaveLength(1);
+    expectCatalogCounts(after, { [after.source.origin]: 1 });
     expect(app.source.traffic).toHaveLength(count + 1);
     app.source.hold();
     await installation.advanceClock(61_000);
@@ -1872,12 +1951,14 @@ test("a failed catalog storage commit exposes the whole old snapshot and permits
     const retainedResponse = await app.request();
     const retained = retainedResponse.body;
     expect(retained.source.sequence).toBe(41);
-    expect(retained.providers).toHaveLength(1);
+    expectCatalogCounts(retained, { [retained.source.origin]: 1 });
     await installation.advanceClock(61_000);
     const accepted = await app.request("/refresh", {});
     expect(accepted.status, JSON.stringify(accepted.body)).toBe(200);
     const catalogResponse = await app.request();
-    expect(catalogResponse.body.providers).toHaveLength(41);
+    expectCatalogCounts(catalogResponse.body, {
+      [catalogResponse.body.source.origin]: 41,
+    });
   } finally {
     await server.stop();
     await app.close();
@@ -1939,7 +2020,7 @@ test("local edit cannot allocate a caller-chosen Provider identity", async ({
       { headers: app.headers },
     );
     const responseBody = await catalog.json();
-    expect(responseBody.providers).toHaveLength(0);
+    expectCatalogCounts(responseBody, {});
   } finally {
     await app.server.stop();
   }
@@ -1960,11 +2041,13 @@ test("outage marks a still-unexpired cached revision stale and requires acknowle
     const offline = offlineResponse.body;
     expect(offline.source.expiresAt).toBeGreaterThan(Date.now());
     expect(offline.source.stale).toBe(true);
-    expect(offline.providers[0]).toMatchObject({
+    expect(
+      catalogProvider(offline, before.source.origin, "notes"),
+    ).toMatchObject({
       stale: true,
-      digest: before.providers[0].digest,
+      digest: catalogProvider(before, before.source.origin, "notes").digest,
     });
-    const provider = offline.providers[0];
+    const provider = catalogProvider(offline, before.source.origin, "notes");
     const selection = {
       origin: provider.origin,
       providerId: provider.providerId,

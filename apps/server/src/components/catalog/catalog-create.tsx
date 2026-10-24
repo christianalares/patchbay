@@ -11,6 +11,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "../ui/dialog";
+import { CatalogGuidance } from "./catalog-guidance";
 export function CatalogCreate({
   provider,
   setupId,
@@ -20,14 +21,19 @@ export function CatalogCreate({
 }) {
   const preview = useMutation(mutationOptions.catalog.createPreview());
   const create = useMutation(mutationOptions.catalog.create());
+  const authentication = provider.setups.find(
+    (setup) => setup.id === setupId,
+  )?.authentication;
   return (
     <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
       <DialogHeader>
         <DialogTitle>Create from {provider.name}</DialogTitle>
         <DialogDescription>
           Review this immutable revision, exact destination, network and
-          account/resource decisions. Account labels are unverified. OAuth still
-          requires app setup and explicit consent.
+          account/resource decisions. Account labels are unverified.{" "}
+          {authentication === "oauth-code"
+            ? "OAuth requires app setup and explicit consent."
+            : "Review provider capabilities and content grants before adding this Connection."}
         </DialogDescription>
       </DialogHeader>
       <p className="break-all text-xs">
@@ -35,6 +41,17 @@ export function CatalogCreate({
         <br />
         {provider.digest}
       </p>
+      {authentication !== "oauth-code" && (
+        <CatalogGuidance
+          input={{
+            origin: provider.origin,
+            providerId: provider.providerId,
+            revision: provider.revision,
+            digest: provider.digest,
+            setupId,
+          }}
+        />
+      )}
       <CatalogCreateForm
         id="catalog-create"
         pending={preview.isPending || create.isPending}
@@ -59,12 +76,14 @@ export function CatalogCreate({
             {JSON.stringify(preview.data.resolved, null, 2)}
           </pre>
           <p>Provider reference is untrusted setup data.</p>
-          {preview.data.guidance.prerequisites.map((item) => {
-            return <p key={item.id}>{item.text}</p>;
-          })}
-          {preview.data.guidance.steps.map((item) => {
-            return <p key={item.id}>{item.text}</p>;
-          })}
+          {preview.data.resolved.credential.type === "oauth" &&
+            preview.data.guidance.prerequisites.map((item) => {
+              return <p key={item.id}>{item.text}</p>;
+            })}
+          {preview.data.resolved.credential.type === "oauth" &&
+            preview.data.guidance.steps.map((item) => {
+              return <p key={item.id}>{item.text}</p>;
+            })}
         </section>
       )}
       <DialogFooter>

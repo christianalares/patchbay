@@ -161,6 +161,10 @@ export const catalogCreateWriteSchema = catalogCreateSchema.extend({
   confirmation: catalogDigestSchema,
 });
 export const catalogForkSchema = catalogSelectionSchema;
+export const catalogGuidanceSchema = z.union([
+  z.strictObject({ id: z.uuid() }),
+  catalogSelectionSchema.extend({ setupId: catalogSlugSchema }),
+]);
 export function catalogOAuthPublicSetup(
   setup: z.infer<typeof catalogSetupSchema>,
 ) {
