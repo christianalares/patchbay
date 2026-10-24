@@ -528,8 +528,50 @@ test("failed setup writes preserve the previous code and local creation requires
   installation,
 }) => {
   const { tryCatch } = await import("@patchbay/utils");
+  const { readFile, writeFile } = await import("node:fs/promises");
+  const { join } = await import("node:path");
+  const { backupDriverEntry } = await import("./backup-resource.js");
   const { code } = await installation.bootstrapOwner("recoverable-code");
-  const faulted = installation.serve(["--origin", installation.url], 32);
+  const preload = join(installation.directory, "owner-account-write-fault.mjs");
+  const failedWrite = join(
+    installation.directory,
+    "owner-account-write-failed",
+  );
+  // Fail the real native account write after the transaction has inserted its
+  // user. Startup writes stay available; retry with the same code proves rollback.
+  await writeFile(
+    preload,
+    `import { createRequire } from "node:module";
+import { writeFileSync } from "node:fs";
+const Database = createRequire(import.meta.url)(${JSON.stringify(backupDriverEntry())});
+const prepare = Database.prototype.prepare;
+Database.prototype.prepare = function(sql) {
+  if (/^insert into "account" /i.test(sql)) this.pragma("query_only = ON");
+  const statement = prepare.call(this, sql);
+  if (/^insert into "account" /i.test(sql)) {
+    const run = statement.run;
+    statement.run = function(...args) {
+      try { return run.apply(this, args); }
+      catch(error) { writeFileSync(${JSON.stringify(failedWrite)}, String(error.code), { mode: 0o600 }); throw error; }
+    };
+  }
+  return statement;
+};`,
+  );
+  const faulted = installation.launch(
+    [
+      "serve",
+      "--data-dir",
+      installation.dataDir,
+      "--port",
+      String(installation.port),
+      "--origin",
+      installation.url,
+    ],
+    false,
+    undefined,
+    { NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --import ${preload}` },
+  );
   await faulted.ready();
   const [error, response] = await tryCatch(() => {
     return fetch(`${installation.url}/api/owner/setup`, {
@@ -539,6 +581,8 @@ test("failed setup writes preserve the previous code and local creation requires
     });
   });
   expect(error !== null || response?.status !== 200).toBe(true);
+  const nativeWriteFailure = await readFile(failedWrite, "utf8");
+  expect(nativeWriteFailure).toBe("SQLITE_READONLY");
   await faulted.stop();
   const server = installation.serve(["--origin", installation.url]);
   await server.ready();
