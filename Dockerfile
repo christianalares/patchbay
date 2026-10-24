@@ -5,7 +5,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends python3 make g+
     && npm install --global pnpm@12.6.0
 WORKDIR /workspace
 COPY . .
-RUN npm_config_build_from_source=true pnpm install --frozen-lockfile \
+RUN pnpm install --frozen-lockfile \
     && pnpm build \
     && node scripts/assemble-release.mjs \
     && mv "release/patchbay-$(node -p "require('./apps/cli/package.json').version")-linux-$(node -p process.arch)" /opt/patchbay

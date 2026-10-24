@@ -1,6 +1,6 @@
 # Run a durable Docker installation
 
-The Debian Bookworm/glibc image contains Node 24.21.0 and the complete versioned Patchbay release. It runs the same foreground `patchbay serve` used locally, as UID/GID 1000 (`node`). Supported image targets are `linux/arm64` and `linux/amd64`. Build separately on each target or use Buildx with working emulation; native SQLite is compiled inside the target stage. Local tags below do not imply a published registry image.
+The Debian Bookworm/glibc image contains Node 24.21.0 and the complete versioned Patchbay release. It runs the same foreground `patchbay serve` used locally, as UID/GID 1000 (`node`). Supported image targets are `linux/arm64` and `linux/amd64`. Build separately on each target or use Buildx with working emulation; native SQLite is installed inside the target stage. The pinned better-sqlite3 13.0.3 selects its bundled glibc/architecture Node-API addon; build tools remain available for its supported source fallback. Local tags below do not imply a published registry image.
 
 From this repository, with Docker Engine, Buildx and Compose available:
 
