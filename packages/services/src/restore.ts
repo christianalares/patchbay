@@ -18,6 +18,7 @@ import { OperationError, tryCatch } from "@patchbay/utils";
 import { backupOrigin, deriveKey, maxBackupBytes } from "./backup.js";
 import { acquireInstallationLock } from "./installation-lock.js";
 import {
+  assertRestoreVersion,
   restoreFailure,
   restoreJson,
   restoreManifestSchema,
@@ -260,7 +261,9 @@ export async function restoreInstallation(options: {
       }
       const json = Buffer.alloc(manifestLength);
       await payload.read(json, 0, manifestLength, 4);
-      manifest = restoreManifestSchema.parse(restoreJson(json, 16));
+      const manifestValue = restoreJson(json, 16);
+      assertRestoreVersion(manifestValue);
+      manifest = restoreManifestSchema.parse(manifestValue);
       if (
         backupOrigin(manifest.canonicalOrigin) !== manifest.canonicalOrigin ||
         manifest.components.key.length !== 32 ||

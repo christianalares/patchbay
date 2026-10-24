@@ -343,7 +343,7 @@ export function createConnectionService(
           );
         }
         const { id, revision, document } = parsed.data;
-        restoreConnectionGate(db, id);
+        restoreConnectionGate(db, id, "setup");
         const saved = assertRevision(id, revision);
         if (saved.adapter !== "openapi") {
           throw new OperationError(

@@ -37,7 +37,7 @@ export function restoreGroupReady(db: BetterSQLite3Database, id: string) {
 export function restoreConnectionGate(
   db: BetterSQLite3Database,
   id: string,
-  purpose: "use" | "test" | "consent" = "use",
+  purpose: "use" | "test" | "consent" | "setup" = "use",
 ) {
   const repair = restoreReport(db)?.connections.find(
     (saved) => saved.id === id,
@@ -46,7 +46,11 @@ export function restoreConnectionGate(
     repair &&
     repair.state !== "repaired" &&
     !(purpose === "test" && repair.state === "test-required") &&
-    !(purpose === "consent" && repair.state === "consent-required")
+    !(purpose === "consent" && repair.state === "consent-required") &&
+    !(
+      purpose === "setup" &&
+      ["test-required", "consent-required"].includes(repair.state)
+    )
   ) {
     throw restoreReviewRequired();
   }

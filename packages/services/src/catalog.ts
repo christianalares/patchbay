@@ -276,29 +276,6 @@ export function createCatalogService(
             throw failure();
           }
           if (
-            repair &&
-            (snapshot.sequence < repair.minimumSequence ||
-              [...snapshot.definitions, ...snapshot.tombstones].some(
-                (entry) => {
-                  return (
-                    typeof entry === "object" &&
-                    entry !== null &&
-                    "providerId" in entry &&
-                    typeof entry.providerId === "string" &&
-                    "revision" in entry &&
-                    typeof entry.revision === "number" &&
-                    entry.revision <
-                      (repair.providerFloors[entry.providerId] ?? 0)
-                  );
-                },
-              ))
-          ) {
-            throw failure(
-              "CATALOG_ROLLBACK",
-              "This snapshot is below independently supplied recovery floors. Retain the floors and publish a greater current-key snapshot.",
-            );
-          }
-          if (
             prior.acceptedAt !== null &&
             acceptedAt < prior.acceptedAt - 300_000
           ) {
@@ -420,6 +397,37 @@ export function createCatalogService(
             throw failure(
               "CATALOG_SOURCE_CHANGED",
               "Source changed during refresh. Read current status and refresh explicitly.",
+            );
+          }
+          const currentRepair = restoreReport(db)?.catalog;
+          if (
+            reviewedRestore &&
+            (currentRepair?.state !== "refresh-required" ||
+              currentRepair.reviewedRevision !== state.revision)
+          ) {
+            throw failure("CATALOG_SOURCE_CHANGED");
+          }
+          if (
+            currentRepair &&
+            (snapshot.sequence < currentRepair.minimumSequence ||
+              [...snapshot.definitions, ...snapshot.tombstones].some(
+                (entry) => {
+                  return (
+                    typeof entry === "object" &&
+                    entry !== null &&
+                    "providerId" in entry &&
+                    typeof entry.providerId === "string" &&
+                    "revision" in entry &&
+                    typeof entry.revision === "number" &&
+                    entry.revision <
+                      (currentRepair.providerFloors[entry.providerId] ?? 0)
+                  );
+                },
+              ))
+          ) {
+            throw failure(
+              "CATALOG_ROLLBACK",
+              "This snapshot is below independently supplied recovery floors. Retain the floors and publish a greater current-key snapshot.",
             );
           }
           const nextHistory: CatalogHistory = {

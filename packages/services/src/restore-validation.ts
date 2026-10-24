@@ -28,6 +28,7 @@ import {
 } from "./restore-credentials.js";
 import { boundRestoreRows, validateRestoreDomain } from "./restore-domain.js";
 import {
+  assertRestoreVersion,
   restoreFailure,
   restoreJson,
   restoreManifestSchema,
@@ -199,6 +200,9 @@ async function validate(input: unknown) {
     }
     verifyInstallationKey(key, identity.installationId, identity.keyVerifier);
     validateRestoreCredentials(db, key, identity.installationId);
+    const markerBytes = readFileSync(join(stage, "installation-state.json"));
+    const markerValue = restoreJson(markerBytes, 16);
+    assertRestoreVersion(markerValue);
     const marker = z
       .strictObject({
         version: z.literal(1),
@@ -207,9 +211,7 @@ async function validate(input: unknown) {
         createdAt: z.iso.datetime(),
         verifier: z.string().regex(/^[a-f0-9]{64}$/),
       })
-      .parse(
-        restoreJson(readFileSync(join(stage, "installation-state.json")), 16),
-      );
+      .parse(markerValue);
     const publication = await readPublication(stage, key);
     if (
       !publication ||

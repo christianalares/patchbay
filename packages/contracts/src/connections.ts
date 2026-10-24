@@ -1,5 +1,19 @@
 import { z } from "zod";
 
+export const connectionAdapterSchema = z.enum(["remote-mcp", "openapi"]);
+export const connectionCredentialTypeSchema = z.enum([
+  "none",
+  "bearer",
+  "header",
+  "oauth",
+]);
+export const connectionProtocolVersionSchema = z.enum([
+  "2026-07-28",
+  "2025-11-25",
+  "2025-06-18",
+  "2025-03-26",
+]);
+
 const label = z.string().trim().min(1).max(100);
 const secret = z
   .string()
@@ -30,7 +44,7 @@ export const connectionCredentialSchema = z.discriminatedUnion("type", [
 export const connectionSettingsSchema = z.strictObject({
   name: label,
   providerName: z.string().trim().min(1).max(120),
-  adapter: z.enum(["remote-mcp", "openapi"]).default("remote-mcp"),
+  adapter: connectionAdapterSchema.default("remote-mcp"),
   securityScheme: z.string().max(128).default(""),
   securitySelections: z
     .record(z.string().max(4096), z.string().max(128))
@@ -38,12 +52,7 @@ export const connectionSettingsSchema = z.strictObject({
   endpoint: z.url().max(2048),
   network: z.enum(["public", "internal"]),
   allowPlaintextCredentials: z.boolean(),
-  protocolVersion: z.enum([
-    "2026-07-28",
-    "2025-11-25",
-    "2025-06-18",
-    "2025-03-26",
-  ]),
+  protocolVersion: connectionProtocolVersionSchema,
   credential: connectionCredentialSchema,
 });
 
@@ -66,7 +75,7 @@ const connectionFormInputSchema = connectionSettingsSchema
     credential: true,
   })
   .extend({
-    credentialType: z.enum(["none", "bearer", "header", "oauth"]),
+    credentialType: connectionCredentialTypeSchema,
     headerName: z.string().max(64),
     secret: z.string().max(4096),
   });

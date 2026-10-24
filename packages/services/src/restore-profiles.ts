@@ -1,6 +1,9 @@
 import {
   catalogDigestSchema,
   catalogSelectionSchema,
+  connectionAdapterSchema,
+  connectionCredentialTypeSchema,
+  connectionProtocolVersionSchema,
   connectionSettingsSchema,
   providerDefinitionSchema,
 } from "@patchbay/contracts";
@@ -49,6 +52,7 @@ export function validateRestorePin(input: unknown) {
 export function validateRestoreConnectionSettings(
   saved: typeof connection.$inferSelect,
 ) {
+  assertRestoreConnectionProfile(saved);
   const settings = connectionSettingsSchema.parse({
     adapter: saved.adapter,
     securityScheme: saved.securityScheme,
@@ -66,4 +70,21 @@ export function validateRestoreConnectionSettings(
   });
   validateTarget(settings, settings.credential.type !== "none");
   return settings;
+}
+
+export function assertRestoreConnectionProfile(input: unknown) {
+  const parsed = z.record(z.string(), z.unknown()).safeParse(input);
+  if (!parsed.success) {
+    return;
+  }
+  for (const [field, schema] of [
+    ["adapter", connectionAdapterSchema],
+    ["credentialType", connectionCredentialTypeSchema],
+    ["protocolVersion", connectionProtocolVersionSchema],
+  ] as const) {
+    const value = parsed.data[field];
+    if (typeof value === "string" && !schema.safeParse(value).success) {
+      throw restoreFailure("BACKUP_INCOMPATIBLE");
+    }
+  }
 }

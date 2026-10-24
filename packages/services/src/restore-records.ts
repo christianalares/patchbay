@@ -1,6 +1,14 @@
-import { catalogUpdatePreviewSchema } from "@patchbay/contracts";
+import {
+  catalogUpdatePreviewSchema,
+  connectionAdapterSchema,
+  connectionCredentialTypeSchema,
+  connectionProtocolVersionSchema,
+} from "@patchbay/contracts";
 import { z } from "zod";
-import { restorePinSchema } from "./restore-profiles.js";
+import {
+  assertRestoreConnectionProfile,
+  restorePinSchema,
+} from "./restore-profiles.js";
 
 const revision = z
   .int()
@@ -18,46 +26,47 @@ export const restoredConsumerRecordSchema = z.strictObject({
   grantId: hex.nullable(),
   uid: hex.nullable(),
 });
-export const restoredConnectionSchema = z.strictObject({
-  adapter: z.enum(["remote-mcp", "openapi"]),
-  securityScheme: z.string().max(128),
-  securitySelections: z.record(z.string().max(4096), z.string().max(128)),
-  openapiDocument: z
-    .string()
-    .max(4 * 1024 * 1024)
-    .nullable(),
-  id: z.uuid(),
-  name: z.string().min(1).max(100),
-  providerName: z.string().min(1).max(120),
-  endpoint: z.url().max(2048),
-  network: z.enum(["public", "internal"]),
-  allowPlaintextCredentials: z.boolean(),
-  protocolVersion: z.enum([
-    "2026-07-28",
-    "2025-11-25",
-    "2025-06-18",
-    "2025-03-26",
-  ]),
-  credentialType: z.enum(["none", "bearer", "header", "oauth"]),
-  credentialStatus: z.enum(["ready", "reauth-required"]),
-  headerName: z.string().max(64).nullable(),
-  encryptedCredential: z
-    .string()
-    .max(16 * 1024 * 1024)
-    .nullable(),
-  credentialGeneration: revision,
-  credentialRevision: revision,
-  oauthRefreshPending: z.boolean(),
-  oauthBinding: z
-    .strictObject({
-      issuer: z.url().max(2048),
-      appId: z.string().min(1).max(128),
-      resource: z.string().max(2048),
-    })
-    .nullable(),
-  revision,
-  targetRevision: revision,
-});
+export const restoredConnectionSchema = z.preprocess(
+  (value) => {
+    assertRestoreConnectionProfile(value);
+    return value;
+  },
+  z.strictObject({
+    adapter: connectionAdapterSchema,
+    securityScheme: z.string().max(128),
+    securitySelections: z.record(z.string().max(4096), z.string().max(128)),
+    openapiDocument: z
+      .string()
+      .max(4 * 1024 * 1024)
+      .nullable(),
+    id: z.uuid(),
+    name: z.string().min(1).max(100),
+    providerName: z.string().min(1).max(120),
+    endpoint: z.url().max(2048),
+    network: z.enum(["public", "internal"]),
+    allowPlaintextCredentials: z.boolean(),
+    protocolVersion: connectionProtocolVersionSchema,
+    credentialType: connectionCredentialTypeSchema,
+    credentialStatus: z.enum(["ready", "reauth-required"]),
+    headerName: z.string().max(64).nullable(),
+    encryptedCredential: z
+      .string()
+      .max(16 * 1024 * 1024)
+      .nullable(),
+    credentialGeneration: revision,
+    credentialRevision: revision,
+    oauthRefreshPending: z.boolean(),
+    oauthBinding: z
+      .strictObject({
+        issuer: z.url().max(2048),
+        appId: z.string().min(1).max(128),
+        resource: z.string().max(2048),
+      })
+      .nullable(),
+    revision,
+    targetRevision: revision,
+  }),
+);
 export const restoredUpdateSchema = z.strictObject({
   id: z.uuid(),
   connectionId: z.uuid(),
