@@ -186,7 +186,7 @@ try {
   });
   await writeFile(join(evidence, "launcher-help.log"), help, { mode: 0o600 });
   receipt.actualSparsePathLauncherHelp = true;
-  const probe = `import { createRequire } from 'node:module'; const require = createRequire(${JSON.stringify(join(releaseRoot, "apps/server/package.json"))}); const Database = require('better-sqlite3'); const database = new Database(':memory:'); const sqlite = database.prepare('select sqlite_version() as version').get().version; const addons = process.report.getReport().sharedObjects.filter((path) => path.endsWith('.node')); database.close(); console.log(JSON.stringify({ platform: process.platform, arch: process.arch, node: process.version, abi: process.versions.modules, napi: process.versions.napi, sqlite, addons }));`;
+  const probe = `import { createRequire } from 'node:module'; import { realpathSync } from 'node:fs'; const require = createRequire(realpathSync(${JSON.stringify(join(releaseRoot, "apps/server/node_modules/@patchbay/services/package.json"))})); const Database = require('better-sqlite3'); const database = new Database(':memory:'); const sqlite = database.prepare('select sqlite_version() as version').get().version; const addons = process.report.getReport().sharedObjects.filter((path) => path.endsWith('.node')); database.close(); console.log(JSON.stringify({ platform: process.platform, arch: process.arch, node: process.version, abi: process.versions.modules, napi: process.versions.napi, sqlite, addons }));`;
   const native = JSON.parse(
     run(process.execPath, ["--input-type=module", "-e", probe], {
       cwd: temporary,
