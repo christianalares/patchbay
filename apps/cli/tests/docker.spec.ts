@@ -562,9 +562,11 @@ test("Docker Compose preserves credentials and consumer authority across restart
     setDefaultCACertificates(originalTrust);
     await compose(["down", "--remove-orphans"]).catch(() => {});
     for (const suffix of ["competitor", "invalid", "occupied"]) {
-      await docker("rm", "--force", `${name}-${suffix}`).catch(() => {});
+      await docker("rm", "--force", "--volumes", `${name}-${suffix}`).catch(
+        () => {},
+      );
     }
-    await docker("rm", "--force", upstream).catch(() => {});
+    await docker("rm", "--force", "--volumes", upstream).catch(() => {});
     await docker("network", "rm", network);
     await docker("volume", "rm", volume);
     await rm(temporary, { recursive: true, force: true });
