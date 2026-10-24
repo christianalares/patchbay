@@ -14,6 +14,7 @@ import {
   catalogCreateSchema,
   catalogCreateWriteSchema,
   catalogForkSchema,
+  catalogGuidanceSchema,
   catalogLocalWithdrawSchema,
   catalogLocalWriteSchema,
   catalogSourcePreviewSchema,
@@ -65,6 +66,7 @@ export const serverFns = {
 
 export const inputValidators = {
   catalog: {
+    guidance: catalogGuidanceSchema,
     updateForm: catalogUpdateFormSchema,
     createForm: catalogCreateFormSchema,
     source: catalogSourceSchema,

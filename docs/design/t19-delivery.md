@@ -41,4 +41,12 @@ Selected test output images were copied from ignored Playwright output immediate
 
 The only new durable data is the release recipe imported through existing catalog initialization into `catalog_state`; there are no new credential, authorization or migration writers. D7 still governs fresh restore authority/repair, which is implemented later by #32. Ordinary restart evidence here makes no restore claim. Package/retained-installation upgrade coverage is left to the root's coherent catalog/provider milestone under the accepted workflow. No archive assembly, tracker/PR mutation, push, primary-checkout edit or worktree archival belongs to this worker.
 
-Independent committed-checkpoint reviews, exact final verification, final source and process audit will be recorded before delivery.
+## Independent review and fixes
+
+Clean checkpoint `8d98a69cdba28a348fea86ff04af701e602f4b81` was compared with the resolving, nonempty fixed baseline. Exactly two fresh fork-none actual-tool reviewers inspected that source in parallel; no tracked edits occurred until both originals returned. Reports are preserved separately verbatim: [Standards original](reviews/t19-standards-original.md) and [Spec original](reviews/t19-spec-original.md).
+
+Standards found one P3 missing `inputValidators.catalog.guidance` registration and zero heuristic smells across all twelve categories. The matching shared schema is now registered. Spec found one P2: generic runtime 401/403 feedback contradicted D8's promised safe credential-versus-capability/resource distinction. `red-403-review.log` genuinely fails at the actual MCP 403 message (1 failure, 4.5 seconds), showing the old credential-replacement text. No later containment assertion is claimed from that failed run.
+
+The generic response projection now identifies 403 access denial and advises capability/resource review followed by explicit Owner repair; 401 retains credential replacement guidance. Both remain `CONNECTION_REAUTH_REQUIRED`, durably unusable, with no retry, fallback or inference that 403 proves token validity. The fixture now explicitly proves zero subsequent dispatch before deliberately re-confirming its saved copy after grant/capability review. `green-403-review.log` passes the full affected failure/replacement/sibling/lost-result/safe-diagnostics case (1 pass, 6.7 seconds); review-fix typecheck 9/9, lint 5/5 and build 5/5 pass. `generic-auth-review.log` passes five existing OpenAPI/MCP credential-disable/discovery/forbidden/no-replay cases, covering the shared presentation change.
+
+The final same-axis review confirmations, exact complete gate, ordered commits and no-owned-job audit will be recorded before delivery.

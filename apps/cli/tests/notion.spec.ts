@@ -682,11 +682,29 @@ test("Notion failures never replay or borrow a sibling token and safe diagnostic
       });
       outputs.push(failed);
       expect(failed.error).toBeDefined();
+      if (status === 403) {
+        expect(failed.error.message).toContain(
+          "Review this Connection's capabilities and resource access",
+        );
+      }
+      if (status === 401) {
+        expect(failed.error.message).toContain("Replace the saved credential");
+      }
       expect(h.upstream.requests).toHaveLength(before + 1);
       expect(h.upstream.requests.at(-1)?.headers.authorization).toBe(
         `Bearer ${workToken}`,
       );
       if (status === 403) {
+        // A denied credential remains contained until explicit Owner repair.
+        // Reconfirming a saved copy after grant/capability review is deliberate;
+        // 403 alone is not proof that its token is otherwise valid.
+        const beforeRepair = h.upstream.requests.length;
+        const contained = await h.call(tool, {
+          headers: notionHeaders,
+          path: { page_id: "work-root" },
+        });
+        expect(contained.error?.data.code).toBe("CONNECTION_REAUTH_REQUIRED");
+        expect(h.upstream.requests).toHaveLength(beforeRepair);
         await h.replaceWorkToken(workToken);
         tool = await h.item(h.work.id, "GET", "/pages/{page_id}");
       }
