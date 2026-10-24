@@ -8,6 +8,8 @@ Integration branch: `codex/v1-integration`. Starting commit: `5e29a99c358d00c441
 
 The orchestrator and a fresh worker probe verified working shell tools with `danger-full-access`, approval policy `never`, and network access enabled. Workers use isolated checkouts and report committed work to the orchestrator for integration and tracker updates. The owner authorized compatible implementation choices without repeated permission questions. Actual external account access, consent, publication destinations, and subjective owner acceptance still require their own evidence.
 
+On 2026-10-24 the owner clarified the [verification cadence](../agents/workflow.md#implement-and-review-a-bounded-slice): reuse exact-source evidence, target follow-up checks to the changed boundary, and batch comprehensive package/upgrade coverage at meaningful milestones. The sequential implementation dispatch and separate acceptance requirements remain in force; personal skills are unchanged.
+
 ## Delivery ledger
 
 | Issue | Outcome | Evidence |
