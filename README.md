@@ -2,7 +2,7 @@
 
 Patchbay is a self-hosted MCP toolbox for named external-service Connections, shared through live Access Group policies. One server will provide a browser dashboard, management endpoints, and an MCP interface, with CLI administration.
 
-The runnable workspace starts one durable installation, creates its single Owner through local CLI or private-code browser setup, protects dashboard/management access with persisted password sessions, recovers Owner access through the stopped-server local CLI, manages named remote MCP Connections and Access Group grants in the dashboard and CLI, and supports authenticated online administration through private target-bound CLI profiles. Consumers enroll independent OAuth clients into Access Groups, search permitted tools, and invoke the intended Connection through the protected MCP endpoint. Container packaging uses the same foreground application; native service control follows its published issue.
+The runnable workspace starts one durable installation, creates its single Owner through local CLI or private-code browser setup, protects dashboard/management access with persisted password sessions, recovers Owner access through the stopped-server local CLI, manages named remote MCP Connections and Access Group grants in the dashboard and CLI, and supports authenticated online administration through private target-bound CLI profiles. Consumers enroll independent OAuth clients into Access Groups, search permitted tools, and invoke the intended Connection through the protected MCP endpoint. Container packaging and the macOS per-user background service use the same foreground application.
 
 ## Run locally
 
@@ -43,6 +43,21 @@ pnpm patchbay owner recover --data-dir "$HOME/.patchbay"
 ```
 
 The terminal offers the existing identifier and a hidden new-password prompt, and warns that every Owner session and Management Credential will be revoked. Restart with the same directory and sign in at `/login` with the replacement credentials. For unattended recovery, supply `--yes --password-stdin`; optionally select `--identifier EMAIL` and `--json`. Passwords are never arguments or environment inputs. Recovery requires the matching database/key, rejects remote URLs/profiles and a running server, and issues no session/token. A missing Owner requires setup; a lost installation key requires matching complete backup state. See the [T3 delivery record](docs/design/t3-delivery.md).
+
+## macOS background service
+
+From a complete release at a stable path, install the same foreground server under the logged-in user's LaunchAgent:
+
+```sh
+patchbay service install --data-dir "$HOME/.patchbay" --origin http://localhost:3000
+patchbay service status --json
+patchbay service stop
+patchbay service start
+patchbay service restart
+patchbay service uninstall
+```
+
+The Agent starts at login, survives terminal/SSH disconnect while the login remains active, restarts after a process crash and stops at logout. Reboot resumes after user login; sleep suspends availability. Stop unloads it until start or the next login. Uninstall preserves the installation database, key and state. Service control is local-only and grants no Owner/remote management authority. See [native service operations](docs/operations/native-service.md) for private configuration, logs, failure recovery and lifecycle verification limits. Other platforms use foreground serving with their host supervisor or Docker.
 
 ## Verify and assemble
 

@@ -15,6 +15,7 @@ import { consumerCommand } from "./consumer-command.js";
 import { credentialCommand } from "./credential-command.js";
 import { oauthClientCommand } from "./oauth-client-command.js";
 import { ownerCommand } from "./owner-command.js";
+import { serviceCommand } from "./service-command.js";
 import { toolPolicyCommand } from "./tool-policy-command.js";
 
 async function main() {
@@ -38,6 +39,8 @@ async function main() {
   patchbay catalog update-preview|update-prepare|update-apply|update-cancel --profile NAME --input-stdin [--json]
   patchbay catalog import --profile NAME --document PATH [--id LOCAL_UUID --revision N] [--json]
   patchbay activity list --profile NAME [--group-id UUID] [--authorization-id ID] [--connection-id UUID] [--tool-id UUID] [--correlation-id UUID] [--outcome CATEGORY] [--from ISO_UTC] [--to ISO_UTC] [--limit 1-100] [--cursor CURSOR] [--json]
+  patchbay service install [--service-dir PATH] [--data-dir PATH] [--host HOST] [--port PORT] [--origin URL] [--json]
+  patchbay service status|start|stop|restart|uninstall [--service-dir PATH] [--json]
   patchbay serve [--data-dir PATH] [--host HOST] [--port PORT] [--origin URL] [--dev-consumer-oauth] [--dev-upstream-oauth] [--dev-catalog]
   patchbay status [--url URL] [--json]
   patchbay auth login --url URL --profile NAME [--token-stdin] [--allow-insecure-http] [--cli-dir PATH] [--json]
@@ -64,7 +67,15 @@ serve runs in the foreground; Ctrl-C stops it. Defaults: ~/.patchbay,
 PATCHBAY_ORIGIN provide defaults; explicit flags take precedence.
 A non-loopback host requires an explicit origin. Keep data on durable storage.
 status reads the live server and never opens its database. JSON failures go to
-stderr with a nonzero exit code. Native service management is tracked in #33.
+stderr with a nonzero exit code. Native service commands manage only this host; --url and profiles are refused.
+The macOS per-user LaunchAgent starts at login, survives terminal disconnect,
+restarts after a crash, and stops at logout. Reboot resumes after login. Sleep
+suspends availability. No root/sudo or before-login availability is provided.
+Default private service config/logs: ~/.patchbay-service; choose --service-dir
+for another independent service. Stop unloads it until start or next login.
+Uninstall stops it and removes owned service files, preserving installation data.
+Keep the installed Node and complete release at stable absolute paths.
+Other hosts use foreground serve with their host supervisor or Docker.
 
 Backup export encrypts a complete committed SQLite snapshot, installation key
 and published identity. Keep its separate 16–1024 UTF-8-byte secret safe: no
@@ -201,6 +212,11 @@ and erases locally; an outage reports unconfirmed remote revocation. After a
 crashed process, inspect its private .PROFILE.lock file before removing that
 lock; an uncertain refresh requires consumer logout/login, never token replay.
 `);
+    return;
+  }
+
+  if (command === "service") {
+    await serviceCommand(args);
     return;
   }
 
