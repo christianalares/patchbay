@@ -224,6 +224,7 @@ export function createUpstreamOAuthService(
           return !scopes.includes(scope);
         }),
       expiresAt: grant.expiresAt,
+      refreshTokenAvailable: !!grant.tokens.refresh_token,
     };
   }
   function status(authority: OwnerAuthority, id: string, origin: string) {
@@ -235,7 +236,18 @@ export function createUpstreamOAuthService(
       .where(eq(upstreamOAuthSetup.connectionId, id))
       .get();
     if (!row) {
+      const pin = db
+        .select()
+        .from(connectionCatalog)
+        .where(eq(connectionCatalog.connectionId, id))
+        .get()?.snapshot;
+      const alternative = pin?.definition.setups.find(
+        (entry) => entry.id === pin.setupId,
+      );
       return {
+        suggestedSetup: alternative
+          ? catalogOAuthPublicSetup(alternative)
+          : null,
         connectionId: id,
         revision: saved.revision,
         configured: false as const,

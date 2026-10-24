@@ -789,7 +789,18 @@ test("Owner sees Notion prerequisites and safe copy guidance before entering a t
       }),
     );
     await page.goto(`${installation.url}/catalog`);
+    const catalog = await fetch(
+      `${installation.url}/api/management/v1/catalog`,
+      { headers: app.headers },
+    );
+    const listing = await catalog.json();
+    const bundled = listing.providers.find(
+      (entry: { origin: string; providerId: string }) =>
+        entry.origin === "bundled" && entry.providerId === "notion",
+    );
     await page
+      .getByRole("article")
+      .filter({ hasText: bundled.digest })
       .getByRole("button", { name: "Create Connection", exact: true })
       .click();
     await page

@@ -9,7 +9,7 @@ function expectCatalogCounts(
   catalog: { providers: { origin: string; providerId: string }[] },
   counts: Record<string, number>,
 ) {
-  const bundledIds = ["notion"];
+  const bundledIds = ["gmail", "notion"];
   expect(
     catalog.providers
       .filter((entry) => entry.origin === "bundled")
@@ -1924,7 +1924,9 @@ test("a failed catalog storage commit exposes the whole old snapshot and permits
     "--dev-catalog",
     "--dev-consumer-oauth",
   ];
-  let server = installation.serve(flags, 64);
+  // Admit the bundled recipes and prefetch metadata write, then fault the
+  // larger fetched snapshot publication. The observed source request is required.
+  let server = installation.serve(flags, 256);
   try {
     await server.ready();
     app.source.snapshot(42, [

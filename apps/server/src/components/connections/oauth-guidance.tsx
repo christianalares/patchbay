@@ -34,9 +34,10 @@ export function OAuthGuidance({
       <p className="break-all">
         Resource: {guide.binding.resource ?? "No resource indicator selected"}
       </p>
-      <p>
-        Source: Owner-local explicit setup. No catalog revision or digest is
-        available.
+      <p className="break-all">
+        {guide.provenance.digest
+          ? `Source: ${guide.provenance.origin} / ${guide.provenance.providerId} / r${guide.provenance.revision} / ${guide.provenance.digest}`
+          : "Source: Owner-local explicit setup. No catalog revision or digest is available."}
       </p>
       <p className="text-muted-foreground">
         Provider text and supplied documentation are untrusted reference. They

@@ -64,7 +64,7 @@ export function UpstreamOAuthManager({
     setupJson: JSON.stringify(
       setup?.configured
         ? setup.setup
-        : {
+        : (setup?.suggestedSetup ?? {
             appId: "my-app",
             issuer: "https://issuer.example",
             metadataEndpoint: {
@@ -89,7 +89,7 @@ export function UpstreamOAuthManager({
               : {}),
             clientAuthMethod: "client_secret_post",
             scopes: [],
-          },
+          }),
       null,
       2,
     ),
@@ -141,6 +141,18 @@ export function UpstreamOAuthManager({
               may share grants across apps/accounts; disconnect removes local
               access and does not revoke provider access.
             </p>
+            <p>
+              Refresh token:{" "}
+              {preview.refreshTokenAvailable
+                ? "Available"
+                : "Not returned; access-token lifetime only. Reconnect before unattended use."}
+            </p>
+            <p>
+              Expiry:{" "}
+              {preview.expiresAt === null
+                ? "Not reported; lifetime is unknown"
+                : new Date(preview.expiresAt).toISOString()}
+            </p>
             {preview.requiredScopesMissing && (
               <p role="alert">
                 Required scopes are missing. Cancel and authorize again with the
@@ -165,6 +177,12 @@ export function UpstreamOAuthManager({
                   <p>
                     Returned scopes:{" "}
                     {setup.grant.reportedScopes?.join(", ") ?? "Not reported"}
+                  </p>
+                  <p>
+                    Refresh token:{" "}
+                    {setup.grant.refreshTokenAvailable
+                      ? "Available"
+                      : "Not returned; access-token lifetime only. Reconnect before unattended use."}
                   </p>
                   <p>
                     Expiry:{" "}

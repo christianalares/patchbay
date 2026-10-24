@@ -65,7 +65,11 @@ export function supportsOAuthSetupValues(
     !Object.keys(setup.authorizationParameters).some((name) =>
       reserved.test(name),
     ) &&
-    !setup.ignoredCallbackParameters.some((name) => reserved.test(name)) &&
+    // A provider may explicitly allow a scope annotation on its callback.
+    // Token-response evidence remains authoritative; authorization overrides stay forbidden.
+    !setup.ignoredCallbackParameters.some(
+      (name) => name !== "scope" && reserved.test(name),
+    ) &&
     new Set(setup.scopes).size === setup.scopes.length &&
     !setup.scopes.some((scope) => /["\\]/.test(scope))
   );
@@ -105,6 +109,7 @@ export const upstreamOAuthPreviewSchema = z.strictObject({
   scopes: z.array(z.string()).nullable(),
   requiredScopesMissing: z.boolean(),
   expiresAt: z.number().nullable(),
+  refreshTokenAvailable: z.boolean(),
 });
 export const upstreamOAuthStartReceiptSchema = z.strictObject({
   attemptId: z.uuid(),

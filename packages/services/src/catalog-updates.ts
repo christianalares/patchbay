@@ -489,12 +489,13 @@ export function createCatalogUpdateService(
             authorizationEndpoint,
             tokenEndpoint,
             registrationEndpoint,
+            metadataEndpoint,
             ...expectedAuth
           } = proposed;
           const {
             clientId: _clientId,
             clientSecret: _clientSecret,
-            metadataEndpoint: _metadata,
+            metadataEndpoint: selectedMetadata,
             resourceMetadataEndpoint: _resourceMetadata,
             guidance: _guidance,
             authorizationEndpoint: authorization,
@@ -504,6 +505,8 @@ export function createCatalogUpdateService(
           } = oauthSetup;
           if (
             canonical(expectedAuth) !== canonical(chosen) ||
+            (metadataEndpoint !== undefined &&
+              selectedMetadata?.url !== metadataEndpoint) ||
             authorization.url !== authorizationEndpoint ||
             token.url !== tokenEndpoint ||
             registration?.url !== registrationEndpoint

@@ -7,6 +7,7 @@ export async function upstreamOAuthFixture() {
   const resource = await upstreamFixture();
   const codes = new Map<string, URLSearchParams>();
   const refreshTokens = new Map<string, string>();
+  const accessTokens = new Map<string, string>();
   const traffic: {
     path: string;
     rawBody: string;
@@ -22,6 +23,10 @@ export async function upstreamOAuthFixture() {
     scope: "read",
     iss: true,
     omitRefresh: false,
+    omitInitialRefresh: false,
+    account: "",
+    uniqueTokens: false,
+    authorizationError: "",
     omitExpiry: false,
     omitScope: false,
     holdToken: false,
@@ -81,10 +86,21 @@ export async function upstreamOAuthFixture() {
         }),
       );
     } else if (url.pathname === "/authorize") {
+      if (controls.account) {
+        url.searchParams.set("account", controls.account);
+      }
       const code = randomUUID();
       codes.set(code, url.searchParams);
       const redirect = new URL(url.searchParams.get("redirect_uri") ?? "");
-      redirect.searchParams.set("code", code);
+      if (controls.authorizationError) {
+        redirect.searchParams.set("error", controls.authorizationError);
+        redirect.searchParams.set(
+          "error_description",
+          "admin-denial-content-canary",
+        );
+      } else {
+        redirect.searchParams.set("code", code);
+      }
       redirect.searchParams.set("state", url.searchParams.get("state") ?? "");
       if (controls.iss) {
         redirect.searchParams.set("iss", origin);
@@ -109,11 +125,14 @@ export async function upstreamOAuthFixture() {
         );
         return;
       }
-      if (controls.tokenMode === "invalid") {
+      if (["invalid", "invalid_client"].includes(controls.tokenMode)) {
         response.writeHead(400);
         response.end(
           JSON.stringify({
-            error: "invalid_grant",
+            error:
+              controls.tokenMode === "invalid_client"
+                ? "invalid_client"
+                : "invalid_grant",
             error_description: "provider-error-secret-canary",
           }),
         );
@@ -161,14 +180,19 @@ export async function upstreamOAuthFixture() {
         request.socket.destroy();
         return;
       }
+      const access = `access-${account}-${body.get("grant_type") === "refresh_token" ? "rotated-" : ""}secret-canary${controls.uniqueTokens ? `-${randomUUID()}` : ""}${controls.largeRotation && body.get("grant_type") === "refresh_token" ? "x".repeat(3400) : ""}`;
+      accessTokens.set(access, account);
       response.end(
         JSON.stringify({
-          access_token: `access-${account}-${body.get("grant_type") === "refresh_token" ? "rotated-" : ""}secret-canary${controls.largeRotation && body.get("grant_type") === "refresh_token" ? "x".repeat(3400) : ""}`,
+          access_token: access,
           token_type: "Bearer",
           ...(controls.omitScope ? {} : { scope: controls.scope }),
           ...(controls.omitExpiry ? {} : { expires_in: controls.expiresIn }),
-          ...(!controls.omitRefresh ||
-          body.get("grant_type") === "authorization_code"
+          ...((
+            body.get("grant_type") === "authorization_code"
+              ? !controls.omitInitialRefresh
+              : !controls.omitRefresh
+          )
             ? { refresh_token: refresh }
             : {}),
         }),
@@ -227,7 +251,20 @@ export async function upstreamOAuthFixture() {
     resource,
     origin,
     traffic,
+    accessTokens,
     controls,
+    revokeAccount(account: string) {
+      for (const [token, owner] of refreshTokens) {
+        if (owner === account) {
+          refreshTokens.delete(token);
+        }
+      }
+      for (const [token, owner] of accessTokens) {
+        if (owner === account) {
+          accessTokens.delete(token);
+        }
+      }
+    },
     held,
     release() {
       for (const release of held.splice(0)) {

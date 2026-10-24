@@ -229,6 +229,7 @@ export function createUpstreamOAuthCredentials(
         scopes: value.scopeEvidence ?? value.prepared.setup.scopes,
         reportedScopes: value.scopeEvidence,
         expiresAt: value.expiresAt,
+        refreshTokenAvailable: !!value.tokens.refresh_token,
         resource: value.prepared.resource ?? null,
       };
     },

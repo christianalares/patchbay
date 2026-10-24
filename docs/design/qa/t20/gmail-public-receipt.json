@@ -1,0 +1,14 @@
+{
+  "origin": "bundled",
+  "providerId": "gmail",
+  "revision": 1,
+  "digest": "sha256:c5254ea640c3facbda18796162a3f75b030f4d8d865e96dd380a172d4ec5552c",
+  "provenance": {
+    "kind": "bundled",
+    "keyIds": [],
+    "payloadDigest": null,
+    "sourceGeneration": 0,
+    "release": "0.1.0",
+    "seedDigest": "sha256:cd53e6731e059cd996ec678ac93ef3f1a6246cb7701228dd010782a748dc1ea0"
+  }
+}
