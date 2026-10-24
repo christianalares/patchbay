@@ -157,3 +157,53 @@ The clean committed checkpoint and two original independent review reports are
 recorded below after both reports return. The full root `pnpm test` including
 its existing cold/fresh-install cache regression must follow review/fixes;
 focused evidence above does not claim that final gate has passed.
+
+## Independent original reviews and corrections
+
+Clean checkpoint `39c0ac57ae256b2812d0f35930ef6a0e5f21215b` contains the
+nonempty 27-file baseline comparison and one issue commit. Exactly two fresh
+fork-none actual-tool read-only agents reviewed it in parallel. Standards
+received the complete standards inventory and all 12 labelled Fowler heuristics,
+repository overrides and tooling exclusions. Spec independently fetched the live
+issue/parent/blocker and read ADR 0006 in full. No tracked edits were made until
+both originals returned. Their separate originals are preserved verbatim:
+
+- [Standards original](t11-review-standards-original.md): one P2 documented
+  startup cleanup breach. Eager Activity pruning could throw after `opened = true`,
+  skipping database/lock cleanup before ownership reached the caller. No
+  actionable smell finding.
+- [Spec original](t11-review-spec-original.md): one P2. The preliminary snapshot
+  check allowed known unavailable All-tools targets to receive labels despite
+  the documented unavailable-label boundary. No other missing/wrong behavior or
+  unasked scope.
+
+The Spec correction first reproduced known unavailable labels publicly
+(`review-red-unavailable.log`), then passed after the snapshot required current
+availability (`review-green-unavailable.log`, 1/1, 4.3s). Extending the case to a
+newly disappeared tool produced a second genuine RED
+(`review-red-newly-missing.log`): the initial valid snapshot survived refresh-time
+unavailability. `TOOL_UNAVAILABLE` now always drops resolved target labels. The
+combined known/newly-missing case passes with zero denied effects and a successful
+direct rediscovery without a new search (`review-green-missing.log`, 1/1, 4.2s).
+Dispatch preparation's preliminary rediscovery check is unchanged.
+
+For Standards, the complete installation service object is now constructed before
+`opened` transfers database/lock ownership. Any eager constructor failure reaches
+the existing startup `finally`, closing SQLite and releasing the lock. This cleanup
+is source-reviewed: no private service test, private row assertion or artificial
+public RED is claimed for an internal resource that process exit would release.
+Existing meaningful public startup fault/lock/restart cases verify recoverability.
+
+Sequential review checks passed: build five tasks (see exact log), typecheck nine
+tasks/six cache hits (1.501s) and lint five tasks/three cache hits (148ms).
+`/tmp/patchbay-t11-review-{format,build,types,lint}.log` retain complete output.
+The consolidated post-fix Activity/startup matrix and same-axis exact-delta
+follow-ups follow below; the final whole-repository/cache gate is still pending.
+
+The post-fix consolidated public matrix passed **18/18 in 1.3m**
+(`/tmp/patchbay-t11-review-matrix.log`): all 13 Activity cases and five existing
+startup/migration/port/lock/restart cases. Review build passed five tasks/two cache
+hits in 2.773s. These checks ran sequentially, without output mutation during tests.
+Original reports and both public RED failures remain intact; no full gate is
+inferred from this focused evidence. The committed fix and both same-axis
+exact-delta follow-up reports follow below.

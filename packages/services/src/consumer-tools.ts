@@ -540,12 +540,7 @@ export function createConsumerToolService(
       // Guessed/unavailable IDs never trigger a broader catalog lookup.
       const [targetError, savedTarget] = await tryCatch(() => {
         return target.success
-          ? permitted(
-              context,
-              target.data.connectionId,
-              target.data.toolId,
-              false,
-            )
+          ? permitted(context, target.data.connectionId, target.data.toolId)
           : null;
       });
       const groupName =
@@ -569,6 +564,8 @@ export function createConsumerToolService(
           : error
             ? "INTERNAL_ERROR"
             : null;
+      const resolvedTarget =
+        !targetError && code !== "TOOL_UNAVAILABLE" ? savedTarget : null;
       const uncertain =
         error !== null &&
         "mayHaveExecuted" in error &&
@@ -591,13 +588,9 @@ export function createConsumerToolService(
               groupName,
               clientLabel: authorization.label,
               connectionId: target.success ? target.data.connectionId : null,
-              connectionName:
-                !targetError && savedTarget ? savedTarget.saved.name : null,
+              connectionName: resolvedTarget?.saved.name ?? null,
               toolId: target.success ? target.data.toolId : null,
-              toolName:
-                !targetError && savedTarget
-                  ? (savedTarget.tool?.name ?? null)
-                  : null,
+              toolName: resolvedTarget?.tool?.name ?? null,
               code,
               durationMs: Math.max(0, Date.now() - startedAt),
               mayHaveExecuted: uncertain,

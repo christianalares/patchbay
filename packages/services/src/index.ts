@@ -150,8 +150,7 @@ export async function openInstallation(directory: string) {
       status.installationId,
       ownerService,
     );
-    opened = true;
-    return {
+    const installationServices = {
       owner: ownerService,
       activity: createActivityService(durableDb, key, status.installationId),
       accessGroups: createAccessGroupService(
@@ -200,6 +199,8 @@ export async function openInstallation(directory: string) {
         releaseLock();
       },
     };
+    opened = true;
+    return installationServices;
   } finally {
     if (!opened) {
       sqlite?.close();

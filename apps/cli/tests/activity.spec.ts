@@ -787,3 +787,42 @@ test("same-time keyset pages cover each record once and all exact-identity filte
     await h.close();
   }
 });
+
+test("known unavailable targets have no resolved labels and direct rediscovery still works", async ({
+  installation,
+  page,
+}) => {
+  const h = await activityHarness(installation, page);
+  try {
+    h.upstream.controls.tools = [];
+    const newlyMissing = await h.call();
+    expect(newlyMissing.error.data.code).toBe("TOOL_UNAVAILABLE");
+    const newlyMissingHistory = await h.history(
+      `?correlationId=${newlyMissing.error.data.correlationId}`,
+    );
+    expect(newlyMissingHistory.items[0]).toMatchObject({
+      connectionName: null,
+      toolName: null,
+    });
+    const probe = await h.request(`connections/${h.work.id}/probe`, "POST");
+    expect(probe.status).toBe(200);
+    const denied = await h.call();
+    expect(denied.error.data.code).toBe("TOOL_UNAVAILABLE");
+    const history = await h.history(
+      `?correlationId=${denied.error.data.correlationId}`,
+    );
+    expect(history.items).toHaveLength(1);
+    expect(history.items[0]).toMatchObject({
+      outcome: "denied",
+      connectionName: null,
+      toolName: null,
+    });
+    expect(h.upstream.sideEffects()).toBe(0);
+    delete h.upstream.controls.tools;
+    const resumed = await h.call();
+    expect(resumed.result.content).toHaveLength(1);
+    expect(h.upstream.sideEffects()).toBe(1);
+  } finally {
+    await h.close();
+  }
+});
