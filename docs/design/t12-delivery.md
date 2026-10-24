@@ -254,5 +254,43 @@ the final full-suite run. Reports remain separate and verbatim:
 groups and the duplication judgment resolved, with zero new findings. Spec
 confirms both P2s resolved, with zero unresolved/new findings or scope creep.
 
-The final complete root `pnpm test`, including the existing cold/fresh-install
-cache regression, is next. No final gate is claimed by focused/source review.
+## Final complete gate and integration handoff
+
+The complete root `pnpm test` passed at clean
+`d6a5f258e2f7d3511fcfc4a7f89061218ad87fa4`, whose application/test source is
+unchanged from the reviewed correction checkpoint `6bc2d3c`. The actual runner
+passed **264/264 runtime cases in 22.7 minutes**, comprising the 234 existing
+cases and all 30 new consumer CLI cases. Turbo reported 6 successful tasks,
+5 cached, in 22m43.8s. The same command then passed the existing fresh frozen
+installation/build-cache regression: all 5 cold build tasks reported MISS and
+the public Owner journey passed, followed by all 5 restored build tasks reporting
+HIT and the public Owner journey passing after a fresh frozen installation.
+That regression passed 1/1 with zero failures in 26361.168583ms. The full command
+exited 0 with `real 1390.31`, `user 1092.20`, `sys 198.85` seconds.
+
+The exact command was `/usr/bin/time -p pnpm test`; its complete output remains
+at `/tmp/patchbay-t12-final-test.log`, SHA-256
+`e51fb4a86bd6022e07d41ef2b8d15c1b7e8ee3960c216b1c8244f798e728d537`.
+No source or build-output mutation overlapped the runtime suite or cache
+regression. The worker's session 62660 completed, and the post-run process audit
+found no remaining assigned-worktree, cache-checkout, Playwright or browser jobs.
+An independent open-file cwd audit found no Node runtime/build/test process in
+the assigned checkout. Root kept its build/runtime/test jobs idle through the
+complete gate.
+
+Ordered commits are the implementation `ba2b8b9`, review corrections `6bc2d3c`,
+and verbatim followup preservation `d6a5f25`; this final record is documentation
+only. The original and followup reports remain separate and unchanged. Followup
+SHA-256 values are Standards
+`cf6084a8457becb450139daf84d0c4ddb5319dd22084b309f08f95834928e7ae`
+and Spec `2df589598e283d595469c32ccd01ac836ff2d7e9436514af25b9cec5d49f381e`.
+The final screenshot hashes still match the visually inspected artifacts above.
+The final documentation-only difference passed `git diff --check`; six UTF-8
+Markdown files passed final-newline/fence checks and all 48 local link targets
+existed.
+
+This completes the worker's bounded issue implementation and verification.
+Integration, extracted-package and retained-installation upgrade checks,
+push/PR/tracker updates, release evidence, archival and the rest of the approved
+issue graph remain with the root orchestrator. None of those pending root checks
+is claimed by this worker's successful source/runtime/cache gate.
