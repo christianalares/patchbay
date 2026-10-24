@@ -6,6 +6,20 @@ import type { BackupFence } from "./backup-fence.js";
 import type { createConsumerCoordinator } from "./consumer-coordinator.js";
 import { consumerAttempt } from "./schema.js";
 
+export function toolCapacityFailure() {
+  return Object.assign(
+    new OperationError(
+      "SERVER_BUSY",
+      "Tool calls are busy. Retry after one second.",
+    ),
+    { retryAfterSeconds: 1 },
+  );
+}
+
+export function serverStoppingFailure() {
+  return new OperationError("SERVER_STOPPING", "The server is stopping.");
+}
+
 export function createToolExecution(
   db: BetterSQLite3Database,
   coordinator: ReturnType<typeof createConsumerCoordinator>,
@@ -16,15 +30,6 @@ export function createToolExecution(
     { authorizationId: string; controller: AbortController }
   >();
   let stopping = false;
-  function busy() {
-    return Object.assign(
-      new OperationError(
-        "SERVER_BUSY",
-        "Tool calls are busy. Retry after one second.",
-      ),
-      { retryAfterSeconds: 1 },
-    );
-  }
   return {
     closeAdmission() {
       stopping = true;
@@ -32,9 +37,7 @@ export function createToolExecution(
     abortAll() {
       stopping = true;
       for (const entry of active.values()) {
-        entry.controller.abort(
-          new OperationError("SERVER_STOPPING", "The server is stopping."),
-        );
+        entry.controller.abort(serverStoppingFailure());
       }
     },
     async run<T>(
@@ -54,10 +57,7 @@ export function createToolExecution(
       const deadline = Date.now() + 60_000;
       await coordinator.run(() => {
         if (stopping) {
-          throw new OperationError(
-            "SERVER_STOPPING",
-            "The server is stopping.",
-          );
+          throw serverStoppingFailure();
         }
         if (
           active.size >= 16 ||
@@ -65,7 +65,7 @@ export function createToolExecution(
             (entry) => entry.authorizationId === authorizationId,
           ).length >= 4
         ) {
-          throw busy();
+          throw toolCapacityFailure();
         }
         const attempts = db
           .select()
@@ -82,7 +82,7 @@ export function createToolExecution(
           attempts.filter((entry) => entry.peer === authorizationId).length >=
             120
         ) {
-          throw busy();
+          throw toolCapacityFailure();
         }
         db.transaction(() => {
           db.delete(consumerAttempt)

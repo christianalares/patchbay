@@ -1,6 +1,10 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { setTimeout as delay } from "node:timers/promises";
 import { backupFailure } from "./backup.js";
+import {
+  serverStoppingFailure,
+  toolCapacityFailure,
+} from "./tool-execution.js";
 
 /** Installation-owned admission and durable snapshot boundary, independent of
  * the policy coordinator's queue. A lease follows actual work through finally. */
@@ -14,7 +18,10 @@ export function createBackupFence() {
   let writers = 0;
   let completions = 0;
   function assertAdmission() {
-    if (stopping || phase !== "open") {
+    if (stopping) {
+      throw serverStoppingFailure();
+    }
+    if (phase !== "open") {
       throw backupFailure("BACKUP_BUSY");
     }
   }
@@ -88,7 +95,7 @@ export function createBackupFence() {
     reserveCompletion() {
       assertAdmission();
       if (completions >= 16) {
-        throw backupFailure("BACKUP_BUSY");
+        throw toolCapacityFailure();
       }
       completions++;
       let held = true;

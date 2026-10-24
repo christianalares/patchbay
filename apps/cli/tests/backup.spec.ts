@@ -1552,116 +1552,171 @@ test("stopped origin metadata comes from a successful listener and explicit lega
   }
 });
 
-test("a call prepared before closing admission is denied at final handoff while export still succeeds", async ({
-  installation,
-  page,
-}) => {
-  const { consumerInstallation } = await import("./consumer-installation.js");
-  const { controlledClient } = await import("./consumer-client.js");
-  const { upstreamFixture } = await import("./upstream.js");
-  const { issue, password: ownerPassword } = await import("./management.js");
-  const app = await consumerInstallation(installation);
-  const upstream = await upstreamFixture();
-  const client = await controlledClient(installation.url);
-  let call: Promise<unknown> | undefined;
-  let backup: Promise<Response> | undefined;
-  try {
-    const created = await fetch(
-      `${installation.url}/api/management/v1/connections`,
-      {
-        method: "POST",
-        headers: app.headers,
-        body: JSON.stringify({
-          name: "Work",
-          providerName: "Memories",
-          endpoint: upstream.endpoint,
-          network: "internal",
-          allowPlaintextCredentials: true,
-          protocolVersion: "2026-07-28",
-          credential: { type: "none" },
-        }),
-      },
-    );
-    const connection = await created.json();
-    const group = await app.group("Pending backup call");
-    const fetchedResponse = await fetch(
-      `${installation.url}/api/management/v1/access-groups/${group.id}/grants/${connection.id}`,
-      {
-        method: "PUT",
-        headers: app.headers,
-        body: JSON.stringify({ revision: group.revision, mode: "all" }),
-      },
-    );
-    expect(fetchedResponse.status).toBe(200);
-    const tokens = await client.enroll(page, group.resource, group.password);
-    const search = await toolRpc(
-      group.resource,
-      tokens.access_token,
-      "patchbay.search",
-      {},
-    );
-    const tool = search.result.structuredContent.items[0];
-    const issued = await issue(installation.url, app.cookie);
-    upstream.controls.holdList = true;
-    const previous = upstream.calls.filter(
-      (entry) => entry.method === "tools/list",
-    ).length;
-    const result = toolRpc(
-      group.resource,
-      tokens.access_token,
-      "patchbay.call",
-      {
-        connectionId: connection.id,
-        toolId: tool.toolId,
-        definitionFingerprint: tool.definitionFingerprint,
-        arguments: { query: "pending" },
-      },
-    );
-    call = result;
-    await expect
-      .poll(() => {
-        return upstream.calls.filter((entry) => entry.method === "tools/list")
-          .length;
-      })
-      .toBe(previous + 1);
-    const headers = {
-      Authorization: `Bearer ${issued.token}`,
-      "Content-Type": "application/json",
-    };
-    backup = fetch(`${installation.url}/api/management/v1/backup/export`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({ backupSecret, password: ownerPassword }),
-    });
-    await expect
-      .poll(async () => {
-        const fetchedResponse = await fetch(
-          `${installation.url}/api/management/v1/owner`,
-          {
-            headers,
-          },
-        );
-        return fetchedResponse.status;
-      })
-      .toBe(503);
-    upstream.controls.holdList = false;
-    upstream.release();
-    const resultResponse = await result;
-    expect(resultResponse.error.data.code).toBe("BACKUP_BUSY");
-    expect(upstream.sideEffects()).toBe(0);
-    const exported = await backup;
-    expect(exported.status).toBe(200);
-    const exportedBytes = await exported.arrayBuffer();
-    expect(exportedBytes.byteLength).toBeGreaterThan(64);
-  } finally {
-    upstream.controls.holdList = false;
-    upstream.release();
-    await call?.catch(() => {});
-    await backup?.catch(() => {});
-    await client.close();
-    await upstream.close();
-  }
-});
+for (const boundary of ["backup", "shutdown"]) {
+  const title =
+    boundary === "backup"
+      ? "a call prepared before closing admission is denied at final handoff while export still succeeds"
+      : "shutdown denies an already prepared native handoff with the terminal server category";
+  test(title, async ({ installation, page }) => {
+    const { consumerInstallation } = await import("./consumer-installation.js");
+    const { controlledClient } = await import("./consumer-client.js");
+    const { upstreamFixture } = await import("./upstream.js");
+    const { issue, password: ownerPassword } = await import("./management.js");
+    const app = await consumerInstallation(installation);
+    const upstream = await upstreamFixture();
+    const client = await controlledClient(installation.url);
+    let call: Promise<unknown> | undefined;
+    let backup: Promise<Response> | undefined;
+    let stopping: ReturnType<typeof app.server.stop> | undefined;
+    let server = app.server;
+    const { access, writeFile } = await import("node:fs/promises");
+    const observed = join(installation.directory, "server-shutdown-observed");
+    if (boundary === "shutdown") {
+      const preload = join(
+        installation.directory,
+        "server-signal-observer.mjs",
+      );
+      await writeFile(
+        preload,
+        `import { writeFileSync } from "node:fs";
+if (process.argv[1]?.endsWith("/runtime/start.js")) process.once("SIGTERM", () => queueMicrotask(() => writeFileSync(${JSON.stringify(observed)}, "observed")));`,
+      );
+      await app.server.stop();
+      server = installation.launch(
+        [
+          "serve",
+          "--data-dir",
+          installation.dataDir,
+          "--port",
+          String(installation.port),
+          "--origin",
+          installation.url,
+          "--dev-consumer-oauth",
+        ],
+        false,
+        undefined,
+        {
+          NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --import ${preload}`,
+        },
+      );
+      await server.ready();
+    }
+    try {
+      const created = await fetch(
+        `${installation.url}/api/management/v1/connections`,
+        {
+          method: "POST",
+          headers: app.headers,
+          body: JSON.stringify({
+            name: "Work",
+            providerName: "Memories",
+            endpoint: upstream.endpoint,
+            network: "internal",
+            allowPlaintextCredentials: true,
+            protocolVersion: "2026-07-28",
+            credential: { type: "none" },
+          }),
+        },
+      );
+      const connection = await created.json();
+      const group = await app.group("Pending backup call");
+      const fetchedResponse = await fetch(
+        `${installation.url}/api/management/v1/access-groups/${group.id}/grants/${connection.id}`,
+        {
+          method: "PUT",
+          headers: app.headers,
+          body: JSON.stringify({ revision: group.revision, mode: "all" }),
+        },
+      );
+      expect(fetchedResponse.status).toBe(200);
+      const tokens = await client.enroll(page, group.resource, group.password);
+      const search = await toolRpc(
+        group.resource,
+        tokens.access_token,
+        "patchbay.search",
+        {},
+      );
+      const tool = search.result.structuredContent.items[0];
+      const issued = await issue(installation.url, app.cookie);
+      upstream.controls.holdList = true;
+      const previous = upstream.calls.filter(
+        (entry) => entry.method === "tools/list",
+      ).length;
+      const result = toolRpc(
+        group.resource,
+        tokens.access_token,
+        "patchbay.call",
+        {
+          connectionId: connection.id,
+          toolId: tool.toolId,
+          definitionFingerprint: tool.definitionFingerprint,
+          arguments: { query: "pending" },
+        },
+      );
+      call = result;
+      await expect
+        .poll(() => {
+          return upstream.calls.filter((entry) => entry.method === "tools/list")
+            .length;
+        })
+        .toBe(previous + 1);
+      if (boundary === "backup") {
+        const headers = {
+          Authorization: `Bearer ${issued.token}`,
+          "Content-Type": "application/json",
+        };
+        backup = fetch(`${installation.url}/api/management/v1/backup/export`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ backupSecret, password: ownerPassword }),
+        });
+        await expect
+          .poll(async () => {
+            const fetchedResponse = await fetch(
+              `${installation.url}/api/management/v1/owner`,
+              {
+                headers,
+              },
+            );
+            return fetchedResponse.status;
+          })
+          .toBe(503);
+      } else {
+        stopping = server.stop();
+        await expect
+          .poll(async () => {
+            return access(observed).then(
+              () => true,
+              () => false,
+            );
+          })
+          .toBe(true);
+      }
+      upstream.controls.holdList = false;
+      upstream.release();
+      const resultResponse = await result;
+      expect(resultResponse.error.data.code).toBe(
+        boundary === "backup" ? "BACKUP_BUSY" : "SERVER_STOPPING",
+      );
+      expect(upstream.sideEffects()).toBe(0);
+      if (backup) {
+        const exported = await backup;
+        expect(exported.status).toBe(200);
+        const exportedBytes = await exported.arrayBuffer();
+        expect(exportedBytes.byteLength).toBeGreaterThan(64);
+      }
+      await stopping;
+    } finally {
+      upstream.controls.holdList = false;
+      upstream.release();
+      await call?.catch(() => {});
+      await backup?.catch(() => {});
+      await stopping?.catch(() => {});
+      await client.close();
+      await upstream.close();
+    }
+  });
+}
 
 for (const reason of ["revocation", "shutdown", "deadline"]) {
   test(`a held ciphertext download is cancelled by ${reason} while capture admission has resumed`, async ({
