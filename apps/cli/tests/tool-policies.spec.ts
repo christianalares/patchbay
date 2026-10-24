@@ -316,8 +316,10 @@ for (const change of [
           revision,
           tools: _tools,
           credential: _credential,
+          catalog,
           ...settings
         } = connection.body;
+        expect(catalog).toBeNull();
         const edited = await h.request(`connections/${h.work.id}`, "PATCH", {
           ...settings,
           revision,
