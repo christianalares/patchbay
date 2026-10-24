@@ -309,3 +309,17 @@ with no owned runtime/build/test process left before the next worker starts.
 This verifies #23's bounded implementation and package/upgrade behavior. Actual
 provider/client/platform and Owner acceptance remain their published issues;
 parent #1 remains open. Root owns tracker closure/readback and managed archival.
+
+## Tracker and cleanup readback
+
+Issue [#23 is CLOSED](https://github.com/christianalares/patchbay/issues/23#issuecomment-6379368966)
+with all three criteria checked, zero unchecked and readiness removed; state,
+body, labels and closure evidence were read back from GitHub. Draft PR #42 is
+OPEN with the verified integration and updated OpenAPI scope. Parent #1 and
+remaining implementation/real acceptance issues remain open.
+
+The single managed archive request completed: artifact
+`01a16bf9-9786-7be1-a0ce-eaab77ec3bab` is `archived_worktree`, and an independent
+filesystem check confirmed the T14 checkout removed. Exact root release,
+committed QA/reports, ordered worker commits and raw logs were preserved first.
+The older T13 queued cleanup remains unconfirmed; it is not retried here.
