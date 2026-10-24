@@ -644,8 +644,8 @@ export function createConsumerToolService(
           typeof error.correlationId === "string"
             ? error.correlationId
             : randomUUID();
-        const [outcomeError] = await tryCatch(() =>
-          work.completeActivity(() => {
+        const [outcomeError] = await tryCatch(() => {
+          return work.completeActivity(() => {
             db.transaction(() => {
               pruneActivity(db);
               db.insert(toolCallOutcome)
@@ -689,8 +689,8 @@ export function createConsumerToolService(
                 })
                 .run();
             });
-          }),
-        );
+          });
+        });
         if (outcomeError) {
           throw Object.assign(
             new OperationError(

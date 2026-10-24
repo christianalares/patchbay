@@ -12,19 +12,35 @@ import { OperationError, tryCatch } from "@patchbay/utils";
 import { managementClient } from "./management-client.js";
 import { prompt } from "./terminal-input.js";
 
+async function privateParent(path: string, failure: OperationError) {
+  const parentPath = dirname(resolve(path));
+  const parent = await lstat(parentPath);
+  const canonical = await realpath(parentPath);
+  if (
+    !parent.isDirectory() ||
+    parent.isSymbolicLink() ||
+    parent.uid !== process.getuid?.() ||
+    (parent.mode & 0o077) !== 0 ||
+    canonical !== parentPath
+  ) {
+    throw failure;
+  }
+  return { parentPath, parent };
+}
+
 async function privateSecret(path: string) {
   const [error, value] = await tryCatch(async () => {
-    const parentPath = dirname(resolve(path));
-    const parent = await lstat(parentPath);
+    await privateParent(
+      path,
+      new OperationError(
+        "INPUT_UNSAFE",
+        "Secret input must be an owned regular single-link mode0600 file in private storage, without symlinks.",
+      ),
+    );
     const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
     try {
       const info = await file.stat();
       if (
-        !parent.isDirectory() ||
-        parent.isSymbolicLink() ||
-        (await realpath(parentPath)) !== parentPath ||
-        (parent.mode & 0o077) !== 0 ||
-        parent.uid !== process.getuid?.() ||
         !info.isFile() ||
         info.nlink !== 1 ||
         info.uid !== process.getuid?.() ||
@@ -38,7 +54,7 @@ async function privateSecret(path: string) {
       }
       const bytes = await file.readFile();
       try {
-        return new TextDecoder("utf-8", { fatal: true })
+        return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
           .decode(bytes)
           .replace(/\r?\n$/, "");
       } finally {
@@ -75,7 +91,7 @@ async function stdinSecret() {
   const bytes = Buffer.concat(chunks);
   try {
     const [error, value] = await tryCatch(() =>
-      new TextDecoder("utf-8", { fatal: true }).decode(bytes),
+      new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes),
     );
     if (error) {
       throw new OperationError(
@@ -94,20 +110,13 @@ async function stdinSecret() {
 
 async function checkOutput(output: string) {
   const path = resolve(output);
-  const parentPath = dirname(path);
-  const parent = await lstat(parentPath);
-  if (
-    !parent.isDirectory() ||
-    parent.isSymbolicLink() ||
-    parent.uid !== process.getuid?.() ||
-    (parent.mode & 0o077) !== 0 ||
-    (await realpath(parentPath)) !== parentPath
-  ) {
-    throw new OperationError(
+  const { parentPath, parent } = await privateParent(
+    path,
+    new OperationError(
       "BACKUP_OUTPUT_UNSAFE",
       "Choose a new output file in an owned private directory without symlinked ancestors.",
-    );
-  }
+    ),
+  );
   const [existingError] = await tryCatch(() => lstat(path));
   if (
     !existingError ||
@@ -121,8 +130,20 @@ async function checkOutput(output: string) {
   return { path, parentPath, parent };
 }
 
-async function receive(output: string, bytes: AsyncIterable<Uint8Array>) {
+function unconfirmedPublication() {
+  return new OperationError(
+    "BACKUP_PUBLICATION_UNCONFIRMED",
+    "The backup may already be published. Inspect the private output before retrying with a new filename; never overwrite it.",
+  );
+}
+
+async function receive(
+  output: string,
+  bytes: AsyncIterable<Uint8Array>,
+  signal: AbortSignal,
+) {
   const { path, parentPath, parent } = await checkOutput(output);
+  signal.throwIfAborted();
   const temporary = join(parentPath, `.patchbay-backup-${randomUUID()}`);
   const file = await open(temporary, "wx", 0o600);
   let published = false;
@@ -130,6 +151,7 @@ async function receive(output: string, bytes: AsyncIterable<Uint8Array>) {
   let header = Buffer.alloc(0);
   try {
     for await (const chunk of bytes) {
+      signal.throwIfAborted();
       total += chunk.byteLength;
       if (total > maxBackupBytes) {
         throw new OperationError(
@@ -157,14 +179,17 @@ async function receive(output: string, bytes: AsyncIterable<Uint8Array>) {
         "The encrypted response is incomplete or unsupported. No backup was published.",
       );
     }
+    signal.throwIfAborted();
     await file.sync();
     await file.close();
     const currentParent = await lstat(parentPath);
     if (parent.ino !== currentParent.ino || parent.dev !== currentParent.dev) {
       throw new Error("Output parent changed");
     }
+    signal.throwIfAborted();
     await link(temporary, path);
     published = true;
+    signal.throwIfAborted();
     await unlink(temporary);
     const directory = await open(parentPath, "r");
     try {
@@ -180,13 +205,11 @@ async function receive(output: string, bytes: AsyncIterable<Uint8Array>) {
     ) {
       throw new Error("Output identity changed");
     }
+    signal.throwIfAborted();
     return total;
   } catch (error) {
     if (published) {
-      throw new OperationError(
-        "BACKUP_PUBLICATION_UNCONFIRMED",
-        "The backup may already be published. Inspect the private output before retrying with a new filename; never overwrite it.",
-      );
+      throw unconfirmedPublication();
     }
     if (error instanceof OperationError) {
       throw error;
@@ -288,8 +311,11 @@ export async function backupCommand(args: string[]) {
         values.origin,
       );
       try {
-        await receive(values.output, artifact.bytes());
+        await receive(values.output, artifact.bytes(), controller.signal);
         await artifact.dispose();
+        if (controller.signal.aborted) {
+          throw unconfirmedPublication();
+        }
         process.stdout.write(`${JSON.stringify(artifact.receipt)}\n`);
       } finally {
         await artifact.dispose();
@@ -320,7 +346,7 @@ export async function backupCommand(args: string[]) {
           reader.releaseLock();
         }
       }
-      await receive(values.output, bytes());
+      await receive(values.output, bytes(), controller.signal);
       process.stdout.write(`${JSON.stringify(artifact.receipt)}\n`);
     }
   } finally {

@@ -15,8 +15,8 @@ async function authenticatedPayload(path: string, secret: string) {
   expect(bytes.readUInt16BE(8)).toBe(1);
   expect(bytes.readUInt16BE(10)).toBe(1);
   expect(Number(bytes.readBigUInt64BE(40)) + 64).toBe(bytes.length);
-  const key = await new Promise<Buffer>((resolve, reject) =>
-    derive(
+  const key = await new Promise<Buffer>((resolve, reject) => {
+    return derive(
       secret,
       bytes.subarray(12, 28),
       32,
@@ -33,8 +33,8 @@ async function authenticatedPayload(path: string, secret: string) {
           resolve(key);
         }
       },
-    ),
-  );
+    );
+  });
   try {
     const decipher = createDecipheriv(
       "aes-256-gcm",
@@ -56,9 +56,11 @@ async function authenticatedPayload(path: string, secret: string) {
 test("stopped export publishes a private authenticated complete snapshot without exposing secrets", async ({
   installation,
 }) => {
-  expect(
-    (await installation.setupOwner("backup@example.test", password)).code,
-  ).toBe(0);
+  const ownerSetupResult = await installation.setupOwner(
+    "backup@example.test",
+    password,
+  );
+  expect(ownerSetupResult.code).toBe(0);
   const server = installation.serve(["--origin", installation.url]);
   await server.ready();
   const status = await installation.status();
@@ -102,9 +104,10 @@ test("stopped export publishes a private authenticated complete snapshot without
     restorePolicy: "reauthorize-v1",
   });
   const offset = 4 + manifestLength;
-  expect(payload.subarray(offset, offset + 32)).toEqual(
-    await readFile(join(installation.dataDir, "installation.key")),
+  const fileBytes = await readFile(
+    join(installation.dataDir, "installation.key"),
   );
+  expect(payload.subarray(offset, offset + 32)).toEqual(fileBytes);
   const marker = JSON.parse(
     payload
       .subarray(
@@ -126,9 +129,8 @@ test("stopped export publishes a private authenticated complete snapshot without
   ).rejects.toThrow();
   const restarted = installation.serve(["--origin", installation.url]);
   await restarted.ready();
-  expect((await installation.status()).installationId).toBe(
-    status.installationId,
-  );
+  const installationStatus = await installation.status();
+  expect(installationStatus.installationId).toBe(status.installationId);
 });
 
 test("online export requires both management authority and current password and streams only ciphertext", async ({
@@ -140,9 +142,11 @@ test("online export requires both management authority and current password and 
     login,
     issue,
   } = await import("./management.js");
-  expect((await installation.setupOwner(identifier, ownerPassword)).code).toBe(
-    0,
+  const ownerSetupResult = await installation.setupOwner(
+    identifier,
+    ownerPassword,
   );
+  expect(ownerSetupResult.code).toBe(0);
   const server = installation.serve(["--origin", installation.url]);
   await server.ready();
   const cookie = await login(installation.url);
@@ -168,12 +172,14 @@ test("online export requires both management authority and current password and 
   const result = await fetch(endpoint, { method: "POST", headers, body });
   expect(result.status).toBe(200);
   expect(result.headers.get("content-type")).toBe("application/octet-stream");
-  const bytes = Buffer.from(await result.arrayBuffer());
+  const resultBytes = await result.arrayBuffer();
+  const bytes = Buffer.from(resultBytes);
   expect(bytes.subarray(0, 8).toString("hex")).toBe("504259424b555000");
   expect(bytes.includes(Buffer.from(ownerPassword))).toBe(false);
   const limited = await fetch(endpoint, { method: "POST", headers, body });
   expect(limited.status).toBe(429);
-  expect((await installation.status()).ready).toBe(true);
+  const installationStatus = await installation.status();
+  expect(installationStatus.ready).toBe(true);
 });
 
 test("online CLI writes its own no-clobber artifact using separate private password input", async ({
@@ -186,12 +192,15 @@ test("online CLI writes its own no-clobber artifact using separate private passw
     login,
     issue,
   } = await import("./management.js");
-  expect((await installation.setupOwner(identifier, ownerPassword)).code).toBe(
-    0,
+  const ownerSetupResult = await installation.setupOwner(
+    identifier,
+    ownerPassword,
   );
+  expect(ownerSetupResult.code).toBe(0);
   const server = installation.serve(["--origin", installation.url]);
   await server.ready();
-  const issued = await issue(installation.url, await login(installation.url));
+  const ownerCookie = await login(installation.url);
+  const issued = await issue(installation.url, ownerCookie);
   const cliDir = join(installation.directory, "management-profile");
   const enrollment = await installation
     .launch(
@@ -268,7 +277,8 @@ test("online CLI writes its own no-clobber artifact using separate private passw
     .result();
   expect(repeated.code).toBe(1);
   expect(repeated.stderr).toContain("BACKUP_OUTPUT_EXISTS");
-  expect(await readFile(output)).toEqual(original);
+  const outputBytes = await readFile(output);
+  expect(outputBytes).toEqual(original);
   expect(
     result.stdout + result.stderr + repeated.stdout + repeated.stderr,
   ).not.toContain(ownerPassword);
@@ -284,9 +294,11 @@ test("capture fences all new mutations and credential revocation cancels capture
     login,
     issue,
   } = await import("./management.js");
-  expect((await installation.setupOwner(identifier, ownerPassword)).code).toBe(
-    0,
+  const ownerSetupResult = await installation.setupOwner(
+    identifier,
+    ownerPassword,
   );
+  expect(ownerSetupResult.code).toBe(0);
   const resource = await heldSnapshot(installation);
   const server = installation.launch(
     [
@@ -322,8 +334,10 @@ test("capture fences all new mutations and credential revocation cancels capture
       headers: { Cookie: cookie },
     });
     expect(session.status).toBe(200);
-    expect(await session.json()).toMatchObject({ identifier });
-    expect((await installation.status()).ready).toBe(true);
+    const sessionBody = await session.json();
+    expect(sessionBody).toMatchObject({ identifier });
+    const installationStatus = await installation.status();
+    expect(installationStatus.ready).toBe(true);
     const create = await fetch(
       `${installation.url}/api/management/v1/access-groups`,
       {
@@ -333,7 +347,8 @@ test("capture fences all new mutations and credential revocation cancels capture
       },
     );
     expect(create.status).toBe(503);
-    expect((await create.json()).error.code).toBe("BACKUP_BUSY");
+    const createBody = await create.json();
+    expect(createBody.error.code).toBe("BACKUP_BUSY");
     const token = await fetch(`${installation.url}/oauth/token`, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -351,15 +366,18 @@ test("capture fences all new mutations and credential revocation cancels capture
     expect(revoke.status).toBe(200);
     const cancelled = await pending;
     expect(cancelled.status).toBe(503);
-    expect((await cancelled.json()).error.code).toBe("BACKUP_CANCELLED");
-    expect(await resource.leftovers()).toEqual([]);
+    const cancelledBody = await cancelled.json();
+    expect(cancelledBody.error.code).toBe("BACKUP_CANCELLED");
+    const remainingStages = await resource.leftovers();
+    expect(remainingStages).toEqual([]);
     const { browserHeaders } = await import("./management.js");
     const groups = await fetch(
       `${installation.url}/api/management/v1/access-groups`,
       { headers: browserHeaders(installation.url, cookie) },
     );
     expect(groups.status).toBe(200);
-    expect(await groups.json()).toEqual([]);
+    const groupsBody = await groups.json();
+    expect(groupsBody).toEqual([]);
     const resumed = await fetch(
       `${installation.url}/api/management/v1/access-groups`,
       {
@@ -384,9 +402,11 @@ test("Settings explains encrypted export and its recovery limits with exact onli
     password: ownerPassword,
     login,
   } = await import("./management.js");
-  expect((await installation.setupOwner(identifier, ownerPassword)).code).toBe(
-    0,
+  const ownerSetupResult = await installation.setupOwner(
+    identifier,
+    ownerPassword,
   );
+  expect(ownerSetupResult.code).toBe(0);
   const server = installation.serve(["--origin", installation.url]);
   await server.ready();
   const cookie = await login(installation.url);
@@ -427,11 +447,10 @@ test("Settings explains encrypted export and its recovery limits with exact onli
     fullPage: true,
   });
   await page.setViewportSize({ width: 390, height: 844 });
-  expect(
-    await page.evaluate(
-      () => document.documentElement.scrollWidth <= window.innerWidth,
-    ),
-  ).toBe(true);
+  const evaluateResult = await page.evaluate(
+    () => document.documentElement.scrollWidth <= window.innerWidth,
+  );
+  expect(evaluateResult).toBe(true);
   await page.screenshot({
     path: testInfo.outputPath("backup-settings-mobile.png"),
     fullPage: true,
@@ -505,18 +524,15 @@ test("already handed-off calls finish once and commit bounded Activity after cap
     expect(created.status).toBe(200);
     const connection = await created.json();
     const group = await app.group("Backup call users");
-    expect(
-      (
-        await fetch(
-          `${installation.url}/api/management/v1/access-groups/${group.id}/grants/${connection.id}`,
-          {
-            method: "PUT",
-            headers: app.headers,
-            body: JSON.stringify({ revision: group.revision, mode: "all" }),
-          },
-        )
-      ).status,
-    ).toBe(200);
+    const fetchedResponse = await fetch(
+      `${installation.url}/api/management/v1/access-groups/${group.id}/grants/${connection.id}`,
+      {
+        method: "PUT",
+        headers: app.headers,
+        body: JSON.stringify({ revision: group.revision, mode: "all" }),
+      },
+    );
+    expect(fetchedResponse.status).toBe(200);
     const tokens = await client.enroll(page, group.resource, group.password);
     const searched = await toolRpc(
       group.resource,
@@ -586,8 +602,10 @@ test("already handed-off calls finish once and commit bounded Activity after cap
     await resource.release();
     const response = await backup;
     expect(response.status).toBe(200);
-    expect((await response.arrayBuffer()).byteLength).toBeGreaterThan(64);
-    expect((await call).result.content).toEqual([
+    const responseBytes = await response.arrayBuffer();
+    expect(responseBytes.byteLength).toBeGreaterThan(64);
+    const callResponse = await call;
+    expect(callResponse.result.content).toEqual([
       { type: "text", text: "Selected account result" },
     ]);
     const history = await fetch(
@@ -603,7 +621,8 @@ test("already handed-off calls finish once and commit bounded Activity after cap
     expect(historyText + server.output().stderr).not.toContain(
       "private request canary",
     );
-    expect(await resource.leftovers()).toEqual([]);
+    const remainingStages = await resource.leftovers();
+    expect(remainingStages).toEqual([]);
   } finally {
     await resource.release();
     upstream.release();
@@ -647,18 +666,15 @@ test("complete stopped bytes retain public two-Connection credentials, groups, p
       "private",
     );
     const group = await app.group("Snapshot policy");
-    expect(
-      (
-        await fetch(
-          `${installation.url}/api/management/v1/access-groups/${group.id}/grants/${work.id}`,
-          {
-            method: "PUT",
-            headers: app.headers,
-            body: JSON.stringify({ revision: group.revision, mode: "all" }),
-          },
-        )
-      ).status,
-    ).toBe(200);
+    const fetchedResponse = await fetch(
+      `${installation.url}/api/management/v1/access-groups/${group.id}/grants/${work.id}`,
+      {
+        method: "PUT",
+        headers: app.headers,
+        body: JSON.stringify({ revision: group.revision, mode: "all" }),
+      },
+    );
+    expect(fetchedResponse.status).toBe(200);
     const tokens = await client.enroll(page, group.resource, group.password);
     const search = await toolRpc(
       group.resource,
@@ -681,24 +697,19 @@ test("complete stopped bytes retain public two-Connection credentials, groups, p
     expect(call.result.content).toBeDefined();
     const authorizations = await app.authorizations(group.id);
     expect(authorizations).toHaveLength(1);
-    expect(
-      (
-        await fetch(
-          `${installation.url}/api/management/v1/access-groups/${group.id}/authorizations/${authorizations[0]?.id}`,
-          { method: "DELETE", headers: app.headers, body: "{}" },
-        )
-      ).status,
-    ).toBe(200);
-    expect((await app.authorizations(group.id))[0]?.status).toBe("inactive");
+    const consumerRevocation = await fetch(
+      `${installation.url}/api/management/v1/access-groups/${group.id}/authorizations/${authorizations[0]?.id}`,
+      { method: "DELETE", headers: app.headers, body: "{}" },
+    );
+    expect(consumerRevocation.status).toBe(200);
+    const authorizationsResult = await app.authorizations(group.id);
+    expect(authorizationsResult[0]?.status).toBe("inactive");
     const credentials = await issue(installation.url, app.cookie);
-    expect(
-      (
-        await fetch(
-          `${installation.url}/api/management/v1/credentials/${credentials.credential.id}/revoke`,
-          { method: "POST", headers: app.headers, body: "{}" },
-        )
-      ).status,
-    ).toBe(200);
+    const managementRevocation = await fetch(
+      `${installation.url}/api/management/v1/credentials/${credentials.credential.id}/revoke`,
+      { method: "POST", headers: app.headers, body: "{}" },
+    );
+    expect(managementRevocation.status).toBe(200);
     const listed = await fetch(
       `${installation.url}/api/management/v1/connections`,
       { headers: app.headers },
@@ -715,7 +726,8 @@ test("complete stopped bytes retain public two-Connection credentials, groups, p
       `${installation.url}/api/management/v1/activity`,
       { headers: app.headers },
     );
-    expect((await history.json()).items).toMatchObject([
+    const historyBody = await history.json();
+    expect(historyBody.items).toMatchObject([
       { outcome: "success", connectionId: work.id },
     ]);
     const sourceStatus = await installation.status();
@@ -760,14 +772,15 @@ test("complete stopped bytes retain public two-Connection credentials, groups, p
       snapshotContent.fill(0, offset, offset + 4);
     }
     expect(snapshotContent).toEqual(sourceContent);
+    const fileBytes = await readFile(
+      join(installation.dataDir, "installation-state.json"),
+    );
     expect(
       payload.subarray(
         4 + length + 32,
         4 + length + 32 + manifest.components.publication.length,
       ),
-    ).toEqual(
-      await readFile(join(installation.dataDir, "installation-state.json")),
-    );
+    ).toEqual(fileBytes);
     const { createHash } = await import("node:crypto");
     expect(manifest.components.database.sha256).toBe(
       createHash("sha256").update(snapshot).digest("hex"),
@@ -793,9 +806,11 @@ test("plaintext cleanup failure is reported safely and leaves only private inspe
     login,
     issue,
   } = await import("./management.js");
-  expect((await installation.setupOwner(identifier, ownerPassword)).code).toBe(
-    0,
+  const ownerSetupResult = await installation.setupOwner(
+    identifier,
+    ownerPassword,
   );
+  expect(ownerSetupResult.code).toBe(0);
   const resource = await heldSnapshot(installation);
   const server = installation.launch(
     [
@@ -812,7 +827,8 @@ test("plaintext cleanup failure is reported safely and leaves only private inspe
     resource.environment,
   );
   await server.ready();
-  const issued = await issue(installation.url, await login(installation.url));
+  const ownerCookie = await login(installation.url);
+  const issued = await issue(installation.url, ownerCookie);
   const controller = new AbortController();
   const backup = fetch(`${installation.url}/api/management/v1/backup/export`, {
     method: "POST",
@@ -826,15 +842,18 @@ test("plaintext cleanup failure is reported safely and leaves only private inspe
   let stage: string | undefined;
   try {
     await resource.entered();
-    stage = await resource.privateStage();
+    const privateStageResult = await resource.privateStage();
+    stage = privateStageResult;
     await chmod(stage, 0o500);
     controller.abort();
     await backup;
     await expect
       .poll(() => server.output().stderr)
       .toContain("BACKUP_CLEANUP_REQUIRED");
-    expect((await stat(stage)).mode & 0o077).toBe(0);
-    expect((await installation.status()).ready).toBe(true);
+    const stageInfo = await stat(stage);
+    expect(stageInfo.mode & 0o077).toBe(0);
+    const installationStatus = await installation.status();
+    expect(installationStatus.ready).toBe(true);
     expect(server.output().stderr).not.toContain(stage);
     expect(server.output().stderr).not.toContain(backupSecret);
   } finally {
@@ -853,9 +872,11 @@ test("private secret files, byte bounds, no-clobber paths and stopped ownership 
   const { chmod, link, lstat, mkdir, symlink, writeFile } = await import(
     "node:fs/promises"
   );
-  expect(
-    (await installation.setupOwner("backup@example.test", password)).code,
-  ).toBe(0);
+  const ownerSetupResult = await installation.setupOwner(
+    "backup@example.test",
+    password,
+  );
+  expect(ownerSetupResult.code).toBe(0);
   const secretFile = join(installation.directory, "backup-secret");
   await writeFile(secretFile, `${backupSecret}\r\n`, { mode: 0o600 });
   async function local(output: string, flags: string[] = [], input?: string) {
@@ -881,92 +902,79 @@ test("private secret files, byte bounds, no-clobber paths and stopped ownership 
   for (const [index, secret] of [
     "short",
     "x".repeat(1025),
-    "x".repeat(16) + "\nembedded",
-    "x".repeat(16) + "\0",
+    `${"x".repeat(16)}\nembedded`,
+    `${"x".repeat(16)}\0`,
   ].entries()) {
     const output = join(installation.directory, `invalid-${index}.pby`);
-    expect((await local(output, ["--backup-secret-stdin"], secret)).code).toBe(
-      1,
-    );
+    const localResult = await local(output, ["--backup-secret-stdin"], secret);
+    expect(localResult.code).toBe(1);
     await expect(lstat(output)).rejects.toThrow();
   }
   await writeFile(secretFile, Buffer.from([0xff, 0xfe]));
-  expect(
-    (
-      await local(join(installation.directory, "invalid-utf8.pby"), [
-        "--backup-secret-file",
-        secretFile,
-      ])
-    ).stderr,
-  ).toContain("INPUT_UNSAFE");
+  const invalidUtf8Export = await local(
+    join(installation.directory, "invalid-utf8.pby"),
+    ["--backup-secret-file", secretFile],
+  );
+  expect(invalidUtf8Export.stderr).toContain("INPUT_UNSAFE");
   await writeFile(secretFile, `${backupSecret}\r\n`);
   const linked = join(installation.directory, "linked-secret");
   await link(secretFile, linked);
-  expect(
-    (
-      await local(join(installation.directory, "hardlink-secret.pby"), [
-        "--backup-secret-file",
-        linked,
-      ])
-    ).stderr,
-  ).toContain("INPUT_UNSAFE");
+  const hardlinkSecretExport = await local(
+    join(installation.directory, "hardlink-secret.pby"),
+    ["--backup-secret-file", linked],
+  );
+  expect(hardlinkSecretExport.stderr).toContain("INPUT_UNSAFE");
   await import("node:fs/promises").then((fs) => fs.unlink(linked));
   const symbolic = join(installation.directory, "symbolic-secret");
   await symlink(secretFile, symbolic);
-  expect(
-    (
-      await local(join(installation.directory, "symlink-secret.pby"), [
-        "--backup-secret-file",
-        symbolic,
-      ])
-    ).code,
-  ).toBe(1);
+  const symlinkSecretExport = await local(
+    join(installation.directory, "symlink-secret.pby"),
+    ["--backup-secret-file", symbolic],
+  );
+  expect(symlinkSecretExport.code).toBe(1);
   await chmod(secretFile, 0o644);
-  expect(
-    (
-      await local(join(installation.directory, "public-secret.pby"), [
-        "--backup-secret-file",
-        secretFile,
-      ])
-    ).stderr,
-  ).toContain("INPUT_UNSAFE");
+  const publicSecretExport = await local(
+    join(installation.directory, "public-secret.pby"),
+    ["--backup-secret-file", secretFile],
+  );
+  expect(publicSecretExport.stderr).toContain("INPUT_UNSAFE");
   await chmod(secretFile, 0o600);
   const publicParent = join(installation.directory, "public-parent");
   await mkdir(publicParent, { mode: 0o755 });
-  expect(
-    (
-      await local(join(publicParent, "bad.pby"), [
-        "--backup-secret-file",
-        secretFile,
-      ])
-    ).stderr,
-  ).toContain("BACKUP_OUTPUT_UNSAFE");
+  const unsafeParentExport = await local(join(publicParent, "bad.pby"), [
+    "--backup-secret-file",
+    secretFile,
+  ]);
+  expect(unsafeParentExport.stderr).toContain("BACKUP_OUTPUT_UNSAFE");
   const preserved = join(installation.directory, "preserved");
   await writeFile(preserved, "previous backup canary", { mode: 0o600 });
-  expect(
-    (await local(preserved, ["--backup-secret-file", secretFile])).stderr,
-  ).toContain("BACKUP_OUTPUT_EXISTS");
-  expect(await readFile(preserved, "utf8")).toBe("previous backup canary");
+  const existingOutputExport = await local(preserved, [
+    "--backup-secret-file",
+    secretFile,
+  ]);
+  expect(existingOutputExport.stderr).toContain("BACKUP_OUTPUT_EXISTS");
+  const preservedBytes = await readFile(preserved, "utf8");
+  expect(preservedBytes).toBe("previous backup canary");
   const server = installation.serve(["--origin", installation.url]);
   await server.ready();
-  expect(
-    (
-      await local(join(installation.directory, "running.pby"), [
-        "--backup-secret-file",
-        secretFile,
-      ])
-    ).stderr,
-  ).toContain("INSTALLATION_BUSY");
-  expect((await installation.status()).ready).toBe(true);
+  const lockedExport = await local(
+    join(installation.directory, "running.pby"),
+    ["--backup-secret-file", secretFile],
+  );
+  expect(lockedExport.stderr).toContain("INSTALLATION_BUSY");
+  const installationStatus = await installation.status();
+  expect(installationStatus.ready).toBe(true);
   await server.stop();
   const first = join(installation.directory, "first.pby");
-  expect((await local(first, ["--backup-secret-file", secretFile])).code).toBe(
-    0,
-  );
+  const firstExport = await local(first, ["--backup-secret-file", secretFile]);
+  expect(firstExport.code).toBe(0);
   const second = join(installation.directory, "second.pby");
-  expect(
-    (await local(second, ["--backup-secret-stdin"], "🐈🐈🐈🐈")).code,
-  ).toBe(0);
+  const minimumSecretExport = await local(
+    second,
+    ["--backup-secret-stdin"],
+    "🐈🐈🐈🐈",
+  );
+  expect(minimumSecretExport.code).toBe(0);
   await authenticatedPayload(second, "🐈🐈🐈🐈");
   const firstBytes = await readFile(first);
   const secondBytes = await readFile(second);
@@ -980,9 +988,11 @@ test("a parent fsync failure preserves the published backup and reports unconfir
   installation,
 }) => {
   const { writeFile } = await import("node:fs/promises");
-  expect(
-    (await installation.setupOwner("backup@example.test", password)).code,
-  ).toBe(0);
+  const ownerSetupResult = await installation.setupOwner(
+    "backup@example.test",
+    password,
+  );
+  expect(ownerSetupResult.code).toBe(0);
   const preload = join(installation.directory, "directory-sync-fault.mjs");
   await writeFile(
     preload,
@@ -1014,12 +1024,14 @@ await directory.close();`,
   expect(result.code).toBe(1);
   expect(result.stderr).toContain("BACKUP_PUBLICATION_UNCONFIRMED");
   expect(result.stderr).not.toContain("private fsync failure canary");
-  expect((await stat(output)).nlink).toBe(1);
+  const outputInfo = await stat(output);
+  expect(outputInfo.nlink).toBe(1);
   await authenticatedPayload(output, backupSecret);
   const bytes = await readFile(output);
   const retried = await installation.launch(args, false, backupSecret).result();
   expect(retried.stderr).toContain("BACKUP_OUTPUT_EXISTS");
-  expect(await readFile(output)).toEqual(bytes);
+  const outputBytes = await readFile(output);
+  expect(outputBytes).toEqual(bytes);
 });
 
 for (const drainFailure of [false, true]) {
@@ -1062,12 +1074,11 @@ for (const drainFailure of [false, true]) {
         { method: "POST", headers: app.headers, body: "{}" },
       );
       await expect
-        .poll(
-          () =>
-            upstream.traffic.filter(
-              (request) => request.body.get("grant_type") === "refresh_token",
-            ).length,
-        )
+        .poll(() => {
+          return upstream.traffic.filter(
+            (request) => request.body.get("grant_type") === "refresh_token",
+          ).length;
+        })
         .toBe(1);
       const headers = {
         Authorization: `Bearer ${issued.token}`,
@@ -1080,16 +1091,18 @@ for (const drainFailure of [false, true]) {
         body: JSON.stringify({ backupSecret, password: ownerPassword }),
       });
       await expect
-        .poll(
-          async () =>
-            (
-              await fetch(`${installation.url}/api/management/v1/owner`, {
-                headers,
-              })
-            ).status,
-        )
+        .poll(async () => {
+          const fetchedResponse = await fetch(
+            `${installation.url}/api/management/v1/owner`,
+            {
+              headers,
+            },
+          );
+          return fetchedResponse.status;
+        })
         .toBe(503);
-      expect((await installation.status()).ready).toBe(true);
+      const installationStatus = await installation.status();
+      expect(installationStatus.ready).toBe(true);
       if (drainFailure) {
         // Real elapsed time keeps the subsequent bounded discovery alive beyond
         // this export's ten-second drain, without changing application clocks.
@@ -1101,17 +1114,21 @@ for (const drainFailure of [false, true]) {
       if (drainFailure) {
         const failed = await backup;
         expect(failed.status).toBe(503);
-        expect((await failed.json()).error.code).toBe("BACKUP_DRAIN_TIMEOUT");
+        const failedBody = await failed.json();
+        expect(failedBody.error.code).toBe("BACKUP_DRAIN_TIMEOUT");
         expect(performance.now() - started).toBeLessThan(13_000);
         upstream.resource.controls.mode = "normal";
         upstream.resource.release();
       } else {
-        expect((await probe).status).toBe(200);
+        const probeResponse = await probe;
+        expect(probeResponse.status).toBe(200);
         const captured = await backup;
         expect(captured.status).toBe(200);
-        expect((await captured.arrayBuffer()).byteLength).toBeGreaterThan(64);
+        const capturedBytes = await captured.arrayBuffer();
+        expect(capturedBytes.byteLength).toBeGreaterThan(64);
       }
-      expect((await probe).status).toBe(200);
+      const completedProbeResponse = await probe;
+      expect(completedProbeResponse.status).toBe(200);
       expect(
         upstream.traffic.filter(
           (request) => request.body.get("grant_type") === "refresh_token",
@@ -1123,11 +1140,11 @@ for (const drainFailure of [false, true]) {
       );
       expect(repeated.status).toBe(200);
       expect(
-        upstream.resource.calls.some(
-          (request) =>
-            request.authorization ===
-            "Bearer access-work-rotated-secret-canary",
-        ),
+        upstream.resource.calls.some((request) => {
+          return (
+            request.authorization === "Bearer access-work-rotated-secret-canary"
+          );
+        }),
       ).toBe(true);
       expect(
         upstream.traffic.filter(
@@ -1135,10 +1152,9 @@ for (const drainFailure of [false, true]) {
         ),
       ).toHaveLength(1);
       const { readdir } = await import("node:fs/promises");
+      const directoryEntries = await readdir(installation.dataDir);
       expect(
-        (await readdir(installation.dataDir)).filter((name) =>
-          name.startsWith(".backup-"),
-        ),
+        directoryEntries.filter((name) => name.startsWith(".backup-")),
       ).toEqual([]);
     } finally {
       upstream.controls.holdToken = false;
@@ -1162,9 +1178,11 @@ test("capture deadline closes the actual backup and releases every fence", async
     login,
     issue,
   } = await import("./management.js");
-  expect((await installation.setupOwner(identifier, ownerPassword)).code).toBe(
-    0,
+  const ownerSetupResult = await installation.setupOwner(
+    identifier,
+    ownerPassword,
   );
+  expect(ownerSetupResult.code).toBe(0);
   const resource = await heldSnapshot(installation);
   const server = installation.launch(
     [
@@ -1181,7 +1199,8 @@ test("capture deadline closes the actual backup and releases every fence", async
     resource.environment,
   );
   await server.ready();
-  const issued = await issue(installation.url, await login(installation.url));
+  const ownerCookie = await login(installation.url);
+  const issued = await issue(installation.url, ownerCookie);
   const headers = {
     Authorization: `Bearer ${issued.token}`,
     "Content-Type": "application/json",
@@ -1196,18 +1215,20 @@ test("capture deadline closes the actual backup and releases every fence", async
     await resource.entered();
     const failed = await backup;
     expect(failed.status).toBe(503);
-    expect((await failed.json()).error.code).toBe("BACKUP_TIMEOUT");
+    const failedBody = await failed.json();
+    expect(failedBody.error.code).toBe("BACKUP_TIMEOUT");
     expect(performance.now() - started).toBeLessThan(13_000);
-    expect(await resource.leftovers()).toEqual([]);
-    expect(
-      (
-        await fetch(`${installation.url}/api/management/v1/access-groups`, {
-          method: "POST",
-          headers,
-          body: JSON.stringify({ name: "after deadline" }),
-        })
-      ).status,
-    ).toBe(200);
+    const remainingStages = await resource.leftovers();
+    expect(remainingStages).toEqual([]);
+    const fetchedResponse = await fetch(
+      `${installation.url}/api/management/v1/access-groups`,
+      {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ name: "after deadline" }),
+      },
+    );
+    expect(fetchedResponse.status).toBe(200);
   } finally {
     await resource.release();
     await backup.catch(() => {});
@@ -1247,33 +1268,35 @@ test("catalog refresh drains through its final commit and new source/local chang
       },
     );
     await expect
-      .poll(
-        async () =>
-          (
-            await fetch(`${installation.url}/api/management/v1/owner`, {
-              headers,
-            })
-          ).status,
-      )
+      .poll(async () => {
+        const fetchedResponse = await fetch(
+          `${installation.url}/api/management/v1/owner`,
+          {
+            headers,
+          },
+        );
+        return fetchedResponse.status;
+      })
       .toBe(503);
-    expect(
-      (await app.request("/local/import", definition("must-not-appear"))).body
-        .error.code,
-    ).toBe("BACKUP_BUSY");
-    expect(
-      (
-        await app.request("/source", {
-          ...change,
-          confirmation: preview.body.confirmation,
-        })
-      ).body.error.code,
-    ).toBe("BACKUP_BUSY");
-    expect((await installation.status()).ready).toBe(true);
+    const requestResult = await app.request(
+      "/local/import",
+      definition("must-not-appear"),
+    );
+    expect(requestResult.body.error.code).toBe("BACKUP_BUSY");
+    const fencedSourceChange = await app.request("/source", {
+      ...change,
+      confirmation: preview.body.confirmation,
+    });
+    expect(fencedSourceChange.body.error.code).toBe("BACKUP_BUSY");
+    const installationStatus = await installation.status();
+    expect(installationStatus.ready).toBe(true);
     app.source.release();
-    expect((await refresh).status).toBe(200);
+    const refreshResponse = await refresh;
+    expect(refreshResponse.status).toBe(200);
     const response = await backup;
     expect(response.status).toBe(200);
-    expect((await response.arrayBuffer()).byteLength).toBeGreaterThan(64);
+    const responseBytes = await response.arrayBuffer();
+    expect(responseBytes.byteLength).toBeGreaterThan(64);
     const after = await app.request();
     expect(after.body.source).toMatchObject({
       sequence: 42,
@@ -1286,9 +1309,11 @@ test("catalog refresh drains through its final commit and new source/local chang
       ),
     ).toBe(false);
     expect(app.source.aborted()).toBe(0);
-    expect(
-      (await app.request("/local/import", definition("after-backup"))).status,
-    ).toBe(200);
+    const resumedImport = await app.request(
+      "/local/import",
+      definition("after-backup"),
+    );
+    expect(resumedImport.status).toBe(200);
   } finally {
     app.source.release();
     await app.close();
@@ -1305,9 +1330,11 @@ test("snapshot size checks cover preflight and a terminal transfer growth fault 
     login,
     issue,
   } = await import("./management.js");
-  expect((await installation.setupOwner(identifier, ownerPassword)).code).toBe(
-    0,
+  const ownerSetupResult = await installation.setupOwner(
+    identifier,
+    ownerPassword,
   );
+  expect(ownerSetupResult.code).toBe(0);
   const { backupDriverEntry } = await import("./backup-resource.js");
   const driver = backupDriverEntry();
   for (const fault of ["source", "terminal", "copy"]) {
@@ -1334,11 +1361,8 @@ ${fault === "copy" ? "const backup = Database.prototype.backup; Database.prototy
       { NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --import ${preload}` },
     );
     await server.ready();
-    const issued = await issue(
-      installation.url,
-      await login(installation.url),
-      fault,
-    );
+    const ownerCookie = await login(installation.url);
+    const issued = await issue(installation.url, ownerCookie, fault);
     const headers = {
       Authorization: `Bearer ${issued.token}`,
       "Content-Type": "application/json",
@@ -1352,23 +1376,23 @@ ${fault === "copy" ? "const backup = Database.prototype.backup; Database.prototy
       },
     );
     expect(response.status).toBe(503);
-    expect((await response.json()).error.code).toBe(
+    const responseBody = await response.json();
+    expect(responseBody.error.code).toBe(
       fault === "copy" ? "BACKUP_FAILED" : "BACKUP_TOO_LARGE",
     );
-    expect(
-      (
-        await fetch(`${installation.url}/api/management/v1/access-groups`, {
-          method: "POST",
-          headers,
-          body: JSON.stringify({ name: fault }),
-        })
-      ).status,
-    ).toBe(200);
+    const fetchedResponse = await fetch(
+      `${installation.url}/api/management/v1/access-groups`,
+      {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ name: fault }),
+      },
+    );
+    expect(fetchedResponse.status).toBe(200);
     const { readdir } = await import("node:fs/promises");
+    const directoryEntries = await readdir(installation.dataDir);
     expect(
-      (await readdir(installation.dataDir)).filter((name) =>
-        name.startsWith(".backup-"),
-      ),
+      directoryEntries.filter((name) => name.startsWith(".backup-")),
     ).toEqual([]);
     await server.stop();
   }
@@ -1386,9 +1410,11 @@ for (const phase of ["derive", "capture"]) {
       login,
       issue,
     } = await import("./management.js");
-    expect(
-      (await installation.setupOwner(identifier, ownerPassword)).code,
-    ).toBe(0);
+    const ownerSetupResult = await installation.setupOwner(
+      identifier,
+      ownerPassword,
+    );
+    expect(ownerSetupResult.code).toBe(0);
     const resource = await heldSnapshot(installation);
     const entered = join(installation.directory, "kdf-entered");
     const preload = join(installation.directory, "kdf-resource.mjs");
@@ -1418,7 +1444,8 @@ if (process.send) { const scrypt = crypto.scrypt; crypto.scrypt = (...args) => {
       environment,
     );
     await server.ready();
-    const issued = await issue(installation.url, await login(installation.url));
+    const ownerCookie = await login(installation.url);
+    const issued = await issue(installation.url, ownerCookie);
     const backup = fetch(
       `${installation.url}/api/management/v1/backup/export`,
       {
@@ -1435,12 +1462,12 @@ if (process.send) { const scrypt = crypto.scrypt; crypto.scrypt = (...args) => {
         await resource.entered();
       } else {
         await expect
-          .poll(async () =>
-            access(entered).then(
+          .poll(async () => {
+            return access(entered).then(
               () => true,
               () => false,
-            ),
-          )
+            );
+          })
           .toBe(true);
       }
       const started = performance.now();
@@ -1448,13 +1475,16 @@ if (process.send) { const scrypt = crypto.scrypt; crypto.scrypt = (...args) => {
       expect(performance.now() - started).toBeLessThan(5000);
       await backup;
       if (phase === "derive") {
-        const child = Number(await readFile(entered, "utf8"));
+        const enteredBytes = await readFile(entered, "utf8");
+        const child = Number(enteredBytes);
         expect(() => process.kill(child, 0)).toThrow();
       }
-      expect(await resource.leftovers()).toEqual([]);
+      const remainingStages = await resource.leftovers();
+      expect(remainingStages).toEqual([]);
       const restarted = installation.serve(["--origin", installation.url]);
       await restarted.ready();
-      expect((await installation.status()).ready).toBe(true);
+      const installationStatus = await installation.status();
+      expect(installationStatus.ready).toBe(true);
       await login(installation.url);
     } finally {
       await resource.release();
@@ -1467,9 +1497,11 @@ test("stopped origin metadata comes from a successful listener and explicit lega
   installation,
 }) => {
   const { createServer } = await import("node:net");
-  expect(
-    (await installation.setupOwner("backup@example.test", password)).code,
-  ).toBe(0);
+  const ownerSetupResult = await installation.setupOwner(
+    "backup@example.test",
+    password,
+  );
+  expect(ownerSetupResult.code).toBe(0);
   const args = [
     "backup",
     "export",
@@ -1552,18 +1584,15 @@ test("a call prepared before closing admission is denied at final handoff while 
     );
     const connection = await created.json();
     const group = await app.group("Pending backup call");
-    expect(
-      (
-        await fetch(
-          `${installation.url}/api/management/v1/access-groups/${group.id}/grants/${connection.id}`,
-          {
-            method: "PUT",
-            headers: app.headers,
-            body: JSON.stringify({ revision: group.revision, mode: "all" }),
-          },
-        )
-      ).status,
-    ).toBe(200);
+    const fetchedResponse = await fetch(
+      `${installation.url}/api/management/v1/access-groups/${group.id}/grants/${connection.id}`,
+      {
+        method: "PUT",
+        headers: app.headers,
+        body: JSON.stringify({ revision: group.revision, mode: "all" }),
+      },
+    );
+    expect(fetchedResponse.status).toBe(200);
     const tokens = await client.enroll(page, group.resource, group.password);
     const search = await toolRpc(
       group.resource,
@@ -1590,11 +1619,10 @@ test("a call prepared before closing admission is denied at final handoff while 
     );
     call = result;
     await expect
-      .poll(
-        () =>
-          upstream.calls.filter((entry) => entry.method === "tools/list")
-            .length,
-      )
+      .poll(() => {
+        return upstream.calls.filter((entry) => entry.method === "tools/list")
+          .length;
+      })
       .toBe(previous + 1);
     const headers = {
       Authorization: `Bearer ${issued.token}`,
@@ -1606,22 +1634,25 @@ test("a call prepared before closing admission is denied at final handoff while 
       body: JSON.stringify({ backupSecret, password: ownerPassword }),
     });
     await expect
-      .poll(
-        async () =>
-          (
-            await fetch(`${installation.url}/api/management/v1/owner`, {
-              headers,
-            })
-          ).status,
-      )
+      .poll(async () => {
+        const fetchedResponse = await fetch(
+          `${installation.url}/api/management/v1/owner`,
+          {
+            headers,
+          },
+        );
+        return fetchedResponse.status;
+      })
       .toBe(503);
     upstream.controls.holdList = false;
     upstream.release();
-    expect((await result).error.data.code).toBe("BACKUP_BUSY");
+    const resultResponse = await result;
+    expect(resultResponse.error.data.code).toBe("BACKUP_BUSY");
     expect(upstream.sideEffects()).toBe(0);
     const exported = await backup;
     expect(exported.status).toBe(200);
-    expect((await exported.arrayBuffer()).byteLength).toBeGreaterThan(64);
+    const exportedBytes = await exported.arrayBuffer();
+    expect(exportedBytes.byteLength).toBeGreaterThan(64);
   } finally {
     upstream.controls.holdList = false;
     upstream.release();
@@ -1647,9 +1678,11 @@ for (const reason of ["revocation", "shutdown", "deadline"]) {
       browserHeaders,
     } = await import("./management.js");
     const { description } = await import("./openapi.js");
-    expect(
-      (await installation.setupOwner(identifier, ownerPassword)).code,
-    ).toBe(0);
+    const ownerSetupResult = await installation.setupOwner(
+      identifier,
+      ownerPassword,
+    );
+    expect(ownerSetupResult.code).toBe(0);
     const server = installation.serve(["--origin", installation.url]);
     await server.ready();
     const cookie = await login(installation.url);
@@ -1692,7 +1725,8 @@ for (const reason of ["revocation", "shutdown", "deadline"]) {
           body: JSON.stringify(document),
         },
       );
-      expect(imported.status, await imported.text()).toBe(200);
+      const importedText = await imported.text();
+      expect(imported.status, importedText).toBe(200);
     }
     const issued = await issue(installation.url, cookie);
     const headers = {
@@ -1728,21 +1762,23 @@ for (const reason of ["revocation", "shutdown", "deadline"]) {
       expect(Number(response.headers["content-length"])).toBeGreaterThan(
         8 * 1024 * 1024,
       );
-      expect(
-        (
-          await fetch(`${installation.url}/api/management/v1/access-groups`, {
-            method: "POST",
-            headers,
-            body: JSON.stringify({ name: "During ciphertext transfer" }),
-          })
-        ).status,
-      ).toBe(200);
-      expect((await installation.status()).ready).toBe(true);
+      const fetchedResponse = await fetch(
+        `${installation.url}/api/management/v1/access-groups`,
+        {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ name: "During ciphertext transfer" }),
+        },
+      );
+      expect(fetchedResponse.status).toBe(200);
+      const installationStatus = await installation.status();
+      expect(installationStatus.ready).toBe(true);
       const busy = await fetch(
         `${installation.url}/api/management/v1/backup/export`,
         { method: "POST", headers, body: requestBody },
       );
-      expect((await busy.json()).error.code).toBe("BACKUP_BUSY");
+      const busyBody = await busy.json();
+      expect(busyBody.error.code).toBe("BACKUP_BUSY");
       const cancellationStarted = performance.now();
       if (reason === "revocation") {
         const revoked = await fetch(
@@ -1758,10 +1794,12 @@ for (const reason of ["revocation", "shutdown", "deadline"]) {
       if (reason === "deadline") {
         await expect
           .poll(
-            async () =>
-              (await readdir(installation.dataDir)).some((name) =>
+            async () => {
+              const directoryEntries = await readdir(installation.dataDir);
+              return directoryEntries.some((name) =>
                 name.startsWith(".backup-"),
-              ),
+              );
+            },
             { timeout: 185_000, intervals: [500] },
           )
           .toBe(false);
@@ -1776,25 +1814,25 @@ for (const reason of ["revocation", "shutdown", "deadline"]) {
       } else {
         expect(performance.now() - cancellationStarted).toBeLessThan(5000);
       }
+      const stateEntries = await readdir(installation.dataDir);
       expect(
-        (await readdir(installation.dataDir)).filter((name) =>
-          name.startsWith(".backup-"),
-        ),
+        stateEntries.filter((name) => name.startsWith(".backup-")),
       ).toEqual([]);
       if (reason === "shutdown") {
         const restarted = installation.serve(["--origin", installation.url]);
         await restarted.ready();
       }
-      expect((await installation.status()).ready).toBe(true);
-      expect(
-        (
-          await fetch(`${installation.url}/api/management/v1/access-groups`, {
-            method: "POST",
-            headers: managementHeaders,
-            body: JSON.stringify({ name: "After cancelled transfer" }),
-          })
-        ).status,
-      ).toBe(200);
+      const resumedStatus = await installation.status();
+      expect(resumedStatus.ready).toBe(true);
+      const resumedGroupCreation = await fetch(
+        `${installation.url}/api/management/v1/access-groups`,
+        {
+          method: "POST",
+          headers: managementHeaders,
+          body: JSON.stringify({ name: "After cancelled transfer" }),
+        },
+      );
+      expect(resumedGroupCreation.status).toBe(200);
     } finally {
       response.destroy();
       outgoing.destroy();
@@ -1807,9 +1845,11 @@ test("failure to save origin metadata closes the listener and leaves prior recov
 }) => {
   const { writeFile } = await import("node:fs/promises");
   const { backupDriverEntry } = await import("./backup-resource.js");
-  expect(
-    (await installation.setupOwner("backup@example.test", password)).code,
-  ).toBe(0);
+  const ownerSetupResult = await installation.setupOwner(
+    "backup@example.test",
+    password,
+  );
+  expect(ownerSetupResult.code).toBe(0);
   const first = installation.serve(["--origin", installation.url]);
   await first.ready();
   await first.stop();
@@ -1871,5 +1911,172 @@ Database.prototype.prepare = function(sql) { if (/^update /i.test(sql) && sql.in
   ).toBe(installation.url);
   const restarted = installation.serve(["--origin", installation.url]);
   await restarted.ready();
-  expect((await installation.status()).ready).toBe(true);
+  const installationStatus = await installation.status();
+  expect(installationStatus.ready).toBe(true);
 });
+
+for (const input of ["file", "stdin"]) {
+  test(`backup ${input} secret input preserves its leading UTF-8 BOM bytes`, async ({
+    installation,
+  }) => {
+    const { writeFile } = await import("node:fs/promises");
+    const ownerSetupResult = await installation.setupOwner(
+      "backup@example.test",
+      password,
+    );
+    expect(ownerSetupResult.code).toBe(0);
+    const exactSecret = `\uFEFF${backupSecret}`;
+    const secretFile = join(installation.directory, "bom-secret");
+    await writeFile(secretFile, `${exactSecret}\r\n`, { mode: 0o600 });
+    const output = join(installation.directory, "exact-bom.pby");
+    const exported = await installation
+      .launch(
+        [
+          "backup",
+          "export",
+          "--data-dir",
+          installation.dataDir,
+          "--origin",
+          installation.url,
+          "--output",
+          output,
+          ...(input === "file"
+            ? ["--backup-secret-file", secretFile]
+            : ["--backup-secret-stdin"]),
+          "--json",
+        ],
+        false,
+        input === "stdin" ? `${exactSecret}\n` : undefined,
+      )
+      .result();
+    expect(exported.code, exported.stderr).toBe(0);
+    const payload = await authenticatedPayload(output, exactSecret);
+    expect(payload.includes(Buffer.from("SQLite format 3"))).toBe(true);
+    expect(exported.stdout + exported.stderr).not.toContain(exactSecret);
+  });
+}
+
+for (const { signal, published } of [
+  { signal: "SIGINT", published: false },
+  { signal: "SIGTERM", published: false },
+  { signal: "SIGTERM", published: true },
+] as const) {
+  test(`${signal} ${published ? "after linking reports unconfirmed backup publication" : "after ciphertext consumption prevents backup output publication"}`, async ({
+    installation,
+  }) => {
+    const { access, lstat, readdir, unlink, writeFile } = await import(
+      "node:fs/promises"
+    );
+    const ownerSetupResult = await installation.setupOwner(
+      "backup@example.test",
+      password,
+    );
+    expect(ownerSetupResult.code).toBe(0);
+    const entered = join(installation.directory, "output-sync-entered");
+    const hold = join(installation.directory, "hold-output-sync");
+    const signalObserved = join(
+      installation.directory,
+      "output-cancellation-observed",
+    );
+    const preload = join(installation.directory, "held-output-sync.mjs");
+    await writeFile(hold, "hold");
+    await writeFile(
+      preload,
+      `import { open } from "node:fs/promises";
+import { existsSync, writeFileSync } from "node:fs";
+import { setTimeout } from "node:timers/promises";
+process.once(${JSON.stringify(signal)}, () => queueMicrotask(() => writeFileSync(${JSON.stringify(signalObserved)}, "observed")));
+const directory = await open(${JSON.stringify(installation.directory)}, "r");
+const prototype = Object.getPrototypeOf(directory); const sync = prototype.sync; await directory.close();
+prototype.sync = async function() { await sync.call(this); if ((await this.stat()).${published ? "isDirectory" : "isFile"}()) { writeFileSync(${JSON.stringify(entered)}, "entered"); while (existsSync(${JSON.stringify(hold)})) await setTimeout(5); } };`,
+    );
+    const output = join(
+      installation.directory,
+      "cancelled-before-publication.pby",
+    );
+    const command = installation.launch(
+      [
+        "backup",
+        "export",
+        "--data-dir",
+        installation.dataDir,
+        "--origin",
+        installation.url,
+        "--output",
+        output,
+        "--backup-secret-stdin",
+        "--json",
+      ],
+      false,
+      backupSecret,
+      { NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --import ${preload}` },
+    );
+    try {
+      await expect
+        .poll(async () => {
+          return access(entered).then(
+            () => true,
+            () => false,
+          );
+        })
+        .toBe(true);
+      command.child.kill(signal);
+      // Observe the signal event after its synchronous handlers, before
+      // allowing the actual filesystem completion to resume publication.
+      await expect
+        .poll(async () => {
+          return access(signalObserved).then(
+            () => true,
+            () => false,
+          );
+        })
+        .toBe(true);
+      await unlink(hold);
+      const result = await command.result();
+      expect(result.code).toBe(1);
+      expect(result.stdout).toBe("");
+      if (published) {
+        expect(result.stderr).toContain("BACKUP_PUBLICATION_UNCONFIRMED");
+        await authenticatedPayload(output, backupSecret);
+        const outputInfo = await stat(output);
+        expect(outputInfo.nlink).toBe(1);
+        const retried = await installation
+          .launch(
+            [
+              "backup",
+              "export",
+              "--data-dir",
+              installation.dataDir,
+              "--origin",
+              installation.url,
+              "--output",
+              output,
+              "--backup-secret-stdin",
+              "--json",
+            ],
+            false,
+            backupSecret,
+          )
+          .result();
+        expect(retried.stderr).toContain("BACKUP_OUTPUT_EXISTS");
+      } else {
+        await expect(lstat(output)).rejects.toThrow();
+      }
+      const directoryEntries = await readdir(installation.directory);
+      expect(
+        directoryEntries.filter((name) => name.startsWith(".patchbay-backup-")),
+      ).toEqual([]);
+      const stateEntries = await readdir(installation.dataDir);
+      expect(
+        stateEntries.filter((name) => name.startsWith(".backup-")),
+      ).toEqual([]);
+      const restarted = installation.serve(["--origin", installation.url]);
+      await restarted.ready();
+      const installationStatus = await installation.status();
+      expect(installationStatus.ready).toBe(true);
+    } finally {
+      await unlink(hold).catch(() => {});
+      await command.stop();
+    }
+  });
+}

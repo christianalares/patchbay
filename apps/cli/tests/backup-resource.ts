@@ -46,12 +46,12 @@ Database.prototype.backup = function(destination, options = {}) {
     },
     async entered() {
       await expect
-        .poll(async () =>
-          access(entered).then(
+        .poll(async () => {
+          return access(entered).then(
             () => true,
             () => false,
-          ),
-        )
+          );
+        })
         .toBe(true);
     },
     async release() {
@@ -59,22 +59,22 @@ Database.prototype.backup = function(destination, options = {}) {
     },
     async privateStage() {
       const { readdir, stat } = await import("node:fs/promises");
-      const stages = (await readdir(installation.dataDir)).filter((name) =>
+      const directoryEntries = await readdir(installation.dataDir);
+      const stages = directoryEntries.filter((name) =>
         name.startsWith(".backup-"),
       );
       expect(stages).toHaveLength(1);
       const stage = join(installation.dataDir, stages[0] ?? "");
-      expect((await stat(stage)).mode & 0o777).toBe(0o700);
-      expect((await stat(join(stage, "snapshot.sqlite"))).mode & 0o777).toBe(
-        0o600,
-      );
+      const stageInfo = await stat(stage);
+      expect(stageInfo.mode & 0o777).toBe(0o700);
+      const fileInfo = await stat(join(stage, "snapshot.sqlite"));
+      expect(fileInfo.mode & 0o777).toBe(0o600);
       return stage;
     },
     async leftovers() {
       const { readdir } = await import("node:fs/promises");
-      return (await readdir(installation.dataDir)).filter((name) =>
-        name.startsWith(".backup-"),
-      );
+      const directoryEntries = await readdir(installation.dataDir);
+      return directoryEntries.filter((name) => name.startsWith(".backup-"));
     },
     async source() {
       return readFile(preload, "utf8");

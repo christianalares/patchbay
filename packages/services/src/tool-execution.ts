@@ -150,8 +150,8 @@ export function createToolExecution(
         assertCurrent();
         const [error, value] = await tryCatch(() => {
           return Promise.race([
-            work.run((handoff) =>
-              operation({
+            work.run((handoff) => {
+              return operation({
                 signal,
                 deadline,
                 assertCurrent,
@@ -160,8 +160,8 @@ export function createToolExecution(
                   dispatched = true;
                   handoff();
                 },
-              }),
-            ),
+              });
+            }),
             cancelled,
           ]);
         });

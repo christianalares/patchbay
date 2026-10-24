@@ -303,10 +303,12 @@ export function createBackupService(
           prepareStorage(dataDir);
           const keyPath = join(dataDir, "installation.key");
           const publicationPath = join(dataDir, "installation-state.json");
-          if (
-            (await stat(keyPath)).size !== 32 ||
-            (await stat(publicationPath)).size > 4096
-          ) {
+          const keyInfo = await stat(keyPath);
+          if (keyInfo.size !== 32) {
+            throw incompleteState();
+          }
+          const publicationInfo = await stat(publicationPath);
+          if (publicationInfo.size > 4096) {
             throw incompleteState();
           }
           const pageSize = Number(
@@ -329,7 +331,8 @@ export function createBackupService(
             },
           });
           check();
-          if ((await stat(path)).size > maxDatabase) {
+          const pathInfo = await stat(path);
+          if (pathInfo.size > maxDatabase) {
             throw backupFailure("BACKUP_TOO_LARGE");
           }
           const installationKey = await readFile(keyPath);
@@ -382,6 +385,8 @@ export function createBackupService(
           await resume();
         }
         signal.throwIfAborted();
+        const snapshotInfo = await stat(path);
+        const databaseDigest = await fileDigest(path, signal);
         const components = {
           key: {
             length: 32,
@@ -396,8 +401,8 @@ export function createBackupService(
               .digest("hex"),
           },
           database: {
-            length: (await stat(path)).size,
-            sha256: await fileDigest(path, signal),
+            length: snapshotInfo.size,
+            sha256: databaseDigest,
           },
         };
         const manifest = Buffer.from(
