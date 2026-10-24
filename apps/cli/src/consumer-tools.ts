@@ -19,6 +19,7 @@ import {
   type ConsumerFlags,
   type ConsumerProfile,
   consumerStorage,
+  withConsumerTokens,
 } from "./consumer-profile.js";
 import { readJsonInput } from "./terminal-input.js";
 
@@ -213,28 +214,22 @@ async function prepareConsumer(
       delete profile.expiresAt;
       // A consumed or lost rotation must never leave a replayable token on disk.
       await storage.write(profile);
-      const [refreshError, tokens] = await tryCatch(() =>
-        refreshAuthorization(target.issuer, {
+      const [refreshError, tokens] = await tryCatch(() => {
+        return refreshAuthorization(target.issuer, {
           metadata,
           clientInformation,
           refreshToken,
           resource: target.resource,
           fetchFn,
-        }),
-      );
+        });
+      });
       if (refreshError) {
         throw new OperationError(
           "CONSUMER_REFRESH_UNCERTAIN",
           "Refresh failed or its result was lost. This profile cannot replay the previous refresh token. Use consumer logout, then consumer login and complete browser enrollment again.",
         );
       }
-      profile = {
-        ...profile,
-        tokens: { ...tokens, token_type: "Bearer", issuer: target.issuer },
-        ...(tokens.expires_in === undefined
-          ? {}
-          : { expiresAt: Date.now() + tokens.expires_in * 1000 }),
-      };
+      profile = withConsumerTokens(profile, tokens);
       const [persistenceError] = await tryCatch(() => storage.write(profile));
       if (persistenceError) {
         retainLock = true;

@@ -174,8 +174,76 @@ checks and `git diff --check` passed. Selected QA hashes are desktop
 `fe50aa36236d9cd6df9a124a79a63f9931a9c80fa82aa85e0d2acbef27bff79f` and mobile
 `dd32b9957f03d7d3b38b89a12718a0486fc743eb8fff40d4b7b783256c104b55`.
 
-Implementation checkpoint, two fresh actual-tool read-only Standards/Spec reports,
-all review fixes/followups, exact commit list and final complete root `pnpm test`
-including the cold/fresh-install cache regression are pending at this record's
-initial checkpoint. This paragraph is not a completion claim; final evidence will
-be appended after those gates finish.
+The clean implementation checkpoint is
+`ba2b8b9600a00ccd17f14a288ff4fa29d0944517`. Both fresh parallel reviewers verified
+the actual clean checkout, pinned refs and nonempty baseline diff, read real
+source/installed SDK/contracts and returned before any tracked correction.
+Their reports remain separate and verbatim:
+[Standards original](t12-review-standards-original.md),
+[Spec original](t12-review-spec-original.md).
+
+## Standards
+
+The original report contains two documented P3 groups: explicit multiline arrow
+blocks/returns, and named awaited intermediates. It also contains one nonblocking
+possible duplication judgment for the token-to-profile transformation. Corrections
+use named awaits/explicit returns and one private `withConsumerTokens` transition
+for enrollment/refresh. It validates the actual Bearer type/issuer, applies known
+expiry and removes pending verifier/redirect state. Public enrollment/refresh
+journeys verify it; no test merely mirrors this small transformation.
+
+## Spec
+
+The original report contains two P2s, no unasked scope: actual cancellation's
+standard error annotations were rejected, and interrupted writes could retain
+temporary credential copies after logout claimed local erasure. Both received
+public RED cases before their corrections:
+
+- `review-red-cancel.log` → `review-green-cancel.log`: actual browser Cancel
+  produced HTTP400 and no denial completion; bounded standard `error_description`
+  and `error_uri` annotations are now accepted only on an error callback, without
+  displaying or following their contents. Exact Host/path/issuer/state, unique
+  allowed fields and one-use binding remain. The legitimate Cancel and callback
+  attack/replay cases passed2/2 in8.4s, with zero token exchanges for cancellation.
+- `review-red-temporary.log` → `review-green-temporary.log`: logout left a751-byte
+  token-bearing temporary snapshot despite claiming erasure. An actual saved
+  private profile was copied into its documented crash-artifact namespace as a
+  controlled filesystem fixture; this is not a claim that a process was killed
+  at that exact rename instruction. Failed writes now attempt temporary cleanup,
+  and logout validates/removes only exact-profile UUID temporary names with
+  owned regular mode0600/nlink1 protections. It preserves sibling profiles,
+  sibling temporary snapshots and unrelated operator notes (1/1,6.6s). Unsafe
+  symlink/hardlink artifacts fail with explicit incomplete-cleanup guidance,
+  without touching their targets or falsely claiming local erasure.
+
+The first OS-limit supplement in `review-write-boundaries.log` passed its three
+assertions, but the first case did **not** establish a write fault: an actual
+`resource.getrlimit` probe showed `/bin/sh ulimit -f1` is1024 bytes here, larger
+than the normal profile, so that command merely timed out at browser handoff.
+That false coverage claim was caught before delivery and is not counted as fault
+evidence. The two link-boundary checks remain valid supplemental coverage.
+`review-write-fault-corrected.log` then failed an overstrict SIGXFSZ expectation:
+Node reported recoverable `EFBIG` with exit1 rather than terminating by signal.
+
+The corrected public fixture supplies a bounded, larger string client ID in its
+actual HTTP registration response so a profile write exceeds the real OS limit.
+`review-red-write-limit.log` exposed generic `COMMAND_FAILED`; safe native-EFBIG
+translation then passed1/1 in4.3s (`review-green-write-limit.log`), with no browser
+handoff and no remaining temporary copy. This exercises the actual OS limit and
+public SDK persistence, without a production fault hook or internal mock. It is
+separate from the explicit SIGKILL/held-refresh case already verifying crash
+rotation safety.
+
+After all corrections, typecheck passed9 tasks (8 cached,440ms), lint passed5
+tasks (4 cached,150ms) and build passed5 tasks (4 cached). Existing Biome
+information is nonfatal. The complete focused consumer file passed30/30
+(`review-focused.log`), including both original Spec corrections, actual EFBIG,
+unsafe temporary links, the independently maintained-inactivity absolute expiry
+and all earlier restart/refresh/no-retry/custody cases. No source/build mutation
+overlapped tests. Original report SHA-256 values are Standards
+`d0273835f1cca09741127db579b532ab28a86686792f6e6dd062e3609abf0c53`
+and Spec `0568aa4a5260153057997f666a88086e2d5c1163978ad08998c1eb44374e74ea`.
+
+Committed correction checkpoint, exact-delta followups and final complete root
+`pnpm test`, including the existing cold/fresh-install cache regression, remain
+pending. No final gate is claimed by focused checks.

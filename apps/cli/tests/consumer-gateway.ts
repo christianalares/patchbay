@@ -19,6 +19,7 @@ export async function consumerGateway(backend: string) {
     redirect?: string;
     holdToken?: boolean;
     tokenType?: string;
+    registrationClientId?: string;
   } = {};
   const held: (() => void)[] = [];
   const server = createServer(async (incoming, outgoing) => {
@@ -111,6 +112,15 @@ export async function consumerGateway(backend: string) {
           const tokens = JSON.parse(bytes);
           tokens.token_type = controls.tokenType;
           bytes = JSON.stringify(tokens);
+        }
+        if (
+          path === "/oauth/register" &&
+          controls.registrationClientId &&
+          response.statusCode === 201
+        ) {
+          const registration = JSON.parse(bytes);
+          registration.client_id = controls.registrationClientId;
+          bytes = JSON.stringify(registration);
         }
         if (path.startsWith("/.well-known/") && response.statusCode === 200) {
           const metadata = JSON.parse(bytes);

@@ -1,6 +1,8 @@
+import { randomUUID } from "node:crypto";
 import {
   chmod,
   link,
+  readdir,
   readFile,
   rename,
   rm,
@@ -101,7 +103,8 @@ test("consumer CLI completes browser consent and keeps a private independent pro
   expect(saved.tokens.refresh_token).toBeTruthy();
   expect(consumer.result.stdout).not.toContain(saved.tokens.access_token);
   expect(consumer.result.stderr).not.toContain(saved.tokens.refresh_token);
-  expect(await app.authorizations(group.id)).toHaveLength(1);
+  const authorizations = await app.authorizations(group.id);
+  expect(authorizations).toHaveLength(1);
 });
 
 test("code exchange errors cannot log provider text or retry a consumed code", async ({
@@ -238,36 +241,40 @@ test("consumer and server restarts continue with one serialized rotating refresh
     const app = await consumerInstallation(installation, gateway.origin);
     const group = await app.group("Unattended bots");
     const consumer = await enroll(installation, page, group);
-    const original = JSON.parse(
-      await readFile(join(consumer.directory, "bot.json"), "utf8"),
+    const originalText = await readFile(
+      join(consumer.directory, "bot.json"),
+      "utf8",
     );
+    const original = JSON.parse(originalText);
     await app.server.stop();
     await installation.advanceClock(301000);
     const restarted = app.serve();
     await restarted.ready();
     const results = await Promise.all(
-      Array.from({ length: 3 }, () =>
-        installation
+      Array.from({ length: 3 }, () => {
+        return installation
           .launch(["consumer", "search", ...consumer.flags, "--json"])
-          .result(),
-      ),
+          .result();
+      }),
     );
     for (const result of results) {
       expect(result.code, result.stderr).toBe(0);
     }
-    const replacements = gateway.requests.filter(
-      (request) =>
-        request.path === "/oauth/token" &&
-        request.grantType === "refresh_token",
-    );
+    const replacements = gateway.requests.filter((request) => {
+      return (
+        request.path === "/oauth/token" && request.grantType === "refresh_token"
+      );
+    });
     expect(replacements).toHaveLength(1);
     expect(new URLSearchParams(replacements[0]?.body).get("resource")).toBe(
       group.resource,
     );
     expect(new URLSearchParams(replacements[0]?.body).has("scope")).toBe(false);
-    const updated = JSON.parse(
-      await readFile(join(consumer.directory, "bot.json"), "utf8"),
+    const updatedText = await readFile(
+      join(consumer.directory, "bot.json"),
+      "utf8",
     );
+    const updated = JSON.parse(updatedText);
     expect(updated.tokens.refresh_token).not.toBe(
       original.tokens.refresh_token,
     );
@@ -359,9 +366,9 @@ test("a 401 after dispatch never replays a CLI invocation and reports possible e
     expect(result.stderr).toContain("consumer login");
     expect(result.stderr).not.toContain("mcp-error-secret-canary");
     expect(
-      gateway.requests.filter((request) =>
-        request.body.includes('"patchbay.call"'),
-      ),
+      gateway.requests.filter((request) => {
+        return request.body.includes('"patchbay.call"');
+      }),
     ).toHaveLength(1);
     expect(
       gateway.requests.filter(
@@ -408,9 +415,9 @@ for (const failure of [403, "lost", "header"] as const) {
       expect(result.stderr).not.toContain("mcp-error-secret-canary");
       expect(result.stdout).not.toContain("authorizationUrl");
       expect(
-        gateway.requests.filter((request) =>
-          request.body.includes('"patchbay.call"'),
-        ),
+        gateway.requests.filter((request) => {
+          return request.body.includes('"patchbay.call"');
+        }),
       ).toHaveLength(1);
       expect(
         gateway.requests.filter(
@@ -455,9 +462,11 @@ test("lost rotating refresh response disables old tokens durably and never retri
         (request) => request.grantType === "refresh_token",
       ),
     ).toHaveLength(1);
-    const saved = JSON.parse(
-      await readFile(join(consumer.directory, "bot.json"), "utf8"),
+    const savedText = await readFile(
+      join(consumer.directory, "bot.json"),
+      "utf8",
     );
+    const saved = JSON.parse(savedText);
     expect(saved.tokens).toBeUndefined();
   } finally {
     await gateway.close();
@@ -594,12 +603,11 @@ for (const substitution of [
         .result();
       expect(result.code).toBe(1);
       expect(
-        gateway.requests
-          .slice(before)
-          .every(
-            (request) =>
-              request.authorization === undefined && request.grantType === null,
-          ),
+        gateway.requests.slice(before).every((request) => {
+          return (
+            request.authorization === undefined && request.grantType === null
+          );
+        }),
       ).toBe(true);
     } finally {
       await gateway.close();
@@ -753,9 +761,8 @@ test("callback rejects wrong path state issuer resource duplicate parameters and
       mutate(wrong);
       const response = await fetch(wrong);
       expect(response.status).toBe(400);
-      expect(await response.text()).not.toContain(
-        "untrusted-code-secret-canary",
-      );
+      const responseText = await response.text();
+      expect(responseText).not.toContain("untrusted-code-secret-canary");
     }
     const foreignHost = await new Promise<Response>((resolve, reject) => {
       const request = httpRequest(
@@ -833,9 +840,11 @@ test("a consumer crash during rotation cannot resurrect old refresh credentials"
     await expect.poll(() => gateway.held.length).toBe(1);
     await command.stop("SIGKILL");
     gateway.release();
-    const saved = JSON.parse(
-      await readFile(join(consumer.directory, "bot.json"), "utf8"),
+    const savedText = await readFile(
+      join(consumer.directory, "bot.json"),
+      "utf8",
     );
+    const saved = JSON.parse(savedText);
     expect(saved.tokens).toBeUndefined();
     // Explicit operator cleanup of the documented crashed-process lock artifact.
     await unlink(join(consumer.directory, ".bot.lock"));
@@ -1028,9 +1037,11 @@ test("unsupported token types fail before profile persistence or Bearer use", as
     gateway.controls.tokenType = "MAC";
     const consumer = await enroll(installation, page, group, "unsupported", 1);
     expect(consumer.result.stderr).toContain("CONSUMER_REENROLL_REQUIRED");
-    const saved = JSON.parse(
-      await readFile(join(consumer.directory, "unsupported.json"), "utf8"),
+    const savedText = await readFile(
+      join(consumer.directory, "unsupported.json"),
+      "utf8",
     );
+    const saved = JSON.parse(savedText);
     expect(saved.tokens).toBeUndefined();
     const result = await installation
       .launch(["consumer", "search", ...consumer.flags, "--json"])
@@ -1046,3 +1057,185 @@ test("unsupported token types fail before profile persistence or Bearer use", as
     await gateway.close();
   }
 });
+
+test("browser cancellation completes once with safe enrollment-denied guidance and no code exchange", async ({
+  installation,
+  page,
+}) => {
+  const gateway = await consumerGateway(installation.url);
+  try {
+    const app = await consumerInstallation(installation, gateway.origin);
+    const group = await app.group("Cancelled clients");
+    const command = installation.launch([
+      "consumer",
+      "login",
+      "--resource",
+      group.resource,
+      "--consumer-dir",
+      join(installation.directory, "cancelled"),
+      "--dev-consumer-oauth",
+      "--no-browser",
+      "--json",
+    ]);
+    await expect.poll(() => command.output().stdout).not.toBe("");
+    const handoff = JSON.parse(command.output().stdout.split("\n")[0] ?? "{}");
+    await page.goto(handoff.authorizationUrl);
+    await page
+      .getByLabel("Enrollment Password", { exact: true })
+      .fill(group.password);
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
+    await page
+      .getByRole("button", { name: "Cancel authorization", exact: true })
+      .click();
+    await expect(
+      page.getByRole("heading", { name: "Authorization denied" }),
+    ).toBeVisible();
+    const result = await command.result();
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain("CONSUMER_ENROLLMENT_DENIED");
+    expect(result.stderr).not.toContain("error_description");
+    expect(
+      gateway.requests.filter((request) => request.path === "/oauth/token"),
+    ).toHaveLength(0);
+    const authorizations = await app.authorizations(group.id);
+    expect(authorizations).toHaveLength(0);
+  } finally {
+    await gateway.close();
+  }
+});
+
+test("logout removes exact profile crash leftovers without erasing another profile or unrelated files", async ({
+  installation,
+  page,
+}) => {
+  const app = await consumerInstallation(installation);
+  const group = await app.group("Recovered custody");
+  const first = await enroll(installation, page, group, "first");
+  const sibling = await enroll(installation, page, group, "sibling");
+  const firstContents = await readFile(
+    join(first.directory, "first.json"),
+    "utf8",
+  );
+  const siblingContents = await readFile(
+    join(sibling.directory, "sibling.json"),
+    "utf8",
+  );
+  // Documented private-profile artifacts represent snapshots left by an interrupted rename.
+  const firstTemporary = join(first.directory, `.first.${randomUUID()}.tmp`);
+  const siblingTemporary = join(
+    first.directory,
+    `.sibling.${randomUUID()}.tmp`,
+  );
+  const unrelated = join(first.directory, ".first.notes.tmp");
+  await writeFile(firstTemporary, firstContents, { mode: 0o600 });
+  await writeFile(siblingTemporary, siblingContents, { mode: 0o600 });
+  await writeFile(unrelated, "unrelated operator note", { mode: 0o600 });
+  const result = await installation
+    .launch(["consumer", "logout", ...first.flags, "--json"])
+    .result();
+  expect(result.code, result.stderr).toBe(0);
+  await expect(stat(firstTemporary)).rejects.toThrow();
+  const remainingSibling = await readFile(siblingTemporary, "utf8");
+  expect(remainingSibling).toBe(siblingContents);
+  const remainingNote = await readFile(unrelated, "utf8");
+  expect(remainingNote).toBe("unrelated operator note");
+  const continued = await installation
+    .launch(["consumer", "search", ...sibling.flags, "--json"])
+    .result();
+  expect(continued.code, continued.stderr).toBe(0);
+});
+
+test("an OS profile write-limit failure is actionable and leaves no temporary copies", async ({
+  installation,
+}) => {
+  const gateway = await consumerGateway(installation.url);
+  try {
+    const app = await consumerInstallation(installation, gateway.origin);
+    const group = await app.group("Interrupted storage");
+    gateway.controls.registrationClientId =
+      "bounded-fixture-client-" + "x".repeat(1500);
+    const directory = join(installation.directory, "write-fault");
+    const result = await installation
+      .launch(
+        [
+          "consumer",
+          "login",
+          "--resource",
+          group.resource,
+          "--profile",
+          "fault",
+          "--consumer-dir",
+          directory,
+          "--dev-consumer-oauth",
+          "--no-browser",
+          "--json",
+        ],
+        1,
+      )
+      .result();
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain("CONSUMER_PROFILE_WRITE_LIMIT");
+    expect(result.stdout).not.toContain("authorizationUrl");
+    const interruptedFiles = await readdir(directory);
+    expect(
+      interruptedFiles.some(
+        (entry) => entry.startsWith(".fault.") && entry.endsWith(".tmp"),
+      ),
+    ).toBe(false);
+    // The operator confirms that the crashed process is gone before clearing its lock.
+    await rm(join(directory, ".fault.lock"), { force: true });
+    const logout = await installation
+      .launch([
+        "consumer",
+        "logout",
+        "--profile",
+        "fault",
+        "--consumer-dir",
+        directory,
+        "--json",
+      ])
+      .result();
+    expect(logout.code).toBe(1);
+    expect(logout.stderr).toContain("Local consumer profile erased");
+    const remaining = await readdir(directory);
+    expect(
+      remaining.filter(
+        (entry) => entry.startsWith(".fault.") && entry.endsWith(".tmp"),
+      ),
+    ).toEqual([]);
+    expect(remaining).not.toContain("fault.json");
+  } finally {
+    await gateway.close();
+  }
+});
+
+for (const artifact of ["symlink", "hardlink"] as const) {
+  test(`logout refuses unsafe ${artifact} temporary artifacts without touching their targets`, async ({
+    installation,
+    page,
+  }) => {
+    const app = await consumerInstallation(installation);
+    const group = await app.group("Unsafe custody");
+    const consumer = await enroll(installation, page, group);
+    const target = join(installation.directory, "operator-private-file");
+    await writeFile(target, "operator-private-canary", { mode: 0o600 });
+    const temporary = join(consumer.directory, `.bot.${randomUUID()}.tmp`);
+    if (artifact === "symlink") {
+      await symlink(target, temporary);
+    } else {
+      await link(target, temporary);
+    }
+    const result = await installation
+      .launch(["consumer", "logout", ...consumer.flags, "--json"])
+      .result();
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain("Local cleanup is incomplete");
+    const targetContents = await readFile(target, "utf8");
+    expect(targetContents).toBe("operator-private-canary");
+    expect(result.stdout + result.stderr).not.toContain(
+      "operator-private-canary",
+    );
+    const retained = await stat(join(consumer.directory, "bot.json"));
+    expect(retained.isFile()).toBe(true);
+  });
+}

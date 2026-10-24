@@ -88,9 +88,9 @@ export function consumerFetch(target: ReturnType<typeof consumerTarget>) {
     }
     const bytes = Buffer.concat(chunks);
     if (url === `${target.issuer}/token`) {
-      const [error, tokenResponse] = await tryCatch((): unknown =>
-        JSON.parse(bytes.toString("utf8")),
-      );
+      const [error, tokenResponse] = await tryCatch((): unknown => {
+        return JSON.parse(bytes.toString("utf8"));
+      });
       if (
         error ||
         !response.ok ||

@@ -21,6 +21,7 @@ import {
   type ConsumerFlags,
   type ConsumerProfile,
   consumerStorage,
+  withConsumerTokens,
 } from "./consumer-profile.js";
 import { consumerTools } from "./consumer-tools.js";
 
@@ -169,6 +170,10 @@ async function login(
     }
     const url = new URL(request.url ?? "/", callbackOrigin);
     const keys = [...url.searchParams.keys()];
+    const denied = url.searchParams.has("error");
+    const allowed = denied
+      ? ["state", "iss", "error", "error_description", "error_uri"]
+      : ["state", "iss", "code"];
     const valid =
       pending &&
       request.method === "GET" &&
@@ -177,11 +182,18 @@ async function login(
       url.pathname === "/callback" &&
       url.searchParams.get("state") === state &&
       url.searchParams.get("iss") === target.issuer &&
-      keys.every(
-        (key) =>
-          ["state", "iss", "code", "error"].includes(key) &&
-          url.searchParams.getAll(key).length === 1,
-      ) &&
+      keys.every((key) => {
+        return (
+          allowed.includes(key) &&
+          url.searchParams.getAll(key).length === 1 &&
+          (url.searchParams.get(key)?.length ?? 0) <=
+            (key === "error_uri"
+              ? 2048
+              : key === "error_description"
+                ? 1024
+                : 512)
+        );
+      }) &&
       Boolean(url.searchParams.get("code") || url.searchParams.get("error"));
     if (!valid) {
       response
@@ -201,7 +213,9 @@ async function login(
         "Referrer-Policy": "no-referrer",
       })
       .end(
-        "<!doctype html><h1>Client authorized</h1><p>Return to the terminal.</p>",
+        denied
+          ? "<!doctype html><h1>Authorization denied</h1><p>Return to the terminal.</p>"
+          : "<!doctype html><h1>Client authorized</h1><p>Return to the terminal.</p>",
       );
   });
   try {
@@ -247,15 +261,7 @@ async function login(
       },
       tokens: () => profile.tokens,
       async saveTokens(tokens) {
-        profile = {
-          ...profile,
-          tokens: { ...tokens, token_type: "Bearer", issuer: target.issuer },
-          ...(tokens.expires_in === undefined
-            ? {}
-            : { expiresAt: Date.now() + tokens.expires_in * 1000 }),
-        };
-        delete profile.verifier;
-        delete profile.redirect;
+        profile = withConsumerTokens(profile, tokens);
         const [error] = await tryCatch(() => storage.write(profile));
         if (error) {
           retainLock = true;

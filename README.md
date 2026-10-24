@@ -244,6 +244,8 @@ is `{authorizationUrl}` and the final line is the safe authorization receipt.
 The callback uses random state, S256, exact issuer/path/Host and a single pending
 attempt. Enrollment needs the browser even for bots; there is no password grant
 or unattended consent bypass.
+Cancelling in the browser completes with safe denial guidance; standard error
+annotations are bounded and their contents are neither displayed nor followed.
 
 New CLI processes and server restarts continue from private credentials. Before
 access expires, commands serialize refresh across processes, read the latest
@@ -262,6 +264,10 @@ tool may have executed, check provider state before repeating a possible write.
 `status` reports safe local metadata only. `logout` uses the bound discovered
 revocation endpoint and erases the local profile. If offline or remote revocation
 is unknown, it still erases locally and asks the Owner to revoke that authorization.
+Logout also removes owned regular mode0600 `.PROFILE.UUID.tmp` snapshots from
+interrupted writes, scoped to that exact profile. Other profiles and unrelated
+files remain. Unsafe links, permissions or ownership produce explicit incomplete
+cleanup guidance and never a false erasure receipt.
 Controlled developer evidence is recorded in [T12 delivery](docs/design/t12-delivery.md);
 actual external clients, reachability and a real unattended consumer remain #39.
 
