@@ -278,3 +278,72 @@ release preservation, managed archival and the next approved issue. This worker
 did not push, publish, close issues, assemble a package or claim provider/client/
 platform/cloud/bot/Owner acceptance. This completes only #20's bounded slice;
 root continues the whole approved v1 graph.
+
+## Root integration, exact package and retained-T10 upgrade
+
+Root integrated the ordered worker commits on `codex/v1-integration` as
+`0e98514`, `9fa1149`, `99a5bb2` and
+`b12ad02c3a4edb5bf187cbf81832ee6a32711a75`. The complete worker comparison at
+that point differs only in the orchestration ledger: application, test, dependency,
+migration, build and release inputs match the reviewed and fully tested source.
+The `apps` and `packages` tree IDs match those above. Root read all four separate
+verbatim review reports and the complete final gate log/timing evidence.
+
+Root's sequential checks passed: frozen installation (24ms pnpm elapsed, no fresh
+download), build five cached tasks (95ms Turbo), typecheck nine cached tasks
+(12ms Turbo), and lint with fresh Biome over 195 files (83ms, no fixes) plus five
+cached package tasks (11ms Turbo). Existing warning/informational diagnostics remain
+nonfatal. Six changed Markdown files and 47 local targets, terminal newlines,
+fences and baseline/working-tree whitespace checks passed. Logs are
+`/tmp/patchbay-t11-root-{install,build,types,lint}.log`; exact command elapsed times
+are in `/tmp/patchbay-t11-root-checks.json`. These cached checks do not replace
+the worker's actual 234-case execution and cold/fresh-install regression.
+
+`pnpm release` passed in 77.602s, including five cached build tasks and the normal
+production deploy assembly. The exact macOS arm64 archive is separately retained
+at `release/evidence/t11-2d9848e/patchbay-0.1.0-darwin-arm64.tar.gz`:
+**260,991,394 bytes**, SHA-256
+`1545ed77cc53f0576fe42ff590ebb79383c20f5767f5f8574cb2414cc5356549`.
+Source and retained copy hashes/bytes match using a host-compatible chunked hash.
+The root release log is `/tmp/patchbay-t11-root-release.log`.
+
+All **13/13 public Activity cases passed in 57.1s against that exact extracted
+package**, including browser/CLI, known/newly-unavailable labels, strict filters,
+tied-time pagination, authority loss, payload canaries, quiet-installation exact
+retention, cancellation and dispatched uncertainty. All **1,241 symbolic links**
+resolve inside the extraction. Full extraction/check/test/cleanup command elapsed
+109.077s; `/tmp/patchbay-t11-root-packaged.log` preserves output. The extracted CLI
+path used the existing `PATCHBAY_TEST_CLI` seam; no application hook was added.
+
+The retained T10 archive from the preceding delivery then bootstrapped a real
+installation with an Owner, two independently credentialed same-provider
+Connections, two groups and three browser-authorized clients, including shared
+client ID/group siblings. Its actual success, intentional tool-error and policy
+denial seeded legacy history before the server stopped. The final T11 launcher
+upgraded the same directory: all three old access/rotating refresh credentials and
+old tool identities continued. Public Activity returned those three stable IDs,
+outcomes and denied-call correlation, with all four legacy labels null. Bounded
+one-row cursors covered them once; exact correlation/outcome filters worked and
+request/result/credential canaries were absent from the strict 14-field responses.
+
+New calls have the correct call-time labels. History survived another server
+restart and stopped local Owner recovery; stale Owner authority and consumer
+bearers could not read it, while replacement Owner login and ordinary consumer
+refresh/use continued. Final history contained six rows, including all three
+legacy IDs. The controlled upstream observed **exactly five intended calls and
+zero denied dispatches**, with no forwarded cookies or foreign Connection
+credentials. The complete launcher/public-browser upgrade passed in **117.992s**;
+`/tmp/patchbay-t11-root-upgrade.log` and
+`/tmp/patchbay-t11-root-public-checks.json` record actual results/timing.
+The one-off verifier includes its ESM package marker from the start and needed no
+harness correction. It inspected no private database rows and changed no clock.
+
+Root previously actually viewed the hydrated 1280×995 desktop and 390×1697 mobile
+captures. Final integrated image hashes still match those recorded above; labels,
+full wrapping IDs, safe outcomes and filters remain readable. This developer QA
+is separate from #40 Owner acceptance. Both temporary package/upgrade installations
+were cleaned after success. A final process audit found zero owned runtime/test
+processes. No package/upgrade test overlapped build-output mutation. Exact release,
+committed QA/reports and all worker commits are preserved before managed archival.
+The remaining approved graph and actual provider/client/platform/cloud/bot/Owner
+checks retain their own evidence; this is not a main merge or public release.
