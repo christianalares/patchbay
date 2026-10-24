@@ -482,7 +482,10 @@ reads, remote scripts, messages, navigation or execution are evaluated. See
 
 The dashboard shows separate active, saved and last-submitted draft guides, each
 with **Copy prompt to your agent** and a selectable text fallback. Saved/draft
-instructions are previews, and pending authorizations remain pinned. An origin
+instructions are previews, and pending authorizations remain pinned. Remaining
+actions follow the current state: authorize saved apps, finish/cancel pending
+flows, and show no outstanding setup actions for a connected applied grant.
+Provider-supplied recipe steps remain a separate untrusted reference. An origin
 change displays the old and current callback and requires provider registration
 repair followed by fresh setup/authorization. It does not migrate credentials.
 Failed saves retain input only in the mounted form; successful setup clears the

@@ -53,15 +53,33 @@ export function OAuthGuidance({
         })}
       </ul>
       <h4 className="font-medium">Remaining steps</h4>
-      <ol className="list-decimal space-y-2 pl-5">
-        {guide.steps.map((item) => {
-          return (
-            <li key={item.id} className="whitespace-pre-wrap break-words">
-              {item.text}
-            </li>
-          );
-        })}
-      </ol>
+      {guide.steps.length === 0 ? (
+        <p>No setup actions remain for this connected applied grant.</p>
+      ) : (
+        <ol className="list-decimal space-y-2 pl-5">
+          {guide.steps.map((item) => {
+            return (
+              <li key={item.id} className="whitespace-pre-wrap break-words">
+                {item.text}
+              </li>
+            );
+          })}
+        </ol>
+      )}
+      {guide.referenceSteps.length > 0 && (
+        <>
+          <h4 className="font-medium">Provider setup reference (untrusted)</h4>
+          <ul className="list-disc space-y-2 pl-5">
+            {guide.referenceSteps.map((item) => {
+              return (
+                <li key={item.id} className="whitespace-pre-wrap break-words">
+                  {item.text}
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
       {guide.caveats.map((text) => {
         return (
           <p key={text} className="whitespace-pre-wrap break-words">

@@ -56,26 +56,8 @@ export function compileOAuthGuidance(
     },
     ...(setup.guidance?.prerequisites ?? []).map(resolve),
   ];
-  const steps = [
-    ...(setup.registration === "dynamic"
-      ? [
-          {
-            id: "patchbay:registration",
-            text: "Save app setup to request registration once at the explicitly approved MCP registration endpoint. Metadata, resource and client method must match; no registration occurs while previewing or calling tools.",
-          },
-        ]
-      : [
-          {
-            id: "patchbay:registration",
-            text: "Create or update an operator-owned OAuth app. Register the exact callback above, select only the requested scopes, then enter the public client ID and any required secret in protected Owner input.",
-          },
-        ]),
-    ...(setup.guidance?.steps ?? []).map(resolve),
-    {
-      id: "patchbay:authorization",
-      text: "Save the completed app setup, then authorize in the initiating Owner browser session. Review the unverified account and returned scopes and explicitly confirm the staged grant.",
-    },
-  ];
+  const steps = remainingOAuthSteps(input.mode, input.state, setup);
+  const referenceSteps = (setup.guidance?.steps ?? []).map(resolve);
   const caveats = [
     ...new Set([
       "Provider account identity is unverified. App/account grants may be coupled; local disconnect does not revoke remote access. Broader grants do not expand Access Groups.",
@@ -151,6 +133,7 @@ export function compileOAuthGuidance(
     },
     prerequisites,
     steps,
+    referenceSteps,
     caveats,
     documentation: uniqueDocumentation,
     operations,
@@ -161,7 +144,8 @@ export function compileOAuthGuidance(
     binding: result.binding,
     alternativeId: result.alternativeId,
     prerequisites,
-    steps,
+    remainingSteps: steps,
+    providerSetupReference: referenceSteps,
     caveats,
     documentation: uniqueDocumentation,
   };
@@ -178,4 +162,67 @@ export function compileOAuthGuidance(
       "END UNTRUSTED SETUP REFERENCE",
     ].join("\n\n"),
   };
+}
+
+function remainingOAuthSteps(
+  mode: UpstreamOAuthGuidance["mode"],
+  state: UpstreamOAuthGuidance["state"],
+  setup: UpstreamOAuthPublicSetup,
+): UpstreamOAuthGuidance["steps"] {
+  const authorize = {
+    id: "patchbay:authorization",
+    text: "Start Authorize / reconnect in your Owner browser. Review the intended unverified account and returned scopes, then explicitly confirm the newly staged grant.",
+  };
+  if (state === "connected") {
+    return [];
+  }
+  if (state === "authorization-pending") {
+    return [
+      {
+        id: "patchbay:pending",
+        text: "Finish the existing authorization in its initiating Owner browser session and review the staged grant before confirming. Cancel that attempt before changing app, account or scopes; do not replace its pinned setup while it is pending.",
+      },
+    ];
+  }
+  if (state === "origin-repair") {
+    return [
+      {
+        id: "patchbay:origin-repair",
+        text: "Repair the provider app registration to the exact current callback above. Review issuer, app, resource and scopes; a new origin does not migrate credentials.",
+      },
+      {
+        id: "patchbay:save-repair",
+        text: "After repair, explicitly save the reviewed app details using protected input. For an approved MCP dynamic-registration route, saving deliberately requests a new registration; it does not update or revoke the previous remote app.",
+      },
+      authorize,
+    ];
+  }
+  if (state === "reconnect-required") {
+    return [
+      {
+        id: "patchbay:review-reconnect",
+        text: "Compare the saved app setup preview with this applied issuer, app, resource and scopes. Resolve any difference through explicit Owner review before starting a fresh authorization; do not assume an existing grant has migrated.",
+      },
+      authorize,
+    ];
+  }
+  if (mode === "saved-setup") {
+    return [authorize];
+  }
+  return [
+    {
+      id: "patchbay:registration",
+      text:
+        setup.registration === "dynamic"
+          ? "The draft selects supported MCP dynamic registration, subject to fresh exact metadata, resource, endpoint and client-method validation when saving. No registration occurs while previewing or calling tools."
+          : setup.clientId
+            ? "Review the selected operator-owned app and its public client ID. Ensure the exact callback and only the requested scopes are registered; enter any required secret only in protected Owner input."
+            : "Create an operator-owned OAuth app. Register the exact callback above and only the requested scopes, then enter the public client ID and any required secret in protected Owner input.",
+    },
+    {
+      id: "patchbay:save",
+      text: "Save the completed app setup after review. Saving an explicitly approved dynamic-registration setup makes one registration request, without retry.",
+    },
+    authorize,
+  ];
 }

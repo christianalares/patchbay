@@ -191,6 +191,7 @@ export const upstreamOAuthGuidanceReceiptSchema = z.strictObject({
   }),
   prerequisites: z.array(oauthGuidanceResolvedItemSchema),
   steps: z.array(oauthGuidanceResolvedItemSchema),
+  referenceSteps: z.array(oauthGuidanceResolvedItemSchema),
   caveats: z.array(z.string()),
   documentation: z.array(
     z.strictObject({ label: z.string(), url: z.string() }),

@@ -145,3 +145,66 @@ markers. These are developer QA, not Owner acceptance.
 
 Independent review reports, the complete post-review root test/cache gate and
 exact ordered commit handoff follow below.
+
+
+## Independent review checkpoint
+
+Clean implementation checkpoint `6a174dea842a449db980069c3845d97ee7619280`
+contains the single commit `feat: guide OAuth app setup and copy public prompts
+(#25)` after the fixed baseline. The baseline resolved and the three-dot diff
+was nonempty before delegation. Exactly two fresh fork-none actual-tool read-only
+reviewers ran in parallel. No tracked edits occurred until both originals arrived.
+The Standards prompt included the full standards inventory and all twelve labelled
+Fowler heuristics with repository overrides/tooling exclusions. Both reviewers
+independently checked actual source, clean HEAD, commits, live issues and contracts;
+neither started build/test/runtime jobs, additional agents or application sessions.
+
+## Standards
+
+[Separate original report](reviews/t16-standards-original.md), verbatim:
+
+No documented-standard breaches or actionable Fowler smells found.
+
+Verified `/Users/christian/.codex/worktrees/t16-oauth-app-setup/patchbay` is clean at `6a174dea842a449db980069c3845d97ee7619280`. Baseline `9ac18311d217262c0edebac145b8be52772a56cb` resolves; `git diff 9ac18311d217262c0edebac145b8be52772a56cb...HEAD` is nonempty. The commit list contains exactly `6a174de feat: guide OAuth app setup and copy public prompts (#25)`.
+
+Read the changed source, tests, documentation and QA images; root instructions and glossary; every agent guide; ADRs 0010–0018; the requested contracts, handoff and accepted interview outcomes; README grammar; exact code-review/TDD references; and live #25/#1 bodies/comments. Confirmed `CLAUDE.md` links to `AGENTS.md`, with no additional standards files or subtree instructions found.
+
+Shared Owner services retain validation and authority. Browser-safe public projections, registered data factories, dedicated forms, escaped provider text, external-link handling and public-interface tests follow the documented rules.
+
+Evaluated all twelve heuristics: Mysterious Name, Duplicated Code, Feature Envy, Data Clumps, Primitive Obsession, Repeated Switches, Shotgun Surgery, Divergent Change, Speculative Generality, Message Chains, Middle Man and Refused Bequest. Applied repository overrides and excluded mechanically enforced concerns.
+
+This review was read-only: no edits, builds, tests, runtime jobs, private database inspection, tracker writes, pushes, sessions or spawned agents. Runtime results in delivery records were inspected, not independently rerun.
+
+## Spec
+
+[Separate original report](reviews/t16-spec-original.md), verbatim:
+
+Actual-tool review verified the clean assigned checkout at HEAD `6a174dea842a449db980069c3845d97ee7619280`, resolving baseline `9ac18311d217262c0edebac145b8be52772a56cb`, the nonempty three-dot diff, and the expected single commit. Independently fetched live #25/#1 with comments and native blockers; #24/#7 are closed. Read repository rules, accepted contracts, handoff, delivered lifecycle source, changed source and tests.
+
+- **P2 — “Remaining steps” repeat completed or pending setup actions.** D6 requires copied prompts to identify “remaining steps and relevant caveats”; #25 requires “origin-aware setup state.” [oauth-guidance.ts:59](/Users/christian/.codex/worktrees/t16-oauth-app-setup/patchbay/packages/services/src/oauth-guidance.ts:59) constructs registration and authorization steps without considering `input.state`. Consequently, saved `authorization-needed`, `authorization-pending`, and applied `connected` guides all instruct the operator to save/register the app and authorize again. For a saved dynamic registration, following these instructions issues another registration; saving also deletes an existing pending attempt. Generate Patchbay’s remaining actions from the actual state: authorize an already registered app, finish/cancel a pending flow, and avoid presenting completed registration/authorization as outstanding work. Retain provider prose separately as reference.
+
+No additional missing requirements or unasked scope identified. Full catalog ingestion/application, required-provider recipes and real-account/client/Owner acceptance remain appropriately separate.
+
+This was read-only source inspection. I edited nothing and ran no builds, tests, runtime jobs or application sessions. The complete post-review root suite/cache gate remains pending.
+
+Original totals: Standards 0; Spec 1, P2 repeated completed/pending actions.
+
+## Review correction
+
+The finding was reproduced through the public running installation in
+`red9-review.log`: a saved dynamic-registration guide still instructed registration
+and saving. `green9-review.log` passes 1/1 in 5.1s after state-aware action generation.
+Saved apps authorize; pending attempts finish/cancel; connected applied grants have
+no remaining actions; draft, origin repair and reconnect show their actual next
+steps. Provider-provided `referenceSteps` remain separately labelled untrusted
+reference, never remaining Patchbay actions. The copied JSON labels these sections
+`remainingSteps` and `providerSetupReference`. The test observes exactly one
+registration through saved, pending and connected states.
+
+Post-fix typecheck passed 9/9 (5 cached), 1.595s; lint 5/5 (1 cached), 193ms;
+build 5/5 (5 cached), 13ms. Logs: `typecheck-review-fix.log`,
+`lint-review-fix.log`, `build-review-fix-final.log`. `focused-review-fix.log` passes all 11 cases in 58.7s, including actual browser
+clipboard/failed-input/viewport checks after the UI separation. Selected tracked
+QA was refreshed from that run and inspected again. Four changed Markdown files
+and 37 local links/anchors passed content/link checks; whitespace passed.
+Same-axis exact-delta reports and the full root/cache gate follow below.

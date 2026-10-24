@@ -1100,3 +1100,92 @@ test("OpenAPI operator apps get the callback before credentials and never fall b
     await upstream.close();
   }
 });
+
+test("remaining actions respect saved pending and connected registration state while provider prose stays reference", async ({
+  installation,
+}) => {
+  const upstream = await upstreamOAuthFixture();
+  const runtime = await guidanceInstallation(installation);
+  try {
+    const connection = await createConnection(
+      installation.url,
+      runtime.headers,
+      upstream,
+    );
+    const setup = {
+      ...draft(upstream),
+      registration: "dynamic",
+      registrationEndpoint: {
+        url: `${upstream.origin}/register`,
+        network: "internal",
+        allowLoopbackHttp: true,
+      },
+    };
+    setup.guidance.steps.push({
+      id: "recipe",
+      text: "Provider recipe: create an app before authorizing.",
+      values: [],
+    });
+    const configured = await configureApp(
+      installation.url,
+      runtime.headers,
+      connection,
+      setup,
+    );
+    const path = `${installation.url}/api/management/v1/connections/${connection.id}/oauth`;
+    const read = async () => {
+      const response = await fetch(`${path}/guidance`, {
+        headers: runtime.headers,
+      });
+      expect(response.status).toBe(200);
+      return response.json();
+    };
+    const saved = await read();
+    expect(
+      saved.saved.steps.map((item: { text: string }) => item.text).join("\n"),
+    ).not.toMatch(/request registration|save.*setup/i);
+    expect(saved.saved.referenceSteps).toContainEqual({
+      id: "provider:recipe",
+      text: "Provider recipe: create an app before authorizing.",
+    });
+    const attempt = await authorizeApp(
+      installation.url,
+      runtime.headers,
+      { ...connection, revision: configured.revision },
+      upstream,
+    );
+    expect(attempt.completed.status).toBe(200);
+    const pending = await read();
+    expect(pending.saved.state).toBe("authorization-pending");
+    expect(
+      pending.saved.steps.map((item: { text: string }) => item.text).join("\n"),
+    ).toContain("existing authorization");
+    expect(
+      pending.saved.steps.map((item: { text: string }) => item.text).join("\n"),
+    ).not.toMatch(/request registration|save.*setup/i);
+    const confirmed = await fetch(`${path}/confirm`, {
+      method: "POST",
+      headers: attempt.boundHeaders,
+      body: JSON.stringify({
+        revision: configured.revision,
+        attemptId: attempt.started.attemptId,
+        confirmUnverifiedAccount: true,
+      }),
+    });
+    expect(confirmed.status).toBe(200);
+    const connected = await read();
+    expect(connected.applied.state).toBe("connected");
+    expect(connected.applied.steps).toEqual([]);
+    expect(connected.applied.referenceSteps).toContainEqual({
+      id: "provider:recipe",
+      text: "Provider recipe: create an app before authorizing.",
+    });
+    expect(connected.applied.prompt).toContain('"remainingSteps": []');
+    expect(
+      upstream.traffic.filter((call) => call.path === "/register"),
+    ).toHaveLength(1);
+  } finally {
+    await runtime.server.stop();
+    await upstream.close();
+  }
+});
