@@ -238,3 +238,74 @@ review commits, in order:
 This completes the bounded implementation slice for root integration. It does
 not close parent #1 or separate package/upgrade, real-provider/client/platform
 and Owner acceptance gates. Root owns those checks and all tracker/push/PR work.
+
+## Integration and exact release
+
+Root integrated the four ordered worker commits through
+`ff04e56e737fe5efc67bd7d5dcb5a6eacbb7a0f1` as `e2c8d17`, `484f8c4`,
+`e384b49` and `828f21aed8d08ecce3e06657ee2f72a7a7995b9f`. Comparing complete
+trees found only the root selection ledger different; application, test,
+dependency, script and release inputs exactly match the reviewed/tested source.
+Root read all four preserved review reports. The 57,690-byte final gate log has
+SHA-256 `4723d5d94a395199f4707c2f60e715010bb31985b078a7bcb403dc5c104220f1`.
+Its file capture window was 25m31.302s; this is separate from the runner timings
+above, not a separately measured whole-command wall time. An actual process
+audit found no remaining worker runtime/build/test job before root checks began.
+
+Sequential root frozen installation, build, typecheck and lint passed. Turbo
+reported all five build tasks cached (97ms), all nine type tasks cached (12ms),
+and all five package lint tasks cached (12ms). The root Biome check freshly
+checked 214 files in 90ms, with the existing one warning/two informational notices.
+Cached log replay is not fresh build/check execution evidence.
+
+`pnpm release` passed in 79.017s. Root immediately retained the exact archive at
+`release/evidence/t14-261c710/patchbay-0.1.0-darwin-arm64.tar.gz`:
+**261,366,752 bytes**, SHA-256
+`9439d01d704ab02a1be43c19cb869447cc5d400555ccbd9e5309c535f3b66faf`.
+The original/copy size and chunked hash match. Metadata and phase logs are
+`/tmp/patchbay-t14-root-archive.json`, `/tmp/patchbay-t14-root-checks.json` and
+`/tmp/patchbay-t14-root-{install,build,types,lint,release}.log`.
+
+The integrated selected QA files match the exact inspected hashes above.
+Working-tree whitespace checks pass. Baseline-to-final `git diff --check` reports
+only two intentional Markdown two-space hardbreaks at lines 3–4 of the verbatim
+original Spec report; that original is preserved unchanged, with no application
+whitespace findings. Extracted-package and retained-T12 upgrade checks follow
+sequentially and retain their own results.
+
+All **29/29 OpenAPI cases passed against the exact extracted final archive** in
+2.4m (whole extraction/link-check/run/cleanup phase 190.488s). All 1,241 symbolic
+links resolved inside the private extraction. Coverage includes the hydrated
+dashboard/CLI paths, independent credential profiles, exact serialization and
+results, final-DNS live denial, bounded work/shutdown, restart/Owner recovery and
+all three review regressions. The private extraction was removed successfully.
+Raw output is `/tmp/patchbay-t14-root-packaged.log`; phase metadata is
+`/tmp/patchbay-t14-root-public-checks.json`.
+
+The complete **retained-T12-to-T14 launcher/browser/consumer/OpenAPI upgrade
+passed** in 131.168s on its first run. The retained old archive's SHA-256 was
+rechecked as `ac9eb8a7e3db1718273f7bb6f2f2eac6526802af35720d96e8f01206aa35fb5f`.
+The verifier created two independently credentialed MCP Connections, two groups,
+three browser authorizations (including shared client ID), exact legacy history
+and a private consumer CLI profile on the old release. After switching to the
+new launcher, old access/rotating-refresh credentials, IDs and history remained
+usable. The same profile continued through Owner recovery and another server and
+consumer restart without enrollment.
+
+In that same upgraded installation, public management created and imported a
+new explicitly secured OpenAPI Connection. The existing profile discovered and
+called its exact base-path route before and after another restart and Owner
+recovery; the saved adapter, operation security override, encrypted credential,
+tool identity and fingerprint remained intact. Fixture counters recorded exactly
+**seven MCP plus three OpenAPI intended calls**, **zero denied dispatches** and
+**eleven metadata-only history rows**, with no cookies or foreign credentials.
+Legacy rows retained their exact IDs/labels, and request/result canaries were
+absent from Activity. The driver used no controlled clock; expiry/concurrency are
+covered by the separate package cases. No verifier correction or rerun was
+needed. Raw output is `/tmp/patchbay-t14-root-upgrade.log`; the successful private
+upgrade directory was removed. The sequential public-check command exited zero,
+with no owned runtime/build/test process left before the next worker starts.
+
+This verifies #23's bounded implementation and package/upgrade behavior. Actual
+provider/client/platform and Owner acceptance remain their published issues;
+parent #1 remains open. Root owns tracker closure/readback and managed archival.
