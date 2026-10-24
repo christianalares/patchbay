@@ -290,3 +290,92 @@ Final documentation verification passed for six Markdown files and 41 local
 links/anchors, including preserved source-line references. `git diff --check`
 passed. No further application build/test run was needed for this final report-only
 commit; application sources remain identical to the fully tested fix checkpoint.
+
+
+## Root integration and exact-release verification
+
+Root integrated the ordered worker commits as `02736b8`, `c8234cd` and
+`8c0d475ad37284d3c5ad30f02e666f70c2ec1e06`. The only full-tree difference from
+worker handoff `ae0f23fc0bd630167639acd4f1d4bae416dcef52` was the existing
+orchestration ledger. Application, package and release-script trees exactly match
+the fully tested source `2196b1a74b124b3c5fca1870a209b24dc6365152`:
+
+- `apps`: `0002e174b75518a703669c7075d0346bb5dac311`.
+- `packages`: `94f060a38f46d6381bed79d2db2b42e0e78820c9`.
+- `scripts`: `d87e57b19d9de5ca6aeb5c267d521435d017ea1a`.
+
+The complete worker gate log is 66,003 bytes, SHA-256
+`092e874196879c99ceda4df6465250642900239af99d44f4e96663d416d75024`.
+Root read both original reports and both follow-ups verbatim, and independently
+inspected the actual review RED/GREEN and full runtime/cache log. The runtime and
+cache timings above are their reported phase times; no independently measured
+whole-command wall time is claimed. Both worker and root process audits found
+zero owned runtime/build/test candidates before root release work started.
+
+Root sequential frozen installation, build, typecheck and lint passed. Build
+reported 5/5 cached in 111ms; typecheck 9/9 cached in 12ms; lint 5/5 cached in
+12ms plus a fresh whole-repository Biome check of 232 files in 101ms. The one
+warning and two infos predate this issue. Release assembly passed in
+77.409468542 seconds. The exact retained artifact is
+`release/evidence/t16-2196b1a/patchbay-0.1.0-darwin-arm64.tar.gz`,
+**262,105,770 bytes**, SHA-256
+`642c4ec0ba7c4df4729cd6dfb9cfe276bc17f6aed4cab106b628426136bb5caa`.
+It was copied without overwriting earlier evidence and independently size/hash
+checked against the assembled file.
+
+Three public checks ran serially after the complete worker gate and release:
+
+1. All **11 guidance cases passed against the extracted final CLI**, 59.7s
+   reported test time, 110.438038459s measured wrapper time. All 1,241 symbolic
+   links resolve inside the extraction; private extraction cleanup passed.
+2. The retained T15 archive (`t15-c1f4b07`, 261,759,803 bytes, SHA-256
+   `57e81c514b4b67836a51212103d48951edc4c32d2f53cf6ef21977553de39673`)
+   created two independently credentialed MCP Connections, two groups, three
+   browser authorizations, a private consumer profile and an explicitly secured
+   OpenAPI Connection before upgrade. Its old and new launchers exercised exact
+   Connection/tool identities, fingerprints, security selection, credentials,
+   authorization/refresh and complete history through upgrade, server restarts
+   and two Owner recoveries. The same consumer profile continued without another
+   enrollment: **7 MCP plus 4 OpenAPI intended calls, 0 denied dispatches and
+   12 metadata-only history rows**, with no cookies, foreign credentials or
+   private payload canaries disclosed. This first-run check passed in
+   132.828211083s and used no controlled clock.
+3. A separate installation created and authenticated **two same-app independent
+   upstream OAuth grants on the actual old T15 CLI**. After upgrade, guidance
+   exposed each original callback, public client ID, scopes and resource without
+   secrets or issuer/resource requests. The real clock entered the existing
+   proactive refresh margin: exactly one refresh per grant produced independently
+   rotated tokens. Those replacements survived server restart and Owner recovery;
+   the old Owner session was rejected and no consumed refresh token was replayed.
+   This public test passed 1/1 in 46.9s (46.6s case time), 149.466796667s measured
+   extraction/test/cleanup wrapper time. It imported only public HTTP fixture
+   helpers and used extracted old/new CLIs, with no database inspection, internal
+   service mocks or production clock hooks. Its grant/refresh counts belong to
+   this separate installation and are not combined with the preceding verifier.
+
+Release assembly and all three root public verifiers passed on their first
+attempt. Their entire outer driver session `74419` exited 0, all private
+extractions were cleaned up, and the final independent root process audit found
+zero owned runtime/build/test candidates. Earlier development failures remain
+preserved above; these later passes do not erase them.
+
+Root actually viewed both selected final committed QA images again. Desktop is
+1280×720, 99,649 bytes, SHA-256
+`2dfe924b1b2efd3f4742794b09ba9e7303eccf9cef7eb9bc9b123d860e0d01e6`;
+mobile is 390×844, 72,521 bytes, SHA-256
+`b8aa659f42775522b22eba1e353ffbefdb7ebab08604601700113f0bcd4eee24`.
+These top-of-dialog captures demonstrate wrapping and displayed setup state.
+The lower copy/form controls are verified by actual browser interaction and
+clipboard equality, rather than being visible in these captures. This remains
+developer QA, not subjective Owner acceptance.
+
+Root evidence: `/tmp/patchbay-t16-root-integrated-source.json`,
+`/tmp/patchbay-t16-root-checks.json`, `/tmp/patchbay-t16-root-archive.json`,
+`/tmp/patchbay-t16-root-public-checks.json`,
+`/tmp/patchbay-t16-root-process-audit.json` and
+`/tmp/patchbay-t16-root-qa-final-source.json`, with the corresponding
+`root-{install,build,types,lint,release,packaged,upgrade,oauth-upgrade}.log` files.
+All review reports remain separately preserved verbatim. Provider Catalog
+publication/ingestion/application, actual provider accounts and consent, client
+interoperability, platform/cloud lifecycle and Owner acceptance retain their
+published issues. Parent #1 remains open.
