@@ -282,14 +282,11 @@ export async function backupCommand(args: string[]) {
       );
     }
     const client = await managementClient(values);
+    const input = operation === "repairs" ? undefined : await readJsonInput();
     const report =
       operation === "repairs"
         ? await client.request("restore")
-        : await client.request(
-            `restore/${operation?.slice(7)}`,
-            "POST",
-            await readJsonInput(),
-          );
+        : await client.request(`restore/${operation?.slice(7)}`, "POST", input);
     process.stdout.write(
       `${JSON.stringify(report, null, values.json ? undefined : 2)}\n`,
     );
@@ -344,13 +341,18 @@ export async function backupCommand(args: string[]) {
     if (
       password !== undefined &&
       !values["password-stdin"] &&
-      !values["password-file"] &&
-      password !== (await prompt("Confirm new Owner password (hidden): ", true))
+      !values["password-file"]
     ) {
-      throw new OperationError(
-        "INPUT_INVALID",
-        "New Owner passwords do not match.",
+      const confirmation = await prompt(
+        "Confirm new Owner password (hidden): ",
+        true,
       );
+      if (password !== confirmation) {
+        throw new OperationError(
+          "INPUT_INVALID",
+          "New Owner passwords do not match.",
+        );
+      }
     }
     const secret = backupSecretBytes(value);
     const controller = new AbortController();

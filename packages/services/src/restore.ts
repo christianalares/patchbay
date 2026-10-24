@@ -393,9 +393,9 @@ export async function restoreInstallation(options: {
     }
     if (stage && !published) {
       const cleanupPath = stage;
-      const [cleanupError] = await tryCatch(() =>
-        rm(cleanupPath, { recursive: true, force: true }),
-      );
+      const [cleanupError] = await tryCatch(() => {
+        return rm(cleanupPath, { recursive: true, force: true });
+      });
       if (cleanupError) {
         failure = new OperationError(
           "RESTORE_CLEANUP_REQUIRED",

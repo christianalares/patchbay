@@ -38,11 +38,16 @@ import {
   upstreamOAuthSetup,
 } from "./schema.js";
 import { grantSchema, preparedSetupSchema } from "./upstream-oauth-profile.js";
+import {
+  type OAuthSecretBinding,
+  upstreamOAuthCredentialAad,
+  upstreamOAuthCredentialKey,
+} from "./upstream-oauth-secret.js";
 
 function plaintext(
   value: string,
   encryptionKey: Buffer,
-  aad: unknown[],
+  aad: unknown[] | Buffer,
   encoding: "base64" | "base64url",
 ) {
   const parts = z
@@ -68,7 +73,9 @@ function plaintext(
   const decipher = createDecipheriv("aes-256-gcm", encryptionKey, nonce, {
     authTagLength: 16,
   });
-  decipher.setAAD(Buffer.from(JSON.stringify(aad)));
+  decipher.setAAD(
+    Buffer.isBuffer(aad) ? aad : Buffer.from(JSON.stringify(aad)),
+  );
   decipher.setAuthTag(tag);
   return Buffer.concat([decipher.update(encrypted), decipher.final()]);
 }
@@ -185,32 +192,15 @@ export function restoreOAuthValue(
   key: Buffer,
   installationId: string,
   purpose: string,
-  binding: {
-    connectionId: string;
-    issuer: string;
-    appId: string;
-    resource: string;
-    generation: number;
-  },
+  binding: OAuthSecretBinding,
   value: string,
 ) {
-  const encryptionKey = Buffer.from(
-    hkdfSync("sha256", key, installationId, "patchbay-upstream-oauth-v1", 32),
-  );
+  const encryptionKey = upstreamOAuthCredentialKey(key, installationId);
   try {
     const bytes = plaintext(
       value,
       encryptionKey,
-      [
-        "patchbay-upstream-oauth-v1",
-        installationId,
-        purpose,
-        binding.connectionId,
-        binding.issuer,
-        binding.appId,
-        binding.resource,
-        binding.generation,
-      ],
+      upstreamOAuthCredentialAad(installationId, purpose, binding),
       "base64",
     );
     try {
@@ -232,12 +222,13 @@ export function validateRestoreCredentials(
   ).length
     ? db.select().from(restoreHistory).all()
     : [];
-  const archived = (category: string) =>
-    histories
+  const archived = (category: string) => {
+    return histories
       .filter((entry) => entry.category === category)
-      .map((entry) =>
-        camelRestoreRecord(restoreJson(Buffer.from(entry.value))),
-      );
+      .map((entry) => {
+        return camelRestoreRecord(restoreJson(Buffer.from(entry.value)));
+      });
+  };
   const staticKey = Buffer.from(
     hkdfSync(
       "sha256",

@@ -17,8 +17,9 @@ test("retained T22 launcher creates and exports a real installation migrated by 
   );
   test.setTimeout(90_000);
   const launcher = process.env.PATCHBAY_T22_LAUNCHER;
-  const old = (args: string[], input?: string) =>
-    installation.launch(args, false, input, {}, launcher);
+  const old = (args: string[], input?: string) => {
+    return installation.launch(args, false, input, {}, launcher);
+  };
   const upstream = await upstreamFixture();
   try {
     const setup = await old(
@@ -46,10 +47,8 @@ test("retained T22 launcher creates and exports a real installation migrated by 
     ]);
     await original.ready();
     const status = await installation.status();
-    const headers = browserHeaders(
-      installation.url,
-      await login(installation.url),
-    );
+    const ownerCookie = await login(installation.url);
+    const headers = browserHeaders(installation.url, ownerCookie);
     const ids: string[] = [];
     for (const name of ["Private", "Work"]) {
       const created = await fetch(
@@ -69,7 +68,8 @@ test("retained T22 launcher creates and exports a real installation migrated by 
         },
       );
       expect(created.status).toBe(200);
-      ids.push((await created.json()).id);
+      const createdConnection = await created.json();
+      ids.push(createdConnection.id);
     }
     const groupResponse = await fetch(
       `${installation.url}/api/management/v1/access-groups`,
@@ -327,8 +327,8 @@ test("restore retains Owner throttle counters and the original retry window", as
     installation.url,
   ]);
   await server.ready();
-  const signIn = () =>
-    fetch(`${installation.url}/api/auth/sign-in/email`, {
+  const signIn = () => {
+    return fetch(`${installation.url}/api/auth/sign-in/email`, {
       method: "POST",
       headers: browserHeaders(installation.url),
       body: JSON.stringify({
@@ -336,6 +336,7 @@ test("restore retains Owner throttle counters and the original retry window", as
         password: restoreOwnerPassword,
       }),
     });
+  };
   const blocked = await signIn();
   expect(blocked.status).toBe(429);
   await installation.advanceClock(151_000);
@@ -353,8 +354,9 @@ test("restore preserves real applied OpenAPI recipes and cancels a prepared cata
   try {
     const catalog = await h.request("catalog");
     const notion = catalog.body.providers.find(
-      (entry: { origin: string; providerId: string }) =>
-        entry.origin === "bundled" && entry.providerId === "notion",
+      (entry: { origin: string; providerId: string }) => {
+        return entry.origin === "bundled" && entry.providerId === "notion";
+      },
     );
     const input = {
       origin: "bundled",

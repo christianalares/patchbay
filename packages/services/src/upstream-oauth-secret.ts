@@ -14,29 +14,41 @@ export type OAuthSecretBinding = {
   resource: string;
   generation: number;
 };
-export function upstreamOAuthSecretStore(key: Buffer, installationId: string) {
-  const encryptionKey = Buffer.from(
+export function upstreamOAuthCredentialKey(
+  key: Buffer,
+  installationId: string,
+) {
+  return Buffer.from(
     hkdfSync("sha256", key, installationId, "patchbay-upstream-oauth-v1", 32),
   );
-  function aad(purpose: string, binding: OAuthSecretBinding) {
-    return Buffer.from(
-      JSON.stringify([
-        "patchbay-upstream-oauth-v1",
-        installationId,
-        purpose,
-        binding.connectionId,
-        binding.issuer,
-        binding.appId,
-        binding.resource,
-        binding.generation,
-      ]),
-    );
-  }
+}
+export function upstreamOAuthCredentialAad(
+  installationId: string,
+  purpose: string,
+  binding: OAuthSecretBinding,
+) {
+  return Buffer.from(
+    JSON.stringify([
+      "patchbay-upstream-oauth-v1",
+      installationId,
+      purpose,
+      binding.connectionId,
+      binding.issuer,
+      binding.appId,
+      binding.resource,
+      binding.generation,
+    ]),
+  );
+}
+export function upstreamOAuthSecretStore(key: Buffer, installationId: string) {
+  const encryptionKey = upstreamOAuthCredentialKey(key, installationId);
   return {
     encrypt(purpose: string, binding: OAuthSecretBinding, value: unknown) {
       const nonce = randomBytes(12);
       const cipher = createCipheriv("aes-256-gcm", encryptionKey, nonce);
-      cipher.setAAD(aad(purpose, binding));
+      cipher.setAAD(
+        upstreamOAuthCredentialAad(installationId, purpose, binding),
+      );
       const encrypted = Buffer.concat([
         cipher.update(JSON.stringify(value)),
         cipher.final(),
@@ -60,7 +72,9 @@ export function upstreamOAuthSecretStore(key: Buffer, installationId: string) {
         encryptionKey,
         Buffer.from(parts[0], "base64"),
       );
-      decipher.setAAD(aad(purpose, binding));
+      decipher.setAAD(
+        upstreamOAuthCredentialAad(installationId, purpose, binding),
+      );
       decipher.setAuthTag(Buffer.from(parts[2], "base64"));
       const plaintext = Buffer.concat([
         decipher.update(Buffer.from(parts[1], "base64")),

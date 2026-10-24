@@ -417,10 +417,11 @@ export async function validateRestoreDomain(database: Database.Database) {
   }
   for (const setup of db.select().from(upstreamOAuthSetup).all()) {
     if (
-      !connections.some(
-        (saved) =>
-          saved.id === setup.connectionId && saved.credentialType === "oauth",
-      )
+      !connections.some((saved) => {
+        return (
+          saved.id === setup.connectionId && saved.credentialType === "oauth"
+        );
+      })
     ) {
       throw restoreFailure();
     }

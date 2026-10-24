@@ -35,13 +35,9 @@ export const restoreReviewSchema = z.discriminatedUnion("kind", [
 
 export const restoreReviewFormSchema = z.strictObject({
   currentPassword: restoreGroupReviewSchema.shape.currentPassword,
-  confirm: z
-    .boolean()
-    .refine(
-      (value) =>
-        restoreGroupReviewSchema.shape.confirm.safeParse(value).success,
-      "Confirm your review before continuing.",
-    ),
+  confirm: z.boolean().refine((value) => {
+    return restoreGroupReviewSchema.shape.confirm.safeParse(value).success;
+  }, "Confirm your review before continuing."),
   minimumSequence: restoreCatalogReviewSchema.shape.minimumSequence,
   providerFloors: z
     .string()

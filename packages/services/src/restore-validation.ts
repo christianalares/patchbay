@@ -244,12 +244,11 @@ async function validate(input: unknown) {
           "New Owner password required.",
         );
       }
-      if (
-        await verifyPassword({
-          hash: credential.password,
-          password: password ?? "",
-        })
-      ) {
+      const matchesArchivedPassword = await verifyPassword({
+        hash: credential.password,
+        password: password ?? "",
+      });
+      if (matchesArchivedPassword) {
         throw new OperationError(
           "RESTORE_PASSWORD_REUSED",
           "Choose a new password.",
@@ -327,10 +326,11 @@ async function validate(input: unknown) {
                 .select()
                 .from(toolPolicy)
                 .all()
-                .filter(
-                  (policy) =>
-                    policy.groupId === group.id && tools.has(policy.toolId),
-                );
+                .filter((policy) => {
+                  return (
+                    policy.groupId === group.id && tools.has(policy.toolId)
+                  );
+                });
               return {
                 connectionId: grant.connectionId,
                 mode: grant.mode,
@@ -352,12 +352,13 @@ async function validate(input: unknown) {
         const issuer = saved.oauthBinding?.issuer ?? setup?.issuer ?? null;
         const appId = saved.oauthBinding?.appId ?? setup?.appId ?? null;
         const shared = connections
-          .filter(
-            (other) =>
+          .filter((other) => {
+            return (
               other.id !== saved.id &&
               other.oauthBinding?.issuer === issuer &&
-              other.oauthBinding?.appId === appId,
-          )
+              other.oauthBinding?.appId === appId
+            );
+          })
           .map((other) => other.id);
         return {
           id: saved.id,

@@ -121,7 +121,8 @@ test("restore publishes fresh Owner authority beside the original and preserves 
     installation.url,
   ]);
   await server.ready();
-  expect(await installation.status()).toEqual(identity);
+  const restoredStatus = await installation.status();
+  expect(restoredStatus).toEqual(identity);
   for (const [supplied, status] of [
     [password, 401],
     [replacement, 200],
@@ -424,16 +425,17 @@ for (const originMode of ["same", "changed"] as const) {
         headers,
       });
       expect(tested.status).toBe(200);
-      const refreshes = upstream.traffic.filter(
-        (call) =>
+      const refreshes = upstream.traffic.filter((call) => {
+        return (
           call.path === "/token" &&
-          call.body.get("grant_type") === "refresh_token",
-      );
+          call.body.get("grant_type") === "refresh_token"
+        );
+      });
       expect(refreshes).toHaveLength(0);
       expect(
-        upstream.resource.calls.some((call) =>
-          call.authorization?.includes("access-private"),
-        ),
+        upstream.resource.calls.some((call) => {
+          return call.authorization?.includes("access-private");
+        }),
       ).toBe(true);
       const workDenied = await fetch(`${base}/${workConnection.id}/probe`, {
         method: "POST",
@@ -478,7 +480,8 @@ test("old backup and repeated restore invalidate all archived and first-restore 
         }),
       });
       expect(response.status).toBe(200);
-      connections.push(await response.json());
+      const createdConnection = await response.json();
+      connections.push(createdConnection);
     }
     const work = connections[1];
     const probed = await fetch(`${base}/connections/${work.id}/probe`, {
@@ -508,8 +511,9 @@ test("old backup and repeated restore invalidate all archived and first-restore 
       group.resource,
       group.password,
     );
+    const consentPage = await context.newPage();
     const retainedTokens = await retained.enroll(
-      await context.newPage(),
+      consentPage,
       group.resource,
       group.password,
     );
@@ -527,16 +531,13 @@ test("old backup and repeated restore invalidate all archived and first-restore 
       definitionFingerprint: target.definitionFingerprint,
       arguments: { query: "before backup" },
     };
-    expect(
-      (
-        await rpc(
-          group.resource,
-          retainedTokens.access_token,
-          "patchbay.call",
-          args,
-        )
-      ).result,
-    ).toBeDefined();
+    const originalCall = await rpc(
+      group.resource,
+      retainedTokens.access_token,
+      "patchbay.call",
+      args,
+    );
+    expect(originalCall.result).toBeDefined();
     await app.server.stop();
     const archive = join(installation.directory, "old.pby");
     const exported = await installation
@@ -625,22 +626,22 @@ test("old backup and repeated restore invalidate all archived and first-restore 
       removedTokens.access_token,
       retainedTokens.access_token,
     ]) {
-      expect((await initialize(group.resource, token)).status).toBe(401);
+      const archivedInitialization = await initialize(group.resource, token);
+      expect(archivedInitialization.status).toBe(401);
     }
-    expect(
-      (await retained.refresh(retainedTokens.refresh_token, group.resource))
-        .status,
-    ).toBe(401);
-    expect(
-      (
-        await fetch(`${base}/owner`, {
-          headers: { Authorization: `Bearer ${management.token}` },
-        })
-      ).status,
-    ).toBe(401);
-    expect(
-      (await fetch(`${base}/owner`, { headers: app.headers })).status,
-    ).toBe(401);
+    const archivedRefresh = await retained.refresh(
+      retainedTokens.refresh_token,
+      group.resource,
+    );
+    expect(archivedRefresh.status).toBe(401);
+    const archivedManagementResponse = await fetch(`${base}/owner`, {
+      headers: { Authorization: `Bearer ${management.token}` },
+    });
+    expect(archivedManagementResponse.status).toBe(401);
+    const archivedBrowserResponse = await fetch(`${base}/owner`, {
+      headers: app.headers,
+    });
+    expect(archivedBrowserResponse.status).toBe(401);
     const login = await fetch(`${installation.url}/api/auth/sign-in/email`, {
       method: "POST",
       headers: browserHeaders(installation.url),
@@ -712,16 +713,13 @@ test("old backup and repeated restore invalidate all archived and first-restore 
       group.resource,
       enrollment.enrollmentPassword,
     );
-    expect(
-      (
-        await rpc(
-          group.resource,
-          freshTokens.access_token,
-          "patchbay.call",
-          args,
-        )
-      ).result,
-    ).toBeDefined();
+    const repairedCall = await rpc(
+      group.resource,
+      freshTokens.access_token,
+      "patchbay.call",
+      args,
+    );
+    expect(repairedCall.result).toBeDefined();
     expect(
       upstream.calls
         .filter((call) => call.method === "tools/call")
@@ -742,9 +740,11 @@ test("old backup and repeated restore invalidate all archived and first-restore 
       "--dev-consumer-oauth",
     ]);
     await server.ready();
-    expect(
-      (await initialize(group.resource, freshTokens.access_token)).status,
-    ).toBe(200);
+    const restartedInitialization = await initialize(
+      group.resource,
+      freshTokens.access_token,
+    );
+    expect(restartedInitialization.status).toBe(200);
     const refreshed = await fresh.refresh(
       freshTokens.refresh_token,
       group.resource,
@@ -850,20 +850,24 @@ test("old backup and repeated restore invalidate all archived and first-restore 
       "--dev-consumer-oauth",
     ]);
     await secondServer.ready();
-    expect(
-      (await initialize(group.resource, currentTokens.access_token)).status,
-    ).toBe(401);
-    expect(
-      (await fresh.refresh(currentTokens.refresh_token, group.resource)).status,
-    ).toBe(401);
-    expect(
-      (
-        await fetch(`${base}/owner`, {
-          headers: { Authorization: `Bearer ${management2.token}` },
-        })
-      ).status,
-    ).toBe(401);
-    expect((await fetch(`${base}/owner`, { headers })).status).toBe(401);
+    const firstRestoreInitialization = await initialize(
+      group.resource,
+      currentTokens.access_token,
+    );
+    expect(firstRestoreInitialization.status).toBe(401);
+    const firstRestoreRefresh = await fresh.refresh(
+      currentTokens.refresh_token,
+      group.resource,
+    );
+    expect(firstRestoreRefresh.status).toBe(401);
+    const firstRestoreManagementResponse = await fetch(`${base}/owner`, {
+      headers: { Authorization: `Bearer ${management2.token}` },
+    });
+    expect(firstRestoreManagementResponse.status).toBe(401);
+    const firstRestoreBrowserResponse = await fetch(`${base}/owner`, {
+      headers,
+    });
+    expect(firstRestoreBrowserResponse.status).toBe(401);
     await secondServer.stop();
     const currentServer = installation.launch([
       "serve",
@@ -876,9 +880,11 @@ test("old backup and repeated restore invalidate all archived and first-restore 
       "--dev-consumer-oauth",
     ]);
     await currentServer.ready();
-    expect(
-      (await initialize(group.resource, currentTokens.access_token)).status,
-    ).toBe(401);
+    const destinationInitialization = await initialize(
+      group.resource,
+      currentTokens.access_token,
+    );
+    expect(destinationInitialization.status).toBe(401);
     const currentLogin = await fetch(
       `${installation.url}/api/auth/sign-in/email`,
       {
@@ -891,19 +897,18 @@ test("old backup and repeated restore invalidate all archived and first-restore 
     await currentServer.stop();
     const original = app.serve();
     await original.ready();
-    expect(
-      (await initialize(group.resource, retainedTokens.access_token)).status,
-    ).toBe(200);
-    expect(
-      (
-        await rpc(
-          group.resource,
-          retainedTokens.access_token,
-          "patchbay.call",
-          args,
-        )
-      ).result,
-    ).toBeDefined();
+    const originalInitialization = await initialize(
+      group.resource,
+      retainedTokens.access_token,
+    );
+    expect(originalInitialization.status).toBe(200);
+    const originalPreservedCall = await rpc(
+      group.resource,
+      retainedTokens.access_token,
+      "patchbay.call",
+      args,
+    );
+    expect(originalPreservedCall.result).toBeDefined();
     const originalLogin = await fetch(
       `${installation.url}/api/auth/sign-in/email`,
       {
@@ -942,16 +947,13 @@ test("old backup and repeated restore invalidate all archived and first-restore 
         "RESTORE_DESTINATION_EXISTS",
       );
     }
-    expect(
-      (
-        await rpc(
-          group.resource,
-          retainedTokens.access_token,
-          "patchbay.call",
-          args,
-        )
-      ).result,
-    ).toBeDefined();
+    const originalFinalCall = await rpc(
+      group.resource,
+      retainedTokens.access_token,
+      "patchbay.call",
+      args,
+    );
+    expect(originalFinalCall.result).toBeDefined();
     await original.stop();
   } finally {
     await context.close();
@@ -989,11 +991,10 @@ test("restored catalog requires independent trust review higher floors and fresh
     expect(exported.code, exported.stderr).toBe(0);
     const diagnosticDirectory = test.info().outputPath("catalog-backup");
     await mkdir(diagnosticDirectory, { mode: 0o700, recursive: true });
-    await writeFile(
-      join(diagnosticDirectory, "backup.pby"),
-      await readFile(archive),
-      { mode: 0o600 },
-    );
+    const archiveBytes = await readFile(archive);
+    await writeFile(join(diagnosticDirectory, "backup.pby"), archiveBytes, {
+      mode: 0o600,
+    });
     const passwordFile = join(installation.directory, "replacement");
     await writeFile(passwordFile, replacement, { mode: 0o600 });
     const destination = join(installation.directory, "catalog-copy");
@@ -1081,7 +1082,8 @@ test("restored catalog requires independent trust review higher floors and fresh
       { method: "POST", headers, body: "{}" },
     );
     expect(stale.status).toBe(503);
-    expect((await stale.json()).error.code).toBe("CATALOG_ROLLBACK");
+    const staleCatalogBody = await stale.json();
+    expect(staleCatalogBody.error.code).toBe("CATALOG_ROLLBACK");
     await server.stop();
     const reviewedArchive = join(installation.directory, "reviewed-floors.pby");
     const reexported = await installation
@@ -1191,7 +1193,8 @@ test("restored catalog requires independent trust review higher floors and fresh
       `${installation.url}/api/management/v1/restore`,
       { headers },
     );
-    expect((await repaired.json()).catalog.state).toBe("repaired");
+    const repairedReportBody = await repaired.json();
+    expect(repairedReportBody.catalog.state).toBe("repaired");
     await resumed.stop();
   } finally {
     await app.close();

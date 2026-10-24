@@ -60,7 +60,8 @@ test("Owner Settings and CLI expose the same repair report and failed review ret
         );
         expect(granted.status).toBe(200);
         const catalogBase = `${installation.url}/api/management/v1/catalog`;
-        const current = await (await fetch(catalogBase, { headers })).json();
+        const catalogResponse = await fetch(catalogBase, { headers });
+        const current = await catalogResponse.json();
         const input = {
           revision: current.source.revision,
           source: {
@@ -77,12 +78,13 @@ test("Owner Settings and CLI expose the same repair report and failed review ret
           body: JSON.stringify(input),
         });
         expect(preview.status).toBe(200);
+        const sourcePreview = await preview.json();
         const configured = await fetch(`${catalogBase}/source`, {
           method: "POST",
           headers,
           body: JSON.stringify({
             ...input,
-            confirmation: (await preview.json()).confirmation,
+            confirmation: sourcePreview.confirmation,
           }),
         });
         expect(configured.status).toBe(200);
@@ -139,11 +141,19 @@ test("Owner Settings and CLI expose the same repair report and failed review ret
     await group
       .getByLabel("Current Owner password", { exact: true })
       .fill("wrong but valid length password");
+    const confirmation = group.getByRole("checkbox", {
+      name: "I reviewed this group's current policy and the archived snapshot",
+    });
     await group
-      .getByRole("checkbox", {
-        name: "I reviewed this group's current policy and the archived snapshot",
-      })
-      .check();
+      .getByRole("button", { name: "Review group policy", exact: true })
+      .click();
+    await expect(confirmation).toHaveAttribute("aria-invalid", "true");
+    const confirmationErrorId =
+      await confirmation.getAttribute("aria-describedby");
+    await expect(group.locator(`[id="${confirmationErrorId}"]`)).toContainText(
+      "Confirm your review",
+    );
+    await confirmation.check();
     await group
       .getByRole("button", { name: "Review group policy", exact: true })
       .click();

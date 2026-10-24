@@ -64,9 +64,9 @@ export function RecoveryReviewForm({
                     min={0}
                     value={field.state.value}
                     disabled={pending}
-                    onChange={(event) =>
-                      field.handleChange(Number(event.target.value))
-                    }
+                    onChange={(event) => {
+                      return field.handleChange(Number(event.target.value));
+                    }}
                     onBlur={field.handleBlur}
                   />
                   <FieldError
@@ -127,6 +127,8 @@ export function RecoveryReviewForm({
               <div className="flex items-start gap-3">
                 <Checkbox
                   id={`${id}-confirm`}
+                  aria-invalid={field.state.meta.errors.length > 0}
+                  aria-describedby={`${id}-confirm-error`}
                   checked={field.state.value}
                   disabled={pending}
                   onCheckedChange={field.handleChange}
@@ -136,7 +138,10 @@ export function RecoveryReviewForm({
                   {confirmation}
                 </FieldLabel>
               </div>
-              <FieldError errors={field.state.meta.errors} />
+              <FieldError
+                id={`${id}-confirm-error`}
+                errors={field.state.meta.errors}
+              />
             </Field>
           );
         }}

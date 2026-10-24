@@ -1,12 +1,13 @@
-import type { RestoreReport } from "@patchbay/contracts";
 import { useMutation, useSuspenseQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { mutationOptions } from "../../mutations";
 import { modals } from "../../overlays";
-import { queryOptions } from "../../queries";
+import { type QueryOutput, queryOptions } from "../../queries";
 import { RecoveryReviewForm } from "../forms/recovery-review-form";
 import { Button } from "../ui/button";
 import { Card, CardContent } from "../ui/card";
+
+type RestoreReport = NonNullable<QueryOutput["backup"]["status"]["repairs"]>;
 
 function Snapshot({ value }: { value: unknown }) {
   return (
@@ -164,9 +165,11 @@ function ConnectionReview({
         ) : (
           <Button
             variant="link"
-            onClick={() =>
-              modals.pushModal("connectionInspector", { id: connection.id })
-            }
+            onClick={() => {
+              return modals.pushModal("connectionInspector", {
+                id: connection.id,
+              });
+            }}
           >
             Open Connection setup
           </Button>

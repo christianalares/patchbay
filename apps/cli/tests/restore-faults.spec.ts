@@ -161,10 +161,11 @@ test("restore rejects malformed framing and authenticated hostile contents witho
     expect(JSON.parse(result.stderr).error.code, name).toBe(code);
     await expect(access(destination)).rejects.toThrow();
   }
+  const stagingEntries = await readdir(installation.directory);
   expect(
-    (await readdir(installation.directory)).filter((name) =>
-      name.startsWith(".patchbay-restore-"),
-    ),
+    stagingEntries.filter((name) => {
+      return name.startsWith(".patchbay-restore-");
+    }),
   ).toEqual([]);
 });
 
@@ -199,12 +200,12 @@ fs.promises.rename = async (from, to) => {
       { NODE_OPTIONS: `--import ${preload}` },
     );
     await expect
-      .poll(() =>
-        access(entered).then(
+      .poll(() => {
+        return access(entered).then(
           () => true,
           () => false,
-        ),
-      )
+        );
+      })
       .toBe(true);
     const server = installation.launch([
       "serve",
@@ -224,7 +225,8 @@ fs.promises.rename = async (from, to) => {
       expect(JSON.parse(refused.stderr).error.code).toBe(
         "RESTORE_DESTINATION_EXISTS",
       );
-      expect(await installation.status()).toEqual(before);
+      const preservedStatus = await installation.status();
+      expect(preservedStatus).toEqual(before);
       await server.stop();
     } else {
       const refused = await server.result();
@@ -242,7 +244,8 @@ fs.promises.rename = async (from, to) => {
         installation.url,
       ]);
       await resumed.ready();
-      expect((await installation.status()).installationId).toBe(
+      const restoredStatus = await installation.status();
+      expect(restoredStatus.installationId).toBe(
         fixture.identity.installationId,
       );
       await resumed.stop();
@@ -283,9 +286,8 @@ fs.promises.open = async (path, ...args) => { const handle = await open(path, ..
     installation.url,
   ]);
   await server.ready();
-  expect((await installation.status()).installationId).toBe(
-    fixture.identity.installationId,
-  );
+  const publishedStatus = await installation.status();
+  expect(publishedStatus.installationId).toBe(fixture.identity.installationId);
   const login = await fetch(`${installation.url}/api/auth/sign-in/email`, {
     method: "POST",
     headers: browserHeaders(installation.url),
@@ -329,12 +331,12 @@ const scrypt = crypto.scrypt; crypto.scrypt = (...args) => { if (process.send &&
     environment,
   );
   await expect
-    .poll(() =>
-      access(entered).then(
+    .poll(() => {
+      return access(entered).then(
         () => true,
         () => false,
-      ),
-    )
+      );
+    })
     .toBe(true);
   const began = performance.now();
   command.child.kill("SIGTERM");
@@ -342,10 +344,11 @@ const scrypt = crypto.scrypt; crypto.scrypt = (...args) => { if (process.send &&
   expect(cancelled.code).toBe(1);
   expect(performance.now() - began).toBeLessThan(5000);
   await expect(access(destination)).rejects.toThrow();
+  const remainingEntries = await readdir(installation.directory);
   expect(
-    (await readdir(installation.directory)).filter((name) =>
-      name.startsWith(".patchbay-restore-"),
-    ),
+    remainingEntries.filter((name) => {
+      return name.startsWith(".patchbay-restore-");
+    }),
   ).toEqual([]);
 });
 
@@ -420,9 +423,10 @@ test("restore reports private staging cleanup failure without destination succes
   expect(result.stdout).toBe("");
   expect(result.stderr).not.toContain(restoreBackupSecret);
   await expect(access(destination)).rejects.toThrow();
-  const remaining = (await readdir(installation.directory)).filter((name) =>
-    name.startsWith(".patchbay-restore-"),
-  );
+  const cleanupEntries = await readdir(installation.directory);
+  const remaining = cleanupEntries.filter((name) => {
+    return name.startsWith(".patchbay-restore-");
+  });
   expect(remaining).toHaveLength(1);
   const { stat } = await import("node:fs/promises");
   const stage = await stat(join(installation.directory, remaining[0] ?? ""));
@@ -456,12 +460,14 @@ test("the real whole restore deadline terminates a held derivation and cleans pr
   expect(performance.now() - began).toBeLessThan(190_000);
   expect(JSON.parse(result.stderr).error.code).toBe("BACKUP_INVALID");
   await expect(access(destination)).rejects.toThrow();
+  const deadlineEntries = await readdir(installation.directory);
   expect(
-    (await readdir(installation.directory)).filter((name) =>
-      name.startsWith(".patchbay-restore-"),
-    ),
+    deadlineEntries.filter((name) => {
+      return name.startsWith(".patchbay-restore-");
+    }),
   ).toEqual([]);
-  const childPid = Number(await readFile(entered, "utf8"));
+  const enteredPid = await readFile(entered, "utf8");
+  const childPid = Number(enteredPid);
   expect(() => process.kill(childPid, 0)).toThrow();
 });
 
