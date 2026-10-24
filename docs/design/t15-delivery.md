@@ -42,6 +42,8 @@ Genuine sequential RED→GREEN verticals are retained in `/tmp/patchbay-t15-redN
 | 11 | HTTP installation accepted despite no development flag | HTTPS/origin boundary: 1/1, 3.1s |
 | 12 | Disconnect retained configured app credentials | Grant and app erasure: 1/1, 5.0s |
 
+An early omission test title also mentioned missing expiry while only exercising refresh-token omission. The title was corrected and actual missing-expiry coverage was added before checkpoint; the original log is not reinterpreted as proof of an omitted expiry.
+
 `red10.log` is honestly a first-pass supplemental success (duplicate wire Host, 1/1, 3.2s), despite its filename. It is not genuine RED evidence. Other supplemental logs under the same `/tmp/patchbay-t15-` prefix:
 
 | Log | Actual result / behavior |
@@ -101,16 +103,35 @@ This was a read-only source review. I inspected the supplied focused/fault evide
 
 Resolution: credential rejection persistence now requires the exact rejected credential revision; stale probe failures also cannot disable the newer tool observation. New public held-old-token invocation401 and probe403 cases both failed expected200/received503 before the correction, then passed 2/2 in 16.1s after it, including one refresh, unaffected other grant and restart with no replay. Logs `review-race-red.log` / `review-race-green.log`; fix commit `0b464d1`. This is a post-review genuine RED→GREEN pair, separate from the initial verticals. The controlled HTTP fixture gained a bounded held credential rejection, not an application hook.
 
-A later typecheck caught a missing explicit presence guard on that optional fixture control (`review-typecheck.log`); it was corrected before the final review checkpoint. The combined corrected flow/browser/callback/native-gate/old-rejection run passed 6/6 in 37.7s (`review-fixes.log`). Final review-checkpoint typecheck passed 9/9 (8 cached), 478ms, and lint passed 5/5 (4 cached), 146ms (`review-typecheck2.log`, `review-lint2.log`). Exact-delta same-axis followup reports remain pending.
+A later typecheck caught a missing explicit presence guard on that optional fixture control (`review-typecheck.log`); it was corrected before the final review checkpoint. The combined corrected flow/browser/callback/native-gate/old-rejection run passed 6/6 in 37.7s (`review-fixes.log`). Final review-checkpoint typecheck passed 9/9 (8 cached), 478ms, and lint passed 5/5 (4 cached), 146ms (`review-typecheck2.log`, `review-lint2.log`). Both exact-delta followups verified clean, unchanged source `c1f4b070d250ee56452c0838b7bbcbf686924788` against `3ae23a46578b4f89d002a3b1d8371cc696a8a48b`, retaining all original obligations. The [Standards followup](reviews/t15-standards-followup.md) resolves all four documented findings and the duplication heuristic, with zero new findings. The [Spec followup](reviews/t15-spec-followup.md) resolves the credential rejection race, with zero new findings. Both ran only actual-tool read-only inspection and independently confirmed original report preservation. Followups are preserved separately verbatim.
 
-Original totals: Standards four documented findings plus one judgement heuristic; Spec one finding. Followup results remain pending.
+Original totals: Standards four documented findings plus one judgement heuristic; Spec one finding. Followup totals: Standards zero remaining/new; Spec zero remaining/new. No finding is hidden or waived.
 
 ## Final verification
 
-Pending review outcomes and final root `pnpm test`, including cold/fresh-install cache regression. No complete final pass is claimed at this checkpoint.
+Final root `pnpm test` ran after both original reports, fixes, focused verification and both exact-delta followups, against source `c1f4b070d250ee56452c0838b7bbcbf686924788`. Log `/tmp/patchbay-t15-final-test.log`; exec session 88124 completed with **exit code 0**.
+
+- **330/330 runtime cases passed in 28.6m**: all 293 existing cases plus 37 upstream OAuth cases. Turbo: 6/6 successful tasks, 4 cached, 28m33.865s. Runtime tests were executed, not served from test cache.
+- **Cold/fresh-install cache regression passed 1/1**: 26,600.036083ms test, 26,649.820709ms runner. Five build tasks reported MISS and the cold-build public Owner journey passed; after deleting dependencies and build outputs and reinstalling with the frozen lockfile, all five build tasks reported HIT and the public Owner journey passed again. Zero failures, cancellations or skips.
+- Only documentation changed during this gate. No source/build-output jobs overlapped it. No additional runtime verification was needed after the successful complete gate.
+
+Final process audit (`/tmp/patchbay-t15-final-process-audit.log`) found zero surviving worker runtime/build/test processes. Actual tool versions remained Node v24.21.0 and pnpm 12.6.0. Root's separate package/upgrade jobs had not begun. Content/local-link checks and `git diff --check` passed; all four preserved review reports matched their source bytes.
+
+Ordered source/evidence history before the final documentation commit:
+
+1. `3ae23a46578b4f89d002a3b1d8371cc696a8a48b` — independent upstream OAuth feature and selected QA.
+2. `0b464d1d7134caf099d5ce0ae1ad29ab20088b59` — revision-bound stale credential rejection correction and public RED/GREEN races.
+3. `c1f4b070d250ee56452c0838b7bbcbf686924788` — Standards fixes and preserved original reports.
+
+The final documentation commit adds followups and complete checks without changing the tested application source. Its full clean HEAD is reported in the worker handoff rather than self-referenced here.
 
 ## Selected developer QA and limits
 
 Manually inspected the hydrated 1280×720 [desktop confirmation](artifacts/t15-upstream-oauth-desktop.png) and 390×844 [mobile confirmation](artifacts/t15-upstream-oauth-mobile.png), captured to ignored Playwright `testInfo.outputPath` then intentionally copied. Both show unverified identity, selected Connection/resource/scopes, provider coupling and visible confirm/cancel controls without clipping. An earlier desktop capture showed an entrance animation; the retained captures disable animations. This is developer QA, not Owner acceptance.
+
+Retained artifact SHA-256:
+
+- Desktop: `f2ea7c1034bf5e84a4bd3cdd46f6ed0d4429d62f0c2b3a075d7c84d3a6dc72c7` (1280×720, 64,901 bytes).
+- Mobile: `e40c662e934eb320900d07ca9ff3edfa135999d1f8ef8edb8825e3a32045d01b` (390×844, 47,836 bytes).
 
 Controlled OAuth does not establish actual Google/Notion consent, reliable provider account identity, real refresh/revocation families, arbitrary provider compatibility, external TLS infrastructure, consumer-client interoperability, unattended real bots or Owner acceptance. This slice reuses the shared TLS facade; it does not claim a distinct real TLS OAuth-provider trial. The 32-attempt cap is source-enforced but lacks a dedicated public cap test. Root separately owns exact packaged-release and retained-T14→T15 upgrade verification. Parent #1 remains open while those separate agreed criteria remain unmet.
