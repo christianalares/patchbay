@@ -49,4 +49,11 @@ Standards found one P3 missing `inputValidators.catalog.guidance` registration a
 
 The generic response projection now identifies 403 access denial and advises capability/resource review followed by explicit Owner repair; 401 retains credential replacement guidance. Both remain `CONNECTION_REAUTH_REQUIRED`, durably unusable, with no retry, fallback or inference that 403 proves token validity. The fixture now explicitly proves zero subsequent dispatch before deliberately re-confirming its saved copy after grant/capability review. `green-403-review.log` passes the full affected failure/replacement/sibling/lost-result/safe-diagnostics case (1 pass, 6.7 seconds); review-fix typecheck 9/9, lint 5/5 and build 5/5 pass. `generic-auth-review.log` passes five existing OpenAPI/MCP credential-disable/discovery/forbidden/no-replay cases, covering the shared presentation change.
 
-The final same-axis review confirmations, exact complete gate, ordered commits and no-owned-job audit will be recorded before delivery.
+Same-axis exact-delta [Standards follow-up](reviews/t19-standards-followup.md) and [Spec follow-up](reviews/t19-spec-followup.md) at clean `72219b42da43c7e66973cced9fcf5dcb084395ac` resolve both originals with zero new findings; all original obligations were retained. The five generic cases took 22.5 seconds. Reports remain separate and verbatim.
+
+Ordered source commits after the fixed baseline:
+
+1. `8d98a69cdba28a348fea86ff04af701e602f4b81` — release recipe, shared static setup guidance, public tests, seed-impact fixture corrections and initial delivery/QA.
+2. `72219b42da43c7e66973cced9fcf5dcb084395ac` — both review fixes, genuine 403 regression/containment assertions and original reports; final reviewed application/test inputs.
+
+The complete root `pnpm test` gate and no-owned-job audit will be recorded after completion. No package or broad retained-installation upgrade is claimed here.
