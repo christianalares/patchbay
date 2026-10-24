@@ -426,6 +426,11 @@ export async function validateRestoreDomain(database: Database.Database) {
       throw restoreFailure();
     }
   }
+  // Required snapshots must give compatibility guidance before a matching
+  // cached definition can fail its ordinary strict catalog shape validation.
+  for (const saved of db.select().from(connectionCatalog).all()) {
+    validateRestorePin(saved.snapshot);
+  }
   for (const saved of db.select().from(catalogState).all()) {
     const state = restoreCatalogStateSchema.parse(
       parse(
@@ -493,9 +498,6 @@ export async function validateRestoreDomain(database: Database.Database) {
         }
       }
     }
-  }
-  for (const saved of db.select().from(connectionCatalog).all()) {
-    validateRestorePin(saved.snapshot);
   }
   for (const saved of db.select().from(restoreState).all()) {
     if (saved.singleton !== 1) {
