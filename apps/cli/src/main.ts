@@ -43,6 +43,7 @@ async function main() {
   patchbay owner recover --data-dir PATH [--identifier EMAIL] [--yes --password-stdin] [--json]
   patchbay connection create|list|inspect|edit|probe|remove --data-dir PATH --input-stdin [--id UUID] [--json]
   patchbay connection create|list|inspect|edit|probe|remove --profile NAME [--input-stdin] [--id UUID] [--json]
+  patchbay connection import-openapi --profile NAME --id UUID --revision N --document PATH [--json]
   patchbay oauth-client list|register|remove --profile NAME [--input-stdin] [--id CLIENT_ID] [--output NEW_PRIVATE_FILE] [--json]
   patchbay tool-policy inspect|set|classify --profile NAME --connection-id UUID [--group-id UUID] [--tool-id UUID] [--input-stdin] [--json]
   patchbay access-group create|list|inspect|rename|remove|grant|remove-grant|authorizations|revoke-authorization|reveal|reset-access --profile NAME [--input-stdin] [--id UUID] [--connection-id UUID] [--authorization-id ID] [--output NEW_PRIVATE_FILE] [--json]

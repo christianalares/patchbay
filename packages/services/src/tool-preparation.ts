@@ -1,4 +1,5 @@
 import { Worker } from "node:worker_threads";
+import type { ConnectionSettings } from "@patchbay/contracts";
 import { OperationError } from "@patchbay/utils";
 import { z } from "zod";
 
@@ -13,14 +14,41 @@ const preparedToolsSchema = z.array(
   }),
 );
 
+type Validation = {
+  value: unknown;
+  output: boolean;
+  adapter: "remote-mcp" | "openapi";
+};
+type PreparationWork = {
+  tools?: unknown[];
+  targetRevision: number;
+  credentialHeader?: string | null;
+  validation?: Validation | undefined;
+  document?: string;
+  openapi?: {
+    endpoint: string;
+    securityScheme: string;
+    securitySelections: Record<string, string>;
+    credentialType: string;
+    credentialHeader: string | null;
+  };
+};
 let active = 0;
 export function prepareTools(
   tools: unknown[],
   targetRevision: number,
   signal: AbortSignal,
   credentialHeader: string | null,
-  validation?: { value: unknown; output: boolean },
+  validation?: Validation,
 ) {
+  return runPreparation(
+    { tools, targetRevision, credentialHeader, validation },
+    signal,
+  );
+}
+
+function runPreparation(work: PreparationWork, signal: AbortSignal) {
+  const validation = work.validation;
   if (validation) {
     assertValueDepth(validation.value, validation.output);
   }
@@ -35,12 +63,7 @@ export function prepareTools(
   const worker = new Worker(
     new URL("./tool-preparation-worker.js", import.meta.url),
     {
-      workerData: {
-        tools,
-        targetRevision,
-        credentialHeader,
-        validation,
-      },
+      workerData: work,
       resourceLimits: {
         maxOldGenerationSizeMb: 64,
       },
@@ -65,6 +88,19 @@ export function prepareTools(
         return;
       }
 
+      if (
+        typeof value === "object" &&
+        value !== null &&
+        "openapiError" in value
+      ) {
+        reject(
+          new OperationError(
+            "OPENAPI_INVALID",
+            "Description rejected: use unambiguous strict JSON OpenAPI 3.0/3.1 with the supported paths, security and schema profile.",
+          ),
+        );
+        return;
+      }
       const parsed = preparedToolsSchema.safeParse(value);
       if (!parsed.success) {
         reject(invalid());
@@ -112,10 +148,12 @@ export async function validateToolValue(
   value: unknown,
   output: boolean,
   signal: AbortSignal,
+  adapter: "remote-mcp" | "openapi" = "remote-mcp",
 ) {
   const results = await prepareTools([definition], 0, signal, null, {
     value,
     output,
+    adapter,
   });
   if (!results[0]?.available || results[0].valid !== true) {
     throw new OperationError(
@@ -146,4 +184,29 @@ function assertValueDepth(value: unknown, output: boolean) {
       }
     }
   }
+}
+
+export function prepareOpenapi(
+  document: string,
+  settings: ConnectionSettings,
+  targetRevision: number,
+  signal: AbortSignal,
+) {
+  return runPreparation(
+    {
+      document,
+      targetRevision,
+      openapi: {
+        endpoint: settings.endpoint,
+        securityScheme: settings.securityScheme,
+        securitySelections: settings.securitySelections,
+        credentialType: settings.credential.type,
+        credentialHeader:
+          settings.credential.type === "header"
+            ? settings.credential.headerName
+            : null,
+      },
+    },
+    signal,
+  );
 }

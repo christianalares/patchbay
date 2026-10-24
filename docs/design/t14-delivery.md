@@ -1,0 +1,160 @@
+# T14 — Connect an OpenAPI-described service
+
+Issue [#23](https://github.com/christianalares/patchbay/issues/23), under current
+[spec #1](https://github.com/christianalares/patchbay/issues/1),
+[D3](consumer-oauth-contract.md), [D4](tool-policy-contract.md),
+[D5](upstream-profiles-contract.md), [D8](provider-routes-contract.md), and
+ADRs [0014](../adr/0014-group-bound-consumer-oauth.md),
+[0015](../adr/0015-tool-discovery-and-live-dispatch-policy.md),
+[0016](../adr/0016-bounded-upstream-profiles-and-connection-credentials.md).
+
+Fixed baseline `956a1e5121a0c11389d1250cda71167c8ed8a528`; assigned checkout
+`/Users/christian/.codex/worktrees/t14-openapi/patchbay`. Actual zsh/cwd, clean exact
+HEAD, Git, pnpm 12.6.0 and writability were verified first. Effective full access,
+approval never and network access; no escalation. Read the entire standalone
+worker handoff, fresh parent/selected bodies and comments, sole native blocker
+#16 (CLOSED), repository guides/contracts/ADRs and prior delivery records. Applied
+the exact local implement, TDD/workflow/tests/mocking and code-review skills.
+Root owns primary/integration, push, PR/tracker, packaging/upgrade, archival and
+next selection. This worker changes only this bounded issue's checkout.
+
+## Delivered boundary
+
+Named Connections select the existing remote MCP adapter or the new OpenAPI
+adapter. Shared Owner services apply strict JSON descriptions and current
+revision checks behind the raw management upload, dashboard and authenticated
+online/profile/stopped-local CLI. Failed imports leave the working definition
+intact; browser failures retain input. Supported siblings remain available while
+unsupported operations retain safe Owner-visible reasons. No operation is invoked
+by import or probe. [README grammar](../../README.md#openapi-connections) records
+settings, exact operation security overrides, raw upload and CLI forms.
+
+Raw UTF-8 documents have a separate 4 MiB intake. Ordinary management/Start/CLI
+JSON remains 16 KiB. A bounded-worker parser rejects duplicate dictionary keys,
+nonfinite numbers, unpaired surrogates and malformed JSON before ordinary parsing
+could erase evidence. Local reference expansion, OpenAPI 3.0 nullable/exclusive
+normalization, schema allowlisting/compilation, canonicalization and fingerprints
+use the same installation-wide two-worker, 64 MiB, one-second boundary as MCP.
+Workers receive definitions and non-secret setup, never saved credentials or DB
+state. Expanded schemas, combinators, runtime values and responses retain D5's
+byte/node/depth bounds; no unbounded work queue or main-loop schema compilation.
+
+GET/POST/PUT/PATCH/DELETE map declared path/query/header/JSON-body arguments only.
+Unknown members, unsupported serialization, credential shadowing and route escapes
+fail before native dispatch. Exact path keys and uppercase methods define distinct
+upstream identities independently of operationId. Operation metadata and semantic
+schema/mapping/target changes enter fingerprints; UUID/tombstone/approval behavior
+uses the existing observation service. Applied per-operation security selections
+include an explicit no-auth choice; authenticated Connections omit saved secrets
+on those operations. Unsupported/uncovered branches never fall back to no-auth.
+
+Generated requests append paths to the saved base path, use the existing
+DNS/address validation and pinning, bounded wire/decoded response reader and
+single native HTTP(S) request. The same coordinator rechecks current consumer,
+grant, tool/definition, Connection, credential, deadline/cancellation and policy
+revisions after DNS immediately before native handoff. It releases before waiting
+for the response. Denial-first causes zero invocations; dispatch-first work may
+finish once. Redirects, retries, automatic pagination, response-link fetches and
+incoming Owner/consumer/cookie/header passthrough are absent.
+
+Exact status precedes status range and default. Declared JSON (including natural
+scalars/null/arrays), plaintext and empty 204 use the existing MCP projection.
+Missing media/status, malformed/schema-invalid/oversized results and non-2xx
+responses give safe errors with dispatched uncertainty and no partial payload or
+response headers/cookies. Existing credential rejection, admission/cancellation,
+five-second shutdown and metadata-only Activity paths remain shared.
+
+## Genuine public RED → GREEN evidence
+
+Every case uses a built installation with temporary durable state, actual public
+Owner/CLI/browser/OAuth/MCP operations and controlled HTTP fixtures. Assertions
+inspect public responses and fixture method/URL/headers/body/invocation counts;
+there are no private-row assertions, internal service mocks or application-only
+hooks. Final DNS races preload only the external Node DNS boundary.
+
+Logs under `/tmp/patchbay-t14-` preserve these verticals:
+
+- `red1.log` → `green1.log`: OpenAPI settings rejected 400 → imported, granted,
+  browser-enrolled, searched and invoked one exact base-path GET; 1/1, 4.3s.
+- `red2.log` → `green2.log`: duplicate-key import accepted → strict lexical
+  rejection plus retained applied definition; 2/2, 8.1s.
+- `red3.log` → `green3.log`: local reference left tool unavailable → OAS 3.0
+  nullable/exclusive semantics with stable identity and ambiguous-path rejection;
+  3/3, 12.2s.
+- `red4.log` → `green4.log`: POST absent → distinct GET/POST keys, exact repeated
+  and comma query/header/null serialization, zero route-escape/unknown dispatch;
+  4/4, 18.6s.
+- `red5.log` → `green5.log`: protected operation exposed without matching setup →
+  explicit branch/profile isolation for independent Bearer/header Connections;
+  1/1, 5.0s.
+- `red6.log` → `green6.log`: absent CLI flags → authenticated raw-file import and
+  stale-revision guidance; 1/1, 5.3s.
+- `red7.log` → `green7b.log`: absent Connection-type UI → hydrated import with
+  retained failed document; 1/1, 5.9s. `green7.log` records an actual failed attempt:
+  a strict receipt parser rejected extra safe summary fields; the receipt now
+  projects the required identity/revision.
+- `red8.log` → `green8.log`: operation override settings rejected → explicit mixed
+  authenticated/no-auth operations with no saved credential on no-auth; 1/1, 4.5s.
+- `red9.log` → `green9.log`: foreign advertised server accepted → exact configured
+  server authority and quarantined unsupported siblings; 9/9, 40.2s.
+- `red10.log` → `green10.log`: parameter-description change retained Selected
+  approval → stable ID, changed fingerprint and denied stale approval; 1/1, 4.3s.
+- `red11.log` → `focused1.log`: long OpenAPI path discovered but not callable →
+  adapter-specific worker identity validation, preserving MCP's 128-name limit.
+- `red12.log` → `focused2.log`: malformed required flags silently weakened an
+  operation → quarantine without exposing weaker arguments; 25/25, 2.1m.
+- `red13.log` → `final-focused.log`: consumer describe omitted the current output
+  contract → logical output schema and exact status/media schema alternatives;
+  6/6, 27.9s, also covering modern values, long identities and hydrated import.
+
+`focused1.log` passed 23/23 in 1.9m. Supplemental `extra1.log` passed 7/8, 42.7s:
+its reset case used an incorrect fixture URL and parsed the returned HTML. After
+correcting only that harness URL, `extra2.log` passed 7/7 in 42.2s, including all
+five final-DNS mutations, wire/decoded limits, cancellation/shutdown and adversarial
+worker overflow/readiness. No false reset RED or application fix is claimed.
+Additional coverage includes exact/range/default results, no-retry provider/auth
+errors, unknown IDs, read-only classification, dispatch-first completion, separate
+large-document intake, source schema quarantine, same-provider isolation, private
+profiles, stopped CLI, normal restart and local Owner recovery.
+
+Pre-review `checkpoint-focused.log` passed 3/3 in 13.5s, including output describe
+and existing remote MCP compatibility. Typecheck passed 9/9 (4 cached), 3.447s;
+lint passed 5/5 (4 cached), 123ms. Existing baseline lint advice remains unchanged.
+The final import layout build passed; its hydrated browser rerun passed 1/1 in
+6.1s (`qa2.log`). These focused checks do not replace the post-review root gate.
+
+## Inspected dashboard QA
+
+Selected images were copied immediately from ignored Playwright
+`testInfo.outputPath` output and actually inspected with the image tool:
+
+- [Desktop, 1440×1000](artifacts/t14-openapi-desktop.png): readable Connection
+  inspector, exact generated identity, probe state and available actions.
+  SHA-256 `6a36a276c46e12c6f30aa8a07b6a77a7911bce398017a5b6008491656b42f8fe`.
+- [Mobile, 390×844](artifacts/t14-openapi-mobile.png): retained rejected document,
+  safe error, heading/label and both Apply/Cancel actions visible. The textarea
+  scrolls within a bounded height. SHA-256
+  `c6dd51bacb38697b68c2acb40d5c6708bc217b617717b17bc4a0ae1402a98571`.
+
+The first mobile capture exposed an expanding textarea that scrolled the heading
+away and partly clipped Cancel. A consumer-level bounded textarea height fixed
+that actual QA finding; the selected rerun images show the correction. These are
+developer QA, not Owner acceptance.
+
+## Component evidence and acceptance limits
+
+Consulted official [OAS 3.1.1](https://spec.openapis.org/oas/v3.1.1.html),
+[OAS 3.0.4](https://spec.openapis.org/oas/v3.0.4.html),
+[Ajv options](https://ajv.js.org/options.html),
+[Node 24 workers](https://nodejs.org/docs/latest-v24.x/api/worker_threads.html),
+and [shadcn textarea](https://ui.shadcn.com/docs/components/base/textarea).
+Used installed pinned public APIs; the Base UI/Mira textarea was generated through
+installed official shadcn 4.22.1, with no new runtime dependency. Strict document
+parsing is local bounded worker code, not a tolerant parser dependency.
+
+Upstream OAuth #24, catalog/setup/provider journeys #25–#30 and real accounts
+#37/#38 remain separate. Fixtures, CLI/browser developer QA and source checks do
+not establish provider accounts, real client interoperability, cloud reachability,
+packaged platform behavior or Owner acceptance. Root owns separate final-package
+and retained-T12 upgrade evidence. Final review reports, exact source commits,
+selected inspected QA and the complete post-review root gate follow below.

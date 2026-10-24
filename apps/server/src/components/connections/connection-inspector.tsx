@@ -23,7 +23,8 @@ export function ConnectionInspector({ id }: { id: string }) {
         <DialogTitle>{connection?.name ?? "Connection"}</DialogTitle>
         <DialogDescription>
           Saved configuration and the last complete tool observation. Probe
-          sends controlled discovery traffic to this endpoint.
+          sends controlled discovery traffic for MCP; OpenAPI probes validate
+          the applied local description.
         </DialogDescription>
       </DialogHeader>
       {connectionQuery.isPending && <p role="status">Loading Connection…</p>}
@@ -38,7 +39,11 @@ export function ConnectionInspector({ id }: { id: string }) {
               <dd>{connection.providerName}</dd>
             </div>
             <div>
-              <dt className="text-muted-foreground">MCP endpoint</dt>
+              <dt className="text-muted-foreground">
+                {connection.adapter === "openapi"
+                  ? "Service base URL"
+                  : "MCP endpoint"}
+              </dt>
               <dd>{connection.endpoint}</dd>
             </div>
             <div>
@@ -48,8 +53,10 @@ export function ConnectionInspector({ id }: { id: string }) {
             <div>
               <dt className="text-muted-foreground">Profile</dt>
               <dd>
-                {connection.protocolVersion} · {connection.network} ·{" "}
-                {connection.credential.type}
+                {connection.adapter === "openapi"
+                  ? "OpenAPI"
+                  : connection.protocolVersion}{" "}
+                · {connection.network} · {connection.credential.type}
                 {connection.credential.headerName
                   ? ` (${connection.credential.headerName})`
                   : ""}
@@ -84,6 +91,20 @@ export function ConnectionInspector({ id }: { id: string }) {
                       className="break-all rounded-md border p-3"
                     >
                       <span className="font-medium">{tool.name}</span>
+                      {connection.adapter === "openapi" && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            return modals.replaceWithModal(
+                              "openapiSecurityEditor",
+                              { connection, operationKey: tool.name },
+                            );
+                          }}
+                        >
+                          Choose operation security
+                        </Button>
+                      )}
                       <p className="mt-1 text-xs text-muted-foreground">
                         {tool.available ? "Available" : tool.reason}
                       </p>
@@ -111,6 +132,18 @@ export function ConnectionInspector({ id }: { id: string }) {
             </p>
           )}
           <DialogFooter className="flex-wrap">
+            {connection.adapter === "openapi" && (
+              <Button
+                variant="outline"
+                onClick={() => {
+                  return modals.replaceWithModal("openapiImporter", {
+                    connection,
+                  });
+                }}
+              >
+                Import OpenAPI
+              </Button>
+            )}
             <Button
               variant="destructive"
               onClick={() => {

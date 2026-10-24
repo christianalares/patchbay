@@ -29,6 +29,11 @@ export const connectionCredentialSchema = z.discriminatedUnion("type", [
 export const connectionSettingsSchema = z.strictObject({
   name: label,
   providerName: label,
+  adapter: z.enum(["remote-mcp", "openapi"]).default("remote-mcp"),
+  securityScheme: z.string().max(128).default(""),
+  securitySelections: z
+    .record(z.string().max(4096), z.string().max(128))
+    .default({}),
   endpoint: z.url().max(2048),
   network: z.enum(["public", "internal"]),
   allowPlaintextCredentials: z.boolean(),
@@ -124,3 +129,17 @@ export function isReservedUpstreamHeader(name: string) {
     name,
   );
 }
+
+export const openapiImportSchema = connectionIdSchema.extend({
+  revision: z.int().positive(),
+  document: z.string().max(4 * 1024 * 1024),
+});
+
+export const openapiImportReceiptSchema = z.object(
+  openapiImportSchema.pick({ id: true, revision: true }).shape,
+);
+
+export const openapiSecurityChoiceSchema = z.strictObject({
+  operationKey: z.string().min(1).max(4096),
+  scheme: z.string().max(128),
+});

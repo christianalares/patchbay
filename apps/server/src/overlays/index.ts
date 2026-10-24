@@ -6,6 +6,8 @@ import { RemoveAccessGroup } from "../components/access-groups/remove-access-gro
 import { RevokeClientAuthorization } from "../components/access-groups/revoke-client-authorization";
 import { ConnectionEditor } from "../components/connections/connection-editor";
 import { ConnectionInspector } from "../components/connections/connection-inspector";
+import { OpenapiImporter } from "../components/connections/openapi-importer";
+import { OpenapiSecurityEditor } from "../components/connections/openapi-security-editor";
 import { RemoveConnection } from "../components/connections/remove-connection";
 import { ToolPolicyInspector } from "../components/tool-policies/tool-policy-inspector";
 import { AlertDialog } from "../components/ui/alert-dialog";
@@ -20,6 +22,8 @@ export const modals = createPushModal({
     accessGroupEditor: AccessGroupEditor,
     accessGroupInspector: AccessGroupInspector,
     connectionEditor: ConnectionEditor,
+    openapiImporter: OpenapiImporter,
+    openapiSecurityEditor: OpenapiSecurityEditor,
     connectionInspector: ConnectionInspector,
   },
 });

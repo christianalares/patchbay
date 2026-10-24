@@ -90,8 +90,20 @@ export function createTargetFetch(
     start: () => Promise<Response>,
     init?: RequestInit,
   ) => Promise<Response>,
+  operation?: { url: URL; responseProfile: "openapi" },
 ): FetchLike {
-  const target = validateTarget(settings, settings.credential.type !== "none");
+  const base = validateTarget(settings, settings.credential.type !== "none");
+  const target = operation?.url ?? base;
+  if (
+    operation &&
+    (target.origin !== base.origin ||
+      !target.pathname.startsWith(`${base.pathname.replace(/\/$/, "")}/`) ||
+      target.username ||
+      target.password ||
+      target.hash)
+  ) {
+    throw targetDenied();
+  }
   const budget: DiscoveryBudget = {
     wireBytes: 0,
     decodedBytes: 0,
@@ -99,7 +111,11 @@ export function createTargetFetch(
   return async (input, init) => {
     if (
       String(input) !== target.href ||
-      !["POST", "GET", "DELETE"].includes(init?.method ?? "GET")
+      !(
+        operation
+          ? ["GET", "POST", "PUT", "PATCH", "DELETE"]
+          : ["POST", "GET", "DELETE"]
+      ).includes(init?.method ?? "GET")
     ) {
       throw targetDenied();
     }
@@ -148,7 +164,11 @@ export function createTargetFetch(
             },
           },
           (incoming) => {
-            readUpstreamResponse(incoming, budget).then(resolve, reject);
+            readUpstreamResponse(
+              incoming,
+              budget,
+              operation?.responseProfile,
+            ).then(resolve, reject);
           },
         );
         outgoing.on("error", reject);

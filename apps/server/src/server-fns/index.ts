@@ -21,6 +21,8 @@ import {
   managementCredentialIdSchema,
   oauthClientIdSchema,
   oauthClientRegistrationSchema,
+  openapiImportSchema,
+  openapiSecurityChoiceSchema,
   ownerChangeSchema,
   ownerLoginSchema,
   toolClassificationWriteSchema,
@@ -84,6 +86,8 @@ export const inputValidators = {
     probe: connectionIdSchema,
     remove: connectionRemoveSchema,
     form: connectionFormSchema,
+    importOpenapi: openapiImportSchema,
+    securityChoice: openapiSecurityChoiceSchema,
   },
   owner: { setup: browserOwnerSetupSchema, login: ownerLoginSchema },
 };

@@ -4,6 +4,7 @@ import {
   connectionIdSchema,
   connectionSettingsSchema,
   isReservedUpstreamHeader,
+  openapiImportSchema,
 } from "@patchbay/contracts";
 import { isOperationError, OperationError, tryCatch } from "@patchbay/utils";
 import { eq, inArray, sql } from "drizzle-orm";
@@ -18,6 +19,7 @@ import {
   connectionTool,
 } from "./schema.js";
 import { installToolObservation } from "./tool-observations.js";
+import { prepareOpenapi } from "./tool-preparation.js";
 import { validateTarget } from "./upstream-target.js";
 
 export function createConnectionService(
@@ -56,6 +58,9 @@ export function createConnectionService(
   }
   function settingsFrom(saved: typeof connection.$inferSelect) {
     return connectionSettingsSchema.parse({
+      adapter: saved.adapter,
+      securityScheme: saved.securityScheme,
+      securitySelections: saved.securitySelections,
       name: saved.name,
       providerName: saved.providerName,
       endpoint: saved.endpoint,
@@ -98,7 +103,9 @@ export function createConnectionService(
       credential.type === "header" ? credential.headerName : null;
     const bindingChanged =
       existing &&
-      (existing.endpoint !== settings.endpoint ||
+      (existing.adapter !== settings.adapter ||
+        existing.securityScheme !== settings.securityScheme ||
+        existing.endpoint !== settings.endpoint ||
         existing.network !== settings.network ||
         existing.protocolVersion !== settings.protocolVersion ||
         existing.credentialType !== credential.type ||
@@ -116,13 +123,24 @@ export function createConnectionService(
       );
     }
 
-    const targetChanged =
+    const credentialChanged =
       !!bindingChanged ||
       replacing ||
       (existing?.credentialType !== undefined &&
         existing.credentialType !== credential.type);
+    const targetChanged =
+      credentialChanged ||
+      JSON.stringify(existing?.securitySelections ?? {}) !==
+        JSON.stringify(settings.securitySelections);
     const saved = {
       id: existing?.id ?? randomUUID(),
+      openapiDocument:
+        existing?.adapter === settings.adapter
+          ? existing.openapiDocument
+          : null,
+      adapter: settings.adapter,
+      securityScheme: settings.securityScheme,
+      securitySelections: settings.securitySelections,
       name: settings.name,
       providerName: settings.providerName,
       endpoint: settings.endpoint,
@@ -132,14 +150,14 @@ export function createConnectionService(
       credentialType: credential.type,
       headerName,
       credentialStatus:
-        targetChanged || !existing ? "ready" : existing.credentialStatus,
+        credentialChanged || !existing ? "ready" : existing.credentialStatus,
       encryptedCredential:
         credential.type === "none"
           ? null
           : (existing?.encryptedCredential ?? null),
       credentialGeneration:
         (existing?.credentialGeneration ?? 0) +
-        (existing ? (targetChanged ? 1 : 0) : 1),
+        (existing ? (credentialChanged ? 1 : 0) : 1),
       revision: (existing?.revision ?? 0) + 1,
       targetRevision:
         (existing?.targetRevision ?? 0) +
@@ -275,6 +293,45 @@ export function createConnectionService(
         connectionId: id,
       };
     },
+    async importOpenapi(authority: OwnerAuthority, input: unknown) {
+      authority.assert();
+      const parsed = openapiImportSchema.safeParse(input);
+      if (
+        !parsed.success ||
+        Buffer.byteLength(parsed.data.document) > 4 * 1024 * 1024
+      ) {
+        throw new OperationError(
+          "OPENAPI_INVALID",
+          "Supply a strict JSON OpenAPI description of at most 4 MiB.",
+        );
+      }
+      const { id, revision, document } = parsed.data;
+      const saved = assertRevision(id, revision);
+      if (saved.adapter !== "openapi") {
+        throw new OperationError(
+          "OPENAPI_INVALID",
+          "Choose an OpenAPI Connection before importing a description.",
+        );
+      }
+      const tools = await prepareOpenapi(
+        document,
+        settingsFrom(saved),
+        saved.targetRevision,
+        AbortSignal.timeout(10_000),
+      );
+      return coordinator.run(() => {
+        authority.assert();
+        assertRevision(id, revision);
+        db.transaction(() => {
+          db.update(connection)
+            .set({ openapiDocument: document, revision: revision + 1 })
+            .where(eq(connection.id, id))
+            .run();
+          installToolObservation(db, id, tools);
+        });
+        return summary(selected(id));
+      });
+    },
     async probe(authority: OwnerAuthority, id: string) {
       authority.assert();
       const saved = selected(id);
@@ -307,6 +364,14 @@ export function createConnectionService(
           controller.signal.throwIfAborted();
         };
         const [error, tools] = await tryCatch(() => {
+          if (saved.adapter === "openapi") {
+            return prepareOpenapi(
+              saved.openapiDocument ?? "",
+              settings,
+              saved.targetRevision,
+              controller.signal,
+            );
+          }
           return discoverRemoteTools(
             settings,
             secret,

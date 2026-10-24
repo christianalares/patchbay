@@ -71,6 +71,13 @@ export const managementCredential = sqliteTable("management_credential", {
 });
 
 export const connection = sqliteTable("connection", {
+  adapter: text().notNull().default("remote-mcp"),
+  securityScheme: text("security_scheme").notNull().default(""),
+  securitySelections: text("security_selections", { mode: "json" })
+    .$type<Record<string, string>>()
+    .notNull()
+    .default({}),
+  openapiDocument: text("openapi_document"),
   id: text().primaryKey(),
   name: text().notNull(),
   providerName: text("provider_name").notNull(),

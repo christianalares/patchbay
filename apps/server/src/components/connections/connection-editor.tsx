@@ -26,6 +26,9 @@ export function ConnectionEditor({
   );
   const defaults: typeof inputValidators.connections.form._input = connection
     ? {
+        adapter: connection.adapter,
+        securityScheme: connection.securityScheme,
+        securitySelections: connection.securitySelections,
         name: connection.name,
         providerName: connection.providerName,
         endpoint: connection.endpoint,
@@ -37,6 +40,9 @@ export function ConnectionEditor({
         secret: "",
       }
     : {
+        adapter: "remote-mcp",
+        securityScheme: "",
+        securitySelections: {},
         name: "",
         providerName: "",
         endpoint: "",
@@ -57,8 +63,8 @@ export function ConnectionEditor({
           {connection ? "Edit Connection" : "Add Connection"}
         </DialogTitle>
         <DialogDescription>
-          Save a named remote MCP endpoint. Probe tools after saving to check
-          its current availability.
+          Save a named MCP endpoint or OpenAPI service base URL. Import an
+          OpenAPI description from the Connection inspector after saving.
         </DialogDescription>
       </DialogHeader>
       <ConnectionForm

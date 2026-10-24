@@ -2,6 +2,7 @@ import { isOperationError } from "@patchbay/utils";
 
 const failureStatuses: Record<string, 400 | 401 | 403 | 409 | 429 | 503> = {
   INPUT_INVALID: 400,
+  OPENAPI_INVALID: 400,
   OAUTH_CLIENT_IN_USE: 409,
   CLIENT_AUTHORIZATION_UNAVAILABLE: 409,
   TARGET_DENIED: 400,

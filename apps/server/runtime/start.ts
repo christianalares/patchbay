@@ -80,6 +80,64 @@ async function start() {
       }
       await next();
     });
+    app.put(
+      "/api/management/v1/connections/:id/openapi",
+      bodyLimit({
+        maxSize: 4 * 1024 * 1024,
+        onError: (c) => {
+          return c.json(
+            {
+              error: {
+                code: "INPUT_TOO_LARGE",
+                message: "OpenAPI descriptions must be at most 4 MiB.",
+              },
+            },
+            413,
+          );
+        },
+      }),
+      async (c) => {
+        ownerAuth.assertCanonicalHost(
+          c.req.raw.headers,
+          c.env.incoming.rawHeaders,
+        );
+        const { authority } = await ownerAuth.authorizeManagement(
+          c.req.raw.headers,
+          true,
+        );
+        const [error, document] = await tryCatch(async () => {
+          const bytes = await c.req.raw.arrayBuffer();
+          return new TextDecoder("utf-8", {
+            fatal: true,
+            ignoreBOM: true,
+          }).decode(bytes);
+        });
+        if (error) {
+          throw new OperationError(
+            "OPENAPI_INVALID",
+            "Supply a strict UTF-8 JSON OpenAPI description.",
+          );
+        }
+        const parameters = new URL(c.req.url).searchParams;
+        if (
+          [...parameters.keys()].length !== 1 ||
+          parameters.getAll("revision").length !== 1 ||
+          !/^[1-9][0-9]*$/.test(parameters.get("revision") ?? "")
+        ) {
+          throw new OperationError(
+            "INPUT_INVALID",
+            "Supply exactly one current Connection revision.",
+          );
+        }
+        const revision = parameters.get("revision");
+        const saved = await installation.connections.importOpenapi(authority, {
+          id: c.req.param("id"),
+          revision: Number(revision),
+          document,
+        });
+        return c.json(saved);
+      },
+    );
     app.use(
       bodyLimit({
         maxSize: 16_384,

@@ -4,6 +4,7 @@ import { parseArgs } from "node:util";
 import { openInstallation } from "@patchbay/services";
 import { OperationError } from "@patchbay/utils";
 import { managementClient, targetOptions } from "./management-client.js";
+import { readOpenapiDocument } from "./openapi-document.js";
 import { readJsonInput } from "./terminal-input.js";
 
 export async function connectionCommand(args: string[]) {
@@ -18,6 +19,8 @@ export async function connectionCommand(args: string[]) {
       "input-stdin": {
         type: "boolean",
       },
+      document: { type: "string" },
+      revision: { type: "string" },
       id: {
         type: "string",
       },
@@ -50,7 +53,18 @@ export async function connectionCommand(args: string[]) {
     const path = values.id
       ? `connections/${encodeURIComponent(values.id)}`
       : "connections";
-    if (operation === "list" && !values.id) {
+    if (
+      operation === "import-openapi" &&
+      values.id &&
+      values.document &&
+      values.revision
+    ) {
+      const document = await readOpenapiDocument(values.document);
+      result = await client.importOpenapi(
+        `${path}/openapi?revision=${encodeURIComponent(values.revision)}`,
+        document,
+      );
+    } else if (operation === "list" && !values.id) {
       result = await client.request(path);
     } else if (operation === "inspect" && values.id) {
       result = await client.request(path);
@@ -65,7 +79,7 @@ export async function connectionCommand(args: string[]) {
     } else {
       throw new OperationError(
         "COMMAND_INVALID",
-        "Use connection create/list/inspect/edit/probe/remove; writes use --input-stdin and resource operations use --id.",
+        "Use connection create/list/inspect/edit/probe/remove/import-openapi; writes use --input-stdin and resource operations use --id.",
       );
     }
     process.stdout.write(`${JSON.stringify(result)}\n`);
@@ -100,6 +114,22 @@ export async function connectionCommand(args: string[]) {
     const authority = await installation.owner.verifyLocalPassword(
       input.password,
     );
+    if (
+      operation === "import-openapi" &&
+      values.id &&
+      values.document &&
+      values.revision
+    ) {
+      const document = await readOpenapiDocument(values.document);
+      const result = await installation.connections.importOpenapi(authority, {
+        id: values.id,
+        revision: Number(values.revision),
+        document,
+      });
+      process.stdout.write(`${JSON.stringify(result)}\n`);
+      return;
+    }
+
     if (operation === "list") {
       process.stdout.write(
         `${JSON.stringify(installation.connections.list(authority))}\n`,
@@ -153,7 +183,7 @@ export async function connectionCommand(args: string[]) {
     if (operation !== "create" || !("connection" in input)) {
       throw new OperationError(
         "COMMAND_INVALID",
-        "Use connection create, list, inspect, edit, probe or remove with --input-stdin. Inspect/edit/probe/remove require --id; edit/remove require the current revision.",
+        "Use connection create, list, inspect, edit, probe, remove or import-openapi with --input-stdin. Inspect/edit/probe/remove require --id; edit/remove require the current revision.",
       );
     }
 

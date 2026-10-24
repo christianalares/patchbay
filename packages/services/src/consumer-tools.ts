@@ -17,6 +17,7 @@ import { z } from "zod";
 import { pruneActivity } from "./activity.js";
 import { connectionSecretStore } from "./connection-secret.js";
 import type { createConsumerService } from "./consumer.js";
+import { invokeOpenapiTool } from "./openapi-invocation.js";
 import { discoverRemoteTools } from "./remote-mcp.js";
 import {
   accessGroupGrant,
@@ -32,7 +33,7 @@ import {
   effectiveToolPolicy,
   savedToolPolicy,
 } from "./tool-policy.js";
-import { validateToolValue } from "./tool-preparation.js";
+import { prepareOpenapi, validateToolValue } from "./tool-preparation.js";
 
 export type ConsumerToolAuthority = {
   authorizationId: string;
@@ -40,6 +41,11 @@ export type ConsumerToolAuthority = {
   resource: string;
   expiresAt: number;
 };
+const openapiResponsesSchema = z.object({
+  responses: z.array(
+    z.object({ status: z.string(), media: z.string(), schema: z.json() }),
+  ),
+});
 const definitionSchema = z.looseObject({
   name: z.string(),
   title: z.string().optional(),
@@ -171,6 +177,9 @@ export function createConsumerToolService(
   ) {
     const { saved } = permitted(context, id);
     const settings = connectionSettingsSchema.parse({
+      adapter: saved.adapter,
+      securityScheme: saved.securityScheme,
+      securitySelections: saved.securitySelections,
       name: saved.name,
       providerName: saved.providerName,
       endpoint: saved.endpoint,
@@ -193,13 +202,22 @@ export function createConsumerToolService(
       const current = permitted(context, id).saved;
       if (
         current.targetRevision !== saved.targetRevision ||
-        current.credentialGeneration !== saved.credentialGeneration
+        current.credentialGeneration !== saved.credentialGeneration ||
+        (saved.adapter === "openapi" && current.revision !== saved.revision)
       ) {
         throw changed();
       }
       discoverySignal.throwIfAborted();
     };
     const [error, tools] = await tryCatch(() => {
+      if (saved.adapter === "openapi") {
+        return prepareOpenapi(
+          saved.openapiDocument ?? "",
+          settings,
+          saved.targetRevision,
+          discoverySignal,
+        );
+      }
       return discoverRemoteTools(
         settings,
         secret,
@@ -401,6 +419,10 @@ export function createConsumerToolService(
       const definition = definitionSchema.parse(
         JSON.parse(tool?.definition ?? "null"),
       );
+      const responseSchemas =
+        saved.adapter === "openapi"
+          ? openapiResponsesSchema.parse(definition.openapi).responses
+          : undefined;
       return {
         connectionId,
         connectionName: saved.name,
@@ -413,6 +435,7 @@ export function createConsumerToolService(
         ...(definition.outputSchema === undefined
           ? {}
           : { outputSchema: definition.outputSchema }),
+        ...(responseSchemas === undefined ? {} : { responseSchemas }),
         classification: tool
           ? effectiveClassification(tool)
           : { value: "unknown", provenance: "unreviewed" },
@@ -446,9 +469,19 @@ export function createConsumerToolService(
       const definition = definitionSchema.parse(
         JSON.parse(tool.definition ?? "null"),
       );
-      await validateToolValue(definition, args.arguments, false, signal);
+      await validateToolValue(
+        definition,
+        args.arguments,
+        false,
+        signal,
+        prepared.settings.adapter,
+      );
       const [error, result] = await tryCatch(() => {
-        return invokeRemoteTool(
+        const invoke =
+          prepared.saved.adapter === "openapi"
+            ? invokeOpenapiTool
+            : invokeRemoteTool;
+        return invoke(
           prepared.settings,
           prepared.secret,
           definition,
@@ -480,6 +513,8 @@ export function createConsumerToolService(
                     prepared.saved.targetRevision ||
                   current.saved.credentialGeneration !==
                     prepared.saved.credentialGeneration ||
+                  (prepared.saved.adapter === "openapi" &&
+                    current.saved.revision !== prepared.saved.revision) ||
                   current.tool?.observationRevision !==
                     tool.observationRevision ||
                   current.tool.classificationRevision !==

@@ -315,3 +315,69 @@ secure erasure and removal from operator backups are not promised by retention.
 See [ADR 0006](docs/adr/0006-client-controlled-interactive-confirmations.md), the
 [tool contract](docs/design/tool-policy-contract.md) and the
 [T11 delivery record](docs/design/t11-delivery.md) for policy and evidence.
+
+## OpenAPI Connections
+
+Create a Connection with `adapter: "openapi"`, an explicit `endpoint` base URL,
+`network`, plaintext-credential acceptance, and the existing no-auth, Bearer or
+header-key profile. Keep `protocolVersion: "2026-07-28"` in management JSON for
+compatibility; OpenAPI uses HTTP operations instead of MCP negotiation. The
+dashboard offers **Connection type → OpenAPI service**, then **Import OpenAPI**
+in its inspector. Import and probe validate local descriptions without invoking
+an operation.
+
+`securityScheme` selects the exact named security branch shared by operations
+(empty selects no authentication). Optional `securitySelections` maps an exact
+operation key to an explicit override, including `""` for a declared no-auth
+branch. For example:
+
+```json
+{"securityScheme":"Auth","securitySelections":{"[\"openapi\",\"GET\",\"/public\"]":""}}
+```
+
+The inspector's **Choose operation security** action edits one override. CLI
+`connection edit --input-stdin` accepts the same map in its `connection` settings.
+Unavailable/mismatched alternatives never fall back to no authentication. A
+selected no-auth operation sends no saved credential, even on an authenticated
+Connection. Setup changes invalidate observed definitions and approvals; probe
+and review again. Existing credentials are retained only for unchanged credential
+bindings; new endpoints, adapters or credential profiles require replacement.
+
+Import a regular UTF-8 JSON file (maximum **4 MiB**) at the current Connection
+revision:
+
+```sh
+pnpm patchbay connection import-openapi --profile home --id CONNECTION_UUID --revision 2 --document ./service.json --json
+pnpm patchbay connection import-openapi --url https://patchbay.example --id CONNECTION_UUID --revision 2 --document ./service.json --json
+pnpm patchbay connection import-openapi --data-dir "$HOME/.patchbay" --id CONNECTION_UUID --revision 2 --document ./service.json --input-stdin --json < /private/password-input.json
+```
+
+The explicit URL form uses `PATCHBAY_MANAGEMENT_TOKEN`; saved profiles retain their
+existing private, target-bound behavior. Stopped-local input contains the current
+Owner `password`. A successful import returns the safe Connection summary with an
+advanced `revision`, never the raw document or saved secret. Failed imports retain
+the applied description; inspect before explicitly retrying an uncertain result.
+
+The management equivalent is authenticated
+`PUT /api/management/v1/connections/CONNECTION_UUID/openapi?revision=2` with
+`Content-Type: application/json` and the **raw document bytes** as its body. This
+one endpoint has its own 4 MiB limit; ordinary management/Start/CLI JSON remains
+16 KiB. Browser requests retain exact Origin and `X-Patchbay-Request: 1`
+protections. Unknown, duplicate or unsupported descriptions fail safely;
+unsupported individual operations remain visible with an unavailable reason in
+the inspector.
+
+Use strict JSON OpenAPI 3.0.0–3.0.4 or 3.1.0–3.1.2 within the
+[supported upstream profile](docs/design/upstream-profiles-contract.md). Select a
+saved base URL matching a declared server (fixed variables use their defaults).
+YAML, remote/cyclic references, arbitrary extensions, alternate operation servers,
+unsupported schemas/serialization and credential-shadowing headers are refused.
+Operation identity is the exact `JSON.stringify(["openapi", METHOD, path])`,
+independent of `operationId`. The existing Access Group grants, tool policy,
+consumer search/describe/call wrappers and current fingerprints govern invocation.
+Arguments contain only declared `path`, `query`, `headers` and `body` members.
+No hidden pagination, link fetching, redirects or invocation retries occur.
+
+Upstream OAuth, provider setup/catalog journeys and actual Notion/Google account
+acceptance remain their separate issues. Static Bearer credentials do not imply
+OAuth refresh or account verification.

@@ -164,6 +164,7 @@ async function authenticatedRequest(
   path: string,
   method = "GET",
   input?: unknown,
+  document?: string,
 ) {
   const status = await publicStatus(profile.origin);
   if (status.installationId !== profile.installationId) {
@@ -180,7 +181,9 @@ async function authenticatedRequest(
         Authorization: `Bearer ${profile.token}`,
         ...(method !== "GET" ? { "Content-Type": "application/json" } : {}),
       },
-      ...(method === "GET" ? {} : { body: JSON.stringify(input ?? {}) }),
+      ...(method === "GET"
+        ? {}
+        : { body: document ?? JSON.stringify(input ?? {}) }),
       signal: AbortSignal.timeout(15_000),
     });
   });
@@ -204,7 +207,13 @@ async function authenticatedRequest(
         : "MANAGEMENT_FAILED";
     let message =
       "Management operation failed. Check current settings, revision and any required current-password proof.";
-    if (path.startsWith("activity") && code === "INPUT_INVALID") {
+    if (path.includes("/openapi") && code === "OPENAPI_INVALID") {
+      message =
+        "Description rejected. Use strict JSON OpenAPI 3.0/3.1, an unambiguous supported operation/schema profile, and a document file under 4 MiB. Inspect the Connection after importing for quarantined operations.";
+    } else if (code === "CONNECTION_CHANGED") {
+      message =
+        "The Connection changed. Refresh with connection inspect, review the current revision, and retry explicitly.";
+    } else if (path.startsWith("activity") && code === "INPUT_INVALID") {
       message =
         "Activity filters or cursor are invalid. Use activity list --help, keep filters/page size unchanged, or restart pagination.";
     } else if (
@@ -289,6 +298,9 @@ export async function managementClient(flags: TargetFlags) {
     profile = saved;
   }
   return {
+    importOpenapi(path: string, document: string) {
+      return authenticatedRequest(profile, path, "PUT", undefined, document);
+    },
     request(path: string, method = "GET", input?: unknown) {
       return authenticatedRequest(profile, path, method, input);
     },

@@ -15,6 +15,7 @@ export type DiscoveryBudget = {
 export function readUpstreamResponse(
   incoming: IncomingMessage,
   budget: DiscoveryBudget,
+  profile?: "openapi",
 ) {
   return new Promise<Response>((resolve, reject) => {
     const status = incoming.statusCode ?? 500;
@@ -98,7 +99,9 @@ export function readUpstreamResponse(
         const body = new TextDecoder("utf-8", {
           fatal: true,
         }).decode(Buffer.concat(chunks));
-        assertResponseDepth(body, incoming.headers["content-type"]);
+        if (profile !== "openapi") {
+          assertResponseDepth(body, incoming.headers["content-type"]);
+        }
         const headers = new Headers();
         for (const name of [
           "content-type",
@@ -111,10 +114,17 @@ export function readUpstreamResponse(
           }
         }
 
-        return new Response(status === 204 || status === 202 ? null : body, {
-          status,
-          headers,
-        });
+        return new Response(
+          status === 204 ||
+            status === 205 ||
+            (status === 202 && profile !== "openapi")
+            ? null
+            : body,
+          {
+            status,
+            headers,
+          },
+        );
       });
 
       if (error) {

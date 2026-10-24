@@ -9,6 +9,7 @@ import type { connection } from "./schema.js";
 
 type Binding = Pick<
   typeof connection.$inferSelect,
+  | "adapter"
   | "id"
   | "endpoint"
   | "network"
@@ -34,6 +35,7 @@ export function connectionSecretStore(key: Buffer, installationId: string) {
         "patchbay-connection-static-credential-v1",
         installationId,
         binding.id,
+        ...(binding.adapter === "openapi" ? ["openapi"] : []),
         binding.endpoint,
         binding.network,
         binding.protocolVersion,

@@ -3,6 +3,7 @@ import { parentPort, workerData } from "node:worker_threads";
 import { isReservedUpstreamHeader } from "@patchbay/contracts";
 import { tryCatch } from "@patchbay/utils";
 import { Ajv2020 } from "ajv/dist/2020.js";
+import { compileOpenapi } from "./openapi-definition.js";
 
 const schemaKeys = new Set([
   "$schema",
@@ -182,7 +183,28 @@ function prepareSchema(root: unknown, credentialHeader: string | null) {
   }
 
   const prepared = walk(root, 0, new Set(), false);
-  if (Buffer.byteLength(JSON.stringify(prepared)) > 256 * 1024) {
+  const expanded = JSON.stringify(prepared);
+  const pending = [{ value: prepared, depth: 0 }];
+  let expandedNodes = 0;
+  while (pending.length > 0) {
+    const item = pending.pop();
+    if (!item) {
+      break;
+    }
+    expandedNodes += 1;
+    if (expandedNodes > 10_000 || item.depth > 32) {
+      throw new Error("Expanded schema work bound");
+    }
+    if (typeof item.value === "object" && item.value !== null) {
+      for (const value of Object.values(item.value)) {
+        pending.push({ value, depth: item.depth + 1 });
+        if (pending.length > 10_000) {
+          throw new Error("Expanded schema node bound");
+        }
+      }
+    }
+  }
+  if (Buffer.byteLength(expanded) > 256 * 1024) {
     throw new Error("Expanded schema bound");
   }
 
@@ -193,6 +215,17 @@ function prepareSchema(root: unknown, credentialHeader: string | null) {
 }
 
 const input: unknown = workerData;
+if (object(input) && typeof input.document === "string") {
+  const document = input.document;
+  const [error, tools] = await tryCatch(() =>
+    compileOpenapi(document, input.openapi),
+  );
+  if (error) {
+    parentPort?.postMessage({ openapiError: true });
+    process.exit(0);
+  }
+  input.tools = tools;
+}
 if (
   !object(input) ||
   !Array.isArray(input.tools) ||
@@ -200,6 +233,12 @@ if (
 ) {
   throw new Error("Invalid work");
 }
+
+const adapter =
+  typeof input.document === "string" ||
+  (object(input.validation) && input.validation.adapter === "openapi")
+    ? "openapi"
+    : "remote-mcp";
 
 const names = input.tools.map((tool) => {
   return object(tool) ? tool.name : undefined;
@@ -211,7 +250,7 @@ const results = await Promise.all(
       !object(tool) ||
       typeof tool.name !== "string" ||
       tool.name.length < 1 ||
-      tool.name.length > 128 ||
+      tool.name.length > (adapter === "openapi" ? 4096 : 128) ||
       [...tool.name].some((char) => {
         return char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127;
       })
@@ -220,6 +259,9 @@ const results = await Promise.all(
     }
 
     const [error, fingerprint] = await tryCatch(() => {
+      if (typeof tool.unavailableReason === "string") {
+        throw new Error(tool.unavailableReason);
+      }
       if (
         names.filter((name) => {
           return name === tool.name;
@@ -247,9 +289,20 @@ const results = await Promise.all(
         );
       }
 
+      if (
+        adapter === "openapi" &&
+        object(tool.openapi) &&
+        Array.isArray(tool.openapi.responses)
+      ) {
+        for (const response of tool.openapi.responses) {
+          if (object(response) && response.schema !== undefined) {
+            prepareSchema(response.schema, null);
+          }
+        }
+      }
       const manifest = {
         version: 1,
-        adapter: "remote-mcp",
+        adapter,
         tool,
         targetRevision: input.targetRevision,
       };
@@ -262,7 +315,9 @@ const results = await Promise.all(
         available: false,
         fingerprint: null,
         reason:
-          "Unsupported or ambiguous tool definition. Review the upstream schema and required capabilities.",
+          typeof tool.unavailableReason === "string"
+            ? tool.unavailableReason
+            : "Unsupported or ambiguous tool definition. Review the upstream schema and required capabilities.",
       };
     }
 

@@ -55,31 +55,113 @@ export function ConnectionForm({
         }}
       >
         <FieldGroup>
-          {(
-            [
-              ["name", "Connection name"],
-              ["providerName", "Provider name"],
-              ["endpoint", "MCP endpoint"],
-            ] as const
-          ).map(([name, label]) => {
-            return (
-              <form.Field key={name} name={name}>
-                {(field) => {
-                  return (
-                    <OwnerInput
-                      id={`${id}-${name}`}
-                      label={label}
-                      value={field.state.value}
-                      onChange={field.handleChange}
+          <form.Field name="adapter">
+            {(field) => {
+              return (
+                <Field data-invalid={field.state.meta.errors.length > 0}>
+                  <FieldLabel htmlFor={`${id}-adapter`}>
+                    Connection type
+                  </FieldLabel>
+                  <Select
+                    value={field.state.value ?? "remote-mcp"}
+                    onValueChange={(value) => {
+                      if (value) {
+                        field.handleChange(value);
+                      }
+                    }}
+                    disabled={pending}
+                  >
+                    <SelectTrigger
+                      id={`${id}-adapter`}
                       onBlur={field.handleBlur}
-                      errors={field.state.meta.errors}
-                      pending={pending}
-                    />
-                  );
-                }}
-              </form.Field>
-            );
-          })}
+                      aria-invalid={field.state.meta.errors.length > 0}
+                      aria-describedby={`${id}-adapter-error`}
+                      className="w-full"
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="remote-mcp">Remote MCP</SelectItem>
+                      <SelectItem value="openapi">OpenAPI service</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <FieldError
+                    id={`${id}-adapter-error`}
+                    errors={field.state.meta.errors}
+                  />
+                </Field>
+              );
+            }}
+          </form.Field>
+          <form.Subscribe selector={(state) => state.values.adapter}>
+            {(adapter) => {
+              return (
+                <>
+                  {(
+                    [
+                      ["name", "Connection name"],
+                      ["providerName", "Provider name"],
+                      ["endpoint", "MCP endpoint"],
+                    ] as const
+                  ).map(([name, label]) => {
+                    return (
+                      <form.Field key={name} name={name}>
+                        {(field) => {
+                          return (
+                            <OwnerInput
+                              id={`${id}-${name}`}
+                              label={
+                                name === "endpoint" && adapter === "openapi"
+                                  ? "Service base URL"
+                                  : label
+                              }
+                              value={field.state.value}
+                              onChange={field.handleChange}
+                              onBlur={field.handleBlur}
+                              errors={field.state.meta.errors}
+                              pending={pending}
+                            />
+                          );
+                        }}
+                      </form.Field>
+                    );
+                  })}
+                </>
+              );
+            }}
+          </form.Subscribe>
+          <form.Subscribe selector={(state) => state.values.adapter}>
+            {(adapter) => {
+              return adapter === "openapi" ? (
+                <form.Field name="securityScheme">
+                  {(field) => {
+                    return (
+                      <>
+                        <OwnerInput
+                          id={`${id}-security-scheme`}
+                          label="Security scheme key"
+                          value={field.state.value ?? ""}
+                          onChange={field.handleChange}
+                          onBlur={field.handleBlur}
+                          errors={field.state.meta.errors}
+                          pending={pending}
+                          descriptionId={`${id}-security-help`}
+                        />
+                        <p
+                          id={`${id}-security-help`}
+                          className="text-xs text-muted-foreground"
+                        >
+                          Enter the exact security scheme key from the document
+                          for Bearer or header authentication. Leave empty only
+                          to select no authentication.
+                        </p>
+                      </>
+                    );
+                  }}
+                </form.Field>
+              ) : null;
+            }}
+          </form.Subscribe>
           <form.Field name="protocolVersion">
             {(field) => {
               return (

@@ -5,10 +5,16 @@ import type {
   connectionSettingsSchema,
 } from "@patchbay/contracts";
 import {
+  failureSchema,
+  openapiImportReceiptSchema,
+  type openapiImportSchema,
+} from "@patchbay/contracts";
+import { tryCatch } from "@patchbay/utils";
+import {
   type MutationFunctionContext,
   mutationOptions,
 } from "@tanstack/react-query";
-import { unwrapOwnerResult } from "../lib/owner-client";
+import { OwnerRequestError, unwrapOwnerResult } from "../lib/owner-client";
 import { queryOptions } from "../queries";
 import { serverFns } from "../server-fns";
 
@@ -94,6 +100,43 @@ export function remove() {
           headers: requestHeaders,
         });
       });
+    },
+  });
+}
+
+// Raw document intake has its own 4 MiB HTTP boundary; ordinary Start mutations stay at 16 KiB.
+export function importOpenapi() {
+  return mutationOptions({
+    ...mutationDefaults,
+    mutationFn: async (input: typeof openapiImportSchema._input) => {
+      const response = await fetch(
+        `/api/management/v1/connections/${encodeURIComponent(input.id)}/openapi?revision=${input.revision}`,
+        {
+          method: "PUT",
+          headers: { ...requestHeaders, "Content-Type": "application/json" },
+          body: input.document,
+        },
+      );
+      const [parseError, body] = await tryCatch(
+        (): Promise<unknown> => response.json(),
+      );
+      const failure = failureSchema.safeParse(body);
+      if (!response.ok || parseError) {
+        throw new OwnerRequestError(
+          failure.success ? failure.data.error.code : "OPERATION_FAILED",
+          failure.success
+            ? failure.data.error.message
+            : "Import could not be confirmed. Inspect the Connection before retrying.",
+        );
+      }
+      const parsed = openapiImportReceiptSchema.safeParse(body);
+      if (!parsed.success) {
+        throw new OwnerRequestError(
+          "OPERATION_FAILED",
+          "Import could not be confirmed. Inspect the Connection before retrying.",
+        );
+      }
+      return parsed.data;
     },
   });
 }
