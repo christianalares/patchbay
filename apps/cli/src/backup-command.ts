@@ -11,7 +11,7 @@ import {
 } from "@patchbay/services";
 import { OperationError, tryCatch } from "@patchbay/utils";
 import { managementClient } from "./management-client.js";
-import { prompt } from "./terminal-input.js";
+import { prompt, readJsonInput } from "./terminal-input.js";
 
 async function privateParent(path: string, failure: OperationError) {
   const parentPath = dirname(resolve(path));
@@ -245,6 +245,7 @@ export async function backupCommand(args: string[]) {
       output: { type: "string" },
       input: { type: "string" },
       yes: { type: "boolean" },
+      "input-stdin": { type: "boolean" },
       origin: { type: "string" },
       url: { type: "string" },
       profile: { type: "string" },
@@ -257,12 +258,50 @@ export async function backupCommand(args: string[]) {
       json: { type: "boolean" },
     },
   });
+  if (
+    ["repairs", "review-group", "review-connection", "review-catalog"].includes(
+      operation ?? "",
+    )
+  ) {
+    if (
+      values["data-dir"] ||
+      values.input ||
+      values.output ||
+      values.origin ||
+      values.yes ||
+      values["backup-secret-stdin"] ||
+      values["backup-secret-file"] ||
+      values["password-stdin"] ||
+      values["password-file"] ||
+      (operation === "repairs" && values["input-stdin"]) ||
+      (operation !== "repairs" && !values["input-stdin"])
+    ) {
+      throw new OperationError(
+        "INPUT_INVALID",
+        "Start the restored installation and enroll a fresh Management Credential. Use backup repairs or backup review-group/review-connection/review-catalog --input-stdin with the exact password-checked recovery input.",
+      );
+    }
+    const client = await managementClient(values);
+    const report =
+      operation === "repairs"
+        ? await client.request("restore")
+        : await client.request(
+            `restore/${operation?.slice(7)}`,
+            "POST",
+            await readJsonInput(),
+          );
+    process.stdout.write(
+      `${JSON.stringify(report, null, values.json ? undefined : 2)}\n`,
+    );
+    return;
+  }
   if (operation === "restore") {
     if (
       !values.input ||
       !values["data-dir"] ||
       !values.origin ||
       values.output ||
+      values["input-stdin"] ||
       values.url ||
       values.profile ||
       values["cli-dir"] ||
@@ -302,6 +341,17 @@ export async function backupCommand(args: string[]) {
               true,
             )
           : undefined;
+    if (
+      password !== undefined &&
+      !values["password-stdin"] &&
+      !values["password-file"] &&
+      password !== (await prompt("Confirm new Owner password (hidden): ", true))
+    ) {
+      throw new OperationError(
+        "INPUT_INVALID",
+        "New Owner passwords do not match.",
+      );
+    }
     const secret = backupSecretBytes(value);
     const controller = new AbortController();
     const abort = () => controller.abort();
@@ -317,7 +367,9 @@ export async function backupCommand(args: string[]) {
         secret,
         signal: controller.signal,
       });
-      process.stdout.write(`${JSON.stringify(report)}\n`);
+      process.stdout.write(
+        `${JSON.stringify(report, null, values.json ? undefined : 2)}\n`,
+      );
     } finally {
       clearTimeout(timer);
       secret.fill(0);
@@ -329,6 +381,9 @@ export async function backupCommand(args: string[]) {
   const local = values["data-dir"] !== undefined;
   if (
     operation !== "export" ||
+    values.input ||
+    values.yes ||
+    values["input-stdin"] ||
     !values.output ||
     (local &&
       (values.url ||

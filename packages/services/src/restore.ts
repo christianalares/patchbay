@@ -13,6 +13,7 @@ import {
 } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { restoreReportSchema } from "@patchbay/contracts";
 import { OperationError, tryCatch } from "@patchbay/utils";
 import { backupOrigin, deriveKey, maxBackupBytes } from "./backup.js";
 import { acquireInstallationLock } from "./installation-lock.js";
@@ -158,6 +159,8 @@ export async function restoreInstallation(options: {
   let release: (() => void) | undefined;
   let published = false;
   let derived: Buffer | undefined;
+  let result: typeof restoreReportSchema._output | undefined;
+  let failure: OperationError | undefined;
   try {
     const info = await input.stat();
     const inputParent = await lstat(dirname(resolve(options.input)));
@@ -209,6 +212,8 @@ export async function restoreInstallation(options: {
     signal.throwIfAborted();
     stage = await mkdtemp(join(destination.parentPath, ".patchbay-restore-"));
     release = await acquireInstallationLock(stage);
+    const stagedIdentity = await lstat(stage);
+    const stagedLock = await lstat(join(stage, "installation-lock.sqlite"));
     derived = await deriveKey(secret, header.subarray(12, 28), signal);
     const tag = Buffer.alloc(16);
     await input.read(tag, 0, 16, info.size - 16);
@@ -241,7 +246,7 @@ export async function restoreInstallation(options: {
     derived = undefined;
     signal.throwIfAborted();
     const payload = await open(plaintext, "r");
-    let manifest;
+    let manifest: typeof restoreManifestSchema._output;
     try {
       const prefix = Buffer.alloc(4);
       await payload.read(prefix, 0, 4, 0);
@@ -303,9 +308,10 @@ export async function restoreInstallation(options: {
     }
     await validateChild(stage, manifest, origin, options.password, signal);
     const reportFile = await open(join(stage, "restore-report.json"), "r");
-    let report;
+    let report: typeof restoreReportSchema._output;
     try {
-      report = restoreJson(await reportFile.readFile());
+      const reportBytes = await reportFile.readFile();
+      report = restoreReportSchema.parse(restoreJson(reportBytes));
     } finally {
       await reportFile.close();
     }
@@ -340,46 +346,66 @@ export async function restoreInstallation(options: {
     const final = await lstat(destination.path);
     if (
       !final.isDirectory() ||
+      final.ino !== stagedIdentity.ino ||
+      final.dev !== stagedIdentity.dev ||
       final.uid !== process.getuid?.() ||
       (final.mode & 0o077) !== 0
     ) {
       throw restoreFailure();
     }
+    const finalLock = await lstat(
+      join(destination.path, "installation-lock.sqlite"),
+    );
+    if (finalLock.ino !== stagedLock.ino || finalLock.dev !== stagedLock.dev) {
+      throw restoreFailure();
+    }
     signal.throwIfAborted();
-    return report;
+    result = report;
   } catch (error) {
     if (published) {
-      throw new OperationError(
+      failure = new OperationError(
         "RESTORE_PUBLICATION_UNCONFIRMED",
         "The complete restored directory may already be published. Preserve it and inspect with a normal locked start, status and new Owner login. Retry refuses existing destinations; do not overwrite or run both installations.",
       );
-    }
-    if (
+    } else if (
       error instanceof Error &&
       "code" in error &&
-      (error.code === "EEXIST" || error.code === "ENOTEMPTY")
+      ["EEXIST", "ENOTEMPTY"].includes(String(error.code))
     ) {
-      throw destinationExists();
+      failure = destinationExists();
+    } else {
+      failure = error instanceof OperationError ? error : restoreFailure();
     }
-    if (error instanceof OperationError) {
-      throw error;
-    }
-    throw restoreFailure();
   } finally {
     derived?.fill(0);
-    await input.close();
-    release?.();
+    const [inputError] = await tryCatch(() => input.close());
+    const [lockError] = await tryCatch(() => release?.());
+    if (inputError || lockError) {
+      failure = published
+        ? new OperationError(
+            "RESTORE_PUBLICATION_UNCONFIRMED",
+            "A complete restored directory may already be published. Preserve it and inspect with a normal locked start and new Owner login before choosing another absent destination.",
+          )
+        : (failure ?? restoreFailure());
+    }
     if (stage && !published) {
       const cleanupPath = stage;
-      const [error] = await tryCatch(() =>
+      const [cleanupError] = await tryCatch(() =>
         rm(cleanupPath, { recursive: true, force: true }),
       );
-      if (error) {
-        throw new OperationError(
+      if (cleanupError) {
+        failure = new OperationError(
           "RESTORE_CLEANUP_REQUIRED",
           "A private unadopted restore staging directory may contain plaintext. Inspect and remove it as the owning account; no destination success is confirmed.",
         );
       }
     }
   }
+  if (failure) {
+    throw failure;
+  }
+  if (!result) {
+    throw restoreFailure();
+  }
+  return result;
 }

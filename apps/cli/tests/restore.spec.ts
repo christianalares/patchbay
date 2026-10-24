@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { catalogHarness, definition } from "./catalog.js";
 import { controlledClient } from "./consumer-client.js";
 import { consumerInstallation, initialize } from "./consumer-installation.js";
-import { expect, test } from "./installation.js";
+import { createInstallation, expect, test } from "./installation.js";
 import { browserHeaders, identifier, issue, password } from "./management.js";
 import { damageSnapshot, transformArtifact } from "./restore-artifact.js";
 import { upstreamFixture } from "./upstream.js";
@@ -144,244 +144,311 @@ test("restore publishes fresh Owner authority beside the original and preserves 
   expect(login.status).toBe(200);
 });
 
-test("restored OAuth grants and pending callbacks remain inert until fresh independent consent", async ({
-  installation,
-}) => {
-  test.setTimeout(120_000);
-  const upstream = await upstreamOAuthFixture();
-  upstream.controls.uniqueTokens = true;
-  try {
-    const app = await consumerInstallation(installation);
-    await app.server.stop();
-    const original = installation.serve([
-      "--origin",
-      installation.url,
-      "--dev-consumer-oauth",
-      "--dev-upstream-oauth",
-    ]);
-    await original.ready();
-    const privateConnection = await connectUpstream(
-      installation,
-      app.headers,
-      upstream,
-      "private",
-    );
-    const workConnection = await connectUpstream(
-      installation,
-      app.headers,
-      upstream,
-      "work",
-    );
-    const base = `${installation.url}/api/management/v1/connections`;
-    const pendingResponse = await fetch(
-      `${base}/${privateConnection.id}/oauth/start`,
-      {
-        method: "POST",
-        headers: app.headers,
-        body: JSON.stringify({ revision: privateConnection.revision }),
-      },
-    );
-    expect(pendingResponse.status).toBe(200);
-    const pending = await pendingResponse.json();
-    const oldFlow = pendingResponse.headers
-      .getSetCookie()
-      .map((value) => value.split(";")[0])
-      .join("; ");
-    const oldCallback = await upstream.callback(pending.authorizationUrl);
-    await original.stop();
-    const archive = join(installation.directory, "oauth.pby");
-    const exported = await installation
-      .launch(
-        [
-          "backup",
-          "export",
-          "--data-dir",
-          installation.dataDir,
-          "--output",
-          archive,
-          "--backup-secret-stdin",
-        ],
-        false,
-        backupSecret,
-      )
-      .result();
-    expect(exported.code, exported.stderr).toBe(0);
-    upstream.revokeAccount("private");
-    upstream.revokeAccount("work");
-    const priorTraffic = upstream.traffic.length;
-    const passwordFile = join(installation.directory, "replacement");
-    await writeFile(passwordFile, replacement, { mode: 0o600 });
-    const destination = join(installation.directory, "oauth-copy");
-    const restored = await installation
-      .launch(
-        [
-          "backup",
-          "restore",
-          "--input",
-          archive,
-          "--data-dir",
-          destination,
-          "--origin",
-          installation.url,
-          "--backup-secret-stdin",
-          "--password-file",
-          passwordFile,
-          "--yes",
-          "--json",
-        ],
-        false,
-        backupSecret,
-      )
-      .result();
-    expect(restored.code, restored.stderr).toBe(0);
-    const report = JSON.parse(restored.stdout);
-    expect(report.connections).toHaveLength(2);
-    expect(report.connections[0].coupling).toMatch(
-      /Known same issuer\/app Connections: [a-f0-9-]+/,
-    );
-    const server = installation.launch([
-      "serve",
-      "--data-dir",
-      destination,
-      "--port",
-      String(installation.port),
-      "--origin",
-      installation.url,
-      "--dev-consumer-oauth",
-      "--dev-upstream-oauth",
-    ]);
-    await server.ready();
-    const login = await fetch(`${installation.url}/api/auth/sign-in/email`, {
-      method: "POST",
-      headers: browserHeaders(installation.url),
-      body: JSON.stringify({ email: identifier, password: replacement }),
-    });
-    expect(login.status).toBe(200);
-    const cookie = login.headers
-      .getSetCookie()
-      .map((value) => value.split(";")[0])
-      .join("; ");
-    const headers = browserHeaders(installation.url, cookie);
-    const old = await fetch(
-      `${oldCallback.origin}${oldCallback.pathname}/complete`,
-      {
-        method: "POST",
-        headers: browserHeaders(installation.url, `${cookie}; ${oldFlow}`),
-        body: JSON.stringify({ query: oldCallback.search }),
-      },
-    );
-    expect(old.status).not.toBe(200);
-    for (const saved of [privateConnection, workConnection]) {
-      const denied = await fetch(`${base}/${saved.id}/probe`, {
-        method: "POST",
-        headers,
-      });
-      expect(denied.status).toBe(409);
-    }
-    expect(upstream.traffic).toHaveLength(priorTraffic);
-    expect(upstream.resource.calls).toHaveLength(0);
-    const repair = report.connections.find(
-      (entry: { id: string }) => entry.id === privateConnection.id,
-    );
-    const review = await fetch(
-      `${installation.url}/api/management/v1/restore/connection`,
-      {
-        method: "POST",
-        headers,
-        body: JSON.stringify({
-          id: privateConnection.id,
-          revision: privateConnection.revision,
-          endpoint: repair.endpoint,
-          network: repair.network,
-          account: repair.account,
-          resource: repair.resource,
-          currentPassword: replacement,
-          confirm: true,
-        }),
-      },
-    );
-    expect(review.status).toBe(200);
-    async function consent() {
-      const started = await fetch(
+for (const originMode of ["same", "changed"] as const) {
+  test(`restored OAuth grants and pending callbacks remain inert until fresh independent consent at ${originMode} origin`, async ({
+    installation,
+  }) => {
+    test.setTimeout(120_000);
+    const destinationInstallation =
+      originMode === "changed" ? await createInstallation() : installation;
+    const upstream = await upstreamOAuthFixture();
+    upstream.controls.uniqueTokens = true;
+    try {
+      const app = await consumerInstallation(installation);
+      await app.server.stop();
+      const original = installation.serve([
+        "--origin",
+        installation.url,
+        "--dev-consumer-oauth",
+        "--dev-upstream-oauth",
+      ]);
+      await original.ready();
+      const originalGroup = await app.group("Origin review");
+      const privateConnection = await connectUpstream(
+        installation,
+        app.headers,
+        upstream,
+        "private",
+      );
+      let privateRevision = privateConnection.revision;
+      const workConnection = await connectUpstream(
+        installation,
+        app.headers,
+        upstream,
+        "work",
+      );
+      let base = `${installation.url}/api/management/v1/connections`;
+      const pendingResponse = await fetch(
         `${base}/${privateConnection.id}/oauth/start`,
         {
           method: "POST",
-          headers,
-          body: JSON.stringify({ revision: privateConnection.revision }),
+          headers: app.headers,
+          body: JSON.stringify({ revision: privateRevision }),
         },
       );
-      expect(started.status).toBe(200);
-      const attempt = await started.json();
-      const flow = started.headers
+      expect(pendingResponse.status).toBe(200);
+      const pending = await pendingResponse.json();
+      const oldFlow = pendingResponse.headers
         .getSetCookie()
         .map((value) => value.split(";")[0])
         .join("; ");
-      const callback = await upstream.callback(attempt.authorizationUrl);
-      const boundHeaders = browserHeaders(
-        installation.url,
-        `${cookie}; ${flow}`,
+      const oldCallback = await upstream.callback(pending.authorizationUrl);
+      await original.stop();
+      const archive = join(installation.directory, "oauth.pby");
+      const exported = await installation
+        .launch(
+          [
+            "backup",
+            "export",
+            "--data-dir",
+            installation.dataDir,
+            "--output",
+            archive,
+            "--backup-secret-stdin",
+          ],
+          false,
+          backupSecret,
+        )
+        .result();
+      expect(exported.code, exported.stderr).toBe(0);
+      upstream.revokeAccount("private");
+      upstream.revokeAccount("work");
+      const priorTraffic = upstream.traffic.length;
+      const passwordFile = join(installation.directory, "replacement");
+      await writeFile(passwordFile, replacement, { mode: 0o600 });
+      const destination = join(installation.directory, "oauth-copy");
+      const restored = await installation
+        .launch(
+          [
+            "backup",
+            "restore",
+            "--input",
+            archive,
+            "--data-dir",
+            destination,
+            "--origin",
+            destinationInstallation.url,
+            "--backup-secret-stdin",
+            "--password-file",
+            passwordFile,
+            "--yes",
+            "--json",
+          ],
+          false,
+          backupSecret,
+        )
+        .result();
+      expect(restored.code, restored.stderr).toBe(0);
+      base = `${destinationInstallation.url}/api/management/v1/connections`;
+      const report = JSON.parse(restored.stdout);
+      expect(report.changedOrigin).toBe(originMode === "changed");
+      expect(report.connections[0].oldCallback).toContain(installation.url);
+      expect(report.connections[0].newCallback).toContain(
+        destinationInstallation.url,
       );
-      const staged = await fetch(
-        `${callback.origin}${callback.pathname}/complete`,
+      expect(report.connections).toHaveLength(2);
+      expect(report.connections[0].coupling).toMatch(
+        /Known same issuer\/app Connections: [a-f0-9-]+/,
+      );
+      const server = destinationInstallation.launch([
+        "serve",
+        "--data-dir",
+        destination,
+        "--port",
+        String(destinationInstallation.port),
+        "--origin",
+        destinationInstallation.url,
+        "--dev-consumer-oauth",
+        "--dev-upstream-oauth",
+      ]);
+      await server.ready();
+      const discovery = await fetch(
+        `${destinationInstallation.url}/.well-known/oauth-authorization-server/oauth`,
+      );
+      expect(discovery.status).toBe(200);
+      const issuerMetadata = await discovery.json();
+      expect(issuerMetadata.issuer).toBe(
+        `${destinationInstallation.url}/oauth`,
+      );
+      const resource = await fetch(
+        `${destinationInstallation.url}/.well-known/oauth-protected-resource/mcp/${originalGroup.id}`,
+      );
+      expect(resource.status).toBe(200);
+      const resourceMetadata = await resource.json();
+      expect(resourceMetadata.resource).toBe(
+        `${destinationInstallation.url}/mcp/${originalGroup.id}`,
+      );
+      expect(resourceMetadata.authorization_servers).toEqual([
+        `${destinationInstallation.url}/oauth`,
+      ]);
+      const login = await fetch(
+        `${destinationInstallation.url}/api/auth/sign-in/email`,
         {
           method: "POST",
-          headers: boundHeaders,
-          body: JSON.stringify({ query: callback.search }),
+          headers: browserHeaders(destinationInstallation.url),
+          body: JSON.stringify({ email: identifier, password: replacement }),
         },
       );
-      return { staged, boundHeaders };
-    }
-    upstream.controls.tokenMode = "invalid";
-    const failed = await consent();
-    expect(failed.staged.status).not.toBe(200);
-    const noFallback = await fetch(`${base}/${privateConnection.id}/probe`, {
-      method: "POST",
-      headers,
-    });
-    expect(noFallback.status).toBe(409);
-    upstream.controls.tokenMode = "normal";
-    const fresh = await consent();
-    expect(fresh.staged.status).toBe(200);
-    const staged = await fresh.staged.json();
-    const applied = await fetch(
-      `${base}/${privateConnection.id}/oauth/confirm`,
-      {
+      expect(login.status).toBe(200);
+      const cookie = login.headers
+        .getSetCookie()
+        .map((value) => value.split(";")[0])
+        .join("; ");
+      const headers = browserHeaders(destinationInstallation.url, cookie);
+      const old = await fetch(
+        `${destinationInstallation.url}${oldCallback.pathname}/complete`,
+        {
+          method: "POST",
+          headers: browserHeaders(
+            destinationInstallation.url,
+            `${cookie}; ${oldFlow}`,
+          ),
+          body: JSON.stringify({ query: oldCallback.search }),
+        },
+      );
+      expect(old.status).not.toBe(200);
+      for (const saved of [privateConnection, workConnection]) {
+        const denied = await fetch(`${base}/${saved.id}/probe`, {
+          method: "POST",
+          headers,
+        });
+        expect(denied.status).toBe(409);
+      }
+      expect(upstream.traffic).toHaveLength(priorTraffic);
+      expect(upstream.resource.calls).toHaveLength(0);
+      const repair = report.connections.find(
+        (entry: { id: string }) => entry.id === privateConnection.id,
+      );
+      const review = await fetch(
+        `${destinationInstallation.url}/api/management/v1/restore/connection`,
+        {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            id: privateConnection.id,
+            revision: privateRevision,
+            endpoint: repair.endpoint,
+            network: repair.network,
+            account: repair.account,
+            resource: repair.resource,
+            oauthSetup: repair.oauthSetup,
+            currentPassword: replacement,
+            confirm: true,
+          }),
+        },
+      );
+      expect(review.status).toBe(200);
+      if (originMode === "changed") {
+        const oldSetup = await fetch(
+          `${base}/${privateConnection.id}/oauth/start`,
+          {
+            method: "POST",
+            headers,
+            body: JSON.stringify({ revision: privateRevision }),
+          },
+        );
+        expect(oldSetup.status).not.toBe(200);
+        expect(upstream.traffic).toHaveLength(priorTraffic);
+        const rebound = await fetch(
+          `${base}/${privateConnection.id}/oauth/setup`,
+          {
+            method: "POST",
+            headers,
+            body: JSON.stringify({
+              revision: privateRevision,
+              setup: upstream.setup("private"),
+            }),
+          },
+        );
+        expect(rebound.status).toBe(200);
+        const reboundSetup = await rebound.json();
+        privateRevision = reboundSetup.revision;
+      }
+      async function consent() {
+        const started = await fetch(
+          `${base}/${privateConnection.id}/oauth/start`,
+          {
+            method: "POST",
+            headers,
+            body: JSON.stringify({ revision: privateRevision }),
+          },
+        );
+        expect(started.status).toBe(200);
+        const attempt = await started.json();
+        const flow = started.headers
+          .getSetCookie()
+          .map((value) => value.split(";")[0])
+          .join("; ");
+        const callback = await upstream.callback(attempt.authorizationUrl);
+        const boundHeaders = browserHeaders(
+          destinationInstallation.url,
+          `${cookie}; ${flow}`,
+        );
+        const staged = await fetch(
+          `${callback.origin}${callback.pathname}/complete`,
+          {
+            method: "POST",
+            headers: boundHeaders,
+            body: JSON.stringify({ query: callback.search }),
+          },
+        );
+        return { staged, boundHeaders };
+      }
+      upstream.controls.tokenMode = "invalid";
+      const failed = await consent();
+      expect(failed.staged.status).not.toBe(200);
+      const noFallback = await fetch(`${base}/${privateConnection.id}/probe`, {
         method: "POST",
-        headers: fresh.boundHeaders,
-        body: JSON.stringify({
-          revision: privateConnection.revision,
-          attemptId: staged.attemptId,
-          confirmUnverifiedAccount: true,
-        }),
-      },
-    );
-    expect(applied.status).toBe(200);
-    const tested = await fetch(`${base}/${privateConnection.id}/probe`, {
-      method: "POST",
-      headers,
-    });
-    expect(tested.status).toBe(200);
-    const refreshes = upstream.traffic.filter(
-      (call) =>
-        call.path === "/token" &&
-        call.body.get("grant_type") === "refresh_token",
-    );
-    expect(refreshes).toHaveLength(0);
-    expect(
-      upstream.resource.calls.some((call) =>
-        call.authorization?.includes("access-private"),
-      ),
-    ).toBe(true);
-    const workDenied = await fetch(`${base}/${workConnection.id}/probe`, {
-      method: "POST",
-      headers,
-    });
-    expect(workDenied.status).toBe(409);
-    await server.stop();
-  } finally {
-    await upstream.close();
-  }
-});
+        headers,
+      });
+      expect(noFallback.status).toBe(409);
+      upstream.controls.tokenMode = "normal";
+      const fresh = await consent();
+      expect(fresh.staged.status).toBe(200);
+      const staged = await fresh.staged.json();
+      const applied = await fetch(
+        `${base}/${privateConnection.id}/oauth/confirm`,
+        {
+          method: "POST",
+          headers: fresh.boundHeaders,
+          body: JSON.stringify({
+            revision: privateRevision,
+            attemptId: staged.attemptId,
+            confirmUnverifiedAccount: true,
+          }),
+        },
+      );
+      expect(applied.status).toBe(200);
+      const tested = await fetch(`${base}/${privateConnection.id}/probe`, {
+        method: "POST",
+        headers,
+      });
+      expect(tested.status).toBe(200);
+      const refreshes = upstream.traffic.filter(
+        (call) =>
+          call.path === "/token" &&
+          call.body.get("grant_type") === "refresh_token",
+      );
+      expect(refreshes).toHaveLength(0);
+      expect(
+        upstream.resource.calls.some((call) =>
+          call.authorization?.includes("access-private"),
+        ),
+      ).toBe(true);
+      const workDenied = await fetch(`${base}/${workConnection.id}/probe`, {
+        method: "POST",
+        headers,
+      });
+      expect(workDenied.status).toBe(409);
+      await server.stop();
+    } finally {
+      await upstream.close();
+      if (destinationInstallation !== installation) {
+        await destinationInstallation.dispose();
+      }
+    }
+  });
+}
 
 test("old backup and repeated restore invalidate all archived and first-restore authority while fresh repairs survive restart", async ({
   installation,
@@ -1015,6 +1082,64 @@ test("restored catalog requires independent trust review higher floors and fresh
     );
     expect(stale.status).toBe(503);
     expect((await stale.json()).error.code).toBe("CATALOG_ROLLBACK");
+    await server.stop();
+    const reviewedArchive = join(installation.directory, "reviewed-floors.pby");
+    const reexported = await installation
+      .launch(
+        [
+          "backup",
+          "export",
+          "--data-dir",
+          destination,
+          "--output",
+          reviewedArchive,
+          "--backup-secret-stdin",
+        ],
+        false,
+        backupSecret,
+      )
+      .result();
+    expect(reexported.code, reexported.stderr).toBe(0);
+    const nextPassword = join(installation.directory, "floor-password");
+    await writeFile(nextPassword, "Second restored Owner password 123!", {
+      mode: 0o600,
+    });
+    const floorCopy = await installation
+      .launch(
+        [
+          "backup",
+          "restore",
+          "--input",
+          reviewedArchive,
+          "--data-dir",
+          join(installation.directory, "floor-copy"),
+          "--origin",
+          installation.url,
+          "--backup-secret-stdin",
+          "--password-file",
+          nextPassword,
+          "--yes",
+          "--json",
+        ],
+        false,
+        backupSecret,
+      )
+      .result();
+    expect(floorCopy.code, floorCopy.stderr).toBe(0);
+    const floorReport = JSON.parse(floorCopy.stdout);
+    expect(floorReport.catalog.minimumSequence).toBe(42);
+    expect(floorReport.catalog.providerFloors.notes).toBe(2);
+    const resumed = installation.launch([
+      "serve",
+      "--data-dir",
+      destination,
+      "--port",
+      String(installation.port),
+      "--origin",
+      installation.url,
+      "--dev-catalog",
+    ]);
+    await resumed.ready();
     app.source.snapshot(42, [definition("notes", 2)]);
     await installation.advanceClock(61_000);
     const fresh = await fetch(
@@ -1027,7 +1152,7 @@ test("restored catalog requires independent trust review higher floors and fresh
       { headers },
     );
     expect((await repaired.json()).catalog.state).toBe("repaired");
-    await server.stop();
+    await resumed.stop();
   } finally {
     await app.close();
   }

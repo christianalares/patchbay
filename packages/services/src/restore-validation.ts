@@ -1,8 +1,12 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { generateKeyPairSync, randomBytes, randomUUID } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ownerPasswordSchema } from "@patchbay/contracts";
+import {
+  ownerPasswordSchema,
+  publicOAuthSetup,
+  restoreReportSchema,
+} from "@patchbay/contracts";
 import { OperationError } from "@patchbay/utils";
 import { hashPassword, verifyPassword } from "better-auth/crypto";
 import Database from "better-sqlite3";
@@ -12,31 +16,38 @@ import { migrate } from "drizzle-orm/better-sqlite3/migrator";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { z } from "zod";
 import { createBackupFence } from "./backup-fence.js";
+import { pinnedKeys } from "./catalog-validation.js";
 import { createConsumerService } from "./consumer.js";
 import { verifyInstallationKey } from "./installation-key.js";
 import { readPublication } from "./installation-publication.js";
 import { upstreamOAuthCallback } from "./oauth-guidance.js";
 import { createOwnerService } from "./owner.js";
-import { validateRestoreCredentials } from "./restore-credentials.js";
+import {
+  restoreOAuthValue,
+  validateRestoreCredentials,
+} from "./restore-credentials.js";
 import { boundRestoreRows, validateRestoreDomain } from "./restore-domain.js";
 import {
   restoreFailure,
   restoreJson,
   restoreManifestSchema,
 } from "./restore-format.js";
-import { restoreReportSchema } from "./restore-report.js";
 import {
   accessGroup,
+  accessGroupGrant,
   account,
   catalogState,
   connection,
   connectionCatalog,
+  connectionTool,
   installation,
   owner,
   restoreHistory,
   restoreState,
+  toolPolicy,
   upstreamOAuthSetup,
 } from "./schema.js";
+import { preparedSetupSchema } from "./upstream-oauth-profile.js";
 
 const folder = fileURLToPath(new URL("../drizzle", import.meta.url));
 const messageSchema = z.strictObject({
@@ -244,6 +255,9 @@ async function validate(input: unknown) {
       }
       hash = await hashPassword(password ?? "");
     }
+    const freshPrivateKey = generateKeyPairSync("rsa", {
+      modulusLength: 2048,
+    }).privateKey.export({ format: "jwk" });
     const restoredAt = Date.now();
     const resetCounts: Record<string, number> = {};
     const groups = db.select().from(accessGroup).all();
@@ -251,6 +265,31 @@ async function validate(input: unknown) {
     const pins = db.select().from(connectionCatalog).all();
     const setups = db.select().from(upstreamOAuthSetup).all();
     const catalog = db.select().from(catalogState).get();
+    const retainedFloors = structuredClone(
+      db.select().from(restoreState).get()?.value.catalog.retainedFloors ?? {},
+    );
+    for (const [catalogId, history] of Object.entries(
+      catalog?.value.histories ?? {},
+    )) {
+      const floors = retainedFloors[catalogId] ?? {
+        minimumSequence: 0,
+        providerFloors: {},
+      };
+      floors.minimumSequence = Math.max(
+        floors.minimumSequence,
+        history.sequence,
+      );
+      for (const [providerId, provider] of Object.entries(history.providers)) {
+        floors.providerFloors[providerId] = Math.max(
+          floors.providerFloors[providerId] ?? 0,
+          provider.revision,
+        );
+      }
+      retainedFloors[catalogId] = floors;
+    }
+    const currentFloors = catalog?.value.source
+      ? retainedFloors[catalog.value.source.catalogId]
+      : undefined;
     const report = restoreReportSchema.parse({
       version: 1,
       installationId: identity.installationId,
@@ -268,6 +307,39 @@ async function validate(input: unknown) {
           name: group.name,
           revision: group.revision,
           state: "review-required",
+          policy: db
+            .select()
+            .from(accessGroupGrant)
+            .all()
+            .filter((grant) => grant.groupId === group.id)
+            .map((grant) => {
+              const tools = new Set(
+                db
+                  .select()
+                  .from(connectionTool)
+                  .all()
+                  .filter((tool) => tool.connectionId === grant.connectionId)
+                  .map((tool) => tool.id),
+              );
+              const policies = db
+                .select()
+                .from(toolPolicy)
+                .all()
+                .filter(
+                  (policy) =>
+                    policy.groupId === group.id && tools.has(policy.toolId),
+                );
+              return {
+                connectionId: grant.connectionId,
+                mode: grant.mode,
+                blockedToolIds: policies
+                  .filter((policy) => policy.blocked)
+                  .map((policy) => policy.toolId),
+                selectedToolIds: policies
+                  .filter((policy) => policy.selectedFingerprint !== null)
+                  .map((policy) => policy.toolId),
+              };
+            }),
         };
       }),
       connections: connections.map((saved) => {
@@ -309,6 +381,19 @@ async function validate(input: unknown) {
               ? upstreamOAuthCallback(origin, issuer, appId)
               : null,
           coupling: `Account labels are unverified. Known same issuer/app Connections: ${shared.join(", ") || "none recorded"}. Shared provider apps/accounts may couple grants; each Connection requires independent repair.`,
+          oauthSetup: setup
+            ? publicOAuthSetup(
+                preparedSetupSchema.parse(
+                  restoreOAuthValue(
+                    key,
+                    identity.installationId,
+                    "setup",
+                    setup,
+                    setup.encrypted,
+                  ),
+                ).setup,
+              )
+            : null,
         };
       }),
       catalog: {
@@ -316,8 +401,15 @@ async function validate(input: unknown) {
           ? "restored-unverified-current"
           : "unconfigured",
         reviewedRevision: null,
-        minimumSequence: 0,
-        providerFloors: {},
+        retainedFloors,
+        minimumSequence: currentFloors?.minimumSequence ?? 0,
+        providerFloors: currentFloors?.providerFloors ?? {},
+        source: catalog?.value.source ?? null,
+        keyIds: catalog?.value.source
+          ? pinnedKeys(catalog.value.source.publicKeys).map(
+              (entry) => entry.keyId,
+            )
+          : [],
         uncertainty:
           "Unknown post-backup key removals, tombstones and higher replay floors cannot be reconstructed. A fresh authenticated refresh proves retained or supplied lower bounds, never globally latest state.",
       },
@@ -336,6 +428,7 @@ async function validate(input: unknown) {
         "consumer_enrollment",
         "connection_update",
         "upstream_oauth_attempt",
+        "consumer_record",
       ]) {
         const rows = database.prepare(`SELECT * FROM "${table}"`).all();
         resetCounts[table] = rows.length;
@@ -355,6 +448,7 @@ async function validate(input: unknown) {
             "consumer_enrollment",
             "connection_update",
             "upstream_oauth_attempt",
+            "consumer_record",
           ].includes(table)
         ) {
           database.prepare(`DELETE FROM "${table}"`).run();
@@ -377,7 +471,7 @@ async function validate(input: unknown) {
           .where(eq(account.id, credential.id))
           .run();
       }
-      for (const table of ["consumer_record", "client_authorization"]) {
+      for (const table of ["client_authorization"]) {
         resetCounts[table] = (
           database
             .prepare(`SELECT count(*) AS count FROM "${table}"`)
@@ -409,13 +503,26 @@ async function validate(input: unknown) {
         })
         .run();
       const work = createBackupFence();
-      createConsumerService(
+      const consumer = createConsumerService(
         db,
         key,
         identity.installationId,
         createOwnerService(db, identity.installationId, work),
         work,
       );
+      const issuer = `${origin}/oauth`;
+      consumer.configure(issuer);
+      consumer.records.set("Keys", issuer, {
+        keys: [
+          {
+            ...freshPrivateKey,
+            kid: randomBytes(16).toString("hex"),
+            alg: "RS256",
+            use: "sig",
+          },
+        ],
+        cookies: [randomBytes(32).toString("base64url")],
+      });
     });
     validateRows(database);
     await validateRestoreDomain(database);

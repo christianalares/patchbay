@@ -1,16 +1,27 @@
+import {
+  type RestoreReport,
+  restoreConnectionReviewSchema,
+  restoreGroupReviewSchema,
+  restoreReportSchema,
+} from "@patchbay/contracts";
 import { OperationError } from "@patchbay/utils";
 import { eq } from "drizzle-orm";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
-import { z } from "zod";
+import type { z } from "zod";
 import type { BackupFence } from "./backup-fence.js";
+import { canonical } from "./catalog-validation.js";
 import type { createOwnerService, OwnerAuthority } from "./owner.js";
-import { type RestoreReport, restoreReportSchema } from "./restore-report.js";
 import { accessGroup, connection, restoreState } from "./schema.js";
 
 export function restoreReport(db: BetterSQLite3Database) {
   const saved = db.select().from(restoreState).get();
   return saved ? restoreReportSchema.parse(saved.value) : null;
 }
+export function restoreCatalogPending(db: BetterSQLite3Database) {
+  const state = restoreReport(db)?.catalog.state;
+  return state !== undefined && !["unconfigured", "repaired"].includes(state);
+}
+
 export function restoreReviewRequired() {
   return new OperationError(
     "RESTORE_REVIEW_REQUIRED",
@@ -69,18 +80,19 @@ export function restoredConnectionVerified(
     }
   });
 }
-const proofSchema = z.strictObject({
-  id: z.uuid(),
-  revision: z.int().positive(),
-  currentPassword: z.string().min(1).max(128),
-  confirm: z.literal(true),
-});
-const connectionReviewSchema = proofSchema.extend({
-  endpoint: z.string().max(2048),
-  network: z.enum(["public", "internal"]),
-  account: z.string().max(2000),
-  resource: z.string().max(2048),
-});
+function reviewInput<S extends z.ZodType>(
+  schema: S,
+  input: unknown,
+): z.output<S> {
+  const parsed = schema.safeParse(input);
+  if (!parsed.success) {
+    throw new OperationError(
+      "INPUT_INVALID",
+      "Confirm the exact current recovery bindings with current Owner password proof.",
+    );
+  }
+  return parsed.data;
+}
 
 export function createRestoreRepairService(
   db: BetterSQLite3Database,
@@ -97,7 +109,7 @@ export function createRestoreRepairService(
     },
     async group(authority: OwnerAuthority, input: unknown, peer: string) {
       return work.run(async () => {
-        const parsed = proofSchema.parse(input);
+        const parsed = reviewInput(restoreGroupReviewSchema, input);
         const proof = await owner.verifyCurrentPassword(
           parsed.currentPassword,
           peer,
@@ -126,7 +138,7 @@ export function createRestoreRepairService(
     },
     async connection(authority: OwnerAuthority, input: unknown, peer: string) {
       return work.run(async () => {
-        const parsed = connectionReviewSchema.parse(input);
+        const parsed = reviewInput(restoreConnectionReviewSchema, input);
         const proof = await owner.verifyCurrentPassword(
           parsed.currentPassword,
           peer,
@@ -151,6 +163,13 @@ export function createRestoreRepairService(
             saved.network !== parsed.network ||
             repair.account !== parsed.account ||
             repair.resource !== parsed.resource
+          ) {
+            throw restoreReviewRequired();
+          }
+          if (
+            saved.credentialType === "oauth" &&
+            canonical(parsed.oauthSetup ?? null) !==
+              canonical(repair.oauthSetup)
           ) {
             throw restoreReviewRequired();
           }

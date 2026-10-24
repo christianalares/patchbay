@@ -358,12 +358,7 @@ export function createConsumerService(
       return db
         .select()
         .from(clientAuthorization)
-        .where(
-          and(
-            eq(clientAuthorization.groupId, groupId),
-            eq(clientAuthorization.epoch, epoch),
-          ),
-        )
+        .where(eq(clientAuthorization.groupId, groupId))
         .all()
         .map((saved) => ({
           id: saved.id,

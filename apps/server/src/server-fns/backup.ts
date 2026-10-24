@@ -10,6 +10,7 @@ export const status = createServerFn({ method: "GET" }).handler(
       return {
         ...context.installation.backup.status(),
         origin: context.origin,
+        repairs: context.installation.restore.status(authority),
       };
     });
   },

@@ -4,11 +4,13 @@ import * as connections from "./connections";
 import * as consumer from "./consumer";
 import * as management from "./management";
 import { login, logout, setup } from "./owner";
+import * as restore from "./restore";
 import * as toolPolicies from "./tool-policies";
 import * as upstreamOAuth from "./upstream-oauth";
 
 export const mutationOptions = {
   catalog,
+  restore,
   upstreamOAuth,
   consumer,
   toolPolicies,
@@ -18,6 +20,11 @@ export const mutationOptions = {
   owner: { login, logout, setup },
 };
 export type MutationInput = {
+  restore: {
+    review: Parameters<
+      NonNullable<ReturnType<typeof restore.review>["mutationFn"]>
+    >[0];
+  };
   catalog: {
     [K in keyof typeof catalog]: Parameters<
       NonNullable<ReturnType<(typeof catalog)[K]>["mutationFn"]>
@@ -60,6 +67,11 @@ export type MutationInput = {
   };
 };
 export type MutationOutput = {
+  restore: {
+    review: Awaited<
+      ReturnType<NonNullable<ReturnType<typeof restore.review>["mutationFn"]>>
+    >;
+  };
   catalog: {
     [K in keyof typeof catalog]: Awaited<
       ReturnType<NonNullable<ReturnType<(typeof catalog)[K]>["mutationFn"]>>

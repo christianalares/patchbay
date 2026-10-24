@@ -36,6 +36,7 @@ const defaults = {
   ) => {
     await Promise.all([
       context.client.invalidateQueries(queryOptions.catalog.browse()),
+      context.client.invalidateQueries(queryOptions.backup.status()),
       context.client.invalidateQueries(queryOptions.connections.list()),
     ]);
   },

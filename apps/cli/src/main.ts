@@ -29,6 +29,9 @@ async function main() {
     process.stdout.write(`Patchbay — start and inspect one installation
 
   patchbay backup export --url URL|--profile NAME --output NEW_PRIVATE_FILE [--backup-secret-stdin|--backup-secret-file PATH] [--password-stdin|--password-file PATH] [--json]
+  patchbay backup restore --input FILE --data-dir NEW_ABSOLUTE_PATH --origin URL [--backup-secret-stdin|--backup-secret-file PATH] [--password-stdin|--password-file PATH] [--yes] [--json]
+  patchbay backup repairs --url URL|--profile NAME [--json]
+  patchbay backup review-group|review-connection|review-catalog --url URL|--profile NAME --input-stdin [--json]
   patchbay backup export --data-dir PATH --output NEW_PRIVATE_FILE [--origin URL] [--backup-secret-stdin|--backup-secret-file PATH] [--json]
   patchbay catalog list|source-preview|source-set|refresh|create-preview|create|fork|withdraw --profile NAME [--input-stdin] [--json]
   patchbay catalog setup-guidance|setup-prompt --profile NAME --input-stdin [--json]
@@ -77,7 +80,11 @@ Already dispatched provider work may finish once. Export never retries a tool.
 For large/busy installations stop the server and export using its private data
 and exclusive lock. --origin supplies recovery metadata only when needed for an
 older/setup-only installation; hosting still uses serve configuration. Restore
-requires fresh authority and provider/catalog repair; implementation is #32.
+requires a fresh absent absolute directory, an explicit origin and a new Owner
+password. Start the restored directory and complete Settings → Recovery review,
+then enroll new management/consumer credentials. --yes acknowledges authority
+reset for scripts. Existing directories are never overwritten or merged; after
+unconfirmed publication inspect the possible complete destination before retrying.
 
 Owner recovery is local: stop Patchbay, run owner recover against its private
 data directory, restart with that same directory, then sign in at /login.

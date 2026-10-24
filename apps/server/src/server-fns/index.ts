@@ -36,6 +36,8 @@ import {
   openapiSecurityChoiceSchema,
   ownerChangeSchema,
   ownerLoginSchema,
+  restoreReviewFormSchema,
+  restoreReviewSchema,
   toolClassificationWriteSchema,
   toolPolicyInventorySchema,
   toolPolicyWriteSchema,
@@ -51,10 +53,12 @@ import * as consumer from "./consumer";
 import { status } from "./installation";
 import * as management from "./management";
 import { current, setup } from "./owner";
+import * as restore from "./restore";
 import * as toolPolicies from "./tool-policies";
 
 export const serverFns = {
   backup,
+  restore,
   catalog,
   activity,
   consumer,
@@ -67,6 +71,7 @@ export const serverFns = {
 };
 
 export const inputValidators = {
+  restore: { review: restoreReviewSchema, form: restoreReviewFormSchema },
   catalog: {
     guidance: catalogGuidanceSchema,
     updateForm: catalogUpdateFormSchema,

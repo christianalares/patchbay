@@ -9,11 +9,16 @@ import { z } from "zod";
 import { consumerSecrets } from "./consumer-secrets.js";
 import { restoreFailure, restoreJson } from "./restore-format.js";
 import {
+  validateRestoreConnectionSettings,
+  validateRestorePin,
+} from "./restore-profiles.js";
+import {
   camelRestoreRecord,
   restoredAccountSchema,
   restoredAttemptSchema,
   restoredBootstrapSchema,
   restoredConnectionSchema,
+  restoredConsumerRecordSchema,
   restoredEnrollmentSchema,
   restoredManagementSchema,
   restoredSessionSchema,
@@ -26,6 +31,8 @@ import {
   connectionUpdate,
   consumerEnrollment,
   consumerRecord,
+  managementCredential,
+  ownerBootstrap,
   restoreHistory,
   upstreamOAuthAttempt,
   upstreamOAuthSetup,
@@ -152,7 +159,24 @@ function protocolPayload(model: string, value: unknown) {
       params: z.record(z.string(), z.unknown()),
       patchbayAccountId: z.string().max(512),
     }).parse(payload);
-  } else if (model !== "Session") {
+  } else if (model === "Session") {
+    z.strictObject({
+      kind: z.literal("Session"),
+      jti: z.string().min(1).max(2048),
+      iat: z.int().nonnegative(),
+      exp: z.int().nonnegative(),
+      uid: z.string().min(1).max(2048),
+      acr: z.string().max(2048).optional(),
+      amr: z.array(z.string().max(2048)).max(32).optional(),
+      accountId: z.string().max(512).optional(),
+      loginTs: z.int().nonnegative().optional(),
+      transient: z.boolean().optional(),
+      state: z.record(z.string(), z.unknown()).optional(),
+      authorizations: z
+        .record(z.string(), z.record(z.string(), z.unknown()))
+        .optional(),
+    }).parse(payload);
+  } else {
     throw restoreFailure("BACKUP_INCOMPATIBLE");
   }
   return payload;
@@ -225,6 +249,7 @@ export function validateRestoreCredentials(
   );
   function validateConnection(input: unknown) {
     const saved = restoredConnectionSchema.parse(input);
+    validateRestoreConnectionSettings(saved);
     if (!saved.encryptedCredential) {
       return;
     }
@@ -281,7 +306,9 @@ export function validateRestoreCredentials(
         if (
           secret.length < 1 ||
           secret.length > 4096 ||
-          /[\x00-\x1f\x7f]/u.test(secret)
+          Array.from(secret).some(
+            (char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127,
+          )
         ) {
           throw restoreFailure();
         }
@@ -366,6 +393,7 @@ export function validateRestoreCredentials(
       ) {
         throw restoreFailure();
       }
+      validateRestorePin(payload.snapshot);
       validateConnection(payload.expected);
       if (payload.prepared) {
         validateConnection(payload.prepared.saved);
@@ -419,7 +447,11 @@ export function validateRestoreCredentials(
         throw restoreFailure();
       }
     }
-    for (const saved of db.select().from(consumerRecord).all()) {
+    for (const input of [
+      ...db.select().from(consumerRecord).all(),
+      ...archived("consumer_record"),
+    ]) {
+      const saved = restoredConsumerRecordSchema.parse(input);
       const parts =
         /^(https?:\/\/[^/]+\/oauth):([a-f0-9]{64}):([A-Za-z]+)$/.exec(
           saved.model,
@@ -487,16 +519,27 @@ export function validateRestoreCredentials(
         throw restoreFailure();
       }
     }
-    for (const input of archived("session")) {
+    for (const input of [
+      ...db
+        .all<Record<string, unknown>>("SELECT * FROM session")
+        .map(camelRestoreRecord),
+      ...archived("session"),
+    ]) {
       restoredSessionSchema.parse(input);
     }
-    for (const input of archived("management_credential")) {
+    for (const input of [
+      ...db.select().from(managementCredential).all(),
+      ...archived("management_credential"),
+    ]) {
       const saved = restoredManagementSchema.parse(input);
       if (saved.expiresAt <= saved.createdAt) {
         throw restoreFailure();
       }
     }
-    for (const input of archived("owner_bootstrap")) {
+    for (const input of [
+      ...db.select().from(ownerBootstrap).all(),
+      ...archived("owner_bootstrap"),
+    ]) {
       restoredBootstrapSchema.parse(input);
     }
     for (const saved of db.select().from(account).all()) {

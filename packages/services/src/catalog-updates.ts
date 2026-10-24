@@ -15,6 +15,7 @@ import type { CatalogPin } from "./catalog-state.js";
 import { canonical, digest } from "./catalog-validation.js";
 import type { createConnectionService } from "./connections.js";
 import type { OwnerAuthority } from "./owner.js";
+import { restoreConnectionGate } from "./restore-repairs.js";
 import {
   accessGroup,
   accessGroupGrant,
@@ -410,6 +411,7 @@ export function createCatalogUpdateService(
             );
           }
           const { confirmation, oauthSetup, ...selection } = parsed.data;
+          restoreConnectionGate(db, selection.id);
           const reviewed = await preview(authority, selection);
           if (confirmation !== reviewed.confirmation) {
             throw conflict();

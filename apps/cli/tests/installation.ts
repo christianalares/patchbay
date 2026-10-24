@@ -67,6 +67,7 @@ export async function createInstallation() {
     limitFileWrites: boolean | number = false,
     input?: string,
     environment: Record<string, string> = {},
+    launcher?: string,
   ) {
     const env = { ...process.env };
     delete env.FORCE_COLOR;
@@ -83,7 +84,9 @@ export async function createInstallation() {
     if (clockEnabled) {
       env.NODE_OPTIONS = `${env.NODE_OPTIONS ?? ""} --import ${clockPath}`;
     }
-    const command = limitFileWrites ? "/bin/sh" : process.execPath;
+    const command = limitFileWrites
+      ? "/bin/sh"
+      : (launcher ?? process.execPath);
     const commandArgs = limitFileWrites
       ? [
           "-c",
@@ -93,7 +96,9 @@ export async function createInstallation() {
           installationCliPath,
           ...args,
         ]
-      : [installationCliPath, ...args];
+      : launcher
+        ? args
+        : [installationCliPath, ...args];
     const child = spawn(command, commandArgs, {
       cwd: directory,
       env,

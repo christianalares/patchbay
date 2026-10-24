@@ -290,6 +290,7 @@ export function createUpstreamOAuthService(
     catalogUpdate = false,
   ) {
     assertUpstreamOAuthOrigin(origin, dev);
+    restoreConnectionGate(db, saved.id, "consent");
     const id = saved.id;
     const catalogPin = db
       .select()

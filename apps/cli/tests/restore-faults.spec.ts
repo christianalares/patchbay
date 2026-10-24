@@ -6,7 +6,6 @@ import {
   mkdir,
   readdir,
   readFile,
-  stat,
   symlink,
   truncate,
   unlink,
@@ -395,4 +394,73 @@ test("restore custody rejects existing destinations unsafe inputs and reused Own
     .restore(join(installation.directory, "permissions-copy"))
     .result();
   expect(JSON.parse(permissions.stderr).error.code).toBe("INPUT_UNSAFE");
+});
+
+test("restore reports private staging cleanup failure without destination success", async ({
+  installation,
+}) => {
+  const fixture = await restoreFixture(installation);
+  const corrupted = await readFile(fixture.archive);
+  corrupted[corrupted.length - 1] = (corrupted[corrupted.length - 1] ?? 0) ^ 1;
+  const input = join(installation.directory, "invalid-tag.pby");
+  await writeFile(input, corrupted, { mode: 0o600 });
+  const preload = join(installation.directory, "cleanup-fault.mjs");
+  await writeFile(
+    preload,
+    `import fs from "node:fs"; import { syncBuiltinESMExports } from "node:module"; const rm = fs.promises.rm; fs.promises.rm = async (path, options) => { if (String(path).includes("/.patchbay-restore-")) { throw Object.assign(new Error("injected private cleanup failure"), { code: "EACCES" }); } return rm(path, options); }; syncBuiltinESMExports();`,
+  );
+  const destination = join(installation.directory, "cleanup-copy");
+  const result = await fixture
+    .restore(destination, input, restoreBackupSecret, {
+      NODE_OPTIONS: `--import ${preload}`,
+    })
+    .result();
+  expect(result.code).toBe(1);
+  expect(JSON.parse(result.stderr).error.code).toBe("RESTORE_CLEANUP_REQUIRED");
+  expect(result.stdout).toBe("");
+  expect(result.stderr).not.toContain(restoreBackupSecret);
+  await expect(access(destination)).rejects.toThrow();
+  const remaining = (await readdir(installation.directory)).filter((name) =>
+    name.startsWith(".patchbay-restore-"),
+  );
+  expect(remaining).toHaveLength(1);
+  const { stat } = await import("node:fs/promises");
+  const stage = await stat(join(installation.directory, remaining[0] ?? ""));
+  expect(stage.mode & 0o777).toBe(0o700);
+});
+
+test("the real whole restore deadline terminates a held derivation and cleans private staging", async ({
+  installation,
+}) => {
+  test.setTimeout(200_000);
+  const fixture = await restoreFixture(installation);
+  const entered = join(installation.directory, "deadline-kdf-entered");
+  const preload = join(installation.directory, "deadline-kdf.mjs");
+  await writeFile(
+    preload,
+    `import crypto from "node:crypto"; import { writeFileSync } from "node:fs"; import { syncBuiltinESMExports } from "node:module"; const scrypt = crypto.scrypt; crypto.scrypt = (...args) => { if (process.send && args[3]?.N === 131072) { writeFileSync(${JSON.stringify(entered)}, String(process.pid)); args.pop(); return scrypt(...args, () => { setInterval(() => {}, 1000); }); } return scrypt(...args); }; syncBuiltinESMExports();`,
+  );
+  const destination = join(installation.directory, "deadline-copy");
+  const began = performance.now();
+  const command = fixture.restore(
+    destination,
+    fixture.archive,
+    restoreBackupSecret,
+    { NODE_OPTIONS: `--import ${preload}` },
+  );
+  await expect
+    .poll(() => command.child.exitCode, { timeout: 190_000, intervals: [500] })
+    .toBe(1);
+  const result = await command.result();
+  expect(performance.now() - began).toBeGreaterThan(179_000);
+  expect(performance.now() - began).toBeLessThan(190_000);
+  expect(JSON.parse(result.stderr).error.code).toBe("BACKUP_INVALID");
+  await expect(access(destination)).rejects.toThrow();
+  expect(
+    (await readdir(installation.directory)).filter((name) =>
+      name.startsWith(".patchbay-restore-"),
+    ),
+  ).toEqual([]);
+  const childPid = Number(await readFile(entered, "utf8"));
+  expect(() => process.kill(childPid, 0)).toThrow();
 });

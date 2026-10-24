@@ -4,6 +4,7 @@ import { useState } from "react";
 import { OAuthClientManagement } from "../../../components/consumer/oauth-client-management";
 import { ManagementCredentialForm } from "../../../components/forms/management-credential-form";
 import { OwnerChangeForm } from "../../../components/forms/owner-change-form";
+import { RecoveryReview } from "../../../components/recovery/recovery-review";
 import { Button } from "../../../components/ui/button";
 import { Card, CardContent } from "../../../components/ui/card";
 import { Field, FieldLabel } from "../../../components/ui/field";
@@ -97,11 +98,17 @@ function Settings() {
             Every restore requires fresh Owner and consumer authority, Access
             Group review, provider reconnection or credential review, and
             catalog trust review. Moving origins also needs new client targets
-            and provider callback registration. Restore is not yet available;
-            keep the original private installation and your backup secret safe.
+            and provider callback registration. Restore locally with{" "}
+            <code>
+              patchbay backup restore --input FILE --data-dir NEW_ABSOLUTE_PATH
+              --origin URL
+            </code>
+            , then start that directory and complete Recovery review below. Keep
+            the original private installation and your backup secret safe.
           </p>
         </CardContent>
       </Card>
+      <RecoveryReview report={backupQuery.data.repairs} />
       <OAuthClientManagement />
       <Card>
         <CardContent className="space-y-5">

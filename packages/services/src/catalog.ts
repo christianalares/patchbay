@@ -9,13 +9,12 @@ import {
   catalogOAuthPublicSetup,
   type catalogSelectionSchema,
   catalogSourcePreviewSchema,
-  catalogSourceSchema,
   catalogSourceWriteSchema,
+  restoreCatalogReviewSchema,
 } from "@patchbay/contracts";
 import { isOperationError, OperationError, tryCatch } from "@patchbay/utils";
 import { eq } from "drizzle-orm";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
-import { z } from "zod";
 import type { BackupFence } from "./backup-fence.js";
 import { fetchCatalog, validateCatalogUrl } from "./catalog-fetch.js";
 import { compileCatalogGuidance } from "./catalog-guidance.js";
@@ -36,7 +35,11 @@ import {
   type VerifiedCatalog,
 } from "./catalog-validation.js";
 import type { createOwnerService, OwnerAuthority } from "./owner.js";
-import { restoreReport, updateRestoreReport } from "./restore-repairs.js";
+import {
+  restoreCatalogPending,
+  restoreReport,
+  updateRestoreReport,
+} from "./restore-repairs.js";
 import { catalogState, connectionCatalog } from "./schema.js";
 import { runBoundedPreparation } from "./tool-preparation.js";
 
@@ -153,7 +156,8 @@ export function createCatalogService(
       work.isPaused() ||
       shutdown.signal.aborted ||
       !state.source?.enabled ||
-      history()?.restoredUnverifiedCurrent
+      history()?.restoredUnverifiedCurrent ||
+      restoreCatalogPending(db)
     ) {
       return;
     }
@@ -498,6 +502,7 @@ export function createCatalogService(
       remote &&
       (!remote[1].trusted ||
         remote[1].restoredUnverifiedCurrent ||
+        restoreCatalogPending(db) ||
         state.source?.catalogId !== remote[0] ||
         !state.source.enabled)
     ) {
@@ -638,20 +643,14 @@ export function createCatalogService(
       peer: string,
     ) {
       return work.run(async () => {
-        const parsed = z
-          .strictObject({
-            revision: z.int().nonnegative(),
-            source: catalogSourceSchema,
-            keyIds: z.array(z.string()).min(1).max(2),
-            currentPassword: z.string().min(1).max(128),
-            acknowledgeUnknownPostBackupRevocations: z.literal(true),
-            minimumSequence: z.int().nonnegative(),
-            providerFloors: z.record(
-              z.string().regex(/^[a-z0-9][a-z0-9._-]{0,79}$/),
-              z.int().positive(),
-            ),
-          })
-          .parse(input);
+        const checked = restoreCatalogReviewSchema.safeParse(input);
+        if (!checked.success) {
+          throw failure(
+            "INPUT_INVALID",
+            "Independently confirm the exact source, key fingerprints, retained/higher floors and unknown post-backup revocation uncertainty.",
+          );
+        }
+        const parsed = checked.data;
         const proof = await owner.verifyCurrentPassword(
           parsed.currentPassword,
           peer,
@@ -671,6 +670,15 @@ export function createCatalogService(
           throw failure("CATALOG_SOURCE_CHANGED");
         }
         updateRestoreReport(db, (report) => {
+          const catalogId = parsed.source.catalogId;
+          const retained = report.catalog.retainedFloors[catalogId] ?? {
+            minimumSequence: 0,
+            providerFloors: {},
+          };
+          report.catalog.minimumSequence = retained.minimumSequence;
+          report.catalog.providerFloors = { ...retained.providerFloors };
+          report.catalog.source = parsed.source;
+          report.catalog.keyIds = parsed.keyIds;
           report.catalog.state = "refresh-required";
           report.catalog.reviewedRevision = state.revision;
           report.catalog.minimumSequence = Math.max(
@@ -685,6 +693,10 @@ export function createCatalogService(
               history()?.providers[id]?.revision ?? 0,
             );
           }
+          report.catalog.retainedFloors[catalogId] = {
+            minimumSequence: report.catalog.minimumSequence,
+            providerFloors: { ...report.catalog.providerFloors },
+          };
         });
         return { reviewed: true, required: "fresh-current-key-refresh" };
       });
@@ -1180,12 +1192,35 @@ export function createCatalogService(
           source,
           histories:
             source && reviewed
-              ? { ...state.histories, [source.catalogId]: reviewed }
+              ? {
+                  ...state.histories,
+                  [source.catalogId]: {
+                    ...reviewed,
+                    restoredUnverifiedCurrent:
+                      reviewed.restoredUnverifiedCurrent ||
+                      restoreCatalogPending(db),
+                  },
+                }
               : state.histories,
           nextAttemptAt: source?.enabled
             ? (state.nextAttemptAt ??
               Date.now() + 6 * 60 * 60_000 + randomInt(300_001))
             : state.nextAttemptAt,
+        });
+        updateRestoreReport(db, (report) => {
+          if (!["unconfigured", "repaired"].includes(report.catalog.state)) {
+            const floors = source
+              ? report.catalog.retainedFloors[source.catalogId]
+              : undefined;
+            report.catalog.state = source
+              ? "restored-unverified-current"
+              : "unconfigured";
+            report.catalog.reviewedRevision = null;
+            report.catalog.source = source;
+            report.catalog.keyIds = preview.keyIds;
+            report.catalog.minimumSequence = floors?.minimumSequence ?? 0;
+            report.catalog.providerFloors = floors?.providerFloors ?? {};
+          }
         });
         schedule();
         return {

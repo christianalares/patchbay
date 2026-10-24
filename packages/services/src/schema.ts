@@ -311,7 +311,7 @@ export const connectionUpdate = sqliteTable("connection_update", {
 export const restoreState = sqliteTable("restore_state", {
   singleton: integer().primaryKey().default(1),
   value: text({ mode: "json" })
-    .$type<import("./restore-report.js").RestoreReport>()
+    .$type<import("@patchbay/contracts").RestoreReport>()
     .notNull(),
 });
 

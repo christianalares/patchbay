@@ -1,18 +1,22 @@
 import { createHash } from "node:crypto";
 import {
+  activityItemSchema,
   catalogDigestSchema,
-  catalogSelectionSchema,
   catalogSourceSchema,
-  connectionSettingsSchema,
   ownerIdentifierSchema,
   providerDefinitionSchema,
+  restoreReportSchema,
 } from "@patchbay/contracts";
 import type Database from "better-sqlite3";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import { z } from "zod";
 import { canonical, digest, pinnedKeys } from "./catalog-validation.js";
 import { restoreFailure, restoreJson } from "./restore-format.js";
-import { restoreReportSchema } from "./restore-report.js";
+import {
+  restoreProvenanceSchema,
+  validateRestoreConnectionSettings,
+  validateRestorePin,
+} from "./restore-profiles.js";
 import {
   accessGroup,
   accessGroupGrant,
@@ -22,18 +26,20 @@ import {
   connection,
   connectionCatalog,
   connectionTool,
+  consumerAttempt,
   consumerEnrollment,
   installation,
   owner,
+  ownerAttempt,
   restoreHistory,
   restoreState,
+  toolCallOutcome,
   toolPolicy,
   upstreamOAuthAttempt,
   upstreamOAuthSetup,
   user,
 } from "./schema.js";
 import { prepareOpenapi, prepareTools } from "./tool-preparation.js";
-import { validateTarget } from "./upstream-target.js";
 
 const integer = z.int().nonnegative();
 const revision = z
@@ -42,15 +48,6 @@ const revision = z
   .max(Number.MAX_SAFE_INTEGER - 1);
 const nullableTime = integer.nullable();
 const fingerprint = z.string().max(256).nullable();
-const provenance = z.strictObject({
-  kind: z.enum(["signed", "owner-local", "bundled"]),
-  keyIds: z.array(catalogDigestSchema).max(2),
-  payloadDigest: catalogDigestSchema.nullable(),
-  sourceGeneration: integer,
-  release: z.string().max(64).optional(),
-  seedDigest: catalogDigestSchema.optional(),
-  parent: catalogSelectionSchema.optional(),
-});
 const provider = z.strictObject({
   providerId: z.string().max(80),
   revision,
@@ -60,7 +57,7 @@ const provider = z.strictObject({
   reason: z.string().max(2000).nullable(),
   status: z.enum(["compatible", "quarantined", "withdrawn"]),
   acquiredAt: integer,
-  provenance,
+  provenance: restoreProvenanceSchema,
 });
 const providers = z.record(z.string().max(80), provider);
 const history = z.strictObject({
@@ -89,15 +86,6 @@ export const restoreCatalogStateSchema = z.strictObject({
   lastManualAt: nullableTime,
   nextAttemptAt: nullableTime,
   lastResult: z.string().max(120).nullable(),
-});
-const pinSchema = catalogSelectionSchema.extend({
-  setupId: z.string().max(80),
-  definition: providerDefinitionSchema,
-  definitionJson: z.string().max(8 * 1024 * 1024),
-  account: z.string().max(2000),
-  resource: z.string().max(2048),
-  sourceGeneration: integer,
-  provenance,
 });
 
 function parse(text: string, depth = 32) {
@@ -149,10 +137,16 @@ export function boundRestoreRows(database: Database.Database) {
         throw restoreFailure();
       }
       const values = database
-        .prepare(`SELECT "${column.name}" AS value FROM "${name}"`)
+        .prepare(
+          `SELECT "${column.name}" AS value, CAST("${column.name}" AS BLOB) AS bytes, typeof("${column.name}") AS storage FROM "${name}"`,
+        )
         .iterate();
       for (const entry of values) {
-        const value = (entry as { value: unknown }).value;
+        const { value, bytes, storage } = entry as {
+          value: unknown;
+          bytes: Buffer | null;
+          storage: string;
+        };
         if (value === null) {
           if (column.notnull) {
             throw restoreFailure();
@@ -166,7 +160,8 @@ export function boundRestoreRows(database: Database.Database) {
           if (
             typeof value !== "number" ||
             !Number.isSafeInteger(value) ||
-            value < 0
+            value < 0 ||
+            (column.name.endsWith("_at") && value > 8_640_000_000_000_000)
           ) {
             throw restoreFailure();
           }
@@ -176,12 +171,29 @@ export function boundRestoreRows(database: Database.Database) {
           ) {
             throw restoreFailure();
           }
-        } else if (
-          typeof value !== "string" ||
-          Buffer.from(value).toString("utf8") !== value ||
-          /[\uD800-\uDFFF]/u.test(value)
-        ) {
-          throw restoreFailure();
+        } else {
+          if (
+            storage !== "text" ||
+            typeof value !== "string" ||
+            !bytes ||
+            new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
+              bytes,
+            ) !== value ||
+            /[\uD800-\uDFFF]/u.test(value)
+          ) {
+            throw restoreFailure();
+          }
+          if (
+            (name === "connection" &&
+              ["security_selections", "oauth_binding"].includes(column.name)) ||
+            (name === "connection_catalog" && column.name === "snapshot") ||
+            (["catalog_state", "restore_state", "restore_history"].includes(
+              name,
+            ) &&
+              column.name === "value")
+          ) {
+            restoreJson(bytes);
+          }
         }
         if (
           [
@@ -207,6 +219,30 @@ export async function validateRestoreDomain(database: Database.Database) {
   const identity = identities[0];
   if (identities.length !== 1 || identity?.singleton !== 1) {
     throw restoreFailure();
+  }
+  for (const attempt of db.select().from(ownerAttempt).all()) {
+    z.uuid().parse(attempt.id);
+    z.enum(["setup", "password"]).parse(attempt.purpose);
+    z.string().min(1).max(512).parse(attempt.peer);
+  }
+  for (const attempt of db.select().from(consumerAttempt).all()) {
+    z.uuid().parse(attempt.id);
+    z.enum(["enroll", "register", "authorize", "token", "revoke"]).parse(
+      attempt.purpose,
+    );
+    z.string().min(1).max(512).parse(attempt.peer);
+    z.uuid().nullable().parse(attempt.groupId);
+  }
+  for (const outcome of db.select().from(toolCallOutcome).all()) {
+    activityItemSchema.parse(outcome);
+  }
+  if (
+    (database
+      .prepare("SELECT count(*) FROM verification")
+      .pluck()
+      .get() as number) !== 0
+  ) {
+    throw restoreFailure("BACKUP_INCOMPATIBLE");
   }
   const groups = db.select().from(accessGroup).all();
   for (const group of groups) {
@@ -242,27 +278,7 @@ export async function validateRestoreDomain(database: Database.Database) {
   const connections = db.select().from(connection).all();
   for (const saved of connections) {
     z.uuid().parse(saved.id);
-    const settings = connectionSettingsSchema.parse({
-      adapter: saved.adapter,
-      securityScheme: saved.securityScheme,
-      securitySelections: parse(
-        database
-          .prepare("SELECT security_selections FROM connection WHERE id = ?")
-          .pluck()
-          .get(saved.id) as string,
-      ),
-      name: saved.name,
-      providerName: saved.providerName,
-      endpoint: saved.endpoint,
-      network: saved.network,
-      allowPlaintextCredentials: saved.allowPlaintextCredentials,
-      protocolVersion: saved.protocolVersion,
-      credential: {
-        type: saved.credentialType,
-        ...(saved.headerName ? { headerName: saved.headerName } : {}),
-      },
-    });
-    validateTarget(settings, settings.credential.type !== "none");
+    const settings = validateRestoreConnectionSettings(saved);
     z.enum(["ready", "reauth-required"]).parse(saved.credentialStatus);
     if (saved.credentialType === "none" && saved.encryptedCredential !== null) {
       throw restoreFailure();
@@ -319,6 +335,22 @@ export async function validateRestoreDomain(database: Database.Database) {
           .passthrough()
           .parse(parse(tool.definition));
         if (definition.name !== tool.name) {
+          throw restoreFailure();
+        }
+        if (
+          tool.available &&
+          tool.fingerprint !==
+            `sha256:${createHash("sha256")
+              .update(
+                canonical({
+                  version: 1,
+                  adapter: saved.adapter,
+                  tool: definition,
+                  targetRevision: saved.targetRevision,
+                }),
+              )
+              .digest("hex")}`
+        ) {
           throw restoreFailure();
         }
         await prepareTools(
@@ -421,6 +453,29 @@ export async function validateRestoreDomain(database: Database.Database) {
       ...Object.values(state.histories).map((entry) => entry.providers),
     ]) {
       for (const [id, candidate] of Object.entries(collection)) {
+        if (candidate.providerId !== id) {
+          throw restoreFailure();
+        }
+        if (candidate.definitionJson === "") {
+          if (
+            candidate.status !== "withdrawn" ||
+            candidate.definition !== null ||
+            candidate.digest !==
+              digest(
+                canonical([
+                  "patchbay.provider-tombstone.v1",
+                  {
+                    providerId: id,
+                    revision: candidate.revision,
+                    reason: candidate.reason,
+                  },
+                ]),
+              )
+          ) {
+            throw restoreFailure();
+          }
+          continue;
+        }
         const definition = parse(candidate.definitionJson);
         if (
           candidate.providerId !== id ||
@@ -439,18 +494,7 @@ export async function validateRestoreDomain(database: Database.Database) {
     }
   }
   for (const saved of db.select().from(connectionCatalog).all()) {
-    const pin = pinSchema.parse(saved.snapshot);
-    const raw = parse(pin.definitionJson);
-    if (
-      pin.definition.providerId !== pin.providerId ||
-      pin.definition.revision !== pin.revision ||
-      !pin.definition.setups.some((setup) => setup.id === pin.setupId) ||
-      canonical(pin.definition) !==
-        canonical(providerDefinitionSchema.parse(raw)) ||
-      digest(canonical(["patchbay.provider-definition.v1", raw])) !== pin.digest
-    ) {
-      throw restoreFailure();
-    }
+    validateRestorePin(saved.snapshot);
   }
   for (const saved of db.select().from(restoreState).all()) {
     if (saved.singleton !== 1) {
@@ -468,6 +512,7 @@ export async function validateRestoreDomain(database: Database.Database) {
       "connection_update",
       "upstream_oauth_attempt",
       "owner-password",
+      "consumer_record",
     ]).parse(saved.category);
     z.record(z.string(), z.unknown()).parse(parse(saved.value));
   }

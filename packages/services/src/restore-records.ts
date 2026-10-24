@@ -1,13 +1,23 @@
 import { catalogUpdatePreviewSchema } from "@patchbay/contracts";
 import { z } from "zod";
+import { restorePinSchema } from "./restore-profiles.js";
 
 const revision = z
   .int()
   .positive()
   .max(Number.MAX_SAFE_INTEGER - 1);
-const time = z.int().nonnegative();
+const time = z.int().nonnegative().max(8_640_000_000_000_000);
 const text = z.string().max(4096);
 const hex = z.string().regex(/^[a-f0-9]{64}$/);
+export const restoredConsumerRecordSchema = z.strictObject({
+  id: hex,
+  model: z.string().min(1).max(4096),
+  payload: z.string().max(1024 * 1024),
+  expiresAt: time.nullable(),
+  consumedAt: time.nullable(),
+  grantId: hex.nullable(),
+  uid: hex.nullable(),
+});
 export const restoredConnectionSchema = z.strictObject({
   adapter: z.enum(["remote-mcp", "openapi"]),
   securityScheme: z.string().max(128),
@@ -148,7 +158,7 @@ export const restoredUpdatePayloadSchema = z.strictObject({
   confirmation: z.string().regex(/^sha256:[a-f0-9]{64}$/),
   expected: restoredConnectionSchema,
   prepared: restoredPreparedUpdateSchema.nullable(),
-  snapshot: z.record(z.string(), z.unknown()),
+  snapshot: restorePinSchema,
   execution: z.boolean(),
   sourceGeneration: z.int().nonnegative(),
 });
