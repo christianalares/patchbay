@@ -354,8 +354,8 @@ test("Docker Compose preserves credentials and consumer authority across restart
     await call();
 
     const container = await compose(["ps", "--quiet", "patchbay"]);
-    const [competitorError] = await tryCatch(() =>
-      command("docker", [
+    const [competitorError] = await tryCatch(() => {
+      return command("docker", [
         "run",
         "--rm",
         "--pull=never",
@@ -366,8 +366,8 @@ test("Docker Compose preserves credentials and consumer authority across restart
         "--env",
         "PATCHBAY_ORIGIN=http://localhost:3000",
         image ?? "",
-      ]),
-    );
+      ]);
+    });
     expect(competitorError?.message).toContain("INSTALLATION_BUSY");
 
     for (const [suffix, extra, code] of [
@@ -383,8 +383,8 @@ test("Docker Compose preserves credentials and consumer authority across restart
         "LISTEN_FAILED",
       ],
     ] as const) {
-      const [failure] = await tryCatch(() =>
-        command("docker", [
+      const [failure] = await tryCatch(() => {
+        return command("docker", [
           "run",
           "--rm",
           "--name",
@@ -394,8 +394,8 @@ test("Docker Compose preserves credentials and consumer authority across restart
           platform ?? "",
           ...extra,
           image ?? "",
-        ]),
-      );
+        ]);
+      });
       expect(failure?.message).toContain(code);
       const currentStatus = await status();
       expect(currentStatus).toEqual(original);
@@ -516,8 +516,8 @@ test("Docker Compose preserves credentials and consumer authority across restart
       "fetch('http://127.0.0.1:8080/hold').then(r=>r.text())",
     );
     const cancellation = new AbortController();
-    const held = tryCatch(() =>
-      rpc(
+    const held = tryCatch(() => {
+      return rpc(
         resource,
         tokens.access_token,
         "patchbay.call",
@@ -528,8 +528,8 @@ test("Docker Compose preserves credentials and consumer authority across restart
           arguments: { query: "held" },
         },
         cancellation.signal,
-      ),
-    );
+      );
+    });
     await expect
       .poll(evidence)
       .toEqual({ invocations: 4, rejectedCredentials: 0 });
