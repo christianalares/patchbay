@@ -198,5 +198,43 @@ Committed corrections are `261c71011f60e168f708d5df908035462b0c09ff`
 actual-tool read-only followups over the exact checkpoint-to-fix delta, retaining
 their original obligations. [Standards followup](t14-review-standards-followup.md)
 and [Spec followup](t14-review-spec-followup.md) are preserved verbatim. Each
-confirms its original findings addressed and zero new findings. The full
-post-review root test gate follows below.
+confirms its original findings addressed and zero new findings.
+
+## Complete post-review gate
+
+The final whole root `pnpm test` ran after all review fixes and both followups,
+against clean committed `346850cfa3262b36439890d49737497e874cbeaa` (`docs: preserve T14 review confirmations
+(#23)`). No runtime/build/output mutation job overlapped it. It exited **0**;
+complete output is `/tmp/patchbay-t14-full.log`, SHA-256
+`4723d5d94a395199f4707c2f60e715010bb31985b078a7bcb403dc5c104220f1`:
+
+- **293/293 public runtime cases passed**, 25.1m, including all 29 new OpenAPI
+  cases and the three review regressions. Turbo reported 6/6 successful tasks,
+  4 cached, 25m4.292s; cached build logs are not fresh execution evidence.
+- The root command then ran the existing cold/fresh-install cache regression:
+  **1/1 passed**, 26.866s, zero failures/cancellations/skips. It verified all five
+  cold build tasks as MISS and the public Owner journey, then removed dependency
+  and build outputs, performed another frozen install, verified all five restored
+  build tasks as HIT and repeated the public Owner journey successfully.
+
+The initial frozen install passed in 2.2s (`/tmp/patchbay-t14-install.log`).
+The available build, final fix typecheck/lint, meaningful
+focused cases and full gate all passed. Earlier actual REDs, the failed receipt
+attempt, reset harness mistake and first mobile QA issue remain recorded above;
+no failed gate was hidden or reclassified. No code changed after the reviewed
+fix commit; later commits only preserve evidence. README and this delivery's
+relative links, Markdown content, selected image hashes and `git diff --check`
+were checked before the final evidence commit: six Markdown files, 42 relative
+links and the existing absolute review locations passed. Implementation and
+review commits, in order:
+
+1. `0f26d68a5c44081df55762b50b78285cb8351903` — bounded adapter, public tests,
+   README, generated migrations/primitive and inspected QA checkpoint.
+2. `261c71011f60e168f708d5df908035462b0c09ff` — all original review corrections,
+   genuine public regressions and preserved original reports.
+3. `346850cfa3262b36439890d49737497e874cbeaa` — preserved exact-delta
+   confirmations and review evidence.
+
+This completes the bounded implementation slice for root integration. It does
+not close parent #1 or separate package/upgrade, real-provider/client/platform
+and Owner acceptance gates. Root owns those checks and all tracker/push/PR work.
