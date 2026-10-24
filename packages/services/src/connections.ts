@@ -29,6 +29,9 @@ export function createConnectionService(
   coordinator: ReturnType<
     typeof import("./consumer-coordinator.js").createConsumerCoordinator
   >,
+  upstreamOAuth: ReturnType<
+    typeof import("./upstream-oauth.js").createUpstreamOAuthService
+  >,
 ) {
   const secrets = connectionSecretStore(key, installationId);
   const active = new Set<AbortController>();
@@ -111,9 +114,12 @@ export function createConnectionService(
         existing.credentialType !== credential.type ||
         existing.headerName !== headerName);
     const replacing =
-      credential.type !== "none" && credential.secret !== undefined;
+      credential.type !== "none" &&
+      credential.type !== "oauth" &&
+      credential.secret !== undefined;
     if (
       credential.type !== "none" &&
+      credential.type !== "oauth" &&
       !replacing &&
       (!existing?.encryptedCredential || bindingChanged)
     ) {
@@ -150,11 +156,21 @@ export function createConnectionService(
       credentialType: credential.type,
       headerName,
       credentialStatus:
-        credentialChanged || !existing ? "ready" : existing.credentialStatus,
+        credentialChanged || !existing
+          ? credential.type === "oauth"
+            ? "reauth-required"
+            : "ready"
+          : existing.credentialStatus,
       encryptedCredential:
-        credential.type === "none"
+        credential.type === "none" ||
+        (credential.type === "oauth" && existing?.credentialType !== "oauth")
           ? null
           : (existing?.encryptedCredential ?? null),
+      credentialRevision:
+        (existing?.credentialRevision ?? 0) +
+        (credentialChanged || !existing ? 1 : 0),
+      oauthBinding: existing?.oauthBinding ?? null,
+      oauthRefreshPending: existing?.oauthRefreshPending ?? false,
       credentialGeneration:
         (existing?.credentialGeneration ?? 0) +
         (existing ? (credentialChanged ? 1 : 0) : 1),
@@ -163,7 +179,11 @@ export function createConnectionService(
         (existing?.targetRevision ?? 0) +
         (existing ? (targetChanged ? 1 : 0) : 1),
     };
-    if (credential.type !== "none" && credential.secret !== undefined) {
+    if (
+      credential.type !== "none" &&
+      credential.type !== "oauth" &&
+      credential.secret !== undefined
+    ) {
       saved.encryptedCredential = secrets.encrypt(saved, credential.secret);
     }
 
@@ -318,6 +338,9 @@ export function createConnectionService(
         settingsFrom(saved),
         saved.targetRevision,
         AbortSignal.timeout(10_000),
+        saved.credentialType === "oauth"
+          ? upstreamOAuth.profile(saved)
+          : undefined,
       );
       return coordinator.run(() => {
         authority.assert();
@@ -334,15 +357,29 @@ export function createConnectionService(
     },
     async probe(authority: OwnerAuthority, id: string) {
       authority.assert();
-      const saved = selected(id);
+      let saved = selected(id);
       if (saved.credentialStatus !== "ready") {
         throw reauthRequired();
       }
 
       const settings = settingsFrom(saved);
-      const secret = saved.encryptedCredential
-        ? await secrets.decrypt(saved, saved.encryptedCredential)
-        : null;
+      const oauthSnapshot =
+        saved.credentialType === "oauth"
+          ? await upstreamOAuth.acquire(
+              saved,
+              AbortSignal.timeout(10_000),
+              () => {
+                authority.assert();
+                assertRevision(id, saved.revision);
+              },
+            )
+          : null;
+      saved = oauthSnapshot?.saved ?? saved;
+      const secret = oauthSnapshot
+        ? oauthSnapshot.secret
+        : saved.encryptedCredential
+          ? await secrets.decrypt(saved, saved.encryptedCredential)
+          : null;
       if (stopping || active.size >= 2) {
         throw new OperationError(
           "SERVER_BUSY",
@@ -358,7 +395,12 @@ export function createConnectionService(
       try {
         const assertCurrent = () => {
           authority.assert();
-          if (assertRevision(id, saved.revision).credentialStatus !== "ready") {
+          if (
+            assertRevision(id, saved.revision).credentialStatus !== "ready" ||
+            assertRevision(id, saved.revision).credentialRevision !==
+              saved.credentialRevision ||
+            assertRevision(id, saved.revision).oauthRefreshPending
+          ) {
             throw reauthRequired();
           }
           controller.signal.throwIfAborted();
@@ -370,6 +412,9 @@ export function createConnectionService(
               settings,
               saved.targetRevision,
               controller.signal,
+              saved.credentialType === "oauth"
+                ? upstreamOAuth.profile(saved)
+                : undefined,
             );
           }
           return discoverRemoteTools(

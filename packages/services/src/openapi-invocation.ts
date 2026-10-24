@@ -117,7 +117,8 @@ export async function invokeOpenapiTool(
   if (
     mapping.securityScheme !== "" &&
     secret &&
-    settings.credential.type === "bearer"
+    (settings.credential.type === "bearer" ||
+      settings.credential.type === "oauth")
   ) {
     headers.set("Authorization", `Bearer ${secret}`);
   }

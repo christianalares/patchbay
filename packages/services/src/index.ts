@@ -36,8 +36,12 @@ import { createOwnerAuthentication } from "./owner-auth.js";
 import { installation, owner } from "./schema.js";
 import { prepareStorage } from "./storage.js";
 import { createToolPolicyService } from "./tool-policies.js";
+import { createUpstreamOAuthService } from "./upstream-oauth.js";
 
-export async function openInstallation(directory: string) {
+export async function openInstallation(
+  directory: string,
+  options: { upstreamOAuthDevelopment?: boolean } = {},
+) {
   const dataDir = prepareStorage(directory);
   const releaseLock = await acquireInstallationLock(dataDir);
   let sqlite: Database.Database | undefined;
@@ -150,7 +154,15 @@ export async function openInstallation(directory: string) {
       status.installationId,
       ownerService,
     );
+    const upstreamOAuth = createUpstreamOAuthService(
+      durableDb,
+      key,
+      status.installationId,
+      consumer.coordinator,
+      options.upstreamOAuthDevelopment ?? false,
+    );
     const installationServices = {
+      upstreamOAuth,
       owner: ownerService,
       activity: createActivityService(durableDb, key, status.installationId),
       accessGroups: createAccessGroupService(
@@ -165,6 +177,7 @@ export async function openInstallation(directory: string) {
         key,
         status.installationId,
         consumer,
+        upstreamOAuth,
       ),
       management: createManagementService(
         durableDb,
@@ -176,6 +189,7 @@ export async function openInstallation(directory: string) {
         key,
         status.installationId,
         consumer.coordinator,
+        upstreamOAuth,
       ),
       authenticateOwner(origin: string) {
         return createOwnerAuthentication(

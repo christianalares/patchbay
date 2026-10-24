@@ -29,7 +29,11 @@ export function createUpstreamClient(
     },
   );
   const headers = new Headers();
-  if (secret && settings.credential.type === "bearer") {
+  if (
+    secret &&
+    (settings.credential.type === "bearer" ||
+      settings.credential.type === "oauth")
+  ) {
     headers.set("Authorization", `Bearer ${secret}`);
   }
   if (secret && settings.credential.type === "header") {

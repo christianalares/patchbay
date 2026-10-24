@@ -3,6 +3,7 @@ import type {
   connectionIdSchema,
   connectionRemoveSchema,
   connectionSettingsSchema,
+  upstreamOAuthConfigureSchema,
 } from "@patchbay/contracts";
 import {
   failureSchema,
@@ -137,6 +138,20 @@ export function importOpenapi() {
         );
       }
       return parsed.data;
+    },
+  });
+}
+
+export function configureOAuth() {
+  return mutationOptions({
+    ...mutationDefaults,
+    mutationFn: (input: typeof upstreamOAuthConfigureSchema._input) => {
+      return connectionResult(() =>
+        serverFns.connections.configureOAuth({
+          data: input,
+          headers: requestHeaders,
+        }),
+      );
     },
   });
 }

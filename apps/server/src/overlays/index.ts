@@ -9,6 +9,7 @@ import { ConnectionInspector } from "../components/connections/connection-inspec
 import { OpenapiImporter } from "../components/connections/openapi-importer";
 import { OpenapiSecurityEditor } from "../components/connections/openapi-security-editor";
 import { RemoveConnection } from "../components/connections/remove-connection";
+import { UpstreamOAuthManager } from "../components/connections/upstream-oauth-manager";
 import { ToolPolicyInspector } from "../components/tool-policies/tool-policy-inspector";
 import { AlertDialog } from "../components/ui/alert-dialog";
 import { Dialog } from "../components/ui/dialog";
@@ -22,6 +23,7 @@ export const modals = createPushModal({
     accessGroupEditor: AccessGroupEditor,
     accessGroupInspector: AccessGroupInspector,
     connectionEditor: ConnectionEditor,
+    upstreamOAuth: UpstreamOAuthManager,
     openapiImporter: OpenapiImporter,
     openapiSecurityEditor: OpenapiSecurityEditor,
     connectionInspector: ConnectionInspector,

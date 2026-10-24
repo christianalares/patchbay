@@ -4,8 +4,10 @@ import * as consumer from "./consumer";
 import * as management from "./management";
 import { login, logout, setup } from "./owner";
 import * as toolPolicies from "./tool-policies";
+import * as upstreamOAuth from "./upstream-oauth";
 
 export const mutationOptions = {
+  upstreamOAuth,
   consumer,
   toolPolicies,
   accessGroups,
@@ -14,6 +16,11 @@ export const mutationOptions = {
   owner: { login, logout, setup },
 };
 export type MutationInput = {
+  upstreamOAuth: {
+    [K in keyof typeof upstreamOAuth]: Parameters<
+      NonNullable<ReturnType<(typeof upstreamOAuth)[K]>["mutationFn"]>
+    >[0];
+  };
   toolPolicies: {
     [K in keyof typeof toolPolicies]: Parameters<
       NonNullable<ReturnType<(typeof toolPolicies)[K]>["mutationFn"]>
@@ -46,6 +53,13 @@ export type MutationInput = {
   };
 };
 export type MutationOutput = {
+  upstreamOAuth: {
+    [K in keyof typeof upstreamOAuth]: Awaited<
+      ReturnType<
+        NonNullable<ReturnType<(typeof upstreamOAuth)[K]>["mutationFn"]>
+      >
+    >;
+  };
   toolPolicies: {
     [K in keyof typeof toolPolicies]: Awaited<
       ReturnType<

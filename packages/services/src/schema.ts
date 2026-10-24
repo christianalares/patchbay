@@ -92,6 +92,15 @@ export const connection = sqliteTable("connection", {
   headerName: text("header_name"),
   encryptedCredential: text("encrypted_credential"),
   credentialGeneration: integer("credential_generation").notNull().default(1),
+  credentialRevision: integer("credential_revision").notNull().default(1),
+  oauthRefreshPending: integer("oauth_refresh_pending", { mode: "boolean" })
+    .notNull()
+    .default(false),
+  oauthBinding: text("oauth_binding", { mode: "json" }).$type<{
+    issuer: string;
+    appId: string;
+    resource: string;
+  }>(),
   revision: integer().notNull().default(1),
   targetRevision: integer("target_revision").notNull().default(1),
 });
@@ -238,3 +247,35 @@ export const toolPolicy = sqliteTable(
   },
   (table) => [primaryKey({ columns: [table.groupId, table.toolId] })],
 );
+
+export const upstreamOAuthSetup = sqliteTable("upstream_oauth_setup", {
+  connectionId: text("connection_id")
+    .primaryKey()
+    .references(() => connection.id, { onDelete: "cascade" }),
+  generation: integer().notNull(),
+  issuer: text().notNull(),
+  appId: text("app_id").notNull(),
+  resource: text().notNull(),
+  encrypted: text().notNull(),
+});
+export const upstreamOAuthAttempt = sqliteTable("upstream_oauth_attempt", {
+  id: text().primaryKey(),
+  connectionId: text("connection_id")
+    .notNull()
+    .references(() => connection.id, { onDelete: "cascade" }),
+  connectionRevision: integer("connection_revision").notNull(),
+  setupGeneration: integer("setup_generation").notNull(),
+  issuer: text().notNull(),
+  appId: text("app_id").notNull(),
+  resource: text().notNull(),
+  ownerId: text("owner_id").notNull(),
+  ownerGeneration: integer("owner_generation").notNull(),
+  sessionId: text("session_id").notNull(),
+  authorityEpoch: text("authority_epoch").notNull(),
+  stateDigest: text("state_digest").notNull().unique(),
+  flowDigest: text("flow_digest").notNull(),
+  bindingId: text("binding_id").notNull(),
+  expiresAt: integer("expires_at").notNull(),
+  status: text().notNull(),
+  encrypted: text().notNull(),
+});

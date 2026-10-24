@@ -1,0 +1,239 @@
+import { createHash, randomUUID } from "node:crypto";
+import { once } from "node:events";
+import { createServer } from "node:http";
+import { upstreamFixture } from "./upstream.js";
+
+export async function upstreamOAuthFixture() {
+  const resource = await upstreamFixture();
+  const codes = new Map<string, URLSearchParams>();
+  const refreshTokens = new Map<string, string>();
+  const traffic: {
+    path: string;
+    body: URLSearchParams;
+    authorization: string;
+    cookie: string;
+  }[] = [];
+  const controls = {
+    tokenMode: "normal",
+    metadataMode: "normal",
+    expiresIn: 3600,
+    scope: "read",
+    iss: true,
+    omitRefresh: false,
+    omitExpiry: false,
+    omitScope: false,
+    holdToken: false,
+    largeRotation: false,
+  };
+  const held: (() => void)[] = [];
+  let origin = "";
+  const server = createServer(async (request, response) => {
+    const url = new URL(request.url ?? "/", origin);
+    const chunks: Buffer[] = [];
+    for await (const chunk of request) {
+      chunks.push(Buffer.from(chunk));
+    }
+    const body = new URLSearchParams(Buffer.concat(chunks).toString());
+    traffic.push({
+      path: url.pathname,
+      body,
+      authorization: request.headers.authorization ?? "",
+      cookie: request.headers.cookie ?? "",
+    });
+    response.setHeader("Content-Type", "application/json");
+    if (url.pathname === "/metadata") {
+      if (controls.metadataMode === "redirect") {
+        response.writeHead(302, {
+          Location: `${origin}/forbidden-metadata-target`,
+        });
+        response.end();
+        return;
+      }
+      response.end(
+        JSON.stringify({
+          issuer:
+            controls.metadataMode === "issuer" ? `${origin}/foreign` : origin,
+          authorization_endpoint: `${origin}/authorize`,
+          token_endpoint: `${origin}/token`,
+          registration_endpoint: `${origin}/register`,
+          response_types_supported: ["code"],
+          grant_types_supported: ["authorization_code", "refresh_token"],
+          code_challenge_methods_supported: ["S256"],
+          token_endpoint_auth_methods_supported: [
+            "none",
+            "client_secret_basic",
+            "client_secret_post",
+          ],
+          authorization_response_iss_parameter_supported: controls.iss,
+        }),
+      );
+    } else if (url.pathname === "/resource-metadata") {
+      response.end(
+        JSON.stringify({
+          resource: resource.endpoint,
+          authorization_servers: [origin],
+          scopes_supported: ["read"],
+        }),
+      );
+    } else if (url.pathname === "/authorize") {
+      const code = randomUUID();
+      codes.set(code, url.searchParams);
+      const redirect = new URL(url.searchParams.get("redirect_uri") ?? "");
+      redirect.searchParams.set("code", code);
+      redirect.searchParams.set("state", url.searchParams.get("state") ?? "");
+      if (controls.iss) {
+        redirect.searchParams.set("iss", origin);
+      }
+      response.writeHead(302, { Location: redirect.href });
+      response.end();
+    } else if (url.pathname === "/token") {
+      if (controls.tokenMode === "redirect") {
+        response.writeHead(307, {
+          Location: `${origin}/forbidden-token-target`,
+        });
+        response.end();
+        return;
+      }
+      if (controls.tokenMode === "oversize") {
+        response.end(
+          JSON.stringify({
+            access_token: "oversize-secret-canary",
+            token_type: "Bearer",
+            padding: "x".repeat(66_000),
+          }),
+        );
+        return;
+      }
+      if (controls.tokenMode === "invalid") {
+        response.writeHead(400);
+        response.end(
+          JSON.stringify({
+            error: "invalid_grant",
+            error_description: "provider-error-secret-canary",
+          }),
+        );
+        return;
+      }
+      let account = "";
+      if (body.get("grant_type") === "authorization_code") {
+        const code = body.get("code") ?? "";
+        const authorization = codes.get(code);
+        codes.delete(code);
+        const challenge = createHash("sha256")
+          .update(body.get("code_verifier") ?? "")
+          .digest("base64url");
+        if (
+          !authorization ||
+          authorization.get("code_challenge") !== challenge ||
+          authorization.get("redirect_uri") !== body.get("redirect_uri") ||
+          authorization.get("resource") !== body.get("resource")
+        ) {
+          response.writeHead(400);
+          response.end('{"error":"invalid_grant"}');
+          return;
+        }
+        account = authorization.get("account") ?? "private";
+      } else {
+        const old = body.get("refresh_token") ?? "";
+        account = refreshTokens.get(old) ?? "";
+        if (!controls.omitRefresh) {
+          refreshTokens.delete(old);
+        }
+        if (!account) {
+          response.writeHead(400);
+          response.end('{"error":"invalid_grant"}');
+          return;
+        }
+      }
+      const refresh = `refresh-${account}-${randomUUID()}${controls.largeRotation && body.get("grant_type") === "refresh_token" ? "x".repeat(3400) : ""}`;
+      refreshTokens.set(refresh, account);
+      if (controls.holdToken) {
+        await new Promise<void>((resolve) => {
+          held.push(resolve);
+        });
+      }
+      if (controls.tokenMode === "lost") {
+        request.socket.destroy();
+        return;
+      }
+      response.end(
+        JSON.stringify({
+          access_token: `access-${account}-${body.get("grant_type") === "refresh_token" ? "rotated-" : ""}secret-canary${controls.largeRotation && body.get("grant_type") === "refresh_token" ? "x".repeat(3400) : ""}`,
+          token_type: "Bearer",
+          ...(controls.omitScope ? {} : { scope: controls.scope }),
+          ...(controls.omitExpiry ? {} : { expires_in: controls.expiresIn }),
+          ...(!controls.omitRefresh ||
+          body.get("grant_type") === "authorization_code"
+            ? { refresh_token: refresh }
+            : {}),
+        }),
+      );
+    } else if (url.pathname === "/register") {
+      const registration = JSON.parse(Buffer.concat(chunks).toString());
+      response.end(
+        JSON.stringify({
+          ...registration,
+          client_id: "registered-client",
+          ...(registration.token_endpoint_auth_method === "none"
+            ? {}
+            : { client_secret: "registered-app-secret-canary" }),
+        }),
+      );
+    } else {
+      response.writeHead(404);
+      response.end("{}");
+    }
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  if (!address || typeof address === "string") {
+    throw new Error("Expected listener");
+  }
+  origin = `http://127.0.0.1:${address.port}`;
+  const endpoint = (path: string) => {
+    return {
+      url: `${origin}${path}`,
+      network: "internal",
+      allowLoopbackHttp: true,
+    };
+  };
+  return {
+    resource,
+    origin,
+    traffic,
+    controls,
+    held,
+    release() {
+      for (const release of held.splice(0)) {
+        release();
+      }
+    },
+    setup(account = "private") {
+      return {
+        appId: "controlled-shared-app",
+        issuer: origin,
+        metadataEndpoint: endpoint("/metadata"),
+        resourceMetadataEndpoint: endpoint("/resource-metadata"),
+        authorizationEndpoint: endpoint("/authorize"),
+        tokenEndpoint: endpoint("/token"),
+        clientId: "shared-client",
+        clientAuthMethod: "client_secret_post",
+        clientSecret: "app-secret-canary",
+        scopes: ["read"],
+        authorizationParameters: { account },
+      };
+    },
+    async callback(authorizationUrl: string) {
+      const response = await fetch(authorizationUrl, { redirect: "manual" });
+      return new URL(response.headers.get("location") ?? "");
+    },
+    async close() {
+      this.release();
+      server.closeAllConnections();
+      server.close();
+      await once(server, "close");
+      await resource.close();
+    },
+  };
+}

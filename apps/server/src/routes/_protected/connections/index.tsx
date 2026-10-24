@@ -1,5 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
+import { useEffect } from "react";
+import { z } from "zod";
 import { Icon } from "../../../components/icon";
 import { Button } from "../../../components/ui/button";
 import { Card, CardContent } from "../../../components/ui/card";
@@ -7,10 +9,27 @@ import { modals } from "../../../overlays";
 import { type QueryOutput, queryOptions } from "../../../queries";
 
 export const Route = createFileRoute("/_protected/connections/")({
+  validateSearch: z.object({
+    upstreamAttempt: z.uuid().optional(),
+    connection: z.uuid().optional(),
+  }),
   component: Connections,
 });
 
 function Connections() {
+  const search = Route.useSearch();
+  const navigate = Route.useNavigate();
+  useEffect(() => {
+    if (search.connection) {
+      modals.pushModal("upstreamOAuth", {
+        id: search.connection,
+        ...(search.upstreamAttempt
+          ? { attemptId: search.upstreamAttempt }
+          : {}),
+      });
+      void navigate({ search: {}, replace: true });
+    }
+  }, [search.connection, search.upstreamAttempt, navigate]);
   const connectionsQuery = useQuery(queryOptions.connections.list());
   const providers = new Map<string, QueryOutput["connections"]["list"]>();
   for (const connection of connectionsQuery.data ?? []) {

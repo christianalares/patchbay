@@ -31,6 +31,14 @@ type PreparationWork = {
     securitySelections: Record<string, string>;
     credentialType: string;
     credentialHeader: string | null;
+    oauth?:
+      | {
+          issuer: string;
+          authorizationEndpoint: string;
+          tokenEndpoint: string;
+          scopes: string[];
+        }
+      | undefined;
   };
 };
 let active = 0;
@@ -197,6 +205,7 @@ export function prepareOpenapi(
   settings: ConnectionSettings,
   targetRevision: number,
   signal: AbortSignal,
+  oauth?: NonNullable<PreparationWork["openapi"]>["oauth"],
 ) {
   return runPreparation(
     {
@@ -207,6 +216,7 @@ export function prepareOpenapi(
         securityScheme: settings.securityScheme,
         securitySelections: settings.securitySelections,
         credentialType: settings.credential.type,
+        oauth,
         credentialHeader:
           settings.credential.type === "header"
             ? settings.credential.headerName

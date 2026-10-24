@@ -12,6 +12,7 @@ const secret = z
   }, "Secrets cannot contain control characters.");
 
 export const connectionCredentialSchema = z.discriminatedUnion("type", [
+  z.strictObject({ type: z.literal("oauth") }),
   z.strictObject({
     type: z.literal("none"),
   }),
@@ -65,7 +66,7 @@ const connectionFormInputSchema = connectionSettingsSchema
     credential: true,
   })
   .extend({
-    credentialType: z.enum(["none", "bearer", "header"]),
+    credentialType: z.enum(["none", "bearer", "header", "oauth"]),
     headerName: z.string().max(64),
     secret: z.string().max(4096),
   });
@@ -73,9 +74,9 @@ const connectionFormInputSchema = connectionSettingsSchema
 function formCredential(
   input: z.infer<typeof connectionFormInputSchema>,
 ): ConnectionSettings["credential"] {
-  if (input.credentialType === "none") {
+  if (input.credentialType === "none" || input.credentialType === "oauth") {
     return {
-      type: "none",
+      type: input.credentialType,
     };
   }
 

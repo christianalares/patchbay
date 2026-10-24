@@ -53,7 +53,36 @@ export async function connectionCommand(args: string[]) {
     const path = values.id
       ? `connections/${encodeURIComponent(values.id)}`
       : "connections";
-    if (
+    if (operation === "oauth-status" && values.id) {
+      result = await client.request(`${path}/oauth`);
+    } else if (operation === "oauth-authorize" && values.id) {
+      const status = await client.request(`${path}/oauth`);
+      if (
+        typeof status !== "object" ||
+        status === null ||
+        !("authorizationPage" in status) ||
+        typeof status.authorizationPage !== "string"
+      ) {
+        throw new OperationError(
+          "TARGET_INVALID",
+          "The installation did not return a canonical Owner authorization page.",
+        );
+      }
+      result = {
+        url: status.authorizationPage,
+        browserOwnerSessionRequired: true,
+        instruction:
+          "Open this page, sign in as the Owner, then choose Authorize / reconnect. The browser session that starts authorization must complete and confirm it.",
+      };
+    } else if (
+      ["oauth-setup", "oauth-disconnect", "oauth-cancel"].includes(
+        operation ?? "",
+      ) &&
+      values.id
+    ) {
+      const action = operation?.slice(6);
+      result = await client.request(`${path}/oauth/${action}`, "POST", input);
+    } else if (
       operation === "import-openapi" &&
       values.id &&
       values.document &&
@@ -79,11 +108,18 @@ export async function connectionCommand(args: string[]) {
     } else {
       throw new OperationError(
         "COMMAND_INVALID",
-        "Use connection create/list/inspect/edit/probe/remove/import-openapi; writes use --input-stdin and resource operations use --id.",
+        "Use connection create/list/inspect/edit/probe/remove/import-openapi/oauth-setup/oauth-status/oauth-authorize/oauth-cancel/oauth-disconnect; writes use --input-stdin and resource operations use --id.",
       );
     }
     process.stdout.write(`${JSON.stringify(result)}\n`);
     return;
+  }
+
+  if (operation?.startsWith("oauth-")) {
+    throw new OperationError(
+      "TARGET_REQUIRED",
+      "Upstream OAuth management requires an online --url or --profile. Configure with oauth-setup, inspect with oauth-status, and use oauth-authorize for the Owner browser journey.",
+    );
   }
 
   if (!values["input-stdin"]) {

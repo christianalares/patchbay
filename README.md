@@ -381,3 +381,54 @@ No hidden pagination, link fetching, redirects or invocation retries occur.
 Upstream OAuth, provider setup/catalog journeys and actual Notion/Google account
 acceptance remain their separate issues. Static Bearer credentials do not imply
 OAuth refresh or account verification.
+
+### Upstream OAuth Connections
+
+Choose **Upstream OAuth** as a Connection's credential profile. In its inspector,
+open **Manage upstream OAuth**, save the app setup, register the displayed stable
+callback with the provider, then choose **Authorize / reconnect**. The Owner
+browser session that starts the flow must finish it. The provider callback GET
+only renders a local landing page; a protected POST redeems once, and a separate
+Owner confirmation applies the staged grant. Account labels are unverified unless
+a supported provider supplies reliable identity evidence; the generic adapter
+shows **Unverified account**. Cancelled or failed setup leaves working grants in
+place. Operators and reverse proxies must redact callback queries from access logs.
+
+The advanced generic editor takes the same setup object as the CLI. Each endpoint
+has its own explicit network permission; a Connection's internal resource permission
+does not authorize internal issuer endpoints. Setup uses an exact expected issuer,
+S256-capable metadata, approved authorization/token endpoints, required scopes,
+and one configured client authentication method (`none`, `client_secret_basic`,
+or `client_secret_post`). MCP also requires exact protected-resource metadata and
+uses its resource indicator. OpenAPI uses only an explicitly configured optional
+`resource`; with fixed endpoints and no metadata, explicitly supply `pkceS256: true`
+and the provider's `issuerResponseParameterSupported` policy. Provider-specific
+fixed authorization parameters cannot replace state, PKCE, client ID, redirect,
+scope or resource. Explicit MCP dynamic registration additionally requires
+`registration: "dynamic"` and its approved `registrationEndpoint`; it runs only
+when saving setup, never during tool work.
+
+Authenticated management CLI equivalents use an online `--url` or private
+`--profile`, with `--id CONNECTION_ID`. `connection oauth-setup --input-stdin`
+accepts `{ "revision": CURRENT_REVISION, "setup": { ... } }` through stdin;
+`oauth-status` returns safe app/callback/scope metadata. `oauth-authorize` returns
+the canonical Owner dashboard URL and browser-session requirement. `oauth-cancel --input-stdin` accepts `{ "attemptId": "ATTEMPT_ID" }`; `oauth-disconnect --input-stdin` accepts `{ "revision": CURRENT_REVISION }`. App secrets belong in
+protected forms or stdin, never argv. Saved access/refresh tokens and app secrets
+have no read-back API. Secret replacement requires new protected input.
+
+The server keeps independent encrypted grants per Connection, including two
+Connections sharing one app registration. It serializes proactive refresh within
+60 seconds of known expiry and commits rotating replacements before use. Missing
+expiry cannot promise unattended lifetime. Invalid/uncertain refresh or failed
+persistence requires explicit reconnect, without replaying old refresh tokens.
+Tools never open consent or retry after an invocation, including 401/403/429 or a
+lost response. Local disconnect erases the grant and saved app credentials; it
+makes no provider-revocation claim. A provider may couple app/account grants, so
+separate local Connections cannot guarantee independent remote revocation.
+
+Production upstream OAuth requires an HTTPS installation origin and HTTPS issuer
+endpoints. `serve --dev-upstream-oauth` permits controlled loopback HTTP only when
+both the listener and advertised host are loopback; each HTTP issuer endpoint also
+needs explicit `network: "internal"` and `allowLoopbackHttp: true`. This is separate
+from consumer OAuth's development flag. Provider-specific guided setup/catalog
+journeys and real account consent remain separate acceptance work.

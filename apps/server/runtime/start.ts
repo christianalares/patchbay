@@ -15,10 +15,13 @@ import { readConfiguration } from "./configuration.js";
 import { createConsumerAdapter } from "./consumer-adapter.js";
 import { createOwnerAdapter } from "./owner-adapter.js";
 import { ownerFailure, ownerFailureStatus } from "./owner-failure.js";
+import { createUpstreamOAuthAdapter } from "./upstream-oauth-adapter.js";
 
 async function start() {
   const config = await readConfiguration(process.argv.slice(2), process.env);
-  const installation = await openInstallation(config.dataDir);
+  const installation = await openInstallation(config.dataDir, {
+    upstreamOAuthDevelopment: config.devUpstreamOAuth,
+  });
   const retention = setInterval(async () => {
     const [error] = await tryCatch(() => installation.activity.prune());
     if (error) {
@@ -153,6 +156,15 @@ async function start() {
           );
         },
       }),
+    );
+    app.route(
+      "/",
+      createUpstreamOAuthAdapter(
+        installation,
+        ownerAuth,
+        config.origin,
+        config.devUpstreamOAuth,
+      ),
     );
     app.use(async (c, next) => {
       if (
@@ -579,6 +591,8 @@ async function start() {
       return entry.fetch(c.req.raw, {
         context: {
           installation,
+          origin: config.origin,
+          upstreamOAuthDevelopment: config.devUpstreamOAuth,
           ownerAuth,
           peer: getConnInfo(c).remote.address ?? "unknown",
         },
@@ -615,6 +629,7 @@ async function start() {
       shutdownTimer = setTimeout(() => {
         installation.tools.abortAll();
         installation.connections.stop();
+        installation.upstreamOAuth.stop();
         if ("closeAllConnections" in server) {
           server.closeAllConnections();
         }

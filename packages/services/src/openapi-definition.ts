@@ -294,7 +294,11 @@ export async function compileOpenapi(text: string, setup: unknown) {
               : {};
           const scheme = reference(schemes[selectedScheme], "securitySchemes");
           const scopes = selected[selectedScheme];
-          if (!Array.isArray(scopes) || scopes.length > 0) {
+          if (
+            !Array.isArray(scopes) ||
+            scopes.some((scope) => typeof scope !== "string") ||
+            (scopes.length > 0 && setup.credentialType !== "oauth")
+          ) {
             fail(
               "This security alternative requires unsupported scopes or OAuth setup.",
             );
@@ -312,7 +316,24 @@ export async function compileOpenapi(text: string, setup: unknown) {
             scheme.name.toLowerCase() ===
               setup.credentialHeader.toLowerCase() &&
             setup.credentialType === "header";
-          if (!bearer && !header) {
+          const oauth = record(setup.oauth) ? setup.oauth : null;
+          const flow =
+            record(scheme.flows) && record(scheme.flows.authorizationCode)
+              ? scheme.flows.authorizationCode
+              : null;
+          const grantedScopes =
+            oauth && Array.isArray(oauth.scopes) ? oauth.scopes : [];
+          const declaredScopes = flow && record(flow.scopes) ? flow.scopes : {};
+          const oauthMatches =
+            setup.credentialType === "oauth" &&
+            scheme.type === "oauth2" &&
+            oauth &&
+            flow &&
+            flow.authorizationUrl === oauth.authorizationEndpoint &&
+            flow.tokenUrl === oauth.tokenEndpoint &&
+            scopes.every((scope) => grantedScopes.includes(scope)) &&
+            scopes.every((scope) => Object.hasOwn(declaredScopes, scope));
+          if (!bearer && !header && !oauthMatches) {
             fail(
               "The selected security scheme does not match the saved credential profile.",
             );

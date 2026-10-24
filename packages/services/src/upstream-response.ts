@@ -15,11 +15,14 @@ export type DiscoveryBudget = {
 export function readUpstreamResponse(
   incoming: IncomingMessage,
   budget: DiscoveryBudget,
-  profile?: "openapi",
+  profile?: "openapi" | "oauth" | "metadata",
 ) {
   return new Promise<Response>((resolve, reject) => {
     const status = incoming.statusCode ?? 500;
-    if (status >= 300) {
+    if (
+      status >= 300 &&
+      (status < 400 || (profile !== "oauth" && profile !== "metadata"))
+    ) {
       incoming.destroy();
       if (status < 400) {
         reject(
@@ -76,7 +79,7 @@ export function readUpstreamResponse(
     });
     incoming.on("data", (chunk: Buffer) => {
       budget.wireBytes += chunk.length;
-      if (budget.wireBytes > 4 * 1024 * 1024) {
+      if (budget.wireBytes > (profile === "oauth" ? 65536 : 4 * 1024 * 1024)) {
         fail(tooLarge());
       }
     });
@@ -88,7 +91,9 @@ export function readUpstreamResponse(
     });
     stream.on("data", (chunk: Buffer) => {
       budget.decodedBytes += chunk.length;
-      if (budget.decodedBytes > 4 * 1024 * 1024) {
+      if (
+        budget.decodedBytes > (profile === "oauth" ? 65536 : 4 * 1024 * 1024)
+      ) {
         fail(tooLarge());
       } else {
         chunks.push(chunk);

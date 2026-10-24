@@ -7,8 +7,10 @@ import { status } from "./installation";
 import * as management from "./management";
 import { current } from "./owner";
 import * as toolPolicies from "./tool-policies";
+import * as upstreamOAuth from "./upstream-oauth";
 
 export const queryOptions = {
+  upstreamOAuth,
   activity,
   consumer,
   toolPolicies,
@@ -19,6 +21,7 @@ export const queryOptions = {
   owner: { current },
 };
 export type QueryInput = {
+  upstreamOAuth: { preview: Parameters<typeof upstreamOAuth.preview> };
   activity: { list: Parameters<typeof activity.list> };
   toolPolicies: { inventory: Parameters<typeof toolPolicies.inventory> };
   consumer: { registrations: Parameters<typeof consumer.registrations> };
@@ -29,6 +32,7 @@ export type QueryInput = {
   };
   management: { list: Parameters<typeof management.list> };
   connections: {
+    oauthStatus: Parameters<typeof connections.oauthStatus>;
     list: Parameters<typeof connections.list>;
     inspect: Parameters<typeof connections.inspect>;
   };
@@ -36,6 +40,11 @@ export type QueryInput = {
   owner: { current: Parameters<typeof current> };
 };
 export type QueryOutput = {
+  upstreamOAuth: {
+    preview: ReturnType<
+      typeof upstreamOAuth.preview
+    >["queryKey"][typeof dataTagSymbol];
+  };
   activity: {
     list: ReturnType<typeof activity.list>["queryKey"][typeof dataTagSymbol];
   };
@@ -64,6 +73,9 @@ export type QueryOutput = {
     list: ReturnType<typeof management.list>["queryKey"][typeof dataTagSymbol];
   };
   connections: {
+    oauthStatus: ReturnType<
+      typeof connections.oauthStatus
+    >["queryKey"][typeof dataTagSymbol];
     list: ReturnType<typeof connections.list>["queryKey"][typeof dataTagSymbol];
     inspect: ReturnType<
       typeof connections.inspect

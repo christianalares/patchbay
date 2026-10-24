@@ -132,6 +132,18 @@ export function ConnectionInspector({ id }: { id: string }) {
             </p>
           )}
           <DialogFooter className="flex-wrap">
+            {connection.credential.type === "oauth" && (
+              <Button
+                variant="outline"
+                onClick={() => {
+                  modals.replaceWithModal("upstreamOAuth", {
+                    id: connection.id,
+                  });
+                }}
+              >
+                Manage upstream OAuth
+              </Button>
+            )}
             {connection.adapter === "openapi" && (
               <Button
                 variant="outline"

@@ -125,6 +125,19 @@ export function createOwnerAuthentication(
       }
       return loginBinding.run(observed, () => authenticate(parsed.data));
     },
+    sessionBinding(proof: Awaited<ReturnType<typeof auth.api.getSession>>) {
+      this.currentOwner(proof);
+      const current = binding();
+      if (!proof || !current) {
+        throw unauthorized();
+      }
+      return {
+        ownerId: current.userId,
+        generation: current.generation,
+        sessionId: proof.session.id,
+        epoch: current.epoch,
+      };
+    },
     currentOwner(proof: Awaited<ReturnType<typeof auth.api.getSession>>) {
       const current = binding();
       const session = proof

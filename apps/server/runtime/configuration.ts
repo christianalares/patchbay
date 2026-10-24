@@ -13,6 +13,7 @@ export async function readConfiguration(
       args,
       options: {
         "data-dir": { type: "string" },
+        "dev-upstream-oauth": { type: "boolean" },
         "dev-consumer-oauth": { type: "boolean" },
         port: { type: "string" },
         host: { type: "string" },
@@ -97,19 +98,21 @@ export async function readConfiguration(
     );
   }
 
+  const devUpstreamOAuth = parsed.values["dev-upstream-oauth"] ?? false;
   const devConsumerOAuth = parsed.values["dev-consumer-oauth"] ?? false;
   if (
-    devConsumerOAuth &&
+    (devConsumerOAuth || devUpstreamOAuth) &&
     (!["127.0.0.1", "localhost", "::1"].includes(host) ||
       !["127.0.0.1", "localhost", "[::1]"].includes(parsedOrigin.hostname))
   ) {
     throw new OperationError(
       "CONFIG_INVALID",
-      "--dev-consumer-oauth requires both a literal loopback listening address and advertised host.",
+      "OAuth development flags require both a literal loopback listening address and advertised host.",
     );
   }
   return {
     devConsumerOAuth,
+    devUpstreamOAuth,
     port,
     host,
     origin: parsedOrigin.origin,

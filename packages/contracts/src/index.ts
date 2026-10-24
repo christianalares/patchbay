@@ -21,3 +21,5 @@ export * from "./management.js";
 export * from "./owner.js";
 export * from "./tool-policies.js";
 export * from "./tools.js";
+
+export * from "./upstream-oauth.js";

@@ -289,6 +289,7 @@ export function ConnectionForm({
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
+                      <SelectItem value="oauth">Upstream OAuth</SelectItem>
                       <SelectItem value="none">No authentication</SelectItem>
                       <SelectItem value="bearer">Opaque Bearer</SelectItem>
                       <SelectItem value="header">Header API key</SelectItem>

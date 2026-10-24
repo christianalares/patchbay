@@ -90,14 +90,16 @@ export function createTargetFetch(
     start: () => Promise<Response>,
     init?: RequestInit,
   ) => Promise<Response>,
-  operation?: { url: URL; responseProfile: "openapi" },
+  operation?: { url: URL; responseProfile: "openapi" | "oauth" | "metadata" },
 ): FetchLike {
   const base = validateTarget(settings, settings.credential.type !== "none");
   const target = operation?.url ?? base;
   if (
     operation &&
     (target.origin !== base.origin ||
-      !target.pathname.startsWith(`${base.pathname.replace(/\/$/, "")}/`) ||
+      (operation.responseProfile === "openapi"
+        ? !target.pathname.startsWith(`${base.pathname.replace(/\/$/, "")}/`)
+        : target.href !== base.href) ||
       target.username ||
       target.password ||
       target.hash)
@@ -172,8 +174,11 @@ export function createTargetFetch(
           },
         );
         outgoing.on("error", reject);
-        if (typeof init?.body === "string") {
-          outgoing.end(init.body);
+        if (
+          typeof init?.body === "string" ||
+          init?.body instanceof URLSearchParams
+        ) {
+          outgoing.end(String(init.body));
         } else {
           outgoing.end();
         }
@@ -203,5 +208,23 @@ async function resolveAddresses(hostname: string, signal: AbortSignal) {
     return addresses;
   } finally {
     signal.removeEventListener("abort", abort);
+  }
+}
+
+export async function assertTargetResolvable(
+  settings: ConnectionSettings,
+  signal: AbortSignal,
+) {
+  const target = validateTarget(settings, settings.credential.type !== "none");
+  const hostname = target.hostname.replace(/^\[|\]$/g, "");
+  const addresses = isIP(hostname)
+    ? [{ address: hostname }]
+    : await resolveAddresses(hostname, signal);
+  signal.throwIfAborted();
+  if (addresses.length === 0) {
+    throw targetDenied();
+  }
+  for (const address of addresses) {
+    assertAddress(address.address, settings.network);
   }
 }

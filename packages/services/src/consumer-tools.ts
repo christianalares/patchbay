@@ -70,6 +70,9 @@ export function createConsumerToolService(
   key: Buffer,
   installationId: string,
   consumer: ReturnType<typeof createConsumerService>,
+  upstreamOAuth: ReturnType<
+    typeof import("./upstream-oauth.js").createUpstreamOAuthService
+  >,
 ) {
   const execution = createToolExecution(db, consumer.coordinator);
   const secrets = connectionSecretStore(key, installationId);
@@ -175,7 +178,14 @@ export function createConsumerToolService(
     id: string,
     signal: AbortSignal,
   ) {
-    const { saved } = permitted(context, id);
+    let { saved } = permitted(context, id);
+    const oauthSnapshot =
+      saved.credentialType === "oauth"
+        ? await upstreamOAuth.acquire(saved, signal, () => {
+            permitted(context, id);
+          })
+        : null;
+    saved = oauthSnapshot?.saved ?? saved;
     const settings = connectionSettingsSchema.parse({
       adapter: saved.adapter,
       securityScheme: saved.securityScheme,
@@ -191,9 +201,11 @@ export function createConsumerToolService(
         ...(saved.headerName ? { headerName: saved.headerName } : {}),
       },
     });
-    const secret = saved.encryptedCredential
-      ? await secrets.decrypt(saved, saved.encryptedCredential)
-      : null;
+    const secret = oauthSnapshot
+      ? oauthSnapshot.secret
+      : saved.encryptedCredential
+        ? await secrets.decrypt(saved, saved.encryptedCredential)
+        : null;
     const discoverySignal = AbortSignal.any([
       signal,
       AbortSignal.timeout(10_000),
@@ -203,6 +215,8 @@ export function createConsumerToolService(
       if (
         current.targetRevision !== saved.targetRevision ||
         current.credentialGeneration !== saved.credentialGeneration ||
+        current.credentialRevision !== saved.credentialRevision ||
+        current.oauthRefreshPending ||
         (saved.adapter === "openapi" && current.revision !== saved.revision)
       ) {
         throw changed();
@@ -216,6 +230,9 @@ export function createConsumerToolService(
           settings,
           saved.targetRevision,
           discoverySignal,
+          saved.credentialType === "oauth"
+            ? upstreamOAuth.profile(saved)
+            : undefined,
         );
       }
       return discoverRemoteTools(
@@ -493,6 +510,9 @@ export function createConsumerToolService(
             const current = permitted(context, args.connectionId, args.toolId);
             if (
               current.saved.targetRevision !== prepared.saved.targetRevision ||
+              current.saved.credentialRevision !==
+                prepared.saved.credentialRevision ||
+              current.saved.oauthRefreshPending ||
               current.saved.credentialGeneration !==
                 prepared.saved.credentialGeneration
             ) {
@@ -511,6 +531,9 @@ export function createConsumerToolService(
                 if (
                   current.saved.targetRevision !==
                     prepared.saved.targetRevision ||
+                  current.saved.credentialRevision !==
+                    prepared.saved.credentialRevision ||
+                  current.saved.oauthRefreshPending ||
                   current.saved.credentialGeneration !==
                     prepared.saved.credentialGeneration ||
                   (prepared.saved.adapter === "openapi" &&

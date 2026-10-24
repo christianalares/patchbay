@@ -27,7 +27,7 @@ async function main() {
     process.stdout.write(`Patchbay — start and inspect one installation
 
   patchbay activity list --profile NAME [--group-id UUID] [--authorization-id ID] [--connection-id UUID] [--tool-id UUID] [--correlation-id UUID] [--outcome CATEGORY] [--from ISO_UTC] [--to ISO_UTC] [--limit 1-100] [--cursor CURSOR] [--json]
-  patchbay serve [--data-dir PATH] [--host HOST] [--port PORT] [--origin URL] [--dev-consumer-oauth]
+  patchbay serve [--data-dir PATH] [--host HOST] [--port PORT] [--origin URL] [--dev-consumer-oauth] [--dev-upstream-oauth]
   patchbay status [--url URL] [--json]
   patchbay auth login --url URL --profile NAME [--token-stdin] [--allow-insecure-http] [--cli-dir PATH] [--json]
   patchbay auth logout [--profile NAME] [--cli-dir PATH] [--json]
@@ -141,6 +141,13 @@ client_secret_post, grants: authorization_code/refresh_token, scopes: mcp and
 optional offline_access. Confidential registration needs a terminal or new
 private --output file; public clients (none) have no secret. List never returns
 secrets; remove rejects a registration while authorizations remain active.
+Upstream OAuth: connection oauth-setup/oauth-status/oauth-authorize/oauth-cancel/oauth-disconnect
+require an online --url or --profile and --id. Setup takes {revision,setup} through
+--input-stdin; disconnect takes {revision}, cancel takes {attemptId}. Authorization
+opens a canonical dashboard handoff: the initiating Owner browser session must
+complete and confirm it. App secrets stay in protected input; no token readback.
+--dev-upstream-oauth permits controlled loopback HTTP upstream OAuth only.
+
 Consumer OAuth requires an HTTPS origin. --dev-consumer-oauth is an explicit
 HTTP development exception restricted to loopback host AND advertised origin.
 It does not establish production transport or real-client acceptance.

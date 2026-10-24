@@ -28,6 +28,8 @@ import {
   toolClassificationWriteSchema,
   toolPolicyInventorySchema,
   toolPolicyWriteSchema,
+  upstreamOAuthConfigureSchema,
+  upstreamOAuthFormSchema,
 } from "@patchbay/contracts";
 import * as accessGroups from "./access-groups";
 import * as activity from "./activity";
@@ -81,6 +83,8 @@ export const inputValidators = {
     changeOwner: ownerChangeSchema,
   },
   connections: {
+    oauthForm: upstreamOAuthFormSchema,
+    configureOAuth: upstreamOAuthConfigureSchema,
     create: connectionSettingsSchema,
     edit: connectionEditSchema,
     probe: connectionIdSchema,

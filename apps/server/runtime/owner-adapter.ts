@@ -146,6 +146,19 @@ export function createOwnerAdapter(installation: Installation, origin: string) {
       authority.assert();
       return authority;
     },
+    async authorizeUpstream(headers: Headers, mutation = true) {
+      if (mutation) {
+        assertBrowserMutation(headers);
+      }
+      const proof = await readSessionProof(headers);
+      const browser = ownerSession.sessionBinding(proof);
+      return {
+        browser,
+        assert() {
+          ownerSession.currentOwner(proof);
+        },
+      };
+    },
     currentOwner,
     async setup(input: unknown, headers: Headers, peer: string) {
       assertBrowserMutation(headers);

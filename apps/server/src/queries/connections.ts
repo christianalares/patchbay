@@ -24,3 +24,15 @@ export function inspect(id: string) {
     },
   });
 }
+
+export function oauthStatus(id: string) {
+  return queryOptions({
+    queryKey: ["connections", id, "oauth"],
+    meta: { protected: true },
+    retry: false,
+    queryFn: async () => {
+      const result = await serverFns.connections.oauthStatus({ data: { id } });
+      return unwrapOwnerResult(result);
+    },
+  });
+}

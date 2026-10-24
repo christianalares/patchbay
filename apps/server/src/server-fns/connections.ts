@@ -3,6 +3,7 @@ import {
   connectionIdSchema,
   connectionRemoveSchema,
   connectionSettingsSchema,
+  upstreamOAuthConfigureSchema,
 } from "@patchbay/contracts";
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
@@ -59,6 +60,33 @@ export const remove = createServerFn({ method: "POST" })
         authority,
         data.id,
         data.revision,
+      );
+    });
+  });
+
+export const oauthStatus = createServerFn({ method: "GET" })
+  .validator(connectionIdSchema)
+  .handler(({ context, data }) => {
+    return result(async () => {
+      const authority = await context.ownerAuth.authorize(getRequest().headers);
+      return context.installation.upstreamOAuth.status(
+        authority,
+        data.id,
+        context.origin,
+      );
+    });
+  });
+export const configureOAuth = createServerFn({ method: "POST" })
+  .validator(upstreamOAuthConfigureSchema)
+  .handler(({ context, data }) => {
+    return result(async () => {
+      context.ownerAuth.assertBrowserMutation(getRequest().headers);
+      const authority = await context.ownerAuth.authorize(getRequest().headers);
+      return context.installation.upstreamOAuth.configure(
+        authority,
+        context.origin,
+        context.upstreamOAuthDevelopment,
+        data,
       );
     });
   });
