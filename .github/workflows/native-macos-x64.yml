@@ -26,10 +26,14 @@ jobs:
       - name: Install pinned workspace and assemble the target release
         run: |
           test "$(uname -m)" = x86_64
-          npm install --global pnpm@12.6.0
-          pnpm install --frozen-lockfile
+          mkdir -p /tmp/patchbay-native-release-evidence
+          npm install --global pnpm@12.6.0 node-gyp@12.3.0
+          node-gyp --version
+          python3 --version
+          xcrun --find clang
+          pnpm install --frozen-lockfile 2>&1 | tee /tmp/patchbay-native-release-evidence/install.log
           pnpm exec playwright install chromium
-          pnpm release
+          pnpm release 2>&1 | tee /tmp/patchbay-native-release-evidence/release.log
       - name: Verify the extracted release through public entrypoints
         run: node scripts/verify-native-release.mjs /tmp/patchbay-native-release-evidence
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

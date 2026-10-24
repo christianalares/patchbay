@@ -13,7 +13,12 @@ import {
 import { tryCatch } from "@patchbay/utils";
 import { z } from "zod";
 import { controlledClient } from "./consumer-client.js";
-import { expect, installationCliPath, test } from "./installation.js";
+import {
+  createInstallation,
+  expect,
+  installationCliPath,
+  test,
+} from "./installation.js";
 
 const execute = promisify(execFile);
 async function cli(args: string[]) {
@@ -716,15 +721,20 @@ test("native configuration rejects remote control, invalid origins, busy ports a
   const busy = await cli(["install", ...flags]);
   expect(busy.code).toBe(1);
   expect(JSON.parse(busy.stderr).error.code).toBe("LISTEN_FAILED");
-  const locked = await cli([
-    "install",
-    ...flags,
-    "--port",
-    String(installation.port + 1),
-  ]);
-  expect(locked.code).toBe(1);
-  expect(JSON.parse(locked.stderr).error.code).toBe("INSTALLATION_BUSY");
-  await expect(access(serviceDir)).rejects.toThrow();
+  const contender = await createInstallation();
+  try {
+    const locked = await cli([
+      "install",
+      ...flags,
+      "--port",
+      String(contender.port),
+    ]);
+    expect(locked.code).toBe(1);
+    expect(JSON.parse(locked.stderr).error.code).toBe("INSTALLATION_BUSY");
+    await expect(access(serviceDir)).rejects.toThrow();
+  } finally {
+    await contender.dispose();
+  }
 });
 
 test("unsupported native commands are actionable without creating host state", async ({
@@ -794,11 +804,16 @@ test("native stop drains an admitted request and keeps exclusive ownership until
         return error !== null;
       })
       .toBe(true);
-    const contender = await installation
-      .serve(["--port", String(installation.port + 1)])
-      .result();
-    expect(contender.code).toBe(1);
-    expect(JSON.parse(contender.stderr).error.code).toBe("INSTALLATION_BUSY");
+    const contender = await createInstallation();
+    try {
+      const rejected = await installation
+        .serve(["--port", String(contender.port)])
+        .result();
+      expect(rejected.code).toBe(1);
+      expect(JSON.parse(rejected.stderr).error.code).toBe("INSTALLATION_BUSY");
+    } finally {
+      await contender.dispose();
+    }
     request.end("\r\n");
     await ended;
     expect(response).toContain("HTTP/1.1 200");

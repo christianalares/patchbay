@@ -8,7 +8,10 @@ The runnable workspace starts one durable installation, creates its single Owner
 
 Use Node.js 24.15–24.x (development patch in `.node-version`) and pnpm 12.6.0.
 
+Dependency installation from a source checkout needs `node-gyp` on PATH and its [platform prerequisites](https://github.com/nodejs/node-gyp#installation). On macOS, these include a supported Python version and Xcode Command Line Tools. CI pins `node-gyp` 12.3.0:
+
 ```sh
+npm install --global node-gyp@12.3.0
 pnpm install --frozen-lockfile
 pnpm build
 # Run setup while the server is stopped; the password prompt has no echo.
