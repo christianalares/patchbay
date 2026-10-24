@@ -1,27 +1,55 @@
 import { spawn } from "node:child_process";
-import { once } from "node:events";
 import { tryCatch } from "@patchbay/utils";
+import { supportedServiceRuntime } from "./service-runtime.js";
 
-// launchd restarts this adapter after a signal/crash. Ordinary foreground startup
-// errors exit successfully here so a missing runtime, busy port or unsafe data
-// cannot become a persistent restart loop. The CLI still requires HTTP readiness.
+// Exit75 asks the stable launchd shell to restart an unexpected failure. Before
+// the real child reports readiness, normal startup rejection exits0. The shell
+// separately handles missing Node/adapter paths without a startup restart loop.
 async function run() {
+  if (!supportedServiceRuntime(process.versions.node)) {
+    throw new Error("Unsupported service runtime");
+  }
+
   const [entry, ...args] = process.argv.slice(2);
   if (!entry) {
     return;
   }
+
   const child = spawn(process.execPath, [entry, ...args], {
-    stdio: ["ignore", "inherit", "inherit"],
+    stdio: ["ignore", "inherit", "inherit", "ipc"],
   });
+
   let stopping = false;
+  let ready = false;
+  child.on("message", (message: unknown) => {
+    if (
+      typeof message === "object" &&
+      message !== null &&
+      "type" in message &&
+      message.type === "patchbay.ready"
+    ) {
+      ready = true;
+    }
+  });
+
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
     process.once(signal, () => {
       stopping = true;
       child.kill(signal);
     });
   }
-  const [, signal] = await once(child, "exit");
-  process.exitCode = !stopping && signal ? 1 : 0;
+
+  const exit = await new Promise<{
+    code: number | null;
+    signal: NodeJS.Signals | null;
+  }>((resolve, reject) => {
+    child.once("error", reject);
+    child.once("close", (code, signal) => {
+      resolve({ code, signal });
+    });
+  });
+
+  process.exitCode = !stopping && (ready || exit.signal !== null) ? 75 : 0;
 }
 
 const [error] = await tryCatch(run);

@@ -893,6 +893,18 @@ async function start() {
 
     try {
       installation.recordOrigin(config.origin);
+      const send = process.send?.bind(process);
+      if (send) {
+        await new Promise<void>((resolve, reject) => {
+          send({ type: "patchbay.ready" }, (error) => {
+            if (error) {
+              reject(error);
+              return;
+            }
+            resolve();
+          });
+        });
+      }
     } catch (error) {
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));

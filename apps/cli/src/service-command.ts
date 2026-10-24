@@ -7,8 +7,8 @@ import { createServiceManager } from "./service-manager.js";
 
 export async function serviceCommand(args: string[]) {
   const [operation, ...flags] = args;
-  const [error, parsed] = await tryCatch(() =>
-    parseArgs({
+  const [error, parsed] = await tryCatch(() => {
+    return parseArgs({
       args: flags,
       options: {
         "service-dir": { type: "string" },
@@ -23,14 +23,15 @@ export async function serviceCommand(args: string[]) {
         profile: { type: "string" },
         json: { type: "boolean" },
       },
-    }),
-  );
+    });
+  });
   if (error) {
     throw new OperationError(
       "COMMAND_INVALID",
       "Use service install/status/start/stop/restart/uninstall with documented local options.",
     );
   }
+
   const values = parsed.values;
   if (values.url !== undefined || values.profile !== undefined) {
     throw new OperationError(
@@ -38,6 +39,7 @@ export async function serviceCommand(args: string[]) {
       "Native service controls require local host access. --url and remote profiles cannot manage the caller's host.",
     );
   }
+
   if (
     !operation ||
     !["install", "status", "start", "stop", "restart", "uninstall"].includes(
@@ -49,10 +51,12 @@ export async function serviceCommand(args: string[]) {
       "Use service install, status, start, stop, restart or uninstall.",
     );
   }
+
   const manager = createServiceManager();
   const serviceDir = resolve(
     values["service-dir"] ?? join(homedir(), ".patchbay-service"),
   );
+
   const startupFlags: string[] = [];
   for (const name of ["data-dir", "host", "port", "origin"] as const) {
     const value = values[name];
@@ -69,17 +73,20 @@ export async function serviceCommand(args: string[]) {
       startupFlags.push(`--${name}`);
     }
   }
+
   if (operation !== "install" && startupFlags.length !== 0) {
     throw new OperationError(
       "COMMAND_INVALID",
       "Startup options belong to service install. Uninstall and reinstall to change service configuration; installation data is preserved.",
     );
   }
+
   const config =
     operation === "install"
       ? await readServerConfiguration(startupFlags, process.env)
       : undefined;
   const receipt = await manager.run(operation, serviceDir, config);
+
   process.stdout.write(
     values.json
       ? `${JSON.stringify(receipt)}\n`

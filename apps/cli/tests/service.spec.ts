@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
+import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,6 +10,7 @@ import {
   Client,
   StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
+import { tryCatch } from "@patchbay/utils";
 import { z } from "zod";
 import { controlledClient } from "./consumer-client.js";
 import { expect, installationCliPath, test } from "./installation.js";
@@ -23,25 +25,24 @@ async function cli(args: string[]) {
       delete env[key];
     }
   }
-  try {
-    const result = await execute(
+  const [error, result] = await tryCatch(() => {
+    return execute(
       process.execPath,
       [installationCliPath, "service", ...args, "--json"],
       { timeout: 40_000, env, cwd: "/" },
     );
-    return { code: 0, ...result };
-  } catch (error) {
-    const failure = error as Error & {
-      code: number;
-      stdout: string;
-      stderr: string;
-    };
-    return {
-      code: failure.code,
-      stdout: failure.stdout,
-      stderr: failure.stderr,
-    };
+  });
+  if (error) {
+    const captured = z
+      .object({
+        code: z.union([z.number(), z.string()]).nullable(),
+        stdout: z.string(),
+        stderr: z.string(),
+      })
+      .parse(error);
+    return captured;
   }
+  return { code: 0, ...result };
 }
 
 async function jobPid(label: string) {
@@ -52,39 +53,101 @@ async function jobPid(label: string) {
     .find((parts) => parts[2] === label);
   return row?.[0] && /^\d+$/.test(row[0]) ? Number(row[0]) : undefined;
 }
+async function processGone(pid: number) {
+  const [error] = await tryCatch(() => process.kill(pid, 0));
+  if (!error) {
+    return false;
+  }
+  const missing = z.object({ code: z.literal("ESRCH") }).safeParse(error);
+  if (!missing.success) {
+    throw error;
+  }
+  return true;
+}
+async function ownedProcessTree(label: string) {
+  const job = await jobPid(label);
+  if (!job) {
+    throw new Error("Expected a running owned launchd job");
+  }
+  const observed = await execute("/bin/ps", ["-axo", "pid=,ppid="]);
+  const records = observed.stdout
+    .trim()
+    .split("\n")
+    .map((line) => {
+      const [pid, parent] = line.trim().split(/\s+/).map(Number);
+      return { pid, parent };
+    });
+  const adapter = records.find((record) => record.parent === job)?.pid;
+  const server = records.find((record) => record.parent === adapter)?.pid;
+  if (!adapter || !server) {
+    throw new Error("Expected guard, adapter and foreground server processes");
+  }
+  return { job, adapter, server, pids: [job, adapter, server] };
+}
 async function cleanup(serviceDir: string) {
   const { realpath, rm } = await import("node:fs/promises");
-  const canonical = join(
-    await realpath(dirname(serviceDir)),
-    basename(serviceDir),
-  );
+  const parent = await realpath(dirname(serviceDir));
+  const canonical = join(parent, basename(serviceDir));
   const label = `io.patchbay.${createHash("sha256").update(canonical).digest("hex").slice(0, 24)}`;
-  await cli(["uninstall", "--service-dir", serviceDir]);
-  // Emergency cleanup belongs to the test fixture, including deliberately damaged/failed jobs.
   const pid = await jobPid(label);
-  await execute("/bin/launchctl", [
-    "bootout",
-    `gui/${process.getuid?.()}/${label}`,
-  ]).catch(() => undefined);
+  await cli(["uninstall", "--service-dir", serviceDir]);
+
+  // Emergency cleanup belongs only to this test's isolated owned label.
+  const [bootoutError] = await tryCatch(() => {
+    return execute("/bin/launchctl", [
+      "bootout",
+      `gui/${process.getuid?.()}/${label}`,
+    ]);
+  });
+  if (bootoutError) {
+    const missing = z
+      .object({ code: z.union([z.literal(3), z.literal(113)]) })
+      .safeParse(bootoutError);
+    if (!missing.success) {
+      throw bootoutError;
+    }
+  }
   if (pid) {
-    await expect
-      .poll(
-        () => {
-          try {
-            process.kill(pid, 0);
-            return false;
-          } catch {
-            return true;
-          }
-        },
-        { timeout: 15_000 },
-      )
-      .toBe(true);
+    await expect.poll(() => processGone(pid), { timeout: 15_000 }).toBe(true);
   }
   await rm(join(homedir(), "Library", "LaunchAgents", `${label}.plist`), {
     force: true,
   });
-  expect(await jobPid(label)).toBeUndefined();
+  const remaining = await jobPid(label);
+  expect(remaining).toBeUndefined();
+}
+async function successful(args: string[]) {
+  const result = await cli(args);
+  expect(result.code, result.stderr).toBe(0);
+  return result;
+}
+async function serviceStatus(flags: string[]) {
+  const result = await successful(["status", ...flags]);
+  return JSON.parse(result.stdout);
+}
+
+async function copyServiceRelease(directory: string, includeServer = true) {
+  const { cp, mkdir, symlink } = await import("node:fs/promises");
+  const sourceCli = dirname(dirname(installationCliPath));
+  const apps = join(directory, "operator release", "apps");
+  for (const app of includeServer ? ["cli", "server"] : ["cli"]) {
+    const source = join(dirname(sourceCli), app);
+    const destination = join(apps, app);
+    await mkdir(destination, { recursive: true });
+    await cp(join(source, "dist"), join(destination, "dist"), {
+      recursive: true,
+    });
+    await cp(join(source, "package.json"), join(destination, "package.json"));
+    await symlink(
+      join(source, "node_modules"),
+      join(destination, "node_modules"),
+    );
+  }
+  return {
+    cli: join(apps, "cli", "dist", "main.js"),
+    host: join(apps, "cli", "dist", "service-host.js"),
+    server: join(apps, "server", "dist", "runtime", "start.js"),
+  };
 }
 
 test("a local LaunchAgent starts, stops and preserves its installation", async ({
@@ -114,30 +177,36 @@ test("a local LaunchAgent starts, stops and preserves its installation", async (
       ready: true,
     });
     const before = await installation.status();
-    expect(JSON.parse((await cli(["status", ...flags])).stdout)).toMatchObject({
+    const statusReceipt = await serviceStatus(flags);
+    expect(statusReceipt).toMatchObject({
       ready: true,
       installationId: before.installationId,
     });
-    expect((await cli(["stop", ...flags])).code).toBe(0);
-    expect(JSON.parse((await cli(["status", ...flags])).stdout)).toMatchObject({
+    await successful(["stop", ...flags]);
+    const stoppedReceipt = await serviceStatus(flags);
+    expect(stoppedReceipt).toMatchObject({
       installed: true,
       loaded: false,
       running: false,
       ready: false,
     });
-    expect((await cli(["start", ...flags])).code).toBe(0);
-    expect(await installation.status()).toEqual(before);
-    expect((await cli(["restart", ...flags])).code).toBe(0);
-    expect(await installation.status()).toEqual(before);
-    expect((await cli(["uninstall", ...flags])).code).toBe(0);
-    expect(JSON.parse((await cli(["status", ...flags])).stdout)).toMatchObject({
+    await successful(["start", ...flags]);
+    const restartedStatus = await installation.status();
+    expect(restartedStatus).toEqual(before);
+    await successful(["restart", ...flags]);
+    const replacedStatus = await installation.status();
+    expect(replacedStatus).toEqual(before);
+    await successful(["uninstall", ...flags]);
+    const removedReceipt = await serviceStatus(flags);
+    expect(removedReceipt).toMatchObject({
       installed: false,
       loaded: false,
       running: false,
     });
     const foreground = installation.serve();
     await foreground.ready();
-    expect(await installation.status()).toEqual(before);
+    const foregroundStatus = await installation.status();
+    expect(foregroundStatus).toEqual(before);
   } finally {
     await cleanup(serviceDir);
   }
@@ -172,8 +241,10 @@ test("unsafe service logs cannot stop or redirect a running owned Agent", async 
     const stopped = await cli(["stop", ...flags]);
     expect(stopped.code, stopped.stdout).toBe(1);
     expect(JSON.parse(stopped.stderr).error.code).toBe("SERVICE_UNSAFE");
-    expect((await fetch(`${installation.url}/health/ready`)).status).toBe(200);
-    expect(await readFile(external, "utf8")).toBe("unrelated-private-canary");
+    const response = await fetch(`${installation.url}/health/ready`);
+    expect(response.status).toBe(200);
+    const unrelated = await readFile(external, "utf8");
+    expect(unrelated).toBe("unrelated-private-canary");
   } finally {
     await unlink(log);
     await rename(original, log);
@@ -207,23 +278,23 @@ test("service controls refuse a different loaded job even beside matching owned 
     { mode: 0o600 },
   );
   try {
-    expect((await cli(["stop", ...flags])).code).toBe(0);
+    await successful(["stop", ...flags]);
     await execute("/bin/launchctl", [
       "bootstrap",
       `gui/${process.getuid?.()}`,
       rogue,
     ]);
     await expect
-      .poll(async () =>
-        (await execute("/bin/launchctl", ["list"])).stdout.includes(label),
-      )
+      .poll(async () => {
+        const table = await execute("/bin/launchctl", ["list"]);
+        return table.stdout.includes(label);
+      })
       .toBe(true);
     const result = await cli(["stop", ...flags]);
     expect(result.code, result.stdout).toBe(1);
     expect(JSON.parse(result.stderr).error.code).toBe("SERVICE_COLLISION");
     await execute("/bin/launchctl", ["print", target]);
   } finally {
-    await execute("/bin/launchctl", ["bootout", target]).catch(() => undefined);
     await cleanup(serviceDir);
   }
 });
@@ -278,34 +349,40 @@ test("a disconnected PTY and a process crash preserve saved credentials and Owne
   const connection = JSON.parse(created.stdout) as { id: string };
   try {
     // The fixture owns a real PTY. Its successful exit closes that terminal before any following request.
-    const terminal = await execute(
-      "/usr/bin/python3",
-      [
-        fileURLToPath(new URL("./fixtures/pty-command.py", import.meta.url)),
-        process.execPath,
-        installationCliPath,
-        "service",
-        "install",
-        ...flags,
-        "--data-dir",
-        installation.dataDir,
-        "--port",
-        String(installation.port),
-        "--origin",
-        installation.url,
-        "--dev-consumer-oauth",
-        "--json",
-      ],
-      {
-        timeout: 40_000,
-        cwd: "/",
-        env: { HOME: process.env.HOME, PATH: "/usr/bin:/bin" },
-      },
-    ).catch((error: { code: unknown; stdout: string; stderr: string }) => {
-      throw new Error(
-        `PTY command failed (${String(error.code)}): ${error.stdout} ${error.stderr}`,
+    const [terminalError, terminal] = await tryCatch(() => {
+      return execute(
+        "/usr/bin/python3",
+        [
+          fileURLToPath(new URL("./fixtures/pty-command.py", import.meta.url)),
+          process.execPath,
+          installationCliPath,
+          "service",
+          "install",
+          ...flags,
+          "--data-dir",
+          installation.dataDir,
+          "--port",
+          String(installation.port),
+          "--origin",
+          installation.url,
+          "--dev-consumer-oauth",
+          "--json",
+        ],
+        {
+          timeout: 40_000,
+          cwd: "/",
+          env: { HOME: process.env.HOME, PATH: "/usr/bin:/bin" },
+        },
       );
     });
+    if (terminalError) {
+      const captured = z
+        .object({ code: z.unknown(), stdout: z.string(), stderr: z.string() })
+        .parse(terminalError);
+      throw new Error(
+        `PTY command failed (${String(captured.code)}): ${captured.stdout} ${captured.stderr}`,
+      );
+    }
     const receipt = JSON.parse(terminal.stdout.trim());
     expect(receipt.ready).toBe(true);
     const before = await installation.status();
@@ -319,30 +396,27 @@ test("a disconnected PTY and a process crash preserve saved credentials and Owne
     const cookie = await login(installation.url);
     const credential = await issue(installation.url, cookie);
     const cliDir = join(installation.directory, "profiles");
-    expect(
-      (
-        await installation
-          .launch(
-            [
-              "auth",
-              "login",
-              "--url",
-              installation.url,
-              "--profile",
-              "native",
-              "--cli-dir",
-              cliDir,
-              "--token-stdin",
-              "--json",
-            ],
-            false,
-            credential.token,
-          )
-          .result()
-      ).code,
-    ).toBe(0);
-    const probe = () =>
-      installation
+    const enrolledManagement = await installation
+      .launch(
+        [
+          "auth",
+          "login",
+          "--url",
+          installation.url,
+          "--profile",
+          "native",
+          "--cli-dir",
+          cliDir,
+          "--token-stdin",
+          "--json",
+        ],
+        false,
+        credential.token,
+      )
+      .result();
+    expect(enrolledManagement.code).toBe(0);
+    const probe = () => {
+      return installation
         .launch([
           "connection",
           "probe",
@@ -355,7 +429,9 @@ test("a disconnected PTY and a process crash preserve saved credentials and Owne
           "--json",
         ])
         .result();
-    expect((await probe()).code).toBe(0);
+    };
+    const probeResult = await probe();
+    expect(probeResult.code).toBe(0);
     const headers = browserHeaders(installation.url, cookie);
     const groupResponse = await fetch(
       `${installation.url}/api/management/v1/access-groups`,
@@ -482,54 +558,44 @@ test("a disconnected PTY and a process crash preserve saved credentials and Owne
       .result();
     expect(recovery.code).toBe(1);
     expect(JSON.parse(recovery.stderr).error.code).toBe("INSTALLATION_BUSY");
-    expect((await cli(["restart", ...flags])).code).toBe(0);
-    expect((await probe()).code).toBe(0);
+    await successful(["restart", ...flags]);
+    const restartedProbe = await probe();
+    expect(restartedProbe.code).toBe(0);
     await callConsumer();
     await page.reload();
     await expect(
       page.getByRole("heading", { name: "Connections", exact: true }),
     ).toBeVisible();
-    for (const boundary of ["foreground-child", "launchd-job"]) {
-      const originalPid = await jobPid(receipt.label);
-      expect(originalPid).toBeGreaterThan(0);
-      const child = await execute("/usr/bin/pgrep", [
-        "-P",
-        String(originalPid),
-      ]);
-      const childPid = Number(child.stdout.trim());
-      expect(childPid).toBeGreaterThan(0);
-      if (boundary === "foreground-child") {
-        process.kill(childPid, "SIGKILL");
-      } else {
-        await execute("/bin/launchctl", [
-          "kill",
-          "SIGKILL",
-          `gui/${process.getuid?.()}/${receipt.label}`,
-        ]);
-      }
+    for (const boundary of [
+      "foreground-child",
+      "service-adapter",
+      "launchd-job",
+    ]) {
+      const original = await ownedProcessTree(receipt.label);
+      const target =
+        boundary === "foreground-child"
+          ? original.server
+          : boundary === "service-adapter"
+            ? original.adapter
+            : original.job;
+      process.kill(target, "SIGKILL");
       await expect
         .poll(
           async () => {
             const pid = await jobPid(receipt.label);
-            return pid !== undefined && pid !== originalPid;
+            return pid !== undefined && pid !== original.job;
           },
           { timeout: 20_000 },
         )
         .toBe(true);
       await expect
         .poll(
-          () =>
-            [originalPid, childPid].every((pid) => {
-              if (!pid) {
-                return false;
-              }
-              try {
-                process.kill(pid, 0);
-                return false;
-              } catch {
-                return true;
-              }
-            }),
+          async () => {
+            const exits = await Promise.all(
+              original.pids.map((pid) => processGone(pid)),
+            );
+            return exits.every((exited) => exited);
+          },
           { timeout: 15_000 },
         )
         .toBe(true);
@@ -542,17 +608,18 @@ test("a disconnected PTY and a process crash preserve saved credentials and Owne
           { timeout: 20_000 },
         )
         .toBe(true);
-      expect(await installation.status()).toEqual(before);
-      expect((await probe()).code).toBe(0);
+      const observedStatus = await installation.status();
+      expect(observedStatus).toEqual(before);
+      const crashProbe = await probe();
+      expect(crashProbe.code).toBe(0);
       await callConsumer();
     }
     expect(
       upstream.calls
         .filter((call) => call.method === "tools/list")
-        .every(
-          (call) =>
-            call.authorization === "Bearer private-account-secret-canary",
-        ),
+        .every((call) => {
+          return call.authorization === "Bearer private-account-secret-canary";
+        }),
     ).toBe(true);
     const files = ["service.json", "stdout.log", "stderr.log"];
     for (const file of files) {
@@ -573,27 +640,24 @@ test("a disconnected PTY and a process crash preserve saved credentials and Owne
     );
     expect(contents).not.toContain(credential.token);
     expect(contents).not.toContain(password);
-    expect((await cli(["stop", ...flags])).code).toBe(0);
-    expect(
-      (
-        await installation
-          .launch(
-            [
-              "connection",
-              "probe",
-              "--data-dir",
-              installation.dataDir,
-              "--id",
-              connection.id,
-              "--input-stdin",
-              "--json",
-            ],
-            false,
-            JSON.stringify({ password }),
-          )
-          .result()
-      ).code,
-    ).toBe(0);
+    await successful(["stop", ...flags]);
+    const stoppedProbe = await installation
+      .launch(
+        [
+          "connection",
+          "probe",
+          "--data-dir",
+          installation.dataDir,
+          "--id",
+          connection.id,
+          "--input-stdin",
+          "--json",
+        ],
+        false,
+        JSON.stringify({ password }),
+      )
+      .result();
+    expect(stoppedProbe.code).toBe(0);
   } finally {
     await cleanup(serviceDir);
     await consumer?.close();
@@ -685,7 +749,6 @@ test("native stop drains an admitted request and keeps exclusive ownership until
   test.skip(process.platform !== "darwin", "actual macOS LaunchAgent");
   test.setTimeout(90_000);
   const { createConnection } = await import("node:net");
-  const { tryCatch } = await import("@patchbay/utils");
   const serviceDir = join(installation.directory, "drain-service");
   const flags = ["--service-dir", serviceDir];
   let request: ReturnType<typeof createConnection> | undefined;
@@ -727,8 +790,9 @@ test("native stop drains an admitted request and keeps exclusive ownership until
     request.end("\r\n");
     await ended;
     expect(response).toContain("HTTP/1.1 200");
-    expect((await stopped).code).toBe(0);
-    expect((await cli(["start", ...flags])).code).toBe(0);
+    const stoppedResult = await stopped;
+    expect(stoppedResult.code).toBe(0);
+    await successful(["start", ...flags]);
   } finally {
     request?.destroy();
     await cleanup(serviceDir);
@@ -739,43 +803,193 @@ test("a missing release entry fails before publishing an Agent or creating data"
   installation,
 }) => {
   test.skip(process.platform !== "darwin", "actual macOS LaunchAgent");
-  const { access, cp, mkdir, symlink } = await import("node:fs/promises");
-  const copied = join(
-    installation.directory,
-    "incomplete release",
-    "apps",
-    "cli",
-  );
-  await mkdir(copied, { recursive: true });
-  await cp(dirname(installationCliPath), join(copied, "dist"), {
-    recursive: true,
-  });
-  await symlink(
-    join(dirname(dirname(installationCliPath)), "node_modules"),
-    join(copied, "node_modules"),
-  );
+  const { access } = await import("node:fs/promises");
+  const copied = await copyServiceRelease(installation.directory, false);
   const serviceDir = join(installation.directory, "missing-release-service");
-  const result = await execute(
-    process.execPath,
-    [
-      join(copied, "dist", "main.js"),
-      "service",
-      "install",
-      "--service-dir",
-      serviceDir,
-      "--data-dir",
-      installation.dataDir,
-      "--json",
-    ],
-    { env: { HOME: process.env.HOME, PATH: "/usr/bin:/bin" } },
-  ).then(
-    (value) => ({ code: 0, ...value }),
-    (error: { code: number; stdout: string; stderr: string }) => error,
-  );
+  const [releaseError, releaseResult] = await tryCatch(() => {
+    return execute(
+      process.execPath,
+      [
+        copied.cli,
+        "service",
+        "install",
+        "--service-dir",
+        serviceDir,
+        "--data-dir",
+        installation.dataDir,
+        "--json",
+      ],
+      { env: { HOME: process.env.HOME, PATH: "/usr/bin:/bin" } },
+    );
+  });
+  const result = releaseError
+    ? z
+        .object({ code: z.number(), stdout: z.string(), stderr: z.string() })
+        .parse(releaseError)
+    : { code: 0, ...releaseResult };
   expect(result.code).toBe(1);
   expect(JSON.parse(result.stderr).error.code).toBe(
     "SERVICE_RUNTIME_UNAVAILABLE",
   );
   await expect(access(serviceDir)).rejects.toThrow();
   await expect(access(installation.dataDir)).rejects.toThrow();
+});
+
+test("an unexpected non-signal foreground exit after readiness restarts the same installation", async ({
+  installation,
+}, testInfo) => {
+  test.skip(process.platform !== "darwin", "actual macOS LaunchAgent");
+  test.setTimeout(90_000);
+  const { cp, readFile, writeFile } = await import("node:fs/promises");
+  const copied = await copyServiceRelease(installation.directory);
+  const entry = copied.server;
+  const marker = join(installation.directory, "operator-failure");
+  const original = await readFile(entry, "utf8");
+  // Operator file fault in a private copy of the actual running server, without production hooks.
+  await writeFile(
+    entry,
+    `import { existsSync as failRequested, unlinkSync as consumeFailure } from "node:fs";\nconst operatorFailureTimer = setInterval(() => { if (failRequested(${JSON.stringify(marker)})) { consumeFailure(${JSON.stringify(marker)}); process.exit(23); } }, 50); operatorFailureTimer.unref();\n${original}`,
+  );
+  const serviceDir = join(installation.directory, "nonzero-service");
+  try {
+    const installed = await execute(
+      process.execPath,
+      [
+        copied.cli,
+        "service",
+        "install",
+        "--service-dir",
+        serviceDir,
+        "--data-dir",
+        installation.dataDir,
+        "--port",
+        String(installation.port),
+        "--json",
+      ],
+      {
+        env: { HOME: process.env.HOME, PATH: "/usr/bin:/bin" },
+        timeout: 40_000,
+      },
+    );
+    const receipt = JSON.parse(installed.stdout);
+    expect(receipt.ready).toBe(true);
+    const before = await installation.status();
+    const originalPid = await jobPid(receipt.label);
+    await writeFile(marker, "exit-once-after-ready");
+    await expect.poll(() => existsSync(marker)).toBe(false);
+    await expect
+      .poll(
+        async () => {
+          const pid = await jobPid(receipt.label);
+          return pid !== undefined && pid !== originalPid;
+        },
+        { timeout: 20_000 },
+      )
+      .toBe(true);
+    await expect
+      .poll(
+        async () => {
+          const status = await cli(["status", "--service-dir", serviceDir]);
+          return status.code === 0 && JSON.parse(status.stdout).ready;
+        },
+        { timeout: 20_000 },
+      )
+      .toBe(true);
+    const recoveredStatus = await installation.status();
+    expect(recoveredStatus).toEqual(before);
+  } finally {
+    const { writeFile, readdir, mkdir } = await import("node:fs/promises");
+    const evidence = testInfo.outputPath("native-fault");
+    await mkdir(evidence, { recursive: true });
+    const names = await readdir(serviceDir);
+    for (const name of names) {
+      await cp(join(serviceDir, name), join(evidence, name));
+    }
+    const table = await execute("/bin/launchctl", ["list"]);
+    const lines = table.stdout
+      .split("\n")
+      .filter((line) => line.includes("io.patchbay."));
+    await writeFile(join(evidence, "launchctl-list.txt"), lines.join("\n"));
+    const processes = await execute("/bin/ps", ["-axo", "pid=,ppid=,command="]);
+    const owned = processes.stdout
+      .split("\n")
+      .filter((line) => line.includes(installation.directory));
+    await writeFile(join(evidence, "owned-processes.txt"), owned.join("\n"));
+    await cleanup(serviceDir);
+  }
+});
+
+test("a missing adapter on automatic restart stops without a persistent startup loop", async ({
+  installation,
+}) => {
+  test.skip(process.platform !== "darwin", "actual macOS LaunchAgent");
+  test.setTimeout(90_000);
+  const { rename } = await import("node:fs/promises");
+  const copied = await copyServiceRelease(installation.directory);
+  const serviceDir = join(installation.directory, "missing-adapter-service");
+  const flags = ["--service-dir", serviceDir];
+  try {
+    const installed = await execute(
+      process.execPath,
+      [
+        copied.cli,
+        "service",
+        "install",
+        ...flags,
+        "--data-dir",
+        installation.dataDir,
+        "--port",
+        String(installation.port),
+        "--json",
+      ],
+      {
+        env: { HOME: process.env.HOME, PATH: "/usr/bin:/bin" },
+        timeout: 40_000,
+      },
+    );
+    const receipt = JSON.parse(installed.stdout);
+    expect(receipt.ready).toBe(true);
+    const original = await ownedProcessTree(receipt.label);
+    await rename(copied.host, `${copied.host}.unavailable`);
+    process.kill(original.job, "SIGKILL");
+    await expect
+      .poll(
+        async () => {
+          const table = await execute("/bin/launchctl", ["list"]);
+          const row = table.stdout
+            .split("\n")
+            .map((line) => line.trim().split(/\s+/))
+            .find((fields) => fields[2] === receipt.label);
+          return row?.[0] === "-" && row[1] === "0";
+        },
+        { timeout: 20_000 },
+      )
+      .toBe(true);
+    await expect
+      .poll(async () => {
+        const stopped = await Promise.all(
+          original.pids.map((pid) => processGone(pid)),
+        );
+        return stopped.every((value) => value);
+      })
+      .toBe(true);
+    const failed = await serviceStatus(flags);
+    expect(failed).toMatchObject({
+      installed: true,
+      loaded: true,
+      running: false,
+      ready: false,
+      state: "failed",
+    });
+    await rename(`${copied.host}.unavailable`, copied.host);
+    // This test owns the failed label; an operator must inspect an uncertain pid-less job first.
+    await execute(
+      "/bin/launchctl",
+      ["bootout", `gui/${process.getuid?.()}/${receipt.label}`],
+      { timeout: 10_000 },
+    );
+    await successful(["start", ...flags]);
+  } finally {
+    await cleanup(serviceDir);
+  }
 });
