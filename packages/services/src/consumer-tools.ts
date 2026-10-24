@@ -20,6 +20,7 @@ import { connectionSecretStore } from "./connection-secret.js";
 import type { createConsumerService } from "./consumer.js";
 import { invokeOpenapiTool } from "./openapi-invocation.js";
 import { discoverRemoteTools } from "./remote-mcp.js";
+import { restoreConnectionGate } from "./restore-repairs.js";
 import {
   accessGroupGrant,
   connection,
@@ -140,6 +141,7 @@ export function createConsumerToolService(
     ) {
       throw toolUnavailable();
     }
+    restoreConnectionGate(db, connectionId);
     if (saved.credentialStatus !== "ready") {
       throw new OperationError(
         "CONNECTION_REAUTH_REQUIRED",

@@ -7,6 +7,7 @@ import {
   backupSecretBytes,
   exportStoppedInstallation,
   maxBackupBytes,
+  restoreInstallation,
 } from "@patchbay/services";
 import { OperationError, tryCatch } from "@patchbay/utils";
 import { managementClient } from "./management-client.js";
@@ -242,6 +243,8 @@ export async function backupCommand(args: string[]) {
     options: {
       "data-dir": { type: "string" },
       output: { type: "string" },
+      input: { type: "string" },
+      yes: { type: "boolean" },
       origin: { type: "string" },
       url: { type: "string" },
       profile: { type: "string" },
@@ -254,6 +257,75 @@ export async function backupCommand(args: string[]) {
       json: { type: "boolean" },
     },
   });
+  if (operation === "restore") {
+    if (
+      !values.input ||
+      !values["data-dir"] ||
+      !values.origin ||
+      values.output ||
+      values.url ||
+      values.profile ||
+      values["cli-dir"] ||
+      values["allow-insecure-http"] ||
+      (values["backup-secret-stdin"] && values["backup-secret-file"]) ||
+      (values["password-stdin"] && values["password-file"]) ||
+      (values["backup-secret-stdin"] && values["password-stdin"])
+    ) {
+      throw new OperationError(
+        "INPUT_INVALID",
+        "Use backup restore --input FILE --data-dir NEW_ABSOLUTE_PATH --origin URL with separate private backup secret and new Owner password inputs. Restore is local and never overwrites or merges.",
+      );
+    }
+    if (!values.yes) {
+      const acknowledgment = await prompt(
+        "Restore resets all local authority and requires Owner, group, provider, catalog and client repairs. Stop the original before using the recovered copy. Type restore to continue: ",
+      );
+      if (acknowledgment !== "restore") {
+        throw new OperationError(
+          "INPUT_INVALID",
+          "Noninteractive restore requires --yes acknowledging the fresh-authority reset and repair requirements.",
+        );
+      }
+    }
+    const value = values["backup-secret-stdin"]
+      ? await stdinSecret()
+      : values["backup-secret-file"]
+        ? await privateSecret(values["backup-secret-file"])
+        : await prompt("Backup secret (hidden): ", true);
+    const password = values["password-stdin"]
+      ? await stdinSecret()
+      : values["password-file"]
+        ? await privateSecret(values["password-file"])
+        : process.stdin.isTTY
+          ? await prompt(
+              "New Owner password (hidden; must differ from archive): ",
+              true,
+            )
+          : undefined;
+    const secret = backupSecretBytes(value);
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    process.once("SIGINT", abort);
+    process.once("SIGTERM", abort);
+    const timer = setTimeout(abort, 180_000);
+    try {
+      const report = await restoreInstallation({
+        input: values.input,
+        dataDir: values["data-dir"],
+        origin: values.origin,
+        ...(password === undefined ? {} : { password }),
+        secret,
+        signal: controller.signal,
+      });
+      process.stdout.write(`${JSON.stringify(report)}\n`);
+    } finally {
+      clearTimeout(timer);
+      secret.fill(0);
+      process.off("SIGINT", abort);
+      process.off("SIGTERM", abort);
+    }
+    return;
+  }
   const local = values["data-dir"] !== undefined;
   if (
     operation !== "export" ||

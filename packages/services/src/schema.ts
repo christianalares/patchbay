@@ -307,3 +307,17 @@ export const connectionUpdate = sqliteTable("connection_update", {
   expiresAt: integer("expires_at").notNull(),
   encrypted: text().notNull(),
 });
+
+export const restoreState = sqliteTable("restore_state", {
+  singleton: integer().primaryKey().default(1),
+  value: text({ mode: "json" })
+    .$type<import("./restore-report.js").RestoreReport>()
+    .notNull(),
+});
+
+export const restoreHistory = sqliteTable("restore_history", {
+  id: text().primaryKey(),
+  category: text().notNull(),
+  restoredAt: integer("restored_at").notNull(),
+  value: text().notNull(),
+});

@@ -29,6 +29,10 @@ import {
 } from "./oauth-guidance.js";
 import type { OwnerAuthority } from "./owner.js";
 import {
+  restoreConnectionGate,
+  restoredConnectionVerified,
+} from "./restore-repairs.js";
+import {
   connection,
   connectionCatalog,
   connectionTool,
@@ -799,6 +803,7 @@ export function createUpstreamOAuthService(
         }
         const { id, revision, setup } = parsed.data;
         const saved = selected(id, revision);
+        restoreConnectionGate(db, id, "consent");
         const complete = upstreamOAuthSetupSchema.parse(setup);
         await validateOAuthEndpoints(complete, dev, budget());
         authority.assert();
@@ -910,6 +915,7 @@ export function createUpstreamOAuthService(
         }
         const { id, revision } = parsed.data;
         const selectedConnection = selected(id, revision);
+        restoreConnectionGate(db, id, "consent");
         const { row, prepared } = configured(id);
         const pin = db
           .select()
@@ -1130,6 +1136,7 @@ export function createUpstreamOAuthService(
             throw callbackFailed();
           }
           const saved = selected(id, revision);
+          restoreConnectionGate(db, id, "consent");
           const grant = grantSchema.parse(
             secrets.decrypt(
               `staged:${attemptId}`,
@@ -1156,6 +1163,7 @@ export function createUpstreamOAuthService(
             grant,
           );
           db.transaction(() => {
+            restoredConnectionVerified(db, id, "consent");
             db.update(connection)
               .set({
                 encryptedCredential: encrypted,

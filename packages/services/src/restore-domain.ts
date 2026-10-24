@@ -1,0 +1,474 @@
+import { createHash } from "node:crypto";
+import {
+  catalogDigestSchema,
+  catalogSelectionSchema,
+  catalogSourceSchema,
+  connectionSettingsSchema,
+  ownerIdentifierSchema,
+  providerDefinitionSchema,
+} from "@patchbay/contracts";
+import type Database from "better-sqlite3";
+import { drizzle } from "drizzle-orm/better-sqlite3";
+import { z } from "zod";
+import { canonical, digest, pinnedKeys } from "./catalog-validation.js";
+import { restoreFailure, restoreJson } from "./restore-format.js";
+import { restoreReportSchema } from "./restore-report.js";
+import {
+  accessGroup,
+  accessGroupGrant,
+  account,
+  catalogState,
+  clientAuthorization,
+  connection,
+  connectionCatalog,
+  connectionTool,
+  consumerEnrollment,
+  installation,
+  owner,
+  restoreHistory,
+  restoreState,
+  toolPolicy,
+  upstreamOAuthAttempt,
+  upstreamOAuthSetup,
+  user,
+} from "./schema.js";
+import { prepareOpenapi, prepareTools } from "./tool-preparation.js";
+import { validateTarget } from "./upstream-target.js";
+
+const integer = z.int().nonnegative();
+const revision = z
+  .int()
+  .positive()
+  .max(Number.MAX_SAFE_INTEGER - 1);
+const nullableTime = integer.nullable();
+const fingerprint = z.string().max(256).nullable();
+const provenance = z.strictObject({
+  kind: z.enum(["signed", "owner-local", "bundled"]),
+  keyIds: z.array(catalogDigestSchema).max(2),
+  payloadDigest: catalogDigestSchema.nullable(),
+  sourceGeneration: integer,
+  release: z.string().max(64).optional(),
+  seedDigest: catalogDigestSchema.optional(),
+  parent: catalogSelectionSchema.optional(),
+});
+const provider = z.strictObject({
+  providerId: z.string().max(80),
+  revision,
+  digest: catalogDigestSchema,
+  definitionJson: z.string().max(8 * 1024 * 1024),
+  definition: providerDefinitionSchema.nullable(),
+  reason: z.string().max(2000).nullable(),
+  status: z.enum(["compatible", "quarantined", "withdrawn"]),
+  acquiredAt: integer,
+  provenance,
+});
+const providers = z.record(z.string().max(80), provider);
+const history = z.strictObject({
+  origin: z.uuid(),
+  sequence: integer,
+  payloadDigest: catalogDigestSchema.nullable(),
+  issuedAt: nullableTime,
+  expiresAt: nullableTime,
+  acceptedAt: nullableTime,
+  envelope: z
+    .string()
+    .max(16 * 1024 * 1024)
+    .nullable(),
+  trusted: z.boolean(),
+  failedCheck: z.boolean(),
+  restoredUnverifiedCurrent: z.boolean(),
+  providers,
+});
+export const restoreCatalogStateSchema = z.strictObject({
+  revision: integer,
+  source: catalogSourceSchema.nullable(),
+  histories: z.record(z.string().max(80), history),
+  local: providers,
+  bundled: providers,
+  lastAttemptAt: nullableTime,
+  lastManualAt: nullableTime,
+  nextAttemptAt: nullableTime,
+  lastResult: z.string().max(120).nullable(),
+});
+const pinSchema = catalogSelectionSchema.extend({
+  setupId: z.string().max(80),
+  definition: providerDefinitionSchema,
+  definitionJson: z.string().max(8 * 1024 * 1024),
+  account: z.string().max(2000),
+  resource: z.string().max(2048),
+  sourceGeneration: integer,
+  provenance,
+});
+
+function parse(text: string, depth = 32) {
+  return restoreJson(Buffer.from(text), depth);
+}
+export function boundRestoreRows(database: Database.Database) {
+  let count = 0;
+  let total = 0;
+  const tables = database
+    .prepare(
+      "SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name",
+    )
+    .all() as { name: string }[];
+  for (const { name } of tables) {
+    const columns = database.prepare(`PRAGMA table_info("${name}")`).all() as {
+      name: string;
+      type: string;
+      notnull: number;
+    }[];
+    const rowCount = database
+      .prepare(`SELECT count(*) AS count FROM "${name}"`)
+      .get() as { count: number };
+    count += rowCount.count;
+    if (
+      count > 250_000 ||
+      (["connection", "access_group"].includes(name) && rowCount.count > 2000)
+    ) {
+      throw restoreFailure();
+    }
+    for (const column of columns) {
+      // SQL names come exclusively from the already matched release schema.
+      const size = database
+        .prepare(
+          `SELECT coalesce(max(length(CAST("${column.name}" AS BLOB))), 0) AS maximum, coalesce(sum(length(CAST("${column.name}" AS BLOB))), 0) AS total FROM "${name}"`,
+        )
+        .get() as { maximum: number; total: number };
+      const maximum =
+        name === "catalog_state"
+          ? 20 * 1024 * 1024
+          : ["connection_update", "restore_history"].includes(name)
+            ? 16 * 1024 * 1024
+            : name === "connection" && column.name === "openapi_document"
+              ? 4 * 1024 * 1024
+              : name === "connection_tool" && column.name === "definition"
+                ? 4 * 1024 * 1024
+                : 512 * 1024;
+      total += size.total;
+      if (size.maximum > maximum || total > 256 * 1024 * 1024) {
+        throw restoreFailure();
+      }
+      const values = database
+        .prepare(`SELECT "${column.name}" AS value FROM "${name}"`)
+        .iterate();
+      for (const entry of values) {
+        const value = (entry as { value: unknown }).value;
+        if (value === null) {
+          if (column.notnull) {
+            throw restoreFailure();
+          }
+          continue;
+        }
+        if (
+          column.type.toLowerCase() === "integer" ||
+          column.type.toLowerCase() === "numeric"
+        ) {
+          if (
+            typeof value !== "number" ||
+            !Number.isSafeInteger(value) ||
+            value < 0
+          ) {
+            throw restoreFailure();
+          }
+          if (
+            /generation|revision/.test(column.name) &&
+            (value < 1 || value === Number.MAX_SAFE_INTEGER)
+          ) {
+            throw restoreFailure();
+          }
+        } else if (
+          typeof value !== "string" ||
+          Buffer.from(value).toString("utf8") !== value ||
+          /[\uD800-\uDFFF]/u.test(value)
+        ) {
+          throw restoreFailure();
+        }
+        if (
+          [
+            "available",
+            "blocked",
+            "may_have_executed",
+            "email_verified",
+            "oauth_refresh_pending",
+            "allow_plaintext_credentials",
+          ].includes(column.name) &&
+          value !== 0 &&
+          value !== 1
+        ) {
+          throw restoreFailure();
+        }
+      }
+    }
+  }
+}
+export async function validateRestoreDomain(database: Database.Database) {
+  const db = drizzle(database);
+  const identities = db.select().from(installation).all();
+  const identity = identities[0];
+  if (identities.length !== 1 || identity?.singleton !== 1) {
+    throw restoreFailure();
+  }
+  const groups = db.select().from(accessGroup).all();
+  for (const group of groups) {
+    z.uuid().parse(group.id);
+    z.string().min(1).max(100).parse(group.name);
+  }
+  for (const grant of db.select().from(accessGroupGrant).all()) {
+    z.enum(["all", "selected", "read-only"]).parse(grant.mode);
+  }
+  const savedOwners = db.select().from(owner).all();
+  const users = db.select().from(user).all();
+  const accounts = db.select().from(account).all();
+  if (
+    savedOwners.length > 1 ||
+    users.length !== savedOwners.length ||
+    accounts.length !== savedOwners.length ||
+    (savedOwners[0] &&
+      (savedOwners[0].singleton !== 1 ||
+        savedOwners[0].userId !== users[0]?.id ||
+        accounts[0]?.userId !== users[0]?.id))
+  ) {
+    throw restoreFailure();
+  }
+  for (const saved of users) {
+    ownerIdentifierSchema.parse(saved.email);
+    if (
+      saved.email !== saved.email.trim().toLowerCase() ||
+      saved.image !== null
+    ) {
+      throw restoreFailure("BACKUP_INCOMPATIBLE");
+    }
+  }
+  const connections = db.select().from(connection).all();
+  for (const saved of connections) {
+    z.uuid().parse(saved.id);
+    const settings = connectionSettingsSchema.parse({
+      adapter: saved.adapter,
+      securityScheme: saved.securityScheme,
+      securitySelections: parse(
+        database
+          .prepare("SELECT security_selections FROM connection WHERE id = ?")
+          .pluck()
+          .get(saved.id) as string,
+      ),
+      name: saved.name,
+      providerName: saved.providerName,
+      endpoint: saved.endpoint,
+      network: saved.network,
+      allowPlaintextCredentials: saved.allowPlaintextCredentials,
+      protocolVersion: saved.protocolVersion,
+      credential: {
+        type: saved.credentialType,
+        ...(saved.headerName ? { headerName: saved.headerName } : {}),
+      },
+    });
+    validateTarget(settings, settings.credential.type !== "none");
+    z.enum(["ready", "reauth-required"]).parse(saved.credentialStatus);
+    if (saved.credentialType === "none" && saved.encryptedCredential !== null) {
+      throw restoreFailure();
+    }
+    if (saved.oauthBinding) {
+      z.strictObject({
+        issuer: z.url().max(2048),
+        appId: z.string().min(1).max(128),
+        resource: z.string().max(2048),
+      }).parse(saved.oauthBinding);
+    }
+    if (saved.openapiDocument !== null) {
+      if (saved.adapter !== "openapi") {
+        throw restoreFailure();
+      }
+      parse(saved.openapiDocument);
+      await prepareOpenapi(
+        saved.openapiDocument,
+        settings,
+        saved.targetRevision,
+        AbortSignal.timeout(1000),
+      );
+    }
+    const tools = db
+      .select()
+      .from(connectionTool)
+      .all()
+      .filter((tool) => tool.connectionId === saved.id);
+    const names = new Set<string>();
+    for (const tool of tools) {
+      z.uuid().parse(tool.id);
+      z.string().min(1).max(4096).parse(tool.name);
+      z.enum(["unknown", "read-only", "mutating"]).parse(
+        tool.ownerClassification,
+      );
+      if (names.has(tool.name)) {
+        throw restoreFailure();
+      }
+      names.add(tool.name);
+      fingerprint.parse(tool.fingerprint);
+      fingerprint.parse(tool.classificationFingerprint);
+      if (
+        tool.classificationObservationRevision !== null &&
+        tool.classificationObservationRevision > tool.observationRevision
+      ) {
+        throw restoreFailure();
+      }
+      if (tool.definition !== null) {
+        const definition = z
+          .object({
+            name: z.string(),
+            inputSchema: z.record(z.string(), z.unknown()),
+          })
+          .passthrough()
+          .parse(parse(tool.definition));
+        if (definition.name !== tool.name) {
+          throw restoreFailure();
+        }
+        await prepareTools(
+          [definition],
+          saved.targetRevision,
+          AbortSignal.timeout(1000),
+          saved.credentialType === "bearer" || saved.credentialType === "oauth"
+            ? "authorization"
+            : saved.headerName,
+        );
+      } else if (tool.available) {
+        throw restoreFailure();
+      }
+    }
+  }
+  for (const policy of db.select().from(toolPolicy).all()) {
+    fingerprint.parse(policy.selectedFingerprint);
+    if (
+      (policy.selectedFingerprint === null) !==
+      (policy.selectedRevision === null)
+    ) {
+      throw restoreFailure();
+    }
+  }
+  for (const enrollment of db.select().from(consumerEnrollment).all()) {
+    const group = groups.find((entry) => entry.id === enrollment.groupId);
+    if (
+      !group ||
+      group.generation !== enrollment.generation ||
+      enrollment.epoch !== identity.authorityEpoch ||
+      !/^[a-f0-9]{64}$/.test(enrollment.digest)
+    ) {
+      throw restoreFailure();
+    }
+  }
+  for (const authorization of db.select().from(clientAuthorization).all()) {
+    z.string()
+      .regex(/^[a-f0-9]{64}$/)
+      .parse(authorization.epoch);
+    const group = groups.find((entry) => entry.id === authorization.groupId);
+    if (
+      authorization.expiresAt <= authorization.createdAt ||
+      (group &&
+        authorization.epoch === identity.authorityEpoch &&
+        authorization.generation > group.generation) ||
+      !new URL(authorization.resource).pathname.endsWith(
+        `/mcp/${authorization.groupId}`,
+      )
+    ) {
+      throw restoreFailure();
+    }
+  }
+  for (const attempt of db.select().from(upstreamOAuthAttempt).all()) {
+    z.enum(["pending", "consumed", "staged", "cancelled"]).parse(
+      attempt.status,
+    );
+    if (
+      !/^[a-f0-9]{64}$/.test(attempt.authorityEpoch) ||
+      attempt.connectionRevision < 1 ||
+      attempt.setupGeneration < 1
+    ) {
+      throw restoreFailure();
+    }
+  }
+  for (const setup of db.select().from(upstreamOAuthSetup).all()) {
+    if (
+      !connections.some(
+        (saved) =>
+          saved.id === setup.connectionId && saved.credentialType === "oauth",
+      )
+    ) {
+      throw restoreFailure();
+    }
+  }
+  for (const saved of db.select().from(catalogState).all()) {
+    const state = restoreCatalogStateSchema.parse(
+      parse(
+        database
+          .prepare("SELECT value FROM catalog_state WHERE singleton = ?")
+          .pluck()
+          .get(saved.singleton) as string,
+      ),
+    );
+    if (
+      saved.singleton !== 1 ||
+      Object.keys(state.histories).length > 100 ||
+      Object.keys(state.local).length + Object.keys(state.bundled).length > 2000
+    ) {
+      throw restoreFailure();
+    }
+    if (state.source) {
+      pinnedKeys(state.source.publicKeys);
+      if (!Object.hasOwn(state.histories, state.source.catalogId)) {
+        throw restoreFailure();
+      }
+    }
+    for (const collection of [
+      state.local,
+      state.bundled,
+      ...Object.values(state.histories).map((entry) => entry.providers),
+    ]) {
+      for (const [id, candidate] of Object.entries(collection)) {
+        const definition = parse(candidate.definitionJson);
+        if (
+          candidate.providerId !== id ||
+          candidate.digest !==
+            digest(
+              canonical(["patchbay.provider-definition.v1", definition]),
+            ) ||
+          canonical(definition) !== candidate.definitionJson ||
+          (candidate.definition !== null &&
+            canonical(candidate.definition) !==
+              canonical(providerDefinitionSchema.parse(definition)))
+        ) {
+          throw restoreFailure();
+        }
+      }
+    }
+  }
+  for (const saved of db.select().from(connectionCatalog).all()) {
+    const pin = pinSchema.parse(saved.snapshot);
+    const raw = parse(pin.definitionJson);
+    if (
+      pin.definition.providerId !== pin.providerId ||
+      pin.definition.revision !== pin.revision ||
+      !pin.definition.setups.some((setup) => setup.id === pin.setupId) ||
+      canonical(pin.definition) !==
+        canonical(providerDefinitionSchema.parse(raw)) ||
+      digest(canonical(["patchbay.provider-definition.v1", raw])) !== pin.digest
+    ) {
+      throw restoreFailure();
+    }
+  }
+  for (const saved of db.select().from(restoreState).all()) {
+    if (saved.singleton !== 1) {
+      throw restoreFailure();
+    }
+    restoreReportSchema.parse(saved.value);
+  }
+  for (const saved of db.select().from(restoreHistory).all()) {
+    z.uuid().parse(saved.id);
+    z.enum([
+      "session",
+      "management_credential",
+      "owner_bootstrap",
+      "consumer_enrollment",
+      "connection_update",
+      "upstream_oauth_attempt",
+      "owner-password",
+    ]).parse(saved.category);
+    z.record(z.string(), z.unknown()).parse(parse(saved.value));
+  }
+}

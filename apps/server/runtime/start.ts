@@ -71,6 +71,37 @@ async function start() {
             status,
           );
     });
+    app.get("/api/management/v1/restore", async (c) => {
+      const { authority } = await ownerAuth.authorizeManagement(
+        c.req.raw.headers,
+      );
+      return c.json(installation.restore.status(authority));
+    });
+    app.post("/api/management/v1/restore/:operation", async (c) => {
+      const { authority } = await ownerAuth.authorizeManagement(
+        c.req.raw.headers,
+        true,
+      );
+      const input: unknown = await c.req.json();
+      const peer = getConnInfo(c).remote.address ?? "unknown";
+      if (c.req.param("operation") === "group") {
+        return c.json(await installation.restore.group(authority, input, peer));
+      }
+      if (c.req.param("operation") === "connection") {
+        return c.json(
+          await installation.restore.connection(authority, input, peer),
+        );
+      }
+      if (c.req.param("operation") === "catalog") {
+        return c.json(
+          await installation.catalog.reviewRestore(authority, input, peer),
+        );
+      }
+      throw new OperationError(
+        "INPUT_INVALID",
+        "Choose a documented recovery operation.",
+      );
+    });
     app.use(async (c, next) => {
       await next();
       if (

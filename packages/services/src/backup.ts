@@ -76,7 +76,11 @@ export function backupOrigin(value: string | undefined | null) {
   return url.origin;
 }
 
-async function deriveKey(secret: Buffer, salt: Buffer, signal: AbortSignal) {
+export async function deriveKey(
+  secret: Buffer,
+  salt: Buffer,
+  signal: AbortSignal,
+) {
   signal.throwIfAborted();
   const child = fork(
     fileURLToPath(new URL("./backup-kdf.js", import.meta.url)),

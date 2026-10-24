@@ -36,6 +36,7 @@ import { createManagementService } from "./management.js";
 import { incompatibleState, verifyMigrationHistory } from "./migrations.js";
 import { createOwnerService } from "./owner.js";
 import { createOwnerAuthentication } from "./owner-auth.js";
+import { createRestoreRepairService } from "./restore-repairs.js";
 import { installation, owner } from "./schema.js";
 import { prepareStorage } from "./storage.js";
 import { createToolPolicyService } from "./tool-policies.js";
@@ -195,11 +196,18 @@ export async function openInstallation(
       connections,
       upstreamOAuth,
       work,
+      ownerService,
     );
     await catalog.initialize();
     const installationServices = {
       work,
       backup,
+      restore: createRestoreRepairService(
+        durableDb,
+        ownerService,
+        work,
+        consumer.coordinator,
+      ),
       recordOrigin(origin: string) {
         durableDb
           .update(installation)
@@ -290,3 +298,4 @@ export {
 } from "./backup.js";
 export { invalidCredentials, OwnerFailure } from "./owner.js";
 export type { OwnerAuthentication } from "./owner-auth.js";
+export { restoreInstallation } from "./restore.js";

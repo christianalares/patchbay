@@ -9,11 +9,13 @@ import {
   catalogOAuthPublicSetup,
   type catalogSelectionSchema,
   catalogSourcePreviewSchema,
+  catalogSourceSchema,
   catalogSourceWriteSchema,
 } from "@patchbay/contracts";
 import { isOperationError, OperationError, tryCatch } from "@patchbay/utils";
 import { eq } from "drizzle-orm";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
+import { z } from "zod";
 import type { BackupFence } from "./backup-fence.js";
 import { fetchCatalog, validateCatalogUrl } from "./catalog-fetch.js";
 import { compileCatalogGuidance } from "./catalog-guidance.js";
@@ -33,7 +35,8 @@ import {
   type ValidatedDefinition,
   type VerifiedCatalog,
 } from "./catalog-validation.js";
-import type { OwnerAuthority } from "./owner.js";
+import type { createOwnerService, OwnerAuthority } from "./owner.js";
+import { restoreReport, updateRestoreReport } from "./restore-repairs.js";
 import { catalogState, connectionCatalog } from "./schema.js";
 import { runBoundedPreparation } from "./tool-preparation.js";
 
@@ -83,6 +86,7 @@ export function createCatalogService(
     typeof import("./upstream-oauth.js").createUpstreamOAuthService
   >,
   work: BackupFence,
+  owner: ReturnType<typeof createOwnerService>,
 ) {
   let state = db.select().from(catalogState).get()?.value ?? emptyCatalog();
   let running: Promise<{ result: string; sequence: number }> | null = null;
@@ -179,7 +183,17 @@ export function createCatalogService(
           "Configure an explicitly trusted catalog source before refreshing.",
         );
       }
-      if (!state.source.enabled || history()?.restoredUnverifiedCurrent) {
+      const repair = restoreReport(db)?.catalog;
+      const reviewedRestore =
+        manual &&
+        repair?.state === "refresh-required" &&
+        repair.reviewedRevision === state.revision;
+      if (
+        !state.source.enabled ||
+        ((history()?.restoredUnverifiedCurrent ||
+          (repair && !["unconfigured", "repaired"].includes(repair.state))) &&
+          !reviewedRestore)
+      ) {
         throw failure(
           "CATALOG_UNTRUSTED",
           "Review and enable this source before ingestion. Restored source trust requires fresh verification.",
@@ -256,6 +270,29 @@ export function createCatalogService(
           const expiresAt = Date.parse(snapshot.expiresAt);
           if (snapshot.catalogId !== source.catalogId) {
             throw failure();
+          }
+          if (
+            repair &&
+            (snapshot.sequence < repair.minimumSequence ||
+              [...snapshot.definitions, ...snapshot.tombstones].some(
+                (entry) => {
+                  return (
+                    typeof entry === "object" &&
+                    entry !== null &&
+                    "providerId" in entry &&
+                    typeof entry.providerId === "string" &&
+                    "revision" in entry &&
+                    typeof entry.revision === "number" &&
+                    entry.revision <
+                      (repair.providerFloors[entry.providerId] ?? 0)
+                  );
+                },
+              ))
+          ) {
+            throw failure(
+              "CATALOG_ROLLBACK",
+              "This snapshot is below independently supplied recovery floors. Retain the floors and publish a greater current-key snapshot.",
+            );
           }
           if (
             prior.acceptedAt !== null &&
@@ -392,6 +429,7 @@ export function createCatalogService(
             providers,
             trusted: true,
             failedCheck: false,
+            restoredUnverifiedCurrent: false,
           };
           const result =
             snapshot.sequence === prior.sequence ? "unchanged" : "accepted";
@@ -400,6 +438,11 @@ export function createCatalogService(
             histories: { ...state.histories, [source.catalogId]: nextHistory },
             lastResult: result,
           });
+          if (reviewedRestore) {
+            updateRestoreReport(db, (report) => {
+              report.catalog.state = "repaired";
+            });
+          }
           return { result, sequence: snapshot.sequence };
         } catch (error) {
           const safe =
@@ -589,6 +632,63 @@ export function createCatalogService(
   );
   work.onResume(schedule);
   return {
+    async reviewRestore(
+      authority: OwnerAuthority,
+      input: unknown,
+      peer: string,
+    ) {
+      return work.run(async () => {
+        const parsed = z
+          .strictObject({
+            revision: z.int().nonnegative(),
+            source: catalogSourceSchema,
+            keyIds: z.array(z.string()).min(1).max(2),
+            currentPassword: z.string().min(1).max(128),
+            acknowledgeUnknownPostBackupRevocations: z.literal(true),
+            minimumSequence: z.int().nonnegative(),
+            providerFloors: z.record(
+              z.string().regex(/^[a-z0-9][a-z0-9._-]{0,79}$/),
+              z.int().positive(),
+            ),
+          })
+          .parse(input);
+        const proof = await owner.verifyCurrentPassword(
+          parsed.currentPassword,
+          peer,
+          authority,
+        );
+        proof.assert();
+        if (
+          parsed.revision !== state.revision ||
+          canonical(parsed.source) !== canonical(state.source) ||
+          canonical([...parsed.keyIds].sort()) !==
+            canonical(
+              pinnedKeys(parsed.source.publicKeys)
+                .map((entry) => entry.keyId)
+                .sort(),
+            )
+        ) {
+          throw failure("CATALOG_SOURCE_CHANGED");
+        }
+        updateRestoreReport(db, (report) => {
+          report.catalog.state = "refresh-required";
+          report.catalog.reviewedRevision = state.revision;
+          report.catalog.minimumSequence = Math.max(
+            report.catalog.minimumSequence,
+            parsed.minimumSequence,
+            history()?.sequence ?? 0,
+          );
+          for (const [id, floor] of Object.entries(parsed.providerFloors)) {
+            report.catalog.providerFloors[id] = Math.max(
+              report.catalog.providerFloors[id] ?? 0,
+              floor,
+              history()?.providers[id]?.revision ?? 0,
+            );
+          }
+        });
+        return { reviewed: true, required: "fresh-current-key-refresh" };
+      });
+    },
     ...updates,
     async initialize() {
       const signal = AbortSignal.any([

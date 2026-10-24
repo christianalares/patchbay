@@ -5,6 +5,7 @@ import { eq } from "drizzle-orm";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import type { BackupFence } from "./backup-fence.js";
 import type { createConsumerCoordinator } from "./consumer-coordinator.js";
+import { restoreConnectionGate } from "./restore-repairs.js";
 import { connection } from "./schema.js";
 import {
   assertUpstreamOAuthOrigin,
@@ -33,6 +34,7 @@ export function createUpstreamOAuthCredentials(
   const refreshing = new Map<string, Promise<void>>();
   function current(observed: SavedConnection, assertCurrent: () => void) {
     assertCurrent();
+    restoreConnectionGate(db, observed.id, "test");
     const saved = db
       .select()
       .from(connection)

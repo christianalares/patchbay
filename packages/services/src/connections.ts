@@ -16,6 +16,10 @@ import { connectionSecretStore } from "./connection-secret.js";
 import type { OwnerAuthority } from "./owner.js";
 import { discoverRemoteTools } from "./remote-mcp.js";
 import {
+  restoreConnectionGate,
+  restoredConnectionVerified,
+} from "./restore-repairs.js";
+import {
   accessGroup,
   accessGroupGrant,
   connection,
@@ -372,6 +376,7 @@ export function createConnectionService(
     async probe(authority: OwnerAuthority, id: string) {
       return work.run(async () => {
         authority.assert();
+        restoreConnectionGate(db, id, "test");
         let saved = selected(id);
         if (saved.credentialStatus !== "ready") {
           throw reauthRequired();
@@ -475,7 +480,9 @@ export function createConnectionService(
           assertCurrent();
           const observed = await coordinator.run(() => {
             assertCurrent();
-            return installToolObservation(db, id, tools);
+            const observed = installToolObservation(db, id, tools);
+            restoredConnectionVerified(db, id, "test");
+            return observed;
           });
 
           return {
@@ -508,6 +515,7 @@ export function createConnectionService(
       stagedOAuth?: Awaited<ReturnType<typeof upstreamOAuth.stagedUpdate>>,
     ) {
       authority.assert();
+      restoreConnectionGate(db, existing.id);
       const result = connectionSettingsSchema.safeParse(input);
       if (!result.success) {
         throw inputInvalid();

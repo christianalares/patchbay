@@ -20,6 +20,7 @@ import { createConsumerCoordinator } from "./consumer-coordinator.js";
 import { consumerRecords } from "./consumer-records.js";
 import { consumerSecrets } from "./consumer-secrets.js";
 import type { createOwnerService, OwnerAuthority } from "./owner.js";
+import { restoreGroupReady } from "./restore-repairs.js";
 import {
   accessGroup,
   accessGroupGrant,
@@ -74,6 +75,7 @@ export function createConsumerService(
     return saved &&
       group &&
       saved.epoch === epoch &&
+      restoreGroupReady(db, saved.groupId) &&
       group.generation === saved.generation &&
       saved.revokedAt === null &&
       saved.expiresAt > Date.now() &&
@@ -295,6 +297,7 @@ export function createConsumerService(
       const matched = /^group:([a-f0-9-]+):(\d+):([a-f0-9]+)$/.exec(id);
       const group = matched?.[1] && currentGroup(matched[1]);
       return group &&
+        restoreGroupReady(db, group.id) &&
         String(group.generation) === matched?.[2] &&
         matched?.[3] === epoch
         ? group
@@ -311,7 +314,11 @@ export function createConsumerService(
       work.assertWritable();
 
       const group = currentGroup(groupId);
-      if (!group || group.generation !== generation) {
+      if (
+        !group ||
+        !restoreGroupReady(db, groupId) ||
+        group.generation !== generation
+      ) {
         throw new OperationError(
           "INVALID_ENROLLMENT",
           "Enrollment is no longer available. Start authorization again.",
@@ -600,6 +607,7 @@ export function createConsumerService(
         expected.length === supplied.length &&
         timingSafeEqual(expected, supplied);
       return matches &&
+        restoreGroupReady(db, id) &&
         saved?.epoch === epoch &&
         saved.generation === group?.generation
         ? group

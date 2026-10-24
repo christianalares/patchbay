@@ -1,0 +1,398 @@
+import { randomUUID } from "node:crypto";
+import {
+  access,
+  chmod,
+  link,
+  mkdir,
+  readdir,
+  readFile,
+  stat,
+  symlink,
+  truncate,
+  unlink,
+  writeFile,
+} from "node:fs/promises";
+import { join } from "node:path";
+import { expect, test } from "./installation.js";
+import { browserHeaders, identifier } from "./management.js";
+import { damageSnapshot, transformArtifact } from "./restore-artifact.js";
+import {
+  restoreBackupSecret,
+  restoreFixture,
+  restoreOwnerPassword,
+} from "./restore-fixture.js";
+
+test("restore rejects malformed framing and authenticated hostile contents without publication", async ({
+  installation,
+}) => {
+  test.setTimeout(120_000);
+  const fixture = await restoreFixture(installation);
+  const bytes = await readFile(fixture.archive);
+  const cases: [string, Buffer, string][] = [];
+  const magic = Buffer.from(bytes);
+  magic[0] = 0;
+  const suite = Buffer.from(bytes);
+  suite.writeUInt16BE(2, 10);
+  const version = Buffer.from(bytes);
+  version.writeUInt16BE(2, 8);
+  const tag = Buffer.from(bytes);
+  tag[tag.length - 1] = (tag[tag.length - 1] ?? 0) ^ 1;
+  const header = Buffer.from(bytes);
+  header[13] = (header[13] ?? 0) ^ 1;
+  cases.push(
+    ["magic", magic, "BACKUP_INVALID"],
+    ["suite", suite, "BACKUP_UNSUPPORTED"],
+    ["version", version, "BACKUP_UNSUPPORTED"],
+    ["tag", tag, "BACKUP_INVALID"],
+    ["header", header, "BACKUP_INVALID"],
+    ["truncated", bytes.subarray(0, -1), "BACKUP_INVALID"],
+    [
+      "trailing",
+      Buffer.concat([bytes, Buffer.from("extra")]),
+      "BACKUP_INVALID",
+    ],
+  );
+  for (const [name, content, code] of cases) {
+    const input = join(installation.directory, `${name}.pby`);
+    await writeFile(input, content, { mode: 0o600 });
+    const destination = join(installation.directory, `rejected-${name}`);
+    const result = await fixture.restore(destination, input).result();
+    expect(result.code, name).toBe(1);
+    expect(JSON.parse(result.stderr).error.code, name).toBe(code);
+    await expect(access(destination)).rejects.toThrow();
+  }
+  const wrong = await fixture
+    .restore(
+      join(installation.directory, "wrong-secret"),
+      fixture.archive,
+      "wrong backup secret of enough length",
+    )
+    .result();
+  expect(JSON.parse(wrong.stderr).error.code).toBe("BACKUP_INVALID");
+  for (const [name, change, code] of [
+    [
+      "unknown-field",
+      (value) => {
+        value.manifest.path = "../../escape";
+      },
+      "BACKUP_INVALID",
+    ],
+    [
+      "identity",
+      (value) => {
+        value.manifest.installationId = randomUUID();
+      },
+      "BACKUP_INVALID",
+    ],
+    [
+      "newer-history",
+      (value) => {
+        (value.manifest.migrations as unknown[]).push({
+          id: Number.MAX_SAFE_INTEGER,
+          checksum: "0".repeat(64),
+        });
+      },
+      "BACKUP_INCOMPATIBLE",
+    ],
+    [
+      "duplicate-json",
+      (value) => {
+        value.manifestBytes = Buffer.from(
+          JSON.stringify(value.manifest).replace(
+            '"version":1',
+            '"version":1,"version":1',
+          ),
+        );
+      },
+      "BACKUP_INVALID",
+    ],
+    [
+      "marker",
+      (value) => {
+        const marker = JSON.parse(value.components[1]?.toString() ?? "");
+        marker.verifier = "0".repeat(64);
+        value.components[1] = Buffer.from(JSON.stringify(marker));
+      },
+      "BACKUP_INVALID",
+    ],
+    [
+      "view",
+      async (value) => {
+        await damageSnapshot(
+          value.components,
+          join(installation.directory, "hostile-view.sqlite"),
+          "CREATE VIEW hostile_view AS SELECT load_extension('untrusted')",
+        );
+      },
+      "BACKUP_INCOMPATIBLE",
+    ],
+    [
+      "trigger",
+      async (value) => {
+        await damageSnapshot(
+          value.components,
+          join(installation.directory, "hostile-trigger.sqlite"),
+          "CREATE TRIGGER hostile_trigger AFTER UPDATE ON installation BEGIN DELETE FROM owner; END",
+        );
+      },
+      "BACKUP_INCOMPATIBLE",
+    ],
+    [
+      "altered-table",
+      async (value) => {
+        await damageSnapshot(
+          value.components,
+          join(installation.directory, "hostile-table.sqlite"),
+          "ALTER TABLE installation ADD hostile text",
+        );
+      },
+      "BACKUP_INCOMPATIBLE",
+    ],
+  ] satisfies [string, Parameters<typeof transformArtifact>[3], string][]) {
+    const input = join(installation.directory, `${name}.pby`);
+    await transformArtifact(
+      fixture.archive,
+      input,
+      restoreBackupSecret,
+      change,
+    );
+    const destination = join(installation.directory, `rejected-${name}`);
+    const result = await fixture.restore(destination, input).result();
+    expect(result.code, name).toBe(1);
+    expect(JSON.parse(result.stderr).error.code, name).toBe(code);
+    await expect(access(destination)).rejects.toThrow();
+  }
+  expect(
+    (await readdir(installation.directory)).filter((name) =>
+      name.startsWith(".patchbay-restore-"),
+    ),
+  ).toEqual([]);
+});
+
+for (const order of ["server-first", "restore-first"] as const) {
+  test(`restore publication retains one lock inode with ${order}`, async ({
+    installation,
+  }) => {
+    const fixture = await restoreFixture(installation);
+    const destination = join(installation.directory, "raced-copy");
+    const hold = join(installation.directory, "hold-rename");
+    const entered = join(installation.directory, "rename-entered");
+    const preload = join(installation.directory, "rename-gate.mjs");
+    await writeFile(hold, "hold");
+    await writeFile(
+      preload,
+      `import fs from "node:fs"; import { basename } from "node:path"; import { setTimeout } from "node:timers/promises"; import { syncBuiltinESMExports } from "node:module";
+const rename = fs.promises.rename;
+fs.promises.rename = async (from, to) => {
+  if (basename(String(from)).startsWith(".patchbay-restore-")) {
+    ${order === "restore-first" ? "await rename(from, to);" : ""}
+    fs.writeFileSync(${JSON.stringify(entered)}, "entered");
+    while (fs.existsSync(${JSON.stringify(hold)})) await setTimeout(5);
+    ${order === "server-first" ? "return rename(from, to);" : "return;"}
+  }
+  return rename(from, to);
+}; syncBuiltinESMExports();`,
+    );
+    const command = fixture.restore(
+      destination,
+      fixture.archive,
+      restoreBackupSecret,
+      { NODE_OPTIONS: `--import ${preload}` },
+    );
+    await expect
+      .poll(() =>
+        access(entered).then(
+          () => true,
+          () => false,
+        ),
+      )
+      .toBe(true);
+    const server = installation.launch([
+      "serve",
+      "--data-dir",
+      destination,
+      "--port",
+      String(installation.port),
+      "--origin",
+      installation.url,
+    ]);
+    if (order === "server-first") {
+      await server.ready();
+      const before = await installation.status();
+      expect(before.installationId).not.toBe(fixture.identity.installationId);
+      await unlink(hold);
+      const refused = await command.result();
+      expect(JSON.parse(refused.stderr).error.code).toBe(
+        "RESTORE_DESTINATION_EXISTS",
+      );
+      expect(await installation.status()).toEqual(before);
+      await server.stop();
+    } else {
+      const refused = await server.result();
+      expect(JSON.parse(refused.stderr).error.code).toBe("INSTALLATION_BUSY");
+      await unlink(hold);
+      const restored = await command.result();
+      expect(restored.code, restored.stderr).toBe(0);
+      const resumed = installation.launch([
+        "serve",
+        "--data-dir",
+        destination,
+        "--port",
+        String(installation.port),
+        "--origin",
+        installation.url,
+      ]);
+      await resumed.ready();
+      expect((await installation.status()).installationId).toBe(
+        fixture.identity.installationId,
+      );
+      await resumed.stop();
+    }
+  });
+}
+
+test("failed parent fsync preserves possibly published complete state and refuses retry", async ({
+  installation,
+}) => {
+  const fixture = await restoreFixture(installation);
+  const destination = join(installation.directory, "uncertain-copy");
+  const preload = join(installation.directory, "parent-sync-fault.mjs");
+  await writeFile(
+    preload,
+    `import fs from "node:fs"; import { syncBuiltinESMExports } from "node:module"; const open = fs.promises.open;
+fs.promises.open = async (path, ...args) => { const handle = await open(path, ...args); if (String(path) === ${JSON.stringify(installation.directory)}) { const sync = handle.sync.bind(handle); handle.sync = async () => { await sync(); throw Object.assign(new Error("parent fsync fault"), { code: "EIO" }); }; } return handle; }; syncBuiltinESMExports();`,
+  );
+  const failed = await fixture
+    .restore(destination, fixture.archive, restoreBackupSecret, {
+      NODE_OPTIONS: `--import ${preload}`,
+    })
+    .result();
+  expect(JSON.parse(failed.stderr).error.code).toBe(
+    "RESTORE_PUBLICATION_UNCONFIRMED",
+  );
+  const retry = await fixture.restore(destination).result();
+  expect(JSON.parse(retry.stderr).error.code).toBe(
+    "RESTORE_DESTINATION_EXISTS",
+  );
+  const server = installation.launch([
+    "serve",
+    "--data-dir",
+    destination,
+    "--port",
+    String(installation.port),
+    "--origin",
+    installation.url,
+  ]);
+  await server.ready();
+  expect((await installation.status()).installationId).toBe(
+    fixture.identity.installationId,
+  );
+  const login = await fetch(`${installation.url}/api/auth/sign-in/email`, {
+    method: "POST",
+    headers: browserHeaders(installation.url),
+    body: JSON.stringify({ email: identifier, password: restoreOwnerPassword }),
+  });
+  expect(login.status).toBe(200);
+  await server.stop();
+});
+
+test("restore cancels a held real KDF within shutdown grace and unsupported suites never derive", async ({
+  installation,
+}) => {
+  const fixture = await restoreFixture(installation);
+  const entered = join(installation.directory, "scrypt-entered");
+  const preload = join(installation.directory, "held-scrypt.mjs");
+  await writeFile(
+    preload,
+    `import crypto from "node:crypto"; import { writeFileSync } from "node:fs"; import { syncBuiltinESMExports } from "node:module";
+const scrypt = crypto.scrypt; crypto.scrypt = (...args) => { if (process.send && args[3]?.N === 131072) { writeFileSync(${JSON.stringify(entered)}, String(process.pid)); const callback = args.pop(); return scrypt(...args, () => { setInterval(() => {}, 1000); }); } return scrypt(...args); }; syncBuiltinESMExports();`,
+  );
+  const bytes = await readFile(fixture.archive);
+  bytes.writeUInt16BE(2, 10);
+  const unsupported = join(installation.directory, "unsupported.pby");
+  await writeFile(unsupported, bytes, { mode: 0o600 });
+  const environment = { NODE_OPTIONS: `--import ${preload}` };
+  const refused = await fixture
+    .restore(
+      join(installation.directory, "unsupported-copy"),
+      unsupported,
+      restoreBackupSecret,
+      environment,
+    )
+    .result();
+  expect(JSON.parse(refused.stderr).error.code).toBe("BACKUP_UNSUPPORTED");
+  await expect(access(entered)).rejects.toThrow();
+  const destination = join(installation.directory, "cancelled-copy");
+  const command = fixture.restore(
+    destination,
+    fixture.archive,
+    restoreBackupSecret,
+    environment,
+  );
+  await expect
+    .poll(() =>
+      access(entered).then(
+        () => true,
+        () => false,
+      ),
+    )
+    .toBe(true);
+  const began = performance.now();
+  command.child.kill("SIGTERM");
+  const cancelled = await command.result();
+  expect(cancelled.code).toBe(1);
+  expect(performance.now() - began).toBeLessThan(5000);
+  await expect(access(destination)).rejects.toThrow();
+  expect(
+    (await readdir(installation.directory)).filter((name) =>
+      name.startsWith(".patchbay-restore-"),
+    ),
+  ).toEqual([]);
+});
+
+test("restore custody rejects existing destinations unsafe inputs and reused Owner passwords", async ({
+  installation,
+}) => {
+  const fixture = await restoreFixture(installation);
+  const empty = join(installation.directory, "empty");
+  await mkdir(empty, { mode: 0o700 });
+  for (const destination of [empty, installation.dataDir]) {
+    const result = await fixture.restore(destination).result();
+    expect(JSON.parse(result.stderr).error.code).toBe(
+      "RESTORE_DESTINATION_EXISTS",
+    );
+  }
+  const symlinked = join(installation.directory, "linked.pby");
+  await symlink(fixture.archive, symlinked);
+  const unsafe = await fixture
+    .restore(join(installation.directory, "symlink-copy"), symlinked)
+    .result();
+  expect(unsafe.code).toBe(1);
+  const hardlinked = join(installation.directory, "hard.pby");
+  await link(fixture.archive, hardlinked);
+  const hard = await fixture
+    .restore(join(installation.directory, "hard-copy"), hardlinked)
+    .result();
+  expect(JSON.parse(hard.stderr).error.code).toBe("INPUT_UNSAFE");
+  const { unlink } = await import("node:fs/promises");
+  await unlink(hardlinked);
+  const { password } = await import("./management.js");
+  await writeFile(fixture.passwordFile, password);
+  const reused = await fixture
+    .restore(join(installation.directory, "reused-password"))
+    .result();
+  expect(JSON.parse(reused.stderr).error.code).toBe("RESTORE_PASSWORD_REUSED");
+  await writeFile(fixture.passwordFile, restoreOwnerPassword);
+  const oversized = join(installation.directory, "oversize.pby");
+  await writeFile(oversized, "", { mode: 0o600 });
+  await truncate(oversized, 1024 ** 3 + 128 * 1024 + 1);
+  const large = await fixture
+    .restore(join(installation.directory, "oversize-copy"), oversized)
+    .result();
+  expect(JSON.parse(large.stderr).error.code).toBe("BACKUP_INVALID");
+  await chmod(fixture.archive, 0o644);
+  const permissions = await fixture
+    .restore(join(installation.directory, "permissions-copy"))
+    .result();
+  expect(JSON.parse(permissions.stderr).error.code).toBe("INPUT_UNSAFE");
+});
