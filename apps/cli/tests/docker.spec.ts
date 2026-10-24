@@ -67,7 +67,7 @@ async function rpc(
   signal?: AbortSignal,
 ) {
   const response = await fetch(resource, {
-    signal,
+    signal: signal ?? null,
     method: "POST",
     headers: {
       "Content-Type": "application/json",
