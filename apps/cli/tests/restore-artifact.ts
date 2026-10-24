@@ -2,11 +2,13 @@ import {
   createCipheriv,
   createDecipheriv,
   createHash,
+  hkdfSync,
   randomBytes,
   scrypt,
 } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import Database from "better-sqlite3";
+import { z } from "zod";
 
 async function key(secret: string, salt: Buffer) {
   return new Promise<Buffer>((resolve, reject) => {
@@ -103,7 +105,7 @@ export async function transformArtifact(
 export async function damageSnapshot(
   components: Buffer[],
   path: string,
-  sql: string,
+  change: string | ((database: Database.Database) => void),
 ) {
   const bytes = components[2];
   if (!bytes) {
@@ -112,9 +114,166 @@ export async function damageSnapshot(
   await writeFile(path, bytes, { flag: "wx", mode: 0o600 });
   const database = new Database(path);
   try {
-    database.exec(sql);
+    if (typeof change === "string") {
+      database.exec(change);
+    } else {
+      change(database);
+    }
   } finally {
     database.close();
   }
   components[2] = await readFile(path);
+}
+
+function canonicalFaultValue(value: unknown): string {
+  if (Array.isArray(value)) {
+    return `[${value.map(canonicalFaultValue).join(",")}]`;
+  }
+  if (value !== null && typeof value === "object") {
+    return `{${Object.entries(value)
+      .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+      .map(
+        ([name, item]) =>
+          `${JSON.stringify(name)}:${canonicalFaultValue(item)}`,
+      )
+      .join(",")}}`;
+  }
+  return JSON.stringify(value);
+}
+export async function damageRequiredSnapshot(
+  components: Buffer[],
+  path: string,
+  installationId: string,
+  location: "applied" | "pending" | "history",
+  field: "version" | "profile",
+) {
+  await damageSnapshot(components, path, (database) => {
+    function changedSnapshot(value: string) {
+      const snapshot = JSON.parse(value);
+      const raw = JSON.parse(snapshot.definitionJson);
+      if (field === "version") {
+        raw.schemaVersion = 2;
+        snapshot.definition.schemaVersion = 2;
+      } else {
+        raw.setups.find(
+          (setup: { id: string }) => setup.id === snapshot.setupId,
+        ).profile = "future-adapter-v2";
+        snapshot.definition.setups.find(
+          (setup: { id: string }) => setup.id === snapshot.setupId,
+        ).profile = "future-adapter-v2";
+      }
+      snapshot.definitionJson = canonicalFaultValue(raw);
+      snapshot.digest = `sha256:${createHash("sha256")
+        .update(canonicalFaultValue(["patchbay.provider-definition.v1", raw]))
+        .digest("hex")}`;
+      return snapshot;
+    }
+    if (location === "applied") {
+      const row = z
+        .object({ connection_id: z.string(), snapshot: z.string() })
+        .parse(
+          database
+            .prepare(
+              "SELECT * FROM connection_catalog ORDER BY connection_id LIMIT 1",
+            )
+            .get(),
+        );
+      database
+        .prepare(
+          "UPDATE connection_catalog SET snapshot = ? WHERE connection_id = ?",
+        )
+        .run(JSON.stringify(changedSnapshot(row.snapshot)), row.connection_id);
+      return;
+    }
+    const archived =
+      location === "history"
+        ? z
+            .object({ id: z.string(), value: z.string() })
+            .parse(
+              database
+                .prepare(
+                  "SELECT * FROM restore_history WHERE category = 'connection_update' LIMIT 1",
+                )
+                .get(),
+            )
+        : null;
+    const original = archived
+      ? JSON.parse(archived.value)
+      : database.prepare("SELECT * FROM connection_update LIMIT 1").get();
+    const row = z
+      .object({
+        id: z.string(),
+        connection_id: z.string(),
+        authority_binding: z.string(),
+        connection_revision: z.number(),
+        encrypted: z.string(),
+      })
+      .passthrough()
+      .parse(original);
+    const keyBytes = components[0];
+    if (!keyBytes) {
+      throw new Error("Missing exported key");
+    }
+    const derived = Buffer.from(
+      hkdfSync(
+        "sha256",
+        keyBytes,
+        installationId,
+        "patchbay-upstream-oauth-v1",
+        32,
+      ),
+    );
+    const aad = Buffer.from(
+      JSON.stringify([
+        "patchbay-upstream-oauth-v1",
+        installationId,
+        `update:${row.id}`,
+        row.connection_id,
+        "catalog-update",
+        row.id,
+        row.authority_binding,
+        row.connection_revision,
+      ]),
+    );
+    const parts = z
+      .tuple([z.string(), z.string(), z.string()])
+      .parse(JSON.parse(row.encrypted));
+    const decipher = createDecipheriv(
+      "aes-256-gcm",
+      derived,
+      Buffer.from(parts[0], "base64"),
+    );
+    decipher.setAAD(aad);
+    decipher.setAuthTag(Buffer.from(parts[2], "base64"));
+    const plaintext = Buffer.concat([
+      decipher.update(Buffer.from(parts[1], "base64")),
+      decipher.final(),
+    ]);
+    const payload = JSON.parse(plaintext.toString());
+    payload.snapshot = changedSnapshot(JSON.stringify(payload.snapshot));
+    payload.selection.digest = payload.snapshot.digest;
+    const nonce = randomBytes(12);
+    const cipher = createCipheriv("aes-256-gcm", derived, nonce);
+    cipher.setAAD(aad);
+    const encrypted = Buffer.concat([
+      cipher.update(JSON.stringify(payload)),
+      cipher.final(),
+    ]);
+    row.encrypted = JSON.stringify([
+      nonce.toString("base64"),
+      encrypted.toString("base64"),
+      cipher.getAuthTag().toString("base64"),
+    ]);
+    derived.fill(0);
+    plaintext.fill(0);
+    if (archived) {
+      database
+        .prepare("UPDATE restore_history SET value = ? WHERE id = ?")
+        .run(JSON.stringify(row), archived.id);
+    } else {
+      database
+        .prepare("UPDATE connection_update SET encrypted = ? WHERE id = ?")
+        .run(row.encrypted, row.id);
+    }
+  });
 }

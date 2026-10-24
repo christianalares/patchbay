@@ -1,7 +1,11 @@
-import { writeFile } from "node:fs/promises";
+import { access, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "./installation.js";
 import { browserHeaders, identifier, login, password } from "./management.js";
+import {
+  damageRequiredSnapshot,
+  transformArtifact,
+} from "./restore-artifact.js";
 import {
   restoreBackupSecret,
   restoreOwnerPassword,
@@ -424,7 +428,8 @@ test("restore preserves real applied OpenAPI recipes and cancels a prepared cata
       )
       .result();
     expect(restored.code, restored.stderr).toBe(0);
-    expect(JSON.parse(restored.stdout).resetCounts.connection_update).toBe(1);
+    const report = JSON.parse(restored.stdout);
+    expect(report.resetCounts.connection_update).toBe(1);
     const server = installation.launch([
       "serve",
       "--data-dir",
@@ -466,6 +471,72 @@ test("restore preserves real applied OpenAPI recipes and cancels a prepared cata
     expect(h.upstream.calls.length).toBe(traffic);
     expect(restored.stdout).not.toContain("retained-notion-private-canary");
     await server.stop();
+    const historyArchive = join(installation.directory, "recipe-history.pby");
+    const historyExport = await installation
+      .launch(
+        [
+          "backup",
+          "export",
+          "--data-dir",
+          destination,
+          "--output",
+          historyArchive,
+          "--backup-secret-stdin",
+        ],
+        false,
+        restoreBackupSecret,
+      )
+      .result();
+    expect(historyExport.code, historyExport.stderr).toBe(0);
+    for (const location of ["applied", "pending", "history"] as const) {
+      for (const field of ["version", "profile"] as const) {
+        const label = `${location}-${field}`;
+        const invalid = join(installation.directory, `${label}.pby`);
+        await transformArtifact(
+          location === "history" ? historyArchive : archive,
+          invalid,
+          restoreBackupSecret,
+          async (value) => {
+            await damageRequiredSnapshot(
+              value.components,
+              join(installation.directory, `${label}.sqlite`),
+              report.installationId,
+              location,
+              field,
+            );
+          },
+        );
+        const rejectedDirectory = join(
+          installation.directory,
+          `unsupported-${label}`,
+        );
+        const rejected = await installation
+          .launch(
+            [
+              "backup",
+              "restore",
+              "--input",
+              invalid,
+              "--data-dir",
+              rejectedDirectory,
+              "--origin",
+              installation.url,
+              "--backup-secret-stdin",
+              "--password-file",
+              passwordFile,
+              "--yes",
+              "--json",
+            ],
+            false,
+            restoreBackupSecret,
+          )
+          .result();
+        expect(rejected.code, label).toBe(1);
+        const failure = JSON.parse(rejected.stderr);
+        expect(failure.error.code, label).toBe("BACKUP_INCOMPATIBLE");
+        await expect(access(rejectedDirectory)).rejects.toThrow();
+      }
+    }
   } finally {
     await h.close();
   }
