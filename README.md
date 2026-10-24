@@ -201,7 +201,69 @@ Protected modern and stateless legacy MCP expose exactly `patchbay.search`, `pat
 
 Calls refresh the upstream definition, validate without coercion, and recheck current authorization, Connection grant, tool policy, and definition revisions immediately before the native outbound request starts. Grant changes apply to existing clients. Already dispatched work may finish after removal; cancellation cannot undo provider effects. Patchbay never retries a tool invocation automatically. A failure with `mayHaveExecuted: true` requires checking provider state before repeating a possible write. Calls have a 60-second total budget, 256 KiB input and 4 MiB wire/decoded output limits, four active calls per authorization and sixteen per installation, and rolling-minute admission ceilings of 120/600 respectively.
 
-Selected/Read-only policy follows the tool-policy controls above. Owner Activity history is available in the dashboard and management CLI; consumer CLI profiles remain #21. Actual third-party client/account compatibility remains #39. See the [consumer contract](docs/design/consumer-oauth-contract.md) and [T6 delivery record](docs/design/t6-delivery.md) for the bounded profile and exact evidence.
+Selected/Read-only policy follows the tool-policy controls above. Owner Activity history is available in the dashboard and management CLI. Actual third-party client/account compatibility remains #39. See the [consumer contract](docs/design/consumer-oauth-contract.md) and [T6 delivery record](docs/design/t6-delivery.md) for the bounded profile and exact evidence.
+
+## Consumer CLI and unattended use
+
+The optional consumer CLI uses the same browser enrollment as other clients.
+An operator authorizes a bot once, entering the group's Enrollment Password in
+the browser and explicitly approving continuing access. The CLI never reads or
+stores that password. Each profile enrolls an independent Client Authorization
+for one exact group resource. Owner management credentials cannot substitute.
+
+```sh
+pnpm patchbay consumer login --resource https://patchbay.example/mcp/GROUP_ID --profile bot
+pnpm patchbay consumer search --profile bot --query search --json
+pnpm patchbay consumer describe --profile bot --connection-id CONNECTION_ID --tool-id TOOL_ID --json
+pnpm patchbay consumer call --profile bot --input-stdin --json < private-call.json
+pnpm patchbay consumer status --profile bot --json
+pnpm patchbay consumer logout --profile bot --json
+```
+
+`private-call.json` contains `{connectionId,toolId,definitionFingerprint,arguments}`.
+Use the exact IDs/fingerprint returned by search/describe. Arguments travel only
+through bounded stdin JSON (16 KiB); no invocation arguments or bearer/refresh
+tokens go in argv. Readable output prints returned content; `--json` preserves
+the public MCP result, including `content`, `structuredContent` and `isError`.
+An intentional tool-error result has nonzero exit status while retaining useful
+returned content. Generated errors exclude provider exception bodies and secrets.
+
+Consumer profiles default to `~/.patchbay-consumers`, separate from the Owner's
+`~/.patchbay-cli`. Every consumer command accepts `--consumer-dir PATH`.
+The owned directory must be mode0700 and its regular files mode0600, without
+symlinks or hardlinks. Storage paths must be canonical and cannot traverse a
+symlink; supply their real filesystem path with `--consumer-dir`. Credentials
+bind the exact issuer/resource and installation ID. Changed targets fail before
+disclosure; profiles are never rebased. HTTPS
+uses ordinary certificate verification and refuses redirects. Only explicit
+`--dev-consumer-oauth` on login allows loopback HTTP development.
+
+`login --no-browser` prints the authorization URL for an operator to open on the
+same machine as the CLI's loopback callback. With `--json`, the first output line
+is `{authorizationUrl}` and the final line is the safe authorization receipt.
+The callback uses random state, S256, exact issuer/path/Host and a single pending
+attempt. Enrollment needs the browser even for bots; there is no password grant
+or unattended consent bypass.
+
+New CLI processes and server restarts continue from private credentials. Before
+access expires, commands serialize refresh across processes, read the latest
+profile under its lock and durably save a rotated replacement before use. The
+old refresh credential is removed before the single refresh POST, so crashes,
+lost responses or failed persistence cannot replay it. A successful response
+that omits a replacement retains its original refresh value. After a crashed
+process, inspect the private `.PROFILE.lock` file and confirm its process is gone
+before removing that lock. Uncertain refresh requires `consumer logout` followed
+by explicit `consumer login`; revoked or expired authority gives that guidance.
+The 30-day inactivity and 365-day absolute limits still apply.
+
+Tool commands never open a browser, widen OAuth scope or automatically repeat an
+invocation, including after 401/403, header mismatch or response loss. When a
+tool may have executed, check provider state before repeating a possible write.
+`status` reports safe local metadata only. `logout` uses the bound discovered
+revocation endpoint and erases the local profile. If offline or remote revocation
+is unknown, it still erases locally and asks the Owner to revoke that authorization.
+Controlled developer evidence is recorded in [T12 delivery](docs/design/t12-delivery.md);
+actual external clients, reachability and a real unattended consumer remain #39.
 
 ## Activity
 

@@ -9,6 +9,7 @@ import { accessGroupCommand } from "./access-group-command.js";
 import { activityCommand } from "./activity-command.js";
 import { authCommand } from "./auth-command.js";
 import { connectionCommand } from "./connection-command.js";
+import { consumerCommand } from "./consumer-command.js";
 import { credentialCommand } from "./credential-command.js";
 import { oauthClientCommand } from "./oauth-client-command.js";
 import { ownerCommand } from "./owner-command.js";
@@ -30,6 +31,11 @@ async function main() {
   patchbay status [--url URL] [--json]
   patchbay auth login --url URL --profile NAME [--token-stdin] [--allow-insecure-http] [--cli-dir PATH] [--json]
   patchbay auth logout [--profile NAME] [--cli-dir PATH] [--json]
+  patchbay consumer login --resource URL --profile NAME [--consumer-dir PATH] [--no-browser] [--json]
+  patchbay consumer search --profile NAME [--query TEXT] [--connection-id UUID] [--cursor CURSOR] [--limit 1-50] [--json]
+  patchbay consumer describe --profile NAME --connection-id UUID --tool-id UUID [--json]
+  patchbay consumer call --profile NAME --input-stdin [--json]
+  patchbay consumer status|logout --profile NAME [--consumer-dir PATH] [--json]
   patchbay credential create|list|revoke --profile NAME [--input-stdin] [--id ID] [--output NEW_PRIVATE_FILE] [--json]
   patchbay owner change|logout-all --profile NAME [--input-stdin] [--json]
   patchbay owner setup [--data-dir PATH] [--identifier EMAIL] [--password-stdin] [--json]
@@ -137,12 +143,35 @@ secrets; remove rejects a registration while authorizations remain active.
 Consumer OAuth requires an HTTPS origin. --dev-consumer-oauth is an explicit
 HTTP development exception restricted to loopback host AND advertised origin.
 It does not establish production transport or real-client acceptance.
+
+Consumer commands enroll separately from Owner management. login opens the
+browser for the Access Group's Enrollment Password and explicit consent; bots
+also need this initial operator approval. --no-browser prints the browser URL.
+Each profile has one exact resource and Client Authorization. Consumer storage
+defaults to ~/.patchbay-consumers (override --consumer-dir on any command),
+separate from ~/.patchbay-cli. Only --dev-consumer-oauth permits loopback HTTP;
+HTTPS keeps ordinary certificate verification and refuses redirects.
+call reads {connectionId,toolId,definitionFingerprint,arguments} from bounded
+stdin JSON. Tool arguments and tokens never belong in argv. Search/describe
+and call return readable content, or the public MCP result with --json.
+Restarts and serialized rotating refresh continue without another login while
+authority remains valid. No invocation is automatically retried and no tool
+command opens consent. On possible execution, check provider state before
+repeating. status shows safe local metadata. logout revokes the authorization
+and erases locally; an outage reports unconfirmed remote revocation. After a
+crashed process, inspect its private .PROFILE.lock file before removing that
+lock; an uncertain refresh requires consumer logout/login, never token replay.
 `);
     return;
   }
 
   if (command === "activity") {
     await activityCommand(args);
+    return;
+  }
+
+  if (command === "consumer") {
+    await consumerCommand(args);
     return;
   }
 

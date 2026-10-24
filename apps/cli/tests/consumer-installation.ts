@@ -4,21 +4,23 @@ import { browserHeaders, identifier, login, password } from "./management.js";
 
 export async function consumerInstallation(
   installation: Awaited<ReturnType<typeof createInstallation>>,
+  origin = installation.url,
 ) {
   await installation.advanceClock(0);
   const ownerSetup = await installation.setupOwner(identifier, password);
   expect(ownerSetup.code).toBe(0);
   const serve = () =>
-    installation.serve(["--origin", installation.url, "--dev-consumer-oauth"]);
+    installation.serve(["--origin", origin, "--dev-consumer-oauth"]);
   const server = serve();
   await server.ready();
-  const cookie = await login(installation.url);
-  const headers = browserHeaders(installation.url, cookie);
+  const cookie = await login(origin);
+  const headers = browserHeaders(origin, cookie);
   async function group(name: string) {
-    const response = await fetch(
-      `${installation.url}/api/management/v1/access-groups`,
-      { method: "POST", headers, body: JSON.stringify({ name }) },
-    );
+    const response = await fetch(`${origin}/api/management/v1/access-groups`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ name }),
+    });
     expect(response.status).toBe(200);
     const responseBody = await response.json();
     const saved = responseBody as {
@@ -27,7 +29,7 @@ export async function consumerInstallation(
       generation: number;
     };
     const reveal = await fetch(
-      `${installation.url}/api/management/v1/access-groups/${saved.id}/enrollment/reveal`,
+      `${origin}/api/management/v1/access-groups/${saved.id}/enrollment/reveal`,
       {
         method: "POST",
         headers,
@@ -40,18 +42,19 @@ export async function consumerInstallation(
     return {
       ...saved,
       password: secret.enrollmentPassword,
-      resource: `${installation.url}/mcp/${saved.id}`,
+      resource: `${origin}/mcp/${saved.id}`,
     };
   }
   return {
     server,
+    origin,
     serve,
     headers,
     cookie,
     group,
     async authorizations(id: string) {
       const response = await fetch(
-        `${installation.url}/api/management/v1/access-groups/${id}/authorizations`,
+        `${origin}/api/management/v1/access-groups/${id}/authorizations`,
         { headers },
       );
       expect(response.status).toBe(200);

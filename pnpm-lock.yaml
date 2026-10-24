@@ -184,6 +184,9 @@ importers:
 
   apps/cli:
     dependencies:
+      '@modelcontextprotocol/client':
+        specifier: 2.3.1
+        version: 2.3.1
       '@patchbay/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
@@ -197,9 +200,6 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
-      '@modelcontextprotocol/client':
-        specifier: 2.3.1
-        version: 2.3.1
       '@patchbay/server':
         specifier: workspace:*
         version: link:../server

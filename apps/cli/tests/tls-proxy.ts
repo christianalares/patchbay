@@ -7,7 +7,11 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { readHttpResponse } from "./http.js";
 
-export async function createTlsProxy(directory: string, backend: string) {
+export async function createTlsProxy(
+  directory: string,
+  backend: string,
+  hostname = "patchbay.example",
+) {
   const keyPath = join(directory, "proxy.key");
   const certPath = join(directory, "proxy.crt");
   await promisify(execFile)("openssl", [
@@ -23,9 +27,9 @@ export async function createTlsProxy(directory: string, backend: string) {
     "-days",
     "1",
     "-subj",
-    "/CN=patchbay.example",
+    `/CN=${hostname}`,
     "-addext",
-    "subjectAltName=DNS:patchbay.example",
+    `subjectAltName=DNS:${hostname}`,
   ]);
   const [key, cert] = await Promise.all([
     readFile(keyPath),
@@ -56,10 +60,11 @@ export async function createTlsProxy(directory: string, backend: string) {
   if (!address || typeof address === "string") {
     throw new Error("Expected a TLS proxy address");
   }
-  const origin = `https://patchbay.example:${address.port}`;
+  const origin = `https://${hostname}:${address.port}`;
   return {
     observations,
     origin,
+    certPath,
     request(
       path: string,
       options: {
@@ -74,7 +79,7 @@ export async function createTlsProxy(directory: string, backend: string) {
           {
             hostname: "127.0.0.1",
             port: address.port,
-            servername: "patchbay.example",
+            servername: hostname,
             ca: cert,
             path,
             method: options.method ?? "GET",

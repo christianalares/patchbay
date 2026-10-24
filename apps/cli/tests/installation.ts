@@ -4,6 +4,7 @@ import {
   mkdir,
   mkdtemp,
   readFile,
+  realpath,
   rename,
   rm,
   writeFile,
@@ -38,7 +39,8 @@ export const test = base.extend<{
 });
 
 export async function createInstallation() {
-  const directory = await mkdtemp(join(tmpdir(), "patchbay-test-"));
+  const temporary = await mkdtemp(join(tmpdir(), "patchbay-test-"));
+  const directory = await realpath(temporary);
   const dataDir = join(directory, "state");
   const socket = createServer();
   socket.listen(0, "127.0.0.1");
@@ -114,6 +116,9 @@ export async function createInstallation() {
 
     return {
       child,
+      output() {
+        return { stdout, stderr };
+      },
       async result() {
         const timeout = setTimeout(() => {
           child.kill("SIGTERM");
