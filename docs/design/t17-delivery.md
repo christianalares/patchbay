@@ -107,4 +107,22 @@ The correction projects out `catalog` in those two fixture inputs and explicitly
 
 Fixture commit `ac3737fd72a04ba9aa5b531ab2ae39509cde18e5` was clean and reviewed by both original agents using actual tools. Their separately preserved [second Standards confirmation](reviews/t17-standards-followup2.md) and [second Spec confirmation](reviews/t17-spec-followup2.md) retain every original obligation and report zero outstanding/new findings. They confirm that all existing assertions and strict read-only pin boundaries remain intact and production source still matches `32c4637`. Earlier originals and first follow-ups remain verbatim and unchanged. The complete root rerun and actual cache phase remain pending.
 
+### Complete gate attempt 2 and bounded handoff
+
+The actual root `pnpm test` at clean `e58b78f4a3c5f5b46dd5d248e81ff90ff16890c4` passed the entire command with exit 0. Its 368/368 runtime cases passed in 32.9 minutes, including all 27 catalog cases and all three corrected legacy journeys. Turbo reported 6/6 successful tasks, four cached, in 32m53.461s. The same command then actually ran `test:build-cache`: 1/1 test passed, five cold build tasks reported MISS and five fresh frozen-install build tasks reported HIT; both public Owner journeys passed. The cache test took 26788.946916 ms (runner 26841.516375 ms), with zero failures/cancellations/skips/todos.
+
+Session 27341 was consumed through its final exit 0. The wrapper records 2026-10-24 07:39:48.745857–08:13:09.204905 UTC, 2000.459 seconds, in `/tmp/patchbay-t17-full-test-attempt2-result.json`. The complete 70,731-byte log remains `/tmp/patchbay-t17-full-test-attempt2.log`, `sha256:98e7344e73b3033fcb9c0f4a385d842556ddaf9f8f3beeba10ed8770ca4d44b1`. Attempt 1 and all three failure artifacts remain separate; the later pass does not erase them. No tracked edits, other app/test jobs or build-output mutations overlapped either complete gate.
+
+The ordered commits after fixed baseline `978b643cedc3292460588fecaa4da57608803d3d` are:
+
+1. `cc06ec0ade377fd9493b06fdf7a0b7dfb167a990` — implementation checkpoint.
+2. `32c46378d715091d69b0cbd9591f458d3c23670a` — reviewed production fixes, original reports and regressions.
+3. `e4b474443c5b66907bc5b9e5c068368787132448` — first exact-delta confirmations.
+4. `ac3737fd72a04ba9aa5b531ab2ae39509cde18e5` — strict writable fixture projections.
+5. `e58b78f4a3c5f5b46dd5d248e81ff90ff16890c4` — separate second confirmations and the passing whole-gate checkpoint.
+
+The final documentation-only evidence commit follows that tested checkpoint. README/delivery/report links, evidence content and whitespace were checked; source/test trees remain identical to the passing gate. `/tmp/patchbay-t17-process-audit.json` records the path-qualified `ps` command and `lsof` working-directory audit, excluding the auditor and ancestors: zero remaining owned processes. The first audit examined 143 runtime candidates at 08:14:04 UTC; both gate sessions (23813 exit 1, 27341 exit 0) were consumed. No owned runtime, test, build, browser or temporary cache job remains.
+
+This worker hands the clean committed slice back to the existing root orchestrator. Root retains integration, push, exact-package and retained-installation verification, issue/parent state, archive and next selection. Existing-Connection apply stays in #27; bundled real Provider recipes stay in T19–T21. This is the bounded T17 implementation outcome, not completion of the full v1 graph.
+
 No provider publication, actual provider account/consent, real client matrix, platform/cloud lifecycle or Owner acceptance is claimed; those retain their published issues.
