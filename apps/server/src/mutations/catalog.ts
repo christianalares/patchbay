@@ -195,11 +195,12 @@ export function updateApply() {
 }
 export function updateCancel() {
   return mutationOptions({
-    mutationFn: (input: typeof catalogUpdateCancelSchema._input) =>
-      updateRequest(
+    mutationFn: (input: typeof catalogUpdateCancelSchema._input) => {
+      return updateRequest(
         "cancel",
         input,
         z.strictObject({ cancelled: z.literal(true) }),
-      ),
+      );
+    },
   });
 }

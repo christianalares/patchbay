@@ -21,8 +21,10 @@ test("Owner prepares an exact endpoint update with fresh credentials and applies
       ],
     };
     app.source.snapshot(42, [original]);
-    expect((await app.refresh()).status).toBe(200);
-    const selected = (await app.request()).body.providers.find(
+    const catalogRefreshResult = await app.refresh();
+    expect(catalogRefreshResult.status).toBe(200);
+    const selectedResponse = await app.request();
+    const selected = selectedResponse.body.providers.find(
       (p: { providerId: string }) => p.providerId === "notes",
     );
     const selection = {
@@ -58,10 +60,13 @@ test("Owner prepares an exact endpoint update with fresh credentials and applies
           ...(input === undefined ? {} : { body: JSON.stringify(input) }),
         },
       );
-      return { status: response.status, body: await response.json() };
+      const responseBody = await response.json();
+      return { status: response.status, body: responseBody };
     };
-    expect((await call(work.id, "/probe", {})).status).toBe(200);
-    expect((await call(personal.id, "/probe", {})).status).toBe(200);
+    const toolCallResult = await call(work.id, "/probe", {});
+    expect(toolCallResult.status).toBe(200);
+    const toolCallResult2 = await call(personal.id, "/probe", {});
+    expect(toolCallResult2.status).toBe(200);
     const updated = {
       ...original,
       revision: 3,
@@ -73,8 +78,10 @@ test("Owner prepares an exact endpoint update with fresh credentials and applies
       ],
     };
     app.source.snapshot(43, [updated]);
-    expect((await app.refresh()).status).toBe(200);
-    const candidate = (await app.request()).body.providers.find(
+    const catalogRefreshResult2 = await app.refresh();
+    expect(catalogRefreshResult2.status).toBe(200);
+    const candidateResponse = await app.request();
+    const candidate = candidateResponse.body.providers.find(
       (p: { providerId: string }) => p.providerId === "notes",
     );
     const input = {
@@ -108,10 +115,10 @@ test("Owner prepares an exact endpoint update with fresh credentials and applies
       secret: "work-new-secret-canary",
     });
     expect(failed.status).not.toBe(200);
-    expect((await call(work.id)).body.catalog.applied.digest).toBe(
-      selected.digest,
-    );
-    expect((await call(work.id, "/probe", {})).status).toBe(200);
+    const toolCallResult3 = await call(work.id);
+    expect(toolCallResult3.body.catalog.applied.digest).toBe(selected.digest);
+    const toolCallResult4 = await call(work.id, "/probe", {});
+    expect(toolCallResult4.status).toBe(200);
     await page.context().addCookies(
       app.cookie.split("; ").map((entry) => {
         const separator = entry.indexOf("=");
@@ -185,7 +192,8 @@ test("Owner prepares an exact endpoint update with fresh credentials and applies
       secret: "work-new-secret-canary",
     });
     expect(prepared.status, JSON.stringify(prepared.body)).toBe(200);
-    expect((await call(work.id)).body.endpoint).toBe(old.endpoint);
+    const toolCallResult5 = await call(work.id);
+    expect(toolCallResult5.body.endpoint).toBe(old.endpoint);
     const apply = {
       id: work.id,
       connectionRevision: work.revision,
@@ -197,11 +205,12 @@ test("Owner prepares an exact endpoint update with fresh credentials and applies
     const applied = await app.request("/update/apply", apply);
     expect(applied.status, JSON.stringify(applied.body)).toBe(200);
     expect(applied.body.catalog.applied.digest).toBe(candidate.digest);
-    expect((await call(work.id, "/probe", {})).status).toBe(200);
-    expect((await call(personal.id, "/probe", {})).status).toBe(200);
-    expect((await call(personal.id)).body.catalog.applied.digest).toBe(
-      selected.digest,
-    );
+    const toolCallResult6 = await call(work.id, "/probe", {});
+    expect(toolCallResult6.status).toBe(200);
+    const toolCallResult7 = await call(personal.id, "/probe", {});
+    expect(toolCallResult7.status).toBe(200);
+    const toolCallResult8 = await call(personal.id);
+    expect(toolCallResult8.body.catalog.applied.digest).toBe(selected.digest);
     expect(
       next.calls.every(
         (c) => c.authorization === "Bearer work-new-secret-canary" && !c.cookie,
@@ -210,9 +219,8 @@ test("Owner prepares an exact endpoint update with fresh credentials and applies
     expect(
       old.calls.some((c) => c.authorization === "Bearer private-secret-canary"),
     ).toBe(true);
-    expect((await app.request("/update/apply", apply)).body.error.code).toBe(
-      "CONNECTION_UPDATE_CONFLICT",
-    );
+    const appliedUpdate = await app.request("/update/apply", apply);
+    expect(appliedUpdate.body.error.code).toBe("CONNECTION_UPDATE_CONFLICT");
     expect(
       JSON.stringify([preview.body, prepared.body, applied.body]),
     ).not.toContain("secret-canary");
@@ -241,7 +249,8 @@ test("candidate OAuth consent stages a changed issuer/app/resource without repla
       "--dev-upstream-oauth",
     ]);
     await server.ready();
-    const current = (await app.request()).body.providers.find(
+    const currentResponse = await app.request();
+    const current = currentResponse.body.providers.find(
       (p: { providerId: string }) => p.providerId === "notes",
     );
     const input = {
@@ -258,12 +267,11 @@ test("candidate OAuth consent stages a changed issuer/app/resource without repla
       resource: "Work notes",
     };
     const initialPreview = await app.request("/create/preview", input);
-    const work = (
-      await app.request("/create", {
-        ...input,
-        confirmation: initialPreview.body.confirmation,
-      })
-    ).body;
+    const workResponse = await app.request("/create", {
+      ...input,
+      confirmation: initialPreview.body.confirmation,
+    });
+    const work = workResponse.body;
     const setup = next.setup("work");
     const {
       clientId: _client,
@@ -293,8 +301,10 @@ test("candidate OAuth consent stages a changed issuer/app/resource without repla
       ],
     };
     app.source.snapshot(42, [candidateDefinition]);
-    expect((await app.refresh()).status).toBe(200);
-    const candidate = (await app.request()).body.providers.find(
+    const catalogRefreshResult3 = await app.refresh();
+    expect(catalogRefreshResult3.status).toBe(200);
+    const candidateResponse2 = await app.request();
+    const candidate = candidateResponse2.body.providers.find(
       (p: { providerId: string }) => p.providerId === "notes",
     );
     const selection = {
@@ -328,7 +338,8 @@ test("candidate OAuth consent stages a changed issuer/app/resource without repla
     const callback = await next.callback(
       receipt.authorization.authorizationUrl,
     );
-    expect((await fetch(callback)).status).toBe(200);
+    const fetchResult = await fetch(callback);
+    expect(fetchResult.status).toBe(200);
     expect(next.traffic.filter((c) => c.path === "/token")).toHaveLength(0);
     const headers = browserHeaders(installation.url, `${app.cookie}; ${flow}`);
     const complete = await fetch(
@@ -349,7 +360,8 @@ test("candidate OAuth consent stages a changed issuer/app/resource without repla
       );
       return response.json();
     };
-    expect((await inspect()).catalog.applied.digest).toBe(current.digest);
+    const inspectResult = await inspect();
+    expect(inspectResult.catalog.applied.digest).toBe(current.digest);
     const applied = await fetch(
       `${installation.url}/api/management/v1/catalog/update/apply`,
       {
@@ -421,106 +433,121 @@ test("pure guidance retains tool approval while execution updates invalidate sel
     await h.grant(selected, h.work.id, "selected");
     await h.grant(readonly, h.work.id, "read-only");
     const path = `access-groups/${selected.id}/grants/${h.work.id}/tools`;
-    const inventory = (await h.request(path)).body;
+    const inventoryResponse = await h.request(path);
+    const inventory = inventoryResponse.body;
     const tool = inventory.tools.find(
       (t: { name: string }) => t.name === "search",
     );
-    expect(
-      (
-        await h.request(
-          `${path}/${tool.id}`,
-          {
-            revision: inventory.revision,
-            definitionFingerprint: tool.fingerprint,
-            observationRevision: tool.observationRevision,
-            selected: true,
-          },
-          "PUT",
-        )
-      ).status,
-    ).toBe(200);
-    expect(
-      (
-        await h.request(
-          `connections/${h.work.id}/tools/${tool.id}/classification`,
-          {
-            definitionFingerprint: tool.fingerprint,
-            observationRevision: tool.observationRevision,
-            classificationRevision: tool.classificationRevision,
-            classification: "read-only",
-          },
-          "PUT",
-        )
-      ).status,
-    ).toBe(200);
+    const catalogResponse = await h.request(
+      `${path}/${tool.id}`,
+      {
+        revision: inventory.revision,
+        definitionFingerprint: tool.fingerprint,
+        observationRevision: tool.observationRevision,
+        selected: true,
+      },
+      "PUT",
+    );
+    expect(catalogResponse.status).toBe(200);
+    const connectionResponse = await h.request(
+      `connections/${h.work.id}/tools/${tool.id}/classification`,
+      {
+        definitionFingerprint: tool.fingerprint,
+        observationRevision: tool.observationRevision,
+        classificationRevision: tool.classificationRevision,
+        classification: "read-only",
+      },
+      "PUT",
+    );
+    expect(connectionResponse.status).toBe(200);
     const tokens = await client.enroll(
       page,
       selected.resource,
       selected.password,
     );
-    const call = () =>
-      updateRpc(selected.resource, tokens.access_token, "patchbay.call", {
-        connectionId: h.work.id,
-        toolId: tool.id,
-        definitionFingerprint: tool.fingerprint,
-        arguments: { query: "approved" },
-      });
-    expect((await call()).result).toBeDefined();
+    const call = () => {
+      return updateRpc(
+        selected.resource,
+        tokens.access_token,
+        "patchbay.call",
+        {
+          connectionId: h.work.id,
+          toolId: tool.id,
+          definitionFingerprint: tool.fingerprint,
+          arguments: { query: "approved" },
+        },
+      );
+    };
+    const toolCallResult9 = await call();
+    expect(toolCallResult9.result).toBeDefined();
     await h.importRevision({
       ...h.definitionValue,
       summary: "New display guidance",
-      setups: h.definitionValue.setups.map((setup) => ({
-        ...setup,
-        guidance: {
-          prerequisites: [],
-          steps: [{ id: "read", text: "Review provider settings", values: [] }],
-        },
-      })),
+      setups: h.definitionValue.setups.map((setup) => {
+        return {
+          ...setup,
+          guidance: {
+            prerequisites: [],
+            steps: [
+              { id: "read", text: "Review provider settings", values: [] },
+            ],
+          },
+        };
+      }),
     });
     const guidance = await h.stage();
     expect(guidance.preview.changes.execution).toBe(false);
-    expect(
-      (await h.request("catalog/update/apply", guidance.apply)).status,
-    ).toBe(200);
-    expect((await call()).result).toBeDefined();
+    const appliedUpdate2 = await h.request(
+      "catalog/update/apply",
+      guidance.apply,
+    );
+    expect(appliedUpdate2.status).toBe(200);
+    const toolCallResult10 = await call();
+    expect(toolCallResult10.result).toBeDefined();
     await h.importRevision({
       ...h.definitionValue,
-      setups: h.definitionValue.setups.map((setup) => ({
-        ...setup,
-        target: { ...setup.target, protocolVersion: "2025-06-18" },
-      })),
+      setups: h.definitionValue.setups.map((setup) => {
+        return {
+          ...setup,
+          target: { ...setup.target, protocolVersion: "2025-06-18" },
+        };
+      }),
     });
     const execution = await h.stage();
     expect(execution.preview.changes.execution).toBe(true);
     // A policy change made after review must survive publication.
-    const currentInventory = (await h.request(path)).body;
+    const currentInventoryResponse = await h.request(path);
+    const currentInventory = currentInventoryResponse.body;
     const blockedTool = currentInventory.tools.find(
       (t: { name: string }) => t.name === "send",
     );
-    expect(
-      (
-        await h.request(
-          `${path}/${blockedTool.id}`,
-          {
-            revision: currentInventory.revision,
-            definitionFingerprint: blockedTool.fingerprint,
-            observationRevision: blockedTool.observationRevision,
-            blocked: true,
-          },
-          "PUT",
-        )
-      ).status,
-    ).toBe(200);
-    expect(
-      (await h.request("catalog/update/apply", execution.apply)).status,
-    ).toBe(200);
-    const effects = h.upstream.sideEffects();
-    expect((await call()).error.data.code).toBe("TOOL_UNAVAILABLE");
-    expect(h.upstream.sideEffects()).toBe(effects);
-    expect((await h.request(`connections/${h.work.id}/probe`, {})).status).toBe(
-      200,
+    const catalogResponse2 = await h.request(
+      `${path}/${blockedTool.id}`,
+      {
+        revision: currentInventory.revision,
+        definitionFingerprint: blockedTool.fingerprint,
+        observationRevision: blockedTool.observationRevision,
+        blocked: true,
+      },
+      "PUT",
     );
-    const changed = (await h.request(path)).body;
+    expect(catalogResponse2.status).toBe(200);
+    const appliedUpdate3 = await h.request(
+      "catalog/update/apply",
+      execution.apply,
+    );
+    expect(appliedUpdate3.status).toBe(200);
+    const effects = h.upstream.sideEffects();
+    const toolCallResult11 = await call();
+    expect(toolCallResult11.error.data.code).toBe("TOOL_UNAVAILABLE");
+    expect(h.upstream.sideEffects()).toBe(effects);
+    const connectionProbe = await h.request(
+      `connections/${h.work.id}/probe`,
+      {},
+    );
+    expect(connectionProbe.status).toBe(200);
+    const changedResponse = await h.request(path);
+    const changed = changedResponse.body;
     expect(changed.mode).toBe("selected");
     expect(
       changed.tools.find((t: { id: string }) => t.id === tool.id).selection
@@ -530,26 +557,30 @@ test("pure guidance retains tool approval while execution updates invalidate sel
       changed.tools.find((t: { id: string }) => t.id === blockedTool.id)
         .blocked,
     ).toBe(true);
-    const readInventory = (
-      await h.request(`access-groups/${readonly.id}/grants/${h.work.id}/tools`)
-    ).body;
+    const readInventoryResponse = await h.request(
+      `access-groups/${readonly.id}/grants/${h.work.id}/tools`,
+    );
+    const readInventory = readInventoryResponse.body;
     expect(
       readInventory.tools.find((t: { id: string }) => t.id === tool.id)
         .classification.value,
     ).toBe("unknown");
     await h.importRevision(h.definitionValue);
     const revert = await h.stage();
-    expect((await h.request("catalog/update/apply", revert.apply)).status).toBe(
-      200,
+    const appliedUpdate4 = await h.request(
+      "catalog/update/apply",
+      revert.apply,
     );
-    expect((await h.request(`connections/${h.work.id}/probe`, {})).status).toBe(
-      200,
+    expect(appliedUpdate4.status).toBe(200);
+    const connectionProbe2 = await h.request(
+      `connections/${h.work.id}/probe`,
+      {},
     );
-    expect((await call()).error.data.code).toBe("TOOL_UNAVAILABLE");
-    expect(
-      (await h.request(`connections/${h.personal.id}`)).body.catalog.applied
-        .revision,
-    ).toBe(1);
+    expect(connectionProbe2.status).toBe(200);
+    const toolCallResult12 = await call();
+    expect(toolCallResult12.error.data.code).toBe("TOOL_UNAVAILABLE");
+    const connectionResponse2 = await h.request(`connections/${h.personal.id}`);
+    expect(connectionResponse2.body.catalog.applied.revision).toBe(1);
   } finally {
     await client.close();
     await h.close();
@@ -575,7 +606,8 @@ for (const change of [
       });
       const staged = await h.stage();
       if (change === "Owner edit") {
-        const current = (await h.request(`connections/${h.work.id}`)).body;
+        const currentResponse2 = await h.request(`connections/${h.work.id}`);
+        const current = currentResponse2.body;
         const {
           catalog: _catalog,
           credential: _credential,
@@ -583,19 +615,16 @@ for (const change of [
           tools: _tools,
           ...settings
         } = current;
-        expect(
-          (
-            await h.request(
-              `connections/${h.work.id}`,
-              {
-                ...settings,
-                credential: { type: "none" },
-                name: "Edited during review",
-              },
-              "PATCH",
-            )
-          ).status,
-        ).toBe(200);
+        const connectionResponse3 = await h.request(
+          `connections/${h.work.id}`,
+          {
+            ...settings,
+            credential: { type: "none" },
+            name: "Edited during review",
+          },
+          "PATCH",
+        );
+        expect(connectionResponse3.status).toBe(200);
       } else if (change === "candidate superseded") {
         await h.importRevision({
           ...h.definitionValue,
@@ -604,39 +633,36 @@ for (const change of [
       } else if (change === "candidate withdrawn") {
         // Withdrawal is performed below with the exact received local revision.
       } else if (change === "cancelled") {
-        expect(
-          (
-            await h.request("catalog/update/cancel", {
-              id: h.work.id,
-              attemptId: staged.receipt.attemptId,
-            })
-          ).status,
-        ).toBe(200);
+        const catalogResponse3 = await h.request("catalog/update/cancel", {
+          id: h.work.id,
+          attemptId: staged.receipt.attemptId,
+        });
+        expect(catalogResponse3.status).toBe(200);
       } else {
         await installation.advanceClock(600_001);
       }
       if (change === "candidate withdrawn") {
-        expect(
-          (
-            await h.request("catalog/local/withdraw", {
-              providerId: candidate.providerId,
-              revision: candidate.revision,
-            })
-          ).status,
-        ).toBe(200);
+        const catalogResponse4 = await h.request("catalog/local/withdraw", {
+          providerId: candidate.providerId,
+          revision: candidate.revision,
+        });
+        expect(catalogResponse4.status).toBe(200);
       }
       const applied = await h.request("catalog/update/apply", staged.apply);
       expect(applied.status).not.toBe(200);
       expect(applied.body.error.message).toMatch(
         /refresh|expired|unavailable|changed/i,
       );
-      const current = (await h.request(`connections/${h.work.id}`)).body;
+      const currentResponse3 = await h.request(`connections/${h.work.id}`);
+      const current = currentResponse3.body;
       expect(current.catalog.applied.digest).toBe(
         h.work.catalog.applied.digest,
       );
-      expect(
-        (await h.request(`connections/${h.work.id}/probe`, {})).status,
-      ).toBe(200);
+      const connectionProbe3 = await h.request(
+        `connections/${h.work.id}/probe`,
+        {},
+      );
+      expect(connectionProbe3.status).toBe(200);
     } finally {
       await h.close();
     }
@@ -657,16 +683,14 @@ test("two explicit applies have one winner and a post-review policy removal rema
     });
     const first = await h.stage();
     const second = await h.stage();
-    const policy = (await h.request(`access-groups/${group.id}`)).body;
-    expect(
-      (
-        await h.request(
-          `access-groups/${group.id}/grants/${h.work.id}`,
-          { revision: policy.revision },
-          "DELETE",
-        )
-      ).status,
-    ).toBe(200);
+    const policyResponse = await h.request(`access-groups/${group.id}`);
+    const policy = policyResponse.body;
+    const groupResponse = await h.request(
+      `access-groups/${group.id}/grants/${h.work.id}`,
+      { revision: policy.revision },
+      "DELETE",
+    );
+    expect(groupResponse.status).toBe(200);
     const results = await Promise.all([
       h.request("catalog/update/apply", first.apply),
       h.request("catalog/update/apply", second.apply),
@@ -674,12 +698,10 @@ test("two explicit applies have one winner and a post-review policy removal rema
     expect(results.map((r) => r.status).filter((s) => s === 200)).toHaveLength(
       1,
     );
-    expect((await h.request(`access-groups/${group.id}`)).body.grants).toEqual(
-      [],
-    );
-    expect((await h.request(`connections/${h.work.id}`)).body.revision).toBe(
-      h.work.revision + 1,
-    );
+    const groupResponse2 = await h.request(`access-groups/${group.id}`);
+    expect(groupResponse2.body.grants).toEqual([]);
+    const connectionResponse4 = await h.request(`connections/${h.work.id}`);
+    expect(connectionResponse4.body.revision).toBe(h.work.revision + 1);
   } finally {
     await h.close();
   }
@@ -754,9 +776,8 @@ test("remote profile CLI reviews, prepares and applies the same exact revision w
       acknowledgeStale: false,
       confirmUnverifiedAccount: true,
     };
-    expect((await h.request("catalog/update/apply", apply)).status).not.toBe(
-      200,
-    );
+    const appliedUpdate5 = await h.request("catalog/update/apply", apply);
+    expect(appliedUpdate5.status).not.toBe(200);
     const applied = await command("update-apply", apply);
     expect(applied.catalog.applied.digest).toBe(candidate.digest);
   } finally {
@@ -772,12 +793,15 @@ test("current source trust and candidate generation are rechecked and switching 
   const h = await updateHarness(installation);
   try {
     h.source.snapshot(42, [definition("notes", 2, h.upstream.endpoint)]);
-    expect((await h.refresh()).status).toBe(200);
-    const sourceProvider = (await h.request("catalog")).body.providers.find(
+    const catalogRefreshResult4 = await h.refresh();
+    expect(catalogRefreshResult4.status).toBe(200);
+    const sourceProviderResponse = await h.request("catalog");
+    const sourceProvider = sourceProviderResponse.body.providers.find(
       (p: { providerId: string; origin: string }) =>
         p.providerId === "notes" && p.origin !== "local",
     );
-    const current = (await h.request(`connections/${h.work.id}`)).body;
+    const currentResponse4 = await h.request(`connections/${h.work.id}`);
+    const current = currentResponse4.body;
     const selection = {
       ...h.selection(current, sourceProvider),
       origin: sourceProvider.origin,
@@ -808,24 +832,21 @@ test("current source trust and candidate generation are rechecked and switching 
       ...h.configuration,
       publicKeys: [replacement.publicKey],
     });
-    expect(
-      (await h.request("catalog/update/apply", apply)).body.error.code,
-    ).toBe("CATALOG_UNTRUSTED");
-    expect(
-      (await h.request(`connections/${h.work.id}`)).body.catalog.applied.origin,
-    ).toBe("local");
+    const appliedUpdate6 = await h.request("catalog/update/apply", apply);
+    expect(appliedUpdate6.body.error.code).toBe("CATALOG_UNTRUSTED");
+    const connectionResponse5 = await h.request(`connections/${h.work.id}`);
+    expect(connectionResponse5.body.catalog.applied.origin).toBe("local");
     const local = await h.stage(current, fork.body);
-    expect((await h.request("catalog/update/apply", local.apply)).status).toBe(
-      200,
+    const appliedUpdate7 = await h.request("catalog/update/apply", local.apply);
+    expect(appliedUpdate7.status).toBe(200);
+    const connectionResponse6 = await h.request(`connections/${h.work.id}`);
+    expect(connectionResponse6.body.catalog.applied.providerId).toBe(
+      fork.body.providerId,
     );
-    expect(
-      (await h.request(`connections/${h.work.id}`)).body.catalog.applied
-        .providerId,
-    ).toBe(fork.body.providerId);
-    expect(
-      (await h.request(`connections/${h.personal.id}`)).body.catalog.applied
-        .providerId,
-    ).toBe(h.personal.catalog.applied.providerId);
+    const connectionResponse7 = await h.request(`connections/${h.personal.id}`);
+    expect(connectionResponse7.body.catalog.applied.providerId).toBe(
+      h.personal.catalog.applied.providerId,
+    );
   } finally {
     await h.close();
   }
@@ -847,17 +868,21 @@ test("a failed durable publication leaves the old applied digest recoverable aft
   try {
     await h.importRevision({
       ...h.definitionValue,
-      setups: h.definitionValue.setups.map((s) => ({
-        ...s,
-        guidance: {
-          prerequisites: [],
-          steps: Array.from({ length: 32 }, (_, i) => ({
-            id: `step-${i}`,
-            text: "x".repeat(2000),
-            values: [],
-          })),
-        },
-      })),
+      setups: h.definitionValue.setups.map((s) => {
+        return {
+          ...s,
+          guidance: {
+            prerequisites: [],
+            steps: Array.from({ length: 32 }, (_, i) => {
+              return {
+                id: `step-${i}`,
+                text: "x".repeat(2000),
+                values: [],
+              };
+            }),
+          },
+        };
+      }),
     });
     const staged = await h.stage();
     await server.stop();
@@ -870,15 +895,20 @@ test("a failed durable publication leaves the old applied digest recoverable aft
     await server.stop();
     server = installation.serve(flags);
     await server.ready();
-    const current = (await h.request(`connections/${h.work.id}`)).body;
+    const currentResponse5 = await h.request(`connections/${h.work.id}`);
+    const current = currentResponse5.body;
     expect(current.catalog.applied.digest).toBe(h.work.catalog.applied.digest);
     expect(current.revision).toBe(h.work.revision);
-    expect((await h.request(`connections/${h.work.id}/probe`, {})).status).toBe(
-      200,
+    const connectionProbe4 = await h.request(
+      `connections/${h.work.id}/probe`,
+      {},
     );
-    expect((await h.request("catalog/update/apply", staged.apply)).status).toBe(
-      200,
+    expect(connectionProbe4.status).toBe(200);
+    const appliedUpdate8 = await h.request(
+      "catalog/update/apply",
+      staged.apply,
     );
+    expect(appliedUpdate8.status).toBe(200);
   } finally {
     await server.stop();
     await h.close();
@@ -907,12 +937,15 @@ test("unsupported candidate tool schemas fail preparation and the applied setup 
     expect(prepared.status, JSON.stringify(prepared.body)).not.toBe(200);
     expect(prepared.body.error.message).toMatch(/schema|supported|candidate/i);
     delete h.upstream.controls.tools;
-    expect((await h.request(`connections/${h.work.id}/probe`, {})).status).toBe(
-      200,
+    const connectionProbe5 = await h.request(
+      `connections/${h.work.id}/probe`,
+      {},
     );
-    expect(
-      (await h.request(`connections/${h.work.id}`)).body.catalog.applied.digest,
-    ).toBe(h.work.catalog.applied.digest);
+    expect(connectionProbe5.status).toBe(200);
+    const connectionResponse8 = await h.request(`connections/${h.work.id}`);
+    expect(connectionResponse8.body.catalog.applied.digest).toBe(
+      h.work.catalog.applied.digest,
+    );
   } finally {
     await h.close();
   }
@@ -933,9 +966,11 @@ test("Owner logout invalidates a prepared update and a new session cannot adopt 
       body: "{}",
     });
     expect(logout.status).toBe(200);
-    expect((await h.request("catalog/update/apply", staged.apply)).status).toBe(
-      401,
+    const appliedUpdate9 = await h.request(
+      "catalog/update/apply",
+      staged.apply,
     );
+    expect(appliedUpdate9.status).toBe(401);
     const cookie = await login(installation.url);
     const headers = browserHeaders(installation.url, cookie);
     const rejected = await fetch(
@@ -947,7 +982,8 @@ test("Owner logout invalidates a prepared update and a new session cannot adopt 
       `${installation.url}/api/management/v1/connections/${h.work.id}`,
       { headers },
     );
-    expect((await current.json()).catalog.applied.digest).toBe(
+    const currentBody = await current.json();
+    expect(currentBody.catalog.applied.digest).toBe(
       h.work.catalog.applied.digest,
     );
   } finally {
@@ -970,24 +1006,28 @@ test("preparation cancellation and shutdown release bounded discovery without pu
     const preview = await h.request("catalog/update/preview", input);
     h.upstream.controls.holdList = true;
     const controller = new AbortController();
-    const preparing = tryCatch(() =>
-      fetch(`${installation.url}/api/management/v1/catalog/update/prepare`, {
-        method: "POST",
-        headers: h.headers,
-        signal: controller.signal,
-        body: JSON.stringify({
-          ...input,
-          confirmation: preview.body.confirmation,
-        }),
-      }),
-    );
+    const preparing = tryCatch(() => {
+      return fetch(
+        `${installation.url}/api/management/v1/catalog/update/prepare`,
+        {
+          method: "POST",
+          headers: h.headers,
+          signal: controller.signal,
+          body: JSON.stringify({
+            ...input,
+            confirmation: preview.body.confirmation,
+          }),
+        },
+      );
+    });
     await expect
       .poll(
         () => h.upstream.calls.filter((c) => c.method === "tools/list").length,
       )
       .toBe(1);
     controller.abort();
-    expect((await preparing)[0]).not.toBeNull();
+    const preparingResult = await preparing;
+    expect(preparingResult[0]).not.toBeNull();
     const stopping = performance.now();
     await h.server.stop();
     expect(performance.now() - stopping).toBeLessThan(6500);
@@ -995,7 +1035,8 @@ test("preparation cancellation and shutdown release bounded discovery without pu
     h.upstream.controls.holdList = false;
     const server = h.serve();
     await server.ready();
-    const current = (await h.request(`connections/${h.work.id}`)).body;
+    const currentResponse6 = await h.request(`connections/${h.work.id}`);
+    const current = currentResponse6.body;
     expect(current.catalog.applied.digest).toBe(h.work.catalog.applied.digest);
     await server.stop();
   } finally {

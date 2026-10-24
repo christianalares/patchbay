@@ -309,22 +309,29 @@ async function start() {
       const input: unknown = await c.req.json();
       const operation = c.req.param("operation");
       if (operation === "preview") {
-        return c.json(
-          await installation.catalog.updatePreview(authority, input),
+        const previewedUpdate = await installation.catalog.updatePreview(
+          authority,
+          input,
         );
+        return c.json(previewedUpdate);
       }
       if (operation === "prepare") {
-        const oauth =
+        let oauth: Parameters<typeof installation.catalog.updatePrepare>[3];
+        if (
           typeof input === "object" &&
           input !== null &&
           "oauthSetup" in input &&
           !c.req.header("authorization")
-            ? {
-                authority: await ownerAuth.authorizeUpstream(c.req.raw.headers),
-                origin: config.origin,
-                development: config.devUpstreamOAuth,
-              }
-            : undefined;
+        ) {
+          const browserAuthority = await ownerAuth.authorizeUpstream(
+            c.req.raw.headers,
+          );
+          oauth = {
+            authority: browserAuthority,
+            origin: config.origin,
+            development: config.devUpstreamOAuth,
+          };
+        }
         const cancellation = new AbortController();
         const closed = () => {
           if (!c.env.outgoing.writableEnded) {
@@ -352,22 +359,26 @@ async function start() {
         }
       }
       if (operation === "apply") {
-        return c.json(
-          await installation.catalog.updateApply(
-            authority,
-            input,
-            typeof input === "object" &&
-              input !== null &&
-              "oauthAttemptId" in input
-              ? {
-                  authority: await ownerAuth.authorizeUpstream(
-                    c.req.raw.headers,
-                  ),
-                  flowBindings: flowBindings(c.req.header("cookie") ?? ""),
-                }
-              : undefined,
-          ),
+        let oauth: Parameters<typeof installation.catalog.updateApply>[2];
+        if (
+          typeof input === "object" &&
+          input !== null &&
+          "oauthAttemptId" in input
+        ) {
+          const browserAuthority = await ownerAuth.authorizeUpstream(
+            c.req.raw.headers,
+          );
+          oauth = {
+            authority: browserAuthority,
+            flowBindings: flowBindings(c.req.header("cookie") ?? ""),
+          };
+        }
+        const appliedUpdate = await installation.catalog.updateApply(
+          authority,
+          input,
+          oauth,
         );
+        return c.json(appliedUpdate);
       }
       if (operation === "cancel") {
         return c.json(installation.catalog.updateCancel(authority, input));

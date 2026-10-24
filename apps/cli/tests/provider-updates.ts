@@ -14,21 +14,23 @@ export async function updateHarness(
   const selection = (
     connection: { id: string; revision: number; name: string },
     candidate = provider,
-  ) => ({
-    id: connection.id,
-    connectionRevision: connection.revision,
-    origin: "local",
-    providerId: candidate.providerId,
-    revision: candidate.revision,
-    digest: candidate.digest,
-    setupId: "remote",
-    name: connection.name,
-    network: "internal",
-    allowPlaintextCredentials: false,
-    acknowledgeStale: false,
-    account: "Unverified Work",
-    resource: "Work resources",
-  });
+  ) => {
+    return {
+      id: connection.id,
+      connectionRevision: connection.revision,
+      origin: "local",
+      providerId: candidate.providerId,
+      revision: candidate.revision,
+      digest: candidate.digest,
+      setupId: "remote",
+      name: connection.name,
+      network: "internal",
+      allowPlaintextCredentials: false,
+      acknowledgeStale: false,
+      account: "Unverified Work",
+      resource: "Work resources",
+    };
+  };
   async function request(path: string, input?: unknown, method?: string) {
     const response = await fetch(
       `${installation.url}/api/management/v1/${path}`,
@@ -38,7 +40,8 @@ export async function updateHarness(
         ...(input === undefined ? {} : { body: JSON.stringify(input) }),
       },
     );
-    return { status: response.status, body: await response.json() };
+    const responseBody = await response.json();
+    return { status: response.status, body: responseBody };
   }
   async function create(name: string) {
     const input = {
@@ -65,7 +68,8 @@ export async function updateHarness(
     return provider;
   }
   async function stage(connection = work, candidate = provider) {
-    const current = (await request(`connections/${connection.id}`)).body;
+    const currentResponse = await request(`connections/${connection.id}`);
+    const current = currentResponse.body;
     const input = selection(current, candidate);
     const preview = await app.request("/update/preview", input);
     expect(preview.status, JSON.stringify(preview.body)).toBe(200);

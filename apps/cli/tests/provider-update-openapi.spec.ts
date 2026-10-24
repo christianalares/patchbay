@@ -28,7 +28,8 @@ test("an OpenAPI operation/schema update changes the applied manifest only after
         },
       ],
     };
-    let provider = (await h.request("/local/import", value)).body;
+    const providerResponse = await h.request("/local/import", value);
+    let provider = providerResponse.body;
     const input = {
       origin: "local",
       providerId: provider.providerId,
@@ -43,12 +44,11 @@ test("an OpenAPI operation/schema update changes the applied manifest only after
       resource: "Selected API resources",
     };
     const preview = await h.request("/create/preview", input);
-    let work = (
-      await h.request("/create", {
-        ...input,
-        confirmation: preview.body.confirmation,
-      })
-    ).body;
+    const workResponse = await h.request("/create", {
+      ...input,
+      confirmation: preview.body.confirmation,
+    });
+    let work = workResponse.body;
     const base = `${installation.url}/api/management/v1`;
     const group = await h.group("API consumers");
     const granted = await fetch(
@@ -67,14 +67,16 @@ test("an OpenAPI operation/schema update changes the applied manifest only after
       "patchbay.search",
     );
     const item = found.result.structuredContent.items[0];
-    const call = (tool = item) =>
-      updateRpc(group.resource, tokens.access_token, "patchbay.call", {
+    const call = (tool = item) => {
+      return updateRpc(group.resource, tokens.access_token, "patchbay.call", {
         connectionId: work.id,
         toolId: tool.toolId,
         definitionFingerprint: tool.definitionFingerprint,
         arguments: { path: { id: "chosen" } },
       });
-    expect((await call()).result.structuredContent.value).toBe(
+    };
+    const toolCallResult = await call();
+    expect(toolCallResult.result.structuredContent.value).toBe(
       "useful-result-canary",
     );
     const displayDocument = {
@@ -83,10 +85,12 @@ test("an OpenAPI operation/schema update changes the applied manifest only after
     };
     const displayValue = {
       ...value,
-      setups: value.setups.map((s) => ({
-        ...s,
-        target: { ...s.target, document: displayDocument },
-      })),
+      setups: value.setups.map((s) => {
+        return {
+          ...s,
+          target: { ...s.target, document: displayDocument },
+        };
+      }),
     };
     const displayImport = await fetch(
       `${base}/catalog/local/import?providerId=${provider.providerId}&revision=${provider.revision}`,
@@ -96,7 +100,8 @@ test("an OpenAPI operation/schema update changes the applied manifest only after
         body: JSON.stringify(displayValue),
       },
     );
-    provider = await displayImport.json();
+    const displayImportBody = await displayImport.json();
+    provider = displayImportBody;
     expect(displayImport.status).toBe(200);
     const displayInput = {
       ...input,
@@ -122,7 +127,8 @@ test("an OpenAPI operation/schema update changes the applied manifest only after
     });
     expect(displayApply.status).toBe(200);
     work = displayApply.body;
-    expect((await call()).result).toBeDefined();
+    const toolCallResult2 = await call();
+    expect(toolCallResult2.result).toBeDefined();
     const changed = {
       ...document,
       paths: {
@@ -136,16 +142,19 @@ test("an OpenAPI operation/schema update changes the applied manifest only after
     };
     const update = {
       ...value,
-      setups: value.setups.map((s) => ({
-        ...s,
-        target: { ...s.target, document: changed },
-      })),
+      setups: value.setups.map((s) => {
+        return {
+          ...s,
+          target: { ...s.target, document: changed },
+        };
+      }),
     };
     const imported = await fetch(
       `${base}/catalog/local/import?providerId=${provider.providerId}&revision=${provider.revision}`,
       { method: "POST", headers: h.headers, body: JSON.stringify(update) },
     );
-    provider = await imported.json();
+    const importedBody = await imported.json();
+    provider = importedBody;
     expect(imported.status).toBe(200);
     const choice = {
       ...input,
@@ -164,7 +173,8 @@ test("an OpenAPI operation/schema update changes the applied manifest only after
       confirmation: review.body.confirmation,
     });
     expect(prepared.status, JSON.stringify(prepared.body)).toBe(200);
-    expect((await call()).result).toBeDefined();
+    const toolCallResult3 = await call();
+    expect(toolCallResult3.result).toBeDefined();
     const before = upstream.requests.length;
     const applied = await h.request("/update/apply", {
       id: work.id,
@@ -176,7 +186,8 @@ test("an OpenAPI operation/schema update changes the applied manifest only after
     });
     expect(applied.status).toBe(200);
     expect(upstream.requests).toHaveLength(before);
-    expect((await call()).error.data.code).toBe("TOOL_DEFINITION_CHANGED");
+    const toolCallResult4 = await call();
+    expect(toolCallResult4.error.data.code).toBe("TOOL_DEFINITION_CHANGED");
     const updated = await updateRpc(
       group.resource,
       tokens.access_token,
@@ -185,7 +196,8 @@ test("an OpenAPI operation/schema update changes the applied manifest only after
     const current = updated.result.structuredContent.items[0];
     expect(current.toolId).toBe(item.toolId);
     expect(current.definitionFingerprint).not.toBe(item.definitionFingerprint);
-    expect((await call(current)).result.structuredContent.value).toBe(
+    const toolCallResult5 = await call(current);
+    expect(toolCallResult5.result.structuredContent.value).toBe(
       "useful-result-canary",
     );
     expect(upstream.requests).toHaveLength(before + 1);

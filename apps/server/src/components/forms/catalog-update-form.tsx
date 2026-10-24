@@ -49,7 +49,7 @@ export function CatalogUpdateForm({
         <form.Field name="candidate">
           {(field) => {
             return (
-              <Field>
+              <Field data-invalid={field.state.meta.errors.length > 0}>
                 <FieldLabel htmlFor={`${id}-candidate`}>
                   Provider candidate and setup
                 </FieldLabel>
@@ -60,6 +60,8 @@ export function CatalogUpdateForm({
                 >
                   <SelectTrigger
                     id={`${id}-candidate`}
+                    aria-invalid={field.state.meta.errors.length > 0}
+                    aria-describedby={`${id}-candidate-error`}
                     className="w-full min-w-0"
                   >
                     <SelectValue>
@@ -69,14 +71,22 @@ export function CatalogUpdateForm({
                     </SelectValue>
                   </SelectTrigger>
                   <SelectContent>
-                    {candidates.map((candidate) => (
-                      <SelectItem key={candidate.value} value={candidate.value}>
-                        {candidate.label}
-                      </SelectItem>
-                    ))}
+                    {candidates.map((candidate) => {
+                      return (
+                        <SelectItem
+                          key={candidate.value}
+                          value={candidate.value}
+                        >
+                          {candidate.label}
+                        </SelectItem>
+                      );
+                    })}
                   </SelectContent>
                 </Select>
-                <FieldError errors={field.state.meta.errors} />
+                <FieldError
+                  id={`${id}-candidate-error`}
+                  errors={field.state.meta.errors}
+                />
               </Field>
             );
           }}

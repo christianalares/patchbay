@@ -49,7 +49,8 @@ async function post(
     headers,
     body: JSON.stringify(input ?? {}),
   });
-  return { response, body: await response.json() };
+  const responseBody = await response.json();
+  return { response, body: responseBody };
 }
 async function complete(
   upstream: Awaited<ReturnType<typeof upstreamOAuthFixture>>,
@@ -94,8 +95,11 @@ test("changed OAuth issuer/app/scopes apply to Work only and unchanged-binding r
     ]);
     await server.ready();
     const base = `${installation.url}/api/management/v1`;
-    let provider = (await h.request("/local/import", oauthDefinition(old)))
-      .body;
+    const providerResponse = await h.request(
+      "/local/import",
+      oauthDefinition(old),
+    );
+    let provider = providerResponse.body;
     async function create(name: string, account: string) {
       const input = {
         origin: "local",
@@ -158,7 +162,8 @@ test("changed OAuth issuer/app/scopes apply to Work only and unchanged-binding r
         body: JSON.stringify(nextDefinition),
       },
     );
-    provider = await imported.json();
+    const importedBody = await imported.json();
+    provider = importedBody;
     expect(imported.status).toBe(200);
     const selection = {
       ...work.input,
@@ -204,14 +209,16 @@ test("changed OAuth issuer/app/scopes apply to Work only and unchanged-binding r
       apply,
     );
     expect(missingScopes.body.error.code).toBe("UPSTREAM_OAUTH_SCOPES_MISSING");
-    expect((await read(work.id)).catalog.applied.digest).toBe(
+    const connectionState = await read(work.id);
+    expect(connectionState.catalog.applied.digest).toBe(
       work.catalog.applied.digest,
     );
     for (const connection of [work, personal]) {
-      expect(
-        (await post(`${base}/connections/${connection.id}/probe`, h.headers))
-          .response.status,
-      ).toBe(200);
+      const connectionProbe = await post(
+        `${base}/connections/${connection.id}/probe`,
+        h.headers,
+      );
+      expect(connectionProbe.response.status).toBe(200);
     }
     next.controls.scope = "read write";
     const retry = await post(`${base}/catalog/update/prepare`, h.headers, {
@@ -226,7 +233,8 @@ test("changed OAuth issuer/app/scopes apply to Work only and unchanged-binding r
       oauthAttemptId: ready.body.attemptId,
     });
     expect(applied.response.status, JSON.stringify(applied.body)).toBe(200);
-    expect((await read(personal.id)).catalog.applied.digest).toBe(
+    const connectionState2 = await read(personal.id);
+    expect(connectionState2.catalog.applied.digest).toBe(
       personal.catalog.applied.digest,
     );
     expect(
@@ -258,23 +266,26 @@ test("changed OAuth issuer/app/scopes apply to Work only and unchanged-binding r
         body: JSON.stringify({
           ...nextDefinition,
           summary: "New guidance only",
-          setups: nextDefinition.setups.map((setup) => ({
-            ...setup,
-            guidance: {
-              prerequisites: [],
-              steps: [
-                {
-                  id: "revised",
-                  text: "Applied guidance revision marker",
-                  values: [],
-                },
-              ],
-            },
-          })),
+          setups: nextDefinition.setups.map((setup) => {
+            return {
+              ...setup,
+              guidance: {
+                prerequisites: [],
+                steps: [
+                  {
+                    id: "revised",
+                    text: "Applied guidance revision marker",
+                    values: [],
+                  },
+                ],
+              },
+            };
+          }),
         }),
       },
     );
-    provider = await guidanceResponse.json();
+    const guidanceResponseBody = await guidanceResponse.json();
+    provider = guidanceResponseBody;
     const current = await read(work.id);
     const guidanceInput = {
       ...selection,
@@ -297,14 +308,13 @@ test("changed OAuth issuer/app/scopes apply to Work only and unchanged-binding r
       "patchbay.search",
     );
     await expect
-      .poll(
-        () =>
-          next.traffic.filter(
-            (c) =>
-              c.path === "/token" &&
-              c.body.get("grant_type") === "refresh_token",
-          ).length,
-      )
+      .poll(() => {
+        return next.traffic.filter((c) => {
+          return (
+            c.path === "/token" && c.body.get("grant_type") === "refresh_token"
+          );
+        }).length;
+      })
       .toBe(1);
     const publication = await h.request("/update/apply", {
       id: work.id,
@@ -325,10 +335,11 @@ test("changed OAuth issuer/app/scopes apply to Work only and unchanged-binding r
     next.release();
     const result = await searching;
     expect(result.result, JSON.stringify(result)).toBeDefined();
-    expect(
-      (await post(`${base}/connections/${work.id}/probe`, h.headers)).response
-        .status,
-    ).toBe(200);
+    const connectionProbe2 = await post(
+      `${base}/connections/${work.id}/probe`,
+      h.headers,
+    );
+    expect(connectionProbe2.response.status).toBe(200);
     expect(next.resource.calls.at(-1)?.authorization).toBe(
       "Bearer access-work-rotated-secret-canary",
     );
@@ -338,6 +349,106 @@ test("changed OAuth issuer/app/scopes apply to Work only and unchanged-binding r
           c.path === "/token" && c.body.get("grant_type") === "refresh_token",
       ),
     ).toHaveLength(1);
+    // A second routine refresh is held while the Owner changes the auth scheme.
+    await installation.advanceClock(61_000);
+    next.controls.holdToken = true;
+    const oldGrantSearch = updateRpc(
+      group.resource,
+      tokens.access_token,
+      "patchbay.search",
+    );
+    await expect
+      .poll(() => {
+        return next.traffic.filter((call) => {
+          return (
+            call.path === "/token" &&
+            call.body.get("grant_type") === "refresh_token"
+          );
+        }).length;
+      })
+      .toBe(2);
+    const staticDefinition = {
+      ...nextDefinition,
+      setups: nextDefinition.setups.map((setup) => {
+        return {
+          ...setup,
+          authentication: { type: "bearer" },
+        };
+      }),
+    };
+    const staticImportResponse = await fetch(
+      `${base}/catalog/local/import?providerId=${provider.providerId}&revision=${provider.revision}`,
+      {
+        method: "POST",
+        headers: h.headers,
+        body: JSON.stringify(staticDefinition),
+      },
+    );
+    const staticProvider = await staticImportResponse.json();
+    expect(staticImportResponse.status).toBe(200);
+    const beforeStatic = await read(work.id);
+    const staticInput = {
+      ...selection,
+      connectionRevision: beforeStatic.revision,
+      revision: staticProvider.revision,
+      digest: staticProvider.digest,
+      secret: "replacement-static-secret-canary",
+    };
+    const staticPreview = await h.request("/update/preview", staticInput);
+    const staticPreparation = await h.request("/update/prepare", {
+      ...staticInput,
+      confirmation: staticPreview.body.confirmation,
+    });
+    expect(
+      staticPreparation.status,
+      JSON.stringify(staticPreparation.body),
+    ).toBe(200);
+    const staticPublication = await h.request("/update/apply", {
+      id: work.id,
+      connectionRevision: beforeStatic.revision,
+      attemptId: staticPreparation.body.attemptId,
+      confirmation: staticPreview.body.confirmation,
+      acknowledgeStale: false,
+      confirmUnverifiedAccount: true,
+    });
+    expect(
+      staticPublication.status,
+      JSON.stringify(staticPublication.body),
+    ).toBe(200);
+    next.controls.holdToken = false;
+    next.release();
+    const obsoleteSearch = await oldGrantSearch;
+    expect(obsoleteSearch.error).toBeDefined();
+    const staticProbe = await post(
+      `${base}/connections/${work.id}/probe`,
+      h.headers,
+    );
+    expect(staticProbe.response.status, JSON.stringify(staticProbe.body)).toBe(
+      200,
+    );
+    const staticSearch = await updateRpc(
+      group.resource,
+      tokens.access_token,
+      "patchbay.search",
+    );
+    const staticTool = staticSearch.result.structuredContent.items[0];
+    const staticCall = await updateRpc(
+      group.resource,
+      tokens.access_token,
+      "patchbay.call",
+      {
+        connectionId: work.id,
+        toolId: staticTool.toolId,
+        definitionFingerprint: staticTool.definitionFingerprint,
+        arguments: { query: "fresh static binding" },
+      },
+    );
+    expect(staticCall.result.content).toEqual([
+      { type: "text", text: "Selected account result" },
+    ]);
+    expect(next.resource.calls.at(-1)?.authorization).toBe(
+      "Bearer replacement-static-secret-canary",
+    );
     expect(
       JSON.stringify([
         preview.body,

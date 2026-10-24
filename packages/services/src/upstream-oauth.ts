@@ -610,6 +610,11 @@ export function createUpstreamOAuthService(
         appId: row.appId,
         resource: row.resource,
       };
+      const encryptedSetup = secrets.encrypt(
+        "setup",
+        binding(setup),
+        grant.prepared,
+      );
       return {
         credential,
         secret: grant.tokens.access_token,
@@ -626,21 +631,13 @@ export function createUpstreamOAuthService(
           db.insert(upstreamOAuthSetup)
             .values({
               ...setup,
-              encrypted: secrets.encrypt(
-                "setup",
-                binding(setup),
-                grant.prepared,
-              ),
+              encrypted: encryptedSetup,
             })
             .onConflictDoUpdate({
               target: upstreamOAuthSetup.connectionId,
               set: {
                 ...setup,
-                encrypted: secrets.encrypt(
-                  "setup",
-                  binding(setup),
-                  grant.prepared,
-                ),
+                encrypted: encryptedSetup,
               },
             })
             .run();

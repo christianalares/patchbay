@@ -64,13 +64,15 @@ export function createCatalogUpdateService(
 ) {
   const secrets = upstreamOAuthSecretStore(key, installationId);
   let preparing = 0;
-  const binding = (row: typeof connectionUpdate.$inferSelect) => ({
-    connectionId: row.connectionId,
-    issuer: "catalog-update",
-    appId: row.id,
-    resource: row.authorityBinding,
-    generation: row.connectionRevision,
-  });
+  const binding = (row: typeof connectionUpdate.$inferSelect) => {
+    return {
+      connectionId: row.connectionId,
+      issuer: "catalog-update",
+      appId: row.id,
+      resource: row.authorityBinding,
+      generation: row.connectionRevision,
+    };
+  };
   function ownerBinding(authority: OwnerAuthority) {
     authority.assert();
     if (!authority.updateBinding) {
@@ -148,13 +150,14 @@ export function createCatalogUpdateService(
       !credentialBinding &&
       !selection.replaceCredential
     ) {
-      execution = await connections.openapiUpdateChanges(
+      const openapiUpdateChangesResult = await connections.openapiUpdateChanges(
         authority,
         current,
         resolved,
         JSON.stringify(setup.target.document),
         AbortSignal.any([shutdown, AbortSignal.timeout(10_000)]),
       );
+      execution = openapiUpdateChangesResult;
       assertCandidate(
         authority,
         parsed.data,
@@ -177,21 +180,23 @@ export function createCatalogUpdateService(
       .from(connectionTool)
       .where(eq(connectionTool.connectionId, current.id))
       .all();
-    const approvals = tools.map((tool) => ({
-      toolId: tool.id,
-      name: tool.name,
-      fingerprint: tool.fingerprint,
-      classification: tool.ownerClassification,
-      policies: db
-        .select({
-          groupId: toolPolicy.groupId,
-          blocked: toolPolicy.blocked,
-          selectedFingerprint: toolPolicy.selectedFingerprint,
-        })
-        .from(toolPolicy)
-        .where(eq(toolPolicy.toolId, tool.id))
-        .all(),
-    }));
+    const approvals = tools.map((tool) => {
+      return {
+        toolId: tool.id,
+        name: tool.name,
+        fingerprint: tool.fingerprint,
+        classification: tool.ownerClassification,
+        policies: db
+          .select({
+            groupId: toolPolicy.groupId,
+            blocked: toolPolicy.blocked,
+            selectedFingerprint: toolPolicy.selectedFingerprint,
+          })
+          .from(toolPolicy)
+          .where(eq(toolPolicy.toolId, tool.id))
+          .all(),
+      };
+    });
     const {
       definition: _appliedDefinition,
       definitionJson: _appliedJson,
@@ -442,26 +447,27 @@ export function createCatalogUpdateService(
         const needsOAuth =
           resolved.credential.type === "oauth" &&
           (reviewed.changes.credentialBinding || !!oauthSetup);
-        const prepared = needsOAuth
-          ? null
-          : await connections.prepareUpdate(
-              authority,
-              expected,
-              {
-                ...resolved,
-                credential: {
-                  ...resolved.credential,
-                  ...(selection.secret ? { secret: selection.secret } : {}),
-                },
+        let prepared: Prepared | null = null;
+        if (!needsOAuth) {
+          prepared = await connections.prepareUpdate(
+            authority,
+            expected,
+            {
+              ...resolved,
+              credential: {
+                ...resolved.credential,
+                ...(selection.secret ? { secret: selection.secret } : {}),
               },
-              setup && "document" in setup.target
-                ? JSON.stringify(setup.target.document)
-                : null,
-              reviewed.changes.execution || !!selection.secret,
-              reviewed.changes.credentialBinding,
-              signal,
-              assertCurrent,
-            );
+            },
+            setup && "document" in setup.target
+              ? JSON.stringify(setup.target.document)
+              : null,
+            reviewed.changes.execution || !!selection.secret,
+            reviewed.changes.credentialBinding,
+            signal,
+            assertCurrent,
+          );
+        }
         if (
           needsOAuth &&
           (!oauthSetup ||
@@ -554,8 +560,8 @@ export function createCatalogUpdateService(
           | Awaited<ReturnType<typeof upstreamOAuth.stageUpdate>>
           | undefined;
         if (needsOAuth && oauthSetup && oauthContext) {
-          const [stageError, stagedAuthorization] = await tryCatch(() =>
-            upstreamOAuth.stageUpdate(
+          const [stageError, stagedAuthorization] = await tryCatch(() => {
+            return upstreamOAuth.stageUpdate(
               oauthContext.authority,
               oauthContext.origin,
               oauthContext.development,
@@ -571,8 +577,8 @@ export function createCatalogUpdateService(
                 assertCurrent();
                 assertAttempt(authority, row.connectionId, row.id);
               },
-            ),
-          );
+            );
+          });
           if (stageError) {
             db.delete(connectionUpdate)
               .where(eq(connectionUpdate.id, row.id))
@@ -597,11 +603,13 @@ export function createCatalogUpdateService(
           state: authorization
             ? ("authorization-pending" as const)
             : ("prepared" as const),
-          tools: (prepared?.tools ?? []).map((t) => ({
-            name: t.name,
-            available: t.available,
-            reason: t.reason,
-          })),
+          tools: (prepared?.tools ?? []).map((t) => {
+            return {
+              name: t.name,
+              available: t.available,
+              reason: t.reason,
+            };
+          }),
           credential:
             !prepared || prepared.replaceCredential
               ? "fresh replacement staged"

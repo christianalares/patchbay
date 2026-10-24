@@ -24,10 +24,12 @@ for (const winner of ["apply", "call"] as const) {
       );
       const provider = await h.importRevision({
         ...h.definitionValue,
-        setups: h.definitionValue.setups.map((s) => ({
-          ...s,
-          target: { ...s.target, url: hostnameTarget },
-        })),
+        setups: h.definitionValue.setups.map((s) => {
+          return {
+            ...s,
+            target: { ...s.target, url: hostnameTarget },
+          };
+        }),
       });
       await server.stop();
       const preload = join(installation.directory, "controlled-dns.mjs");
@@ -66,12 +68,16 @@ syncBuiltinESMExports();`,
       );
       await server.ready();
       const selected = await h.stage(h.work, provider);
-      expect(
-        (await h.request("catalog/update/apply", selected.apply)).status,
-      ).toBe(200);
-      expect(
-        (await h.request(`connections/${h.work.id}/probe`, {})).status,
-      ).toBe(200);
+      const appliedUpdate = await h.request(
+        "catalog/update/apply",
+        selected.apply,
+      );
+      expect(appliedUpdate.status).toBe(200);
+      const connectionProbe = await h.request(
+        `connections/${h.work.id}/probe`,
+        {},
+      );
+      expect(connectionProbe.status).toBe(200);
       const group = await h.group("Dispatch consumers");
       await h.grant(group, h.work.id);
       const tokens = await client.enroll(page, group.resource, group.password);
@@ -83,10 +89,12 @@ syncBuiltinESMExports();`,
       const item = searched.result.structuredContent.items[0];
       await h.importRevision({
         ...h.definitionValue,
-        setups: h.definitionValue.setups.map((s) => ({
-          ...s,
-          target: { ...s.target, url: next.endpoint },
-        })),
+        setups: h.definitionValue.setups.map((s) => {
+          return {
+            ...s,
+            target: { ...s.target, url: next.endpoint },
+          };
+        }),
       });
       const staged = await h.stage();
       await writeFile(counter, "0");
@@ -108,7 +116,10 @@ syncBuiltinESMExports();`,
       );
       if (winner === "apply") {
         await expect
-          .poll(async () => Number(await readFile(counter, "utf8")))
+          .poll(async () => {
+            const counterText = await readFile(counter, "utf8");
+            return Number(counterText);
+          })
           .toBe(4);
         expect(h.upstream.sideEffects()).toBe(0);
       } else {

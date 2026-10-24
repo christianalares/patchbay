@@ -45,18 +45,20 @@ export function CatalogUpdate({
   const pin = connection?.catalog?.applied;
   const candidates = (catalogQuery.data?.providers ?? [])
     .filter((p) => p.available && p.status === "compatible")
-    .flatMap((provider) =>
-      provider.setups.map((setup) => ({
-        value: JSON.stringify({
-          origin: provider.origin,
-          providerId: provider.providerId,
-          revision: provider.revision,
-          digest: provider.digest,
-          setupId: setup.id,
-        }),
-        label: `${provider.name} r${provider.revision} · ${setup.id} · ${provider.origin}/${provider.providerId}`,
-      })),
-    );
+    .flatMap((provider) => {
+      return provider.setups.map((setup) => {
+        return {
+          value: JSON.stringify({
+            origin: provider.origin,
+            providerId: provider.providerId,
+            revision: provider.revision,
+            digest: provider.digest,
+            setupId: setup.id,
+          }),
+          label: `${provider.name} r${provider.revision} · ${setup.id} · ${provider.origin}/${provider.providerId}`,
+        };
+      });
+    });
   const preferred =
     candidates.find((candidate) => {
       const selection = JSON.parse(candidate.value);
@@ -260,12 +262,12 @@ export function CatalogUpdate({
           <Button
             variant="outline"
             disabled={pending}
-            onClick={() =>
-              cancel.mutate(
+            onClick={() => {
+              return cancel.mutate(
                 { id, attemptId: preparedId },
                 { onSuccess: () => modals.popModal() },
-              )
-            }
+              );
+            }}
           >
             Cancel prepared update
           </Button>
@@ -279,8 +281,8 @@ export function CatalogUpdate({
               !oauthPreview.data.requiredScopesMissing)) && (
             <Button
               disabled={pending}
-              onClick={() =>
-                apply.mutate(
+              onClick={() => {
+                return apply.mutate(
                   {
                     id,
                     connectionRevision: revision,
@@ -294,8 +296,8 @@ export function CatalogUpdate({
                     ...(oauthAttemptId ? { oauthAttemptId } : {}),
                   },
                   { onSuccess: () => modals.popModal() },
-                )
-              }
+                );
+              }}
             >
               Confirm and apply update
             </Button>

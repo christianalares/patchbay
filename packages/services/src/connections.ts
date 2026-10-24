@@ -540,23 +540,25 @@ export function createConnectionService(
         secret = await secrets.decrypt(saved, saved.encryptedCredential);
       }
       assertCurrent();
-      const tools =
-        saved.adapter === "openapi"
-          ? await prepareOpenapi(
-              document ?? "",
-              parsed,
-              saved.targetRevision,
-              signal,
-              stagedOAuth?.profile ??
-                (oauth ? upstreamOAuth.profile(existing) : undefined),
-            )
-          : await discoverRemoteTools(
-              parsed,
-              secret,
-              saved.targetRevision,
-              signal,
-              assertCurrent,
-            );
+      let tools: Awaited<ReturnType<typeof prepareOpenapi>>;
+      if (saved.adapter === "openapi") {
+        tools = await prepareOpenapi(
+          document ?? "",
+          parsed,
+          saved.targetRevision,
+          signal,
+          stagedOAuth?.profile ??
+            (oauth ? upstreamOAuth.profile(existing) : undefined),
+        );
+      } else {
+        tools = await discoverRemoteTools(
+          parsed,
+          secret,
+          saved.targetRevision,
+          signal,
+          assertCurrent,
+        );
+      }
       assertCurrent();
       return {
         saved,
@@ -638,6 +640,10 @@ export function createConnectionService(
               oauthBinding: current.oauthBinding,
               oauthRefreshPending: current.oauthRefreshPending,
             };
+        if (saved.credentialType !== "oauth") {
+          saved.oauthBinding = null;
+          saved.oauthRefreshPending = false;
+        }
         db.transaction(() => {
           db.update(connection)
             .set(saved)
