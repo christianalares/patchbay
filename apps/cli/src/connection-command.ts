@@ -1,6 +1,11 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
+import {
+  type UpstreamOAuthGuidance,
+  upstreamOAuthGuidanceReceiptSchema,
+  upstreamOAuthGuidanceStatusSchema,
+} from "@patchbay/contracts";
 import { openInstallation } from "@patchbay/services";
 import { OperationError } from "@patchbay/utils";
 import { managementClient, targetOptions } from "./management-client.js";
@@ -20,6 +25,7 @@ export async function connectionCommand(args: string[]) {
         type: "boolean",
       },
       document: { type: "string" },
+      "saved-setup": { type: "boolean" },
       revision: { type: "string" },
       id: {
         type: "string",
@@ -53,7 +59,42 @@ export async function connectionCommand(args: string[]) {
     const path = values.id
       ? `connections/${encodeURIComponent(values.id)}`
       : "connections";
-    if (operation === "oauth-status" && values.id) {
+    if (
+      ["oauth-guidance", "oauth-prompt"].includes(operation ?? "") &&
+      values.id
+    ) {
+      const response = await client.request(
+        `${path}/oauth/guidance`,
+        values["input-stdin"] ? "POST" : "GET",
+        values["input-stdin"] ? input : undefined,
+      );
+      if (operation === "oauth-guidance") {
+        result = values["input-stdin"]
+          ? upstreamOAuthGuidanceReceiptSchema.parse(response)
+          : upstreamOAuthGuidanceStatusSchema.parse(response);
+      } else {
+        let guide: UpstreamOAuthGuidance | null;
+        if (values["input-stdin"]) {
+          guide = upstreamOAuthGuidanceReceiptSchema.parse(response);
+        } else {
+          const status = upstreamOAuthGuidanceStatusSchema.parse(response);
+          guide = values["saved-setup"]
+            ? status.saved
+            : (status.applied ?? status.saved);
+        }
+        if (!guide) {
+          throw new OperationError(
+            "UPSTREAM_OAUTH_SETUP_REQUIRED",
+            "Preview non-secret app details through --input-stdin to obtain the callback before registering an app.",
+          );
+        }
+        if (!values.json) {
+          process.stdout.write(`${guide.prompt}\n`);
+          return;
+        }
+        result = guide;
+      }
+    } else if (operation === "oauth-status" && values.id) {
       result = await client.request(`${path}/oauth`);
     } else if (operation === "oauth-authorize" && values.id) {
       const status = await client.request(`${path}/oauth`);
@@ -108,7 +149,7 @@ export async function connectionCommand(args: string[]) {
     } else {
       throw new OperationError(
         "COMMAND_INVALID",
-        "Use connection create/list/inspect/edit/probe/remove/import-openapi/oauth-setup/oauth-status/oauth-authorize/oauth-cancel/oauth-disconnect; writes use --input-stdin and resource operations use --id.",
+        "Use connection create/list/inspect/edit/probe/remove/import-openapi/oauth-guidance/oauth-prompt/oauth-setup/oauth-status/oauth-authorize/oauth-cancel/oauth-disconnect; writes use --input-stdin and resource operations use --id.",
       );
     }
     process.stdout.write(`${JSON.stringify(result)}\n`);

@@ -1,4 +1,8 @@
 import { z } from "zod";
+import {
+  oauthGuidanceResolvedItemSchema,
+  oauthGuidanceSchema,
+} from "./oauth-guidance.js";
 
 export const upstreamOAuthSecretValueSchema = z.string().refine((value) => {
   return [...value].every((character) => {
@@ -18,6 +22,7 @@ export const upstreamOAuthEndpointSchema = z.strictObject({
   allowLoopbackHttp: z.boolean().default(false),
 });
 export const upstreamOAuthSetupSchema = z.strictObject({
+  guidance: oauthGuidanceSchema.optional(),
   appId: text,
   issuer: z.url().max(2048),
   metadataEndpoint: upstreamOAuthEndpointSchema.optional(),
@@ -123,3 +128,104 @@ export const upstreamOAuthDisconnectReceiptSchema = z.strictObject({
   disconnected: z.literal(true),
   remoteRevocation: z.literal("not-requested"),
 });
+
+// An explicit public projection: prompt compilation never accepts credential objects.
+export const upstreamOAuthPublicSetupSchema = upstreamOAuthSetupSchema.pick({
+  appId: true,
+  issuer: true,
+  metadataEndpoint: true,
+  pkceS256: true,
+  issuerResponseParameterSupported: true,
+  resourceMetadataEndpoint: true,
+  authorizationEndpoint: true,
+  tokenEndpoint: true,
+  registrationEndpoint: true,
+  registration: true,
+  clientId: true,
+  clientAuthMethod: true,
+  scopes: true,
+  resource: true,
+  guidance: true,
+});
+export type UpstreamOAuthPublicSetup = z.infer<
+  typeof upstreamOAuthPublicSetupSchema
+>;
+export const upstreamOAuthGuidanceInputSchema = z.strictObject({
+  id: z.uuid(),
+  revision: z.int().positive(),
+  setup: upstreamOAuthPublicSetupSchema,
+});
+export const upstreamOAuthGuidanceReceiptSchema = z.strictObject({
+  mode: z.enum(["draft-preview", "saved-setup", "applied"]),
+  state: z.enum([
+    "registration-needed",
+    "registration-available",
+    "authorization-needed",
+    "authorization-pending",
+    "connected",
+    "reconnect-required",
+    "origin-repair",
+  ]),
+  provider: z.string(),
+  origin: z.string(),
+  callback: z.string(),
+  registeredCallback: z.string().nullable(),
+  clientId: z.string().nullable(),
+  scopes: z.array(z.string()),
+  alternativeId: z.string(),
+  binding: z.strictObject({
+    appId: z.string(),
+    issuer: z.string(),
+    resource: z.string().nullable(),
+    authorizationEndpoint: z.string(),
+    tokenEndpoint: z.string(),
+    registrationEndpoint: z.string().nullable(),
+    registration: z.enum(["preregistered", "dynamic"]),
+    clientAuthMethod: z.string(),
+  }),
+  provenance: z.strictObject({
+    origin: z.literal("owner-local"),
+    providerId: z.string(),
+    revision: z.null(),
+    digest: z.null(),
+  }),
+  prerequisites: z.array(oauthGuidanceResolvedItemSchema),
+  steps: z.array(oauthGuidanceResolvedItemSchema),
+  caveats: z.array(z.string()),
+  documentation: z.array(
+    z.strictObject({ label: z.string(), url: z.string() }),
+  ),
+  operations: z.array(z.string()),
+  prompt: z.string(),
+});
+export const upstreamOAuthGuidanceStatusSchema = z.strictObject({
+  state: z.enum(["missing-app-details", "configured"]),
+  applied: upstreamOAuthGuidanceReceiptSchema.nullable(),
+  saved: upstreamOAuthGuidanceReceiptSchema.nullable(),
+});
+
+export function publicOAuthSetup(
+  setup: UpstreamOAuthSetup,
+): UpstreamOAuthPublicSetup {
+  return {
+    appId: setup.appId,
+    issuer: setup.issuer,
+    metadataEndpoint: setup.metadataEndpoint,
+    pkceS256: setup.pkceS256,
+    issuerResponseParameterSupported: setup.issuerResponseParameterSupported,
+    resourceMetadataEndpoint: setup.resourceMetadataEndpoint,
+    authorizationEndpoint: setup.authorizationEndpoint,
+    tokenEndpoint: setup.tokenEndpoint,
+    registrationEndpoint: setup.registrationEndpoint,
+    registration: setup.registration,
+    clientId: setup.clientId,
+    clientAuthMethod: setup.clientAuthMethod,
+    scopes: setup.scopes,
+    resource: setup.resource,
+    guidance: setup.guidance,
+  };
+}
+
+export type UpstreamOAuthGuidance = z.infer<
+  typeof upstreamOAuthGuidanceReceiptSchema
+>;

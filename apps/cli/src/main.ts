@@ -141,7 +141,7 @@ client_secret_post, grants: authorization_code/refresh_token, scopes: mcp and
 optional offline_access. Confidential registration needs a terminal or new
 private --output file; public clients (none) have no secret. List never returns
 secrets; remove rejects a registration while authorizations remain active.
-Upstream OAuth: connection oauth-setup/oauth-status/oauth-authorize/oauth-cancel/oauth-disconnect
+Upstream OAuth: connection oauth-guidance/oauth-prompt/oauth-setup/oauth-status/oauth-authorize/oauth-cancel/oauth-disconnect
 require an online --url or --profile and --id. Setup takes {revision,setup} through
 --input-stdin; disconnect takes {revision}, cancel takes {attemptId}. Authorization
 opens a canonical dashboard handoff: the initiating Owner browser session must

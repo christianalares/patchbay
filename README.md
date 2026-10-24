@@ -385,8 +385,10 @@ OAuth refresh or account verification.
 ### Upstream OAuth Connections
 
 Choose **Upstream OAuth** as a Connection's credential profile. In its inspector,
-open **Manage upstream OAuth**, save the app setup, register the displayed stable
-callback with the provider, then choose **Authorize / reconnect**. The Owner
+open **Manage upstream OAuth**, enter the app binding and approved endpoints, then
+choose **Preview app guidance** before obtaining client credentials. Register the
+displayed stable callback with the provider, enter the completed app credentials,
+and **Save app setup**, then choose **Authorize / reconnect**. The Owner
 browser session that starts the flow must finish it. The provider callback GET
 only renders a local landing page; a protected POST redeems once, and a separate
 Owner confirmation applies the staged grant. Account labels are unverified unless
@@ -430,5 +432,67 @@ Production upstream OAuth requires an HTTPS installation origin and HTTPS issuer
 endpoints. `serve --dev-upstream-oauth` permits controlled loopback HTTP only when
 both the listener and advertised host are loopback; each HTTP issuer endpoint also
 needs explicit `network: "internal"` and `allowLoopbackHttp: true`. This is separate
-from consumer OAuth's development flag. Provider-specific guided setup/catalog
-journeys and real account consent remain separate acceptance work.
+from consumer OAuth's development flag. Provider Catalog ingestion, required-provider
+recipes and real account consent retain their separate delivery/acceptance issues.
+
+
+### OAuth app guidance and agent prompts
+
+**Preview app guidance** validates a non-secret app binding and shows the current
+canonical callback before the operator creates an OAuth app. It does not save setup,
+register an app or start authorization. The callback depends on exact issuer/appId
+and the configured installation origin, not browser paths or forwarded headers.
+The public preview accepts the fields in
+[the public setup schema](packages/contracts/src/upstream-oauth.ts), including an
+optional public client ID, never a client secret or arbitrary authorization
+parameters. Completed credential setup still uses `oauth-setup` through protected
+input. Public metadata and the selected method must permit explicit MCP dynamic
+registration; saving performs one request with no automatic retry. OpenAPI apps
+use operator registration.
+
+```sh
+pnpm patchbay connection oauth-guidance --profile home --id CONNECTION_ID --input-stdin --json < public-app-preview.json
+pnpm patchbay connection oauth-prompt --profile home --id CONNECTION_ID --input-stdin < public-app-preview.json
+pnpm patchbay connection oauth-guidance --profile home --id CONNECTION_ID --json
+pnpm patchbay connection oauth-prompt --profile home --id CONNECTION_ID
+pnpm patchbay connection oauth-prompt --profile home --id CONNECTION_ID --saved-setup --json
+```
+
+Preview input is `{ "revision": CURRENT_REVISION, "setup": { ... } }` with the
+selected complete public alternative; client ID and secret are unnecessary to
+obtain the callback. Without stdin, guidance returns `{state,applied,saved}`.
+The prompt command prints the applied guide when available, otherwise the saved
+setup preview. `--saved-setup` explicitly selects saved app instructions;
+`--json` returns that structured guide, including its exact `prompt` text.
+Online `--url` and private `--profile` use the same Management Credential rules.
+The management API is
+`GET/POST /api/management/v1/connections/:id/oauth/guidance` with those same input/output
+shapes. Browser reads use the registered query and previews use its registered
+mutation against this shared Owner service.
+
+The optional `guidance` setup field contains an `alternativeId`, `prerequisites`
+and `steps` with unique stable IDs and plain text, optional `values` chosen only
+from `origin`, `callback`, `clientId`, `scopes`, and optional labelled HTTPS
+`documentation`. The combined prerequisite/step limit is 32, each text at most
+2,000 characters. Top-level `caveats` and supplied `documentation` are optional.
+Ordinary management/CLI JSON retains its 16 KiB transport limit. Value references
+are appended as explicit labelled public values; no templates, environment/file
+reads, remote scripts, messages, navigation or execution are evaluated. See
+[the structured schema](packages/contracts/src/oauth-guidance.ts).
+
+The dashboard shows separate active, saved and last-submitted draft guides, each
+with **Copy prompt to your agent** and a selectable text fallback. Saved/draft
+instructions are previews, and pending authorizations remain pinned. An origin
+change displays the old and current callback and requires provider registration
+repair followed by fresh setup/authorization. It does not migrate credentials.
+Failed saves retain input only in the mounted form; successful setup clears the
+secret-bearing editor through refreshed defaults.
+
+Prompt compilation accepts an explicit public configuration model, excluding
+saved secrets, access/refresh tokens, Owner/session/Management Credentials,
+Enrollment Passwords and private Connection content. Provider text is escaped
+in the browser and delimited as untrusted JSON reference in prompts. Supplied
+documentation labels are not verified official-source claims. Current generic
+setups identify Owner-local provenance and explicitly report unavailable catalog
+revision/digest; catalog snapshots are delivered by the catalog issues.
+The helper does not confer permission to provision apps, log in or grant consent.

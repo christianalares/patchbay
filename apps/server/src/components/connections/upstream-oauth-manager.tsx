@@ -1,3 +1,4 @@
+import { publicOAuthSetup } from "@patchbay/contracts";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { mutationOptions } from "../../mutations";
 import { modals } from "../../overlays";
@@ -12,6 +13,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "../ui/dialog";
+import { OAuthGuidance } from "./oauth-guidance";
 
 export function UpstreamOAuthManager({
   id,
@@ -20,6 +22,10 @@ export function UpstreamOAuthManager({
   id: string;
   attemptId?: string;
 }) {
+  const guidanceQuery = useQuery(queryOptions.upstreamOAuth.guidance(id));
+  const guidanceMutation = useMutation(
+    mutationOptions.upstreamOAuth.guidance(),
+  );
   const connectionQuery = useQuery(queryOptions.connections.inspect(id));
   const setupQuery = useQuery(queryOptions.connections.oauthStatus(id));
   const previewQuery = useQuery(
@@ -38,12 +44,15 @@ export function UpstreamOAuthManager({
   const setup = setupQuery.data;
   const preview = previewQuery.data;
   const pending =
+    guidanceMutation.isPending ||
     configureMutation.isPending ||
     startMutation.isPending ||
     confirmMutation.isPending ||
     cancelMutation.isPending ||
     disconnectMutation.isPending;
   const error =
+    guidanceMutation.error ??
+    guidanceQuery.error ??
     connectionQuery.error ??
     setupQuery.error ??
     (attemptId ? previewQuery.error : null) ??
@@ -78,8 +87,6 @@ export function UpstreamOAuthManager({
                   },
                 }
               : {}),
-            clientId: "",
-            clientSecret: "",
             clientAuthMethod: "client_secret_post",
             scopes: [],
           },
@@ -88,7 +95,7 @@ export function UpstreamOAuthManager({
     ),
   };
   return (
-    <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
+    <DialogContent className="max-h-[90dvh] min-w-0 overflow-y-auto sm:max-w-2xl">
       <DialogHeader>
         <DialogTitle>
           {attemptId
@@ -143,7 +150,7 @@ export function UpstreamOAuthManager({
           </div>
         )
       ) : (
-        <div className="space-y-5">
+        <div className="min-w-0 space-y-5">
           {setup.configured && (
             <div className="space-y-3 break-all text-sm">
               <p>Account identity: unverified</p>
@@ -170,18 +177,50 @@ export function UpstreamOAuthManager({
               <p>{setup.coupling}</p>
             </div>
           )}
+          {guidanceQuery.data?.applied && (
+            <OAuthGuidance
+              guide={guidanceQuery.data.applied}
+              title="Active applied setup"
+            />
+          )}
+          {guidanceQuery.data?.saved && (
+            <OAuthGuidance
+              guide={guidanceQuery.data.saved}
+              title="Saved app setup — review before authorization"
+            />
+          )}
+          {guidanceMutation.data && (
+            <OAuthGuidance
+              guide={guidanceMutation.data}
+              title="Last submitted draft preview"
+            />
+          )}
+          {!setup.configured && (
+            <p className="text-sm">
+              State: missing-app-details. Preview your app binding to obtain its
+              callback before registration.
+            </p>
+          )}
           <UpstreamOAuthForm
             key={setup.revision}
             id="upstream-oauth-setup"
             defaults={defaults}
             pending={pending}
             error={configureMutation.error?.message}
-            onSubmit={({ setupJson }) => {
+            onSubmit={({ setupJson }, action) => {
               const value: unknown = JSON.parse(setupJson);
               const configured =
                 inputValidators.connections.configureOAuth.shape.setup.parse(
                   value,
                 );
+              if (action === "preview") {
+                guidanceMutation.mutate({
+                  id,
+                  revision: connection.revision,
+                  setup: publicOAuthSetup(configured),
+                });
+                return;
+              }
               configureMutation.mutate({
                 id,
                 revision: connection.revision,

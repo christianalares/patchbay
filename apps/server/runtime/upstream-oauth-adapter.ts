@@ -50,6 +50,10 @@ export function createUpstreamOAuthAdapter(
       );
     },
   );
+  app.get("/api/management/v1/connections/:id/oauth/guidance", async (c) => {
+    const { authority } = await owner.authorizeManagement(c.req.raw.headers);
+    return c.json(lifecycle.guidance(authority, c.req.param("id"), origin));
+  });
   app.get("/api/management/v1/connections/:id/oauth", async (c) => {
     const { authority } = await owner.authorizeManagement(c.req.raw.headers);
     return c.json(lifecycle.status(authority, c.req.param("id"), origin));
@@ -82,6 +86,15 @@ export function createUpstreamOAuthAdapter(
       c.req.raw.headers,
       true,
     );
+    if (operation === "guidance") {
+      const result = await lifecycle.previewGuidance(
+        authority,
+        origin,
+        dev,
+        data,
+      );
+      return c.json(result);
+    }
     if (operation === "setup") {
       const result = await lifecycle.configure(authority, origin, dev, data);
       return c.json(result);

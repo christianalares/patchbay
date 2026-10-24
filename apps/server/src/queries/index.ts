@@ -21,7 +21,10 @@ export const queryOptions = {
   owner: { current },
 };
 export type QueryInput = {
-  upstreamOAuth: { preview: Parameters<typeof upstreamOAuth.preview> };
+  upstreamOAuth: {
+    preview: Parameters<typeof upstreamOAuth.preview>;
+    guidance: Parameters<typeof upstreamOAuth.guidance>;
+  };
   activity: { list: Parameters<typeof activity.list> };
   toolPolicies: { inventory: Parameters<typeof toolPolicies.inventory> };
   consumer: { registrations: Parameters<typeof consumer.registrations> };
@@ -41,6 +44,9 @@ export type QueryInput = {
 };
 export type QueryOutput = {
   upstreamOAuth: {
+    guidance: ReturnType<
+      typeof upstreamOAuth.guidance
+    >["queryKey"][typeof dataTagSymbol];
     preview: ReturnType<
       typeof upstreamOAuth.preview
     >["queryKey"][typeof dataTagSymbol];

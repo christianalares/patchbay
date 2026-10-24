@@ -6,10 +6,13 @@ import {
   validateAuthorizationResponseIssuer,
 } from "@modelcontextprotocol/client";
 import {
+  publicOAuthSetup,
   upstreamOAuthCancelSchema,
   upstreamOAuthCompleteSchema,
   upstreamOAuthConfigureSchema,
   upstreamOAuthConfirmSchema,
+  upstreamOAuthGuidanceInputSchema,
+  upstreamOAuthSetupSchema,
   upstreamOAuthStartSchema,
 } from "@patchbay/contracts";
 import { OperationError, tryCatch } from "@patchbay/utils";
@@ -17,6 +20,10 @@ import { and, eq, lt } from "drizzle-orm";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import { z } from "zod";
 import type { createConsumerCoordinator } from "./consumer-coordinator.js";
+import {
+  upstreamOAuthCallback as callback,
+  compileOAuthGuidance,
+} from "./oauth-guidance.js";
 import type { OwnerAuthority } from "./owner.js";
 import {
   connection,
@@ -100,12 +107,6 @@ export function createUpstreamOAuthService(
     saved: typeof upstreamOAuthAttempt.$inferSelect,
   ): OAuthSecretBinding {
     return { ...saved, generation: saved.setupGeneration };
-  }
-  function callback(origin: string, issuer: string, appId: string) {
-    const id = createHash("sha256")
-      .update(JSON.stringify([issuer, appId]))
-      .digest("hex");
-    return `${origin}/api/upstream/oauth/callback/${id}`;
   }
   function setupRow(id: string) {
     const row = db
@@ -227,6 +228,112 @@ export function createUpstreamOAuthService(
       shutdown.abort();
     },
     status,
+    guidance(authority: OwnerAuthority, id: string, origin: string) {
+      authority.assert();
+      const saved = selected(id);
+      const active = credentials.publicSetup(saved);
+      const row = db
+        .select()
+        .from(upstreamOAuthSetup)
+        .where(eq(upstreamOAuthSetup.connectionId, id))
+        .get();
+      const pending = db
+        .select()
+        .from(upstreamOAuthAttempt)
+        .where(eq(upstreamOAuthAttempt.connectionId, id))
+        .get();
+      const prepared = row ? configured(id).prepared : null;
+      return {
+        state: prepared
+          ? ("configured" as const)
+          : ("missing-app-details" as const),
+        applied: active
+          ? compileOAuthGuidance({
+              ...active,
+              provider: saved.providerName,
+              connectionId: id,
+              origin,
+              mode: "applied",
+              state:
+                active.origin !== origin
+                  ? "origin-repair"
+                  : saved.credentialStatus === "ready"
+                    ? "connected"
+                    : "reconnect-required",
+            })
+          : null,
+        saved: prepared
+          ? compileOAuthGuidance({
+              setup: {
+                ...publicOAuthSetup(prepared.setup),
+                resource: prepared.resource,
+                clientId: prepared.client.client_id,
+              },
+              registeredCallback: prepared.callback,
+              provider: saved.providerName,
+              connectionId: id,
+              origin,
+              mode: "saved-setup",
+              state:
+                prepared.origin !== origin
+                  ? "origin-repair"
+                  : pending &&
+                      pending.expiresAt > Date.now() &&
+                      ["pending", "staged"].includes(pending.status)
+                    ? "authorization-pending"
+                    : "authorization-needed",
+            })
+          : null,
+      };
+    },
+    async previewGuidance(
+      authority: OwnerAuthority,
+      origin: string,
+      dev: boolean,
+      input: unknown,
+    ) {
+      authority.assert();
+      assertUpstreamOAuthOrigin(origin, dev);
+      const parsed = upstreamOAuthGuidanceInputSchema.safeParse(input);
+      if (!parsed.success) {
+        throw oauthInput();
+      }
+      const { id, revision, setup } = parsed.data;
+      const saved = selected(id, revision);
+      const complete = upstreamOAuthSetupSchema.parse(setup);
+      await validateOAuthEndpoints(complete, dev, budget());
+      authority.assert();
+      selected(id, revision);
+      if (
+        (saved.adapter === "remote-mcp" &&
+          (!setup.resourceMetadataEndpoint ||
+            (setup.resource && setup.resource !== saved.endpoint))) ||
+        (setup.registration === "dynamic" &&
+          (saved.adapter !== "remote-mcp" ||
+            !setup.metadataEndpoint ||
+            !setup.registrationEndpoint ||
+            setup.clientId))
+      ) {
+        throw oauthInput();
+      }
+      return compileOAuthGuidance({
+        setup: {
+          ...setup,
+          resource:
+            saved.adapter === "remote-mcp" ? saved.endpoint : setup.resource,
+        },
+        provider: saved.providerName,
+        connectionId: id,
+        origin,
+        mode: "draft-preview",
+        state:
+          setup.registration === "dynamic"
+            ? "registration-available"
+            : setup.clientId
+              ? "authorization-needed"
+              : "registration-needed",
+      });
+    },
     async configure(
       authority: OwnerAuthority,
       origin: string,
@@ -351,6 +458,9 @@ export function createUpstreamOAuthService(
             assertCurrent,
           ),
         });
+        if (result.token_endpoint_auth_method !== setup.clientAuthMethod) {
+          throw oauthInput();
+        }
         client = clientSchema.parse({ ...result, issuer: setup.issuer });
       } else {
         if (

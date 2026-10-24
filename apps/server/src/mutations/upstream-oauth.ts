@@ -4,6 +4,8 @@ import {
   upstreamOAuthConfirmReceiptSchema,
   type upstreamOAuthConfirmSchema,
   upstreamOAuthDisconnectReceiptSchema,
+  type upstreamOAuthGuidanceInputSchema,
+  upstreamOAuthGuidanceReceiptSchema,
   upstreamOAuthStartReceiptSchema,
   type upstreamOAuthStartSchema,
 } from "@patchbay/contracts";
@@ -48,6 +50,7 @@ export function cancel() {
         id,
         "/cancel",
         upstreamOAuthCancelReceiptSchema,
+
         input,
       );
     },
@@ -61,6 +64,23 @@ export function disconnect() {
         id,
         "/disconnect",
         upstreamOAuthDisconnectReceiptSchema,
+        input,
+      );
+    },
+  });
+}
+
+export function guidance() {
+  return mutationOptions({
+    gcTime: 0,
+    mutationFn: ({
+      id,
+      ...input
+    }: typeof upstreamOAuthGuidanceInputSchema._input) => {
+      return upstreamOAuthRequest(
+        id,
+        "/guidance",
+        upstreamOAuthGuidanceReceiptSchema,
         input,
       );
     },

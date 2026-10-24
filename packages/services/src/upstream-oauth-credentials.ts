@@ -1,4 +1,5 @@
 import { refreshAuthorization } from "@modelcontextprotocol/client";
+import { publicOAuthSetup } from "@patchbay/contracts";
 import { tryCatch } from "@patchbay/utils";
 import { eq } from "drizzle-orm";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
@@ -201,6 +202,21 @@ export function createUpstreamOAuthCredentials(
     }
   }
   return {
+    publicSetup(saved: SavedConnection) {
+      if (!saved.encryptedCredential) {
+        return null;
+      }
+      const value = grant(saved);
+      return {
+        setup: {
+          ...publicOAuthSetup(value.prepared.setup),
+          resource: value.prepared.resource,
+          clientId: value.prepared.client.client_id,
+        },
+        origin: value.prepared.origin,
+        registeredCallback: value.prepared.callback,
+      };
+    },
     profile(saved: SavedConnection) {
       if (!saved.encryptedCredential || saved.credentialStatus !== "ready") {
         return undefined;

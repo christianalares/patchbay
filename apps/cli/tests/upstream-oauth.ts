@@ -9,12 +9,14 @@ export async function upstreamOAuthFixture() {
   const refreshTokens = new Map<string, string>();
   const traffic: {
     path: string;
+    rawBody: string;
     body: URLSearchParams;
     authorization: string;
     cookie: string;
   }[] = [];
   const controls = {
     tokenMode: "normal",
+    registrationMode: "normal",
     metadataMode: "normal",
     expiresIn: 3600,
     scope: "read",
@@ -36,6 +38,7 @@ export async function upstreamOAuthFixture() {
     const body = new URLSearchParams(Buffer.concat(chunks).toString());
     traffic.push({
       path: url.pathname,
+      rawBody: Buffer.concat(chunks).toString(),
       body,
       authorization: request.headers.authorization ?? "",
       cookie: request.headers.cookie ?? "",
@@ -55,7 +58,9 @@ export async function upstreamOAuthFixture() {
             controls.metadataMode === "issuer" ? `${origin}/foreign` : origin,
           authorization_endpoint: `${origin}/authorize`,
           token_endpoint: `${origin}/token`,
-          registration_endpoint: `${origin}/register`,
+          ...(controls.registrationMode === "unsupported"
+            ? {}
+            : { registration_endpoint: `${origin}/register` }),
           response_types_supported: ["code"],
           grant_types_supported: ["authorization_code", "refresh_token"],
           code_challenge_methods_supported: ["S256"],
@@ -169,11 +174,31 @@ export async function upstreamOAuthFixture() {
         }),
       );
     } else if (url.pathname === "/register") {
+      if (controls.registrationMode === "denied") {
+        response.writeHead(400);
+        response.end(
+          '{"error":"invalid_client_metadata","error_description":"registration-secret-canary"}',
+        );
+        return;
+      }
+      if (controls.registrationMode === "malformed") {
+        response.end(
+          '{"client_id":null,"client_secret":"registration-secret-canary"}',
+        );
+        return;
+      }
+      if (controls.registrationMode === "lost") {
+        request.socket.destroy();
+        return;
+      }
       const registration = JSON.parse(Buffer.concat(chunks).toString());
       response.end(
         JSON.stringify({
           ...registration,
           client_id: "registered-client",
+          ...(controls.registrationMode === "method"
+            ? { token_endpoint_auth_method: "client_secret_basic" }
+            : {}),
           ...(registration.token_endpoint_auth_method === "none"
             ? {}
             : { client_secret: "registered-app-secret-canary" }),
