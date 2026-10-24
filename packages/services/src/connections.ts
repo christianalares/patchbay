@@ -429,7 +429,10 @@ export function createConnectionService(
         if (error) {
           await coordinator.run(() => {
             authority.assert();
-            assertRevision(id, saved.revision);
+            const latest = assertRevision(id, saved.revision);
+            if (latest.credentialRevision !== saved.credentialRevision) {
+              return;
+            }
             db.transaction((tx) => {
               if (
                 isOperationError(error) &&

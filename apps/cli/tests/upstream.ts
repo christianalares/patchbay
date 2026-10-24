@@ -43,6 +43,11 @@ export async function upstreamFixture() {
       | "sse"
       | "malformed"
       | "header-mismatch";
+    heldAuthRejection?: {
+      authorization: string;
+      method: string;
+      status: 401 | 403;
+    };
     holdList?: boolean;
     holdDiscoverNumber?: number;
   } = {
@@ -85,6 +90,23 @@ export async function upstreamFixture() {
       arguments: message.params?.arguments,
       mirroredLabel: request.headers["mcp-param-label"]?.toString(),
     });
+
+    const heldAuthRejection = controls.heldAuthRejection;
+    if (
+      heldAuthRejection?.authorization === request.headers.authorization &&
+      heldAuthRejection.method === message.method
+    ) {
+      await new Promise<void>((resolve) => {
+        heldResponses.push(resolve);
+        response.once("close", resolve);
+      });
+      if (!response.destroyed) {
+        response
+          .writeHead(heldAuthRejection.status)
+          .end("old-token-rejection-secret-canary");
+      }
+      return;
+    }
 
     if (mode === "redirect") {
       response

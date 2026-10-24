@@ -153,7 +153,10 @@ export function createConsumerToolService(
   }
   async function persistCredentialRejection(
     error: Error,
-    saved: Pick<typeof connection.$inferSelect, "id" | "credentialGeneration">,
+    saved: Pick<
+      typeof connection.$inferSelect,
+      "id" | "credentialGeneration" | "credentialRevision"
+    >,
   ) {
     if (
       !isOperationError(error) ||
@@ -168,6 +171,7 @@ export function createConsumerToolService(
           and(
             eq(connection.id, saved.id),
             eq(connection.credentialGeneration, saved.credentialGeneration),
+            eq(connection.credentialRevision, saved.credentialRevision),
           ),
         )
         .run();

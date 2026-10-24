@@ -1683,6 +1683,136 @@ for (const rejection of [
   });
 }
 
+for (const staleRequest of ["invocation", "probe"] as const) {
+  test(`a late old-token ${staleRequest} rejection cannot disable a committed refresh`, async ({
+    installation,
+    page,
+  }) => {
+    const { controlledClient } = await import("./consumer-client.js");
+    const upstream = await upstreamOAuthFixture();
+    const runtime = await consumerInstallation(installation);
+    await runtime.server.stop();
+    const flags = [
+      "--origin",
+      installation.url,
+      "--dev-consumer-oauth",
+      "--dev-upstream-oauth",
+    ];
+    let server = installation.serve(flags);
+    await server.ready();
+    const client = await controlledClient(installation.url);
+    try {
+      upstream.controls.expiresIn = 120;
+      const one = await connectUpstream(
+        installation,
+        runtime.headers,
+        upstream,
+        "private",
+      );
+      upstream.controls.expiresIn = 3600;
+      const other = await connectUpstream(
+        installation,
+        runtime.headers,
+        upstream,
+        "work",
+      );
+      const group = await runtime.group("Old rejection after refresh");
+      const granted = await fetch(
+        `${installation.url}/api/management/v1/access-groups/${group.id}/grants/${one.id}`,
+        {
+          method: "PUT",
+          headers: runtime.headers,
+          body: JSON.stringify({ revision: group.revision, mode: "all" }),
+        },
+      );
+      expect(granted.status).toBe(200);
+      const tokens = await client.enroll(page, group.resource, group.password);
+      const search = await upstreamRpc(
+        group.resource,
+        tokens.access_token,
+        "patchbay.search",
+      );
+      const item = search.result.structuredContent.items[0];
+      const probe = (id: string) => {
+        return fetch(
+          `${installation.url}/api/management/v1/connections/${id}/probe`,
+          {
+            method: "POST",
+            headers: runtime.headers,
+            body: "{}",
+          },
+        );
+      };
+      const oldAuthorization = "Bearer access-private-secret-canary";
+      const oldMethod =
+        staleRequest === "invocation" ? "tools/call" : "server/discover";
+      const before = upstream.resource.calls.filter((call) => {
+        return (
+          call.method === oldMethod && call.authorization === oldAuthorization
+        );
+      }).length;
+      upstream.resource.controls.heldAuthRejection = {
+        authorization: oldAuthorization,
+        method: oldMethod,
+        status: staleRequest === "invocation" ? 401 : 403,
+      };
+      const pending =
+        staleRequest === "invocation"
+          ? upstreamRpc(group.resource, tokens.access_token, "patchbay.call", {
+              connectionId: one.id,
+              toolId: item.toolId,
+              definitionFingerprint: item.definitionFingerprint,
+              arguments: { query: "safe" },
+            })
+          : probe(one.id);
+      await expect
+        .poll(() => {
+          return upstream.resource.calls.filter((call) => {
+            return (
+              call.method === oldMethod &&
+              call.authorization === oldAuthorization
+            );
+          }).length;
+        })
+        .toBe(before + 1);
+      await installation.advanceClock(65_000);
+      const rotated = await probe(one.id);
+      expect(rotated.status).toBe(200);
+      expect(
+        upstream.traffic.filter((call) => {
+          return call.body.get("grant_type") === "refresh_token";
+        }),
+      ).toHaveLength(1);
+      upstream.resource.release();
+      const rejected = await pending;
+      if (staleRequest === "invocation") {
+        expect(rejected.error?.data.mayHaveExecuted).toBe(true);
+      } else {
+        expect(rejected.status).toBe(503);
+      }
+      const usable = await probe(one.id);
+      expect(usable.status).toBe(200);
+      const independent = await probe(other.id);
+      expect(independent.status).toBe(200);
+      await server.stop();
+      server = installation.serve(flags);
+      await server.ready();
+      const restarted = await probe(one.id);
+      expect(restarted.status).toBe(200);
+      expect(
+        upstream.traffic.filter((call) => {
+          return call.body.get("grant_type") === "refresh_token";
+        }),
+      ).toHaveLength(1);
+    } finally {
+      upstream.resource.release();
+      await client.close();
+      await upstream.close();
+      await server.stop();
+    }
+  });
+}
+
 test("shutdown aborts a held OAuth refresh within its five-second grace and restart cannot replay it", async ({
   installation,
 }) => {
