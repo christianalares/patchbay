@@ -138,7 +138,7 @@ regularly and sequentially with tests. No tests overlapped Turbo build/typecheck
 output mutation. Initial and intermediate cache hits are cached evidence, not
 claims of executed compilation. Final checkpoint checks, independent reviews,
 selected visual QA and the required post-review full root test/cache gate follow
-below when completed. Real provider/client/platform and Owner acceptance remain
+below. Real provider/client/platform and Owner acceptance remain
 their published issues; #20 Activity views/retention and #21 consumer CLI remain
 separate work.
 
@@ -178,7 +178,7 @@ components, TanStack Form/Query/Start registries and pushmodal wrapper are reuse
 Checked the installed oidc-provider 9.13.0 Interaction payload/adapter contract,
 Query 5.104.5 focus listener, and existing exported form/Start APIs. No private
 library method or downloaded code was used. The independent review reports and
-post-review complete root gate remain to be recorded after they finish.
+post-review complete root gate are recorded below.
 
 Primary references consulted alongside the exact installed packages:
 [oidc-provider adapter contract](https://raw.githubusercontent.com/panva/node-oidc-provider/v9.13.0/example/my_adapter.js),
@@ -190,7 +190,7 @@ or interruptions (`/tmp/patchbay-t10-matrix-checkpoint.log`). It includes actual
 Start replay/foreign-Origin/Management-Credential denial alongside Hono boundary
 checks, all committed-response/output uncertainty cases, and every race/policy/
 restart case above. This is focused evidence; the complete repository/cache gate
-must still run after independent review and any fixes.
+had not yet run at this checkpoint.
 
 ## Independent original reviews and corrections
 
@@ -241,5 +241,61 @@ and complete seven-file delta while retaining every original obligation.
 outstanding/new findings on each axis**. They ran no tests or builds. Application,
 test and release inputs remain exactly that reviewed source; later review-record
 and final-evidence commits change documentation only. The required final complete
-root `pnpm test`, including cold/fresh-install cache restoration, follows these
-reviews and is recorded below after it completes.
+root `pnpm test`, including cold/fresh-install cache restoration, followed these
+reviews; its completed result is recorded below.
+
+## Final whole-repository gate
+
+On clean `7a141dc8a1b55ef460f84bde749af6d17a11ac57`, with application, test and
+release inputs identical to reviewed `75262279d74cbbfb8a9fd0dc159f5d7741a55e3c`,
+the complete root **`pnpm test` passed, exit 0**. All **221/221 public runtime
+cases passed in 19.1m**: the existing 199 plus all 22 reset cases, with zero
+failures, skips or interruptions. Turbo reported six successful tasks, five
+prerequisite build cache hits and the actually executed test task
+(19m4.457s). This includes every original consumer/revocation/management/dispatch/
+policy regression alongside the reset cases and reviewed closed-pipe correction.
+
+The same command then passed **`test:build-cache`, 1/1 in 27.19s**: all five
+build tasks reported **MISS** for the cold build and its public Owner journey
+passed; after a fresh frozen installation all five builds reported **HIT**, and
+the restored-build public Owner journey passed. Zero cache-test failures,
+cancellations or skips. Total root command elapsed **1171.803 seconds**. Exact
+output is `/tmp/patchbay-t10-final-test.log`, SHA-256
+`15df0a493598ec245a3dde5f5cc0274a0d6520af946378b625c141a09d59f4b2`.
+
+Final prerequisites ran sequentially before that gate:
+
+- `pnpm install --frozen-lockfile`: passed, 0.054s command elapsed.
+- `pnpm build`: passed, all five tasks restored from cache, 0.093s elapsed.
+- `pnpm typecheck`: passed, all nine tasks restored from cache, 0.094s elapsed.
+- `pnpm lint`: passed, fresh root Biome plus all five cached package tasks,
+  0.210s elapsed; existing nonfatal warning/informational diagnostics remain.
+
+Exact logs are `/tmp/patchbay-t10-final-{install,build,types,lint}.log`;
+`/tmp/patchbay-t10-final-timing.json` records actual command exits and wall times.
+No tests overlapped build/type output mutation. No application/test/release input
+changed after reviewed `7526227`. Final evidence changes documentation only.
+The tested tree IDs remain `apps:f76ec2ed1188b75e77178b0dafa50acf5da69a0e` and
+`packages:516cc7f873683e52fad913f6de79d508bf4f3bc5`.
+
+Both selected QA image hashes still match the inspected values above. No
+checkout-owned Node/pnpm/Playwright/Turbo or cache-test processes remained after
+command completion. The checkpoint and review RED failures remain preserved;
+none is silently counted as a passing final gate. Provider/client/platform/Owner
+acceptance and root packaged integration remain separate.
+
+Ordered commits before this final evidence append:
+
+1. `639d55ea5dddf3b2091d6bbb2d5b71bd18b1cd71` — atomic reset, public adapters,
+   browser/CLI custody, public cases and initial evidence.
+2. `75262279d74cbbfb8a9fd0dc159f5d7741a55e3c` — both review corrections,
+   genuine closed-pipe RED/GREEN, original reports.
+3. `7a141dc8a1b55ef460f84bde749af6d17a11ac57` — clear follow-up reports,
+   documentation only.
+
+The final documentation-only evidence commit's exact SHA is supplied in the
+root handoff to avoid a self-referential commit ID.
+
+Final content/newline/fence checks passed for all six changed Markdown files and
+36 local file/line targets; full baseline-diff and working-tree whitespace checks
+passed. The raw final log and both selected QA hashes matched independently.
