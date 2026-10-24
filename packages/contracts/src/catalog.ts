@@ -6,6 +6,7 @@ import {
 } from "./oauth-guidance.js";
 import {
   supportsOAuthSetupValues,
+  upstreamOAuthPublicSetupSchema,
   upstreamOAuthSetupSchema,
 } from "./upstream-oauth.js";
 
@@ -206,3 +207,79 @@ export const catalogCreateFormSchema = catalogCreateSchema
     resource: true,
   })
   .extend({ secret: z.string().max(4096) });
+
+export const catalogUpdatePreviewSchema = catalogCreateSchema.extend({
+  replaceCredential: z.boolean().default(false),
+  id: z.uuid(),
+  connectionRevision: catalogRevisionSchema,
+});
+export const catalogUpdatePrepareSchema = catalogUpdatePreviewSchema.extend({
+  oauthSetup: upstreamOAuthSetupSchema.optional(),
+  confirmation: catalogDigestSchema,
+});
+export const catalogUpdateApplySchema = z.strictObject({
+  oauthAttemptId: z.uuid().optional(),
+  id: z.uuid(),
+  connectionRevision: catalogRevisionSchema,
+  attemptId: z.uuid(),
+  confirmation: catalogDigestSchema,
+  acknowledgeStale: z.boolean(),
+  confirmUnverifiedAccount: z.literal(true),
+});
+export const catalogUpdateCancelSchema = z.strictObject({
+  id: z.uuid(),
+  attemptId: z.uuid(),
+});
+
+export const catalogUpdatePrepareReceiptSchema = z.strictObject({
+  oauth: upstreamOAuthPublicSetupSchema.optional(),
+  attemptId: z.uuid(),
+  connectionId: z.uuid(),
+  connectionRevision: catalogRevisionSchema,
+  confirmation: catalogDigestSchema,
+  expiresAt: z.number(),
+  state: z.enum(["prepared", "authorization-pending"]),
+  authorization: z
+    .strictObject({
+      attemptId: z.uuid(),
+      authorizationUrl: z.url(),
+      expiresAt: z.number(),
+    })
+    .optional(),
+  tools: z.array(
+    z.strictObject({
+      name: z.string(),
+      available: z.boolean(),
+      reason: z.string().nullable(),
+    }),
+  ),
+  credential: z.string(),
+});
+export const catalogUpdateApplyReceiptSchema = z.object({
+  id: z.uuid(),
+  revision: catalogRevisionSchema,
+});
+export const catalogUpdateFormSchema = catalogCreateFormSchema
+  .extend({
+    candidate: z.string().min(1),
+    oauthSetupJson: z.string().max(14000),
+  })
+  .superRefine((input, context) => {
+    if (!input.oauthSetupJson.trim()) {
+      return;
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(input.oauthSetupJson);
+    } catch {
+      parsed = null;
+    }
+    if (!upstreamOAuthSetupSchema.safeParse(parsed).success) {
+      context.addIssue({
+        code: "custom",
+        path: ["oauthSetupJson"],
+        message:
+          "Enter valid OAuth app setup JSON with independently approved endpoints.",
+      });
+    }
+  });

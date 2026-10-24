@@ -175,7 +175,10 @@ export async function openInstallation(
     const catalog = createCatalogService(
       durableDb,
       options.catalogDevelopment ?? false,
+      key,
+      status.installationId,
       connections,
+      upstreamOAuth,
     );
     await catalog.initialize();
     const installationServices = {

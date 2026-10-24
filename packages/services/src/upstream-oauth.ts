@@ -30,6 +30,7 @@ import {
   connection,
   connectionCatalog,
   connectionTool,
+  connectionUpdate,
   upstreamOAuthAttempt,
   upstreamOAuthSetup,
 } from "./schema.js";
@@ -101,7 +102,10 @@ export function createUpstreamOAuthService(
     return saved;
   }
   function binding(
-    saved: typeof upstreamOAuthSetup.$inferSelect,
+    saved: Pick<
+      typeof upstreamOAuthSetup.$inferSelect,
+      "connectionId" | "issuer" | "appId" | "resource" | "generation"
+    >,
   ): OAuthSecretBinding {
     return { ...saved, generation: saved.generation };
   }
@@ -139,6 +143,30 @@ export function createUpstreamOAuthService(
     }
     return { row, prepared };
   }
+  function attemptConnection(saved: typeof upstreamOAuthAttempt.$inferSelect) {
+    if (saved.catalogUpdateId) {
+      const update = db
+        .select()
+        .from(connectionUpdate)
+        .where(eq(connectionUpdate.id, saved.catalogUpdateId))
+        .get();
+      const current = db
+        .select()
+        .from(connection)
+        .where(eq(connection.id, saved.connectionId))
+        .get();
+      if (
+        !update ||
+        update.expiresAt <= Date.now() ||
+        update.connectionRevision !== saved.connectionRevision ||
+        current?.revision !== saved.connectionRevision
+      ) {
+        throw callbackFailed();
+      }
+      return current;
+    }
+    return selected(saved.connectionId, saved.connectionRevision);
+  }
   function currentAttempt(
     authority: UpstreamOwnerAuthority,
     id: string,
@@ -163,11 +191,12 @@ export function createUpstreamOAuthService(
       saved.authorityEpoch !== browser.epoch ||
       proofs.length !== 1 ||
       digest(proofs[0] ?? "") !== saved.flowDigest ||
-      setupRow(saved.connectionId).generation !== saved.setupGeneration
+      (!saved.catalogUpdateId &&
+        setupRow(saved.connectionId).generation !== saved.setupGeneration)
     ) {
       throw callbackFailed();
     }
-    selected(saved.connectionId, saved.connectionRevision);
+    attemptConnection(saved);
     return saved;
   }
   function preview(
@@ -176,12 +205,19 @@ export function createUpstreamOAuthService(
   ) {
     const scopes = grant.scopeEvidence;
     return {
+      ...(saved.catalogUpdateId
+        ? { catalogUpdateId: saved.catalogUpdateId }
+        : {}),
       attemptId: saved.id,
       connectionId: saved.connectionId,
       accountVerified: false as const,
       account: "Unverified account" as const,
       resource: grant.prepared.resource ?? null,
       scopes,
+      binding: {
+        ...publicOAuthSetup(grant.prepared.setup),
+        clientId: grant.prepared.client.client_id,
+      },
       requiredScopesMissing:
         scopes !== null &&
         grant.prepared.setup.scopes.some((scope) => {
@@ -225,7 +261,392 @@ export function createUpstreamOAuthService(
       grant: credentials.profile(saved),
     };
   }
+  async function prepareConfiguration(
+    saved: typeof connection.$inferSelect,
+    setup: typeof upstreamOAuthSetupSchema._output,
+    origin: string,
+    dev: boolean,
+    assertCurrent: () => void,
+    catalogUpdate = false,
+  ) {
+    assertUpstreamOAuthOrigin(origin, dev);
+    const id = saved.id;
+    const catalogPin = db
+      .select()
+      .from(connectionCatalog)
+      .where(eq(connectionCatalog.connectionId, id))
+      .get()?.snapshot;
+    const catalogAlternative = catalogPin?.definition.setups.find(
+      (alternative) => alternative.id === catalogPin.setupId,
+    );
+    if (catalogAlternative && !catalogUpdate) {
+      setup.guidance = {
+        ...catalogAlternative.guidance,
+        alternativeId: catalogAlternative.id,
+      };
+    }
+
+    const signal = budget();
+    await validateOAuthEndpoints(setup, dev, signal);
+    let metadata: z.infer<typeof metadataSchema>;
+    if (setup.metadataEndpoint) {
+      const response = await oauthFetch(
+        setup.metadataEndpoint,
+        dev,
+        "metadata",
+        signal,
+        assertCurrent,
+      )(setup.metadataEndpoint.url, { method: "GET" });
+      if (!response.ok) {
+        throw oauthInput();
+      }
+      const value: unknown = await response.json();
+      metadata = metadataSchema.parse(value);
+    } else if (saved.adapter === "openapi" && setup.pkceS256) {
+      metadata = {
+        issuer: setup.issuer,
+        authorization_endpoint: setup.authorizationEndpoint.url,
+        token_endpoint: setup.tokenEndpoint.url,
+        response_types_supported: ["code"],
+        code_challenge_methods_supported: ["S256"],
+        token_endpoint_auth_methods_supported: [setup.clientAuthMethod],
+        authorization_response_iss_parameter_supported:
+          setup.issuerResponseParameterSupported,
+      };
+    } else {
+      throw oauthInput();
+    }
+    if (
+      metadata.issuer !== setup.issuer ||
+      metadata.authorization_endpoint !== setup.authorizationEndpoint.url ||
+      metadata.token_endpoint !== setup.tokenEndpoint.url ||
+      !metadata.response_types_supported.includes("code") ||
+      !metadata.code_challenge_methods_supported.includes("S256") ||
+      !metadata.token_endpoint_auth_methods_supported.includes(
+        setup.clientAuthMethod,
+      )
+    ) {
+      throw oauthInput();
+    }
+    const resource =
+      saved.adapter === "remote-mcp" ? saved.endpoint : setup.resource;
+    if (saved.adapter === "remote-mcp") {
+      if (
+        !setup.resourceMetadataEndpoint ||
+        (setup.resource && setup.resource !== saved.endpoint)
+      ) {
+        throw oauthInput();
+      }
+      const response = await oauthFetch(
+        setup.resourceMetadataEndpoint,
+        dev,
+        "metadata",
+        budget(),
+        assertCurrent,
+      )(setup.resourceMetadataEndpoint.url, { method: "GET" });
+      if (!response.ok) {
+        throw oauthInput();
+      }
+      const value: unknown = await response.json();
+      const protectedResource = z
+        .object({
+          resource: z.string(),
+          authorization_servers: z.array(z.string()),
+        })
+        .parse(value);
+      if (
+        protectedResource.resource !== resource ||
+        !protectedResource.authorization_servers.includes(setup.issuer)
+      ) {
+        throw oauthInput();
+      }
+    }
+    const redirect = callback(origin, setup.issuer, setup.appId);
+    let client: z.infer<typeof clientSchema>;
+    if (setup.registration === "dynamic") {
+      if (
+        saved.adapter !== "remote-mcp" ||
+        !setup.registrationEndpoint ||
+        metadata.registration_endpoint !== setup.registrationEndpoint.url ||
+        setup.clientSecret ||
+        setup.clientId
+      ) {
+        throw oauthInput();
+      }
+      const result = await registerClient(setup.issuer, {
+        metadata,
+        clientMetadata: {
+          client_name: "Patchbay upstream Connection",
+          redirect_uris: [redirect],
+          grant_types: ["authorization_code", "refresh_token"],
+          response_types: ["code"],
+          token_endpoint_auth_method: setup.clientAuthMethod,
+        },
+        scope: setup.scopes.join(" "),
+        fetchFn: oauthFetch(
+          setup.registrationEndpoint,
+          dev,
+          "oauth",
+          budget(),
+          assertCurrent,
+        ),
+      });
+      if (result.token_endpoint_auth_method !== setup.clientAuthMethod) {
+        throw oauthInput();
+      }
+      client = clientSchema.parse({ ...result, issuer: setup.issuer });
+    } else {
+      if (
+        !setup.clientId ||
+        (setup.clientAuthMethod !== "none" && !setup.clientSecret) ||
+        (setup.clientAuthMethod === "none" && setup.clientSecret)
+      ) {
+        throw oauthInput();
+      }
+      client = {
+        client_id: setup.clientId,
+        issuer: setup.issuer,
+        ...(setup.clientSecret ? { client_secret: setup.clientSecret } : {}),
+      };
+    }
+    const prepared = {
+      setup,
+      metadata,
+      client,
+      callback: redirect,
+      origin,
+      resource,
+    };
+    return prepared;
+  }
+  async function startPrepared(
+    authority: UpstreamOwnerAuthority,
+    id: string,
+    revision: number,
+    row: Pick<
+      typeof upstreamOAuthSetup.$inferSelect,
+      "issuer" | "appId" | "resource" | "generation" | "connectionId"
+    >,
+    prepared: typeof preparedSetupSchema._output,
+    dev: boolean,
+    assertCurrent: () => void,
+    catalogUpdateId?: string,
+  ) {
+    await validateOAuthEndpoints(prepared.setup, dev, budget());
+    const state = randomBytes(32).toString("base64url");
+    const flow = randomBytes(32).toString("base64url");
+    const authorization = await startAuthorization(row.issuer, {
+      metadata: prepared.metadata,
+      clientInformation: prepared.client,
+      redirectUrl: prepared.callback,
+      scope: prepared.setup.scopes.join(" "),
+      state,
+      ...(prepared.resource ? { resource: prepared.resource } : {}),
+    });
+    for (const [name, value] of Object.entries(
+      prepared.setup.authorizationParameters,
+    )) {
+      authorization.authorizationUrl.searchParams.set(name, value);
+    }
+    const attemptId = randomUUID();
+    const expiresAt = Date.now() + 600_000;
+    return coordinator.run(() => {
+      authority.assert();
+      assertCurrent();
+      if (!catalogUpdateId && setupRow(id).generation !== row.generation) {
+        throw callbackFailed();
+      }
+      db.transaction(() => {
+        db.delete(upstreamOAuthAttempt)
+          .where(lt(upstreamOAuthAttempt.expiresAt, Date.now()))
+          .run();
+        db.delete(upstreamOAuthAttempt)
+          .where(eq(upstreamOAuthAttempt.connectionId, id))
+          .run();
+        if (db.select().from(upstreamOAuthAttempt).all().length >= 32) {
+          throw new OperationError(
+            "UPSTREAM_OAUTH_BUSY",
+            "There are too many pending upstream authorizations. Finish or cancel an existing attempt.",
+          );
+        }
+        db.insert(upstreamOAuthAttempt)
+          .values({
+            id: attemptId,
+            catalogUpdateId: catalogUpdateId ?? null,
+            connectionId: id,
+            connectionRevision: revision,
+            setupGeneration: row.generation,
+            issuer: row.issuer,
+            appId: row.appId,
+            resource: row.resource,
+            ownerId: authority.browser.ownerId,
+            ownerGeneration: authority.browser.generation,
+            sessionId: authority.browser.sessionId,
+            authorityEpoch: authority.browser.epoch,
+            stateDigest: digest(state),
+            flowDigest: digest(flow),
+            bindingId:
+              new URL(prepared.callback).pathname.split("/").at(-1) ?? "",
+            expiresAt,
+            status: "pending",
+            encrypted: secrets.encrypt(`attempt:${attemptId}`, binding(row), {
+              prepared,
+              codeVerifier: authorization.codeVerifier,
+            }),
+          })
+          .run();
+      });
+      return {
+        receipt: {
+          attemptId,
+          authorizationUrl: authorization.authorizationUrl.href,
+          expiresAt,
+        },
+        flowProof: flow,
+      };
+    });
+  }
   return {
+    async stageUpdate(
+      authority: UpstreamOwnerAuthority,
+      origin: string,
+      dev: boolean,
+      saved: typeof connection.$inferSelect,
+      setup: typeof upstreamOAuthSetupSchema._output,
+      updateId: string,
+      assertCurrent: () => void,
+    ) {
+      const prepared = await prepareConfiguration(
+        saved,
+        setup,
+        origin,
+        dev,
+        assertCurrent,
+        true,
+      );
+      assertCurrent();
+      const row = {
+        connectionId: saved.id,
+        generation: 0,
+        issuer: setup.issuer,
+        appId: setup.appId,
+        resource: prepared.resource ?? "",
+      };
+      const started = await startPrepared(
+        authority,
+        saved.id,
+        saved.revision,
+        row,
+        prepared,
+        dev,
+        assertCurrent,
+        updateId,
+      );
+      return {
+        ...started,
+        publicSetup: {
+          ...publicOAuthSetup(prepared.setup),
+          clientId: prepared.client.client_id,
+        },
+      };
+    },
+    async stagedUpdate(
+      authority: UpstreamOwnerAuthority,
+      flowBindings: ReadonlyMap<string, readonly string[]>,
+      updateId: string,
+      attemptId: string,
+      candidate: typeof connection.$inferSelect,
+    ) {
+      const row = currentAttempt(authority, attemptId, flowBindings, "staged");
+      if (
+        row.catalogUpdateId !== updateId ||
+        row.connectionId !== candidate.id
+      ) {
+        throw callbackFailed();
+      }
+      const grant = grantSchema.parse(
+        secrets.decrypt(`staged:${row.id}`, attemptBinding(row), row.encrypted),
+      );
+      if (preview(row, grant).requiredScopesMissing) {
+        throw new OperationError(
+          "UPSTREAM_OAUTH_SCOPES_MISSING",
+          "Required scopes are missing. Cancel and authorize again; the old grant remains applied.",
+        );
+      }
+      await validateOAuthEndpoints(grant.prepared.setup, development, budget());
+      currentAttempt(authority, attemptId, flowBindings, "staged");
+      const generation = candidate.credentialGeneration + 1;
+      const credential = {
+        encryptedCredential: secrets.encrypt(
+          "grant",
+          {
+            connectionId: candidate.id,
+            issuer: row.issuer,
+            appId: row.appId,
+            resource: row.resource,
+            generation,
+          },
+          grant,
+        ),
+        credentialStatus: "ready",
+        oauthBinding: {
+          issuer: row.issuer,
+          appId: row.appId,
+          resource: row.resource,
+        },
+        oauthRefreshPending: false,
+        credentialGeneration: generation,
+        credentialRevision: candidate.credentialRevision + 1,
+      };
+      const previous = db
+        .select()
+        .from(upstreamOAuthSetup)
+        .where(eq(upstreamOAuthSetup.connectionId, candidate.id))
+        .get();
+      const setup = {
+        connectionId: candidate.id,
+        generation: (previous?.generation ?? 0) + 1,
+        issuer: row.issuer,
+        appId: row.appId,
+        resource: row.resource,
+      };
+      return {
+        credential,
+        secret: grant.tokens.access_token,
+        profile: {
+          issuer: row.issuer,
+          authorizationEndpoint: grant.prepared.setup.authorizationEndpoint.url,
+          tokenEndpoint: grant.prepared.setup.tokenEndpoint.url,
+          scopes: grant.scopeEvidence ?? grant.prepared.setup.scopes,
+        },
+        assertCurrent: () => {
+          currentAttempt(authority, attemptId, flowBindings, "staged");
+        },
+        publish: () => {
+          db.insert(upstreamOAuthSetup)
+            .values({
+              ...setup,
+              encrypted: secrets.encrypt(
+                "setup",
+                binding(setup),
+                grant.prepared,
+              ),
+            })
+            .onConflictDoUpdate({
+              target: upstreamOAuthSetup.connectionId,
+              set: {
+                ...setup,
+                encrypted: secrets.encrypt(
+                  "setup",
+                  binding(setup),
+                  grant.prepared,
+                ),
+              },
+            })
+            .run();
+        },
+      };
+    },
     stop() {
       shutdown.abort();
     },
@@ -256,6 +677,9 @@ export function createUpstreamOAuthService(
       const catalogPublicSetup = catalogSetup
         ? catalogOAuthPublicSetup(catalogSetup)
         : null;
+      const appliedGuidance = catalogSetup
+        ? { ...catalogSetup.guidance, alternativeId: catalogSetup.id }
+        : undefined;
       const provenance = pin
         ? {
             origin: pin.origin,
@@ -273,6 +697,10 @@ export function createUpstreamOAuthService(
           ? compileOAuthGuidance({
               ...(provenance ? { provenance } : {}),
               ...active,
+              setup: {
+                ...active.setup,
+                ...(appliedGuidance ? { guidance: appliedGuidance } : {}),
+              },
               provider: saved.providerName,
               connectionId: id,
               origin,
@@ -290,6 +718,7 @@ export function createUpstreamOAuthService(
               ...(provenance ? { provenance } : {}),
               setup: {
                 ...publicOAuthSetup(prepared.setup),
+                ...(appliedGuidance ? { guidance: appliedGuidance } : {}),
                 resource: prepared.resource,
                 clientId: prepared.client.client_id,
               },
@@ -382,157 +811,17 @@ export function createUpstreamOAuthService(
       }
       const { id, revision, setup } = parsed.data;
       const saved = selected(id, revision);
-      const catalogPin = db
-        .select()
-        .from(connectionCatalog)
-        .where(eq(connectionCatalog.connectionId, id))
-        .get()?.snapshot;
-      const catalogAlternative = catalogPin?.definition.setups.find(
-        (alternative) => alternative.id === catalogPin.setupId,
-      );
-      if (catalogAlternative) {
-        setup.guidance = {
-          ...catalogAlternative.guidance,
-          alternativeId: catalogAlternative.id,
-        };
-      }
-
-      const signal = budget();
       const assertCurrent = () => {
         authority.assert();
         selected(id, revision);
-        signal.throwIfAborted();
       };
-      await validateOAuthEndpoints(setup, dev, signal);
-      let metadata: z.infer<typeof metadataSchema>;
-      if (setup.metadataEndpoint) {
-        const response = await oauthFetch(
-          setup.metadataEndpoint,
-          dev,
-          "metadata",
-          signal,
-          assertCurrent,
-        )(setup.metadataEndpoint.url, { method: "GET" });
-        if (!response.ok) {
-          throw oauthInput();
-        }
-        const value: unknown = await response.json();
-        metadata = metadataSchema.parse(value);
-      } else if (saved.adapter === "openapi" && setup.pkceS256) {
-        metadata = {
-          issuer: setup.issuer,
-          authorization_endpoint: setup.authorizationEndpoint.url,
-          token_endpoint: setup.tokenEndpoint.url,
-          response_types_supported: ["code"],
-          code_challenge_methods_supported: ["S256"],
-          token_endpoint_auth_methods_supported: [setup.clientAuthMethod],
-          authorization_response_iss_parameter_supported:
-            setup.issuerResponseParameterSupported,
-        };
-      } else {
-        throw oauthInput();
-      }
-      if (
-        metadata.issuer !== setup.issuer ||
-        metadata.authorization_endpoint !== setup.authorizationEndpoint.url ||
-        metadata.token_endpoint !== setup.tokenEndpoint.url ||
-        !metadata.response_types_supported.includes("code") ||
-        !metadata.code_challenge_methods_supported.includes("S256") ||
-        !metadata.token_endpoint_auth_methods_supported.includes(
-          setup.clientAuthMethod,
-        )
-      ) {
-        throw oauthInput();
-      }
-      const resource =
-        saved.adapter === "remote-mcp" ? saved.endpoint : setup.resource;
-      if (saved.adapter === "remote-mcp") {
-        if (
-          !setup.resourceMetadataEndpoint ||
-          (setup.resource && setup.resource !== saved.endpoint)
-        ) {
-          throw oauthInput();
-        }
-        const response = await oauthFetch(
-          setup.resourceMetadataEndpoint,
-          dev,
-          "metadata",
-          budget(),
-          assertCurrent,
-        )(setup.resourceMetadataEndpoint.url, { method: "GET" });
-        if (!response.ok) {
-          throw oauthInput();
-        }
-        const value: unknown = await response.json();
-        const protectedResource = z
-          .object({
-            resource: z.string(),
-            authorization_servers: z.array(z.string()),
-          })
-          .parse(value);
-        if (
-          protectedResource.resource !== resource ||
-          !protectedResource.authorization_servers.includes(setup.issuer)
-        ) {
-          throw oauthInput();
-        }
-      }
-      const redirect = callback(origin, setup.issuer, setup.appId);
-      let client: z.infer<typeof clientSchema>;
-      if (setup.registration === "dynamic") {
-        if (
-          saved.adapter !== "remote-mcp" ||
-          !setup.registrationEndpoint ||
-          metadata.registration_endpoint !== setup.registrationEndpoint.url ||
-          setup.clientSecret ||
-          setup.clientId
-        ) {
-          throw oauthInput();
-        }
-        const result = await registerClient(setup.issuer, {
-          metadata,
-          clientMetadata: {
-            client_name: "Patchbay upstream Connection",
-            redirect_uris: [redirect],
-            grant_types: ["authorization_code", "refresh_token"],
-            response_types: ["code"],
-            token_endpoint_auth_method: setup.clientAuthMethod,
-          },
-          scope: setup.scopes.join(" "),
-          fetchFn: oauthFetch(
-            setup.registrationEndpoint,
-            dev,
-            "oauth",
-            budget(),
-            assertCurrent,
-          ),
-        });
-        if (result.token_endpoint_auth_method !== setup.clientAuthMethod) {
-          throw oauthInput();
-        }
-        client = clientSchema.parse({ ...result, issuer: setup.issuer });
-      } else {
-        if (
-          !setup.clientId ||
-          (setup.clientAuthMethod !== "none" && !setup.clientSecret) ||
-          (setup.clientAuthMethod === "none" && setup.clientSecret)
-        ) {
-          throw oauthInput();
-        }
-        client = {
-          client_id: setup.clientId,
-          issuer: setup.issuer,
-          ...(setup.clientSecret ? { client_secret: setup.clientSecret } : {}),
-        };
-      }
-      const prepared = {
+      const prepared = await prepareConfiguration(
+        saved,
         setup,
-        metadata,
-        client,
-        callback: redirect,
         origin,
-        resource,
-      };
+        dev,
+        assertCurrent,
+      );
       return coordinator.run(() => {
         assertCurrent();
         const old = db
@@ -545,13 +834,9 @@ export function createUpstreamOAuthService(
           generation: (old?.generation ?? 0) + 1,
           issuer: setup.issuer,
           appId: setup.appId,
-          resource: resource ?? "",
+          resource: prepared.resource ?? "",
         };
-        const encrypted = secrets.encrypt(
-          "setup",
-          binding({ ...row, encrypted: "" }),
-          prepared,
-        );
+        const encrypted = secrets.encrypt("setup", binding(row), prepared);
         db.transaction(() => {
           db.insert(upstreamOAuthSetup)
             .values({ ...row, encrypted })
@@ -598,77 +883,9 @@ export function createUpstreamOAuthService(
       ) {
         throw oauthInput();
       }
-      await validateOAuthEndpoints(prepared.setup, dev, budget());
-      const state = randomBytes(32).toString("base64url");
-      const flow = randomBytes(32).toString("base64url");
-      const authorization = await startAuthorization(row.issuer, {
-        metadata: prepared.metadata,
-        clientInformation: prepared.client,
-        redirectUrl: prepared.callback,
-        scope: prepared.setup.scopes.join(" "),
-        state,
-        ...(prepared.resource ? { resource: prepared.resource } : {}),
-      });
-      for (const [name, value] of Object.entries(
-        prepared.setup.authorizationParameters,
-      )) {
-        authorization.authorizationUrl.searchParams.set(name, value);
-      }
-      const attemptId = randomUUID();
-      const expiresAt = Date.now() + 600_000;
-      return coordinator.run(() => {
+      return startPrepared(authority, id, revision, row, prepared, dev, () => {
         authority.assert();
         selected(id, revision);
-        if (setupRow(id).generation !== row.generation) {
-          throw callbackFailed();
-        }
-        db.transaction(() => {
-          db.delete(upstreamOAuthAttempt)
-            .where(lt(upstreamOAuthAttempt.expiresAt, Date.now()))
-            .run();
-          db.delete(upstreamOAuthAttempt)
-            .where(eq(upstreamOAuthAttempt.connectionId, id))
-            .run();
-          if (db.select().from(upstreamOAuthAttempt).all().length >= 32) {
-            throw new OperationError(
-              "UPSTREAM_OAUTH_BUSY",
-              "There are too many pending upstream authorizations. Finish or cancel an existing attempt.",
-            );
-          }
-          db.insert(upstreamOAuthAttempt)
-            .values({
-              id: attemptId,
-              connectionId: id,
-              connectionRevision: revision,
-              setupGeneration: row.generation,
-              issuer: row.issuer,
-              appId: row.appId,
-              resource: row.resource,
-              ownerId: authority.browser.ownerId,
-              ownerGeneration: authority.browser.generation,
-              sessionId: authority.browser.sessionId,
-              authorityEpoch: authority.browser.epoch,
-              stateDigest: digest(state),
-              flowDigest: digest(flow),
-              bindingId:
-                new URL(prepared.callback).pathname.split("/").at(-1) ?? "",
-              expiresAt,
-              status: "pending",
-              encrypted: secrets.encrypt(`attempt:${attemptId}`, binding(row), {
-                prepared,
-                codeVerifier: authorization.codeVerifier,
-              }),
-            })
-            .run();
-        });
-        return {
-          receipt: {
-            attemptId,
-            authorizationUrl: authorization.authorizationUrl.href,
-            expiresAt,
-          },
-          flowProof: flow,
-        };
       });
     },
     async complete(
@@ -837,6 +1054,7 @@ export function createUpstreamOAuthService(
           "staged",
         );
         if (
+          attempt.catalogUpdateId !== null ||
           attempt.connectionId !== id ||
           attempt.connectionRevision !== revision
         ) {
@@ -969,6 +1187,7 @@ export function createUpstreamOAuthService(
     },
     acquire: credentials.acquire,
     profile: credentials.profile,
+    appliedSetup: credentials.publicSetup,
   };
 }
 function digest(value: string) {

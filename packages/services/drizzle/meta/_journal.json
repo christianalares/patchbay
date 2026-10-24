@@ -134,6 +134,13 @@
       "when": 1792822074681,
       "tag": "0018_new_tomorrow_man",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "6",
+      "when": 1792832282351,
+      "tag": "0019_windy_ultimates",
+      "breakpoints": true
     }
   ]
 }

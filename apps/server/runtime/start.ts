@@ -15,7 +15,10 @@ import { readConfiguration } from "./configuration.js";
 import { createConsumerAdapter } from "./consumer-adapter.js";
 import { createOwnerAdapter } from "./owner-adapter.js";
 import { ownerFailure, ownerFailureStatus } from "./owner-failure.js";
-import { createUpstreamOAuthAdapter } from "./upstream-oauth-adapter.js";
+import {
+  createUpstreamOAuthAdapter,
+  flowBindings,
+} from "./upstream-oauth-adapter.js";
 
 async function start() {
   const config = await readConfiguration(process.argv.slice(2), process.env);
@@ -297,6 +300,82 @@ async function start() {
       const input: unknown = await c.req.json();
       const configured = await installation.catalog.configure(authority, input);
       return c.json(configured);
+    });
+    app.post("/api/management/v1/catalog/update/:operation", async (c) => {
+      const { authority } = await ownerAuth.authorizeManagement(
+        c.req.raw.headers,
+        true,
+      );
+      const input: unknown = await c.req.json();
+      const operation = c.req.param("operation");
+      if (operation === "preview") {
+        return c.json(
+          await installation.catalog.updatePreview(authority, input),
+        );
+      }
+      if (operation === "prepare") {
+        const oauth =
+          typeof input === "object" &&
+          input !== null &&
+          "oauthSetup" in input &&
+          !c.req.header("authorization")
+            ? {
+                authority: await ownerAuth.authorizeUpstream(c.req.raw.headers),
+                origin: config.origin,
+                development: config.devUpstreamOAuth,
+              }
+            : undefined;
+        const cancellation = new AbortController();
+        const closed = () => {
+          if (!c.env.outgoing.writableEnded) {
+            cancellation.abort();
+          }
+        };
+        c.env.outgoing.once("close", closed);
+        try {
+          const prepared = await installation.catalog.updatePrepare(
+            authority,
+            input,
+            cancellation.signal,
+            oauth,
+          );
+          const { flowProof, ...receipt } = prepared;
+          if (flowProof && prepared.authorization) {
+            c.header(
+              "Set-Cookie",
+              `patchbay-upstream-${prepared.authorization.attemptId}=${flowProof}; HttpOnly; SameSite=Lax; Path=/api/; Max-Age=600${config.origin.startsWith("https:") ? "; Secure" : ""}`,
+            );
+          }
+          return c.json(receipt);
+        } finally {
+          c.env.outgoing.off("close", closed);
+        }
+      }
+      if (operation === "apply") {
+        return c.json(
+          await installation.catalog.updateApply(
+            authority,
+            input,
+            typeof input === "object" &&
+              input !== null &&
+              "oauthAttemptId" in input
+              ? {
+                  authority: await ownerAuth.authorizeUpstream(
+                    c.req.raw.headers,
+                  ),
+                  flowBindings: flowBindings(c.req.header("cookie") ?? ""),
+                }
+              : undefined,
+          ),
+        );
+      }
+      if (operation === "cancel") {
+        return c.json(installation.catalog.updateCancel(authority, input));
+      }
+      throw new OperationError(
+        "INPUT_INVALID",
+        "Choose preview, prepare, apply or cancel for this provider update.",
+      );
     });
     app.post("/api/management/v1/catalog/create/preview", async (c) => {
       const { authority } = await ownerAuth.authorizeManagement(

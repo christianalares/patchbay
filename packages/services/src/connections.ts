@@ -20,10 +20,12 @@ import {
   connection,
   connectionCatalog,
   connectionTool,
+  upstreamOAuthAttempt,
+  upstreamOAuthSetup,
 } from "./schema.js";
 import { installToolObservation } from "./tool-observations.js";
 import { prepareOpenapi } from "./tool-preparation.js";
-import { validateTarget } from "./upstream-target.js";
+import { assertTargetResolvable, validateTarget } from "./upstream-target.js";
 
 export function createConnectionService(
   db: BetterSQLite3Database,
@@ -480,6 +482,204 @@ export function createConnectionService(
   };
   return {
     ...operations,
+    updateState(authority: OwnerAuthority, id: string, revision: number) {
+      authority.assert();
+      return assertRevision(id, revision);
+    },
+    async prepareUpdate(
+      authority: OwnerAuthority,
+      existing: typeof connection.$inferSelect,
+      input: unknown,
+      document: string | null,
+      executionChanged: boolean,
+      bindingChanged: boolean,
+      signal: AbortSignal,
+      assertCurrent: () => void,
+      stagedOAuth?: Awaited<ReturnType<typeof upstreamOAuth.stagedUpdate>>,
+    ) {
+      authority.assert();
+      const result = connectionSettingsSchema.safeParse(input);
+      if (!result.success) {
+        throw inputInvalid();
+      }
+      const parsed = result.data;
+      if (
+        bindingChanged &&
+        parsed.credential.type !== "none" &&
+        parsed.credential.type !== "oauth" &&
+        !parsed.credential.secret
+      ) {
+        throw new OperationError(
+          "CREDENTIAL_REQUIRED",
+          "Supply a fresh credential for the reviewed target/account/resource binding. The working credential was not sent to the candidate.",
+        );
+      }
+      const { saved, targetChanged } = configured(parsed, existing);
+      saved.openapiDocument = document;
+      saved.targetRevision =
+        existing.targetRevision + (executionChanged || targetChanged ? 1 : 0);
+      const oauth = saved.credentialType === "oauth";
+      if (oauth && bindingChanged && !stagedOAuth) {
+        throw new OperationError(
+          "CONNECTION_REAUTH_REQUIRED",
+          "Authorize the exact candidate with a fresh OAuth setup before applying it. The working grant remains applied.",
+        );
+      }
+      let secret: string | null = null;
+      if (stagedOAuth) {
+        Object.assign(saved, stagedOAuth.credential);
+        secret = stagedOAuth.secret;
+      } else if (oauth) {
+        const acquired = await upstreamOAuth.acquire(
+          existing,
+          signal,
+          assertCurrent,
+        );
+        secret = acquired.secret;
+      } else if (saved.encryptedCredential) {
+        secret = await secrets.decrypt(saved, saved.encryptedCredential);
+      }
+      assertCurrent();
+      const tools =
+        saved.adapter === "openapi"
+          ? await prepareOpenapi(
+              document ?? "",
+              parsed,
+              saved.targetRevision,
+              signal,
+              stagedOAuth?.profile ??
+                (oauth ? upstreamOAuth.profile(existing) : undefined),
+            )
+          : await discoverRemoteTools(
+              parsed,
+              secret,
+              saved.targetRevision,
+              signal,
+              assertCurrent,
+            );
+      assertCurrent();
+      return {
+        saved,
+        tools,
+        replaceCredential:
+          saved.credentialGeneration !== existing.credentialGeneration,
+      };
+    },
+    async openapiUpdateChanges(
+      authority: OwnerAuthority,
+      saved: typeof connection.$inferSelect,
+      input: unknown,
+      document: string,
+      signal: AbortSignal,
+    ) {
+      authority.assert();
+      const settings = connectionSettingsSchema.parse(input);
+      const profile =
+        saved.credentialType === "oauth"
+          ? upstreamOAuth.profile(saved)
+          : undefined;
+      const oldTools = await prepareOpenapi(
+        saved.openapiDocument ?? "",
+        settingsFrom(saved),
+        saved.targetRevision,
+        signal,
+        profile,
+      );
+      const newTools = await prepareOpenapi(
+        document,
+        settings,
+        saved.targetRevision,
+        signal,
+        profile,
+      );
+      authority.assert();
+      assertRevision(saved.id, saved.revision);
+      const manifest = (tools: typeof oldTools) =>
+        tools.map((tool) => [tool.name, tool.fingerprint, tool.available]);
+      return (
+        JSON.stringify(manifest(oldTools)) !==
+        JSON.stringify(manifest(newTools))
+      );
+    },
+    validateUpdate(saved: typeof connection.$inferSelect, signal: AbortSignal) {
+      return assertTargetResolvable(settingsFrom(saved), signal);
+    },
+    publishUpdate(
+      authority: OwnerAuthority,
+      expected: typeof connection.$inferSelect,
+      prepared: {
+        saved: typeof connection.$inferSelect;
+        replaceCredential: boolean;
+      },
+      snapshot: CatalogPin,
+      executionChanged: boolean,
+      assertCurrent: () => void,
+      publishExtra: () => void,
+    ) {
+      return coordinator.run(() => {
+        authority.assert();
+        assertCurrent();
+        const current = assertRevision(expected.id, expected.revision);
+        if (current.credentialGeneration !== expected.credentialGeneration) {
+          throw new OperationError(
+            "CONNECTION_UPDATE_CONFLICT",
+            "The credential binding changed. Refresh and prepare this update again.",
+          );
+        }
+        // Routine rotation is independent of this record revision. Never replay a staged copy.
+        const saved = prepared.replaceCredential
+          ? prepared.saved
+          : {
+              ...prepared.saved,
+              encryptedCredential: current.encryptedCredential,
+              credentialRevision: current.credentialRevision,
+              credentialGeneration: current.credentialGeneration,
+              credentialStatus: current.credentialStatus,
+              oauthBinding: current.oauthBinding,
+              oauthRefreshPending: current.oauthRefreshPending,
+            };
+        db.transaction(() => {
+          db.update(connection)
+            .set(saved)
+            .where(eq(connection.id, current.id))
+            .run();
+          db.insert(connectionCatalog)
+            .values({ connectionId: current.id, snapshot })
+            .onConflictDoUpdate({
+              target: connectionCatalog.connectionId,
+              set: { snapshot },
+            })
+            .run();
+          if (executionChanged) {
+            db.update(connectionTool)
+              .set({
+                available: false,
+                fingerprint: null,
+                definition: null,
+                observationRevision: sql`${connectionTool.observationRevision} + 1`,
+                ownerClassification: "unknown",
+                classificationFingerprint: null,
+                classificationObservationRevision: null,
+                classificationRevision: sql`${connectionTool.classificationRevision} + 1`,
+                reason:
+                  "Provider setup changed. Describe again and review Selected/Read-only approvals.",
+              })
+              .where(eq(connectionTool.connectionId, current.id))
+              .run();
+            db.delete(upstreamOAuthAttempt)
+              .where(eq(upstreamOAuthAttempt.connectionId, current.id))
+              .run();
+          }
+          if (saved.credentialType !== "oauth") {
+            db.delete(upstreamOAuthSetup)
+              .where(eq(upstreamOAuthSetup.connectionId, current.id))
+              .run();
+          }
+          publishExtra();
+        });
+        return summary(saved);
+      });
+    },
     createPinned(
       authority: OwnerAuthority,
       input: unknown,

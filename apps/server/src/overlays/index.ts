@@ -7,6 +7,7 @@ import { RevokeClientAuthorization } from "../components/access-groups/revoke-cl
 import { CatalogCreate } from "../components/catalog/catalog-create";
 import { CatalogImport } from "../components/catalog/catalog-import";
 import { CatalogSource } from "../components/catalog/catalog-source";
+import { CatalogUpdate } from "../components/catalog/catalog-update";
 import { ConnectionEditor } from "../components/connections/connection-editor";
 import { ConnectionInspector } from "../components/connections/connection-inspector";
 import { OpenapiImporter } from "../components/connections/openapi-importer";
@@ -22,6 +23,7 @@ export const modals = createPushModal({
   Wrapper: Dialog,
   modals: {
     catalogCreate: CatalogCreate,
+    catalogUpdate: CatalogUpdate,
     catalogImport: CatalogImport,
     catalogSource: CatalogSource,
     toolPolicyInspector: ToolPolicyInspector,

@@ -416,4 +416,4 @@ export function createOwnerService(
   };
 }
 
-export type OwnerAuthority = { assert: () => void };
+export type OwnerAuthority = { assert: () => void; updateBinding?: string };

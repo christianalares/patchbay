@@ -6,10 +6,17 @@ import {
   type catalogLocalWriteSchema,
   type catalogSourcePreviewSchema,
   type catalogSourceWriteSchema,
+  catalogUpdateApplyReceiptSchema,
+  type catalogUpdateApplySchema,
+  type catalogUpdateCancelSchema,
+  catalogUpdatePrepareReceiptSchema,
+  type catalogUpdatePrepareSchema,
+  type catalogUpdatePreviewSchema,
   failureSchema,
 } from "@patchbay/contracts";
 import { tryCatch } from "@patchbay/utils";
 import { mutationOptions } from "@tanstack/react-query";
+import { z } from "zod";
 import {
   authError,
   OwnerRequestError,
@@ -133,5 +140,66 @@ export function importLocal() {
       }
       return { imported: true };
     },
+  });
+}
+
+async function updateRequest<T>(
+  operation: string,
+  input: unknown,
+  schema: z.ZodType<T>,
+) {
+  const response = await fetch(
+    `/api/management/v1/catalog/update/${operation}`,
+    {
+      method: "POST",
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    },
+  );
+  const [error, body] = await tryCatch((): Promise<unknown> => response.json());
+  if (error || !response.ok) {
+    const failure = failureSchema.safeParse(body);
+    if (failure.success) {
+      throw authError(failure.data.error);
+    }
+    throw new OwnerRequestError(
+      "CONNECTION_UPDATE_CONFLICT",
+      "The update could not be confirmed. Inspect the Connection's applied revision/digest before retrying. Your input is retained.",
+    );
+  }
+  return schema.parse(body);
+}
+export function updatePreview() {
+  return mutationOptions({
+    mutationFn: async (input: typeof catalogUpdatePreviewSchema._input) => {
+      const response = await serverFns.catalog.updatePreview({
+        headers,
+        data: input,
+      });
+      return unwrapOwnerResult(response);
+    },
+  });
+}
+export function updatePrepare() {
+  return mutationOptions({
+    mutationFn: (input: typeof catalogUpdatePrepareSchema._input) =>
+      updateRequest("prepare", input, catalogUpdatePrepareReceiptSchema),
+  });
+}
+export function updateApply() {
+  return mutationOptions({
+    ...defaults,
+    mutationFn: (input: typeof catalogUpdateApplySchema._input) =>
+      updateRequest("apply", input, catalogUpdateApplyReceiptSchema),
+  });
+}
+export function updateCancel() {
+  return mutationOptions({
+    mutationFn: (input: typeof catalogUpdateCancelSchema._input) =>
+      updateRequest(
+        "cancel",
+        input,
+        z.strictObject({ cancelled: z.literal(true) }),
+      ),
   });
 }

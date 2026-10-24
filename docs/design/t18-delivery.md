@@ -1,0 +1,48 @@
+# T18 — Review and apply Provider Definition updates
+
+Issue: [#27](https://github.com/christianalares/patchbay/issues/27). Fixed clean starting point: `4075af0941c4fd1a8bb241d8fb6bed6b2386d056`. Work is limited to this issue under the existing v1 orchestrator. Live #1/#27, #26 CLOSED and the D4–D8 contracts were read. Real provider/client/Owner acceptance remains separate.
+
+## Behavior
+
+Owner dashboard and authenticated online/profile CLI share catalog update operations: `update-preview`, `update-prepare`, `update-apply`, `update-cancel`, under `/api/management/v1/catalog/update/{operation}`. Preview identifies the exact Connection record revision, applied and candidate origin/provider/revision/digest/setup, source generation, resolved target/network/protocol/OpenAPI/security/schema/auth/account/guidance/provenance differences and current grants/approvals. Account labels remain unverified. Another origin or local fork requires the same explicit review.
+
+Preparation pins a complete snapshot in an installation-encrypted ten-minute attempt, bound to the initiating Owner session/generation/epoch or individual Management Credential. At most two preparations run, with bounded existing D5 discovery/workers and no invocation. A changed credential-bearing target/account/resource/auth binding requires freshly supplied static material or genuine staged OAuth; the existing grant is never copied to a candidate destination. OAuth reuses the existing protected callback, state/cookie/session checks and staged-grant flow. A normal OAuth confirmation cannot publish a catalog update independently.
+
+Apply revalidates current authority, attempt, candidate/source/trust/staleness, Connection revision/generation and final target DNS outside the existing dispatch coordinator. The coordinator performs the short final synchronous recheck and atomic config/pin/credential/tool invalidation commit. Group grants/modes and blocks are never restored from a preview. Target revision advances for consumed execution changes, preserving tool UUIDs/tombstones while invalidating selections/allows and Owner classification. Pure display/guidance changes advance the record/pin, preserving tool fingerprints. Routine OAuth rotation uses current unchanged-binding material at publication. Old preparations, withdrawn candidates, source-key changes, cancelled sessions, expired attempts and competing applies cannot win with stale state.
+
+Success follows durable commit. A lost response is reconciled through the Connection's public applied digest/revision; a repeat stale apply cannot repeat publication. Safe failures retain the old applied setup and dashboard input. Provider consent/registration can have external effects and are not rolled back.
+
+## Verification record
+
+The approved seam is built server/CLI, temporary durable installations, real Owner/browser/profile management and consumer MCP requests, signed mutable catalogs and separate MCP/OpenAPI/OAuth HTTP fixtures. No private database-row assertions, service mocks or production test hooks were added.
+
+TDD evidence is preserved in `/tmp/patchbay-t18-*.log`:
+
+- First fresh-worktree test hit missing build outputs (harness failure); the initial build resolved this.
+- The first static fixture reused revision 1 with changed bytes and correctly hit catalog replay protection (harness failure). Advancing fixture revisions reached the behavioral RED: the missing update-preview route returned HTML. `red1b.log` → `green1.log` (1 pass, 6.6 seconds).
+- OAuth RED rejected the missing candidate setup input; `red2.log` → `green2.log` (2 passes, 13.7 seconds).
+- Dashboard RED could not find the missing review action. A subsequent run caught duplicate error presentation; the form now owns that feedback. The hydrated failed-input journey passed in `focused4.log`.
+- `focused4.log`: 10/11 pass; the sole failure was a fixture PATCH including inspect-only fields. Corrected the fixture without loosening production validation.
+- `focused5.log`: 18/19 pass in 2.1 minutes. The apply-first final-DNS case failed its exact error-category assertion (`TOOL_UNAVAILABLE` versus the incorrectly expected fingerprint-specific category), before either zero-invocation assertion ran. Those assertions were unreached in this failed run. The expectation was corrected to the exact `TOOL_UNAVAILABLE` category, without weakening either zero-invocation assertion. Both failures remain in their original logs.
+- `red-guidance-metadata.log` then genuinely failed both newly added assertions: applied OAuth prompts retained old guidance, and an OpenAPI `info` title-only change was marked as execution. The fixes overlay the newly applied pin's guidance and compare bounded worker-produced consumed manifests at the same target revision.
+- `focused6.log`: all 19 cases pass in 2.2 minutes, including both final native handoff race orders and the actual apply-first zero-old/zero-new invocation assertions. This run predates only explicit authority pass-through/readable selector text and quota-count/input-error tightening.
+- Frozen install (`install.log`), typecheck (`type12.log`, 9/9), lint (`lint1.log`, 5/5) and build (`build7.log`, 5/5) pass. Checkpoint smoke `checkpoint-focused.log` passes static/browser, OAuth and OpenAPI cases (3/3, 24.4 seconds) after the authority/selector changes. The final quota-count/input-error tightening passes `type13.log` (9/9) and `checkpoint-smoke.log` (1/1, 7.6 seconds).
+- Full/cache gate and separate independent review results remain pending at this implementation checkpoint.
+
+## Developer visual QA
+
+Actual hydrated screenshots are selected from the test's `testInfo.outputPath` outputs: [desktop](qa/t18/provider-update-desktop.png), [mobile form](qa/t18/provider-update-mobile.png), and [mobile errors/actions](qa/t18/provider-update-mobile-actions.png). Actual inspection caught a raw serialized candidate value; the selector now displays the Provider/revision/setup and origin, with full exact provenance in the review. The 390×844 mobile form stays within the viewport, preserves the masked failed credential, scrolls to the reviewed diff/error and exposes the footer actions. This is developer QA, not H5 Owner acceptance.
+
+## Durable writers for D7 follow-up
+
+This inventory identifies existing writers extended by T18; it does not implement backup or restore.
+
+- `connection_update` insertion after preparation, encrypted with installation/purpose/Connection/attempt/authority/revision binding; expired-row cleanup occurs on preparation admission. A failed OAuth setup removes its newly created row.
+- `connection_update` deletion on explicit cancel and successful apply; Connection deletion cascades. Expiry/authority/revision checks make retained stale rows unusable.
+- `upstream_oauth_attempt.catalog_update_id` distinguishes candidate consent from ordinary reconnect. Existing start/complete mutate encrypted pending/consumed/staged state. Cancel removes the linked candidate attempt; existing expiry cleanup and Connection deletion remain in force.
+- Combined publication updates one `connection` and `connection_catalog`, invalidates that Connection's tool observations/classifications and discards its old OAuth attempts; a changed OAuth candidate also publishes its new encrypted `upstream_oauth_setup`. Existing refresh writes remain independent and their live material is preserved for unchanged bindings.
+- Owner session and Management Credential authority bindings are read and rechecked, with no new consumer authority or catalog ingestion path.
+
+## Limits
+
+Controlled fixture success is not real account eligibility, provider consent, client interoperability, cloud reachability, publication or Owner acceptance. Comprehensive packaged/retained-installation catalog/provider milestone coverage is batched by the root under the accepted verification cadence; this slice targets its schema/credential/publication risks through public restart and real file-size-limit tests.

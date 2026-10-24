@@ -75,6 +75,31 @@ export function ConnectionInspector({ id }: { id: string }) {
               endpoint.
             </p>
           )}
+          {connection.catalog && (
+            <section className="space-y-2 text-sm">
+              <h3 className="font-medium">Applied Provider Definition</h3>
+              <p className="break-all">
+                {connection.catalog.applied.origin} /{" "}
+                {connection.catalog.applied.providerId} r
+                {connection.catalog.applied.revision} ·{" "}
+                {connection.catalog.applied.digest}
+              </p>
+              {connection.catalog.pending && (
+                <p role="status">
+                  Pending provider change: r
+                  {connection.catalog.pending.revision} ·{" "}
+                  {connection.catalog.pending.status}. Applied setup remains
+                  active.
+                </p>
+              )}
+              <Button
+                variant="outline"
+                onClick={() => modals.replaceWithModal("catalogUpdate", { id })}
+              >
+                Review provider update
+              </Button>
+            </section>
+          )}
           <div>
             <h3 className="font-medium">Observed tools</h3>
             {connection.tools.length === 0 ? (

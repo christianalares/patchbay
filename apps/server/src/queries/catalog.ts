@@ -12,3 +12,18 @@ export function browse() {
     },
   });
 }
+
+export function updateAttempt(id: string, attemptId: string) {
+  return queryOptions({
+    queryKey: ["catalog", "updates", id, attemptId],
+    meta: { protected: true },
+    retry: false,
+    enabled: !!attemptId,
+    queryFn: async () => {
+      const response = await serverFns.catalog.updateAttempt({
+        data: { id, attemptId },
+      });
+      return unwrapOwnerResult(response);
+    },
+  });
+}

@@ -11,6 +11,7 @@ import { type QueryOutput, queryOptions } from "../../../queries";
 export const Route = createFileRoute("/_protected/connections/")({
   validateSearch: z.object({
     upstreamAttempt: z.uuid().optional(),
+    catalogUpdate: z.uuid().optional(),
     connection: z.uuid().optional(),
   }),
   component: Connections,
@@ -21,15 +22,30 @@ function Connections() {
   const navigate = Route.useNavigate();
   useEffect(() => {
     if (search.connection) {
-      modals.pushModal("upstreamOAuth", {
-        id: search.connection,
-        ...(search.upstreamAttempt
-          ? { attemptId: search.upstreamAttempt }
-          : {}),
-      });
+      if (search.catalogUpdate) {
+        modals.pushModal("catalogUpdate", {
+          id: search.connection,
+          attemptId: search.catalogUpdate,
+          ...(search.upstreamAttempt
+            ? { oauthAttemptId: search.upstreamAttempt }
+            : {}),
+        });
+      } else {
+        modals.pushModal("upstreamOAuth", {
+          id: search.connection,
+          ...(search.upstreamAttempt
+            ? { attemptId: search.upstreamAttempt }
+            : {}),
+        });
+      }
       void navigate({ search: {}, replace: true });
     }
-  }, [search.connection, search.upstreamAttempt, navigate]);
+  }, [
+    search.connection,
+    search.upstreamAttempt,
+    search.catalogUpdate,
+    navigate,
+  ]);
   const connectionsQuery = useQuery(queryOptions.connections.list());
   const providers = new Map<string, QueryOutput["connections"]["list"]>();
   for (const connection of connectionsQuery.data ?? []) {
@@ -110,6 +126,13 @@ function Connections() {
                                 <p className="mt-1 text-sm text-muted-foreground">
                                   {connection.credential.type}
                                 </p>
+                                {connection.catalog?.pending && (
+                                  <p className="mt-2 text-sm">
+                                    Pending Provider Definition r
+                                    {connection.catalog.pending.revision} ·{" "}
+                                    {connection.catalog.pending.status}
+                                  </p>
+                                )}
                                 <p className="mt-2 break-all text-xs text-muted-foreground">
                                   {connection.endpoint}
                                 </p>

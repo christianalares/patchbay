@@ -91,6 +91,12 @@ export const upstreamOAuthCompleteSchema = z.strictObject({
   query: z.string().max(8192),
 });
 export const upstreamOAuthPreviewSchema = z.strictObject({
+  catalogUpdateId: z.uuid().optional(),
+  binding: upstreamOAuthSetupSchema.omit({
+    clientSecret: true,
+    authorizationParameters: true,
+    ignoredCallbackParameters: true,
+  }),
   attemptId: z.uuid(),
   connectionId: z.uuid(),
   accountVerified: z.literal(false),

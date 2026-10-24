@@ -119,6 +119,7 @@ export function createOwnerAdapter(installation: Installation, origin: string) {
     }
     const proof = await readSessionProof(headers);
     const authority = {
+      updateBinding: JSON.stringify(ownerSession.sessionBinding(proof)),
       assert() {
         ownerSession.currentOwner(proof);
       },
@@ -139,6 +140,7 @@ export function createOwnerAdapter(installation: Installation, origin: string) {
     async authorize(headers: Headers) {
       const proof = await readSessionProof(headers);
       const authority = {
+        updateBinding: JSON.stringify(ownerSession.sessionBinding(proof)),
         assert() {
           ownerSession.currentOwner(proof);
         },
@@ -153,6 +155,7 @@ export function createOwnerAdapter(installation: Installation, origin: string) {
       const proof = await readSessionProof(headers);
       const browser = ownerSession.sessionBinding(proof);
       return {
+        updateBinding: JSON.stringify(browser),
         browser,
         assert() {
           ownerSession.currentOwner(proof);

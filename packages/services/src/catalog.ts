@@ -21,6 +21,7 @@ import {
   catalogEntry,
   emptyCatalog,
 } from "./catalog-state.js";
+import { createCatalogUpdateService } from "./catalog-updates.js";
 import {
   canonical,
   digest,
@@ -69,8 +70,13 @@ function publicProvider(provider: CatalogProvider) {
 export function createCatalogService(
   db: BetterSQLite3Database,
   development: boolean,
+  key: Buffer,
+  installationId: string,
   connections: ReturnType<
     typeof import("./connections.js").createConnectionService
+  >,
+  upstreamOAuth: ReturnType<
+    typeof import("./upstream-oauth.js").createUpstreamOAuthService
   >,
 ) {
   let state = db.select().from(catalogState).get()?.value ?? emptyCatalog();
@@ -525,7 +531,53 @@ export function createCatalogService(
       ),
     };
   }
+  const updates = createCatalogUpdateService(
+    db,
+    key,
+    installationId,
+    connections,
+    (authority, input) => {
+      const {
+        id: _id,
+        connectionRevision: _revision,
+        replaceCredential: _replacement,
+        ...selection
+      } = input;
+      const reviewed = createPreview(authority, selection);
+      const { provider } = select(selection, selection.acknowledgeStale);
+      if (!provider.definition) {
+        throw failure("CATALOG_INCOMPATIBLE");
+      }
+      const {
+        oauth: _oauth,
+        account: _account,
+        resource: _resource,
+        ...resolved
+      } = reviewed.resolved;
+      return {
+        resolved,
+        stale: reviewed.stale,
+        sourceGeneration: reviewed.sourceGeneration,
+        snapshot: {
+          origin: selection.origin,
+          providerId: selection.providerId,
+          revision: selection.revision,
+          digest: selection.digest,
+          setupId: selection.setupId,
+          account: selection.account,
+          resource: selection.resource,
+          definition: provider.definition,
+          definitionJson: provider.definitionJson,
+          sourceGeneration: reviewed.sourceGeneration,
+          provenance: provider.provenance,
+        },
+      };
+    },
+    upstreamOAuth,
+    shutdown.signal,
+  );
   return {
+    ...updates,
     async initialize() {
       const signal = AbortSignal.any([
         shutdown.signal,

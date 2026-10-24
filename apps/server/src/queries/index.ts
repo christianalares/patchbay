@@ -23,7 +23,10 @@ export const queryOptions = {
   owner: { current },
 };
 export type QueryInput = {
-  catalog: { browse: Parameters<typeof catalog.browse> };
+  catalog: {
+    browse: Parameters<typeof catalog.browse>;
+    updateAttempt: Parameters<typeof catalog.updateAttempt>;
+  };
   upstreamOAuth: {
     preview: Parameters<typeof upstreamOAuth.preview>;
     guidance: Parameters<typeof upstreamOAuth.guidance>;
@@ -48,6 +51,9 @@ export type QueryInput = {
 export type QueryOutput = {
   catalog: {
     browse: ReturnType<typeof catalog.browse>["queryKey"][typeof dataTagSymbol];
+    updateAttempt: ReturnType<
+      typeof catalog.updateAttempt
+    >["queryKey"][typeof dataTagSymbol];
   };
   upstreamOAuth: {
     guidance: ReturnType<

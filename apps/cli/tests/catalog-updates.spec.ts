@@ -1,0 +1,1005 @@
+import { catalogHarness, definition } from "./catalog.js";
+import { expect, test } from "./installation.js";
+import { upstreamFixture } from "./upstream.js";
+
+test("Owner prepares an exact endpoint update with fresh credentials and applies Work only", async ({
+  installation,
+  page,
+}, testInfo) => {
+  const app = await catalogHarness(installation);
+  const old = await upstreamFixture();
+  const next = await upstreamFixture();
+  try {
+    const original = {
+      ...definition("notes", 2, old.endpoint),
+      setups: [
+        {
+          ...definition().setups[0],
+          target: { url: old.endpoint, protocolVersion: "2026-07-28" },
+          authentication: { type: "bearer" },
+        },
+      ],
+    };
+    app.source.snapshot(42, [original]);
+    expect((await app.refresh()).status).toBe(200);
+    const selected = (await app.request()).body.providers.find(
+      (p: { providerId: string }) => p.providerId === "notes",
+    );
+    const selection = {
+      origin: selected.origin,
+      providerId: "notes",
+      revision: selected.revision,
+      digest: selected.digest,
+      setupId: "remote",
+      network: "internal",
+      allowPlaintextCredentials: true,
+      acknowledgeStale: false,
+      account: "Unverified Work",
+      resource: "Work notes",
+    };
+    async function create(name: string, secret: string) {
+      const input = { ...selection, name, secret };
+      const preview = await app.request("/create/preview", input);
+      const result = await app.request("/create", {
+        ...input,
+        confirmation: preview.body.confirmation,
+      });
+      expect(result.status).toBe(200);
+      return result.body;
+    }
+    const work = await create("Work", "work-old-secret-canary");
+    const personal = await create("Private", "private-secret-canary");
+    const call = async (id: string, suffix = "", input?: unknown) => {
+      const response = await fetch(
+        `${installation.url}/api/management/v1/connections/${id}${suffix}`,
+        {
+          method: input === undefined ? "GET" : "POST",
+          headers: app.headers,
+          ...(input === undefined ? {} : { body: JSON.stringify(input) }),
+        },
+      );
+      return { status: response.status, body: await response.json() };
+    };
+    expect((await call(work.id, "/probe", {})).status).toBe(200);
+    expect((await call(personal.id, "/probe", {})).status).toBe(200);
+    const updated = {
+      ...original,
+      revision: 3,
+      setups: [
+        {
+          ...original.setups[0],
+          target: { url: next.endpoint, protocolVersion: "2026-07-28" },
+        },
+      ],
+    };
+    app.source.snapshot(43, [updated]);
+    expect((await app.refresh()).status).toBe(200);
+    const candidate = (await app.request()).body.providers.find(
+      (p: { providerId: string }) => p.providerId === "notes",
+    );
+    const input = {
+      ...selection,
+      id: work.id,
+      connectionRevision: work.revision,
+      revision: candidate.revision,
+      digest: candidate.digest,
+      name: "Work",
+    };
+    const preview = await app.request("/update/preview", input);
+    expect(preview.status, JSON.stringify(preview.body)).toBe(200);
+    expect(preview.body).toMatchObject({
+      connectionId: work.id,
+      connectionRevision: work.revision,
+      applied: { digest: selected.digest },
+      candidate: { digest: candidate.digest },
+      changes: { execution: true, credentialBinding: true },
+    });
+    expect(next.calls).toHaveLength(0);
+    const missing = await app.request("/update/prepare", {
+      ...input,
+      confirmation: preview.body.confirmation,
+    });
+    expect(missing.body.error.code).toBe("CREDENTIAL_REQUIRED");
+    expect(next.calls).toHaveLength(0);
+    next.controls.mode = "unauthorized";
+    const failed = await app.request("/update/prepare", {
+      ...input,
+      confirmation: preview.body.confirmation,
+      secret: "work-new-secret-canary",
+    });
+    expect(failed.status).not.toBe(200);
+    expect((await call(work.id)).body.catalog.applied.digest).toBe(
+      selected.digest,
+    );
+    expect((await call(work.id, "/probe", {})).status).toBe(200);
+    await page.context().addCookies(
+      app.cookie.split("; ").map((entry) => {
+        const separator = entry.indexOf("=");
+        return {
+          name: entry.slice(0, separator),
+          value: entry.slice(separator + 1),
+          url: installation.url,
+        };
+      }),
+    );
+    await page.goto(`${installation.url}/connections`);
+    await page
+      .getByRole("button", { name: "Inspect Work", exact: true })
+      .click();
+    await page
+      .getByRole("button", { name: "Review provider update", exact: true })
+      .click();
+    await expect(page.getByLabel("Provider candidate and setup")).toContainText(
+      "Example Notes",
+    );
+    await page
+      .getByLabel("Credential (protected input; optional for no auth or OAuth)")
+      .fill("work-new-secret-canary");
+    await page
+      .getByRole("button", { name: "Review exact update", exact: true })
+      .click();
+    await expect(
+      page.getByText("Reviewed provider update", { exact: true }),
+    ).toBeVisible();
+    await page
+      .getByRole("button", { name: "Prepare update", exact: true })
+      .click();
+    await expect(
+      page.getByRole("alert").filter({ hasText: /credential|upstream/i }),
+    ).toBeVisible();
+    await expect(
+      page.getByLabel(
+        "Credential (protected input; optional for no auth or OAuth)",
+      ),
+    ).toHaveValue("work-new-secret-canary");
+    await page.getByRole("dialog").evaluate((element) => {
+      element.scrollTop = 0;
+    });
+    await page.screenshot({
+      path: testInfo.outputPath("provider-update-desktop.png"),
+      fullPage: true,
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole("dialog").evaluate((element) => {
+      element.scrollTop = 0;
+    });
+    await page.screenshot({
+      path: testInfo.outputPath("provider-update-mobile.png"),
+      fullPage: true,
+    });
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await page
+      .getByRole("button", { name: "Close review", exact: true })
+      .scrollIntoViewIfNeeded();
+    await page.screenshot({
+      path: testInfo.outputPath("provider-update-mobile-actions.png"),
+      fullPage: true,
+    });
+    await page
+      .getByRole("button", { name: "Close review", exact: true })
+      .click();
+    next.controls.mode = "normal";
+    const prepared = await app.request("/update/prepare", {
+      ...input,
+      confirmation: preview.body.confirmation,
+      secret: "work-new-secret-canary",
+    });
+    expect(prepared.status, JSON.stringify(prepared.body)).toBe(200);
+    expect((await call(work.id)).body.endpoint).toBe(old.endpoint);
+    const apply = {
+      id: work.id,
+      connectionRevision: work.revision,
+      attemptId: prepared.body.attemptId,
+      confirmation: preview.body.confirmation,
+      acknowledgeStale: false,
+      confirmUnverifiedAccount: true,
+    };
+    const applied = await app.request("/update/apply", apply);
+    expect(applied.status, JSON.stringify(applied.body)).toBe(200);
+    expect(applied.body.catalog.applied.digest).toBe(candidate.digest);
+    expect((await call(work.id, "/probe", {})).status).toBe(200);
+    expect((await call(personal.id, "/probe", {})).status).toBe(200);
+    expect((await call(personal.id)).body.catalog.applied.digest).toBe(
+      selected.digest,
+    );
+    expect(
+      next.calls.every(
+        (c) => c.authorization === "Bearer work-new-secret-canary" && !c.cookie,
+      ),
+    ).toBe(true);
+    expect(
+      old.calls.some((c) => c.authorization === "Bearer private-secret-canary"),
+    ).toBe(true);
+    expect((await app.request("/update/apply", apply)).body.error.code).toBe(
+      "CONNECTION_UPDATE_CONFLICT",
+    );
+    expect(
+      JSON.stringify([preview.body, prepared.body, applied.body]),
+    ).not.toContain("secret-canary");
+  } finally {
+    await app.close();
+    await old.close();
+    await next.close();
+  }
+});
+
+test("candidate OAuth consent stages a changed issuer/app/resource without replacing the applied grant", async ({
+  installation,
+}) => {
+  const { upstreamOAuthFixture } = await import("./upstream-oauth.js");
+  const { browserHeaders } = await import("./management.js");
+  const app = await catalogHarness(installation);
+  const next = await upstreamOAuthFixture();
+  let server = app.server;
+  try {
+    await server.stop();
+    server = installation.serve([
+      "--origin",
+      installation.url,
+      "--dev-consumer-oauth",
+      "--dev-catalog",
+      "--dev-upstream-oauth",
+    ]);
+    await server.ready();
+    const current = (await app.request()).body.providers.find(
+      (p: { providerId: string }) => p.providerId === "notes",
+    );
+    const input = {
+      origin: current.origin,
+      providerId: "notes",
+      revision: current.revision,
+      digest: current.digest,
+      setupId: "remote",
+      name: "Work OAuth",
+      network: "internal",
+      allowPlaintextCredentials: true,
+      acknowledgeStale: false,
+      account: "Unverified Work",
+      resource: "Work notes",
+    };
+    const initialPreview = await app.request("/create/preview", input);
+    const work = (
+      await app.request("/create", {
+        ...input,
+        confirmation: initialPreview.body.confirmation,
+      })
+    ).body;
+    const setup = next.setup("work");
+    const {
+      clientId: _client,
+      clientSecret: _secret,
+      metadataEndpoint: _meta,
+      resourceMetadataEndpoint: _resourceMeta,
+      ...publicSetup
+    } = setup;
+    const candidateDefinition = {
+      ...definition("notes", 2, next.resource.endpoint),
+      setups: [
+        {
+          ...definition().setups[0],
+          target: {
+            url: next.resource.endpoint,
+            protocolVersion: "2026-07-28",
+          },
+          authentication: {
+            type: "oauth-code",
+            setup: {
+              ...publicSetup,
+              authorizationEndpoint: setup.authorizationEndpoint.url,
+              tokenEndpoint: setup.tokenEndpoint.url,
+            },
+          },
+        },
+      ],
+    };
+    app.source.snapshot(42, [candidateDefinition]);
+    expect((await app.refresh()).status).toBe(200);
+    const candidate = (await app.request()).body.providers.find(
+      (p: { providerId: string }) => p.providerId === "notes",
+    );
+    const selection = {
+      ...input,
+      id: work.id,
+      connectionRevision: work.revision,
+      revision: candidate.revision,
+      digest: candidate.digest,
+    };
+    const preview = await app.request("/update/preview", selection);
+    expect(preview.status).toBe(200);
+    const started = await fetch(
+      `${installation.url}/api/management/v1/catalog/update/prepare`,
+      {
+        method: "POST",
+        headers: app.headers,
+        body: JSON.stringify({
+          ...selection,
+          confirmation: preview.body.confirmation,
+          oauthSetup: setup,
+        }),
+      },
+    );
+    const receipt = await started.json();
+    expect(started.status, JSON.stringify(receipt)).toBe(200);
+    expect(receipt.state).toBe("authorization-pending");
+    const flow = started.headers
+      .getSetCookie()
+      .map((c) => c.split(";")[0])
+      .join("; ");
+    const callback = await next.callback(
+      receipt.authorization.authorizationUrl,
+    );
+    expect((await fetch(callback)).status).toBe(200);
+    expect(next.traffic.filter((c) => c.path === "/token")).toHaveLength(0);
+    const headers = browserHeaders(installation.url, `${app.cookie}; ${flow}`);
+    const complete = await fetch(
+      `${callback.origin}${callback.pathname}/complete`,
+      {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ query: callback.search }),
+      },
+    );
+    const staged = await complete.json();
+    expect(complete.status, JSON.stringify(staged)).toBe(200);
+    expect(staged.catalogUpdateId).toBe(receipt.attemptId);
+    const inspect = async () => {
+      const response = await fetch(
+        `${installation.url}/api/management/v1/connections/${work.id}`,
+        { headers: app.headers },
+      );
+      return response.json();
+    };
+    expect((await inspect()).catalog.applied.digest).toBe(current.digest);
+    const applied = await fetch(
+      `${installation.url}/api/management/v1/catalog/update/apply`,
+      {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          id: work.id,
+          connectionRevision: work.revision,
+          attemptId: receipt.attemptId,
+          oauthAttemptId: staged.attemptId,
+          confirmation: preview.body.confirmation,
+          acknowledgeStale: false,
+          confirmUnverifiedAccount: true,
+        }),
+      },
+    );
+    const result = await applied.json();
+    expect(applied.status, JSON.stringify(result)).toBe(200);
+    expect(result.catalog.applied.digest).toBe(candidate.digest);
+    const probe = await fetch(
+      `${installation.url}/api/management/v1/connections/${work.id}/probe`,
+      { method: "POST", headers: app.headers, body: "{}" },
+    );
+    expect(probe.status).toBe(200);
+    expect(
+      next.resource.calls
+        .filter((c) => c.method === "tools/list")
+        .every((c) => c.authorization === "Bearer access-work-secret-canary"),
+    ).toBe(true);
+    expect(next.traffic.filter((c) => c.path === "/token")).toHaveLength(1);
+    expect(
+      JSON.stringify([preview.body, receipt, staged, result]),
+    ).not.toContain("secret-canary");
+  } finally {
+    await server.stop();
+    await app.close();
+    await next.close();
+  }
+});
+
+test("pure guidance retains tool approval while execution updates invalidate selection and Read-only without reviving old approvals", async ({
+  installation,
+  page,
+}) => {
+  const { updateHarness, updateRpc } = await import("./provider-updates.js");
+  const { controlledClient } = await import("./consumer-client.js");
+  const h = await updateHarness(installation);
+  const client = await controlledClient(installation.url);
+  try {
+    h.upstream.controls.tools = [
+      {
+        name: "search",
+        description: "Search records",
+        inputSchema: {
+          type: "object",
+          properties: { query: { type: "string" } },
+          required: ["query"],
+        },
+      },
+      {
+        name: "send",
+        description: "Send a record",
+        inputSchema: { type: "object" },
+      },
+    ];
+    await h.request(`connections/${h.work.id}/probe`, {});
+    const selected = await h.group("Selected consumers");
+    const readonly = await h.group("Read-only consumers");
+    await h.grant(selected, h.work.id, "selected");
+    await h.grant(readonly, h.work.id, "read-only");
+    const path = `access-groups/${selected.id}/grants/${h.work.id}/tools`;
+    const inventory = (await h.request(path)).body;
+    const tool = inventory.tools.find(
+      (t: { name: string }) => t.name === "search",
+    );
+    expect(
+      (
+        await h.request(
+          `${path}/${tool.id}`,
+          {
+            revision: inventory.revision,
+            definitionFingerprint: tool.fingerprint,
+            observationRevision: tool.observationRevision,
+            selected: true,
+          },
+          "PUT",
+        )
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await h.request(
+          `connections/${h.work.id}/tools/${tool.id}/classification`,
+          {
+            definitionFingerprint: tool.fingerprint,
+            observationRevision: tool.observationRevision,
+            classificationRevision: tool.classificationRevision,
+            classification: "read-only",
+          },
+          "PUT",
+        )
+      ).status,
+    ).toBe(200);
+    const tokens = await client.enroll(
+      page,
+      selected.resource,
+      selected.password,
+    );
+    const call = () =>
+      updateRpc(selected.resource, tokens.access_token, "patchbay.call", {
+        connectionId: h.work.id,
+        toolId: tool.id,
+        definitionFingerprint: tool.fingerprint,
+        arguments: { query: "approved" },
+      });
+    expect((await call()).result).toBeDefined();
+    await h.importRevision({
+      ...h.definitionValue,
+      summary: "New display guidance",
+      setups: h.definitionValue.setups.map((setup) => ({
+        ...setup,
+        guidance: {
+          prerequisites: [],
+          steps: [{ id: "read", text: "Review provider settings", values: [] }],
+        },
+      })),
+    });
+    const guidance = await h.stage();
+    expect(guidance.preview.changes.execution).toBe(false);
+    expect(
+      (await h.request("catalog/update/apply", guidance.apply)).status,
+    ).toBe(200);
+    expect((await call()).result).toBeDefined();
+    await h.importRevision({
+      ...h.definitionValue,
+      setups: h.definitionValue.setups.map((setup) => ({
+        ...setup,
+        target: { ...setup.target, protocolVersion: "2025-06-18" },
+      })),
+    });
+    const execution = await h.stage();
+    expect(execution.preview.changes.execution).toBe(true);
+    // A policy change made after review must survive publication.
+    const currentInventory = (await h.request(path)).body;
+    const blockedTool = currentInventory.tools.find(
+      (t: { name: string }) => t.name === "send",
+    );
+    expect(
+      (
+        await h.request(
+          `${path}/${blockedTool.id}`,
+          {
+            revision: currentInventory.revision,
+            definitionFingerprint: blockedTool.fingerprint,
+            observationRevision: blockedTool.observationRevision,
+            blocked: true,
+          },
+          "PUT",
+        )
+      ).status,
+    ).toBe(200);
+    expect(
+      (await h.request("catalog/update/apply", execution.apply)).status,
+    ).toBe(200);
+    const effects = h.upstream.sideEffects();
+    expect((await call()).error.data.code).toBe("TOOL_UNAVAILABLE");
+    expect(h.upstream.sideEffects()).toBe(effects);
+    expect((await h.request(`connections/${h.work.id}/probe`, {})).status).toBe(
+      200,
+    );
+    const changed = (await h.request(path)).body;
+    expect(changed.mode).toBe("selected");
+    expect(
+      changed.tools.find((t: { id: string }) => t.id === tool.id).selection
+        .state,
+    ).toBe("invalidated");
+    expect(
+      changed.tools.find((t: { id: string }) => t.id === blockedTool.id)
+        .blocked,
+    ).toBe(true);
+    const readInventory = (
+      await h.request(`access-groups/${readonly.id}/grants/${h.work.id}/tools`)
+    ).body;
+    expect(
+      readInventory.tools.find((t: { id: string }) => t.id === tool.id)
+        .classification.value,
+    ).toBe("unknown");
+    await h.importRevision(h.definitionValue);
+    const revert = await h.stage();
+    expect((await h.request("catalog/update/apply", revert.apply)).status).toBe(
+      200,
+    );
+    expect((await h.request(`connections/${h.work.id}/probe`, {})).status).toBe(
+      200,
+    );
+    expect((await call()).error.data.code).toBe("TOOL_UNAVAILABLE");
+    expect(
+      (await h.request(`connections/${h.personal.id}`)).body.catalog.applied
+        .revision,
+    ).toBe(1);
+  } finally {
+    await client.close();
+    await h.close();
+  }
+});
+
+for (const change of [
+  "Owner edit",
+  "candidate superseded",
+  "candidate withdrawn",
+  "cancelled",
+  "expired",
+] as const) {
+  test(`a ${change} defeats a held provider update without changing the applied snapshot`, async ({
+    installation,
+  }) => {
+    const { updateHarness } = await import("./provider-updates.js");
+    const h = await updateHarness(installation);
+    try {
+      const candidate = await h.importRevision({
+        ...h.definitionValue,
+        summary: "Pending guidance",
+      });
+      const staged = await h.stage();
+      if (change === "Owner edit") {
+        const current = (await h.request(`connections/${h.work.id}`)).body;
+        const {
+          catalog: _catalog,
+          credential: _credential,
+          id: _id,
+          tools: _tools,
+          ...settings
+        } = current;
+        expect(
+          (
+            await h.request(
+              `connections/${h.work.id}`,
+              {
+                ...settings,
+                credential: { type: "none" },
+                name: "Edited during review",
+              },
+              "PATCH",
+            )
+          ).status,
+        ).toBe(200);
+      } else if (change === "candidate superseded") {
+        await h.importRevision({
+          ...h.definitionValue,
+          summary: "A different candidate",
+        });
+      } else if (change === "candidate withdrawn") {
+        // Withdrawal is performed below with the exact received local revision.
+      } else if (change === "cancelled") {
+        expect(
+          (
+            await h.request("catalog/update/cancel", {
+              id: h.work.id,
+              attemptId: staged.receipt.attemptId,
+            })
+          ).status,
+        ).toBe(200);
+      } else {
+        await installation.advanceClock(600_001);
+      }
+      if (change === "candidate withdrawn") {
+        expect(
+          (
+            await h.request("catalog/local/withdraw", {
+              providerId: candidate.providerId,
+              revision: candidate.revision,
+            })
+          ).status,
+        ).toBe(200);
+      }
+      const applied = await h.request("catalog/update/apply", staged.apply);
+      expect(applied.status).not.toBe(200);
+      expect(applied.body.error.message).toMatch(
+        /refresh|expired|unavailable|changed/i,
+      );
+      const current = (await h.request(`connections/${h.work.id}`)).body;
+      expect(current.catalog.applied.digest).toBe(
+        h.work.catalog.applied.digest,
+      );
+      expect(
+        (await h.request(`connections/${h.work.id}/probe`, {})).status,
+      ).toBe(200);
+    } finally {
+      await h.close();
+    }
+  });
+}
+
+test("two explicit applies have one winner and a post-review policy removal remains removed", async ({
+  installation,
+}) => {
+  const { updateHarness } = await import("./provider-updates.js");
+  const h = await updateHarness(installation);
+  try {
+    const group = await h.group("Live policies");
+    await h.grant(group, h.work.id);
+    await h.importRevision({
+      ...h.definitionValue,
+      summary: "Pending guidance",
+    });
+    const first = await h.stage();
+    const second = await h.stage();
+    const policy = (await h.request(`access-groups/${group.id}`)).body;
+    expect(
+      (
+        await h.request(
+          `access-groups/${group.id}/grants/${h.work.id}`,
+          { revision: policy.revision },
+          "DELETE",
+        )
+      ).status,
+    ).toBe(200);
+    const results = await Promise.all([
+      h.request("catalog/update/apply", first.apply),
+      h.request("catalog/update/apply", second.apply),
+    ]);
+    expect(results.map((r) => r.status).filter((s) => s === 200)).toHaveLength(
+      1,
+    );
+    expect((await h.request(`access-groups/${group.id}`)).body.grants).toEqual(
+      [],
+    );
+    expect((await h.request(`connections/${h.work.id}`)).body.revision).toBe(
+      h.work.revision + 1,
+    );
+  } finally {
+    await h.close();
+  }
+});
+
+test("remote profile CLI reviews, prepares and applies the same exact revision while another Owner session cannot borrow it", async ({
+  installation,
+}) => {
+  const { join } = await import("node:path");
+  const { issue } = await import("./management.js");
+  const { updateHarness } = await import("./provider-updates.js");
+  const h = await updateHarness(installation);
+  try {
+    const credential = await issue(installation.url, h.cookie);
+    const cliDir = join(installation.directory, "cli");
+    const login = await installation
+      .launch(
+        [
+          "auth",
+          "login",
+          "--url",
+          installation.url,
+          "--profile",
+          "updates",
+          "--cli-dir",
+          cliDir,
+          "--token-stdin",
+          "--json",
+        ],
+        false,
+        credential.token,
+      )
+      .result();
+    expect(login.code, login.stderr).toBe(0);
+    const candidate = await h.importRevision({
+      ...h.definitionValue,
+      summary: "Remote reviewed guidance",
+    });
+    const input = h.selection(h.work, candidate);
+    async function command(operation: string, value: unknown) {
+      const result = await installation
+        .launch(
+          [
+            "catalog",
+            operation,
+            "--profile",
+            "updates",
+            "--cli-dir",
+            cliDir,
+            "--input-stdin",
+            "--json",
+          ],
+          false,
+          JSON.stringify(value),
+        )
+        .result();
+      expect(result.code, result.stderr).toBe(0);
+      expect(result.stdout + result.stderr).not.toContain(credential.token);
+      return JSON.parse(result.stdout);
+    }
+    const preview = await command("update-preview", input);
+    expect(preview.connectionId).toBe(h.work.id);
+    const prepared = await command("update-prepare", {
+      ...input,
+      confirmation: preview.confirmation,
+    });
+    const apply = {
+      id: h.work.id,
+      connectionRevision: h.work.revision,
+      attemptId: prepared.attemptId,
+      confirmation: preview.confirmation,
+      acknowledgeStale: false,
+      confirmUnverifiedAccount: true,
+    };
+    expect((await h.request("catalog/update/apply", apply)).status).not.toBe(
+      200,
+    );
+    const applied = await command("update-apply", apply);
+    expect(applied.catalog.applied.digest).toBe(candidate.digest);
+  } finally {
+    await h.close();
+  }
+});
+
+test("current source trust and candidate generation are rechecked and switching to a local fork requires its own apply", async ({
+  installation,
+}) => {
+  const { updateHarness } = await import("./provider-updates.js");
+  const { catalogKey } = await import("./catalog.js");
+  const h = await updateHarness(installation);
+  try {
+    h.source.snapshot(42, [definition("notes", 2, h.upstream.endpoint)]);
+    expect((await h.refresh()).status).toBe(200);
+    const sourceProvider = (await h.request("catalog")).body.providers.find(
+      (p: { providerId: string; origin: string }) =>
+        p.providerId === "notes" && p.origin !== "local",
+    );
+    const current = (await h.request(`connections/${h.work.id}`)).body;
+    const selection = {
+      ...h.selection(current, sourceProvider),
+      origin: sourceProvider.origin,
+    };
+    const preview = await h.request("catalog/update/preview", selection);
+    const prepared = await h.request("catalog/update/prepare", {
+      ...selection,
+      confirmation: preview.body.confirmation,
+    });
+    expect(prepared.status, JSON.stringify(prepared.body)).toBe(200);
+    const apply = {
+      id: h.work.id,
+      connectionRevision: current.revision,
+      attemptId: prepared.body.attemptId,
+      confirmation: preview.body.confirmation,
+      acknowledgeStale: false,
+      confirmUnverifiedAccount: true,
+    };
+    const fork = await h.request("catalog/local/fork", {
+      origin: sourceProvider.origin,
+      providerId: sourceProvider.providerId,
+      revision: sourceProvider.revision,
+      digest: sourceProvider.digest,
+    });
+    expect(fork.status).toBe(200);
+    const replacement = catalogKey();
+    await h.configure({
+      ...h.configuration,
+      publicKeys: [replacement.publicKey],
+    });
+    expect(
+      (await h.request("catalog/update/apply", apply)).body.error.code,
+    ).toBe("CATALOG_UNTRUSTED");
+    expect(
+      (await h.request(`connections/${h.work.id}`)).body.catalog.applied.origin,
+    ).toBe("local");
+    const local = await h.stage(current, fork.body);
+    expect((await h.request("catalog/update/apply", local.apply)).status).toBe(
+      200,
+    );
+    expect(
+      (await h.request(`connections/${h.work.id}`)).body.catalog.applied
+        .providerId,
+    ).toBe(fork.body.providerId);
+    expect(
+      (await h.request(`connections/${h.personal.id}`)).body.catalog.applied
+        .providerId,
+    ).toBe(h.personal.catalog.applied.providerId);
+  } finally {
+    await h.close();
+  }
+});
+
+test("a failed durable publication leaves the old applied digest recoverable after restart", async ({
+  installation,
+}) => {
+  const { tryCatch } = await import("@patchbay/utils");
+  const { updateHarness } = await import("./provider-updates.js");
+  const h = await updateHarness(installation);
+  let server = h.server;
+  const flags = [
+    "--origin",
+    installation.url,
+    "--dev-consumer-oauth",
+    "--dev-catalog",
+  ];
+  try {
+    await h.importRevision({
+      ...h.definitionValue,
+      setups: h.definitionValue.setups.map((s) => ({
+        ...s,
+        guidance: {
+          prerequisites: [],
+          steps: Array.from({ length: 32 }, (_, i) => ({
+            id: `step-${i}`,
+            text: "x".repeat(2000),
+            values: [],
+          })),
+        },
+      })),
+    });
+    const staged = await h.stage();
+    await server.stop();
+    server = installation.serve(flags, 32);
+    await server.ready();
+    const [error, response] = await tryCatch(() =>
+      h.request("catalog/update/apply", staged.apply),
+    );
+    expect(error !== null || response?.status !== 200).toBe(true);
+    await server.stop();
+    server = installation.serve(flags);
+    await server.ready();
+    const current = (await h.request(`connections/${h.work.id}`)).body;
+    expect(current.catalog.applied.digest).toBe(h.work.catalog.applied.digest);
+    expect(current.revision).toBe(h.work.revision);
+    expect((await h.request(`connections/${h.work.id}/probe`, {})).status).toBe(
+      200,
+    );
+    expect((await h.request("catalog/update/apply", staged.apply)).status).toBe(
+      200,
+    );
+  } finally {
+    await server.stop();
+    await h.close();
+  }
+});
+
+test("unsupported candidate tool schemas fail preparation and the applied setup remains callable", async ({
+  installation,
+}) => {
+  const { updateHarness } = await import("./provider-updates.js");
+  const h = await updateHarness(installation);
+  try {
+    const candidate = await h.importRevision({
+      ...h.definitionValue,
+      summary: "Candidate guidance",
+    });
+    const input = h.selection(h.work, candidate);
+    const preview = await h.request("catalog/update/preview", input);
+    h.upstream.controls.tools = [
+      { name: "search", inputSchema: { type: "string", pattern: "(a+)+$" } },
+    ];
+    const prepared = await h.request("catalog/update/prepare", {
+      ...input,
+      confirmation: preview.body.confirmation,
+    });
+    expect(prepared.status, JSON.stringify(prepared.body)).not.toBe(200);
+    expect(prepared.body.error.message).toMatch(/schema|supported|candidate/i);
+    delete h.upstream.controls.tools;
+    expect((await h.request(`connections/${h.work.id}/probe`, {})).status).toBe(
+      200,
+    );
+    expect(
+      (await h.request(`connections/${h.work.id}`)).body.catalog.applied.digest,
+    ).toBe(h.work.catalog.applied.digest);
+  } finally {
+    await h.close();
+  }
+});
+
+test("Owner logout invalidates a prepared update and a new session cannot adopt it", async ({
+  installation,
+}) => {
+  const { updateHarness } = await import("./provider-updates.js");
+  const { login, browserHeaders } = await import("./management.js");
+  const h = await updateHarness(installation);
+  try {
+    await h.importRevision({ ...h.definitionValue, summary: "Held review" });
+    const staged = await h.stage();
+    const logout = await fetch(`${installation.url}/api/auth/sign-out`, {
+      method: "POST",
+      headers: h.headers,
+      body: "{}",
+    });
+    expect(logout.status).toBe(200);
+    expect((await h.request("catalog/update/apply", staged.apply)).status).toBe(
+      401,
+    );
+    const cookie = await login(installation.url);
+    const headers = browserHeaders(installation.url, cookie);
+    const rejected = await fetch(
+      `${installation.url}/api/management/v1/catalog/update/apply`,
+      { method: "POST", headers, body: JSON.stringify(staged.apply) },
+    );
+    expect(rejected.status).not.toBe(200);
+    const current = await fetch(
+      `${installation.url}/api/management/v1/connections/${h.work.id}`,
+      { headers },
+    );
+    expect((await current.json()).catalog.applied.digest).toBe(
+      h.work.catalog.applied.digest,
+    );
+  } finally {
+    await h.close();
+  }
+});
+
+test("preparation cancellation and shutdown release bounded discovery without publishing an update", async ({
+  installation,
+}) => {
+  const { tryCatch } = await import("@patchbay/utils");
+  const { updateHarness } = await import("./provider-updates.js");
+  const h = await updateHarness(installation);
+  try {
+    const candidate = await h.importRevision({
+      ...h.definitionValue,
+      summary: "Held discovery",
+    });
+    const input = h.selection(h.work, candidate);
+    const preview = await h.request("catalog/update/preview", input);
+    h.upstream.controls.holdList = true;
+    const controller = new AbortController();
+    const preparing = tryCatch(() =>
+      fetch(`${installation.url}/api/management/v1/catalog/update/prepare`, {
+        method: "POST",
+        headers: h.headers,
+        signal: controller.signal,
+        body: JSON.stringify({
+          ...input,
+          confirmation: preview.body.confirmation,
+        }),
+      }),
+    );
+    await expect
+      .poll(
+        () => h.upstream.calls.filter((c) => c.method === "tools/list").length,
+      )
+      .toBe(1);
+    controller.abort();
+    expect((await preparing)[0]).not.toBeNull();
+    const stopping = performance.now();
+    await h.server.stop();
+    expect(performance.now() - stopping).toBeLessThan(6500);
+    h.upstream.release();
+    h.upstream.controls.holdList = false;
+    const server = h.serve();
+    await server.ready();
+    const current = (await h.request(`connections/${h.work.id}`)).body;
+    expect(current.catalog.applied.digest).toBe(h.work.catalog.applied.digest);
+    await server.stop();
+  } finally {
+    h.upstream.release();
+    await h.close();
+  }
+});

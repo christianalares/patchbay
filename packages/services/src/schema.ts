@@ -259,6 +259,7 @@ export const upstreamOAuthSetup = sqliteTable("upstream_oauth_setup", {
   encrypted: text().notNull(),
 });
 export const upstreamOAuthAttempt = sqliteTable("upstream_oauth_attempt", {
+  catalogUpdateId: text("catalog_update_id"),
   id: text().primaryKey(),
   connectionId: text("connection_id")
     .notNull()
@@ -293,4 +294,15 @@ export const connectionCatalog = sqliteTable("connection_catalog", {
   snapshot: text({ mode: "json" })
     .$type<import("./catalog-state.js").CatalogPin>()
     .notNull(),
+});
+
+export const connectionUpdate = sqliteTable("connection_update", {
+  id: text().primaryKey(),
+  connectionId: text("connection_id")
+    .notNull()
+    .references(() => connection.id, { onDelete: "cascade" }),
+  connectionRevision: integer("connection_revision").notNull(),
+  authorityBinding: text("authority_binding").notNull(),
+  expiresAt: integer("expires_at").notNull(),
+  encrypted: text().notNull(),
 });

@@ -28,6 +28,7 @@ async function main() {
     process.stdout.write(`Patchbay — start and inspect one installation
 
   patchbay catalog list|source-preview|source-set|refresh|create-preview|create|fork|withdraw --profile NAME [--input-stdin] [--json]
+  patchbay catalog update-preview|update-prepare|update-apply|update-cancel --profile NAME --input-stdin [--json]
   patchbay catalog import --profile NAME --document PATH [--id LOCAL_UUID --revision N] [--json]
   patchbay activity list --profile NAME [--group-id UUID] [--authorization-id ID] [--connection-id UUID] [--tool-id UUID] [--correlation-id UUID] [--outcome CATEGORY] [--from ISO_UTC] [--to ISO_UTC] [--limit 1-100] [--cursor CURSOR] [--json]
   patchbay serve [--data-dir PATH] [--host HOST] [--port PORT] [--origin URL] [--dev-consumer-oauth] [--dev-upstream-oauth] [--dev-catalog]

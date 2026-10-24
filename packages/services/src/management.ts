@@ -86,6 +86,13 @@ export function createManagementService(
         .where(eq(managementCredential.id, id))
         .run();
       const authority = {
+        updateBinding: JSON.stringify([
+          "management",
+          saved.id,
+          saved.ownerId,
+          saved.ownerGeneration,
+          saved.authorityEpoch,
+        ]),
         assert() {
           assert();
         },

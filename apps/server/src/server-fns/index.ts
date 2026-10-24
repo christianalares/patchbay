@@ -19,6 +19,7 @@ import {
   catalogSourcePreviewSchema,
   catalogSourceSchema,
   catalogSourceWriteSchema,
+  catalogUpdateFormSchema,
   clientAuthorizationRevokeSchema,
   connectionEditSchema,
   connectionFormSchema,
@@ -64,6 +65,7 @@ export const serverFns = {
 
 export const inputValidators = {
   catalog: {
+    updateForm: catalogUpdateFormSchema,
     createForm: catalogCreateFormSchema,
     source: catalogSourceSchema,
     sourcePreview: catalogSourcePreviewSchema,
