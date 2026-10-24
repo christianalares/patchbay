@@ -1546,10 +1546,10 @@ dns.lookup = async (hostname, options) => {
         arguments: { query: "safe" },
       },
     );
-    const fileContents18 = await readFile(counter, "utf8");
     await expect
       .poll(async () => {
-        return Number(fileContents18);
+        const resolutions = await readFile(counter, "utf8");
+        return Number(resolutions);
       })
       .toBe(4);
     expect(

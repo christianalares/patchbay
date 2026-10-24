@@ -47,7 +47,6 @@ export function UpstreamOAuthManager({
     connectionQuery.error ??
     setupQuery.error ??
     (attemptId ? previewQuery.error : null) ??
-    configureMutation.error ??
     startMutation.error ??
     confirmMutation.error ??
     cancelMutation.error ??
@@ -176,7 +175,7 @@ export function UpstreamOAuthManager({
             id="upstream-oauth-setup"
             defaults={defaults}
             pending={pending}
-            error={undefined}
+            error={configureMutation.error?.message}
             onSubmit={({ setupJson }) => {
               const value: unknown = JSON.parse(setupJson);
               const configured =

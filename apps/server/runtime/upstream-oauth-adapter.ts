@@ -29,7 +29,7 @@ export function createUpstreamOAuthAdapter(
     const result = await lifecycle.complete(
       authority,
       c.req.param("binding"),
-      c.req.header("cookie") ?? "",
+      flowBindings(c.req.header("cookie") ?? ""),
       origin,
       dev,
       input,
@@ -45,7 +45,7 @@ export function createUpstreamOAuthAdapter(
           authority,
           c.req.param("id"),
           c.req.param("attemptId"),
-          c.req.header("cookie") ?? "",
+          flowBindings(c.req.header("cookie") ?? ""),
         ),
       );
     },
@@ -65,12 +65,15 @@ export function createUpstreamOAuthAdapter(
       const authority = await owner.authorizeUpstream(c.req.raw.headers);
       if (operation === "start") {
         const result = await lifecycle.start(authority, origin, dev, data);
-        c.header("Set-Cookie", result.cookie);
+        c.header(
+          "Set-Cookie",
+          `${flowCookiePrefix}${result.receipt.attemptId}=${result.flowProof}; HttpOnly; SameSite=Lax; Path=/api/; Max-Age=600${origin.startsWith("https:") ? "; Secure" : ""}`,
+        );
         return c.json(result.receipt);
       }
       const result = await lifecycle.confirm(
         authority,
-        c.req.header("cookie") ?? "",
+        flowBindings(c.req.header("cookie") ?? ""),
         data,
       );
       return c.json(result);
@@ -106,4 +109,21 @@ async function jsonInput(request: Request) {
     throw new OperationError("INPUT_INVALID", "Submit a valid JSON object.");
   }
   return input;
+}
+
+const flowCookiePrefix = "patchbay-upstream-";
+function flowBindings(header: string) {
+  const bindings = new Map<string, string[]>();
+  for (const entry of header.split(";")) {
+    const delimiter = entry.indexOf("=");
+    const name = entry.slice(0, delimiter).trim();
+    if (delimiter < 0 || !name.startsWith(flowCookiePrefix)) {
+      continue;
+    }
+    const attemptId = name.slice(flowCookiePrefix.length);
+    const values = bindings.get(attemptId) ?? [];
+    values.push(entry.slice(delimiter + 1).trim());
+    bindings.set(attemptId, values);
+  }
+  return bindings;
 }

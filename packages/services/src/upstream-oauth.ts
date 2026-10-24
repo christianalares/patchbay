@@ -139,7 +139,7 @@ export function createUpstreamOAuthService(
   function currentAttempt(
     authority: UpstreamOwnerAuthority,
     id: string,
-    cookies: string,
+    flowBindings: ReadonlyMap<string, readonly string[]>,
     status: string,
   ) {
     authority.assert();
@@ -149,14 +149,7 @@ export function createUpstreamOAuthService(
       .where(eq(upstreamOAuthAttempt.id, id))
       .get();
     const browser = authority.browser;
-    const cookie = cookies
-      .split(";")
-      .map((entry) => {
-        return entry.trim();
-      })
-      .filter((entry) => {
-        return entry.startsWith(`${cookieName(id)}=`);
-      });
+    const proofs = flowBindings.get(id) ?? [];
     if (
       !saved ||
       saved.status !== status ||
@@ -165,9 +158,8 @@ export function createUpstreamOAuthService(
       saved.ownerGeneration !== browser.generation ||
       saved.sessionId !== browser.sessionId ||
       saved.authorityEpoch !== browser.epoch ||
-      cookie.length !== 1 ||
-      digest(cookie[0]?.slice(cookieName(id).length + 1) ?? "") !==
-        saved.flowDigest ||
+      proofs.length !== 1 ||
+      digest(proofs[0] ?? "") !== saved.flowDigest ||
       setupRow(saved.connectionId).generation !== saved.setupGeneration
     ) {
       throw callbackFailed();
@@ -516,14 +508,14 @@ export function createUpstreamOAuthService(
             authorizationUrl: authorization.authorizationUrl.href,
             expiresAt,
           },
-          cookie: `${cookieName(attemptId)}=${flow}; HttpOnly; SameSite=Lax; Path=/api/; Max-Age=600${origin.startsWith("https:") ? "; Secure" : ""}`,
+          flowProof: flow,
         };
       });
     },
     async complete(
       authority: UpstreamOwnerAuthority,
       bindingId: string,
-      cookies: string,
+      flowBindings: ReadonlyMap<string, readonly string[]>,
       origin: string,
       dev: boolean,
       input: unknown,
@@ -546,7 +538,12 @@ export function createUpstreamOAuthService(
       if (!row || row.bindingId !== bindingId) {
         throw callbackFailed();
       }
-      const attempt = currentAttempt(authority, row.id, cookies, "pending");
+      const attempt = currentAttempt(
+        authority,
+        row.id,
+        flowBindings,
+        "pending",
+      );
       const payload = attemptPayloadSchema.parse(
         secrets.decrypt(
           `attempt:${row.id}`,
@@ -598,7 +595,7 @@ export function createUpstreamOAuthService(
         throw callbackFailed();
       }
       await coordinator.run(() => {
-        currentAttempt(authority, row.id, cookies, "pending");
+        currentAttempt(authority, row.id, flowBindings, "pending");
         db.update(upstreamOAuthAttempt)
           .set({ status: "consumed", encrypted: "" })
           .where(eq(upstreamOAuthAttempt.id, row.id))
@@ -623,7 +620,7 @@ export function createUpstreamOAuthService(
             "oauth",
             budget(),
             () => {
-              currentAttempt(authority, row.id, cookies, "consumed");
+              currentAttempt(authority, row.id, flowBindings, "consumed");
             },
           ),
         });
@@ -633,7 +630,7 @@ export function createUpstreamOAuthService(
         throw callbackFailed();
       }
       return coordinator.run(() => {
-        currentAttempt(authority, row.id, cookies, "consumed");
+        currentAttempt(authority, row.id, flowBindings, "consumed");
         db.update(upstreamOAuthAttempt)
           .set({
             status: "staged",
@@ -652,9 +649,9 @@ export function createUpstreamOAuthService(
       authority: UpstreamOwnerAuthority,
       id: string,
       attemptId: string,
-      cookies: string,
+      flowBindings: ReadonlyMap<string, readonly string[]>,
     ) {
-      const row = currentAttempt(authority, attemptId, cookies, "staged");
+      const row = currentAttempt(authority, attemptId, flowBindings, "staged");
       if (row.connectionId !== id) {
         throw callbackFailed();
       }
@@ -665,7 +662,7 @@ export function createUpstreamOAuthService(
     },
     async confirm(
       authority: UpstreamOwnerAuthority,
-      cookies: string,
+      flowBindings: ReadonlyMap<string, readonly string[]>,
       input: unknown,
     ) {
       const parsed = upstreamOAuthConfirmSchema.safeParse(input);
@@ -674,7 +671,12 @@ export function createUpstreamOAuthService(
       }
       return coordinator.run(() => {
         const { id, revision, attemptId } = parsed.data;
-        const attempt = currentAttempt(authority, attemptId, cookies, "staged");
+        const attempt = currentAttempt(
+          authority,
+          attemptId,
+          flowBindings,
+          "staged",
+        );
         if (
           attempt.connectionId !== id ||
           attempt.connectionRevision !== revision
@@ -809,9 +811,6 @@ export function createUpstreamOAuthService(
     acquire: credentials.acquire,
     profile: credentials.profile,
   };
-}
-export function cookieName(attemptId: string) {
-  return `patchbay-upstream-${attemptId}`;
 }
 function digest(value: string) {
   return createHash("sha256").update(value).digest("hex");

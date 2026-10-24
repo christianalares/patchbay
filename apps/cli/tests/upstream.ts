@@ -93,7 +93,8 @@ export async function upstreamFixture() {
 
     const heldAuthRejection = controls.heldAuthRejection;
     if (
-      heldAuthRejection?.authorization === request.headers.authorization &&
+      heldAuthRejection &&
+      heldAuthRejection.authorization === request.headers.authorization &&
       heldAuthRejection.method === message.method
     ) {
       await new Promise<void>((resolve) => {

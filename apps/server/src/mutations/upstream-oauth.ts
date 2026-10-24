@@ -9,25 +9,11 @@ import {
 } from "@patchbay/contracts";
 import { mutationOptions } from "@tanstack/react-query";
 import { upstreamOAuthRequest } from "../lib/upstream-oauth-client";
-import { queryOptions } from "../queries";
+import { connectionMutationDefaults } from "./connection-lifecycle";
 
-const defaults = {
-  gcTime: 0,
-  onSuccess: async (
-    _data: unknown,
-    _input: unknown,
-    _result: unknown,
-    context: import("@tanstack/react-query").MutationFunctionContext,
-  ) => {
-    await context.client.invalidateQueries(queryOptions.connections.list());
-    await context.client.invalidateQueries(
-      queryOptions.toolPolicies.inventory(),
-    );
-  },
-};
 export function start() {
   return mutationOptions({
-    ...defaults,
+    ...connectionMutationDefaults,
     mutationFn: ({ id, ...input }: typeof upstreamOAuthStartSchema._input) => {
       return upstreamOAuthRequest(
         id,
@@ -40,7 +26,7 @@ export function start() {
 }
 export function confirm() {
   return mutationOptions({
-    ...defaults,
+    ...connectionMutationDefaults,
     mutationFn: ({
       id,
       ...input
@@ -56,7 +42,7 @@ export function confirm() {
 }
 export function cancel() {
   return mutationOptions({
-    ...defaults,
+    ...connectionMutationDefaults,
     mutationFn: ({ id, ...input }: typeof upstreamOAuthCancelSchema._input) => {
       return upstreamOAuthRequest(
         id,
@@ -69,7 +55,7 @@ export function cancel() {
 }
 export function disconnect() {
   return mutationOptions({
-    ...defaults,
+    ...connectionMutationDefaults,
     mutationFn: ({ id, ...input }: typeof upstreamOAuthStartSchema._input) => {
       return upstreamOAuthRequest(
         id,

@@ -11,31 +11,14 @@ import {
   type openapiImportSchema,
 } from "@patchbay/contracts";
 import { tryCatch } from "@patchbay/utils";
-import {
-  type MutationFunctionContext,
-  mutationOptions,
-} from "@tanstack/react-query";
+import { mutationOptions } from "@tanstack/react-query";
 import { OwnerRequestError, unwrapOwnerResult } from "../lib/owner-client";
 import { queryOptions } from "../queries";
 import { serverFns } from "../server-fns";
+import { connectionMutationDefaults } from "./connection-lifecycle";
 
 const requestHeaders = {
   "X-Patchbay-Request": "1",
-};
-
-const mutationDefaults = {
-  gcTime: 0,
-  onSuccess: async (
-    _data: unknown,
-    _input: unknown,
-    _result: unknown,
-    context: MutationFunctionContext,
-  ) => {
-    await context.client.invalidateQueries(queryOptions.connections.list());
-    await context.client.invalidateQueries(
-      queryOptions.toolPolicies.inventory(),
-    );
-  },
 };
 
 async function connectionResult<T>(
@@ -47,7 +30,7 @@ async function connectionResult<T>(
 
 export function create() {
   return mutationOptions({
-    ...mutationDefaults,
+    ...connectionMutationDefaults,
     mutationFn: (input: typeof connectionSettingsSchema._input) => {
       return connectionResult(() => {
         return serverFns.connections.create({
@@ -61,7 +44,7 @@ export function create() {
 
 export function edit() {
   return mutationOptions({
-    ...mutationDefaults,
+    ...connectionMutationDefaults,
     mutationFn: (input: typeof connectionEditSchema._input) => {
       return connectionResult(() => {
         return serverFns.connections.edit({
@@ -75,7 +58,7 @@ export function edit() {
 
 export function probe() {
   return mutationOptions({
-    ...mutationDefaults,
+    ...connectionMutationDefaults,
     mutationFn: (input: typeof connectionIdSchema._input) => {
       return connectionResult(() => {
         return serverFns.connections.probe({
@@ -89,9 +72,9 @@ export function probe() {
 
 export function remove() {
   return mutationOptions({
-    ...mutationDefaults,
+    ...connectionMutationDefaults,
     onSuccess: async (data, input, result, context) => {
-      await mutationDefaults.onSuccess(data, input, result, context);
+      await connectionMutationDefaults.onSuccess(data, input, result, context);
       await context.client.invalidateQueries(queryOptions.accessGroups.list());
     },
     mutationFn: (input: typeof connectionRemoveSchema._input) => {
@@ -108,7 +91,7 @@ export function remove() {
 // Raw document intake has its own 4 MiB HTTP boundary; ordinary Start mutations stay at 16 KiB.
 export function importOpenapi() {
   return mutationOptions({
-    ...mutationDefaults,
+    ...connectionMutationDefaults,
     mutationFn: async (input: typeof openapiImportSchema._input) => {
       const response = await fetch(
         `/api/management/v1/connections/${encodeURIComponent(input.id)}/openapi?revision=${input.revision}`,
@@ -144,14 +127,14 @@ export function importOpenapi() {
 
 export function configureOAuth() {
   return mutationOptions({
-    ...mutationDefaults,
+    ...connectionMutationDefaults,
     mutationFn: (input: typeof upstreamOAuthConfigureSchema._input) => {
-      return connectionResult(() =>
-        serverFns.connections.configureOAuth({
+      return connectionResult(() => {
+        return serverFns.connections.configureOAuth({
           data: input,
           headers: requestHeaders,
-        }),
-      );
+        });
+      });
     },
   });
 }
