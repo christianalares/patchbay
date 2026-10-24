@@ -217,3 +217,64 @@ findings on either axis**. They performed no tests/builds/output mutations.
 Application, test and release inputs remain exactly that reviewed source; this
 follow-up record changes documentation only. The complete root `pnpm test`,
 including the cold/fresh-install cached-build regression, follows these reviews.
+
+## Final whole-repository gate
+
+On clean `09a09dcb26a7513701d8ec8472b98211638d3194`, with application, test
+and release inputs identical to reviewed `2d9848ebf4f4a249fa06d5b0139ab1714be51cee`,
+the complete root **`pnpm test` passed, exit 0**. All **234/234 public runtime
+cases passed in 20.0m**: the prior 221 plus all 13 Activity cases, with zero
+failures, skips or interruptions. Turbo reported six successful tasks, five
+prerequisite build cache hits and the actually executed test task (20m0.223s).
+The original policy, dispatch, revocation, reset, OAuth, management, Owner,
+recovery and installation checks passed alongside Activity, including the real
+60-second timeout and all existing controlled-clock/storage-failure cases.
+
+The same command then passed **`test:build-cache`, 1/1 in 26.240s**. All five
+build tasks reported **MISS** for the cold build and its public Owner journey
+passed; after a fresh frozen installation all five reported **HIT** and the
+restored-build public Owner journey passed. Zero cache failures, cancellations
+or skips. Total root command elapsed **1226.579842625 seconds**. Exact complete
+output is `/tmp/patchbay-t11-final-test.log` (48,263 bytes), SHA-256
+`e1d78fc01cade2d0b9e81392bc4fd54b0965c5163ee3f5eb77498af5791c57e4`.
+
+Final prerequisites ran sequentially before that gate:
+
+- `pnpm install --frozen-lockfile`: passed, 0.061s command elapsed; lockfile was
+  current, no fresh-install claim for this prerequisite.
+- `pnpm build`: passed, all five tasks restored from cache, 0.099s elapsed.
+- `pnpm typecheck`: passed, all nine tasks restored from cache, 0.104s elapsed.
+- `pnpm lint`: passed, fresh root Biome plus all five cached package tasks,
+  0.227s elapsed; existing nonfatal warning/informational diagnostics remain.
+
+Exact logs are `/tmp/patchbay-t11-final-{install,build,types,lint}.log`.
+`/tmp/patchbay-t11-final-timing.json` records actual command exits/wall times;
+SHA-256 `5adcdce810be0683c4108dd2637cb577e01d81265c635176a55286aaa6850cd4`.
+No test overlapped a build/type/cache-output mutation outside its own sequential
+prerequisites. No application, test, dependency, migration or release input changed
+after reviewed `2d9848e`; this final evidence append changes documentation only.
+
+Tested tree IDs are `apps:274c41ec3fe93d73c10c391b53ecdb2cd00e3ffa` and
+`packages:ee1d788f5fe583788553f70058331c9348b169df`. Both match the reviewed
+source exactly. Both inspected QA image hashes above still match. A process audit
+after the whole command exited found **zero checkout-owned Node/pnpm/Playwright/
+Turbo/runtime/cache-test processes**. Complete Markdown/newline/fence/local-target
+and baseline/working-tree whitespace checks passed before this evidence commit.
+Original RED failures and review findings/fixes remain preserved honestly.
+
+Ordered commits before this final documentation-only append:
+
+1. `39c0ac57ae256b2812d0f35930ef6a0e5f21215b` — metadata-only Activity service,
+   bounded public views/CLI/dashboard, retention, public RED/GREEN and QA.
+2. `2d9848ebf4f4a249fa06d5b0139ab1714be51cee` — both original review corrections,
+   known/newly-unavailable public RED/GREEN, startup ownership and original reports.
+3. `09a09dcb26a7513701d8ec8472b98211638d3194` — clear exact-delta follow-up
+   reports, documentation only.
+
+The final evidence commit's exact SHA is supplied in the root handoff to avoid a
+self-referential ID. Both review axes have zero outstanding findings. Root owns
+integration/push/PR/tracker, independent exact-package/T10-upgrade verification,
+release preservation, managed archival and the next approved issue. This worker
+did not push, publish, close issues, assemble a package or claim provider/client/
+platform/cloud/bot/Owner acceptance. This completes only #20's bounded slice;
+root continues the whole approved v1 graph.
