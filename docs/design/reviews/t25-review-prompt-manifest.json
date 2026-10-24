@@ -1,0 +1,63 @@
+{
+  "at": "2026-10-24T21:15:03.539570+00:00",
+  "cwd": "/Users/christian/.codex/worktrees/t25-docker/patchbay",
+  "baseline": "eed058ee76220eaf2548200bb03913d56baba2db",
+  "checkpoint": "504e3d85e6f9d5931eb24980178df44294831993",
+  "diffCommand": "git diff eed058ee76220eaf2548200bb03913d56baba2db...HEAD",
+  "orderedCommits": [
+    "bbd8c4dd84e56cca9b70b3d6311133356dbf919a feat: package a durable Docker installation (#34)",
+    "6f1d967a899012d3ad895abe674b1821cce314ae fix: record the installed target SQLite addon accurately (#34)",
+    "2e2dfb5cf5683b6371b699f4f968d59f042245cf fix: keep bounded worker startup free of unrelated schemas (#34)",
+    "9f32cf89dbb0386442ed25446eaef87099d8bf28 ci: verify the Docker image on native Linux amd64 (#34)",
+    "20a82ac6e57b575bfabe182b67bc1c7291b1b83c fix: preserve native Docker evidence failures and all source inputs (#34)",
+    "47b1cde4b07d8b95ff73ef630fcfbbeee95ba00b test: remove anonymous Docker fixture volumes (#34)",
+    "404313ffcb38f66d2e541e07be7f3a8bbf65a57a test: type the optional Docker request signal and record target receipts (#34)",
+    "504e3d85e6f9d5931eb24980178df44294831993 docs: record Docker cleanup and pre-review checks (#34)"
+  ],
+  "skill": "/Users/christian/dev/ai-skills/code-review/SKILL.md",
+  "skillSha256": "09eb147f793e4647949edd32dbad278f0554dfb56e0d46b699cd4c2c55bf0357",
+  "sourceInventory": "/tmp/patchbay-t25-standards-file-inventory.txt",
+  "sourceInventorySha256": "b67ac0ea904915285ef1ffb6d6685c78c8358246887de765aded8f2381aa69bc",
+  "specSources": {
+    "/tmp/patchbay-t25-review-issue-34.json": "7eba2370507d66b86086d64988be421b9c21c5e8a21e9631d983d858376a7e8d",
+    "/tmp/patchbay-t25-review-issue-1.json": "08283e1d1b2027a89391e971f8f6969ac0630610b3bbbd45561ec7af93989f07"
+  },
+  "allTwelveFowlerBaseline": "- **Mysterious Name**: a function, variable, or type whose name doesn't reveal what it does or holds. \u2192 rename it; if no honest name comes, the design's murky.\n- **Duplicated Code**: the same logic shape appears in more than one hunk or file in the change. \u2192 extract the shared shape, call it from both.\n- **Feature Envy**: a method that reaches into another object's data more than its own. \u2192 move the method onto the data it envies.\n- **Data Clumps**: the same few fields or params keep travelling together (a type wanting to be born). \u2192 bundle them into one type, pass that.\n- **Primitive Obsession**: a primitive or string standing in for a domain concept that deserves its own type. \u2192 give the concept its own small type.\n- **Repeated Switches**: the same `switch`/`if`-cascade on the same type recurs across the change. \u2192 replace with polymorphism, or one map both sites share.\n- **Shotgun Surgery**: one logical change forces scattered edits across many files in the diff. \u2192 gather what changes together into one module.\n- **Divergent Change**: one file or module is edited for several unrelated reasons. \u2192 split so each module changes for one reason.\n- **Speculative Generality**: abstraction, parameters, or hooks added for needs the spec doesn't have. \u2192 delete it; inline back until a real need shows.\n- **Message Chains**: long `a.b().c().d()` navigation the caller shouldn't depend on. \u2192 hide the walk behind one method on the first object.\n- **Middle Man**: a class or function that mostly just delegates onward. \u2192 cut it, call the real target direct.\n- **Refused Bequest**: a subclass or implementer that ignores or overrides most of what it inherits. \u2192 drop the inheritance, use composition.",
+  "rules": [
+    "repo standards override heuristics",
+    "all smells are labelled judgments",
+    "skip tooling-enforced issues",
+    "read-only; no edits/tests/build/runtime/GitHub/agents",
+    "each report under400words",
+    "both original reports before tracked edits",
+    "same original axes for any follow-up"
+  ],
+  "axes": {
+    "Standards": {
+      "agent": "/root/t25_docker/t25_standards",
+      "forkTurns": "none",
+      "promptSuppliedDirectly": true,
+      "brief": "Per file/hunk, documented standard breaches with source/rule, plus labelled Fowler smells and quoted hunk; under400words.",
+      "exactOriginalPrompt": "/tmp/patchbay-t25-standards-prompt-original.txt",
+      "exactOriginalPromptSha256": "b55149fbeb5add92190044ed734db9bc3e490276721f78f7a97b5b2e0b97847c"
+    },
+    "Spec": {
+      "agent": "/root/t25_docker/t25_spec",
+      "forkTurns": "none",
+      "promptSuppliedDirectly": true,
+      "brief": "Missing/partial requirements, scope creep, wrong implementation; quote spec line for each; under400words.",
+      "exactOriginalPrompt": "/tmp/patchbay-t25-spec-prompt-original.txt",
+      "exactOriginalPromptSha256": "22f53884b525a6811ea651426a2aac357fe9421c33659415c300531fd7149de6"
+    }
+  },
+  "receipts": [
+    "/tmp/patchbay-t25-native-artifact-verified.json",
+    "/tmp/patchbay-t25-native-amd64-evidence/receipt.json",
+    "/tmp/patchbay-t25-native-amd64-evidence/compose.log",
+    "/tmp/patchbay-t25-arm64-cleanup-evidence/receipt.json",
+    "/tmp/patchbay-t25-arm64-cleanup-evidence/compose.log",
+    "/tmp/patchbay-t25-final-target-source-proof.json",
+    "/tmp/patchbay-t25-final-docker-cleanup.json",
+    "/tmp/patchbay-t25-vm-final-stopped-proof.json"
+  ]
+}

@@ -1,0 +1,31 @@
+You are the fresh read-only Standards review axis for Patchbay issue #34, “T25 — Run a durable Docker installation.” Do not implement, edit files, run tests/builds/runtime/VM commands, mutate Git/GitHub, send app messages, or spawn agents. Read-only source inspection is your sole task. Report UNDER 400 words. This is one of exactly two independent formal axes; do not consult the other review.
+
+Managed repository: /Users/christian/.codex/worktrees/t25-docker/patchbay. Fixed baseline eed058ee76220eaf2548200bb03913d56baba2db; clean committed checkpoint HEAD 504e3d85e6f9d5931eb24980178df44294831993. Verify actual root/HEAD/status and nonempty diff. Full command: git diff eed058ee76220eaf2548200bb03913d56baba2db...HEAD. Ordered commit list:
+bbd8c4d feat: package a durable Docker installation (#34)
+6f1d967 fix: record the installed target SQLite addon accurately (#34)
+2e2dfb5 fix: keep bounded worker startup free of unrelated schemas (#34)
+9f32cf8 ci: verify the Docker image on native Linux amd64 (#34)
+20a82ac fix: preserve native Docker evidence failures and all source inputs (#34)
+47b1cde test: remove anonymous Docker fixture volumes (#34)
+404313f test: type the optional Docker request signal and record target receipts (#34)
+504e3d8 docs: record Docker cleanup and pre-review checks (#34)
+
+Read exact skill /Users/christian/dev/ai-skills/code-review/SKILL.md. Complete repository Markdown search inventory (161 files, including historical reports) is /tmp/patchbay-t25-standards-file-inventory.txt: READ THIS INVENTORY. No CODING_STANDARDS.md or CONTRIBUTING.md exists. Relevant authoritative source inventory: AGENTS.md; CONTEXT.md; README.md; docs/agents/architecture.md, dashboard.md, data-access.md, code-style.md, workflow.md, issue-tracker.md, domain.md; all accepted docs/adr/0001-access-groups-share-connections.md through 0018-restore-with-fresh-local-authority.md (read actual filenames from inventory); docs/design/interview.md (recorded outcomes override historical proposals), code-conventions-interview.md, installation-contract.md, owner-access-contract.md, consumer-oauth-contract.md, tool-policy-contract.md, upstream-profiles-contract.md, catalog-contract.md, provider-routes-contract.md, backup-restore-contract.md, v1-spec.md, v1-implementation-handoff.md, v1-ticket-breakdown.md, v1-contract-review.md, v1-orchestration.md; docs/operations/docker.md. Read the applicable rules before assessing hunks; historical delivery/review reports in the complete inventory are evidence, not new normative rules.
+
+Standards brief: Report per file/hunk where relevant (a) every place the diff violates a documented standard, citing standard file plus rule; (b) baseline smells you spot, named and with quoted hunk. Distinguish documented hard violations from heuristic judgments. Documented repo standards override these heuristics. Skip anything tooling enforces. Do not invent speculative issues or turn a preference into a standard. UNDER 400 words, plain report with findings/severity or an explicit no-findings result.
+
+The complete mandatory Fowler baseline, each what-it-is → suggested fix (all are labelled possible smells, not hard violations):
+1. Mysterious Name: a function, variable, or type whose name doesn't reveal what it does or holds. → rename it; if no honest name comes, the design's murky.
+2. Duplicated Code: the same logic shape appears in more than one hunk or file in the change. → extract the shared shape, call it from both.
+3. Feature Envy: a method that reaches into another object's data more than its own. → move the method onto the data it envies.
+4. Data Clumps: the same few fields or params keep travelling together (a type wanting to be born). → bundle them into one type, pass that.
+5. Primitive Obsession: a primitive or string standing in for a domain concept that deserves its own type. → give the concept its own small type.
+6. Repeated Switches: the same switch/if-cascade on the same type recurs across the change. → replace with polymorphism, or one map both sites share.
+7. Shotgun Surgery: one logical change forces scattered edits across many files in the diff. → gather what changes together into one module.
+8. Divergent Change: one file or module is edited for several unrelated reasons. → split so each module changes for one reason.
+9. Speculative Generality: abstraction, parameters, or hooks added for needs the spec doesn't have. → delete it; inline back until a real need shows.
+10. Message Chains: long a.b().c().d() navigation the caller shouldn't depend on. → hide the walk behind one method on the first object.
+11. Middle Man: a class or function that mostly just delegates onward. → cut it, call the real target direct.
+12. Refused Bequest: a subclass or implementer that ignores or overrides most of what it inherits. → drop the inheritance, use composition.
+
+Context to avoid false assumptions: selected images are Debian/glibc Linux arm64 and amd64, same foreground installed server, nonroot UID1000 named volume; actual full public Compose/credential/OAuth continuity case passes native arm64 Linux VM and native hosted Linux x64. QEMU amd64 application probe failures are preserved, security timer/budget/runner unchanged; abandoned bundling was removed. Pure header predicate is the exact old function with public export preserved. Final changes after native20a82 are test cleanup/Fetch absent-signal null and delivery docs only. Final whole gate is pending after both review originals, so do not claim it passed. Source and evidence: docs/design/t25-delivery.md, /tmp/patchbay-t25-native-amd64-evidence/{receipt.json,source.json,compose.log}, /tmp/patchbay-t25-native-artifact-verified.json, /tmp/patchbay-t25-arm64-cleanup-evidence/{receipt.json,compose.log}, /tmp/patchbay-t25-final-target-source-proof.json, /tmp/patchbay-t25-final-docker-cleanup.json, /tmp/patchbay-t25-vm-final-stopped-proof.json. Read only as relevant; no runtime verification needed. Return the raw Standards report only.
