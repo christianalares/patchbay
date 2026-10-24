@@ -1,0 +1,14 @@
+{
+  "origin": "bundled",
+  "providerId": "calendar",
+  "revision": 1,
+  "digest": "sha256:9e1b1ee8d949bde9eb60ad2cb948287768baec4aaf0516b7b1fa212e4df8b6b7",
+  "provenance": {
+    "kind": "bundled",
+    "keyIds": [],
+    "payloadDigest": null,
+    "sourceGeneration": 0,
+    "release": "0.1.0",
+    "seedDigest": "sha256:aa1571b20960c33093fa28ac105a3c9504a34e4136a850c55faf227e4bbad7c7"
+  }
+}

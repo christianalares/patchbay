@@ -9,7 +9,7 @@ function expectCatalogCounts(
   catalog: { providers: { origin: string; providerId: string }[] },
   counts: Record<string, number>,
 ) {
-  const bundledIds = ["gmail", "notion"];
+  const bundledIds = ["calendar", "gmail", "notion"];
   expect(
     catalog.providers
       .filter((entry) => entry.origin === "bundled")
