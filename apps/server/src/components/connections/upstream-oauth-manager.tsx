@@ -15,6 +15,17 @@ import {
 } from "../ui/dialog";
 import { OAuthGuidance } from "./oauth-guidance";
 
+function RefreshAvailability({ available }: { available: boolean }) {
+  return (
+    <p>
+      Refresh token:{" "}
+      {available
+        ? "Available"
+        : "Not returned; access-token lifetime only. Reconnect before unattended use."}
+    </p>
+  );
+}
+
 export function UpstreamOAuthManager({
   id,
   attemptId = "",
@@ -141,12 +152,7 @@ export function UpstreamOAuthManager({
               may share grants across apps/accounts; disconnect removes local
               access and does not revoke provider access.
             </p>
-            <p>
-              Refresh token:{" "}
-              {preview.refreshTokenAvailable
-                ? "Available"
-                : "Not returned; access-token lifetime only. Reconnect before unattended use."}
-            </p>
+            <RefreshAvailability available={preview.refreshTokenAvailable} />
             <p>
               Expiry:{" "}
               {preview.expiresAt === null
@@ -178,12 +184,9 @@ export function UpstreamOAuthManager({
                     Returned scopes:{" "}
                     {setup.grant.reportedScopes?.join(", ") ?? "Not reported"}
                   </p>
-                  <p>
-                    Refresh token:{" "}
-                    {setup.grant.refreshTokenAvailable
-                      ? "Available"
-                      : "Not returned; access-token lifetime only. Reconnect before unattended use."}
-                  </p>
+                  <RefreshAvailability
+                    available={setup.grant.refreshTokenAvailable}
+                  />
                   <p>
                     Expiry:{" "}
                     {setup.grant.expiresAt === null

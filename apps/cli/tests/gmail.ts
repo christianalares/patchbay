@@ -134,13 +134,14 @@ export async function gmailHarness(
 ) {
   const app = await consumerInstallation(installation);
   await app.server.stop();
-  const serve = () =>
-    installation.serve([
+  const serve = () => {
+    return installation.serve([
       "--origin",
       installation.url,
       "--dev-consumer-oauth",
       "--dev-upstream-oauth",
     ]);
+  };
   let server = serve();
   await server.ready();
   const upstream = await gmailFixture();
@@ -163,8 +164,9 @@ export async function gmailHarness(
   }
   const listing = await request("catalog");
   const released = listing.body.providers.find(
-    (entry: { origin: string; providerId: string }) =>
-      entry.origin === "bundled" && entry.providerId === "gmail",
+    (entry: { origin: string; providerId: string }) => {
+      return entry.origin === "bundled" && entry.providerId === "gmail";
+    },
   );
   expect(released?.status).toBe("compatible");
   const selection = {
@@ -219,11 +221,13 @@ export async function gmailHarness(
   if (!publicSetup) {
     throw new Error("Missing OAuth setup");
   }
-  const endpoint = (path: string) => ({
-    url: `${upstream.oauth.origin}${path}`,
-    network: "internal",
-    allowLoopbackHttp: true,
-  });
+  const endpoint = (path: string) => {
+    return {
+      url: `${upstream.oauth.origin}${path}`,
+      network: "internal",
+      allowLoopbackHttp: true,
+    };
+  };
   const oauthSetup = {
     ...publicSetup,
     metadataEndpoint: endpoint("/metadata"),
@@ -330,8 +334,9 @@ export async function gmailHarness(
     }
     const client = await controlledClient(installation.url);
     const tokens = await client.enroll(page, group.resource, group.password);
-    const rpc = (name: string, args: unknown = {}) =>
-      updateRpc(group.resource, tokens.access_token, name, args);
+    const rpc = (name: string, args: unknown = {}) => {
+      return updateRpc(group.resource, tokens.access_token, name, args);
+    };
     async function items() {
       const result = await rpc("patchbay.search");
       expect(result.result, JSON.stringify(result)).toBeDefined();
@@ -339,11 +344,12 @@ export async function gmailHarness(
     }
     async function item(id: string, path: string) {
       const inventory = await items();
-      const found = inventory.find(
-        (tool) =>
+      const found = inventory.find((tool) => {
+        return (
           tool.connectionId === id &&
-          tool.toolName === JSON.stringify(["openapi", "GET", path]),
-      );
+          tool.toolName === JSON.stringify(["openapi", "GET", path])
+        );
+      });
       if (!found) {
         throw new Error(`Missing permitted Gmail operation: ${path}`);
       }
@@ -380,6 +386,18 @@ export async function gmailHarness(
     authorize,
     grant,
     consumer,
+    async signInOwner(page: Page) {
+      await page.context().addCookies(
+        app.cookie.split("; ").map((pair) => {
+          const at = pair.indexOf("=");
+          return {
+            name: pair.slice(0, at),
+            value: pair.slice(at + 1),
+            url: installation.url,
+          };
+        }),
+      );
+    },
     async restart() {
       await server.stop();
       server = serve();

@@ -95,6 +95,8 @@ test("changed OAuth issuer/app/scopes apply to Work only and unchanged-binding r
     ]);
     await server.ready();
     const base = `${installation.url}/api/management/v1`;
+    // This older recipe deliberately leaves metadata URLs unspecified. Owner
+    // setup may add separately approved discovery endpoints under D6/D5.
     const providerResponse = await h.request(
       "/local/import",
       oauthDefinition(old),
@@ -123,14 +125,21 @@ test("changed OAuth issuer/app/scopes apply to Work only and unchanged-binding r
       const configured = await post(
         `${base}/connections/${created.body.id}/oauth/setup`,
         h.headers,
-        { revision: created.body.revision, setup: old.setup(account) },
+        { revision: created.body.revision, setup: old.setup("work") },
       );
       expect(configured.response.status).toBe(200);
+      expect(configured.body.setup.metadataEndpoint.url).toBe(
+        `${old.origin}/metadata`,
+      );
+      expect(configured.body.setup.resourceMetadataEndpoint.url).toBe(
+        `${old.origin}/resource-metadata`,
+      );
       const started = await post(
         `${base}/connections/${created.body.id}/oauth/start`,
         h.headers,
         { revision: configured.body.revision },
       );
+      old.controls.account = account;
       const staged = await complete(old, started, h.cookie, installation.url);
       expect(staged.response.status).toBe(200);
       const applied = await post(

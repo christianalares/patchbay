@@ -21,8 +21,9 @@ test("released Gmail recipe creates an OAuth Connection with exact bounded tools
     }
     const catalog = await request("catalog");
     const provider = catalog.providers.find(
-      (entry: { origin: string; providerId: string }) =>
-        entry.origin === "bundled" && entry.providerId === "gmail",
+      (entry: { origin: string; providerId: string }) => {
+        return entry.origin === "bundled" && entry.providerId === "gmail";
+      },
     );
     expect(provider?.status).toBe("compatible");
     const { writeFile } = await import("node:fs/promises");
@@ -121,16 +122,7 @@ test("fresh Gmail grant without refresh material reports its access-only limit a
     expect(grant.preview.refreshTokenAvailable).toBe(false);
     const status = await h.request(`connections/${work.id}/oauth`);
     expect(status.body.grant).toMatchObject({ refreshTokenAvailable: false });
-    await page.context().addCookies(
-      h.cookie.split("; ").map((pair) => {
-        const at = pair.indexOf("=");
-        return {
-          name: pair.slice(0, at),
-          value: pair.slice(at + 1),
-          url: installation.url,
-        };
-      }),
-    );
+    await h.signInOwner(page);
     await page.goto(`${installation.url}/connections`);
     await page
       .getByRole("button", { name: "Inspect Gmail Work", exact: true })
@@ -172,16 +164,7 @@ test("Owner opens the selected Gmail app recipe before entering secrets and reta
   const { gmailHarness } = await import("./gmail.js");
   const h = await gmailHarness(installation);
   try {
-    await page.context().addCookies(
-      h.cookie.split("; ").map((pair) => {
-        const at = pair.indexOf("=");
-        return {
-          name: pair.slice(0, at),
-          value: pair.slice(at + 1),
-          url: installation.url,
-        };
-      }),
-    );
+    await h.signInOwner(page);
     await page.goto(`${installation.url}/catalog`);
     await page
       .getByRole("article")
@@ -212,7 +195,8 @@ test("Owner opens the selected Gmail app recipe before entering secrets and reta
       .getByRole("button", { name: "Manage upstream OAuth", exact: true })
       .click();
     const input = page.getByLabel("OAuth app setup JSON");
-    const draft = JSON.parse(await input.inputValue());
+    const draftJson = await input.inputValue();
+    const draft = JSON.parse(draftJson);
     expect(draft.issuer).toBe("https://accounts.google.com");
     expect(draft.metadataEndpoint.url).toBe(
       "https://accounts.google.com/.well-known/openid-configuration",
@@ -241,9 +225,10 @@ test("Owner opens the selected Gmail app recipe before entering secrets and reta
       .getByRole("button", { name: "Copy prompt to your agent", exact: true })
       .click();
     const copied = await page.evaluate(() => navigator.clipboard.readText());
-    expect(copied).toBe(
-      await page.getByLabel("Agent setup prompt", { exact: true }).inputValue(),
-    );
+    const promptValue = await page
+      .getByLabel("Agent setup prompt", { exact: true })
+      .inputValue();
+    expect(copied).toBe(promptValue);
     expect(copied).toContain(h.released.digest);
     expect(copied).toContain("H3 #38");
     expect(copied).not.toContain("secret-canary");
@@ -261,7 +246,7 @@ test("Owner opens the selected Gmail app recipe before entering secrets and reta
     await expect(input).toHaveValue(failed);
     expect(
       h.upstream.oauth.traffic.filter((entry) => entry.path === "/metadata"),
-    ).toHaveLength(1);
+    ).toHaveLength(0);
     expect(h.upstream.calls).toHaveLength(0);
     await page.getByRole("dialog").evaluate((dialog) => {
       dialog.scrollTop = 0;
@@ -274,11 +259,10 @@ test("Owner opens the selected Gmail app recipe before entering secrets and reta
     await page.getByRole("dialog").evaluate((dialog) => {
       dialog.scrollTop = 0;
     });
-    expect(
-      await page
-        .getByRole("dialog")
-        .evaluate((dialog) => dialog.scrollWidth <= dialog.clientWidth),
-    ).toBe(true);
+    const dialogFits = await page
+      .getByRole("dialog")
+      .evaluate((dialog) => dialog.scrollWidth <= dialog.clientWidth);
+    expect(dialogFits).toBe(true);
     await page.screenshot({
       path: testInfo.outputPath("gmail-mobile-guidance.png"),
       animations: "disabled",
@@ -339,17 +323,20 @@ test("Gmail routes each account once, preserves metadata/full MIME JSON and requ
     }
     expect(h.upstream.calls).toHaveLength(0);
     c = await h.consumer(page, [work.id, personal.id]);
-    expect(await c.items()).toHaveLength(6);
+    const inventory = await c.items();
+    expect(inventory).toHaveLength(6);
     const profile = await c.item(work.id, "/users/{userId}/profile");
     const privateProfile = await c.item(personal.id, "/users/{userId}/profile");
-    expect(
-      (await c.call(profile, { path: { userId: "me" } })).result
-        .structuredContent.emailAddress,
-    ).toBe("work@example.test");
-    expect(
-      (await c.call(privateProfile, { path: { userId: "me" } })).result
-        .structuredContent.emailAddress,
-    ).toBe("private@example.test");
+    const workIdentity = await c.call(profile, { path: { userId: "me" } });
+    expect(workIdentity.result.structuredContent.emailAddress).toBe(
+      "work@example.test",
+    );
+    const privateIdentity = await c.call(privateProfile, {
+      path: { userId: "me" },
+    });
+    expect(privateIdentity.result.structuredContent.emailAddress).toBe(
+      "private@example.test",
+    );
     const list = await c.item(work.id, "/users/{userId}/messages");
     const first = await c.call(list, {
       path: { userId: "me" },
@@ -400,10 +387,11 @@ test("Gmail routes each account once, preserves metadata/full MIME JSON and requ
       "/gmail/v1/users/me/messages/work-message%20%2B?format=full",
     ]);
     expect(
-      h.upstream.calls.every(
-        (call) =>
-          call.method === "GET" && call.body === "" && !call.headers.cookie,
-      ),
+      h.upstream.calls.every((call) => {
+        return (
+          call.method === "GET" && call.body === "" && !call.headers.cookie
+        );
+      }),
     ).toBe(true);
     expect(h.upstream.calls[0]?.headers.authorization).not.toBe(
       h.upstream.calls[1]?.headers.authorization,
@@ -417,9 +405,8 @@ test("Gmail routes each account once, preserves metadata/full MIME JSON and requ
       { path: { userId: "me" }, body: {} },
       { path: { userId: "me", account: "private" } },
     ]) {
-      expect((await c.call(profile, args)).error?.data.code).toBe(
-        "INPUT_INVALID",
-      );
+      const invalidProfile = await c.call(profile, args);
+      expect(invalidProfile.error?.data.code).toBe("INPUT_INVALID");
     }
     for (const query of [
       { labelIds: ["INBOX"] },
@@ -428,10 +415,8 @@ test("Gmail routes each account once, preserves metadata/full MIME JSON and requ
       { includeSpamTrash: true },
       { q: null },
     ]) {
-      expect(
-        (await c.call(list, { path: { userId: "me" }, query })).error?.data
-          .code,
-      ).toBe("INPUT_INVALID");
+      const invalidList = await c.call(list, { path: { userId: "me" }, query });
+      expect(invalidList.error?.data.code).toBe("INPUT_INVALID");
     }
     for (const args of [
       { path: { userId: "me", id: "x" } },
@@ -448,20 +433,21 @@ test("Gmail routes each account once, preserves metadata/full MIME JSON and requ
         endpoint: "https://foreign.example",
       },
     ]) {
-      expect((await c.call(message, args)).error?.data.code).toBe(
-        "INPUT_INVALID",
-      );
+      const invalidMessage = await c.call(message, args);
+      expect(invalidMessage.error?.data.code).toBe("INPUT_INVALID");
     }
     expect(h.upstream.calls).toHaveLength(6);
     await h.restart();
-    expect(
-      (await c.call(profile, { path: { userId: "me" } })).result
-        .structuredContent.emailAddress,
-    ).toBe("work@example.test");
-    expect(
-      (await c.call(privateProfile, { path: { userId: "me" } })).result
-        .structuredContent.emailAddress,
-    ).toBe("private@example.test");
+    const restartedWork = await c.call(profile, { path: { userId: "me" } });
+    expect(restartedWork.result.structuredContent.emailAddress).toBe(
+      "work@example.test",
+    );
+    const restartedPrivate = await c.call(privateProfile, {
+      path: { userId: "me" },
+    });
+    expect(restartedPrivate.result.structuredContent.emailAddress).toBe(
+      "private@example.test",
+    );
     expect(
       h.upstream.oauth.traffic.filter((entry) => entry.path === "/token"),
     ).toHaveLength(2);
@@ -496,20 +482,22 @@ test("Gmail callback enforces issuer, state, cookie and S256 binding before the 
     const personal = await h.create("Gmail Private");
     const a = await h.start(work.id);
     const b = await h.start(personal.id, "private");
-    const count = () =>
-      h.upstream.oauth.traffic.filter((entry) => entry.path === "/token")
+    const count = () => {
+      return h.upstream.oauth.traffic.filter((entry) => entry.path === "/token")
         .length;
+    };
     const landing = await fetch(a.callback);
     expect(landing.status).toBe(200);
     expect(landing.headers.get("referrer-policy")).toBe("no-referrer");
     for (const transform of [
       (url: URL) => url.searchParams.delete("iss"),
       (url: URL) => url.searchParams.set("iss", "https://foreign.example"),
-      (url: URL) =>
-        url.searchParams.set(
+      (url: URL) => {
+        return url.searchParams.set(
           "state",
           b.callback.searchParams.get("state") ?? "",
-        ),
+        );
+      },
       (url: URL) => url.searchParams.append("code", "duplicate"),
     ]) {
       const url = new URL(a.callback);
@@ -517,15 +505,16 @@ test("Gmail callback enforces issuer, state, cookie and S256 binding before the 
       const result = await h.complete(a, url.search);
       expect(result.status).not.toBe(200);
     }
-    expect((await h.complete({ ...a, headers: b.headers })).status).not.toBe(
-      200,
-    );
+    const swappedCookie = await h.complete({ ...a, headers: b.headers });
+    expect(swappedCookie.status).not.toBe(200);
     expect(count()).toBe(0);
     const good = await h.complete(a);
     expect(good.status, JSON.stringify(good.body)).toBe(200);
-    expect((await h.complete(a)).status).not.toBe(200);
+    const replayed = await h.complete(a);
+    expect(replayed.status).not.toBe(200);
     expect(count()).toBe(1);
-    expect((await h.complete(b)).status).toBe(200);
+    const otherCompleted = await h.complete(b);
+    expect(otherCompleted.status).toBe(200);
     expect(count()).toBe(2);
     expect(h.upstream.calls).toHaveLength(0);
     expect(JSON.stringify([good.body, h.output()])).not.toContain(
@@ -562,9 +551,8 @@ test("Gmail partial scopes block confirmation while broader scopes add no operat
       partial.headers,
     );
     expect(denied.status).not.toBe(200);
-    expect(
-      (await h.request(`connections/${work.id}`)).body.credential.configured,
-    ).toBe(false);
+    const unconfigured = await h.request(`connections/${work.id}`);
+    expect(unconfigured.body.credential.configured).toBe(false);
     expect(h.upstream.calls).toHaveLength(0);
     h.upstream.oauth.controls.scope = `${gmailScope} https://www.googleapis.com/auth/gmail.modify`;
     const broad = await h.authorize(work.id);
@@ -573,12 +561,12 @@ test("Gmail partial scopes block confirmation while broader scopes add no operat
       "https://www.googleapis.com/auth/gmail.modify",
     ]);
     c = await h.consumer(page, [work.id]);
-    expect(await c.items()).toHaveLength(3);
+    const inventory = await c.items();
+    expect(inventory).toHaveLength(3);
     const profile = await c.item(work.id, "/users/{userId}/profile");
     await h.grant(c.group, work.id, "read-only");
-    expect(
-      (await c.call(profile, { path: { userId: "me" } })).error?.data.code,
-    ).toBe("TOOL_UNAVAILABLE");
+    const unclassified = await c.call(profile, { path: { userId: "me" } });
+    expect(unclassified.error?.data.code).toBe("TOOL_UNAVAILABLE");
     expect(h.upstream.calls).toHaveLength(0);
     const policy = await h.request(
       `access-groups/${c.group.id}/grants/${work.id}/tools`,
@@ -598,24 +586,21 @@ test("Gmail partial scopes block confirmation while broader scopes add no operat
       "PUT",
     );
     expect(classified.status).toBe(200);
-    expect(
-      (await c.call(profile, { path: { userId: "me" } })).result
-        .structuredContent.emailAddress,
-    ).toBe("work@example.test");
+    const permitted = await c.call(profile, { path: { userId: "me" } });
+    expect(permitted.result.structuredContent.emailAddress).toBe(
+      "work@example.test",
+    );
     const current = await h.request(`access-groups/${c.group.id}`);
-    expect(
-      (
-        await h.request(
-          `access-groups/${c.group.id}/grants/${work.id}`,
-          { revision: current.body.revision },
-          "DELETE",
-        )
-      ).status,
-    ).toBe(200);
-    expect(
-      (await c.call(profile, { path: { userId: "me" } })).error?.data.code,
-    ).toBe("TOOL_UNAVAILABLE");
-    expect(await c.items()).toHaveLength(0);
+    const removed = await h.request(
+      `access-groups/${c.group.id}/grants/${work.id}`,
+      { revision: current.body.revision },
+      "DELETE",
+    );
+    expect(removed.status).toBe(200);
+    const revoked = await c.call(profile, { path: { userId: "me" } });
+    expect(revoked.error?.data.code).toBe("TOOL_UNAVAILABLE");
+    const remaining = await c.items();
+    expect(remaining).toHaveLength(0);
     expect(h.upstream.calls).toHaveLength(1);
   } finally {
     await c?.client.close();
@@ -646,12 +631,11 @@ test("Gmail concurrent expiry rotates one grant durably and an omitted replaceme
     const first = c.call(profile, { path: { userId: "me" } });
     const second = c.call(profile, { path: { userId: "me" } });
     await expect
-      .poll(
-        () =>
-          h.upstream.oauth.traffic.filter(
-            (entry) => entry.body.get("grant_type") === "refresh_token",
-          ).length,
-      )
+      .poll(() => {
+        return h.upstream.oauth.traffic.filter(
+          (entry) => entry.body.get("grant_type") === "refresh_token",
+        ).length;
+      })
       .toBe(1);
     expect(h.upstream.calls).toHaveLength(0);
     h.upstream.oauth.controls.holdToken = false;
@@ -662,23 +646,27 @@ test("Gmail concurrent expiry rotates one grant durably and an omitted replaceme
     ).toEqual(["work@example.test", "work@example.test"]);
     const before = h.upstream.calls[0]?.headers.authorization;
     await h.restart();
-    expect(
-      (await c.call(profile, { path: { userId: "me" } })).result
-        .structuredContent.emailAddress,
-    ).toBe("work@example.test");
+    const restarted = await c.call(profile, { path: { userId: "me" } });
+    expect(restarted.result.structuredContent.emailAddress).toBe(
+      "work@example.test",
+    );
     expect(h.upstream.calls[2]?.headers.authorization).toBe(before);
     h.upstream.oauth.controls.omitRefresh = true;
     await installation.advanceClock(70_000);
-    expect(
-      (await c.call(profile, { path: { userId: "me" } })).result
-        .structuredContent.emailAddress,
-    ).toBe("work@example.test");
+    const omittedReplacement = await c.call(profile, {
+      path: { userId: "me" },
+    });
+    expect(omittedReplacement.result.structuredContent.emailAddress).toBe(
+      "work@example.test",
+    );
     await h.restart();
     await installation.advanceClock(70_000);
-    expect(
-      (await c.call(profile, { path: { userId: "me" } })).result
-        .structuredContent.emailAddress,
-    ).toBe("work@example.test");
+    const retainedReplacement = await c.call(profile, {
+      path: { userId: "me" },
+    });
+    expect(retainedReplacement.result.structuredContent.emailAddress).toBe(
+      "work@example.test",
+    );
     const rotations = h.upstream.oauth.traffic.filter(
       (entry) => entry.body.get("grant_type") === "refresh_token",
     );
@@ -689,10 +677,12 @@ test("Gmail concurrent expiry rotates one grant durably and an omitted replaceme
     expect(rotations[1]?.body.get("refresh_token")).toBe(
       rotations[2]?.body.get("refresh_token"),
     );
-    expect(
-      (await c.call(privateProfile, { path: { userId: "me" } })).result
-        .structuredContent.emailAddress,
-    ).toBe("private@example.test");
+    const privateResult = await c.call(privateProfile, {
+      path: { userId: "me" },
+    });
+    expect(privateResult.result.structuredContent.emailAddress).toBe(
+      "private@example.test",
+    );
     expect(h.upstream.calls.at(-1)?.account).toBe("private");
     expect(JSON.stringify(h.output())).not.toContain("secret-canary");
   } finally {
@@ -801,15 +791,14 @@ for (const failure of [401, 403, 429, "lost"] as const) {
       h.upstream.controls.status = 200;
       h.upstream.controls.lost = false;
       if (failure === 401 || failure === 403) {
-        expect(
-          (await c.call(profile, { path: { userId: "me" } })).error?.data.code,
-        ).toBe("CONNECTION_REAUTH_REQUIRED");
+        const blocked = await c.call(profile, { path: { userId: "me" } });
+        expect(blocked.error?.data.code).toBe("CONNECTION_REAUTH_REQUIRED");
         expect(h.upstream.calls).toHaveLength(1);
       }
-      expect(
-        (await c.call(sibling, { path: { userId: "me" } })).result
-          .structuredContent.emailAddress,
-      ).toBe("private@example.test");
+      const privateResult = await c.call(sibling, { path: { userId: "me" } });
+      expect(privateResult.result.structuredContent.emailAddress).toBe(
+        "private@example.test",
+      );
       expect(h.upstream.calls).toHaveLength(2);
       expect(h.upstream.calls[0]?.headers.authorization).not.toBe(
         h.upstream.calls[1]?.headers.authorization,
@@ -856,9 +845,8 @@ for (const tokenMode of ["invalid", "invalid_client", "lost"]) {
         ),
       ).toHaveLength(1);
       await h.restart();
-      expect(
-        (await c.call(profile, { path: { userId: "me" } })).error?.data.code,
-      ).toBe("CONNECTION_REAUTH_REQUIRED");
+      const afterRestart = await c.call(profile, { path: { userId: "me" } });
+      expect(afterRestart.error?.data.code).toBe("CONNECTION_REAUTH_REQUIRED");
       expect(
         h.upstream.oauth.traffic.filter(
           (entry) => entry.body.get("grant_type") === "refresh_token",
@@ -867,10 +855,10 @@ for (const tokenMode of ["invalid", "invalid_client", "lost"]) {
       expect(
         h.upstream.oauth.traffic.filter((entry) => entry.path === "/authorize"),
       ).toHaveLength(2);
-      expect(
-        (await c.call(sibling, { path: { userId: "me" } })).result
-          .structuredContent.emailAddress,
-      ).toBe("private@example.test");
+      const privateResult = await c.call(sibling, { path: { userId: "me" } });
+      expect(privateResult.result.structuredContent.emailAddress).toBe(
+        "private@example.test",
+      );
       expect(h.upstream.calls).toHaveLength(1);
       expect(JSON.stringify([result, h.output()])).not.toContain(
         "secret-canary",
@@ -898,14 +886,14 @@ test("Gmail same-app/account reuse keeps local grants separate while external re
     c = await h.consumer(page, [first.id, second.id]);
     const one = await c.item(first.id, "/users/{userId}/profile");
     const two = await c.item(second.id, "/users/{userId}/profile");
-    expect(
-      (await c.call(one, { path: { userId: "me" } })).result.structuredContent
-        .emailAddress,
-    ).toBe("same-account@example.test");
-    expect(
-      (await c.call(two, { path: { userId: "me" } })).result.structuredContent
-        .emailAddress,
-    ).toBe("same-account@example.test");
+    const firstIdentity = await c.call(one, { path: { userId: "me" } });
+    expect(firstIdentity.result.structuredContent.emailAddress).toBe(
+      "same-account@example.test",
+    );
+    const secondIdentity = await c.call(two, { path: { userId: "me" } });
+    expect(secondIdentity.result.structuredContent.emailAddress).toBe(
+      "same-account@example.test",
+    );
     expect(h.upstream.calls[0]?.headers.authorization).not.toBe(
       h.upstream.calls[1]?.headers.authorization,
     );
@@ -915,15 +903,14 @@ test("Gmail same-app/account reuse keeps local grants separate while external re
       { revision: current.body.revision },
     );
     expect(disconnect.body.remoteRevocation).toBe("not-requested");
-    expect(
-      (await c.call(two, { path: { userId: "me" } })).result.structuredContent
-        .emailAddress,
-    ).toBe("same-account@example.test");
+    const afterDisconnect = await c.call(two, { path: { userId: "me" } });
+    expect(afterDisconnect.result.structuredContent.emailAddress).toBe(
+      "same-account@example.test",
+    );
     // An explicit external operator action models Google's project/account-wide grant revocation.
     h.upstream.oauth.revokeAccount("same-account");
-    expect(
-      (await c.call(two, { path: { userId: "me" } })).error?.data.code,
-    ).toBe("CONNECTION_REAUTH_REQUIRED");
+    const afterRevocation = await c.call(two, { path: { userId: "me" } });
+    expect(afterRevocation.error?.data.code).toBe("CONNECTION_REAUTH_REQUIRED");
     expect(h.upstream.calls).toHaveLength(4);
     const guidance = await h.request(`connections/${second.id}/oauth/guidance`);
     expect(guidance.body.applied.prompt).toContain(
@@ -985,8 +972,9 @@ test("Gmail CLI creates from the bundled recipe and prints the same non-secret O
     const listed = await command(["catalog", "list", "--json"]);
     expect(listed.code).toBe(0);
     const provider = JSON.parse(listed.stdout).providers.find(
-      (entry: { origin: string; providerId: string }) =>
-        entry.origin === "bundled" && entry.providerId === "gmail",
+      (entry: { origin: string; providerId: string }) => {
+        return entry.origin === "bundled" && entry.providerId === "gmail";
+      },
     );
     const input = {
       origin: "bundled",
@@ -1155,9 +1143,8 @@ test("Gmail update requires the candidate's exact metadata URL and preserves wor
     expect(unchanged.body.setup.metadataEndpoint.url).toBe(
       `${h.upstream.oauth.origin}/metadata`,
     );
-    expect((await h.request(`connections/${work.id}`)).body.revision).toBe(
-      current.body.revision,
-    );
+    const unchangedConnection = await h.request(`connections/${work.id}`);
+    expect(unchangedConnection.body.revision).toBe(current.body.revision);
     expect(h.upstream.calls).toHaveLength(0);
   } finally {
     await h.close();
@@ -1182,7 +1169,8 @@ test("expired seven-day Testing consent requires reconnect after consumer refres
       c.group.resource,
     );
     expect(response.status).toBe(200);
-    Object.assign(c.tokens, await response.json());
+    const refreshedTokens = await response.json();
+    Object.assign(c.tokens, refreshedTokens);
     // Controlled provider expiry: a Testing refresh grant is now invalid.
     h.upstream.oauth.controls.tokenMode = "invalid";
     const result = await c.call(profile, { path: { userId: "me" } });
@@ -1199,6 +1187,85 @@ test("expired seven-day Testing consent requires reconnect after consumer refres
     expect(JSON.stringify([result, h.output()])).not.toContain("secret-canary");
   } finally {
     await c?.client.close();
+    await h.close();
+  }
+});
+
+test("a pinned Gmail recipe rejects unreviewed scope, fixed-parameter and metadata changes before OAuth traffic", async ({
+  installation,
+}) => {
+  const { gmailHarness, gmailScope } = await import("./gmail.js");
+  const h = await gmailHarness(installation);
+  try {
+    const fresh = await h.create("Gmail Fresh");
+    const work = await h.create();
+    await h.authorize(work.id);
+    const observed = await h.request(`connections/${work.id}`);
+    const traffic = h.upstream.oauth.traffic.length;
+    for (const id of [fresh.id, work.id]) {
+      const current = await h.request(`connections/${id}`);
+      for (const change of [
+        {
+          scopes: [gmailScope, "https://www.googleapis.com/auth/gmail.modify"],
+        },
+        {
+          authorizationParameters: {
+            ...h.oauthSetup.authorizationParameters,
+            include_granted_scopes: "true",
+          },
+        },
+        { authorizationParameters: {} },
+        { metadataEndpoint: undefined },
+        {
+          metadataEndpoint: {
+            ...h.oauthSetup.metadataEndpoint,
+            url: `${h.upstream.oauth.origin}/unreviewed-metadata`,
+          },
+        },
+        { issuerResponseParameterSupported: false },
+        { appId: "unreviewed-binding" },
+        { issuer: `${h.upstream.oauth.origin}/unreviewed-issuer` },
+        {
+          authorizationEndpoint: {
+            ...h.oauthSetup.authorizationEndpoint,
+            url: `${h.upstream.oauth.origin}/unreviewed-authorize`,
+          },
+        },
+        {
+          tokenEndpoint: {
+            ...h.oauthSetup.tokenEndpoint,
+            url: `${h.upstream.oauth.origin}/unreviewed-token`,
+          },
+        },
+      ]) {
+        const result = await h.request(`connections/${id}/oauth/setup`, {
+          revision: current.body.revision,
+          setup: { ...h.oauthSetup, ...change },
+        });
+        expect(result.status).not.toBe(200);
+        expect(h.upstream.oauth.traffic).toHaveLength(traffic);
+      }
+    }
+    const retained = await h.request(`connections/${work.id}/oauth`);
+    expect(retained.body.status).toBe("ready");
+    expect(retained.body.revision).toBe(observed.body.revision);
+    expect(retained.body.setup.scopes).toEqual([gmailScope]);
+    const configured = await h.request(`connections/${fresh.id}/oauth/setup`, {
+      revision: fresh.revision,
+      setup: {
+        ...h.oauthSetup,
+        clientId: "owner-client",
+        clientSecret: "owner-app-secret-canary",
+      },
+    });
+    expect(configured.status, JSON.stringify(configured.body)).toBe(200);
+    expect(configured.body.clientId).toBe("owner-client");
+    expect(configured.body.setup.tokenEndpoint.network).toBe("internal");
+    expect(
+      h.upstream.oauth.traffic.slice(traffic).map((entry) => entry.path),
+    ).toEqual(["/metadata"]);
+    expect(h.upstream.calls).toHaveLength(0);
+  } finally {
     await h.close();
   }
 });

@@ -20,6 +20,7 @@ import { OperationError, tryCatch } from "@patchbay/utils";
 import { and, eq, lt } from "drizzle-orm";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import { z } from "zod";
+import { assertCatalogOAuthSetup } from "./catalog-oauth.js";
 import type { createConsumerCoordinator } from "./consumer-coordinator.js";
 import {
   upstreamOAuthCallback as callback,
@@ -292,6 +293,10 @@ export function createUpstreamOAuthService(
       (alternative) => alternative.id === catalogPin.setupId,
     );
     if (catalogAlternative && !catalogUpdate) {
+      if (catalogAlternative.authentication.type !== "oauth-code") {
+        throw oauthInput();
+      }
+      assertCatalogOAuthSetup(catalogAlternative.authentication.setup, setup);
       setup.guidance = {
         ...catalogAlternative.guidance,
         alternativeId: catalogAlternative.id,
@@ -880,6 +885,23 @@ export function createUpstreamOAuthService(
       const { id, revision } = parsed.data;
       const selectedConnection = selected(id, revision);
       const { row, prepared } = configured(id);
+      const pin = db
+        .select()
+        .from(connectionCatalog)
+        .where(eq(connectionCatalog.connectionId, id))
+        .get()?.snapshot;
+      const alternative = pin?.definition.setups.find(
+        (entry) => entry.id === pin.setupId,
+      );
+      if (alternative) {
+        if (alternative.authentication.type !== "oauth-code") {
+          throw oauthInput();
+        }
+        assertCatalogOAuthSetup(
+          alternative.authentication.setup,
+          prepared.setup,
+        );
+      }
       if (
         selectedConnection.adapter === "remote-mcp" &&
         row.resource !== selectedConnection.endpoint

@@ -9,6 +9,7 @@ import {
 import { OperationError, tryCatch } from "@patchbay/utils";
 import { count, eq, lt } from "drizzle-orm";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
+import { assertCatalogOAuthSetup } from "./catalog-oauth.js";
 import type { CatalogPin } from "./catalog-state.js";
 import { canonical, digest } from "./catalog-validation.js";
 import type { createConnectionService } from "./connections.js";
@@ -484,38 +485,7 @@ export function createCatalogUpdateService(
           oauthSetup &&
           setup?.authentication.type === "oauth-code"
         ) {
-          const proposed = setup.authentication.setup;
-          const {
-            authorizationEndpoint,
-            tokenEndpoint,
-            registrationEndpoint,
-            metadataEndpoint,
-            ...expectedAuth
-          } = proposed;
-          const {
-            clientId: _clientId,
-            clientSecret: _clientSecret,
-            metadataEndpoint: selectedMetadata,
-            resourceMetadataEndpoint: _resourceMetadata,
-            guidance: _guidance,
-            authorizationEndpoint: authorization,
-            tokenEndpoint: token,
-            registrationEndpoint: registration,
-            ...chosen
-          } = oauthSetup;
-          if (
-            canonical(expectedAuth) !== canonical(chosen) ||
-            (metadataEndpoint !== undefined &&
-              selectedMetadata?.url !== metadataEndpoint) ||
-            authorization.url !== authorizationEndpoint ||
-            token.url !== tokenEndpoint ||
-            registration?.url !== registrationEndpoint
-          ) {
-            throw new OperationError(
-              "UPSTREAM_OAUTH_INVALID",
-              "App setup must match the exact candidate issuer, endpoints, method, resource, scopes and parameters. Choose network authority independently for every destination.",
-            );
-          }
+          assertCatalogOAuthSetup(setup.authentication.setup, oauthSetup);
           oauthSetup.guidance = { ...setup.guidance, alternativeId: setup.id };
         }
         assertCurrent();

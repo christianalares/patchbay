@@ -270,7 +270,7 @@ export const gmailDefinition = {
         steps: [
           {
             id: "web-client",
-            text: "Create a confidential Web application client. Choose a stable appId for this app/issuer and register exactly the callback shown by Patchbay for that binding at the current canonical origin. Review production HTTPS/Google redirect rules; localhost success does not verify the intended origin. Put the client secret only in protected Owner input or private CLI stdin.",
+            text: "Create a confidential Web application client. Keep this recipe's appId as the local app/issuer binding and register exactly the callback shown by Patchbay at the current canonical origin. A different appId requires a reviewed local fork or Provider revision; enter your own registered client ID and secret. Review production HTTPS/Google redirect rules; localhost success does not verify the intended origin. Put the client secret only in protected Owner input or private CLI stdin.",
             values: ["origin", "callback", "clientId"],
             documentation: documentation[1],
           },
