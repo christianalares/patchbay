@@ -361,3 +361,9 @@ installations were cleaned; private evidence from the failed verifier remains
 separate. Root checks never overlapped the worker gate or one another. Main
 merge, public release and real-provider/client/bot/platform/Owner acceptance
 remain separate from this verified integration.
+
+Issue #21 is CLOSED with all three criteria checked and readiness removed;
+state, body, labels and the closure comment were read back. Root preserved the
+exact archive, selected QA, all reports and ordered commits before requesting
+managed archival once. The archived-worktree artifact and removed checkout were
+both verified. Parent #1 remains open for the remaining approved graph.
