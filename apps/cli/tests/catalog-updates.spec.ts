@@ -51,7 +51,11 @@ test("Owner prepares an exact endpoint update with fresh credentials and applies
     }
     const work = await create("Work", "work-old-secret-canary");
     const personal = await create("Private", "private-secret-canary");
-    const call = async (id: string, suffix = "", input?: unknown) => {
+    const connectionRequest = async (
+      id: string,
+      suffix = "",
+      input?: unknown,
+    ) => {
       const response = await fetch(
         `${installation.url}/api/management/v1/connections/${id}${suffix}`,
         {
@@ -63,10 +67,14 @@ test("Owner prepares an exact endpoint update with fresh credentials and applies
       const responseBody = await response.json();
       return { status: response.status, body: responseBody };
     };
-    const toolCallResult = await call(work.id, "/probe", {});
-    expect(toolCallResult.status).toBe(200);
-    const toolCallResult2 = await call(personal.id, "/probe", {});
-    expect(toolCallResult2.status).toBe(200);
+    const initialWorkProbe = await connectionRequest(work.id, "/probe", {});
+    expect(initialWorkProbe.status).toBe(200);
+    const initialPrivateProbe = await connectionRequest(
+      personal.id,
+      "/probe",
+      {},
+    );
+    expect(initialPrivateProbe.status).toBe(200);
     const updated = {
       ...original,
       revision: 3,
@@ -115,10 +123,16 @@ test("Owner prepares an exact endpoint update with fresh credentials and applies
       secret: "work-new-secret-canary",
     });
     expect(failed.status).not.toBe(200);
-    const toolCallResult3 = await call(work.id);
-    expect(toolCallResult3.body.catalog.applied.digest).toBe(selected.digest);
-    const toolCallResult4 = await call(work.id, "/probe", {});
-    expect(toolCallResult4.status).toBe(200);
+    const workAfterFailedPreparation = await connectionRequest(work.id);
+    expect(workAfterFailedPreparation.body.catalog.applied.digest).toBe(
+      selected.digest,
+    );
+    const workProbeAfterFailedPreparation = await connectionRequest(
+      work.id,
+      "/probe",
+      {},
+    );
+    expect(workProbeAfterFailedPreparation.status).toBe(200);
     await page.context().addCookies(
       app.cookie.split("; ").map((entry) => {
         const separator = entry.indexOf("=");
@@ -192,8 +206,8 @@ test("Owner prepares an exact endpoint update with fresh credentials and applies
       secret: "work-new-secret-canary",
     });
     expect(prepared.status, JSON.stringify(prepared.body)).toBe(200);
-    const toolCallResult5 = await call(work.id);
-    expect(toolCallResult5.body.endpoint).toBe(old.endpoint);
+    const workAfterPreparation = await connectionRequest(work.id);
+    expect(workAfterPreparation.body.endpoint).toBe(old.endpoint);
     const apply = {
       id: work.id,
       connectionRevision: work.revision,
@@ -205,12 +219,16 @@ test("Owner prepares an exact endpoint update with fresh credentials and applies
     const applied = await app.request("/update/apply", apply);
     expect(applied.status, JSON.stringify(applied.body)).toBe(200);
     expect(applied.body.catalog.applied.digest).toBe(candidate.digest);
-    const toolCallResult6 = await call(work.id, "/probe", {});
-    expect(toolCallResult6.status).toBe(200);
-    const toolCallResult7 = await call(personal.id, "/probe", {});
-    expect(toolCallResult7.status).toBe(200);
-    const toolCallResult8 = await call(personal.id);
-    expect(toolCallResult8.body.catalog.applied.digest).toBe(selected.digest);
+    const workProbeAfterApply = await connectionRequest(work.id, "/probe", {});
+    expect(workProbeAfterApply.status).toBe(200);
+    const privateProbeAfterApply = await connectionRequest(
+      personal.id,
+      "/probe",
+      {},
+    );
+    expect(privateProbeAfterApply.status).toBe(200);
+    const privateAfterApply = await connectionRequest(personal.id);
+    expect(privateAfterApply.body.catalog.applied.digest).toBe(selected.digest);
     expect(
       next.calls.every(
         (c) => c.authorization === "Bearer work-new-secret-canary" && !c.cookie,
@@ -478,8 +496,8 @@ test("pure guidance retains tool approval while execution updates invalidate sel
         },
       );
     };
-    const toolCallResult9 = await call();
-    expect(toolCallResult9.result).toBeDefined();
+    const initialApprovedCall = await call();
+    expect(initialApprovedCall.result).toBeDefined();
     await h.importRevision({
       ...h.definitionValue,
       summary: "New display guidance",
@@ -502,8 +520,8 @@ test("pure guidance retains tool approval while execution updates invalidate sel
       guidance.apply,
     );
     expect(appliedUpdate2.status).toBe(200);
-    const toolCallResult10 = await call();
-    expect(toolCallResult10.result).toBeDefined();
+    const callAfterGuidance = await call();
+    expect(callAfterGuidance.result).toBeDefined();
     await h.importRevision({
       ...h.definitionValue,
       setups: h.definitionValue.setups.map((setup) => {
@@ -538,8 +556,8 @@ test("pure guidance retains tool approval while execution updates invalidate sel
     );
     expect(appliedUpdate3.status).toBe(200);
     const effects = h.upstream.sideEffects();
-    const toolCallResult11 = await call();
-    expect(toolCallResult11.error.data.code).toBe("TOOL_UNAVAILABLE");
+    const invalidatedApprovalCall = await call();
+    expect(invalidatedApprovalCall.error.data.code).toBe("TOOL_UNAVAILABLE");
     expect(h.upstream.sideEffects()).toBe(effects);
     const connectionProbe = await h.request(
       `connections/${h.work.id}/probe`,
@@ -577,8 +595,8 @@ test("pure guidance retains tool approval while execution updates invalidate sel
       {},
     );
     expect(connectionProbe2.status).toBe(200);
-    const toolCallResult12 = await call();
-    expect(toolCallResult12.error.data.code).toBe("TOOL_UNAVAILABLE");
+    const revertedApprovalCall = await call();
+    expect(revertedApprovalCall.error.data.code).toBe("TOOL_UNAVAILABLE");
     const connectionResponse2 = await h.request(`connections/${h.personal.id}`);
     expect(connectionResponse2.body.catalog.applied.revision).toBe(1);
   } finally {
