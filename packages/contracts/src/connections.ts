@@ -134,11 +134,7 @@ export const connectionFormSchema = connectionFormInputSchema
     };
   });
 
-export function isReservedUpstreamHeader(name: string) {
-  return /^(authorization|cookie|host|origin|proxy|forwarded|x-forwarded|connection|keep-alive|transfer-encoding|te$|trailer|upgrade|content-|accept|sec-|mcp-)/i.test(
-    name,
-  );
-}
+export { isReservedUpstreamHeader } from "./upstream-headers.js";
 
 export const openapiImportSchema = connectionIdSchema.extend({
   revision: z.int().positive(),

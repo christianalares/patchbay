@@ -7,6 +7,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./upstream-headers": {
+      "types": "./dist/upstream-headers.d.ts",
+      "default": "./dist/upstream-headers.js"
     }
   },
   "files": [

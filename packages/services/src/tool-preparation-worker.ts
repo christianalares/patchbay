@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { parentPort, workerData } from "node:worker_threads";
-import { isReservedUpstreamHeader } from "@patchbay/contracts";
+import { isReservedUpstreamHeader } from "@patchbay/contracts/upstream-headers";
 import { tryCatch } from "@patchbay/utils";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import { compileOpenapi } from "./openapi-definition.js";

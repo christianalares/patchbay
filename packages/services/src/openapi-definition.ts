@@ -1,4 +1,4 @@
-import { isReservedUpstreamHeader } from "@patchbay/contracts";
+import { isReservedUpstreamHeader } from "@patchbay/contracts/upstream-headers";
 import { tryCatch } from "@patchbay/utils";
 import {
   assertOpenapiPathValue,
