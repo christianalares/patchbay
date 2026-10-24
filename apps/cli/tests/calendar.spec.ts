@@ -468,13 +468,16 @@ test("Calendar concurrent expiry rotates one grant durably and an omitted replac
     h.upstream.oauth.controls.expiresIn = 3600;
     await h.authorize(personal.id, "private");
     c = await h.consumer(page, [work.id, personal.id]);
-    const profile = await c.item(work.id, "/users/me/calendarList");
-    const privateProfile = await c.item(personal.id, "/users/me/calendarList");
+    const calendarListTool = await c.item(work.id, "/users/me/calendarList");
+    const privateCalendarListTool = await c.item(
+      personal.id,
+      "/users/me/calendarList",
+    );
     await installation.advanceClock(70_000);
     h.upstream.oauth.controls.expiresIn = 120;
     h.upstream.oauth.controls.holdToken = true;
-    const first = c.call(profile, {});
-    const second = c.call(profile, {});
+    const first = c.call(calendarListTool, {});
+    const second = c.call(calendarListTool, {});
     await expect
       .poll(() => {
         return h.upstream.oauth.traffic.filter(
@@ -491,20 +494,20 @@ test("Calendar concurrent expiry rotates one grant durably and an omitted replac
     ).toEqual(["work@example.test", "work@example.test"]);
     const before = h.upstream.calls[0]?.headers.authorization;
     await h.restart();
-    const restarted = await c.call(profile, {});
+    const restarted = await c.call(calendarListTool, {});
     expect(restarted.result.structuredContent.items[0].id).toBe(
       "work@example.test",
     );
     expect(h.upstream.calls[2]?.headers.authorization).toBe(before);
     h.upstream.oauth.controls.omitRefresh = true;
     await installation.advanceClock(70_000);
-    const omittedReplacement = await c.call(profile, {});
+    const omittedReplacement = await c.call(calendarListTool, {});
     expect(omittedReplacement.result.structuredContent.items[0].id).toBe(
       "work@example.test",
     );
     await h.restart();
     await installation.advanceClock(70_000);
-    const retainedReplacement = await c.call(profile, {});
+    const retainedReplacement = await c.call(calendarListTool, {});
     expect(retainedReplacement.result.structuredContent.items[0].id).toBe(
       "work@example.test",
     );
@@ -518,7 +521,7 @@ test("Calendar concurrent expiry rotates one grant durably and an omitted replac
     expect(rotations[1]?.body.get("refresh_token")).toBe(
       rotations[2]?.body.get("refresh_token"),
     );
-    const privateResult = await c.call(privateProfile, {});
+    const privateResult = await c.call(privateCalendarListTool, {});
     expect(privateResult.result.structuredContent.items[0].id).toBe(
       "private@example.test",
     );
@@ -620,13 +623,16 @@ test("fresh Calendar grant without refresh material reports its access-only limi
       }),
     ).toBeVisible();
     client = await h.consumer(page, [work.id, sibling.id]);
-    const profile = await client.item(work.id, "/users/me/calendarList");
-    const first = await client.call(profile, {});
+    const calendarListTool = await client.item(
+      work.id,
+      "/users/me/calendarList",
+    );
+    const first = await client.call(calendarListTool, {});
     expect(first.result.structuredContent.items[0].id).toBe(
       "work@example.test",
     );
     await installation.advanceClock(70_000);
-    const expired = await client.call(profile, {});
+    const expired = await client.call(calendarListTool, {});
     expect(expired.error?.data.code).toBe("CONNECTION_REAUTH_REQUIRED");
     expect(h.upstream.calls).toHaveLength(1);
     expect(
@@ -653,14 +659,14 @@ for (const failure of [401, 403, 429, "lost"] as const) {
       const personal = await h.create("Calendar Private");
       await h.authorize(personal.id, "private");
       c = await h.consumer(page, [work.id, personal.id]);
-      const profile = await c.item(work.id, "/users/me/calendarList");
+      const calendarListTool = await c.item(work.id, "/users/me/calendarList");
       const sibling = await c.item(personal.id, "/users/me/calendarList");
       if (failure === "lost") {
         h.upstream.controls.lost = true;
       } else {
         h.upstream.controls.status = failure;
       }
-      const failed = await c.call(profile, {});
+      const failed = await c.call(calendarListTool, {});
       expect(failed.error?.data.code).toBe(
         failure === 401 || failure === 403
           ? "CONNECTION_REAUTH_REQUIRED"
@@ -675,7 +681,7 @@ for (const failure of [401, 403, 429, "lost"] as const) {
       h.upstream.controls.status = 200;
       h.upstream.controls.lost = false;
       if (failure === 401 || failure === 403) {
-        const blocked = await c.call(profile, {});
+        const blocked = await c.call(calendarListTool, {});
         expect(blocked.error?.data.code).toBe("CONNECTION_REAUTH_REQUIRED");
         expect(h.upstream.calls).toHaveLength(1);
       }
@@ -715,11 +721,11 @@ for (const tokenMode of ["invalid", "invalid_client", "lost"]) {
       const personal = await h.create("Calendar Private");
       await h.authorize(personal.id, "private");
       c = await h.consumer(page, [work.id, personal.id]);
-      const profile = await c.item(work.id, "/users/me/calendarList");
+      const calendarListTool = await c.item(work.id, "/users/me/calendarList");
       const sibling = await c.item(personal.id, "/users/me/calendarList");
       await installation.advanceClock(70_000);
       h.upstream.oauth.controls.tokenMode = tokenMode;
-      const result = await c.call(profile, {});
+      const result = await c.call(calendarListTool, {});
       expect(result.error?.data.code).toBe("CONNECTION_REAUTH_REQUIRED");
       expect(h.upstream.calls).toHaveLength(0);
       expect(
@@ -728,7 +734,7 @@ for (const tokenMode of ["invalid", "invalid_client", "lost"]) {
         ),
       ).toHaveLength(1);
       await h.restart();
-      const afterRestart = await c.call(profile, {});
+      const afterRestart = await c.call(calendarListTool, {});
       expect(afterRestart.error?.data.code).toBe("CONNECTION_REAUTH_REQUIRED");
       expect(
         h.upstream.oauth.traffic.filter(
@@ -1124,7 +1130,7 @@ test("Calendar expired seven-day Testing consent requires reconnect after consum
     const work = await h.create();
     await h.authorize(work.id);
     c = await h.consumer(page, [work.id]);
-    const profile = await c.item(work.id, "/users/me/calendarList");
+    const calendarListTool = await c.item(work.id, "/users/me/calendarList");
     await installation.advanceClock(7 * 86400_000 + 1000);
     const response = await c.client.refresh(
       c.tokens.refresh_token,
@@ -1135,7 +1141,7 @@ test("Calendar expired seven-day Testing consent requires reconnect after consum
     Object.assign(c.tokens, refreshedTokens);
     // Controlled provider expiry: a Testing refresh grant is now invalid.
     h.upstream.oauth.controls.tokenMode = "invalid";
-    const result = await c.call(profile, {});
+    const result = await c.call(calendarListTool, {});
     expect(result.error?.data.code).toBe("CONNECTION_REAUTH_REQUIRED");
     expect(h.upstream.calls).toHaveLength(0);
     expect(
