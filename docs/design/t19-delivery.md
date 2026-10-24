@@ -67,3 +67,20 @@ The same command then actually executed `scripts/tests/build-cache.test.mjs`: **
 After the command returned and its session was consumed, actual `ps` argv plus `lsof` cwd were checked for both primary/worker paths and copied-cache prefix `patchbay-build-cache-`, with an additional broad runtime/browser-pattern inspection. There were zero worker/cache cwd or argv matches and no owned server/CLI/pnpm/Turbo/Playwright/browser jobs. Remaining primary-checkout matches were persistent app connectors/CUA tooling, editor language services and a pre-existing interactive shell; unrelated Vitalplus development jobs were also left running. The timestamped inventory, classifications and raw snapshots are `/tmp/patchbay-t19-worker-process-audit.json`, `.ps.log` and `.cwd.log`.
 
 Final delivery changes after this successful gate contain only documentation/evidence; no application, test, dependency or build input changed and no redundant full run was started. Content/local-target and whitespace checks cover the final records. Package assembly and broad retained-installation upgrade coverage remain assigned to the root milestone; no package or upgrade result is claimed here. H2 #37 remains OPEN.
+
+## Integrated verification and closure
+
+Root integrated the ordered worker commits without application changes:
+
+| Worker commit | Integration commit |
+| --- | --- |
+| `8d98a69cdba28a348fea86ff04af701e602f4b81` | `6422454799552429e75ae33526242b387141620e` |
+| `72219b42da43c7e66973cced9fcf5dcb084395ac` | `345182881e193b5ca63150b59c93701184bb391b` |
+| `9e5bf925af80d90bbadde189be1322c22e619950` | `a82af5f703b7d5a888ead8fb06e656a8cd701716` |
+| `a3bc54b7954e2f326573e35fd75873512cd000d1` | `2463c0471726b80fbf4a354b8f5b77c7d282d604` |
+
+At the final integrated source, root verified identical application, test, dependency and release inputs, all four verbatim review reports and all four inspected QA images. The sole tree difference from the worker was the orchestration ledger. Root independently read the actual complete runtime/cache results above, then passed frozen installation, build **5/5 cached**, typecheck **9/9 cached**, lint **5/5 cached**, and the public Notion CLI creation/setup-prompt integration smoke **1/1 in 7.3 seconds**. The exact-source comparison and check results are `/tmp/patchbay-t19-root-integrated-source.json` and `/tmp/patchbay-t19-root-final-checks.json`. No second full suite or release archive was assembled; package and retained-installation upgrades remain batched at the catalog/Provider milestone.
+
+After the root check session returned and was consumed, a corrected argv/cwd audit at **2026-10-24 10:59:32.573364 UTC** examined 105 runtime candidates, including the actual copied-cache prefix, and found **zero owned jobs**. Nine persistent Codex/CUA tooling processes and two editor services were classified and retained; unrelated development processes were preserved. `/tmp/patchbay-t19-root-process-audit.json` records the evidence. This final outcome changes documentation only and requires no additional runtime gate.
+
+Fresh issue/body/comments and all five CLOSED native blockers were checked before [closing #28](https://github.com/christianalares/patchbay/issues/28#issuecomment-6383393558). All three criteria are checked and read back, and readiness was removed. The managed worktree archive is verified as `01a16d91-ce18-77b0-9494-24e316cbc691`, with the former checkout actually removed after preserving source, reports and QA. H2 #37 and parent #1 remain OPEN. The next isolated worker is T20 #29 at the pushed integrated source `2463c0471726b80fbf4a354b8f5b77c7d282d604`.
