@@ -6,6 +6,7 @@ import {
   validateAuthorizationResponseIssuer,
 } from "@modelcontextprotocol/client";
 import {
+  catalogOAuthPublicSetup,
   publicOAuthSetup,
   upstreamOAuthCancelSchema,
   upstreamOAuthCompleteSchema,
@@ -27,6 +28,7 @@ import {
 import type { OwnerAuthority } from "./owner.js";
 import {
   connection,
+  connectionCatalog,
   connectionTool,
   upstreamOAuthAttempt,
   upstreamOAuthSetup,
@@ -243,12 +245,33 @@ export function createUpstreamOAuthService(
         .where(eq(upstreamOAuthAttempt.connectionId, id))
         .get();
       const prepared = row ? configured(id).prepared : null;
+      const pin = db
+        .select()
+        .from(connectionCatalog)
+        .where(eq(connectionCatalog.connectionId, id))
+        .get()?.snapshot;
+      const catalogSetup = pin?.definition.setups.find(
+        (setup) => setup.id === pin.setupId,
+      );
+      const catalogPublicSetup = catalogSetup
+        ? catalogOAuthPublicSetup(catalogSetup)
+        : null;
+      const provenance = pin
+        ? {
+            origin: pin.origin,
+            providerId: pin.providerId,
+            revision: pin.revision,
+            digest: pin.digest,
+          }
+        : undefined;
+
       return {
         state: prepared
           ? ("configured" as const)
           : ("missing-app-details" as const),
         applied: active
           ? compileOAuthGuidance({
+              ...(provenance ? { provenance } : {}),
               ...active,
               provider: saved.providerName,
               connectionId: id,
@@ -264,6 +287,7 @@ export function createUpstreamOAuthService(
           : null,
         saved: prepared
           ? compileOAuthGuidance({
+              ...(provenance ? { provenance } : {}),
               setup: {
                 ...publicOAuthSetup(prepared.setup),
                 resource: prepared.resource,
@@ -283,7 +307,17 @@ export function createUpstreamOAuthService(
                     ? "authorization-pending"
                     : "authorization-needed",
             })
-          : null,
+          : catalogPublicSetup
+            ? compileOAuthGuidance({
+                setup: catalogPublicSetup,
+                provider: saved.providerName,
+                connectionId: id,
+                origin,
+                mode: "draft-preview",
+                state: "registration-needed",
+                ...(provenance ? { provenance } : {}),
+              })
+            : null,
       };
     },
     async previewGuidance(
@@ -348,6 +382,21 @@ export function createUpstreamOAuthService(
       }
       const { id, revision, setup } = parsed.data;
       const saved = selected(id, revision);
+      const catalogPin = db
+        .select()
+        .from(connectionCatalog)
+        .where(eq(connectionCatalog.connectionId, id))
+        .get()?.snapshot;
+      const catalogAlternative = catalogPin?.definition.setups.find(
+        (alternative) => alternative.id === catalogPin.setupId,
+      );
+      if (catalogAlternative) {
+        setup.guidance = {
+          ...catalogAlternative.guidance,
+          alternativeId: catalogAlternative.id,
+        };
+      }
+
       const signal = budget();
       const assertCurrent = () => {
         authority.assert();

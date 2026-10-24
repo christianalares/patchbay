@@ -9,6 +9,8 @@ import {
 import { isOperationError, OperationError, tryCatch } from "@patchbay/utils";
 import { eq, inArray, sql } from "drizzle-orm";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
+import { connectionCatalogStatus } from "./catalog-connection.js";
+import type { CatalogPin } from "./catalog-state.js";
 import { connectionSecretStore } from "./connection-secret.js";
 import type { OwnerAuthority } from "./owner.js";
 import { discoverRemoteTools } from "./remote-mcp.js";
@@ -16,6 +18,7 @@ import {
   accessGroup,
   accessGroupGrant,
   connection,
+  connectionCatalog,
   connectionTool,
 } from "./schema.js";
 import { installToolObservation } from "./tool-observations.js";
@@ -196,6 +199,7 @@ export function createConnectionService(
     const { credential, ...settings } = settingsFrom(saved);
     return {
       ...settings,
+      catalog: connectionCatalogStatus(db, saved.id),
       id: saved.id,
       revision: saved.revision,
       credential: {
@@ -476,6 +480,28 @@ export function createConnectionService(
   };
   return {
     ...operations,
+    createPinned(
+      authority: OwnerAuthority,
+      input: unknown,
+      snapshot: CatalogPin,
+      document: string | null,
+      assertCurrent: () => void,
+    ) {
+      return coordinator.run(() => {
+        authority.assert();
+        assertCurrent();
+        const { saved } = configured(input);
+        db.transaction(() => {
+          db.insert(connection)
+            .values({ ...saved, openapiDocument: document })
+            .run();
+          db.insert(connectionCatalog)
+            .values({ connectionId: saved.id, snapshot })
+            .run();
+        });
+        return summary({ ...saved, openapiDocument: document });
+      });
+    },
     create(authority: OwnerAuthority, input: unknown) {
       return coordinator.run(() => operations.create(authority, input));
     },

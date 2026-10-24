@@ -1,4 +1,5 @@
 import * as accessGroups from "./access-groups";
+import * as catalog from "./catalog";
 import * as connections from "./connections";
 import * as consumer from "./consumer";
 import * as management from "./management";
@@ -7,6 +8,7 @@ import * as toolPolicies from "./tool-policies";
 import * as upstreamOAuth from "./upstream-oauth";
 
 export const mutationOptions = {
+  catalog,
   upstreamOAuth,
   consumer,
   toolPolicies,
@@ -16,6 +18,11 @@ export const mutationOptions = {
   owner: { login, logout, setup },
 };
 export type MutationInput = {
+  catalog: {
+    [K in keyof typeof catalog]: Parameters<
+      NonNullable<ReturnType<(typeof catalog)[K]>["mutationFn"]>
+    >[0];
+  };
   upstreamOAuth: {
     [K in keyof typeof upstreamOAuth]: Parameters<
       NonNullable<ReturnType<(typeof upstreamOAuth)[K]>["mutationFn"]>
@@ -53,6 +60,11 @@ export type MutationInput = {
   };
 };
 export type MutationOutput = {
+  catalog: {
+    [K in keyof typeof catalog]: Awaited<
+      ReturnType<NonNullable<ReturnType<(typeof catalog)[K]>["mutationFn"]>>
+    >;
+  };
   upstreamOAuth: {
     [K in keyof typeof upstreamOAuth]: Awaited<
       ReturnType<

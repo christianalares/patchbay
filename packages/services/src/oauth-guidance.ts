@@ -23,6 +23,7 @@ export function compileOAuthGuidance(
     setup: UpstreamOAuthPublicSetup;
     connectionId: string;
     registeredCallback?: string;
+    provenance?: UpstreamOAuthGuidance["provenance"];
   },
 ) {
   const { setup, origin } = input;
@@ -125,7 +126,7 @@ export function compileOAuthGuidance(
       registration: setup.registration,
       clientAuthMethod: setup.clientAuthMethod,
     },
-    provenance: {
+    provenance: input.provenance ?? {
       origin: "owner-local" as const,
       providerId: input.connectionId,
       revision: null,

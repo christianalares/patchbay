@@ -499,3 +499,75 @@ documentation labels are not verified official-source claims. Current generic
 setups identify Owner-local provenance and explicitly report unavailable catalog
 revision/digest; catalog snapshots are delivered by the catalog issues.
 The helper does not confer permission to provision apps, log in or grant consent.
+
+## Provider Catalog
+
+Open **Provider Catalog** (`/catalog`) to browse versioned setup choices, import a
+complete local definition, or configure an explicitly trusted signed source.
+Remote sources default to **unconfigured**: no feed is contacted or scheduled
+until the Owner supplies its exact URL, catalog identity and independently
+obtained Ed25519 public keys. Required Provider recipes land in their separate
+implementation slices; this release does not invent a public feed or publisher.
+
+```text
+patchbay catalog list --profile laptop --json
+patchbay catalog source-preview --profile laptop --input-stdin < source-preview.json
+patchbay catalog source-set --profile laptop --input-stdin < confirmed-source.json
+patchbay catalog refresh --profile laptop --json
+patchbay catalog import --profile laptop --document provider.json --json
+patchbay catalog import --profile laptop --document revised-provider.json --id LOCAL_UUID --revision N
+patchbay catalog fork --profile laptop --input-stdin < selection.json
+patchbay catalog withdraw --profile laptop --input-stdin < withdrawal.json
+patchbay catalog create-preview --profile laptop --input-stdin < creation.json
+patchbay catalog create --profile laptop --input-stdin < confirmed-creation.json
+```
+
+Every command also accepts the existing authenticated `--url` target or private
+`--cli-dir`. Catalog administration uses the running server. Source preview input
+is `{revision,source:{url,catalogId,publicKeys,enabled,development}}`, or
+`source:null` to remove the active source. `publicKeys` holds one or two canonical
+unpadded base64url **DER-SPKI Ed25519 public keys**. The preview returns full
+fingerprints and a confirmation digest; `source-set` requires that exact
+`confirmation` beside the unchanged input and current revision. URL/key changes,
+disabling and removal/re-addition preserve the same catalog's identity/history.
+
+Catalog selection uses `{origin,providerId,revision,digest}` from `catalog list`.
+Creation adds `setupId,name,network,allowPlaintextCredentials,acknowledgeStale,
+account,resource` and, where required, a protected-input `secret`.
+`create-preview` resolves the exact target/protocol/auth and account/resource
+choices; `create` adds its returned `confirmation`. Source text cannot grant
+internal network permission, plaintext credential acceptance or Access Group
+access. OAuth app registration and human consent still use the existing upstream
+OAuth journey. Account/resource labels remain unverified Owner decisions.
+
+A local import receives a fresh installation-generated UUID and revision 1.
+Editing requires that existing UUID/current revision and another complete file;
+forking pins the complete parent snapshot and provenance. Withdrawal input is
+`{providerId,revision}`. Files are strict UTF-8 JSON, at most 8 MiB overall, with
+D5's 4 MiB embedded OpenAPI limit and bounded metadata. Imported files are never
+watched, and a local definition cannot enable unsupported adapters or scripts.
+
+Signed refresh runs independently of app upgrades, with durable six-hour checks
+and up to five minutes of jitter. Manual checks coalesce and are limited to one
+per minute. Failed/expired checks keep the last verified supported choices;
+source status and stale markers remain visible. Creating from a stale cached
+revision requires explicit `acknowledgeStale:true`. Untrusted, ambiguous or
+rolled-back snapshots never replace the committed cache; identifiable unsupported
+entries are quarantined. Fresh verification under the current pinned keys is
+required after a key removal invalidates the cached signature.
+
+A catalog refresh never retargets or changes credentials/grants for an existing
+Connection. Connection receipts add `catalog.applied` provenance and a separate
+`catalog.pending` identity; manual Connections have `catalog:null` and are never
+adopted by matching names. Active setup instructions stay pinned. Existing
+Connection update review/application belongs to #27. Offline catalog availability
+does not promise that a separate provider network/authentication service works.
+
+Production catalog URLs use HTTPS/public addresses with ordinary certificate
+verification, DNS pinning, no redirects, credentials, query or fragment. The
+explicit `serve --dev-catalog` seam permits only a literal-loopback listener,
+installation origin and source and prints a development label. It is for
+controlled verification, not a production publisher. Refresh does not fetch
+embedded Provider/documentation URLs or send Owner/consumer/provider credentials.
+See the [catalog contract](docs/design/catalog-contract.md) and
+[T17 delivery evidence](docs/design/t17-delivery.md) for formats and boundaries.

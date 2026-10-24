@@ -56,7 +56,30 @@ export function prepareTools(
 }
 
 function runPreparation(work: PreparationWork, signal: AbortSignal) {
-  const validation = work.validation;
+  return runBoundedPreparation(work, signal).then((value) => {
+    if (
+      typeof value === "object" &&
+      value !== null &&
+      "openapiError" in value
+    ) {
+      throw new OperationError(
+        "OPENAPI_INVALID",
+        "Description rejected: use unambiguous strict JSON OpenAPI 3.0/3.1 with the supported paths, security and schema profile.",
+      );
+    }
+    const parsed = preparedToolsSchema.safeParse(value);
+    if (!parsed.success) {
+      throw invalid();
+    }
+    return parsed.data;
+  });
+}
+
+export function runBoundedPreparation(
+  work: PreparationWork | { catalog: unknown },
+  signal: AbortSignal,
+) {
+  const validation = "validation" in work ? work.validation : undefined;
   if (validation) {
     assertValueDepth(validation.value, validation.output);
   }
@@ -78,7 +101,7 @@ function runPreparation(work: PreparationWork, signal: AbortSignal) {
       execArgv: [],
     },
   );
-  return new Promise<z.infer<typeof preparedToolsSchema>>((resolve, reject) => {
+  return new Promise<unknown>((resolve, reject) => {
     let settled = false;
     const finish = (error?: Error, value?: unknown) => {
       if (settled) {
@@ -96,25 +119,7 @@ function runPreparation(work: PreparationWork, signal: AbortSignal) {
         return;
       }
 
-      if (
-        typeof value === "object" &&
-        value !== null &&
-        "openapiError" in value
-      ) {
-        reject(
-          new OperationError(
-            "OPENAPI_INVALID",
-            "Description rejected: use unambiguous strict JSON OpenAPI 3.0/3.1 with the supported paths, security and schema profile.",
-          ),
-        );
-        return;
-      }
-      const parsed = preparedToolsSchema.safeParse(value);
-      if (!parsed.success) {
-        reject(invalid());
-        return;
-      }
-      resolve(parsed.data);
+      resolve(value);
     };
     const abort = () => {
       return finish(

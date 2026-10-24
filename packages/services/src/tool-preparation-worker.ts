@@ -215,6 +215,53 @@ function prepareSchema(root: unknown, credentialHeader: string | null) {
 }
 
 const input: unknown = workerData;
+if (object(input) && object(input.catalog)) {
+  const { catalog } = input;
+  const [error, result] = await tryCatch(async () => {
+    const validation = await import("./catalog-validation.js");
+    if (catalog.kind === "seedDigest") {
+      return {
+        digest: validation.digest(
+          validation.canonical(["patchbay.bundled-seed.v1", catalog.value]),
+        ),
+      };
+    }
+    if (
+      catalog.kind === "snapshot" &&
+      typeof catalog.envelope === "string" &&
+      Array.isArray(catalog.publicKeys)
+    ) {
+      return validation.verifyCatalog(catalog.envelope, catalog.publicKeys);
+    }
+    if (catalog.kind === "definition") {
+      const value =
+        typeof catalog.document === "string"
+          ? (await import("./strict-json.js")).parseStrictJson(
+              catalog.document,
+              32,
+            )
+          : catalog.value;
+      if (
+        typeof catalog.localId === "string" &&
+        typeof catalog.localRevision === "number" &&
+        object(value)
+      ) {
+        return validation.validateDefinition(
+          {
+            ...value,
+            providerId: catalog.localId,
+            revision: catalog.localRevision,
+          },
+          prepareSchema,
+        );
+      }
+      return validation.validateDefinition(value, prepareSchema);
+    }
+    throw new Error("Invalid catalog job");
+  });
+  parentPort?.postMessage(error ? { catalogError: true } : result);
+  process.exit(0);
+}
 if (object(input) && typeof input.document === "string") {
   const document = input.document;
   const [error, tools] = await tryCatch(() =>

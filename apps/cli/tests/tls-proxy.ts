@@ -3,6 +3,7 @@ import { once } from "node:events";
 import { readFile } from "node:fs/promises";
 import { request as httpRequest } from "node:http";
 import { createServer, request } from "node:https";
+import { isIP } from "node:net";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { readHttpResponse } from "./http.js";
@@ -29,7 +30,7 @@ export async function createTlsProxy(
     "-subj",
     `/CN=${hostname}`,
     "-addext",
-    `subjectAltName=DNS:${hostname}`,
+    `subjectAltName=${isIP(hostname) ? "IP" : "DNS"}:${hostname}`,
   ]);
   const [key, cert] = await Promise.all([
     readFile(keyPath),

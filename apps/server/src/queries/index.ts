@@ -1,6 +1,7 @@
 import type { dataTagSymbol } from "@tanstack/react-query";
 import * as accessGroups from "./access-groups";
 import * as activity from "./activity";
+import * as catalog from "./catalog";
 import * as connections from "./connections";
 import * as consumer from "./consumer";
 import { status } from "./installation";
@@ -10,6 +11,7 @@ import * as toolPolicies from "./tool-policies";
 import * as upstreamOAuth from "./upstream-oauth";
 
 export const queryOptions = {
+  catalog,
   upstreamOAuth,
   activity,
   consumer,
@@ -21,6 +23,7 @@ export const queryOptions = {
   owner: { current },
 };
 export type QueryInput = {
+  catalog: { browse: Parameters<typeof catalog.browse> };
   upstreamOAuth: {
     preview: Parameters<typeof upstreamOAuth.preview>;
     guidance: Parameters<typeof upstreamOAuth.guidance>;
@@ -43,6 +46,9 @@ export type QueryInput = {
   owner: { current: Parameters<typeof current> };
 };
 export type QueryOutput = {
+  catalog: {
+    browse: ReturnType<typeof catalog.browse>["queryKey"][typeof dataTagSymbol];
+  };
   upstreamOAuth: {
     guidance: ReturnType<
       typeof upstreamOAuth.guidance

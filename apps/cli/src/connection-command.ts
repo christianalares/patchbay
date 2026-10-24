@@ -8,8 +8,8 @@ import {
 } from "@patchbay/contracts";
 import { openInstallation } from "@patchbay/services";
 import { OperationError } from "@patchbay/utils";
+import { readJsonDocument } from "./json-document.js";
 import { managementClient, targetOptions } from "./management-client.js";
-import { readOpenapiDocument } from "./openapi-document.js";
 import { readJsonInput } from "./terminal-input.js";
 
 export async function connectionCommand(args: string[]) {
@@ -129,7 +129,7 @@ export async function connectionCommand(args: string[]) {
       values.document &&
       values.revision
     ) {
-      const document = await readOpenapiDocument(values.document);
+      const document = await readJsonDocument(values.document, "openapi");
       result = await client.importOpenapi(
         `${path}/openapi?revision=${encodeURIComponent(values.revision)}`,
         document,
@@ -197,7 +197,7 @@ export async function connectionCommand(args: string[]) {
       values.document &&
       values.revision
     ) {
-      const document = await readOpenapiDocument(values.document);
+      const document = await readJsonDocument(values.document, "openapi");
       const result = await installation.connections.importOpenapi(authority, {
         id: values.id,
         revision: Number(values.revision),

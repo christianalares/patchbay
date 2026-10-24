@@ -10,6 +10,15 @@ import {
   activityListSchema,
   activityOutcomeSchema,
   browserOwnerSetupSchema,
+  catalogCreateFormSchema,
+  catalogCreateSchema,
+  catalogCreateWriteSchema,
+  catalogForkSchema,
+  catalogLocalWithdrawSchema,
+  catalogLocalWriteSchema,
+  catalogSourcePreviewSchema,
+  catalogSourceSchema,
+  catalogSourceWriteSchema,
   clientAuthorizationRevokeSchema,
   connectionEditSchema,
   connectionFormSchema,
@@ -33,6 +42,7 @@ import {
 } from "@patchbay/contracts";
 import * as accessGroups from "./access-groups";
 import * as activity from "./activity";
+import * as catalog from "./catalog";
 import * as connections from "./connections";
 import * as consumer from "./consumer";
 import { status } from "./installation";
@@ -41,6 +51,7 @@ import { current, setup } from "./owner";
 import * as toolPolicies from "./tool-policies";
 
 export const serverFns = {
+  catalog,
   activity,
   consumer,
   toolPolicies,
@@ -52,6 +63,17 @@ export const serverFns = {
 };
 
 export const inputValidators = {
+  catalog: {
+    createForm: catalogCreateFormSchema,
+    source: catalogSourceSchema,
+    sourcePreview: catalogSourcePreviewSchema,
+    configure: catalogSourceWriteSchema,
+    createPreview: catalogCreateSchema,
+    create: catalogCreateWriteSchema,
+    fork: catalogForkSchema,
+    withdraw: catalogLocalWithdrawSchema,
+    importLocal: catalogLocalWriteSchema,
+  },
   activity: {
     list: activityListSchema,
     filters: activityFilterFormSchema,

@@ -29,7 +29,7 @@ export const connectionCredentialSchema = z.discriminatedUnion("type", [
 
 export const connectionSettingsSchema = z.strictObject({
   name: label,
-  providerName: label,
+  providerName: z.string().trim().min(1).max(120),
   adapter: z.enum(["remote-mcp", "openapi"]).default("remote-mcp"),
   securityScheme: z.string().max(128).default(""),
   securitySelections: z

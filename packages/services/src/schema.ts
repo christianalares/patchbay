@@ -279,3 +279,18 @@ export const upstreamOAuthAttempt = sqliteTable("upstream_oauth_attempt", {
   status: text().notNull(),
   encrypted: text().notNull(),
 });
+
+export const catalogState = sqliteTable("catalog_state", {
+  singleton: integer().primaryKey().default(1),
+  value: text({ mode: "json" })
+    .$type<import("./catalog-state.js").CatalogState>()
+    .notNull(),
+});
+export const connectionCatalog = sqliteTable("connection_catalog", {
+  connectionId: text("connection_id")
+    .primaryKey()
+    .references(() => connection.id, { onDelete: "cascade" }),
+  snapshot: text({ mode: "json" })
+    .$type<import("./catalog-state.js").CatalogPin>()
+    .notNull(),
+});

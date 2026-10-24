@@ -14,6 +14,7 @@ import { Route as PublicRouteRouteImport } from './routes/_public/route'
 import { Route as PublicIndexRouteImport } from './routes/_public/index'
 import { Route as ProtectedAccessGroupsIndexRouteImport } from './routes/_protected/access-groups/index'
 import { Route as ProtectedActivityIndexRouteImport } from './routes/_protected/activity/index'
+import { Route as ProtectedCatalogIndexRouteImport } from './routes/_protected/catalog/index'
 import { Route as ProtectedConnectionsIndexRouteImport } from './routes/_protected/connections/index'
 import { Route as ProtectedSettingsIndexRouteImport } from './routes/_protected/settings/index'
 import { Route as PublicLoginIndexRouteImport } from './routes/_public/login/index'
@@ -42,6 +43,11 @@ const ProtectedAccessGroupsIndexRoute =
 const ProtectedActivityIndexRoute = ProtectedActivityIndexRouteImport.update({
   id: '/activity/',
   path: '/activity/',
+  getParentRoute: () => ProtectedRouteRoute,
+} as any)
+const ProtectedCatalogIndexRoute = ProtectedCatalogIndexRouteImport.update({
+  id: '/catalog/',
+  path: '/catalog/',
   getParentRoute: () => ProtectedRouteRoute,
 } as any)
 const ProtectedConnectionsIndexRoute =
@@ -75,6 +81,7 @@ export interface FileRoutesByFullPath {
   '/': typeof PublicIndexRoute
   '/access-groups/': typeof ProtectedAccessGroupsIndexRoute
   '/activity/': typeof ProtectedActivityIndexRoute
+  '/catalog/': typeof ProtectedCatalogIndexRoute
   '/connections/': typeof ProtectedConnectionsIndexRoute
   '/settings/': typeof ProtectedSettingsIndexRoute
   '/login/': typeof PublicLoginIndexRoute
@@ -85,6 +92,7 @@ export interface FileRoutesByTo {
   '/': typeof PublicIndexRoute
   '/access-groups': typeof ProtectedAccessGroupsIndexRoute
   '/activity': typeof ProtectedActivityIndexRoute
+  '/catalog': typeof ProtectedCatalogIndexRoute
   '/connections': typeof ProtectedConnectionsIndexRoute
   '/settings': typeof ProtectedSettingsIndexRoute
   '/login': typeof PublicLoginIndexRoute
@@ -98,6 +106,7 @@ export interface FileRoutesById {
   '/_public/': typeof PublicIndexRoute
   '/_protected/access-groups/': typeof ProtectedAccessGroupsIndexRoute
   '/_protected/activity/': typeof ProtectedActivityIndexRoute
+  '/_protected/catalog/': typeof ProtectedCatalogIndexRoute
   '/_protected/connections/': typeof ProtectedConnectionsIndexRoute
   '/_protected/settings/': typeof ProtectedSettingsIndexRoute
   '/_public/login/': typeof PublicLoginIndexRoute
@@ -110,6 +119,7 @@ export interface FileRouteTypes {
     | '/'
     | '/access-groups/'
     | '/activity/'
+    | '/catalog/'
     | '/connections/'
     | '/settings/'
     | '/login/'
@@ -120,6 +130,7 @@ export interface FileRouteTypes {
     | '/'
     | '/access-groups'
     | '/activity'
+    | '/catalog'
     | '/connections'
     | '/settings'
     | '/login'
@@ -132,6 +143,7 @@ export interface FileRouteTypes {
     | '/_public/'
     | '/_protected/access-groups/'
     | '/_protected/activity/'
+    | '/_protected/catalog/'
     | '/_protected/connections/'
     | '/_protected/settings/'
     | '/_public/login/'
@@ -181,6 +193,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProtectedActivityIndexRouteImport
       parentRoute: typeof ProtectedRouteRoute
     }
+    '/_protected/catalog/': {
+      id: '/_protected/catalog/'
+      path: '/catalog'
+      fullPath: '/catalog/'
+      preLoaderRoute: typeof ProtectedCatalogIndexRouteImport
+      parentRoute: typeof ProtectedRouteRoute
+    }
     '/_protected/connections/': {
       id: '/_protected/connections/'
       path: '/connections'
@@ -222,6 +241,7 @@ declare module '@tanstack/react-router' {
 interface ProtectedRouteRouteChildren {
   ProtectedAccessGroupsIndexRoute: typeof ProtectedAccessGroupsIndexRoute
   ProtectedActivityIndexRoute: typeof ProtectedActivityIndexRoute
+  ProtectedCatalogIndexRoute: typeof ProtectedCatalogIndexRoute
   ProtectedConnectionsIndexRoute: typeof ProtectedConnectionsIndexRoute
   ProtectedSettingsIndexRoute: typeof ProtectedSettingsIndexRoute
 }
@@ -229,6 +249,7 @@ interface ProtectedRouteRouteChildren {
 const ProtectedRouteRouteChildren: ProtectedRouteRouteChildren = {
   ProtectedAccessGroupsIndexRoute: ProtectedAccessGroupsIndexRoute,
   ProtectedActivityIndexRoute: ProtectedActivityIndexRoute,
+  ProtectedCatalogIndexRoute: ProtectedCatalogIndexRoute,
   ProtectedConnectionsIndexRoute: ProtectedConnectionsIndexRoute,
   ProtectedSettingsIndexRoute: ProtectedSettingsIndexRoute,
 }

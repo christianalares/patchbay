@@ -60,7 +60,7 @@ export function validateTarget(
   return url;
 }
 
-function assertAddress(address: string, network: string) {
+export function assertAddress(address: string, network: string) {
   const parsed = ipaddr.parse(address);
   const range = parsed.range();
   const allowed =
@@ -188,7 +188,7 @@ export function createTargetFetch(
   };
 }
 
-async function resolveAddresses(hostname: string, signal: AbortSignal) {
+export async function resolveAddresses(hostname: string, signal: AbortSignal) {
   let abort = () => {};
   const cancelled = new Promise<never>((_resolve, reject) => {
     abort = () => {

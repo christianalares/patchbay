@@ -21,7 +21,14 @@ async function start() {
   const config = await readConfiguration(process.argv.slice(2), process.env);
   const installation = await openInstallation(config.dataDir, {
     upstreamOAuthDevelopment: config.devUpstreamOAuth,
+    catalogDevelopment: config.devCatalog,
   });
+  installation.catalog.start();
+  if (config.devCatalog) {
+    process.stderr.write(
+      "Catalog literal-loopback development mode enabled.\n",
+    );
+  }
   const retention = setInterval(async () => {
     const [error] = await tryCatch(() => installation.activity.prune());
     if (error) {
@@ -83,6 +90,55 @@ async function start() {
       }
       await next();
     });
+    app.post(
+      "/api/management/v1/catalog/local/import",
+      bodyLimit({ maxSize: 8 * 1024 * 1024 }),
+      async (c) => {
+        ownerAuth.assertCanonicalHost(
+          c.req.raw.headers,
+          c.env.incoming.rawHeaders,
+        );
+        const { authority } = await ownerAuth.authorizeManagement(
+          c.req.raw.headers,
+          true,
+        );
+        const bytes = await c.req.raw.arrayBuffer();
+        const [error, document] = await tryCatch(() => {
+          return new TextDecoder("utf-8", {
+            fatal: true,
+            ignoreBOM: true,
+          }).decode(bytes);
+        });
+        if (error) {
+          throw new OperationError(
+            "INPUT_INVALID",
+            "Import strict UTF-8 JSON definition data.",
+          );
+        }
+        const params = new URL(c.req.url).searchParams;
+        if (
+          [...params.keys()].some(
+            (key) => !["providerId", "revision"].includes(key),
+          ) ||
+          [...params.keys()].some((key) => params.getAll(key).length !== 1)
+        ) {
+          throw new OperationError(
+            "INPUT_INVALID",
+            "Supply only the current local Provider ID and revision when editing.",
+          );
+        }
+        const result = await installation.catalog.importLocal(authority, {
+          document,
+          ...(params.has("providerId")
+            ? {
+                providerId: params.get("providerId"),
+                revision: Number(params.get("revision")),
+              }
+            : {}),
+        });
+        return c.json(result);
+      },
+    );
     app.put(
       "/api/management/v1/connections/:id/openapi",
       bodyLimit({
@@ -224,6 +280,80 @@ async function start() {
       const result = await ownerAuth.managementOwner(c.req.raw.headers);
       c.header("Cache-Control", "no-store");
       return c.json(result);
+    });
+    app.post("/api/management/v1/catalog/source/preview", async (c) => {
+      const { authority } = await ownerAuth.authorizeManagement(
+        c.req.raw.headers,
+        true,
+      );
+      const input: unknown = await c.req.json();
+      return c.json(installation.catalog.sourcePreview(authority, input));
+    });
+    app.post("/api/management/v1/catalog/source", async (c) => {
+      const { authority } = await ownerAuth.authorizeManagement(
+        c.req.raw.headers,
+        true,
+      );
+      const input: unknown = await c.req.json();
+      return c.json(await installation.catalog.configure(authority, input));
+    });
+    app.post("/api/management/v1/catalog/create/preview", async (c) => {
+      const { authority } = await ownerAuth.authorizeManagement(
+        c.req.raw.headers,
+        true,
+      );
+      const input: unknown = await c.req.json();
+      return c.json(installation.catalog.createPreview(authority, input));
+    });
+    app.post("/api/management/v1/catalog/create", async (c) => {
+      const { authority } = await ownerAuth.authorizeManagement(
+        c.req.raw.headers,
+        true,
+      );
+      const input: unknown = await c.req.json();
+      return c.json(await installation.catalog.create(authority, input));
+    });
+    app.post("/api/management/v1/catalog/local/fork", async (c) => {
+      const { authority } = await ownerAuth.authorizeManagement(
+        c.req.raw.headers,
+        true,
+      );
+      const input: unknown = await c.req.json();
+      return c.json(await installation.catalog.fork(authority, input));
+    });
+    app.post("/api/management/v1/catalog/local/withdraw", async (c) => {
+      const { authority } = await ownerAuth.authorizeManagement(
+        c.req.raw.headers,
+        true,
+      );
+      const input: unknown = await c.req.json();
+      return c.json(installation.catalog.withdrawLocal(authority, input));
+    });
+    app.get("/api/management/v1/catalog", async (c) => {
+      const { authority } = await ownerAuth.authorizeManagement(
+        c.req.raw.headers,
+      );
+      return c.json(installation.catalog.browse(authority));
+    });
+    app.post("/api/management/v1/catalog/refresh", async (c) => {
+      const { authority } = await ownerAuth.authorizeManagement(
+        c.req.raw.headers,
+        true,
+      );
+      const cancellation = new AbortController();
+      const closed = () => {
+        if (!c.env.outgoing.writableEnded) {
+          cancellation.abort();
+        }
+      };
+      c.env.outgoing.once("close", closed);
+      try {
+        return c.json(
+          await installation.catalog.refresh(authority, cancellation.signal),
+        );
+      } finally {
+        c.env.outgoing.off("close", closed);
+      }
     });
     app.get("/api/management/v1/connections", async (c) => {
       const { authority } = await ownerAuth.authorizeManagement(
@@ -625,6 +755,7 @@ async function start() {
       }
 
       installation.tools.closeAdmission();
+      installation.catalog.stop();
       server.close();
       shutdownTimer = setTimeout(() => {
         installation.tools.abortAll();

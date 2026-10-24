@@ -15,6 +15,7 @@ export const failureSchema = z.object({
 
 export * from "./access-groups.js";
 export * from "./activity.js";
+export * from "./catalog.js";
 export * from "./connections.js";
 export * from "./consumer.js";
 export * from "./management.js";

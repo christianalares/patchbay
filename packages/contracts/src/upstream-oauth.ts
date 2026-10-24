@@ -184,10 +184,10 @@ export const upstreamOAuthGuidanceReceiptSchema = z.strictObject({
     clientAuthMethod: z.string(),
   }),
   provenance: z.strictObject({
-    origin: z.literal("owner-local"),
+    origin: z.string(),
     providerId: z.string(),
-    revision: z.null(),
-    digest: z.null(),
+    revision: z.number().int().positive().nullable(),
+    digest: z.string().nullable(),
   }),
   prerequisites: z.array(oauthGuidanceResolvedItemSchema),
   steps: z.array(oauthGuidanceResolvedItemSchema),

@@ -10,6 +10,7 @@ import { drizzle } from "drizzle-orm/better-sqlite3";
 import { migrate } from "drizzle-orm/better-sqlite3/migrator";
 import { createAccessGroupService } from "./access-groups.js";
 import { createActivityService } from "./activity.js";
+import { createCatalogService } from "./catalog.js";
 import { createConnectionService } from "./connections.js";
 import { createConsumerService } from "./consumer.js";
 import { createConsumerToolService } from "./consumer-tools.js";
@@ -40,7 +41,10 @@ import { createUpstreamOAuthService } from "./upstream-oauth.js";
 
 export async function openInstallation(
   directory: string,
-  options: { upstreamOAuthDevelopment?: boolean } = {},
+  options: {
+    upstreamOAuthDevelopment?: boolean;
+    catalogDevelopment?: boolean;
+  } = {},
 ) {
   const dataDir = prepareStorage(directory);
   const releaseLock = await acquireInstallationLock(dataDir);
@@ -161,7 +165,21 @@ export async function openInstallation(
       consumer.coordinator,
       options.upstreamOAuthDevelopment ?? false,
     );
+    const connections = createConnectionService(
+      durableDb,
+      key,
+      status.installationId,
+      consumer.coordinator,
+      upstreamOAuth,
+    );
+    const catalog = createCatalogService(
+      durableDb,
+      options.catalogDevelopment ?? false,
+      connections,
+    );
+    await catalog.initialize();
     const installationServices = {
+      catalog,
       upstreamOAuth,
       owner: ownerService,
       activity: createActivityService(durableDb, key, status.installationId),
@@ -184,13 +202,7 @@ export async function openInstallation(
         status.installationId,
         ownerService,
       ),
-      connections: createConnectionService(
-        durableDb,
-        key,
-        status.installationId,
-        consumer.coordinator,
-        upstreamOAuth,
-      ),
+      connections,
       authenticateOwner(origin: string) {
         return createOwnerAuthentication(
           durableDb,

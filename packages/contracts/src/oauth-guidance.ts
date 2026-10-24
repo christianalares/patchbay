@@ -33,9 +33,8 @@ const itemSchema = z.strictObject({
   values: z.array(oauthGuidanceValueSchema).max(4).default([]),
   documentation: oauthGuidanceLinkSchema.optional(),
 });
-export const oauthGuidanceSchema = z
+export const oauthGuidanceContentsSchema = z
   .strictObject({
-    alternativeId: identifier,
     prerequisites: z.array(itemSchema).max(32),
     steps: z.array(itemSchema).max(32),
     caveats: z.array(plainText).max(32).default([]),
@@ -53,6 +52,10 @@ export const oauthGuidanceSchema = z
       });
     }
   });
+
+export const oauthGuidanceSchema = oauthGuidanceContentsSchema.safeExtend({
+  alternativeId: identifier,
+});
 
 export const oauthGuidanceResolvedItemSchema = z.strictObject({
   id: z.string(),

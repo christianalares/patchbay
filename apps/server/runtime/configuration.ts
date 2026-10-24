@@ -14,6 +14,7 @@ export async function readConfiguration(
       options: {
         "data-dir": { type: "string" },
         "dev-upstream-oauth": { type: "boolean" },
+        "dev-catalog": { type: "boolean" },
         "dev-consumer-oauth": { type: "boolean" },
         port: { type: "string" },
         host: { type: "string" },
@@ -110,7 +111,19 @@ export async function readConfiguration(
       "OAuth development flags require both a literal loopback listening address and advertised host.",
     );
   }
+  const devCatalog = parsed.values["dev-catalog"] ?? false;
+  if (
+    devCatalog &&
+    (!["127.0.0.1", "::1"].includes(host) ||
+      !["127.0.0.1", "[::1]"].includes(parsedOrigin.hostname))
+  ) {
+    throw new OperationError(
+      "CONFIG_INVALID",
+      "Catalog development mode requires a literal loopback listener and origin.",
+    );
+  }
   return {
+    devCatalog,
     devConsumerOAuth,
     devUpstreamOAuth,
     port,

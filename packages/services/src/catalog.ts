@@ -1,0 +1,989 @@
+import { randomInt, randomUUID } from "node:crypto";
+import {
+  catalogCreateSchema,
+  catalogCreateWriteSchema,
+  catalogForkSchema,
+  catalogLocalWithdrawSchema,
+  catalogLocalWriteSchema,
+  catalogOAuthPublicSetup,
+  catalogSourcePreviewSchema,
+  catalogSourceWriteSchema,
+} from "@patchbay/contracts";
+import { isOperationError, OperationError, tryCatch } from "@patchbay/utils";
+import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
+import { fetchCatalog, validateCatalogUrl } from "./catalog-fetch.js";
+import { catalogSeed } from "./catalog-seed.js";
+import {
+  type CatalogHistory,
+  type CatalogProvider,
+  catalogEntry,
+  emptyCatalog,
+} from "./catalog-state.js";
+import {
+  canonical,
+  digest,
+  pinnedKeys,
+  type ValidatedDefinition,
+  type VerifiedCatalog,
+} from "./catalog-validation.js";
+import type { OwnerAuthority } from "./owner.js";
+import { catalogState } from "./schema.js";
+import { runBoundedPreparation } from "./tool-preparation.js";
+
+function failure(
+  code = "CATALOG_UNTRUSTED",
+  message = "Catalog data could not be verified. Check the pinned source, key fingerprints, freshness and supported profiles; the previous cache remains available.",
+) {
+  return new OperationError(code, message);
+}
+async function catalogJob<T>(work: unknown, signal: AbortSignal): Promise<T> {
+  const result = await runBoundedPreparation({ catalog: work }, signal);
+  if (!result || typeof result !== "object" || "catalogError" in result) {
+    throw failure();
+  }
+  // Only our bounded worker produces this protocol; untrusted bytes are parsed inside it.
+  return result as T;
+}
+function publicProvider(provider: CatalogProvider) {
+  const { definition, definitionJson, ...details } = provider;
+  return {
+    ...details,
+    name: definition?.name ?? provider.providerId,
+    summary: definition?.summary ?? "",
+    documentation: definition?.documentation ?? [],
+    definitionJson: definition ? definitionJson : null,
+    setups:
+      definition?.setups.map((setup) => {
+        return {
+          id: setup.id,
+          profile: setup.profile,
+          authentication: setup.authentication.type,
+          endpoint:
+            "url" in setup.target ? setup.target.url : setup.target.baseUrl,
+        };
+      }) ?? [],
+  };
+}
+export function createCatalogService(
+  db: BetterSQLite3Database,
+  development: boolean,
+  connections: ReturnType<
+    typeof import("./connections.js").createConnectionService
+  >,
+) {
+  let state = db.select().from(catalogState).get()?.value ?? emptyCatalog();
+  let running: Promise<{ result: string; sequence: number }> | null = null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const shutdown = new AbortController();
+  function write(next: typeof state) {
+    db.insert(catalogState)
+      .values({ singleton: 1, value: next })
+      .onConflictDoUpdate({
+        target: catalogState.singleton,
+        set: { value: next },
+      })
+      .run();
+    state = next;
+  }
+  function history() {
+    return state.source
+      ? catalogEntry(state.histories, state.source.catalogId)
+      : undefined;
+  }
+  function stale(catalog: CatalogHistory) {
+    return (
+      catalog.sequence > 0 &&
+      (catalog.failedCheck ||
+        !catalog.expiresAt ||
+        catalog.expiresAt <= Date.now())
+    );
+  }
+  function sourcePreview(authority: OwnerAuthority, input: unknown) {
+    authority.assert();
+    const parsed = catalogSourcePreviewSchema.safeParse(input);
+    if (!parsed.success) {
+      throw failure(
+        "INPUT_INVALID",
+        "Supply the current configuration revision, exact source URL/catalog identity and one or two DER-SPKI Ed25519 public keys encoded as unpadded base64url.",
+      );
+    }
+    if (parsed.data.revision !== state.revision) {
+      throw failure(
+        "CATALOG_SOURCE_CHANGED",
+        "Source configuration changed. Preview current settings again.",
+      );
+    }
+    const { source } = parsed.data;
+    const keyIds = source
+      ? pinnedKeys(source.publicKeys).map(({ keyId }) => keyId)
+      : [];
+    if (source) {
+      validateCatalogUrl(source.url, source.development, development);
+    }
+    return {
+      ...parsed.data,
+      keyIds,
+      confirmation: digest(
+        canonical(["patchbay.catalog-source.v1", parsed.data]),
+      ),
+    };
+  }
+  function schedule() {
+    clearTimeout(timer);
+    if (
+      shutdown.signal.aborted ||
+      !state.source?.enabled ||
+      history()?.restoredUnverifiedCurrent
+    ) {
+      return;
+    }
+    const delay = Math.max(0, (state.nextAttemptAt ?? Date.now()) - Date.now());
+    timer = setTimeout(
+      () => {
+        void refresh(undefined, false).catch(() => undefined);
+      },
+      Math.min(delay, 2_147_483_647),
+    );
+    timer.unref();
+  }
+  async function refresh(
+    authority?: OwnerAuthority,
+    manual = true,
+    cancellation?: AbortSignal,
+  ) {
+    authority?.assert();
+    if (!state.source) {
+      throw failure(
+        "CATALOG_UNCONFIGURED",
+        "Configure an explicitly trusted catalog source before refreshing.",
+      );
+    }
+    if (!state.source.enabled || history()?.restoredUnverifiedCurrent) {
+      throw failure(
+        "CATALOG_UNTRUSTED",
+        "Review and enable this source before ingestion. Restored source trust requires fresh verification.",
+      );
+    }
+    if (running) {
+      return running;
+    }
+    const now = Date.now();
+    const acceptedClock = history()?.acceptedAt;
+    const clockFailure =
+      acceptedClock !== null &&
+      acceptedClock !== undefined &&
+      now < acceptedClock - 300_000
+        ? failure(
+            "CATALOG_CLOCK",
+            "The local clock is behind the last acceptance. Repair the clock; replay history has been retained.",
+          )
+        : null;
+    if (manual && clockFailure) {
+      throw clockFailure;
+    }
+    if (
+      manual &&
+      state.lastManualAt !== null &&
+      now - state.lastManualAt < 60_000
+    ) {
+      throw failure(
+        "CATALOG_RATE_LIMITED",
+        "Manual refresh is limited to once per minute. Read current status before retrying.",
+      );
+    }
+    const source = state.source;
+    const generation = state.revision;
+    const prior = history();
+    if (!prior) {
+      throw failure();
+    }
+    write({
+      ...state,
+      lastAttemptAt: now,
+      lastManualAt: manual ? now : state.lastManualAt,
+      nextAttemptAt: now + 6 * 60 * 60_000 + randomInt(300_001),
+      lastResult: "running",
+    });
+    const controller = new AbortController();
+    const budget = setTimeout(() => controller.abort(), 30_000);
+    const signal = AbortSignal.any([
+      controller.signal,
+      shutdown.signal,
+      ...(cancellation ? [cancellation] : []),
+    ]);
+    const attempt = async () => {
+      try {
+        if (clockFailure) {
+          throw clockFailure;
+        }
+        const downloaded = await fetchCatalog(
+          source.url,
+          source.development,
+          development,
+          signal,
+        );
+        const envelope = downloaded ?? prior.envelope;
+        if (!envelope) {
+          throw failure();
+        }
+        const snapshot = await catalogJob<VerifiedCatalog>(
+          { kind: "snapshot", envelope, publicKeys: source.publicKeys },
+          signal,
+        );
+        const acceptedAt = Date.now();
+        const issuedAt = Date.parse(snapshot.issuedAt);
+        const expiresAt = Date.parse(snapshot.expiresAt);
+        if (snapshot.catalogId !== source.catalogId) {
+          throw failure();
+        }
+        if (
+          prior.acceptedAt !== null &&
+          acceptedAt < prior.acceptedAt - 300_000
+        ) {
+          throw failure(
+            "CATALOG_CLOCK",
+            "The local clock is behind the last acceptance. Repair the clock; replay history has been retained.",
+          );
+        }
+        if (
+          issuedAt > acceptedAt + 300_000 ||
+          expiresAt <= acceptedAt ||
+          expiresAt <= issuedAt ||
+          expiresAt - issuedAt > 7 * 86400_000 ||
+          (prior.issuedAt !== null && issuedAt < prior.issuedAt)
+        ) {
+          throw failure(
+            "CATALOG_STALE",
+            "New catalog data is expired or has invalid timestamps. Repair the source or local clock; cached choices remain available with acknowledgement.",
+          );
+        }
+        if (snapshot.sequence < prior.sequence) {
+          throw failure(
+            "CATALOG_ROLLBACK",
+            "The source sequence is older than retained history. A corrected greater sequence is required.",
+          );
+        }
+        if (
+          snapshot.sequence === prior.sequence &&
+          snapshot.payloadDigest !== prior.payloadDigest
+        ) {
+          throw failure(
+            "CATALOG_EQUIVOCATION",
+            "The source reused a sequence with different bytes. A corrected greater sequence is required.",
+          );
+        }
+        const providers: Record<string, CatalogProvider> = {
+          ...prior.providers,
+        };
+        const seen = new Set<string>();
+        for (const value of snapshot.definitions) {
+          const received = await catalogJob<ValidatedDefinition>(
+            { kind: "definition", value },
+            signal,
+          );
+          const floor = catalogEntry(prior.providers, received.providerId);
+          if (
+            floor &&
+            (received.revision < floor.revision ||
+              (received.revision === floor.revision &&
+                (received.digest !== floor.digest ||
+                  floor.status === "withdrawn")))
+          ) {
+            throw failure(
+              "CATALOG_ROLLBACK",
+              "A Provider revision was rolled back, changed or reused after withdrawal. Publish a greater revision.",
+            );
+          }
+          providers[received.providerId] = {
+            ...received,
+            status: received.definition ? "compatible" : "quarantined",
+            acquiredAt: acceptedAt,
+            provenance: {
+              kind: "signed",
+              keyIds: snapshot.keyIds,
+              payloadDigest: snapshot.payloadDigest,
+              sourceGeneration: generation,
+            },
+          };
+          seen.add(received.providerId);
+        }
+        for (const tombstone of snapshot.tombstones) {
+          const floor = catalogEntry(prior.providers, tombstone.providerId);
+          const tombstoneDigest = tombstone.digest;
+          if (
+            floor &&
+            (tombstone.revision < floor.revision ||
+              (tombstone.revision === floor.revision &&
+                tombstoneDigest !== floor.digest))
+          ) {
+            throw failure(
+              "CATALOG_ROLLBACK",
+              "A withdrawal must advance the Provider revision.",
+            );
+          }
+          providers[tombstone.providerId] = {
+            ...tombstone,
+            digest: tombstoneDigest,
+            definitionJson: "",
+            definition: null,
+            status: "withdrawn",
+            acquiredAt: acceptedAt,
+            provenance: {
+              kind: "signed",
+              keyIds: snapshot.keyIds,
+              payloadDigest: snapshot.payloadDigest,
+              sourceGeneration: generation,
+            },
+          };
+          seen.add(tombstone.providerId);
+        }
+        for (const [id, provider] of Object.entries(providers)) {
+          if (!seen.has(id)) {
+            providers[id] = {
+              ...provider,
+              definition: null,
+              status: "withdrawn",
+              reason: "Omitted from the current full snapshot.",
+            };
+          }
+        }
+        signal.throwIfAborted();
+        authority?.assert();
+        if (
+          state.revision !== generation ||
+          state.source?.catalogId !== source.catalogId ||
+          history()?.sequence !== prior.sequence ||
+          history()?.payloadDigest !== prior.payloadDigest
+        ) {
+          throw failure(
+            "CATALOG_SOURCE_CHANGED",
+            "Source changed during refresh. Read current status and refresh explicitly.",
+          );
+        }
+        const nextHistory: CatalogHistory = {
+          ...prior,
+          sequence: snapshot.sequence,
+          payloadDigest: snapshot.payloadDigest,
+          issuedAt,
+          expiresAt,
+          acceptedAt,
+          envelope,
+          providers,
+          trusted: true,
+          failedCheck: false,
+        };
+        const result =
+          snapshot.sequence === prior.sequence ? "unchanged" : "accepted";
+        write({
+          ...state,
+          histories: { ...state.histories, [source.catalogId]: nextHistory },
+          lastResult: result,
+        });
+        return { result, sequence: snapshot.sequence };
+      } catch (error) {
+        const safe =
+          isOperationError(error) &&
+          (error.code.startsWith("CATALOG_") ||
+            ["UNAUTHORIZED", "FORBIDDEN", "SETUP_REQUIRED"].includes(
+              error.code,
+            ))
+            ? error
+            : failure();
+        if (state.revision === generation && !shutdown.signal.aborted) {
+          const current = history();
+          write({
+            ...state,
+            lastResult: safe.code,
+            histories: current
+              ? {
+                  ...state.histories,
+                  [source.catalogId]: { ...current, failedCheck: true },
+                }
+              : state.histories,
+          });
+        }
+        throw safe;
+      } finally {
+        clearTimeout(budget);
+        controller.abort();
+        running = null;
+        schedule();
+      }
+    };
+    running = Promise.resolve().then(attempt);
+    return running;
+  }
+  function select(
+    input: {
+      origin: string;
+      providerId: string;
+      revision: number;
+      digest: string;
+    },
+    acknowledgeStale: boolean,
+  ) {
+    const remote = Object.entries(state.histories).find(
+      ([, source]) => source.origin === input.origin,
+    );
+    const provider =
+      input.origin === "local"
+        ? catalogEntry(state.local, input.providerId)
+        : input.origin === "bundled"
+          ? catalogEntry(state.bundled, input.providerId)
+          : remote
+            ? catalogEntry(remote[1].providers, input.providerId)
+            : undefined;
+    if (
+      !provider?.definition ||
+      provider.status !== "compatible" ||
+      provider.revision !== input.revision ||
+      provider.digest !== input.digest
+    ) {
+      throw failure(
+        "CATALOG_INCOMPATIBLE",
+        "The selected revision is unavailable or changed. Browse current compatible definitions.",
+      );
+    }
+    if (
+      remote &&
+      (!remote[1].trusted ||
+        remote[1].restoredUnverifiedCurrent ||
+        state.source?.catalogId !== remote[0] ||
+        !state.source.enabled)
+    ) {
+      throw failure(
+        "CATALOG_UNTRUSTED",
+        "This source revision is historical or no longer trusted for new setup.",
+      );
+    }
+    const isStale = !!remote && stale(remote[1]);
+    if (isStale && !acknowledgeStale) {
+      throw failure(
+        "CATALOG_STALE",
+        "The cached revision is stale. Explicitly acknowledge this revision before creating a Connection.",
+      );
+    }
+    return { provider, stale: isStale };
+  }
+  function createPreview(authority: OwnerAuthority, input: unknown) {
+    authority.assert();
+    const parsed = catalogCreateSchema.safeParse(input);
+    if (!parsed.success) {
+      throw failure(
+        "INPUT_INVALID",
+        "Choose an exact catalog revision/setup, Connection name, network permission and account/resource decisions.",
+      );
+    }
+    const { secret: _secret, ...selection } = parsed.data;
+    const { provider, stale } = select(selection, selection.acknowledgeStale);
+    const definition = provider.definition;
+    const setup = definition?.setups.find(
+      (setup) => setup.id === selection.setupId,
+    );
+    if (!definition || !setup) {
+      throw failure(
+        "CATALOG_INCOMPATIBLE",
+        "Choose a complete supported setup alternative.",
+      );
+    }
+    const auth = setup.authentication;
+    const resolved = {
+      name: selection.name,
+      providerName: definition.name,
+      adapter:
+        setup.profile === "mcp-http-v1"
+          ? ("remote-mcp" as const)
+          : ("openapi" as const),
+      endpoint: "url" in setup.target ? setup.target.url : setup.target.baseUrl,
+      protocolVersion:
+        "url" in setup.target
+          ? setup.target.protocolVersion
+          : ("2026-07-28" as const),
+      securityScheme:
+        "securityScheme" in setup.target ? setup.target.securityScheme : "",
+      securitySelections:
+        "securitySelections" in setup.target
+          ? setup.target.securitySelections
+          : {},
+      network: selection.network,
+      allowPlaintextCredentials: selection.allowPlaintextCredentials,
+      credential:
+        auth.type === "header-key"
+          ? { type: "header" as const, headerName: auth.headerName }
+          : {
+              type: auth.type === "oauth-code" ? ("oauth" as const) : auth.type,
+            },
+      oauth: catalogOAuthPublicSetup(setup),
+      account: selection.account,
+      resource: selection.resource,
+    };
+    return {
+      selection,
+      resolved,
+      guidance: setup.guidance,
+      provenance: provider.provenance,
+      sourceGeneration: state.revision,
+      stale,
+      confirmation: digest(
+        canonical([
+          "patchbay.catalog-create.v1",
+          selection,
+          resolved,
+          state.revision,
+        ]),
+      ),
+    };
+  }
+  return {
+    async initialize() {
+      const signal = AbortSignal.any([
+        shutdown.signal,
+        AbortSignal.timeout(30_000),
+      ]);
+      const revalidate = async (providers: Record<string, CatalogProvider>) => {
+        const checked = { ...providers };
+        for (const [id, provider] of Object.entries(providers)) {
+          if (!provider.definition || provider.status === "withdrawn") {
+            continue;
+          }
+          const [error, received] = await tryCatch(() => {
+            return catalogJob<ValidatedDefinition>(
+              { kind: "definition", document: provider.definitionJson },
+              signal,
+            );
+          });
+          checked[id] = error
+            ? {
+                ...provider,
+                definition: null,
+                status: "quarantined",
+                reason:
+                  "Cached compatibility could not be verified under this runtime. Refresh or upgrade before new setup.",
+              }
+            : {
+                ...provider,
+                ...received,
+                digest: provider.digest,
+                status: received.definition ? "compatible" : "quarantined",
+              };
+        }
+        return checked;
+      };
+      const local = await revalidate(state.local);
+      const bundled = await revalidate(state.bundled);
+      const histories = { ...state.histories };
+      for (const [id, history] of Object.entries(histories)) {
+        histories[id] = {
+          ...history,
+          providers: await revalidate(history.providers),
+        };
+      }
+      const seed = await catalogJob<{ digest: string }>(
+        { kind: "seedDigest", value: catalogSeed.definitions },
+        signal,
+      );
+      for (const value of catalogSeed.definitions) {
+        const received = await catalogJob<ValidatedDefinition>(
+          { kind: "definition", value },
+          signal,
+        );
+        const prior = bundled[received.providerId];
+        if (
+          !received.definition ||
+          (prior &&
+            (received.revision < prior.revision ||
+              (received.revision === prior.revision &&
+                received.digest !== prior.digest)))
+        ) {
+          continue;
+        }
+        bundled[received.providerId] = {
+          ...received,
+          status: "compatible",
+          acquiredAt: Date.now(),
+          provenance: {
+            kind: "bundled",
+            keyIds: [],
+            payloadDigest: null,
+            sourceGeneration: 0,
+            release: catalogSeed.release,
+            seedDigest: seed.digest,
+          },
+        };
+      }
+      if (state.lastResult === "running" && state.source) {
+        const interrupted = catalogEntry(histories, state.source.catalogId);
+        if (interrupted) {
+          histories[state.source.catalogId] = {
+            ...interrupted,
+            failedCheck: true,
+          };
+        }
+      }
+      const checked = {
+        ...state,
+        local,
+        bundled,
+        histories,
+        lastResult:
+          state.lastResult === "running" ? "interrupted" : state.lastResult,
+      };
+      if (JSON.stringify(checked) !== JSON.stringify(state)) {
+        write(checked);
+      }
+    },
+    browse(authority: OwnerAuthority) {
+      authority.assert();
+      const current = history();
+      return {
+        source: {
+          state: !state.source
+            ? "unconfigured"
+            : current?.restoredUnverifiedCurrent
+              ? "restored-unverified-current"
+              : !state.source.enabled
+                ? "disabled"
+                : "configured",
+          revision: state.revision,
+          configuration: state.source,
+          keyIds: state.source
+            ? pinnedKeys(state.source.publicKeys).map(({ keyId }) => keyId)
+            : [],
+          origin: current?.origin ?? null,
+          nextAttemptAt: state.source?.enabled ? state.nextAttemptAt : null,
+          lastAttemptAt: state.lastAttemptAt,
+          lastResult: state.lastResult,
+          sequence: current?.sequence ?? null,
+          verifiedAt: current?.acceptedAt ?? null,
+          expiresAt: current?.expiresAt ?? null,
+          stale: current ? stale(current) : false,
+          trusted: current?.trusted ?? false,
+          running: running !== null,
+        },
+        providers: [
+          ...Object.values(state.bundled).map((provider) => {
+            return {
+              ...publicProvider(provider),
+              origin: "bundled",
+              available: provider.status === "compatible",
+              stale: false,
+            };
+          }),
+          ...Object.values(state.local).map((provider) => {
+            return {
+              ...publicProvider(provider),
+              origin: "local",
+              available: provider.status === "compatible",
+              stale: false,
+            };
+          }),
+          ...Object.entries(state.histories).flatMap(([catalogId, catalog]) => {
+            return Object.values(catalog.providers).map((provider) => {
+              return {
+                ...publicProvider(provider),
+                origin: catalog.origin,
+                catalogId,
+                stale: stale(catalog),
+                available:
+                  state.source?.catalogId === catalogId &&
+                  state.source.enabled &&
+                  catalog.trusted &&
+                  !catalog.restoredUnverifiedCurrent,
+              };
+            });
+          }),
+        ],
+      };
+    },
+    async importLocal(authority: OwnerAuthority, input: unknown) {
+      authority.assert();
+      const parsed = catalogLocalWriteSchema.safeParse(input);
+      if (
+        !parsed.success ||
+        Buffer.byteLength(parsed.data.document) > 8 * 1024 * 1024
+      ) {
+        throw failure(
+          "INPUT_INVALID",
+          "Import a complete strict JSON definition under 8 MiB and the current local revision when editing.",
+        );
+      }
+      const id = parsed.data.providerId ?? randomUUID();
+      const prior = state.local[id];
+      if (parsed.data.providerId && !prior) {
+        throw failure(
+          "CATALOG_SOURCE_CHANGED",
+          "Only an existing installation-generated local Provider identity can be edited. Import without a Provider ID to create a new one.",
+        );
+      }
+      if ((prior?.revision ?? 0) !== parsed.data.revision) {
+        throw failure(
+          "CATALOG_SOURCE_CHANGED",
+          "The local definition changed. Browse and edit its current revision.",
+        );
+      }
+      const received = await catalogJob<ValidatedDefinition>(
+        {
+          kind: "definition",
+          document: parsed.data.document,
+          localId: id,
+          localRevision: (prior?.revision ?? 0) + 1,
+        },
+        AbortSignal.any([shutdown.signal, AbortSignal.timeout(30_000)]),
+      );
+      if (!received.definition) {
+        throw failure("CATALOG_INCOMPATIBLE", received.reason ?? undefined);
+      }
+      authority.assert();
+      if ((state.local[id]?.revision ?? 0) !== parsed.data.revision) {
+        throw failure("CATALOG_SOURCE_CHANGED");
+      }
+      const provider: CatalogProvider = {
+        ...received,
+        status: "compatible",
+        acquiredAt: Date.now(),
+        provenance: {
+          kind: "owner-local",
+          keyIds: [],
+          payloadDigest: null,
+          sourceGeneration: 0,
+          ...(prior?.provenance.parent
+            ? { parent: prior.provenance.parent }
+            : {}),
+        },
+      };
+      write({ ...state, local: { ...state.local, [id]: provider } });
+      return { ...publicProvider(provider), origin: "local" };
+    },
+    async fork(authority: OwnerAuthority, input: unknown) {
+      authority.assert();
+      const parsed = catalogForkSchema.safeParse(input);
+      if (!parsed.success) {
+        throw failure("INPUT_INVALID");
+      }
+      const { provider } = select(parsed.data, false);
+      const id = randomUUID();
+      const received = await catalogJob<ValidatedDefinition>(
+        {
+          kind: "definition",
+          document: provider.definitionJson,
+          localId: id,
+          localRevision: 1,
+        },
+        AbortSignal.any([shutdown.signal, AbortSignal.timeout(30_000)]),
+      );
+      if (!received.definition) {
+        throw failure("CATALOG_INCOMPATIBLE");
+      }
+      authority.assert();
+      select(parsed.data, false);
+      const local: CatalogProvider = {
+        ...received,
+        status: "compatible",
+        acquiredAt: Date.now(),
+        provenance: {
+          kind: "owner-local",
+          keyIds: [],
+          payloadDigest: null,
+          sourceGeneration: 0,
+          parent: parsed.data,
+        },
+      };
+      write({ ...state, local: { ...state.local, [id]: local } });
+      return { ...publicProvider(local), origin: "local" };
+    },
+    withdrawLocal(authority: OwnerAuthority, input: unknown) {
+      authority.assert();
+      const parsed = catalogLocalWithdrawSchema.safeParse(input);
+      if (!parsed.success) {
+        throw failure("INPUT_INVALID");
+      }
+      const provider = state.local[parsed.data.providerId];
+      if (!provider || provider.revision !== parsed.data.revision) {
+        throw failure("CATALOG_SOURCE_CHANGED");
+      }
+      const withdrawn = {
+        ...provider,
+        definition: null,
+        revision: provider.revision + 1,
+        status: "withdrawn" as const,
+        reason:
+          "Withdrawn by the Owner; applied Connections retain their snapshots.",
+      };
+      write({
+        ...state,
+        local: { ...state.local, [parsed.data.providerId]: withdrawn },
+      });
+      return {
+        origin: "local",
+        providerId: parsed.data.providerId,
+        revision: withdrawn.revision,
+        status: withdrawn.status,
+      };
+    },
+    sourcePreview,
+    createPreview,
+    async create(authority: OwnerAuthority, input: unknown) {
+      const parsed = catalogCreateWriteSchema.safeParse(input);
+      if (!parsed.success) {
+        throw failure(
+          "INPUT_INVALID",
+          "Preview and confirm the exact catalog creation settings.",
+        );
+      }
+      const { confirmation, ...settings } = parsed.data;
+      const preview = createPreview(authority, settings);
+      if (confirmation !== preview.confirmation) {
+        throw failure(
+          "CATALOG_SOURCE_CHANGED",
+          "Creation differs from the reviewed revision. Preview it again.",
+        );
+      }
+      const { provider } = select(settings, settings.acknowledgeStale);
+      if (!provider.definition) {
+        throw failure("CATALOG_INCOMPATIBLE");
+      }
+      const setup = provider.definition.setups.find(
+        (setup) => setup.id === settings.setupId,
+      );
+      if (!setup) {
+        throw failure("CATALOG_INCOMPATIBLE");
+      }
+      const {
+        oauth: _oauth,
+        account: _account,
+        resource: _resource,
+        ...resolved
+      } = preview.resolved;
+      const credential =
+        resolved.credential.type === "none" ||
+        resolved.credential.type === "oauth"
+          ? resolved.credential
+          : { ...resolved.credential, secret: settings.secret };
+      const snapshot = {
+        origin: settings.origin,
+        providerId: settings.providerId,
+        revision: settings.revision,
+        digest: settings.digest,
+        setupId: settings.setupId,
+        definition: provider.definition,
+        definitionJson: provider.definitionJson,
+        account: settings.account,
+        resource: settings.resource,
+        sourceGeneration: preview.sourceGeneration,
+        provenance: provider.provenance,
+      };
+      return connections.createPinned(
+        authority,
+        { ...resolved, credential },
+        snapshot,
+        "document" in setup.target
+          ? JSON.stringify(setup.target.document)
+          : null,
+        () => {
+          if (state.revision !== preview.sourceGeneration) {
+            throw failure("CATALOG_SOURCE_CHANGED");
+          }
+          select(settings, settings.acknowledgeStale);
+        },
+      );
+    },
+    async configure(authority: OwnerAuthority, input: unknown) {
+      const parsed = catalogSourceWriteSchema.safeParse(input);
+      if (!parsed.success) {
+        throw failure(
+          "INPUT_INVALID",
+          "Preview the exact source configuration before committing it.",
+        );
+      }
+      const preview = sourcePreview(authority, {
+        revision: parsed.data.revision,
+        source: parsed.data.source,
+      });
+      if (preview.confirmation !== parsed.data.confirmation) {
+        throw failure(
+          "CATALOG_SOURCE_CHANGED",
+          "The confirmed source differs from the preview. Preview it again.",
+        );
+      }
+      const source = parsed.data.source;
+      const histories = { ...state.histories };
+      const observed = source
+        ? catalogEntry(histories, source.catalogId)
+        : undefined;
+      if (source) {
+        const existing = catalogEntry(histories, source.catalogId);
+        let trusted = false;
+        if (existing?.envelope) {
+          const [error] = await tryCatch(() => {
+            return catalogJob(
+              {
+                kind: "snapshot",
+                envelope: existing.envelope,
+                publicKeys: source.publicKeys,
+              },
+              AbortSignal.any([shutdown.signal, AbortSignal.timeout(30_000)]),
+            );
+          });
+          trusted = !error;
+        }
+        histories[source.catalogId] = existing
+          ? { ...existing, trusted }
+          : {
+              origin: randomUUID(),
+              sequence: 0,
+              payloadDigest: null,
+              issuedAt: null,
+              expiresAt: null,
+              acceptedAt: null,
+              envelope: null,
+              providers: {},
+              trusted: false,
+              failedCheck: false,
+              restoredUnverifiedCurrent: false,
+            };
+      }
+      authority.assert();
+      if (
+        state.revision !== parsed.data.revision ||
+        (source &&
+          (catalogEntry(state.histories, source.catalogId)?.sequence !==
+            observed?.sequence ||
+            catalogEntry(state.histories, source.catalogId)?.payloadDigest !==
+              observed?.payloadDigest))
+      ) {
+        throw failure("CATALOG_SOURCE_CHANGED");
+      }
+      write({
+        ...state,
+        revision: state.revision + 1,
+        source,
+        histories,
+        nextAttemptAt: source?.enabled
+          ? (state.nextAttemptAt ??
+            Date.now() + 6 * 60 * 60_000 + randomInt(300_001))
+          : state.nextAttemptAt,
+      });
+      schedule();
+      return {
+        revision: state.revision,
+        origin: history()?.origin ?? null,
+        keyIds: preview.keyIds,
+      };
+    },
+    refresh(authority: OwnerAuthority, cancellation?: AbortSignal) {
+      return refresh(authority, true, cancellation);
+    },
+    start() {
+      if (state.source?.enabled && !history()?.restoredUnverifiedCurrent) {
+        if (state.nextAttemptAt === null) {
+          write({ ...state, nextAttemptAt: Date.now() });
+        }
+        schedule();
+      }
+    },
+    stop() {
+      clearTimeout(timer);
+      shutdown.abort();
+    },
+  };
+}

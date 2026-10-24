@@ -184,7 +184,7 @@ async function authenticatedRequest(
       ...(method === "GET"
         ? {}
         : { body: document ?? JSON.stringify(input ?? {}) }),
-      signal: AbortSignal.timeout(15_000),
+      signal: AbortSignal.timeout(path.startsWith("catalog") ? 35_000 : 15_000),
     });
   });
   if (error) {
@@ -207,7 +207,31 @@ async function authenticatedRequest(
         : "MANAGEMENT_FAILED";
     let message =
       "Management operation failed. Check current settings, revision and any required current-password proof.";
-    if (path.includes("/openapi") && code === "OPENAPI_INVALID") {
+    if (path.startsWith("catalog")) {
+      const catalogMessages: Record<string, string> = {
+        CATALOG_UNCONFIGURED:
+          "Configure an independently verified source URL, catalog identity and pinned Ed25519 public keys with source-preview/source-set before refreshing.",
+        CATALOG_UNTRUSTED:
+          "Catalog verification failed. Check the exact source and current pinned keys. The committed cache remains available; no Connection was changed.",
+        CATALOG_INCOMPATIBLE:
+          "Choose a supported compatible definition/setup from catalog list, or correct the complete local JSON definition and advance its revision.",
+        CATALOG_STALE:
+          "New source data must be fresh. For a retained stale choice, review its exact revision and explicitly set acknowledgeStale for creation.",
+        CATALOG_SOURCE_CHANGED:
+          "Refresh catalog list and preview the exact source or creation again using its current revision and confirmation.",
+        CATALOG_ROLLBACK:
+          "The catalog sequence or Provider revision is below retained history or reuses changed/withdrawn content. Publish a corrected greater revision/sequence; removal does not reset floors.",
+        CATALOG_EQUIVOCATION:
+          "The source reused a sequence with different bytes. Publish a corrected greater sequence; the committed cache remains available.",
+        CATALOG_CLOCK:
+          "Repair the installation clock before ingestion; it is behind the last verified acceptance. Replay history has been retained.",
+        CATALOG_RATE_LIMITED:
+          "Manual catalog refresh is limited to once per minute. Read catalog list for status before retrying.",
+      };
+      message =
+        catalogMessages[code] ??
+        "Catalog operation failed. Browse current source/Provider state, verify the exact revision and supported input, then retry explicitly.";
+    } else if (path.includes("/openapi") && code === "OPENAPI_INVALID") {
       message =
         "Description rejected. Use strict JSON OpenAPI 3.0/3.1, an unambiguous supported operation/schema profile, and a document file under 4 MiB. Inspect the Connection after importing for quarantined operations.";
     } else if (code === "CONNECTION_CHANGED") {
@@ -298,6 +322,9 @@ export async function managementClient(flags: TargetFlags) {
     profile = saved;
   }
   return {
+    importCatalog(path: string, document: string) {
+      return authenticatedRequest(profile, path, "POST", undefined, document);
+    },
     importOpenapi(path: string, document: string) {
       return authenticatedRequest(profile, path, "PUT", undefined, document);
     },
