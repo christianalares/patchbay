@@ -1,6 +1,7 @@
 import {
   catalogDigestSchema,
   catalogSelectionSchema,
+  catalogSetupSchema,
   connectionAdapterSchema,
   connectionCredentialTypeSchema,
   connectionProtocolVersionSchema,
@@ -8,8 +9,12 @@ import {
   providerDefinitionSchema,
 } from "@patchbay/contracts";
 import { z } from "zod";
-import { canonical, digest } from "./catalog-validation.js";
-import { restoreFailure, restoreJson } from "./restore-format.js";
+import { canonical, capabilities, digest } from "./catalog-validation.js";
+import {
+  assertRestoreVersion,
+  restoreFailure,
+  restoreJson,
+} from "./restore-format.js";
 import type { connection } from "./schema.js";
 import { validateTarget } from "./upstream-target.js";
 
@@ -23,9 +28,49 @@ export const restoreProvenanceSchema = z.strictObject({
   seedDigest: catalogDigestSchema.optional(),
   parent: catalogSelectionSchema.optional(),
 });
+const requiredDefinitionSchema = z.preprocess((input) => {
+  assertRestoreVersion(input, "schemaVersion");
+  const value = z.record(z.string(), z.unknown()).safeParse(input);
+  const setups = value.success
+    ? z
+        .array(z.record(z.string(), z.unknown()))
+        .max(8)
+        .safeParse(value.data.setups)
+    : null;
+  if (setups?.success) {
+    for (const setup of setups.data) {
+      if (
+        typeof setup.profile === "string" &&
+        !catalogSetupSchema.shape.profile.safeParse(setup.profile).success
+      ) {
+        throw restoreFailure("BACKUP_INCOMPATIBLE");
+      }
+      if (
+        Array.isArray(setup.requires) &&
+        setup.requires.some((required) => {
+          return (
+            typeof required === "string" && !capabilities.includes(required)
+          );
+        })
+      ) {
+        throw restoreFailure("BACKUP_INCOMPATIBLE");
+      }
+      const target = z.record(z.string(), z.unknown()).safeParse(setup.target);
+      if (
+        target.success &&
+        typeof target.data.protocolVersion === "string" &&
+        !connectionProtocolVersionSchema.safeParse(target.data.protocolVersion)
+          .success
+      ) {
+        throw restoreFailure("BACKUP_INCOMPATIBLE");
+      }
+    }
+  }
+  return input;
+}, providerDefinitionSchema);
 export const restorePinSchema = catalogSelectionSchema.extend({
   setupId: z.string().max(80),
-  definition: providerDefinitionSchema,
+  definition: requiredDefinitionSchema,
   definitionJson: z.string().max(8 * 1024 * 1024),
   account: z.string().max(2000),
   resource: z.string().max(2048),
@@ -41,7 +86,7 @@ export function validateRestorePin(input: unknown) {
     pin.definition.revision !== pin.revision ||
     !pin.definition.setups.some((setup) => setup.id === pin.setupId) ||
     canonical(pin.definition) !==
-      canonical(providerDefinitionSchema.parse(raw)) ||
+      canonical(requiredDefinitionSchema.parse(raw)) ||
     digest(canonical(["patchbay.provider-definition.v1", raw])) !== pin.digest
   ) {
     throw restoreFailure();

@@ -488,6 +488,15 @@ test("restore preserves real applied OpenAPI recipes and cancels a prepared cata
       )
       .result();
     expect(historyExport.code, historyExport.stderr).toBe(0);
+    const historyPasswordFile = join(
+      installation.directory,
+      "history-owner-password",
+    );
+    await writeFile(
+      historyPasswordFile,
+      "Another restored Owner password 123!",
+      { mode: 0o600 },
+    );
     for (const location of ["applied", "pending", "history"] as const) {
       for (const field of ["version", "profile"] as const) {
         const label = `${location}-${field}`;
@@ -523,7 +532,7 @@ test("restore preserves real applied OpenAPI recipes and cancels a prepared cata
               installation.url,
               "--backup-secret-stdin",
               "--password-file",
-              passwordFile,
+              location === "history" ? historyPasswordFile : passwordFile,
               "--yes",
               "--json",
             ],

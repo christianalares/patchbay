@@ -65,12 +65,12 @@ export function restoreJson(bytes: Buffer, depth = 32): unknown {
   return parsed;
 }
 
-export function assertRestoreVersion(input: unknown) {
+export function assertRestoreVersion(input: unknown, field = "version") {
   const parsed = z.record(z.string(), z.unknown()).safeParse(input);
   if (
     parsed.success &&
-    typeof parsed.data.version === "number" &&
-    parsed.data.version !== 1
+    typeof parsed.data[field] === "number" &&
+    parsed.data[field] !== 1
   ) {
     throw restoreFailure("BACKUP_INCOMPATIBLE");
   }
