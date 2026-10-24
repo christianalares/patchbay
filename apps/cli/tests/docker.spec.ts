@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { getCACertificates, setDefaultCACertificates } from "node:tls";
 import { fileURLToPath } from "node:url";
+import { tryCatch } from "@patchbay/utils";
 import { chromium, expect, test } from "@playwright/test";
 import { controlledClient } from "./consumer-client.js";
 import {
@@ -102,12 +103,14 @@ test("Docker Compose preserves credentials and consumer authority across restart
     "Select a built image and target platform explicitly",
   );
   test.setTimeout(240_000);
+
   const name = `patchbay-docker-${randomUUID()}`;
   const volume = `${name}-data`;
   const network = `${name}-network`;
   const upstream = `${name}-upstream`;
   const temporary = await mkdtemp(join(tmpdir(), "patchbay-docker-"));
   const port = await availablePort();
+
   const proxy = await createTlsProxy(
     temporary,
     `http://127.0.0.1:${port}`,
@@ -123,10 +126,12 @@ test("Docker Compose preserves credentials and consumer authority across restart
     format: "der",
   });
   const pin = createHash("sha256").update(spki).digest("base64");
+
   const browser = await chromium.launch({
     args: [`--ignore-certificate-errors-spki-list=${pin}`],
   });
   const page = await browser.newPage();
+
   const env = {
     ...process.env,
     PATCHBAY_IMAGE: image,
@@ -139,10 +144,12 @@ test("Docker Compose preserves credentials and consumer authority across restart
     override,
     `services:\n  patchbay:\n    platform: ${platform}\n    working_dir: /tmp\n    command: [serve]\nvolumes:\n  installation:\n    external: true\n    name: ${volume}\nnetworks:\n  default:\n    external: true\n    name: ${network}\n`,
   );
+
   const docker = async (...args: string[]) => {
     const result = await command("docker", args);
     return result.stdout;
   };
+
   const compose = async (args: string[], input?: string) => {
     const result = await command(
       "docker",
@@ -161,6 +168,20 @@ test("Docker Compose preserves credentials and consumer authority across restart
     );
     return result.stdout;
   };
+  const startApplication = async (recreate = false) => {
+    await compose([
+      "up",
+      "--detach",
+      "--no-build",
+      "--pull",
+      "never",
+      ...(recreate ? ["--force-recreate"] : []),
+      "--wait",
+      "--wait-timeout",
+      "60",
+    ]);
+  };
+
   const remoteCli = async (args: string[], input?: string) => {
     const result = await command(
       process.execPath,
@@ -170,6 +191,7 @@ test("Docker Compose preserves credentials and consumer authority across restart
     );
     return JSON.parse(result.stdout);
   };
+
   let client: Awaited<ReturnType<typeof controlledClient>> | undefined;
   try {
     await docker("volume", "create", volume);
@@ -196,6 +218,7 @@ test("Docker Compose preserves credentials and consumer authority across restart
       `${upstream}:/tmp/upstream.mjs`,
     );
     await docker("start", upstream);
+
     await compose(["config", "--quiet"]);
     await compose(
       [
@@ -215,16 +238,8 @@ test("Docker Compose preserves credentials and consumer authority across restart
       ],
       `${password}\n`,
     );
-    await compose([
-      "up",
-      "--detach",
-      "--no-build",
-      "--pull",
-      "never",
-      "--wait",
-      "--wait-timeout",
-      "60",
-    ]);
+
+    await startApplication();
     const status = async () => {
       const response = await fetch(`${origin}/api/installation/status`);
       return response.json();
@@ -235,6 +250,7 @@ test("Docker Compose preserves credentials and consumer authority across restart
     await expect(
       page.getByText(original.installationId, { exact: false }),
     ).toBeVisible();
+
     const cookie = await login(origin);
     const ownerHeaders = browserHeaders(origin, cookie);
     const credential = await issue(origin, cookie, "Docker retained CLI");
@@ -250,6 +266,7 @@ test("Docker Compose preserves credentials and consumer authority across restart
       ],
       `${credential.token}\n`,
     );
+
     const created = await remoteCli(
       ["connection", "create", "--profile", "docker", "--input-stdin"],
       JSON.stringify({
@@ -276,6 +293,7 @@ test("Docker Compose preserves credentials and consumer authority across restart
       "--id",
       connection.id,
     ]);
+
     const groupResponse = await fetch(
       `${origin}/api/management/v1/access-groups`,
       {
@@ -305,6 +323,7 @@ test("Docker Compose preserves credentials and consumer authority across restart
       },
     );
     expect(grant.status).toBe(200);
+
     const resource = `${origin}/mcp/${group.id}`;
     client = await controlledClient(origin, "Docker retained consumer");
     let tokens = await client.enroll(page, resource, reveal.enrollmentPassword);
@@ -320,6 +339,7 @@ test("Docker Compose preserves credentials and consumer authority across restart
       connectionName: "Docker Work",
       toolName: "search",
     });
+
     const call = async () => {
       const result = await rpc(resource, tokens.access_token, "patchbay.call", {
         connectionId: item.connectionId,
@@ -332,23 +352,24 @@ test("Docker Compose preserves credentials and consumer authority across restart
       ]);
     };
     await call();
+
     const container = await compose(["ps", "--quiet", "patchbay"]);
-    const competitor = await command("docker", [
-      "run",
-      "--rm",
-      "--pull=never",
-      "--platform",
-      platform ?? "",
-      "--mount",
-      `type=volume,source=${volume},target=/var/lib/patchbay`,
-      "--env",
-      "PATCHBAY_ORIGIN=http://localhost:3000",
-      image ?? "",
-    ]).then(
-      () => "unexpected-success",
-      (error: unknown) => String(error),
+    const [competitorError] = await tryCatch(() =>
+      command("docker", [
+        "run",
+        "--rm",
+        "--pull=never",
+        "--platform",
+        platform ?? "",
+        "--mount",
+        `type=volume,source=${volume},target=/var/lib/patchbay`,
+        "--env",
+        "PATCHBAY_ORIGIN=http://localhost:3000",
+        image ?? "",
+      ]),
     );
-    expect(competitor).toContain("INSTALLATION_BUSY");
+    expect(competitorError?.message).toContain("INSTALLATION_BUSY");
+
     for (const [suffix, extra, code] of [
       ["invalid", ["--env", "PATCHBAY_PORT=banana"], "CONFIG_INVALID"],
       [
@@ -362,61 +383,57 @@ test("Docker Compose preserves credentials and consumer authority across restart
         "LISTEN_FAILED",
       ],
     ] as const) {
-      const failure = await command("docker", [
-        "run",
-        "--rm",
-        "--name",
-        `${name}-${suffix}`,
-        "--pull=never",
-        "--platform",
-        platform ?? "",
-        ...extra,
-        image ?? "",
-      ]).then(
-        () => "unexpected-success",
-        (error: unknown) => String(error),
+      const [failure] = await tryCatch(() =>
+        command("docker", [
+          "run",
+          "--rm",
+          "--name",
+          `${name}-${suffix}`,
+          "--pull=never",
+          "--platform",
+          platform ?? "",
+          ...extra,
+          image ?? "",
+        ]),
       );
-      expect(failure).toContain(code);
-      expect(await status()).toEqual(original);
+      expect(failure?.message).toContain(code);
+      const currentStatus = await status();
+      expect(currentStatus).toEqual(original);
     }
+
     await compose(["restart", "patchbay"]);
     await expect
       .poll(
         async () => {
-          try {
-            return await status();
-          } catch {
+          const [statusError, currentStatus] = await tryCatch(status);
+          if (statusError) {
             return null;
           }
+          return currentStatus;
         },
         { timeout: 30_000 },
       )
       .toEqual(original);
     await call();
-    await compose([
-      "up",
-      "--detach",
-      "--no-build",
-      "--pull",
-      "never",
-      "--force-recreate",
-      "--wait",
-      "--wait-timeout",
-      "60",
-    ]);
+
+    await startApplication(true);
     const replacement = await compose(["ps", "--quiet", "patchbay"]);
     expect(replacement).not.toBe(container);
-    expect(await status()).toEqual(original);
-    expect(
-      await remoteCli([
-        "connection",
-        "inspect",
-        "--profile",
-        "docker",
-        "--id",
-        connection.id,
-      ]),
-    ).toMatchObject({ id: connection.id, name: "Docker Work" });
+    const replacementStatus = await status();
+    expect(replacementStatus).toEqual(original);
+    const retainedConnection = await remoteCli([
+      "connection",
+      "inspect",
+      "--profile",
+      "docker",
+      "--id",
+      connection.id,
+    ]);
+    expect(retainedConnection).toMatchObject({
+      id: connection.id,
+      name: "Docker Work",
+    });
+
     const owner = await fetch(`${origin}/api/management/v1/owner`, {
       headers: ownerHeaders,
     });
@@ -432,6 +449,7 @@ test("Docker Compose preserves credentials and consumer authority across restart
     );
     expect(rediscovered.result.structuredContent.items[0]).toEqual(item);
     await call();
+
     const evidence = async () => {
       const value = await docker(
         "exec",
@@ -442,10 +460,12 @@ test("Docker Compose preserves credentials and consumer authority across restart
       );
       return JSON.parse(value);
     };
-    expect(await evidence()).toEqual({
+    const completedCalls = await evidence();
+    expect(completedCalls).toEqual({
       invocations: 3,
       rejectedCredentials: 0,
     });
+
     const custody = await docker(
       "exec",
       replacement,
@@ -460,6 +480,7 @@ test("Docker Compose preserves credentials and consumer authority across restart
         .slice(2)
         .every((line) => line === "600 1000"),
     ).toBe(true);
+
     const architecture = await docker(
       "exec",
       replacement,
@@ -483,9 +504,10 @@ test("Docker Compose preserves credentials and consumer authority across restart
         container,
         replacement,
         custody: custody.split("\n"),
-        upstream: await evidence(),
+        upstream: completedCalls,
       }),
     );
+
     await docker(
       "exec",
       upstream,
@@ -494,21 +516,24 @@ test("Docker Compose preserves credentials and consumer authority across restart
       "fetch('http://127.0.0.1:8080/hold').then(r=>r.text())",
     );
     const cancellation = new AbortController();
-    const held = rpc(
-      resource,
-      tokens.access_token,
-      "patchbay.call",
-      {
-        connectionId: item.connectionId,
-        toolId: item.toolId,
-        definitionFingerprint: item.definitionFingerprint,
-        arguments: { query: "held" },
-      },
-      cancellation.signal,
-    ).catch(() => null);
+    const held = tryCatch(() =>
+      rpc(
+        resource,
+        tokens.access_token,
+        "patchbay.call",
+        {
+          connectionId: item.connectionId,
+          toolId: item.toolId,
+          definitionFingerprint: item.definitionFingerprint,
+          arguments: { query: "held" },
+        },
+        cancellation.signal,
+      ),
+    );
     await expect
       .poll(evidence)
       .toEqual({ invocations: 4, rejectedCredentials: 0 });
+
     const stalled = createConnection(port, "127.0.0.1");
     await once(stalled, "connect");
     stalled.on("error", () => {});
@@ -518,10 +543,18 @@ test("Docker Compose preserves credentials and consumer authority across restart
     expect(Date.now() - stoppedAt).toBeLessThan(9_000);
     stalled.destroy();
     cancellation.abort();
-    await held;
-    expect(
-      await docker("inspect", "--format", "{{.State.ExitCode}}", replacement),
-    ).toBe("0");
+    const [heldError] = await held;
+    if (heldError && heldError.name !== "AbortError") {
+      throw heldError;
+    }
+    const exitCode = await docker(
+      "inspect",
+      "--format",
+      "{{.State.ExitCode}}",
+      replacement,
+    );
+    expect(exitCode).toBe("0");
+
     const logs = await compose(["logs", "--no-color", "patchbay"]);
     for (const secret of [
       password,
@@ -532,17 +565,10 @@ test("Docker Compose preserves credentials and consumer authority across restart
     ]) {
       expect(logs).not.toContain(secret);
     }
-    await compose([
-      "up",
-      "--detach",
-      "--no-build",
-      "--pull",
-      "never",
-      "--wait",
-      "--wait-timeout",
-      "60",
-    ]);
-    expect(await status()).toEqual(original);
+
+    await startApplication();
+    const restartedStatus = await status();
+    expect(restartedStatus).toEqual(original);
     await remoteCli([
       "connection",
       "probe",
@@ -551,7 +577,8 @@ test("Docker Compose preserves credentials and consumer authority across restart
       "--id",
       connection.id,
     ]);
-    expect(await evidence()).toEqual({
+    const finalCalls = await evidence();
+    expect(finalCalls).toEqual({
       invocations: 4,
       rejectedCredentials: 0,
     });
@@ -560,15 +587,42 @@ test("Docker Compose preserves credentials and consumer authority across restart
     await browser.close();
     await proxy.close();
     setDefaultCACertificates(originalTrust);
-    await compose(["down", "--remove-orphans"]).catch(() => {});
-    for (const suffix of ["competitor", "invalid", "occupied"]) {
-      await docker("rm", "--force", "--volumes", `${name}-${suffix}`).catch(
-        () => {},
-      );
+    await compose(["down", "--remove-orphans"]);
+
+    const remainingContainers = await docker(
+      "ps",
+      "--all",
+      "--format",
+      "{{.Names}}",
+    );
+    for (const ownedContainer of [
+      upstream,
+      `${name}-invalid`,
+      `${name}-occupied`,
+    ]) {
+      if (remainingContainers.split("\n").includes(ownedContainer)) {
+        await docker("rm", "--force", "--volumes", ownedContainer);
+      }
     }
-    await docker("rm", "--force", "--volumes", upstream).catch(() => {});
-    await docker("network", "rm", network);
-    await docker("volume", "rm", volume);
+
+    const remainingNetworks = await docker(
+      "network",
+      "ls",
+      "--format",
+      "{{.Name}}",
+    );
+    if (remainingNetworks.split("\n").includes(network)) {
+      await docker("network", "rm", network);
+    }
+    const remainingVolumes = await docker(
+      "volume",
+      "ls",
+      "--format",
+      "{{.Name}}",
+    );
+    if (remainingVolumes.split("\n").includes(volume)) {
+      await docker("volume", "rm", volume);
+    }
     await rm(temporary, { recursive: true, force: true });
   }
 });

@@ -5,6 +5,7 @@ import { arch, platform } from "node:os";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { tryCatch } from "../packages/utils/dist/index.js";
 
 const execute = promisify(execFile);
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -26,6 +27,7 @@ const receipt = {
   startedAt: new Date().toISOString(),
 };
 const started = performance.now();
+
 async function command(program, args, timeout = 60_000) {
   return execute(program, args, {
     cwd: root,
@@ -38,6 +40,7 @@ async function command(program, args, timeout = 60_000) {
     },
   });
 }
+
 async function save(name, value) {
   await writeFile(
     resolve(destination, name),
@@ -45,6 +48,7 @@ async function save(name, value) {
     { mode: 0o600 },
   );
 }
+
 async function source() {
   const head = await command("git", ["rev-parse", "HEAD"]);
   const files = await command("git", ["ls-files", "-z"]);
@@ -55,12 +59,15 @@ async function source() {
   }
   return { head: head.stdout.trim(), hashes };
 }
+
 const inputs = await source();
 await save("source.json", inputs);
 receipt.sourceHead = inputs.head;
-try {
+
+async function verify() {
   const engine = await command("docker", ["version", "--format", "{{json .}}"]);
   receipt.docker = JSON.parse(engine.stdout);
+
   const inspect = await command("docker", ["image", "inspect", image]);
   const info = JSON.parse(inspect.stdout)[0];
   await save("image.json", info);
@@ -68,6 +75,7 @@ try {
   if (info.Os !== "linux" || info.Architecture !== target.split("/")[1]) {
     throw new Error("The loaded image does not match the selected target.");
   }
+
   const nativeProgram = `
     const { createRequire } = require('node:module');
     const { realpathSync } = require('node:fs');
@@ -109,6 +117,7 @@ try {
     );
   }
   await save("native.log", native.stdout + native.stderr);
+
   const args = [
     "--filter",
     "@patchbay/cli",
@@ -120,17 +129,24 @@ try {
   receipt.command = ["pnpm", ...args];
   const result = await command("pnpm", args, 360_000);
   await save("compose.log", result.stdout + result.stderr);
-  receipt.exit = 0;
-} catch (error) {
-  receipt.exit = 1;
-  await save(
-    "failure.log",
-    `${error.stdout ?? ""}${error.stderr ?? ""}\n${error.message}\n`,
-  );
-  process.exitCode = 1;
+}
+
+try {
+  const [error] = await tryCatch(verify);
+  if (error) {
+    receipt.exit = 1;
+    await save(
+      "failure.log",
+      `${error.stdout ?? ""}${error.stderr ?? ""}\n${error.message}\n`,
+    );
+    process.exitCode = 1;
+  } else {
+    receipt.exit = 0;
+  }
 } finally {
   receipt.finishedAt = new Date().toISOString();
   receipt.elapsedSeconds = (performance.now() - started) / 1000;
+
   const finalInputs = await source();
   receipt.endHead = finalInputs.head;
   const trackedPaths = new Set([
@@ -140,6 +156,7 @@ try {
   receipt.changedInputs = [...trackedPaths].filter(
     (path) => inputs.hashes[path] !== finalInputs.hashes[path],
   );
+
   const finalImage = await command("docker", [
     "image",
     "inspect",
@@ -156,6 +173,7 @@ try {
     receipt.exit = 1;
     process.exitCode = 1;
   }
+
   await save("receipt.json", receipt);
   console.log(JSON.stringify(receipt, null, 2));
 }
