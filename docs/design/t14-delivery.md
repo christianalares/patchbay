@@ -191,5 +191,12 @@ The DNS poll now uses `tryCatch`, tolerates only the expected `ENOENT` sentinel
 state, and propagates other filesystem errors. Fix typecheck passed 9/9 (6 cached),
 1.637s; lint passed 5/5 (3 cached), 387ms. `review-fix-focused.log` passed 10/10 in
 48.7s, covering all five final-DNS mutation races, modern JSON values, describe
-schemas and the three review regressions. Exact-delta followups and the complete
-post-review root test gate remain to be recorded below.
+schemas and the three review regressions.
+
+Committed corrections are `261c71011f60e168f708d5df908035462b0c09ff`
+(`fix: close OpenAPI review edge cases (#23)`). Both same-axis reviewers performed
+actual-tool read-only followups over the exact checkpoint-to-fix delta, retaining
+their original obligations. [Standards followup](t14-review-standards-followup.md)
+and [Spec followup](t14-review-spec-followup.md) are preserved verbatim. Each
+confirms its original findings addressed and zero new findings. The full
+post-review root test gate follows below.
