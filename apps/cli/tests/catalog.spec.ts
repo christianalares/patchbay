@@ -2156,7 +2156,7 @@ test("saving OAuth app details retains the selected catalog recipe without follo
   ]);
   await server.ready();
   try {
-    const setup = upstream.setup();
+    const setup = { ...upstream.setup(), pkceS256: true };
     const value = {
       ...definition("guided", 1, upstream.resource.endpoint),
       setups: [
@@ -2177,6 +2177,7 @@ test("saving OAuth app details retains the selected catalog recipe without follo
               tokenEndpoint: setup.tokenEndpoint.url,
               clientAuthMethod: setup.clientAuthMethod,
               scopes: setup.scopes,
+              authorizationParameters: setup.authorizationParameters,
               registration: "preregistered",
               pkceS256: true,
             },
