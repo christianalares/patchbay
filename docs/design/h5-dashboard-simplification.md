@@ -24,4 +24,26 @@ The MCP form uses the existing supported authentication profiles: no authenticat
 one protected HTTP authentication header, bearer token, or upstream OAuth. It does
 not expand the upstream transport contract to arbitrary sets of headers.
 
-Verification and review results will be recorded after the checks finish.
+Verification before the final full run:
+
+- `pnpm typecheck`, `pnpm lint`, and `pnpm build` pass. Lint retains existing
+  informational/warning diagnostics outside this change.
+- Ten focused public browser journeys pass, covering the picker, custom MCP
+  authentication and replacement credential dispatch, group grants/URL copying,
+  Activity filters, revoked Owner access, static/no-auth app creation, provider
+  setup, and retained failed input. Desktop/mobile screenshots were inspected.
+- The first focused pass exposed duplicate fixture app names, an asynchronous
+  modal assertion, and collapsed-tool expectations. The selector and wait fixes
+  are retained in the tests; the final focused run passes all ten.
+- An earlier full run was deliberately interrupted after 90 passing cases to
+  apply the final review corrections. It is not full-suite completion evidence.
+
+Independent review used explicitly supplied source packets because collaboration
+review agents lacked filesystem tools; a read-only CLI attempt also failed before
+review because its configured model was unavailable. Standards found multiline
+callback bodies and missing visible-select error associations; Spec found no-auth
+setup copy incorrectly requesting a token. All packet findings were corrected and
+confirmed against the supplied replacements. These are packet review results,
+not independent whole-checkout review coverage.
+
+The final full suite result will be appended after completion.

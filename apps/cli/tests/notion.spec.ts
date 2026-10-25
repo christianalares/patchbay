@@ -883,6 +883,12 @@ test("Owner sees Notion prerequisites and safe copy guidance before entering a t
     await expect(
       page.getByRole("button", { name: "Update token", exact: true }),
     ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Import OpenAPI", exact: true }),
+    ).toBeHidden();
+    await expect(
+      page.getByRole("button", { name: "Edit settings", exact: true }),
+    ).toBeHidden();
     await page
       .getByRole("button", { name: "Update token", exact: true })
       .click();

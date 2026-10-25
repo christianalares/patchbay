@@ -169,11 +169,11 @@ export function AccessGroupInspector({ id }: { id: string }) {
             <Button
               variant="outline"
               onClick={async () => {
-                const [error] = await tryCatch(() =>
-                  navigator.clipboard.writeText(
+                const [error] = await tryCatch(() => {
+                  return navigator.clipboard.writeText(
                     `${window.location.origin}/mcp/${id}`,
-                  ),
-                );
+                  );
+                });
                 setCopyStatus(
                   error
                     ? "Select and copy the MCP URL above."

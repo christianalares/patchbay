@@ -105,9 +105,34 @@ export function ConnectionInspector({ id }: { id: string }) {
               )}
               <Button
                 variant="outline"
-                onClick={() => modals.replaceWithModal("catalogUpdate", { id })}
+                onClick={() => {
+                  return modals.replaceWithModal("catalogUpdate", { id });
+                }}
               >
                 Review provider update
+              </Button>
+              {connection.adapter === "openapi" && (
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    return modals.replaceWithModal("openapiImporter", {
+                      connection,
+                    });
+                  }}
+                >
+                  Import OpenAPI
+                </Button>
+              )}
+              <Button
+                variant="outline"
+                onClick={() => {
+                  return modals.replaceWithModal("connectionEditor", {
+                    connection,
+                    simple: connection.adapter === "remote-mcp",
+                  });
+                }}
+              >
+                Edit settings
               </Button>
               {connection.credential.type !== "oauth" && (
                 <CatalogGuidance input={{ id: connection.id }} />
@@ -174,12 +199,12 @@ export function ConnectionInspector({ id }: { id: string }) {
               connection.credential.type === "header") && (
               <Button
                 variant="outline"
-                onClick={() =>
-                  modals.replaceWithModal("connectionEditor", {
+                onClick={() => {
+                  return modals.replaceWithModal("connectionEditor", {
                     connection,
                     tokenOnly: true,
-                  })
-                }
+                  });
+                }}
               >
                 Update token
               </Button>
@@ -197,7 +222,7 @@ export function ConnectionInspector({ id }: { id: string }) {
                 Sign in / reconnect
               </Button>
             )}
-            {connection.adapter === "openapi" && (
+            {connection.adapter === "openapi" && !connection.catalog && (
               <Button
                 variant="outline"
                 onClick={() => {
@@ -219,17 +244,19 @@ export function ConnectionInspector({ id }: { id: string }) {
             >
               Remove Connection
             </Button>
-            <Button
-              variant="outline"
-              onClick={() => {
-                return modals.replaceWithModal("connectionEditor", {
-                  connection,
-                  simple: connection.adapter === "remote-mcp",
-                });
-              }}
-            >
-              Edit settings
-            </Button>
+            {!connection.catalog && (
+              <Button
+                variant="outline"
+                onClick={() => {
+                  return modals.replaceWithModal("connectionEditor", {
+                    connection,
+                    simple: connection.adapter === "remote-mcp",
+                  });
+                }}
+              >
+                Edit settings
+              </Button>
+            )}
             <Button
               disabled={probeConnectionMutation.isPending}
               onClick={() => {

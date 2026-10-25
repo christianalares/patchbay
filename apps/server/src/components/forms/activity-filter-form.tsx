@@ -102,7 +102,7 @@ export function ActivityFilterForm({
             <form.Field key={name} name={name}>
               {(field) => {
                 return (
-                  <Field>
+                  <Field data-invalid={field.state.meta.errors.length > 0}>
                     <FieldLabel htmlFor={`${id}-${name}-choice`}>
                       {name === "groupId" ? "Access Group" : "Connection"}
                     </FieldLabel>
@@ -113,6 +113,8 @@ export function ActivityFilterForm({
                     >
                       <SelectTrigger
                         id={`${id}-${name}-choice`}
+                        aria-invalid={field.state.meta.errors.length > 0}
+                        aria-describedby={`${id}-${name}-choice-error`}
                         onBlur={field.handleBlur}
                         className="w-full"
                       >
@@ -125,13 +127,19 @@ export function ActivityFilterForm({
                       </SelectTrigger>
                       <SelectContent>
                         <SelectItem value="">All</SelectItem>
-                        {query.data?.map((item) => (
-                          <SelectItem key={item.id} value={item.id}>
-                            {item.name}
-                          </SelectItem>
-                        ))}
+                        {query.data?.map((item) => {
+                          return (
+                            <SelectItem key={item.id} value={item.id}>
+                              {item.name}
+                            </SelectItem>
+                          );
+                        })}
                       </SelectContent>
                     </Select>
+                    <FieldError
+                      id={`${id}-${name}-choice-error`}
+                      errors={field.state.meta.errors}
+                    />
                     {query.error && (
                       <p role="alert">
                         Names could not be loaded. You can filter by ID below.

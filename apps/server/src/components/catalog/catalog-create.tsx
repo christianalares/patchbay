@@ -36,7 +36,9 @@ export function CatalogCreate({
           {simple
             ? authentication === "oauth-code"
               ? "Add this connection, then set up the app and sign in to your account."
-              : "Paste your integration token. Only resources shared with the integration will be available."
+              : authentication === "none"
+                ? "Add this app without a token or sign-in."
+                : "Paste your integration token. Only resources shared with the integration will be available."
             : "Review the destination and account access before creating this connection."}
         </DialogDescription>
       </DialogHeader>
@@ -93,7 +95,9 @@ export function CatalogCreate({
           <p className="text-muted-foreground">
             {authentication === "oauth-code"
               ? "You will sign in after adding this connection."
-              : "Your token will be stored securely."}
+              : authentication === "none"
+                ? "No credentials are required."
+                : "Your token will be stored securely."}
           </p>
           {simple && (
             <Button
@@ -107,14 +111,21 @@ export function CatalogCreate({
               Edit details
             </Button>
           )}
-          {preview.data.resolved.credential.type === "oauth" &&
-            preview.data.guidance.prerequisites.map((item) => {
-              return <p key={item.id}>{item.text}</p>;
-            })}
-          {preview.data.resolved.credential.type === "oauth" &&
-            preview.data.guidance.steps.map((item) => {
-              return <p key={item.id}>{item.text}</p>;
-            })}
+          {preview.data.resolved.credential.type === "oauth" && (
+            <details open={simple ? undefined : true} className="space-y-2">
+              <summary className="cursor-pointer">
+                App setup requirements
+              </summary>
+              {preview.data.resolved.credential.type === "oauth" &&
+                preview.data.guidance.prerequisites.map((item) => {
+                  return <p key={item.id}>{item.text}</p>;
+                })}
+              {preview.data.resolved.credential.type === "oauth" &&
+                preview.data.guidance.steps.map((item) => {
+                  return <p key={item.id}>{item.text}</p>;
+                })}
+            </details>
+          )}
         </section>
       )}
       {simple && preview.data && create.error && (

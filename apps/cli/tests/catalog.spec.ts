@@ -999,6 +999,12 @@ test("remote profile CLI and hydrated dashboard browse and create the same pinne
       .getByRole("button", { name: "Add Connection", exact: true })
       .click();
     await page.getByRole("button", { name: /^Example Notes/ }).click();
+    await expect(page.getByRole("dialog")).toContainText(
+      "without a token or sign-in",
+    );
+    await expect(
+      page.getByLabel("Integration token", { exact: true }),
+    ).toHaveCount(0);
     await page.getByLabel("Connection name").fill("Browser account");
     await page.getByLabel("Account or workspace").fill("Unverified account");
     await page
@@ -1008,6 +1014,9 @@ test("remote profile CLI and hydrated dashboard browse and create the same pinne
     await expect(
       page.getByText("https://notes.example/mcp", { exact: true }),
     ).toBeVisible();
+    await expect(page.getByRole("dialog")).toContainText(
+      "No credentials are required.",
+    );
     await page.getByRole("button", { name: "Add connection" }).click();
     await expect(
       page.getByRole("button", { name: "Test connection", exact: true }),
