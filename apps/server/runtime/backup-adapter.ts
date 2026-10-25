@@ -12,7 +12,7 @@ export function createBackupAdapter(
 ) {
   const app = new Hono<{ Bindings: HttpBindings }>();
   app.post("/api/management/v1/backup/export", async (c) => {
-    owner.assertCanonicalHost(c.req.raw.headers, c.env.incoming.rawHeaders);
+    owner.assertRequestHost(c.req.raw.headers, c.env.incoming.rawHeaders);
     if (!c.req.raw.headers.has("authorization")) {
       throw new OperationError(
         "UNAUTHORIZED",

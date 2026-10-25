@@ -833,13 +833,12 @@ test("saved instructions are an unapplied preview and pending authorization keep
   }
 });
 
-test("canonical origin changes show the exact old and current callback without moving app credentials", async ({
+test("visiting another host shows its callback without moving saved app credentials or restarting", async ({
   installation,
 }) => {
   const { login, browserHeaders } = await import("./management.js");
   const upstream = await upstreamOAuthFixture();
   const runtime = await guidanceInstallation(installation);
-  let changed: ReturnType<typeof installation.serve> | undefined;
   try {
     const connection = await createConnection(
       installation.url,
@@ -853,15 +852,7 @@ test("canonical origin changes show the exact old and current callback without m
       upstream.setup(),
     );
     const originalCallback = configured.callback;
-    await runtime.server.stop();
     const origin = `http://localhost:${installation.port}`;
-    changed = installation.serve([
-      "--origin",
-      origin,
-      "--dev-consumer-oauth",
-      "--dev-upstream-oauth",
-    ]);
-    await changed.ready();
     const cookie = await login(origin);
     const headers = browserHeaders(origin, cookie);
     const response = await fetch(
@@ -898,7 +889,6 @@ test("canonical origin changes show the exact old and current callback without m
       ),
     ).toHaveLength(0);
   } finally {
-    await changed?.stop();
     await runtime.server.stop();
     await upstream.close();
   }

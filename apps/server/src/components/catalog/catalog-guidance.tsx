@@ -32,7 +32,7 @@ export function CatalogGuidance({
           <p>
             {guide.mode}; {guide.alternativeId}. Callback: not applicable.
           </p>
-          <p className="break-all">Canonical origin: {guide.origin}</p>
+          <p className="break-all">Callback origin: {guide.origin}</p>
           <p className="break-all">
             {guide.provenance.origin} / {guide.provenance.providerId} r
             {guide.provenance.revision} / {guide.provenance.digest}

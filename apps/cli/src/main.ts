@@ -65,7 +65,8 @@ async function main() {
 serve runs in the foreground; Ctrl-C stops it. Defaults: ~/.patchbay,
 127.0.0.1:3000. PATCHBAY_DATA_DIR, PATCHBAY_HOST, PATCHBAY_PORT, and
 PATCHBAY_ORIGIN provide defaults; explicit flags take precedence.
-A non-loopback host requires an explicit origin. Keep data on durable storage.
+Owner access follows the visited host. --origin advertises consumer OAuth.
+Keep data on durable storage.
 status reads the live server and never opens its database. JSON failures go to
 stderr with a nonzero exit code. Native service commands manage only this host; --url and profiles are refused.
 The macOS per-user LaunchAgent starts at login, survives terminal disconnect,

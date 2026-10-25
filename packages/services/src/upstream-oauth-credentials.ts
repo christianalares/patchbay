@@ -253,7 +253,7 @@ export function createUpstreamOAuthCredentials(
       let pending = refreshing.get(lock);
       if (!pending) {
         const prior = grant(saved);
-        assertUpstreamOAuthOrigin(prior.prepared.origin, development);
+        assertUpstreamOAuthOrigin(prior.prepared.origin);
         endpointSettings(prior.prepared.setup.tokenEndpoint, development);
         if (
           saved.oauthRefreshPending ||

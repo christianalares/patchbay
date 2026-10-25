@@ -43,7 +43,10 @@ export async function createTlsProxy(
     });
     const upstream = httpRequest(
       new URL(incoming.url ?? "/", backend),
-      { method: incoming.method, headers: incoming.headers },
+      {
+        method: incoming.method,
+        headers: { ...incoming.headers, "x-forwarded-proto": "https" },
+      },
       (response) => {
         outgoing.writeHead(response.statusCode ?? 502, response.headers);
         response.pipe(outgoing);

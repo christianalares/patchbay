@@ -6,13 +6,12 @@ import type { OwnerAdapter } from "./owner-adapter.js";
 export function createUpstreamOAuthAdapter(
   installation: Installation,
   owner: OwnerAdapter,
-  origin: string,
   dev: boolean,
 ) {
   const app = new Hono();
   const lifecycle = installation.upstreamOAuth;
   app.get("/api/upstream/oauth/callback/:binding", (c) => {
-    owner.assertCanonicalHost(c.req.raw.headers);
+    owner.assertRequestHost(c.req.raw.headers);
     c.header(
       "Content-Security-Policy",
       "default-src 'none'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
@@ -25,6 +24,7 @@ export function createUpstreamOAuthAdapter(
   });
   app.post("/api/upstream/oauth/callback/:binding/complete", async (c) => {
     const authority = await owner.authorizeUpstream(c.req.raw.headers);
+    const origin = owner.requestOrigin(c.req.raw.headers);
     const input = await jsonInput(c.req.raw);
     const result = await lifecycle.complete(
       authority,
@@ -52,13 +52,16 @@ export function createUpstreamOAuthAdapter(
   );
   app.get("/api/management/v1/connections/:id/oauth/guidance", async (c) => {
     const { authority } = await owner.authorizeManagement(c.req.raw.headers);
+    const origin = owner.requestOrigin(c.req.raw.headers);
     return c.json(lifecycle.guidance(authority, c.req.param("id"), origin));
   });
   app.get("/api/management/v1/connections/:id/oauth", async (c) => {
     const { authority } = await owner.authorizeManagement(c.req.raw.headers);
+    const origin = owner.requestOrigin(c.req.raw.headers);
     return c.json(lifecycle.status(authority, c.req.param("id"), origin));
   });
   app.post("/api/management/v1/connections/:id/oauth/:operation", async (c) => {
+    const origin = owner.requestOrigin(c.req.raw.headers);
     const input = await jsonInput(c.req.raw);
     const data = {
       ...(typeof input === "object" && input !== null ? input : {}),

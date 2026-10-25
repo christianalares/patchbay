@@ -277,7 +277,11 @@ export function createConsumerAdapter(
         }
       }
       const [error] = await tryCatch(async () => {
-        ownerAuth.assertCanonicalHost(headers, request.rawHeaders);
+        if (preregistration) {
+          ownerAuth.assertRequestHost(headers, request.rawHeaders);
+        } else {
+          ownerAuth.assertCanonicalHost(headers, request.rawHeaders);
+        }
         if (!enabled) {
           response.writeHead(503, { "Content-Type": "application/json" }).end(
             JSON.stringify({
@@ -294,6 +298,8 @@ export function createConsumerAdapter(
           await ownerAuth.authorizeManagement(headers, true);
           delete request.headers.authorization;
           delete request.headers.cookie;
+          delete request.headers.origin;
+          request.headers.host = new URL(config.origin).host;
         }
         peers.set(request, request.socket.remoteAddress ?? "unknown");
         for (const name of Object.keys(request.headers)) {

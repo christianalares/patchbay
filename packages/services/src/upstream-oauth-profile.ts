@@ -218,22 +218,18 @@ export function checkedGrant(
   };
 }
 
-export function assertUpstreamOAuthOrigin(
-  origin: string,
-  development: boolean,
-) {
+export function assertUpstreamOAuthOrigin(origin: string) {
   const url = new URL(origin);
   if (
     url.protocol !== "https:" &&
     !(
-      development &&
       url.protocol === "http:" &&
       ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname)
     )
   ) {
     throw new OperationError(
       "UPSTREAM_OAUTH_HTTPS_REQUIRED",
-      "Upstream OAuth requires an HTTPS installation origin. Use --dev-upstream-oauth only for controlled loopback development.",
+      "Upstream OAuth requires HTTPS or an HTTP callback on localhost or a literal loopback address.",
     );
   }
 }

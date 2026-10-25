@@ -53,4 +53,4 @@ Validate server environment/configuration at a defined startup boundary, then pa
 
 SQLite through Drizzle is installation-owned durable storage. Keep database files and required key material in the configured data directory, including when packaged for containers. Target one active application instance per installation; a local database file is not a shared multi-replica service.
 
-Local, tailnet, and public hosting use ordinary configurable listen/origin settings. Do not hardwire Tailscale or a cloud provider into the domain model. Provider callbacks and OAuth behavior must use the installation's configured origin rather than assuming localhost.
+Local, tailnet, and public hosting use ordinary configurable listen/origin settings. Do not hardwire Tailscale or a cloud provider into the domain model. The [Owner request-origin rules](../design/owner-access-contract.md#origin-proxy-and-browser-request-boundaries) distinguish host-independent dashboard access and browser-bound upstream callbacks from the advertised consumer OAuth identity.

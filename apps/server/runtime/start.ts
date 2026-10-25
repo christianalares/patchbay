@@ -71,6 +71,10 @@ async function start() {
             status,
           );
     });
+    app.use(async (c, next) => {
+      ownerAuth.assertRequestHost(c.req.raw.headers, c.env.incoming.rawHeaders);
+      await next();
+    });
     app.get("/api/management/v1/restore", async (c) => {
       const { authority } = await ownerAuth.authorizeManagement(
         c.req.raw.headers,
@@ -129,7 +133,7 @@ async function start() {
       "/api/management/v1/catalog/local/import",
       bodyLimit({ maxSize: 8 * 1024 * 1024 }),
       async (c) => {
-        ownerAuth.assertCanonicalHost(
+        ownerAuth.assertRequestHost(
           c.req.raw.headers,
           c.env.incoming.rawHeaders,
         );
@@ -191,7 +195,7 @@ async function start() {
         },
       }),
       async (c) => {
-        ownerAuth.assertCanonicalHost(
+        ownerAuth.assertRequestHost(
           c.req.raw.headers,
           c.env.incoming.rawHeaders,
         );
@@ -254,7 +258,6 @@ async function start() {
       createUpstreamOAuthAdapter(
         installation,
         ownerAuth,
-        config.origin,
         config.devUpstreamOAuth,
       ),
     );
@@ -266,24 +269,6 @@ async function start() {
         !c.req.path.startsWith("/assets/") &&
         !c.req.path.startsWith("/_serverFn/")
       ) {
-        const authorities = c.env.incoming.rawHeaders.filter(
-          (_value, index, entries) => {
-            return (
-              index % 2 === 1 && entries[index - 1]?.toLowerCase() === "host"
-            );
-          },
-        );
-        if (authorities.length !== 1) {
-          return c.json(
-            {
-              error: {
-                code: "FORBIDDEN",
-                message: "Use the configured Patchbay authority.",
-              },
-            },
-            403,
-          );
-        }
         ownerAuth.assertAuthority(c.req.raw.headers);
       }
       await next();
@@ -349,6 +334,7 @@ async function start() {
         return c.json(previewedUpdate);
       }
       if (operation === "prepare") {
+        const origin = ownerAuth.requestOrigin(c.req.raw.headers);
         let oauth: Parameters<typeof installation.catalog.updatePrepare>[3];
         if (
           typeof input === "object" &&
@@ -361,7 +347,7 @@ async function start() {
           );
           oauth = {
             authority: browserAuthority,
-            origin: config.origin,
+            origin,
             development: config.devUpstreamOAuth,
           };
         }
@@ -383,7 +369,7 @@ async function start() {
           if (flowProof && prepared.authorization) {
             c.header(
               "Set-Cookie",
-              `patchbay-upstream-${prepared.authorization.attemptId}=${flowProof}; HttpOnly; SameSite=Lax; Path=/api/; Max-Age=600${config.origin.startsWith("https:") ? "; Secure" : ""}`,
+              `patchbay-upstream-${prepared.authorization.attemptId}=${flowProof}; HttpOnly; SameSite=Lax; Path=/api/; Max-Age=600${origin.startsWith("https:") ? "; Secure" : ""}`,
             );
           }
           return c.json(receipt);
@@ -428,7 +414,11 @@ async function start() {
       );
       const input: unknown = await c.req.json();
       return c.json(
-        installation.catalog.guidance(authority, config.origin, input),
+        installation.catalog.guidance(
+          authority,
+          ownerAuth.requestOrigin(c.req.raw.headers),
+          input,
+        ),
       );
     });
     app.post("/api/management/v1/catalog/create/preview", async (c) => {
@@ -864,7 +854,7 @@ async function start() {
       return entry.fetch(c.req.raw, {
         context: {
           installation,
-          origin: config.origin,
+          origin: ownerAuth.requestOrigin(c.req.raw.headers),
           upstreamOAuthDevelopment: config.devUpstreamOAuth,
           ownerAuth,
           peer: getConnInfo(c).remote.address ?? "unknown",

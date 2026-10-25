@@ -12,7 +12,7 @@ The release unit is a versioned directory/archive containing the CLI, server bun
 
 ## Startup and configuration
 
-`patchbay serve [--data-dir PATH] [--host HOST] [--port PORT] [--origin URL]` runs in the foreground. Flags override `PATCHBAY_DATA_DIR`, `PATCHBAY_HOST`, `PATCHBAY_PORT`, and `PATCHBAY_ORIGIN`. Defaults: `~/.patchbay`, `127.0.0.1`, port `3000`; the default advertised origin is `http://localhost:3000`. When using another port, derive its localhost origin. A non-loopback bind requires an explicit origin. Accept only an HTTP(S) origin with no credentials, path, query, or fragment. Remote HTTP is an operator exposure choice; recommend TLS outside loopback.
+`patchbay serve [--data-dir PATH] [--host HOST] [--port PORT] [--origin URL]` runs in the foreground. Flags override `PATCHBAY_DATA_DIR`, `PATCHBAY_HOST`, `PATCHBAY_PORT`, and `PATCHBAY_ORIGIN`. Defaults: `~/.patchbay`, `127.0.0.1`, port `3000`; the default advertised origin is `http://localhost:3000`. When using another port, derive its localhost origin. A non-loopback bind does not require an explicit advertised origin. Owner access follows the request address under the [Owner origin/proxy rules](owner-access-contract.md#origin-proxy-and-browser-request-boundaries); `--origin` advertises the stable consumer OAuth identity and does not allowlist dashboard hosts. Accept only an HTTP(S) origin with no credentials, path, query, or fragment. Remote HTTP is an operator exposure choice; recommend TLS outside loopback.
 
 Parse configuration once before acquiring installation resources. Resolve relative data paths once, at invocation. No scattered environment reads. Unknown flags, invalid ports/origins, unwritable storage, incompatible/corrupt state, missing key material, and occupied ports fail with a safe error code, actionable guidance, and nonzero exit. Do not echo raw values or underlying errors that could contain secrets.
 
@@ -62,7 +62,7 @@ Use the platform-selected service-manager boundary from [architecture](../agents
 - `patchbay serve --data-dir /tmp/patchbay-example --port 4310`: initializes a new installation; dashboard and `patchbay status --url http://localhost:4310 --json` agree on `ready: true`, `setup: "required"`, ID, and creation time.
 - Stop and restart using the same directory: ID, creation time, and key continuity remain stable.
 - `patchbay serve --port banana`: configuration failure explaining the valid port range; no startup or durable writes.
-- `patchbay serve --host 0.0.0.0` without an explicit origin: explain `--origin https://patchbay.example`.
+- `patchbay serve --host 0.0.0.0` without an explicit origin: start normally; Owner setup/login uses the chosen request address. Configure an advertised HTTPS origin when exposing consumer OAuth.
 - Missing/wrong key with an existing database: refuse startup, advise restoring the matching key/complete backup; no replacement key.
 - Second process on the same directory: refuse startup, advise stopping the existing instance or selecting another directory.
 - Busy port, incompatible migrations, or invalid storage: no readiness response and a nonzero CLI result with repair guidance.

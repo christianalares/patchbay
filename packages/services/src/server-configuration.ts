@@ -73,13 +73,6 @@ export async function readServerConfiguration(
     );
   }
 
-  if (!["127.0.0.1", "localhost", "::1"].includes(host) && !explicitOrigin) {
-    throw new OperationError(
-      "CONFIG_INVALID",
-      "A non-loopback host requires an explicit --origin or PATCHBAY_ORIGIN, for example https://patchbay.example.",
-    );
-  }
-
   const [originError, parsedOrigin] = await tryCatch(
     () => new URL(explicitOrigin ?? `http://localhost:${port}`),
   );

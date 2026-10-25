@@ -2177,7 +2177,7 @@ test("replacement, provider denial, expiry, logout and Owner recovery invalidate
   }
 });
 
-test("HTTP upstream OAuth requires explicit loopback development even with fixed HTTPS provider endpoints", async ({
+test("HTTP loopback callbacks support HTTPS provider apps without a development flag", async ({
   installation,
 }) => {
   const upstream = await upstreamOAuthFixture();
@@ -2224,9 +2224,42 @@ test("HTTP upstream OAuth requires explicit loopback development even with fixed
         body: JSON.stringify({ revision: one.revision, setup }),
       },
     );
-    expect(response.status).toBe(503);
+    expect(response.status).toBe(200);
     const body = await response.json();
-    expect(body.error.code).toBe("UPSTREAM_OAUTH_HTTPS_REQUIRED");
+    expect(new URL(body.callback).origin).toBe(installation.url);
+    const started = await fetch(
+      `${installation.url}/api/management/v1/connections/${one.id}/oauth/start`,
+      {
+        method: "POST",
+        headers: runtime.headers,
+        body: JSON.stringify({ revision: body.revision }),
+      },
+    );
+    expect(started.status).toBe(200);
+    const attempt = await started.json();
+    const authorization = new URL(attempt.authorizationUrl);
+    expect(authorization.origin).toBe(issuer);
+    expect(authorization.searchParams.get("redirect_uri")).toBe(body.callback);
+    expect(authorization.searchParams.get("code_challenge_method")).toBe(
+      "S256",
+    );
+
+    const { httpRequest } = await import("./http.js");
+    const remote = await httpRequest(
+      `${installation.url}/api/management/v1/connections/${one.id}/oauth/setup`,
+      {
+        method: "POST",
+        headers: {
+          ...runtime.headers,
+          Host: "patchbay.lan",
+          Origin: "http://patchbay.lan",
+        },
+        body: JSON.stringify({ revision: body.revision, setup }),
+      },
+    );
+    expect(remote.status).toBe(503);
+    const remoteBody = await remote.json();
+    expect(remoteBody.error.code).toBe("UPSTREAM_OAUTH_HTTPS_REQUIRED");
     expect(upstream.traffic).toHaveLength(0);
   } finally {
     await upstream.close();

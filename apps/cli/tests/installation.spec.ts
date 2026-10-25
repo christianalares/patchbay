@@ -489,11 +489,10 @@ test("installation storage is private to its host account", async ({
   }
 });
 
-test("non-loopback serving requires an explicit valid origin and never echoes origin secrets", async ({
+test("non-loopback serving needs no advertised origin and rejects invalid origin configuration safely", async ({
   installation,
 }) => {
   const cases = [
-    ["--host", "0.0.0.0"],
     ["--origin", "http://private-password@example.com"],
     ["--origin", "https://example.com/callback"],
     ["--origin", "ftp://example.com"],
@@ -509,12 +508,7 @@ test("non-loopback serving requires an explicit valid origin and never echoes or
     await expect(access(installation.dataDir)).rejects.toThrow();
   }
 
-  const server = installation.serve([
-    "--host",
-    "0.0.0.0",
-    "--origin",
-    "https://patchbay.example",
-  ]);
+  const server = installation.serve(["--host", "0.0.0.0"]);
   await server.ready();
 });
 

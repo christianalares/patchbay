@@ -29,9 +29,9 @@ pnpm patchbay --help
 
 Stop the foreground server with Ctrl-C. Starting with the same directory preserves its identity, creation time, and key. Defaults and failure/recovery behavior are defined in the [installation contract](docs/design/installation-contract.md).
 
-Flags override `PATCHBAY_DATA_DIR`, `PATCHBAY_HOST`, `PATCHBAY_PORT`, and `PATCHBAY_ORIGIN`. A non-loopback bind requires an explicit origin, for example `--host 0.0.0.0 --origin https://patchbay.example`. The operator supplies network exposure and HTTPS. Use one active server per private, durable data directory; retain SQLite, its installation key, and `installation-state.json` together. An incomplete established installation fails with recovery guidance; restore matching state from backup before restarting.
+Flags override `PATCHBAY_DATA_DIR`, `PATCHBAY_HOST`, `PATCHBAY_PORT`, and `PATCHBAY_ORIGIN`. A non-loopback bind such as `--host 0.0.0.0` needs no host allowlist. Owner access works through the address you visit; `--origin` advertises the consumer OAuth identity. The operator supplies network exposure and HTTPS; an HTTPS proxy preserves Host and overwrites `X-Forwarded-Proto: https`. See the [Owner origin rules](docs/design/owner-access-contract.md#origin-proxy-and-browser-request-boundaries). Use one active server per private, durable data directory; retain SQLite, its installation key, and `installation-state.json` together. An incomplete established installation fails with recovery guidance; restore matching state from backup before restarting.
 
-For browser setup, replace terminal setup with the following stopped-server command, then start the server and open its configured origin at `/setup`:
+For browser setup, replace terminal setup with the following stopped-server command, then start the server and open the installation at `/setup`:
 
 ```sh
 pnpm patchbay owner bootstrap --data-dir "$HOME/.patchbay" --output "$HOME/patchbay-setup-code"
@@ -464,8 +464,8 @@ lost response. Local disconnect erases the grant and saved app credentials; it
 makes no provider-revocation claim. A provider may couple app/account grants, so
 separate local Connections cannot guarantee independent remote revocation.
 
-Production upstream OAuth requires an HTTPS installation origin and HTTPS issuer
-endpoints. `serve --dev-upstream-oauth` permits controlled loopback HTTP only when
+Production upstream OAuth accepts an HTTPS callback or HTTP on localhost/literal
+loopback, with HTTPS issuer endpoints. `serve --dev-upstream-oauth` permits controlled loopback HTTP only when
 both the listener and advertised host are loopback; each HTTP issuer endpoint also
 needs explicit `network: "internal"` and `allowLoopbackHttp: true`. This is separate
 from consumer OAuth's development flag. Provider Catalog ingestion, required-provider
@@ -475,9 +475,10 @@ recipes and real account consent retain their separate delivery/acceptance issue
 ### OAuth app guidance and agent prompts
 
 **Preview app guidance** validates a non-secret app binding and shows the current
-canonical callback before the operator creates an OAuth app. It does not save setup,
+request-origin callback before the operator creates an OAuth app. It does not save setup,
 register an app or start authorization. The callback depends on exact issuer/appId
-and the configured installation origin, not browser paths or forwarded headers.
+and the current request origin, independent of browser paths. Register the exact
+callback for the address you use; an existing flow keeps its initiating origin.
 The public preview accepts the fields in
 [the public setup schema](packages/contracts/src/upstream-oauth.ts), including an
 optional public client ID, never a client secret or arbitrary authorization

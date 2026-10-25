@@ -6,12 +6,12 @@ import {
 import { tryCatch } from "@patchbay/utils";
 
 export function createOwnerAdapter(installation: Installation, origin: string) {
-  const ownerSession = installation.authenticateOwner(origin);
+  const sessions = new Map<
+    string,
+    ReturnType<typeof installation.authenticateOwner>
+  >();
 
-  function assertCanonicalHost(
-    headers: Headers,
-    rawHeaders?: readonly string[],
-  ) {
+  function assertRequestHost(headers: Headers, rawHeaders?: readonly string[]) {
     if (
       rawHeaders &&
       rawHeaders.filter(
@@ -28,21 +28,55 @@ export function createOwnerAdapter(installation: Installation, origin: string) {
     ) {
       throw forbidden();
     }
-    const canonical = new URL(origin);
-    if (!URL.canParse(`${canonical.protocol}//${host}`)) {
+    if (!URL.canParse(`http://${host}`)) {
       throw forbidden();
     }
+    return host;
+  }
+
+  function assertCanonicalHost(
+    headers: Headers,
+    rawHeaders?: readonly string[],
+  ) {
+    const host = assertRequestHost(headers, rawHeaders);
+    const canonical = new URL(origin);
     const authority = new URL(`${canonical.protocol}//${host}`);
     if (authority.host !== canonical.host) {
       throw forbidden();
     }
   }
 
+  function requestOrigin(headers: Headers) {
+    const host = assertRequestHost(headers);
+    const protocol = headers.get("x-forwarded-proto") ?? "http";
+    if (protocol !== "http" && protocol !== "https") {
+      throw forbidden();
+    }
+    return new URL(`${protocol}://${host}`).origin;
+  }
+
+  function ownerSessionFor(headers: Headers) {
+    const requestedOrigin = requestOrigin(headers);
+    let session = sessions.get(requestedOrigin);
+    sessions.delete(requestedOrigin);
+    if (!session) {
+      session = installation.authenticateOwner(requestedOrigin);
+    }
+    sessions.set(requestedOrigin, session);
+    if (sessions.size > 16) {
+      const oldest = sessions.keys().next().value;
+      if (oldest !== undefined) {
+        sessions.delete(oldest);
+      }
+    }
+    return session;
+  }
+
   function assertAuthority(headers: Headers) {
-    assertCanonicalHost(headers);
+    const expectedOrigin = requestOrigin(headers);
     const suppliedOrigin = headers.get("origin");
     if (
-      (suppliedOrigin !== null && suppliedOrigin !== origin) ||
+      (suppliedOrigin !== null && suppliedOrigin !== expectedOrigin) ||
       headers.get("sec-fetch-site") === "cross-site"
     ) {
       throw forbidden();
@@ -53,7 +87,7 @@ export function createOwnerAdapter(installation: Installation, origin: string) {
     assertAuthority(headers);
     if (
       headers.has("authorization") ||
-      headers.get("origin") !== origin ||
+      headers.get("origin") !== requestOrigin(headers) ||
       headers.get("x-patchbay-request") !== "1" ||
       headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() !==
         "application/json"
@@ -84,14 +118,15 @@ export function createOwnerAdapter(installation: Installation, origin: string) {
         "Sign in as the Owner to continue.",
       );
     }
+    const ownerSession = ownerSessionFor(headers);
     const proof = await ownerSession.auth.api.getSession({
       headers: authHeaders(headers),
       query: { disableCookieCache: true, disableRefresh: true },
     });
-    return proof;
+    return { proof, ownerSession };
   }
   async function currentOwner(headers: Headers) {
-    const proof = await readSessionProof(headers);
+    const { proof, ownerSession } = await readSessionProof(headers);
     return ownerSession.currentOwner(proof);
   }
 
@@ -129,7 +164,7 @@ export function createOwnerAdapter(installation: Installation, origin: string) {
     if (mutation) {
       assertBrowserMutation(headers);
     }
-    const proof = await readSessionProof(headers);
+    const { proof, ownerSession } = await readSessionProof(headers);
     const authority = {
       updateBinding: JSON.stringify(ownerSession.sessionBinding(proof)),
       assert() {
@@ -147,6 +182,8 @@ export function createOwnerAdapter(installation: Installation, origin: string) {
   return {
     assertAuthority,
     assertCanonicalHost,
+    assertRequestHost,
+    requestOrigin,
     authorizeManagement,
     async managementOwner(headers: Headers) {
       const { authority, credential } = await authorizeManagement(headers);
@@ -154,7 +191,7 @@ export function createOwnerAdapter(installation: Installation, origin: string) {
     },
     assertBrowserMutation,
     async authorize(headers: Headers, preempt = false) {
-      const proof = await readSessionProof(headers);
+      const { proof, ownerSession } = await readSessionProof(headers);
       const authority = {
         updateBinding: JSON.stringify(ownerSession.sessionBinding(proof)),
         assert() {
@@ -172,7 +209,7 @@ export function createOwnerAdapter(installation: Installation, origin: string) {
       if (mutation) {
         assertBrowserMutation(headers);
       }
-      const proof = await readSessionProof(headers);
+      const { proof, ownerSession } = await readSessionProof(headers);
       const browser = ownerSession.sessionBinding(proof);
       return {
         updateBinding: JSON.stringify(browser),
@@ -190,6 +227,8 @@ export function createOwnerAdapter(installation: Installation, origin: string) {
     async handle(request: Request, peer: string) {
       const path = new URL(request.url).pathname;
       assertAuthority(request.headers);
+      const ownerSession = ownerSessionFor(request.headers);
+      const requestedOrigin = requestOrigin(request.headers);
       if (request.headers.has("authorization")) {
         throw forbidden();
       }
@@ -225,7 +264,7 @@ export function createOwnerAdapter(installation: Installation, origin: string) {
         if (path === "/api/auth/sign-out") {
           await currentOwner(request.headers);
           const result = await ownerSession.auth.handler(
-            new Request(`${origin}${path}`, {
+            new Request(`${requestedOrigin}${path}`, {
               method: "POST",
               headers,
               body: "{}",
@@ -260,7 +299,7 @@ export function createOwnerAdapter(installation: Installation, origin: string) {
         }
         const result = await ownerSession.login(input, peer, (credentials) => {
           return ownerSession.auth.handler(
-            new Request(`${origin}${path}`, {
+            new Request(`${requestedOrigin}${path}`, {
               method: "POST",
               headers,
               body: JSON.stringify({ ...credentials, rememberMe: true }),
@@ -289,7 +328,7 @@ function responseHeaders(response: Response) {
 function forbidden() {
   return new OwnerFailure(
     "FORBIDDEN",
-    "Use the configured Patchbay origin and a same-origin JSON request.",
+    "Use the same Patchbay origin and a same-origin JSON request.",
   );
 }
 export type OwnerAdapter = ReturnType<typeof createOwnerAdapter>;

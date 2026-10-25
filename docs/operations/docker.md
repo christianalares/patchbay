@@ -7,14 +7,13 @@ From this repository, with Docker Engine, Buildx and Compose available:
 ```sh
 docker buildx build --platform linux/arm64 --load --tag patchbay:0.1.0 .
 # For an amd64 host, select --platform linux/amd64 instead.
-export PATCHBAY_ORIGIN=http://localhost:3000
 docker compose config
 docker compose up --detach --wait
 ```
 
-The origin is mandatory. Use the exact URL the browser and MCP clients will use, with no path. The default published listener is `127.0.0.1:3000`; `PATCHBAY_PUBLISH_HOST` and `PATCHBAY_PUBLISH_PORT` change the host listener. `PATCHBAY_IMAGE` selects an already built versioned tag. Compose build uses the local Dockerfile; `docker compose up --no-build` avoids rebuilding a selected image. Compose runs one application with one named `installation` volume and a readiness check at `/health/ready`.
+The advertised origin defaults to `http://localhost:3000`; set `PATCHBAY_ORIGIN` for the stable consumer OAuth address when needed. Owner access follows the visited hostname and needs no host allowlist. The default published listener is `127.0.0.1:3000`; `PATCHBAY_PUBLISH_HOST` and `PATCHBAY_PUBLISH_PORT` change the host listener. `PATCHBAY_IMAGE` selects an already built versioned tag. Compose build uses the local Dockerfile; `docker compose up --no-build` avoids rebuilding a selected image. Compose runs one application with one named `installation` volume and a readiness check at `/health/ready`.
 
-The HTTP example supports installation status and Owner management. MCP consumer enrollment requires an HTTPS advertised origin, including local Docker use, as specified by the [consumer OAuth contract](../design/consumer-oauth-contract.md). Configure your own trusted HTTPS reverse proxy and canonical HTTPS origin. Preserve the external Host and Origin, cookies and authorization headers, and keep the backend private. For a proxy in the same Compose network, route to `patchbay:3000`; for a host proxy, use the published loopback port. Public ingress, certificates, DNS and tailnet access belong to the operator. Do not scale the service or attach the same state to another active replica.
+The HTTP example supports installation status and Owner management. MCP consumer enrollment requires an HTTPS advertised origin, including local Docker use, as specified by the [consumer OAuth contract](../design/consumer-oauth-contract.md). Configure your own trusted HTTPS reverse proxy and canonical HTTPS origin. Preserve the external Host and Origin, overwrite `X-Forwarded-Proto: https`, forward cookies and authorization headers, and keep the backend private. The [Owner origin rules](../design/owner-access-contract.md#origin-proxy-and-browser-request-boundaries) define request validation. For a proxy in the same Compose network, route to `patchbay:3000`; for a host proxy, use the published loopback port. Public ingress, certificates, DNS and tailnet access belong to the operator. Do not scale the service or attach the same state to another active replica.
 
 Create the Owner while the service is stopped. The password travels through stdin, with terminal echo disabled by the interactive command:
 
@@ -24,7 +23,7 @@ docker compose run --rm --no-deps patchbay owner setup --data-dir /var/lib/patch
 docker compose up --detach --no-build --wait
 ```
 
-Open the configured origin at `/login`. The stopped command supports `--identifier owner@example.test --password-stdin` for an operator-controlled stdin source. Never put passwords, provider secrets or Management Credentials in arguments, Docker build arguments, Compose environment files or logs. Browser bootstrap and recovery use the same stopped CLI and mounted volume; use `owner bootstrap --data-dir /var/lib/patchbay --output /var/lib/patchbay/setup-code` to write a new private file, then retrieve it through a private operator channel before browser setup. Startup never restores a backup, resets authority or creates an Owner automatically.
+Open the chosen installation address at `/login`. The stopped command supports `--identifier owner@example.test --password-stdin` for an operator-controlled stdin source. Never put passwords, provider secrets or Management Credentials in arguments, Docker build arguments, Compose environment files or logs. Browser bootstrap and recovery use the same stopped CLI and mounted volume; use `owner bootstrap --data-dir /var/lib/patchbay --output /var/lib/patchbay/setup-code` to write a new private file, then retrieve it through a private operator channel before browser setup. Startup never restores a backup, resets authority or creates an Owner automatically.
 
 The volume retains the entire mode-0700 `/var/lib/patchbay` directory: SQLite, matching installation key, authenticated publication state and lock/sidecar files. Application-created state files are mode 0600. Docker's initial empty named-volume propagation supplies the correct private ownership from the image. Retain the complete volume and use the [encrypted backup and restore procedure](../../README.md#encrypted-installation-export); copying only SQLite loses credential recovery. Separate CLI profiles are stored on the client, outside the installation volume.
 

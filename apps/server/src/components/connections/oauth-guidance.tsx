@@ -20,7 +20,7 @@ export function OAuthGuidance({
       <p>
         Mode: {guide.mode}; complete alternative: {guide.alternativeId}
       </p>
-      <p className="break-all">Canonical origin: {guide.origin}</p>
+      <p className="break-all">Callback origin: {guide.origin}</p>
       <p className="break-all">Callback: {guide.callback}</p>
       <p className="break-all">
         Public client ID: {guide.clientId ?? "Not registered"}

@@ -12,6 +12,81 @@ function browserHeaders(origin: string) {
   };
 }
 
+test("Owner login follows the visited host instead of the advertised OAuth origin", async ({
+  installation,
+  page,
+}) => {
+  const created = await installation.setupOwner(identifier, password);
+  expect(created.code).toBe(0);
+  const server = installation.serve(["--origin", "https://patchbay.example"]);
+  await server.ready();
+
+  for (const origin of [
+    installation.url,
+    `http://localhost:${installation.port}`,
+  ]) {
+    const response = await page.goto(`${origin}/login`);
+    expect(response?.status()).toBe(200);
+    await page.getByLabel("Email", { exact: true }).fill(identifier);
+    await page.getByLabel("Password", { exact: true }).fill(password);
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await expect(page).toHaveURL(`${origin}/connections`);
+    await expect(
+      page.getByRole("heading", { name: "Connections", exact: true }),
+    ).toBeVisible();
+  }
+
+  await page.goto(`${installation.url}/connections`);
+  await expect(page).toHaveURL(`${installation.url}/connections`);
+  await expect(
+    page.getByRole("heading", { name: "Connections", exact: true }),
+  ).toBeVisible();
+
+  const alias = "http://my-patchbay.example:80";
+  const aliasHeaders = {
+    ...browserHeaders(new URL(alias).origin),
+    Host: new URL(alias).host,
+  };
+  const login = await httpRequest(
+    `${installation.url}/api/auth/sign-in/email`,
+    {
+      method: "POST",
+      headers: aliasHeaders,
+      body: JSON.stringify({ email: identifier, password }),
+    },
+  );
+  expect(login.status).toBe(200);
+  const cookies = login.headers.getSetCookie();
+  expect(cookies.join(";")).not.toContain("Domain=");
+  expect(cookies.join(";")).not.toContain("Secure");
+  const cookie = cookies.map((value) => value.split(";")[0]).join("; ");
+  const endpoint = `${installation.url}/api/management/v1/owner`;
+  expect((await httpRequest(endpoint, { headers: aliasHeaders })).status).toBe(
+    401,
+  );
+  const authenticated = await httpRequest(endpoint, {
+    headers: { ...aliasHeaders, Cookie: cookie },
+  });
+  expect(authenticated.status).toBe(200);
+  const registered = await httpRequest(
+    `${installation.url}/api/management/v1/oauth-clients`,
+    {
+      method: "POST",
+      headers: { ...aliasHeaders, Cookie: cookie },
+      body: JSON.stringify({
+        application_type: "native",
+        redirect_uris: ["http://127.0.0.1:7777/callback"],
+        client_name: "Owner-managed client",
+        grant_types: ["authorization_code"],
+        response_types: ["code"],
+        token_endpoint_auth_method: "none",
+        scope: "mcp",
+      }),
+    },
+  );
+  expect(registered.status).toBe(201);
+});
+
 test("local Owner setup persists and normal login protects management until logout", async ({
   installation,
 }) => {
@@ -175,6 +250,8 @@ test("Owner browser authority rejects forged mutations and consumer credentials 
     { "Sec-Fetch-Site": "cross-site" },
     { "X-Patchbay-Request": undefined },
     { "Content-Type": "text/plain" },
+    { "X-Forwarded-Proto": "https" },
+    { "X-Forwarded-Proto": "https, http" },
     { Authorization: "Bearer consumer-token" },
     { Host: "foreign.example" },
   ];
@@ -276,6 +353,7 @@ test("Owner browser authority rejects forged mutations and consumer credentials 
         headers: {
           Cookie: cookie,
           Host: "foreign.example",
+          Origin: installation.url,
           "X-Forwarded-Host": new URL(installation.url).host,
         },
       })
@@ -472,7 +550,7 @@ test("browser auth rejects bearer proofs and malformed authorities instead of tr
   expect(malformed.status).toBe(400);
 });
 
-test("TLS termination preserves canonical HTTPS authority and Secure Owner cookies over an HTTP backend", async ({
+test("TLS termination preserves request HTTPS authority and Secure Owner cookies over an HTTP backend", async ({
   installation,
 }) => {
   const created = await installation.setupOwner(identifier, password);
@@ -514,6 +592,7 @@ test("TLS termination preserves canonical HTTPS authority and Secure Owner cooki
       headers: {
         Cookie: cookie,
         Host: new URL(installation.url).host,
+        Origin: proxy.origin,
         "X-Forwarded-Host": new URL(proxy.origin).host,
         "X-Forwarded-Proto": "https",
       },

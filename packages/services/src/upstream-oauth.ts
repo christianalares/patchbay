@@ -290,7 +290,7 @@ export function createUpstreamOAuthService(
     assertCurrent: () => void,
     catalogUpdate = false,
   ) {
-    assertUpstreamOAuthOrigin(origin, dev);
+    assertUpstreamOAuthOrigin(origin);
     restoreConnectionGate(db, saved.id, "consent");
     const id = saved.id;
     const catalogPin = db
@@ -852,7 +852,7 @@ export function createUpstreamOAuthService(
     ) {
       return work.run(async () => {
         authority.assert();
-        assertUpstreamOAuthOrigin(origin, dev);
+        assertUpstreamOAuthOrigin(origin);
         const parsed = upstreamOAuthGuidanceInputSchema.safeParse(input);
         if (!parsed.success) {
           throw oauthInput();
@@ -903,7 +903,7 @@ export function createUpstreamOAuthService(
     ) {
       return work.run(async () => {
         authority.assert();
-        assertUpstreamOAuthOrigin(origin, dev);
+        assertUpstreamOAuthOrigin(origin);
         const parsed = upstreamOAuthConfigureSchema.safeParse(input);
         if (!parsed.success) {
           throw oauthInput();
@@ -920,7 +920,7 @@ export function createUpstreamOAuthService(
     ) {
       return work.run(async () => {
         authority.assert();
-        assertUpstreamOAuthOrigin(origin, dev);
+        assertUpstreamOAuthOrigin(origin);
         const parsed = upstreamOAuthStartSchema.safeParse(input);
         if (!parsed.success) {
           throw oauthInput();
@@ -1062,7 +1062,7 @@ export function createUpstreamOAuthService(
           ),
         );
         const { prepared, codeVerifier } = payload;
-        assertUpstreamOAuthOrigin(origin, dev);
+        assertUpstreamOAuthOrigin(origin);
         if (prepared.origin !== origin) {
           throw callbackFailed();
         }
