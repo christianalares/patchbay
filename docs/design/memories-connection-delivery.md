@@ -74,7 +74,7 @@ The sibling checkout remains unchanged.
 
 ## Checks and reproducibility
 
-The final extracted-package run passes **3/3 cases** (23.2 seconds): the two
+The final extracted-package run passes **3/3 cases**: the two
 isolated scenarios and the real-provider read/policy case. It uses the durable
 verified release from source `55654320d6bb3934bb244c982cb6d0a9ee149d1e` retained
 by #43, rather than assuming a workspace build proves the running package.
@@ -107,5 +107,13 @@ revision (fixed by a public fresh read). No rate limit, revision precondition,
 security assertion or production behavior was weakened. Private local logs
 retain the complete failed runs.
 
-Standards and Spec reviews compare the committed change against the fixed
-baseline above. Their final reports accompany this delivery.
+The reviewed test source is `88d917caf3862b55cb44900aea7879128d7fe46b`;
+subsequent changes record evidence and reviews only. An intentional malformed
+private-config canary probe fails with a generic error and omits both the canary
+and native JSON error content from output.
+
+Independent [Standards](reviews/memories-connection-standards.md) and
+[Spec](reviews/memories-connection-spec.md) reviews finish **CLEAR** against the
+fixed baseline. Standards initially found one error-handling convention breach;
+the shared `tryCatch` correction and its confirmation remain in the report.
+Final findings: Standards **0**, Spec **0**.
