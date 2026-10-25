@@ -1,7 +1,6 @@
 import { useMutation, useSuspenseQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { mutationOptions } from "../../mutations";
-import { modals } from "../../overlays";
 import { type QueryOutput, queryOptions } from "../../queries";
 import { RecoveryReviewForm } from "../forms/recovery-review-form";
 import { Button } from "../ui/button";
@@ -163,16 +162,13 @@ function ConnectionReview({
             Open Connection setup and fresh provider consent
           </Link>
         ) : (
-          <Button
-            variant="link"
-            onClick={() => {
-              return modals.pushModal("connectionInspector", {
-                id: connection.id,
-              });
-            }}
+          <Link
+            to="/connections/$connectionId"
+            params={{ connectionId: connection.id }}
+            className="text-sm underline"
           >
             Open Connection setup
-          </Button>
+          </Link>
         )}
       </div>
       {connection.state === "test-required" && (

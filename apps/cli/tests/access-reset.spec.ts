@@ -371,7 +371,7 @@ test("dashboard confirms reset effects, retains a failed Owner password, and rev
       .getByRole("link", { name: "Access Groups", exact: true })
       .click();
     await page
-      .getByRole("button", { name: "Inspect Reset users", exact: true })
+      .getByRole("link", { name: "Inspect Reset users", exact: true })
       .click();
     await page
       .getByRole("button", { name: "Reset access", exact: true })
@@ -1360,7 +1360,7 @@ test("dashboard lost reset response retains input and uses password-checked reve
       .getByRole("link", { name: "Access Groups", exact: true })
       .click();
     await page
-      .getByRole("button", { name: "Inspect Reset users", exact: true })
+      .getByRole("link", { name: "Inspect Reset users", exact: true })
       .click();
     await page
       .getByRole("button", { name: "Reset access", exact: true })

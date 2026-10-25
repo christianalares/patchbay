@@ -458,16 +458,16 @@ test("dashboard retains failed Connection input and supports inspect, probe, edi
       })
       .click();
     await page
-      .getByRole("button", {
+      .getByRole("link", {
         name: "Add Connection",
         exact: true,
       })
       .click();
     await page.getByText("Advanced", { exact: true }).click();
     await page
-      .getByRole("button", { name: "Advanced connection setup", exact: true })
+      .getByRole("link", { name: "Advanced connection setup", exact: true })
       .click();
-    const dialog = page.getByRole("dialog");
+    const dialog = page.getByRole("main");
     await dialog
       .getByLabel("Connection name", {
         exact: true,
@@ -483,14 +483,8 @@ test("dashboard retains failed Connection input and supports inspect, probe, edi
         exact: true,
       })
       .fill(fixture.endpoint);
-    await dialog
-      .getByRole("combobox", {
-        name: "Credential profile",
-        exact: true,
-      })
-      .click();
     await page
-      .getByRole("option", {
+      .getByRole("radio", {
         name: "Opaque Bearer",
         exact: true,
       })
@@ -536,7 +530,12 @@ test("dashboard retains failed Connection input and supports inspect, probe, edi
         exact: true,
       })
       .click();
-    await expect(dialog).toBeHidden();
+    await expect(
+      page.getByRole("heading", { name: "Overview", exact: true }),
+    ).toBeVisible();
+    await page
+      .getByRole("link", { name: "← Connections", exact: true })
+      .click();
     const workCreated = await page.request.post(
       `${installation.url}/api/management/v1/connections`,
       {
@@ -559,29 +558,16 @@ test("dashboard retains failed Connection input and supports inspect, probe, edi
     );
     expect(workCreated.status()).toBe(200);
     await page.reload();
-    const providerGroup = page.getByRole("region", {
-      name: "Memories",
-      exact: true,
-    });
-
     await expect(
-      providerGroup.getByRole("heading", {
-        name: "Memories",
-        exact: true,
-      }),
-    ).toBeVisible();
-    await expect(
-      providerGroup.getByRole("button", {
-        name: /^Inspect Memories/,
-      }),
+      page.getByRole("link", { name: /^Inspect Memories/ }),
     ).toHaveCount(2);
     await page
-      .getByRole("button", {
+      .getByRole("link", {
         name: "Inspect Memories Private",
         exact: true,
       })
       .click();
-    await expect(page.getByRole("dialog")).toContainText(fixture.endpoint);
+    await expect(page.getByRole("main")).toContainText(fixture.endpoint);
     const probeRequest = page.waitForRequest((request) => {
       return (
         request.url().includes("/_serverFn/") && request.method() === "POST"
@@ -595,7 +581,10 @@ test("dashboard retains failed Connection input and supports inspect, probe, edi
       })
       .click();
     const recordedProbe = await probeRequest;
-    await expect(page.getByRole("dialog")).toContainText("search");
+    await expect(page.getByRole("status")).toContainText("Tools refreshed");
+    await page.getByRole("link", { name: "Tools", exact: true }).click();
+    await expect(page.getByRole("main")).toContainText("search");
+    await page.getByRole("link", { name: "Overview", exact: true }).click();
     expect(
       fixture.calls
         .filter((call) => {
@@ -606,7 +595,7 @@ test("dashboard retains failed Connection input and supports inspect, probe, edi
         }),
     ).toEqual(["Bearer dashboard-credential-secret-canary"]);
     await page
-      .getByRole("button", {
+      .getByRole("link", {
         name: "Edit settings",
         exact: true,
       })
@@ -622,13 +611,16 @@ test("dashboard retains failed Connection input and supports inspect, probe, edi
         exact: true,
       })
       .click();
+    await page
+      .getByRole("link", { name: "← Connections", exact: true })
+      .click();
     await expect(
-      page.getByRole("button", {
+      page.getByRole("link", {
         name: "Inspect Memories Personal",
         exact: true,
       }),
     ).toBeVisible();
-    await expect(page.getByRole("dialog")).toBeHidden();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
     await page.screenshot({
       animations: "disabled",
       path: testInfo.outputPath("t4-connections-desktop.png"),
@@ -641,13 +633,13 @@ test("dashboard retains failed Connection input and supports inspect, probe, edi
     });
 
     await page
-      .getByRole("button", {
+      .getByRole("link", {
         name: "Inspect Memories Personal",
         exact: true,
       })
       .click();
-    await expect(page.getByRole("dialog")).toBeVisible();
-    await expect(page.getByRole("dialog")).toContainText(fixture.endpoint);
+    await expect(page.getByRole("main")).toBeVisible();
+    await expect(page.getByRole("main")).toContainText(fixture.endpoint);
     await page.screenshot({
       animations: "disabled",
       path: testInfo.outputPath("t4-connections-mobile.png"),
@@ -667,9 +659,9 @@ test("dashboard retains failed Connection input and supports inspect, probe, edi
       })
       .click();
     await expect(page.getByRole("alertdialog")).toBeHidden();
-    await expect(page.getByRole("dialog")).toBeHidden();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
     await page
-      .getByRole("button", {
+      .getByRole("link", {
         name: "Inspect Memories Work",
         exact: true,
       })
@@ -692,7 +684,7 @@ test("dashboard retains failed Connection input and supports inspect, probe, edi
       }),
     ).toBeVisible();
     await expect(page.getByRole("alertdialog")).toBeHidden();
-    await expect(page.getByRole("dialog")).toBeHidden();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
     await page
       .getByRole("button", {
         name: "Sign out",

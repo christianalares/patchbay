@@ -420,9 +420,9 @@ test("app setup clears protected content after Owner authority is revoked", asyn
     );
     await page.goto(`${installation.url}/connections`);
     await page
-      .getByRole("button", { name: "Add Connection", exact: true })
+      .getByRole("link", { name: "Add Connection", exact: true })
       .click();
-    await page.getByRole("button", { name: /^Notion/ }).click();
+    await page.getByRole("link", { name: /^Notion/ }).click();
     await page
       .getByLabel("Connection name", { exact: true })
       .fill("Revoked Notion");
@@ -998,10 +998,10 @@ test("remote profile CLI and hydrated dashboard browse and create the same pinne
     expect(rejected.stderr).not.toContain("private-payload-canary");
     await page.goto(`${installation.url}/connections`);
     await page
-      .getByRole("button", { name: "Add Connection", exact: true })
+      .getByRole("link", { name: "Add Connection", exact: true })
       .click();
-    await page.getByRole("button", { name: /^Example Notes/ }).click();
-    await expect(page.getByRole("dialog")).toContainText(
+    await page.getByRole("link", { name: /^Example Notes/ }).click();
+    await expect(page.getByRole("main")).toContainText(
       "without a token or sign-in",
     );
     await expect(
@@ -1016,15 +1016,17 @@ test("remote profile CLI and hydrated dashboard browse and create the same pinne
     await expect(
       page.getByText("https://notes.example/mcp", { exact: true }),
     ).toBeVisible();
-    await expect(page.getByRole("dialog")).toContainText(
+    await expect(page.getByRole("main")).toContainText(
       "No credentials are required.",
     );
     await page.getByRole("button", { name: "Add connection" }).click();
     await expect(
       page.getByRole("button", { name: "Refresh tools", exact: true }),
     ).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await page
+      .getByRole("link", { name: "← Connections", exact: true })
+      .click();
+    await expect(page).toHaveURL(`${installation.url}/connections`);
     const connections = await fetch(
       `${installation.url}/api/management/v1/connections`,
       { headers: runtime.headers },

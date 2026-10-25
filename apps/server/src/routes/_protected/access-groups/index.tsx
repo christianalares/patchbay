@@ -1,9 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { Icon } from "../../../components/icon";
-import { Button } from "../../../components/ui/button";
+import { Button, buttonVariants } from "../../../components/ui/button";
 import { Card, CardContent } from "../../../components/ui/card";
-import { modals } from "../../../overlays";
 import { queryOptions } from "../../../queries";
 
 export const Route = createFileRoute("/_protected/access-groups/")({
@@ -24,14 +23,10 @@ function AccessGroups() {
             MCP URL and enrollment password.
           </p>
         </div>
-        <Button
-          onClick={() => {
-            return modals.pushModal("accessGroupEditor", { group: undefined });
-          }}
-        >
+        <Link to="/access-groups/new" className={buttonVariants()}>
           <Icon name="plus" />
           Create Access Group
-        </Button>
+        </Link>
       </div>
       {groupsQuery.isPending && (
         <p className="mt-8" role="status">
@@ -73,18 +68,15 @@ function AccessGroups() {
                         {group.grants.length} connections
                       </p>
                     </div>
-                    <Button
-                      variant="outline"
+                    <Link
+                      to="/access-groups/$groupId"
+                      params={{ groupId: group.id }}
+                      className={buttonVariants({ variant: "outline" })}
                       aria-label={`Inspect ${group.name}`}
-                      onClick={() => {
-                        return modals.pushModal("accessGroupInspector", {
-                          id: group.id,
-                        });
-                      }}
                     >
                       Manage
                       <Icon name="arrowRight" />
-                    </Button>
+                    </Link>
                   </CardContent>
                 </Card>
               );

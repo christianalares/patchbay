@@ -297,7 +297,7 @@ test("dashboard manages saved grants and retains a failed rename, while Start mu
       page.getByRole("heading", { name: "Access Groups", exact: true }),
     ).toBeVisible();
     await page
-      .getByRole("button", { name: "Create Access Group", exact: true })
+      .getByRole("link", { name: "Create Access Group", exact: true })
       .click();
     await page.getByLabel("Access Group name", { exact: true }).fill("Laptop");
     const request = page.waitForRequest(
@@ -309,9 +309,9 @@ test("dashboard manages saved grants and retains a failed rename, while Start mu
       .click();
     const recorded = await request;
     await expect(page.getByRole("dialog")).toBeHidden();
-    await page
-      .getByRole("button", { name: "Inspect Laptop", exact: true })
-      .click();
+    await expect(
+      page.getByRole("heading", { name: "Laptop", exact: true }),
+    ).toBeVisible();
     await page.getByLabel("Add a connection", { exact: true }).click();
     await page
       .getByRole("option", { name: "Shared Work · Memories", exact: true })
@@ -345,7 +345,7 @@ test("dashboard manages saved grants and retains a failed rename, while Start mu
     await expect(
       page.getByLabel("Add a connection", { exact: true }),
     ).toBeVisible();
-    await page.getByRole("button", { name: "Rename", exact: true }).click();
+    await page.getByRole("link", { name: "Rename", exact: true }).click();
     await page
       .getByLabel("Access Group name", { exact: true })
       .fill("Retained name");
@@ -370,10 +370,10 @@ test("dashboard manages saved grants and retains a failed rename, while Start mu
     ).toHaveValue("Retained name");
     await page.getByRole("button", { name: "Cancel", exact: true }).click();
     await page.reload();
-    await page
-      .getByRole("button", { name: "Inspect Concurrent name", exact: true })
-      .click();
-    await page.getByRole("button", { name: "Rename", exact: true }).click();
+    await expect(
+      page.getByRole("heading", { name: "Concurrent name", exact: true }),
+    ).toBeVisible();
+    await page.getByRole("link", { name: "Rename", exact: true }).click();
     await page
       .getByLabel("Access Group name", { exact: true })
       .fill("Final name");
@@ -381,9 +381,9 @@ test("dashboard manages saved grants and retains a failed rename, while Start mu
       .getByRole("button", { name: "Save Access Group", exact: true })
       .click();
     await expect(page.getByRole("dialog")).toBeHidden();
-    await page
-      .getByRole("button", { name: "Inspect Final name", exact: true })
-      .click();
+    await expect(
+      page.getByRole("heading", { name: "Final name", exact: true }),
+    ).toBeVisible();
     await page
       .getByRole("button", { name: "Delete Access Group", exact: true })
       .click();

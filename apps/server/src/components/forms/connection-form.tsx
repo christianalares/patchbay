@@ -1,3 +1,4 @@
+import { connectionCredentialTypeSchema } from "@patchbay/contracts";
 import { useForm } from "@tanstack/react-form";
 import { ClientOnly } from "@tanstack/react-router";
 import { inputValidators } from "../../server-fns";
@@ -9,6 +10,7 @@ import {
   FieldGroup,
   FieldLabel,
 } from "../ui/field";
+import { RadioGroup, RadioGroupItem } from "../ui/radio-group";
 import {
   Select,
   SelectContent,
@@ -279,44 +281,56 @@ export function ConnectionForm({
             {(field) => {
               return (
                 <Field data-invalid={field.state.meta.errors.length > 0}>
-                  <FieldLabel htmlFor={`${id}-credential`}>
-                    {simple ? "Authentication" : "Credential profile"}
-                  </FieldLabel>
-                  <Select
+                  <p
+                    id={`${id}-credential-label`}
+                    className="text-sm font-medium"
+                  >
+                    Authentication
+                  </p>
+                  <RadioGroup
                     value={field.state.value}
+                    disabled={pending}
                     onValueChange={(value) => {
-                      if (value) {
-                        field.handleChange(value);
+                      const parsed =
+                        connectionCredentialTypeSchema.safeParse(value);
+                      if (parsed.success) {
+                        field.handleChange(parsed.data);
                       }
                     }}
-                    disabled={pending}
+                    onBlur={field.handleBlur}
+                    aria-labelledby={`${id}-credential-label`}
+                    aria-invalid={field.state.meta.errors.length > 0}
+                    aria-describedby={`${id}-credential-error`}
+                    className="grid gap-3 sm:grid-cols-2"
                   >
-                    <SelectTrigger
-                      id={`${id}-credential`}
-                      className="w-full"
-                      onBlur={field.handleBlur}
-                      aria-invalid={field.state.meta.errors.length > 0}
-                      aria-describedby={
-                        field.state.meta.errors.length > 0
-                          ? `${id}-credential-error`
-                          : undefined
-                      }
-                    >
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="oauth">
-                        {simple ? "Sign in with OAuth" : "Upstream OAuth"}
-                      </SelectItem>
-                      <SelectItem value="none">No authentication</SelectItem>
-                      <SelectItem value="bearer">
-                        {simple ? "Bearer token" : "Opaque Bearer"}
-                      </SelectItem>
-                      <SelectItem value="header">
-                        {simple ? "HTTP header" : "Header API key"}
-                      </SelectItem>
-                    </SelectContent>
-                  </Select>
+                    {(
+                      [
+                        ["none", "No authentication"],
+                        ["bearer", simple ? "Bearer token" : "Opaque Bearer"],
+                        ["header", simple ? "HTTP header" : "Header API key"],
+                        [
+                          "oauth",
+                          simple ? "Sign in with OAuth" : "Upstream OAuth",
+                        ],
+                      ] as const
+                    ).map(([value, label]) => {
+                      return (
+                        <Field
+                          key={value}
+                          orientation="horizontal"
+                          className="rounded-md border p-3"
+                        >
+                          <RadioGroupItem
+                            id={`${id}-credential-${value}`}
+                            value={value}
+                          />
+                          <FieldLabel htmlFor={`${id}-credential-${value}`}>
+                            {label}
+                          </FieldLabel>
+                        </Field>
+                      );
+                    })}
+                  </RadioGroup>
                   <FieldError
                     id={`${id}-credential-error`}
                     errors={field.state.meta.errors}

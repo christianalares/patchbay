@@ -816,10 +816,10 @@ test("Owner can manage a custom Notion token connection with safe copy guidance"
     );
     await page.goto(`${installation.url}/connections`);
     await page
-      .getByRole("button", { name: "Add Connection", exact: true })
+      .getByRole("link", { name: "Add Connection", exact: true })
       .click();
     await page
-      .getByRole("button", { name: "Notion (custom app)", exact: true })
+      .getByRole("link", { name: "Notion (custom app)", exact: true })
       .click();
     await page.getByText("Setup help", { exact: true }).click();
     await page
@@ -848,16 +848,12 @@ test("Owner can manage a custom Notion token connection with safe copy guidance"
     const copied = await page.evaluate(() => navigator.clipboard.readText());
     const displayedPrompt = await prompt.inputValue();
     expect(copied).toBe(displayedPrompt);
-    await page.getByRole("dialog").evaluate((element) => {
-      element.scrollTop = 0;
-    });
+    await page.evaluate(() => window.scrollTo(0, 0));
     await page.screenshot({
       path: testInfo.outputPath("notion-desktop-guidance.png"),
     });
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.getByRole("dialog").evaluate((element) => {
-      element.scrollTop = 0;
-    });
+    await page.evaluate(() => window.scrollTo(0, 0));
     await page.screenshot({
       path: testInfo.outputPath("notion-mobile-guidance.png"),
     });
@@ -915,25 +911,23 @@ test("Owner can manage a custom Notion token connection with safe copy guidance"
       .getByRole("button", { name: "Add connection", exact: true })
       .click();
     await expect(
-      page.getByRole("button", { name: "Update token", exact: true }),
+      page.getByRole("link", { name: "Update token", exact: true }),
     ).toBeVisible();
     await expect(
-      page.getByRole("button", { name: "Import OpenAPI", exact: true }),
+      page.getByRole("link", { name: "Import OpenAPI", exact: true }),
     ).toBeHidden();
     await expect(
-      page.getByRole("button", { name: "Edit settings", exact: true }),
+      page.getByRole("link", { name: "Edit settings", exact: true }),
     ).toBeHidden();
-    await page
-      .getByRole("button", { name: "Update token", exact: true })
-      .click();
+    await page.getByRole("link", { name: "Update token", exact: true }).click();
     await page
       .getByLabel("New token", { exact: true })
       .fill("notion-replacement-token-canary");
     await page
       .getByRole("button", { name: "Save Connection", exact: true })
       .click();
-    await expect(page.getByRole("dialog")).toContainText("Notion Work");
-    await expect(page.getByRole("dialog")).not.toContainText(
+    await expect(page.getByRole("main")).toContainText("Notion Work");
+    await expect(page.getByRole("main")).not.toContainText(
       "notion-replacement-token-canary",
     );
   } finally {

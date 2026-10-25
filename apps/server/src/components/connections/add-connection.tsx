@@ -1,25 +1,20 @@
 import { useQuery } from "@tanstack/react-query";
-import { modals } from "../../overlays";
+import { Link } from "@tanstack/react-router";
 import { queryOptions } from "../../queries";
 import { Icon } from "../icon";
-import { Button } from "../ui/button";
-import {
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "../ui/dialog";
+import { PageContent, PageDescription, PageHeader, PageTitle } from "../page";
+import { Button, buttonVariants } from "../ui/button";
 
 export function AddConnection() {
   const catalogQuery = useQuery(queryOptions.catalog.browse());
   return (
-    <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
-      <DialogHeader>
-        <DialogTitle>Add connection</DialogTitle>
-        <DialogDescription>
+    <PageContent>
+      <PageHeader>
+        <PageTitle>Add connection</PageTitle>
+        <PageDescription>
           Choose an app or connect your own MCP server.
-        </DialogDescription>
-      </DialogHeader>
+        </PageDescription>
+      </PageHeader>
       <div className="grid gap-3">
         {catalogQuery.isPending && <p role="status">Loading apps…</p>}
         {catalogQuery.error && (
@@ -44,17 +39,18 @@ export function AddConnection() {
                 : provider.setups;
             return setups.map((setup) => {
               return (
-                <Button
+                <Link
                   key={`${provider.origin}:${provider.providerId}:${setup.id}`}
                   aria-label={`${provider.name}${provider.origin === "bundled" ? "" : " (custom app)"}${setups.length > 1 ? ` · ${setup.id}` : ""}`}
-                  variant="outline"
-                  className="h-auto justify-between px-4 py-4 text-left"
-                  onClick={() => {
-                    return modals.replaceWithModal("catalogCreate", {
-                      provider,
-                      setupId: setup.id,
-                      simple: true,
-                    });
+                  className={buttonVariants({
+                    variant: "outline",
+                    className: "h-auto justify-between px-4 py-4 text-left",
+                  })}
+                  to="/connections/new/app"
+                  search={{
+                    origin: provider.origin,
+                    provider: provider.providerId,
+                    setup: setup.id,
                   }}
                 >
                   <span>
@@ -70,20 +66,17 @@ export function AddConnection() {
                     </span>
                   </span>
                   <Icon name="arrowRight" />
-                </Button>
+                </Link>
               );
             });
           })}
       </div>
-      <Button
-        variant="outline"
-        className="h-auto justify-between px-4 py-4"
-        onClick={() => {
-          return modals.replaceWithModal("connectionEditor", {
-            connection: undefined,
-            simple: true,
-          });
-        }}
+      <Link
+        to="/connections/new/mcp"
+        className={buttonVariants({
+          variant: "outline",
+          className: "h-auto justify-between px-4 py-4",
+        })}
       >
         <span className="text-left">
           <span className="block">Add MCP server</span>
@@ -92,23 +85,19 @@ export function AddConnection() {
           </span>
         </span>
         <Icon name="plus" />
-      </Button>
+      </Link>
       <details>
         <summary className="cursor-pointer text-sm text-muted-foreground">
           Advanced
         </summary>
-        <Button
-          className="mt-3"
-          variant="outline"
-          onClick={() => {
-            return modals.replaceWithModal("connectionEditor", {
-              connection: undefined,
-            });
-          }}
+        <Link
+          to="/connections/new/mcp"
+          search={{ advanced: true }}
+          className={buttonVariants({ variant: "outline", className: "mt-3" })}
         >
           Advanced connection setup
-        </Button>
+        </Link>
       </details>
-    </DialogContent>
+    </PageContent>
   );
 }

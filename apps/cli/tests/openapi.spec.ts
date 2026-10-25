@@ -409,11 +409,11 @@ test("hydrated dashboard configures OpenAPI and retains rejected document input 
     await page.getByLabel("Password", { exact: true }).fill(password);
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
     await page
-      .getByRole("button", { name: "Add Connection", exact: true })
+      .getByRole("link", { name: "Add Connection", exact: true })
       .click();
     await page.getByText("Advanced", { exact: true }).click();
     await page
-      .getByRole("button", { name: "Advanced connection setup", exact: true })
+      .getByRole("link", { name: "Advanced connection setup", exact: true })
       .click();
     await page.getByLabel("Connection type", { exact: true }).click();
     await page
@@ -435,11 +435,9 @@ test("hydrated dashboard configures OpenAPI and retains rejected document input 
     await page
       .getByRole("button", { name: "Save Connection", exact: true })
       .click();
+    await page.getByRole("link", { name: "Tools", exact: true }).click();
     await page
-      .getByRole("button", { name: "Inspect Browser API", exact: true })
-      .click();
-    await page
-      .getByRole("button", { name: "Import OpenAPI", exact: true })
+      .getByRole("link", { name: "Import OpenAPI", exact: true })
       .click();
     const input = page.getByLabel("OpenAPI JSON document", { exact: true });
     await input.fill('{"openapi":"3.1.1","openapi":"3.1.1"}');
@@ -457,12 +455,12 @@ test("hydrated dashboard configures OpenAPI and retains rejected document input 
     await page
       .getByRole("button", { name: "Apply description", exact: true })
       .click();
-    await page.getByText("Available tools", { exact: true }).click();
+    await page.getByRole("link", { name: "Tools", exact: true }).click();
     await expect(
       page.getByText('["openapi","GET","/items/{id}"]', { exact: true }),
     ).toBeVisible();
     await page
-      .getByRole("button", { name: "Choose operation security", exact: true })
+      .getByRole("link", { name: "Choose operation security", exact: true })
       .click();
     await page
       .getByLabel("Operation security scheme key", { exact: true })

@@ -611,10 +611,10 @@ test("fresh Calendar grant without refresh material reports its access-only limi
     await h.signInOwner(page);
     await page.goto(`${installation.url}/connections`);
     await page
-      .getByRole("button", { name: "Inspect Calendar Work", exact: true })
+      .getByRole("link", { name: "Inspect Calendar Work", exact: true })
       .click();
     await page
-      .getByRole("button", { name: "Sign in / reconnect", exact: true })
+      .getByRole("link", { name: "Authentication", exact: true })
       .click();
     await expect(
       page.getByRole("paragraph").filter({
@@ -823,9 +823,9 @@ test("Owner opens the selected Calendar app recipe before entering secrets and r
     await h.signInOwner(page);
     await page.goto(`${installation.url}/connections`);
     await page
-      .getByRole("button", { name: "Add Connection", exact: true })
+      .getByRole("link", { name: "Add Connection", exact: true })
       .click();
-    await page.getByRole("button", { name: "Calendar", exact: true }).click();
+    await page.getByRole("link", { name: "Calendar", exact: true }).click();
     await page
       .getByLabel("Connection name", { exact: true })
       .fill("Calendar Work");
@@ -905,19 +905,15 @@ test("Owner opens the selected Calendar app recipe before entering secrets and r
       h.upstream.oauth.traffic.filter((entry) => entry.path === "/metadata"),
     ).toHaveLength(0);
     expect(h.upstream.calls).toHaveLength(0);
-    await page.getByRole("dialog").evaluate((dialog) => {
-      dialog.scrollTop = 0;
-    });
+    await page.evaluate(() => window.scrollTo(0, 0));
     await page.screenshot({
       path: testInfo.outputPath("calendar-desktop-guidance.png"),
       animations: "disabled",
     });
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.getByRole("dialog").evaluate((dialog) => {
-      dialog.scrollTop = 0;
-    });
+    await page.evaluate(() => window.scrollTo(0, 0));
     const dialogFits = await page
-      .getByRole("dialog")
+      .getByRole("main")
       .evaluate((dialog) => dialog.scrollWidth <= dialog.clientWidth);
     expect(dialogFits).toBe(true);
     await page.screenshot({

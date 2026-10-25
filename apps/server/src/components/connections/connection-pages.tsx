@@ -1,0 +1,161 @@
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { useState } from "react";
+import { type QueryOutput, queryOptions } from "../../queries";
+import { PageContent, PageDescription, PageHeader, PageTitle } from "../page";
+import { buttonVariants } from "../ui/button";
+import { ConnectionCheck } from "./connection-check";
+import { ConnectionEditor } from "./connection-editor";
+import { CredentialScopes } from "./credential-scopes";
+import { OpenapiImporter } from "./openapi-importer";
+import { OpenapiSecurityEditor } from "./openapi-security-editor";
+import { UpstreamOAuthManager } from "./upstream-oauth-manager";
+
+type Connection = QueryOutput["connections"]["inspect"];
+
+export function ConnectionEditPage({
+  id,
+  view,
+  operationKey = "",
+}: {
+  id: string;
+  view: "settings" | "token" | "import" | "security";
+  operationKey?: string;
+}) {
+  const query = useQuery(queryOptions.connections.inspect(id));
+  if (query.error && !query.data) {
+    return <p role="alert">{query.error.message}</p>;
+  }
+  if (!query.data) {
+    return <p role="status">Loading Connection…</p>;
+  }
+  return (
+    <>
+      {query.error && (
+        <p role="alert">
+          Refresh failed: {query.error.message} Your draft is retained.
+        </p>
+      )}
+      <ConnectionEditSnapshot
+        key={`${id}:${view}:${operationKey}`}
+        connection={query.data}
+        view={view}
+        operationKey={operationKey}
+      />
+    </>
+  );
+}
+
+function ConnectionEditSnapshot({
+  connection: initial,
+  view,
+  operationKey,
+}: {
+  connection: Connection;
+  view: "settings" | "token" | "import" | "security";
+  operationKey: string;
+}) {
+  // Keep the revision that the Owner opened. A background refresh must not
+  // silently authorize a stale draft against newer settings.
+  const [connection] = useState(initial);
+  if (view === "import") {
+    return <OpenapiImporter connection={connection} />;
+  }
+  if (view === "security") {
+    return (
+      <OpenapiSecurityEditor
+        connection={connection}
+        operationKey={operationKey}
+      />
+    );
+  }
+  return (
+    <ConnectionEditor
+      connection={connection}
+      simple={connection.adapter === "remote-mcp"}
+      tokenOnly={view === "token"}
+    />
+  );
+}
+
+export function ConnectionAuthentication({
+  id,
+  attemptId = "",
+  authorizationError,
+}: {
+  id: string;
+  attemptId?: string;
+  authorizationError?: string;
+}) {
+  const query = useQuery(queryOptions.connections.inspect(id));
+  const connection = query.data;
+  if (query.error && !query.data) {
+    return <p role="alert">{query.error.message}</p>;
+  }
+  if (!connection) {
+    return <p role="status">Loading authentication…</p>;
+  }
+  if (connection.credential.type === "oauth") {
+    return (
+      <UpstreamOAuthManager
+        id={id}
+        attemptId={attemptId}
+        authorizationError={authorizationError ?? ""}
+      />
+    );
+  }
+  return (
+    <PageContent>
+      <PageHeader>
+        <PageTitle>Authentication</PageTitle>
+        <PageDescription>
+          Credentials belong to this Connection. Tool permissions are selected
+          separately in Access Groups.
+        </PageDescription>
+      </PageHeader>
+      <ConnectionCheck id={id} showAuthenticationLink={false} />
+      {(connection.catalog ||
+        connection.adapter !== "remote-mcp" ||
+        !["bearer", "header"].includes(connection.credential.type)) && (
+        <section
+          className="space-y-3 rounded-lg border p-5"
+          aria-label="Primary credential"
+        >
+          <h2 className="font-semibold">Primary credential</h2>
+          <p className="text-sm">
+            {connection.credential.type} ·{" "}
+            {connection.credential.configured ? "Saved" : "Not configured"}
+          </p>
+          <p className="text-sm text-muted-foreground">
+            {connection.credential.status === "reauth-required"
+              ? "The app rejected this credential. Replace it, then refresh tools."
+              : "Saved credentials stay hidden. Update the token to replace it."}
+          </p>
+          {["bearer", "header"].includes(connection.credential.type) && (
+            <Link
+              className={buttonVariants({ variant: "outline" })}
+              to="/connections/$connectionId/token"
+              params={{ connectionId: id }}
+            >
+              Update token
+            </Link>
+          )}
+          {connection.credential.type === "none" && (
+            <Link
+              className={buttonVariants({ variant: "outline" })}
+              to="/connections/$connectionId/settings"
+              params={{ connectionId: id }}
+            >
+              Configure authentication
+            </Link>
+          )}
+        </section>
+      )}
+      {!connection.catalog &&
+        connection.adapter === "remote-mcp" &&
+        ["bearer", "header"].includes(connection.credential.type) && (
+          <CredentialScopes connection={connection} />
+        )}
+    </PageContent>
+  );
+}

@@ -3,19 +3,19 @@ import {
   upstreamOAuthSetupSchema,
 } from "@patchbay/contracts";
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
 import { useRef } from "react";
 import { type MutationInput, mutationOptions } from "../../mutations";
-import { modals } from "../../overlays";
 import { queryOptions } from "../../queries";
 import { CatalogUpdateForm } from "../forms/catalog-update-form";
-import { Button } from "../ui/button";
 import {
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "../ui/dialog";
+  PageContent,
+  PageDescription,
+  PageFooter,
+  PageHeader,
+  PageTitle,
+} from "../page";
+import { Button } from "../ui/button";
 
 export function CatalogUpdate({
   id,
@@ -26,6 +26,7 @@ export function CatalogUpdate({
   attemptId?: string;
   oauthAttemptId?: string;
 }) {
+  const navigate = useNavigate();
   const connectionQuery = useQuery(queryOptions.connections.inspect(id));
   const catalogQuery = useQuery(queryOptions.catalog.browse());
   const attemptQuery = useQuery(
@@ -86,17 +87,17 @@ export function CatalogUpdate({
     cancel.error ??
     (oauthAttemptId ? oauthPreview.error : null);
   return (
-    <DialogContent className="max-h-[90dvh] min-w-0 overflow-y-auto sm:max-w-3xl">
-      <DialogHeader>
-        <DialogTitle>
+    <PageContent>
+      <PageHeader>
+        <PageTitle>
           Review provider update — {connection?.name ?? "Connection"}
-        </DialogTitle>
-        <DialogDescription>
+        </PageTitle>
+        <PageDescription>
           Preview, prepare, then explicitly apply one exact Provider Definition
           to this Connection. Account labels are unverified. Provider reference
           text is untrusted setup data.
-        </DialogDescription>
-      </DialogHeader>
+        </PageDescription>
+      </PageHeader>
       {connection && pin && preferred && !attemptId && (
         <CatalogUpdateForm
           id="catalog-update"
@@ -216,11 +217,16 @@ export function CatalogUpdate({
       {error && (attemptId || !connection || !pin || !preferred) && (
         <p role="alert">{error.message}</p>
       )}
-      <DialogFooter className="flex-wrap">
+      <PageFooter className="flex-wrap">
         <Button
           variant="outline"
           disabled={pending}
-          onClick={() => modals.popModal()}
+          onClick={() =>
+            navigate({
+              to: "/connections/$connectionId",
+              params: { connectionId: id },
+            })
+          }
         >
           Close review
         </Button>
@@ -265,7 +271,13 @@ export function CatalogUpdate({
             onClick={() => {
               return cancel.mutate(
                 { id, attemptId: preparedId },
-                { onSuccess: () => modals.popModal() },
+                {
+                  onSuccess: () =>
+                    navigate({
+                      to: "/connections/$connectionId",
+                      params: { connectionId: id },
+                    }),
+                },
               );
             }}
           >
@@ -295,14 +307,20 @@ export function CatalogUpdate({
                     confirmUnverifiedAccount: true,
                     ...(oauthAttemptId ? { oauthAttemptId } : {}),
                   },
-                  { onSuccess: () => modals.popModal() },
+                  {
+                    onSuccess: () =>
+                      navigate({
+                        to: "/connections/$connectionId",
+                        params: { connectionId: id },
+                      }),
+                  },
                 );
               }}
             >
               Confirm and apply update
             </Button>
           )}
-      </DialogFooter>
-    </DialogContent>
+      </PageFooter>
+    </PageContent>
   );
 }

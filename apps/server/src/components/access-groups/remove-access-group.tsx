@@ -1,6 +1,7 @@
 import { useMutation } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
 import { mutationOptions } from "../../mutations";
-import { alerts, modals } from "../../overlays";
+import { alerts } from "../../overlays";
 import type { QueryOutput } from "../../queries";
 import {
   AlertDialogAction,
@@ -17,6 +18,7 @@ export function RemoveAccessGroup({
 }: {
   group: QueryOutput["accessGroups"]["list"][number];
 }) {
+  const navigate = useNavigate();
   const removeGroupMutation = useMutation(
     mutationOptions.accessGroups.remove(),
   );
@@ -46,7 +48,7 @@ export function RemoveAccessGroup({
               {
                 onSuccess: () => {
                   alerts.popModal();
-                  modals.popModal();
+                  void navigate({ to: "/access-groups" });
                 },
               },
             );

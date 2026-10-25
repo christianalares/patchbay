@@ -1,13 +1,17 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { useRef, useState } from "react";
 import { mutationOptions } from "../../mutations";
 import { type QueryOutput, queryOptions } from "../../queries";
 import { ConsolidateConnectionForm } from "../forms/consolidate-connection-form";
 import { CredentialScopeForm } from "../forms/credential-scope-form";
 import { CredentialScopeTokenForm } from "../forms/credential-scope-token-form";
-import { Button } from "../ui/button";
+import { Button, buttonVariants } from "../ui/button";
 
 type Connection = QueryOutput["connections"]["inspect"];
 export function CredentialScopes({ connection }: { connection: Connection }) {
+  const [draft, setDraft] = useState(connection);
+  const candidateRevisions = useRef(new Map<string, number>());
   const add = useMutation(mutationOptions.connections.addScope());
   const remove = useMutation(mutationOptions.connections.removeScope());
   const replace = useMutation(mutationOptions.connections.replaceScope());
@@ -25,17 +29,39 @@ export function CredentialScopes({ connection }: { connection: Connection }) {
         candidate.credentialScopes.length === 0
       );
     }) ?? [];
+  for (const candidate of candidates) {
+    if (!candidateRevisions.current.has(candidate.id)) {
+      candidateRevisions.current.set(candidate.id, candidate.revision);
+    }
+  }
   const id = `scope-${connection.id}`;
   return (
-    <section className="space-y-3 rounded-md border p-3">
-      <h3 className="font-medium">Credential scopes</h3>
+    <section className="space-y-4 rounded-lg border p-5">
+      <h2 className="font-semibold">Credential scopes</h2>
+      <p className="text-sm text-muted-foreground">
+        Credentials share one Owner-declared source. Keep different source
+        accounts in separate Connections.
+      </p>
+      {connection.revision !== draft.revision && (
+        <p role="status" className="text-sm">
+          This Connection changed. Drafts retain the earlier revision. Leave and
+          reopen Authentication to review the current setup before retrying.
+        </p>
+      )}
       <p className="text-sm text-muted-foreground">
         Primary · {connection.credential.type} · {connection.credential.status}
       </p>
+      <Link
+        className={buttonVariants({ variant: "outline" })}
+        to="/connections/$connectionId/token"
+        params={{ connectionId: connection.id }}
+      >
+        Update token
+      </Link>
       {connection.sourceIdentity && (
         <p className="text-sm">Declared source: {connection.sourceIdentity}</p>
       )}
-      {connection.credentialScopes.map((scope) => {
+      {draft.credentialScopes.map((scope) => {
         return (
           <div key={scope.id} className="space-y-2 border-t pt-3">
             <p>
@@ -45,11 +71,17 @@ export function CredentialScopes({ connection }: { connection: Connection }) {
               variant="outline"
               disabled={remove.isPending}
               onClick={() => {
-                return remove.mutate({
-                  id: connection.id,
-                  revision: connection.revision,
-                  scopeId: scope.id,
-                });
+                return remove.mutate(
+                  {
+                    id: connection.id,
+                    revision: draft.revision,
+                    scopeId: scope.id,
+                  },
+                  {
+                    onSuccess: (saved) =>
+                      setDraft({ ...saved, tools: connection.tools }),
+                  },
+                );
               }}
             >
               Remove {scope.label}
@@ -59,24 +91,30 @@ export function CredentialScopes({ connection }: { connection: Connection }) {
                 Replace {scope.label} token
               </summary>
               <CredentialScopeTokenForm
-                key={scope.credentialGeneration}
+                key={`${scope.id}:${draft.revision}`}
                 id={`${id}-${scope.id}`}
                 pending={replace.isPending}
                 error={replace.error?.message}
                 onSubmit={(secret) => {
-                  return replace.mutate({
-                    id: connection.id,
-                    revision: connection.revision,
-                    scopeId: scope.id,
-                    credential:
-                      scope.credentialType === "header"
-                        ? {
-                            type: "header",
-                            headerName: scope.headerName ?? "",
-                            secret,
-                          }
-                        : { type: "bearer", secret },
-                  });
+                  return replace.mutate(
+                    {
+                      id: connection.id,
+                      revision: draft.revision,
+                      scopeId: scope.id,
+                      credential:
+                        scope.credentialType === "header"
+                          ? {
+                              type: "header",
+                              headerName: scope.headerName ?? "",
+                              secret,
+                            }
+                          : { type: "bearer", secret },
+                    },
+                    {
+                      onSuccess: (saved) =>
+                        setDraft({ ...saved, tools: connection.tools }),
+                    },
+                  );
                 }}
               />
               <Button
@@ -128,14 +166,22 @@ export function CredentialScopes({ connection }: { connection: Connection }) {
                 (candidate) => candidate.id === input.sourceId,
               );
               if (source) {
-                consolidate.mutate({
-                  ...input,
-                  id: connection.id,
-                  revision: connection.revision,
-                  sourceRevision: source.revision,
-                  confirmSameSource: true,
-                  confirmFreezeAccess: true,
-                });
+                consolidate.mutate(
+                  {
+                    ...input,
+                    id: connection.id,
+                    revision: draft.revision,
+                    sourceRevision:
+                      candidateRevisions.current.get(source.id) ??
+                      source.revision,
+                    confirmSameSource: true,
+                    confirmFreezeAccess: true,
+                  },
+                  {
+                    onSuccess: (saved) =>
+                      setDraft({ ...saved, tools: connection.tools }),
+                  },
+                );
               }
             }}
           />
@@ -153,20 +199,26 @@ export function CredentialScopes({ connection }: { connection: Connection }) {
           Add credential scope
         </summary>
         <CredentialScopeForm
-          key={connection.revision}
+          key={draft.revision}
           id={id}
           sourceIdentity={connection.sourceIdentity}
           pending={add.isPending}
           error={add.error?.message}
           onSubmit={(input) => {
-            return add.mutate({
-              id: connection.id,
-              revision: connection.revision,
-              label: input.label,
-              sourceIdentity: input.sourceIdentity,
-              confirmSameSource: true,
-              credential: { type: "bearer", secret: input.secret },
-            });
+            return add.mutate(
+              {
+                id: connection.id,
+                revision: draft.revision,
+                label: input.label,
+                sourceIdentity: input.sourceIdentity,
+                confirmSameSource: true,
+                credential: { type: "bearer", secret: input.secret },
+              },
+              {
+                onSuccess: (saved) =>
+                  setDraft({ ...saved, tools: connection.tools }),
+              },
+            );
           }}
         />
         <Button type="submit" form={id} disabled={add.isPending}>

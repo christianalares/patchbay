@@ -13,13 +13,30 @@ import { Route as ProtectedRouteRouteImport } from './routes/_protected/route'
 import { Route as PublicRouteRouteImport } from './routes/_public/route'
 import { Route as PublicIndexRouteImport } from './routes/_public/index'
 import { Route as ProtectedAccessGroupsIndexRouteImport } from './routes/_protected/access-groups/index'
+import { Route as ProtectedAccessGroupsGroupIdRouteRouteImport } from './routes/_protected/access-groups/$groupId/route'
 import { Route as ProtectedActivityIndexRouteImport } from './routes/_protected/activity/index'
 import { Route as ProtectedCatalogIndexRouteImport } from './routes/_protected/catalog/index'
 import { Route as ProtectedConnectionsIndexRouteImport } from './routes/_protected/connections/index'
+import { Route as ProtectedConnectionsConnectionIdRouteRouteImport } from './routes/_protected/connections/$connectionId/route'
 import { Route as ProtectedSettingsIndexRouteImport } from './routes/_protected/settings/index'
 import { Route as PublicLoginIndexRouteImport } from './routes/_public/login/index'
 import { Route as PublicRecoveryIndexRouteImport } from './routes/_public/recovery/index'
 import { Route as PublicSetupIndexRouteImport } from './routes/_public/setup/index'
+import { Route as ProtectedAccessGroupsGroupIdIndexRouteImport } from './routes/_protected/access-groups/$groupId/index'
+import { Route as ProtectedAccessGroupsNewIndexRouteImport } from './routes/_protected/access-groups/new/index'
+import { Route as ProtectedConnectionsConnectionIdIndexRouteImport } from './routes/_protected/connections/$connectionId/index'
+import { Route as ProtectedConnectionsConnectionIdToolsRouteImport } from './routes/_protected/connections/$connectionId/tools'
+import { Route as ProtectedConnectionsNewIndexRouteImport } from './routes/_protected/connections/new/index'
+import { Route as ProtectedAccessGroupsGroupIdRenameIndexRouteImport } from './routes/_protected/access-groups/$groupId/rename/index'
+import { Route as ProtectedConnectionsConnectionIdAuthenticationIndexRouteImport } from './routes/_protected/connections/$connectionId/authentication/index'
+import { Route as ProtectedConnectionsConnectionIdImportIndexRouteImport } from './routes/_protected/connections/$connectionId/import/index'
+import { Route as ProtectedConnectionsConnectionIdSecurityIndexRouteImport } from './routes/_protected/connections/$connectionId/security/index'
+import { Route as ProtectedConnectionsConnectionIdSettingsIndexRouteImport } from './routes/_protected/connections/$connectionId/settings/index'
+import { Route as ProtectedConnectionsConnectionIdTokenIndexRouteImport } from './routes/_protected/connections/$connectionId/token/index'
+import { Route as ProtectedConnectionsConnectionIdUpdateIndexRouteImport } from './routes/_protected/connections/$connectionId/update/index'
+import { Route as ProtectedConnectionsNewAppIndexRouteImport } from './routes/_protected/connections/new/app/index'
+import { Route as ProtectedConnectionsNewMcpIndexRouteImport } from './routes/_protected/connections/new/mcp/index'
+import { Route as ProtectedAccessGroupsGroupIdConnectionsConnectionIdIndexRouteImport } from './routes/_protected/access-groups/$groupId/connections/$connectionId/index'
 
 const ProtectedRouteRoute = ProtectedRouteRouteImport.update({
   id: '/_protected',
@@ -40,6 +57,12 @@ const ProtectedAccessGroupsIndexRoute =
     path: '/access-groups/',
     getParentRoute: () => ProtectedRouteRoute,
   } as any)
+const ProtectedAccessGroupsGroupIdRouteRoute =
+  ProtectedAccessGroupsGroupIdRouteRouteImport.update({
+    id: '/access-groups/$groupId',
+    path: '/access-groups/$groupId',
+    getParentRoute: () => ProtectedRouteRoute,
+  } as any)
 const ProtectedActivityIndexRoute = ProtectedActivityIndexRouteImport.update({
   id: '/activity/',
   path: '/activity/',
@@ -54,6 +77,12 @@ const ProtectedConnectionsIndexRoute =
   ProtectedConnectionsIndexRouteImport.update({
     id: '/connections/',
     path: '/connections/',
+    getParentRoute: () => ProtectedRouteRoute,
+  } as any)
+const ProtectedConnectionsConnectionIdRouteRoute =
+  ProtectedConnectionsConnectionIdRouteRouteImport.update({
+    id: '/connections/$connectionId',
+    path: '/connections/$connectionId',
     getParentRoute: () => ProtectedRouteRoute,
   } as any)
 const ProtectedSettingsIndexRoute = ProtectedSettingsIndexRouteImport.update({
@@ -76,9 +105,101 @@ const PublicSetupIndexRoute = PublicSetupIndexRouteImport.update({
   path: '/setup/',
   getParentRoute: () => PublicRouteRoute,
 } as any)
+const ProtectedAccessGroupsGroupIdIndexRoute =
+  ProtectedAccessGroupsGroupIdIndexRouteImport.update({
+    id: '/',
+    path: '/',
+    getParentRoute: () => ProtectedAccessGroupsGroupIdRouteRoute,
+  } as any)
+const ProtectedAccessGroupsNewIndexRoute =
+  ProtectedAccessGroupsNewIndexRouteImport.update({
+    id: '/access-groups/new/',
+    path: '/access-groups/new/',
+    getParentRoute: () => ProtectedRouteRoute,
+  } as any)
+const ProtectedConnectionsConnectionIdIndexRoute =
+  ProtectedConnectionsConnectionIdIndexRouteImport.update({
+    id: '/',
+    path: '/',
+    getParentRoute: () => ProtectedConnectionsConnectionIdRouteRoute,
+  } as any)
+const ProtectedConnectionsConnectionIdToolsRoute =
+  ProtectedConnectionsConnectionIdToolsRouteImport.update({
+    id: '/tools',
+    path: '/tools',
+    getParentRoute: () => ProtectedConnectionsConnectionIdRouteRoute,
+  } as any)
+const ProtectedConnectionsNewIndexRoute =
+  ProtectedConnectionsNewIndexRouteImport.update({
+    id: '/connections/new/',
+    path: '/connections/new/',
+    getParentRoute: () => ProtectedRouteRoute,
+  } as any)
+const ProtectedAccessGroupsGroupIdRenameIndexRoute =
+  ProtectedAccessGroupsGroupIdRenameIndexRouteImport.update({
+    id: '/rename/',
+    path: '/rename/',
+    getParentRoute: () => ProtectedAccessGroupsGroupIdRouteRoute,
+  } as any)
+const ProtectedConnectionsConnectionIdAuthenticationIndexRoute =
+  ProtectedConnectionsConnectionIdAuthenticationIndexRouteImport.update({
+    id: '/authentication/',
+    path: '/authentication/',
+    getParentRoute: () => ProtectedConnectionsConnectionIdRouteRoute,
+  } as any)
+const ProtectedConnectionsConnectionIdImportIndexRoute =
+  ProtectedConnectionsConnectionIdImportIndexRouteImport.update({
+    id: '/import/',
+    path: '/import/',
+    getParentRoute: () => ProtectedConnectionsConnectionIdRouteRoute,
+  } as any)
+const ProtectedConnectionsConnectionIdSecurityIndexRoute =
+  ProtectedConnectionsConnectionIdSecurityIndexRouteImport.update({
+    id: '/security/',
+    path: '/security/',
+    getParentRoute: () => ProtectedConnectionsConnectionIdRouteRoute,
+  } as any)
+const ProtectedConnectionsConnectionIdSettingsIndexRoute =
+  ProtectedConnectionsConnectionIdSettingsIndexRouteImport.update({
+    id: '/settings/',
+    path: '/settings/',
+    getParentRoute: () => ProtectedConnectionsConnectionIdRouteRoute,
+  } as any)
+const ProtectedConnectionsConnectionIdTokenIndexRoute =
+  ProtectedConnectionsConnectionIdTokenIndexRouteImport.update({
+    id: '/token/',
+    path: '/token/',
+    getParentRoute: () => ProtectedConnectionsConnectionIdRouteRoute,
+  } as any)
+const ProtectedConnectionsConnectionIdUpdateIndexRoute =
+  ProtectedConnectionsConnectionIdUpdateIndexRouteImport.update({
+    id: '/update/',
+    path: '/update/',
+    getParentRoute: () => ProtectedConnectionsConnectionIdRouteRoute,
+  } as any)
+const ProtectedConnectionsNewAppIndexRoute =
+  ProtectedConnectionsNewAppIndexRouteImport.update({
+    id: '/connections/new/app/',
+    path: '/connections/new/app/',
+    getParentRoute: () => ProtectedRouteRoute,
+  } as any)
+const ProtectedConnectionsNewMcpIndexRoute =
+  ProtectedConnectionsNewMcpIndexRouteImport.update({
+    id: '/connections/new/mcp/',
+    path: '/connections/new/mcp/',
+    getParentRoute: () => ProtectedRouteRoute,
+  } as any)
+const ProtectedAccessGroupsGroupIdConnectionsConnectionIdIndexRoute =
+  ProtectedAccessGroupsGroupIdConnectionsConnectionIdIndexRouteImport.update({
+    id: '/connections/$connectionId/',
+    path: '/connections/$connectionId/',
+    getParentRoute: () => ProtectedAccessGroupsGroupIdRouteRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof PublicIndexRoute
+  '/access-groups/$groupId': typeof ProtectedAccessGroupsGroupIdRouteRouteWithChildren
+  '/connections/$connectionId': typeof ProtectedConnectionsConnectionIdRouteRouteWithChildren
   '/access-groups/': typeof ProtectedAccessGroupsIndexRoute
   '/activity/': typeof ProtectedActivityIndexRoute
   '/catalog/': typeof ProtectedCatalogIndexRoute
@@ -87,6 +208,21 @@ export interface FileRoutesByFullPath {
   '/login/': typeof PublicLoginIndexRoute
   '/recovery/': typeof PublicRecoveryIndexRoute
   '/setup/': typeof PublicSetupIndexRoute
+  '/connections/$connectionId/tools': typeof ProtectedConnectionsConnectionIdToolsRoute
+  '/access-groups/$groupId/': typeof ProtectedAccessGroupsGroupIdIndexRoute
+  '/access-groups/new/': typeof ProtectedAccessGroupsNewIndexRoute
+  '/connections/$connectionId/': typeof ProtectedConnectionsConnectionIdIndexRoute
+  '/connections/new/': typeof ProtectedConnectionsNewIndexRoute
+  '/access-groups/$groupId/rename/': typeof ProtectedAccessGroupsGroupIdRenameIndexRoute
+  '/connections/$connectionId/authentication/': typeof ProtectedConnectionsConnectionIdAuthenticationIndexRoute
+  '/connections/$connectionId/import/': typeof ProtectedConnectionsConnectionIdImportIndexRoute
+  '/connections/$connectionId/security/': typeof ProtectedConnectionsConnectionIdSecurityIndexRoute
+  '/connections/$connectionId/settings/': typeof ProtectedConnectionsConnectionIdSettingsIndexRoute
+  '/connections/$connectionId/token/': typeof ProtectedConnectionsConnectionIdTokenIndexRoute
+  '/connections/$connectionId/update/': typeof ProtectedConnectionsConnectionIdUpdateIndexRoute
+  '/connections/new/app/': typeof ProtectedConnectionsNewAppIndexRoute
+  '/connections/new/mcp/': typeof ProtectedConnectionsNewMcpIndexRoute
+  '/access-groups/$groupId/connections/$connectionId/': typeof ProtectedAccessGroupsGroupIdConnectionsConnectionIdIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof PublicIndexRoute
@@ -98,12 +234,29 @@ export interface FileRoutesByTo {
   '/login': typeof PublicLoginIndexRoute
   '/recovery': typeof PublicRecoveryIndexRoute
   '/setup': typeof PublicSetupIndexRoute
+  '/connections/$connectionId/tools': typeof ProtectedConnectionsConnectionIdToolsRoute
+  '/access-groups/$groupId': typeof ProtectedAccessGroupsGroupIdIndexRoute
+  '/access-groups/new': typeof ProtectedAccessGroupsNewIndexRoute
+  '/connections/$connectionId': typeof ProtectedConnectionsConnectionIdIndexRoute
+  '/connections/new': typeof ProtectedConnectionsNewIndexRoute
+  '/access-groups/$groupId/rename': typeof ProtectedAccessGroupsGroupIdRenameIndexRoute
+  '/connections/$connectionId/authentication': typeof ProtectedConnectionsConnectionIdAuthenticationIndexRoute
+  '/connections/$connectionId/import': typeof ProtectedConnectionsConnectionIdImportIndexRoute
+  '/connections/$connectionId/security': typeof ProtectedConnectionsConnectionIdSecurityIndexRoute
+  '/connections/$connectionId/settings': typeof ProtectedConnectionsConnectionIdSettingsIndexRoute
+  '/connections/$connectionId/token': typeof ProtectedConnectionsConnectionIdTokenIndexRoute
+  '/connections/$connectionId/update': typeof ProtectedConnectionsConnectionIdUpdateIndexRoute
+  '/connections/new/app': typeof ProtectedConnectionsNewAppIndexRoute
+  '/connections/new/mcp': typeof ProtectedConnectionsNewMcpIndexRoute
+  '/access-groups/$groupId/connections/$connectionId': typeof ProtectedAccessGroupsGroupIdConnectionsConnectionIdIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_protected': typeof ProtectedRouteRouteWithChildren
   '/_public': typeof PublicRouteRouteWithChildren
   '/_public/': typeof PublicIndexRoute
+  '/_protected/access-groups/$groupId': typeof ProtectedAccessGroupsGroupIdRouteRouteWithChildren
+  '/_protected/connections/$connectionId': typeof ProtectedConnectionsConnectionIdRouteRouteWithChildren
   '/_protected/access-groups/': typeof ProtectedAccessGroupsIndexRoute
   '/_protected/activity/': typeof ProtectedActivityIndexRoute
   '/_protected/catalog/': typeof ProtectedCatalogIndexRoute
@@ -112,11 +265,28 @@ export interface FileRoutesById {
   '/_public/login/': typeof PublicLoginIndexRoute
   '/_public/recovery/': typeof PublicRecoveryIndexRoute
   '/_public/setup/': typeof PublicSetupIndexRoute
+  '/_protected/connections/$connectionId/tools': typeof ProtectedConnectionsConnectionIdToolsRoute
+  '/_protected/access-groups/$groupId/': typeof ProtectedAccessGroupsGroupIdIndexRoute
+  '/_protected/access-groups/new/': typeof ProtectedAccessGroupsNewIndexRoute
+  '/_protected/connections/$connectionId/': typeof ProtectedConnectionsConnectionIdIndexRoute
+  '/_protected/connections/new/': typeof ProtectedConnectionsNewIndexRoute
+  '/_protected/access-groups/$groupId/rename/': typeof ProtectedAccessGroupsGroupIdRenameIndexRoute
+  '/_protected/connections/$connectionId/authentication/': typeof ProtectedConnectionsConnectionIdAuthenticationIndexRoute
+  '/_protected/connections/$connectionId/import/': typeof ProtectedConnectionsConnectionIdImportIndexRoute
+  '/_protected/connections/$connectionId/security/': typeof ProtectedConnectionsConnectionIdSecurityIndexRoute
+  '/_protected/connections/$connectionId/settings/': typeof ProtectedConnectionsConnectionIdSettingsIndexRoute
+  '/_protected/connections/$connectionId/token/': typeof ProtectedConnectionsConnectionIdTokenIndexRoute
+  '/_protected/connections/$connectionId/update/': typeof ProtectedConnectionsConnectionIdUpdateIndexRoute
+  '/_protected/connections/new/app/': typeof ProtectedConnectionsNewAppIndexRoute
+  '/_protected/connections/new/mcp/': typeof ProtectedConnectionsNewMcpIndexRoute
+  '/_protected/access-groups/$groupId/connections/$connectionId/': typeof ProtectedAccessGroupsGroupIdConnectionsConnectionIdIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/access-groups/$groupId'
+    | '/connections/$connectionId'
     | '/access-groups/'
     | '/activity/'
     | '/catalog/'
@@ -125,6 +295,21 @@ export interface FileRouteTypes {
     | '/login/'
     | '/recovery/'
     | '/setup/'
+    | '/connections/$connectionId/tools'
+    | '/access-groups/$groupId/'
+    | '/access-groups/new/'
+    | '/connections/$connectionId/'
+    | '/connections/new/'
+    | '/access-groups/$groupId/rename/'
+    | '/connections/$connectionId/authentication/'
+    | '/connections/$connectionId/import/'
+    | '/connections/$connectionId/security/'
+    | '/connections/$connectionId/settings/'
+    | '/connections/$connectionId/token/'
+    | '/connections/$connectionId/update/'
+    | '/connections/new/app/'
+    | '/connections/new/mcp/'
+    | '/access-groups/$groupId/connections/$connectionId/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -136,11 +321,28 @@ export interface FileRouteTypes {
     | '/login'
     | '/recovery'
     | '/setup'
+    | '/connections/$connectionId/tools'
+    | '/access-groups/$groupId'
+    | '/access-groups/new'
+    | '/connections/$connectionId'
+    | '/connections/new'
+    | '/access-groups/$groupId/rename'
+    | '/connections/$connectionId/authentication'
+    | '/connections/$connectionId/import'
+    | '/connections/$connectionId/security'
+    | '/connections/$connectionId/settings'
+    | '/connections/$connectionId/token'
+    | '/connections/$connectionId/update'
+    | '/connections/new/app'
+    | '/connections/new/mcp'
+    | '/access-groups/$groupId/connections/$connectionId'
   id:
     | '__root__'
     | '/_protected'
     | '/_public'
     | '/_public/'
+    | '/_protected/access-groups/$groupId'
+    | '/_protected/connections/$connectionId'
     | '/_protected/access-groups/'
     | '/_protected/activity/'
     | '/_protected/catalog/'
@@ -149,6 +351,21 @@ export interface FileRouteTypes {
     | '/_public/login/'
     | '/_public/recovery/'
     | '/_public/setup/'
+    | '/_protected/connections/$connectionId/tools'
+    | '/_protected/access-groups/$groupId/'
+    | '/_protected/access-groups/new/'
+    | '/_protected/connections/$connectionId/'
+    | '/_protected/connections/new/'
+    | '/_protected/access-groups/$groupId/rename/'
+    | '/_protected/connections/$connectionId/authentication/'
+    | '/_protected/connections/$connectionId/import/'
+    | '/_protected/connections/$connectionId/security/'
+    | '/_protected/connections/$connectionId/settings/'
+    | '/_protected/connections/$connectionId/token/'
+    | '/_protected/connections/$connectionId/update/'
+    | '/_protected/connections/new/app/'
+    | '/_protected/connections/new/mcp/'
+    | '/_protected/access-groups/$groupId/connections/$connectionId/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -186,6 +403,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProtectedAccessGroupsIndexRouteImport
       parentRoute: typeof ProtectedRouteRoute
     }
+    '/_protected/access-groups/$groupId': {
+      id: '/_protected/access-groups/$groupId'
+      path: '/access-groups/$groupId'
+      fullPath: '/access-groups/$groupId'
+      preLoaderRoute: typeof ProtectedAccessGroupsGroupIdRouteRouteImport
+      parentRoute: typeof ProtectedRouteRoute
+    }
     '/_protected/activity/': {
       id: '/_protected/activity/'
       path: '/activity'
@@ -205,6 +429,13 @@ declare module '@tanstack/react-router' {
       path: '/connections'
       fullPath: '/connections/'
       preLoaderRoute: typeof ProtectedConnectionsIndexRouteImport
+      parentRoute: typeof ProtectedRouteRoute
+    }
+    '/_protected/connections/$connectionId': {
+      id: '/_protected/connections/$connectionId'
+      path: '/connections/$connectionId'
+      fullPath: '/connections/$connectionId'
+      preLoaderRoute: typeof ProtectedConnectionsConnectionIdRouteRouteImport
       parentRoute: typeof ProtectedRouteRoute
     }
     '/_protected/settings/': {
@@ -235,23 +466,199 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PublicSetupIndexRouteImport
       parentRoute: typeof PublicRouteRoute
     }
+    '/_protected/access-groups/$groupId/': {
+      id: '/_protected/access-groups/$groupId/'
+      path: '/'
+      fullPath: '/access-groups/$groupId/'
+      preLoaderRoute: typeof ProtectedAccessGroupsGroupIdIndexRouteImport
+      parentRoute: typeof ProtectedAccessGroupsGroupIdRouteRoute
+    }
+    '/_protected/access-groups/new/': {
+      id: '/_protected/access-groups/new/'
+      path: '/access-groups/new'
+      fullPath: '/access-groups/new/'
+      preLoaderRoute: typeof ProtectedAccessGroupsNewIndexRouteImport
+      parentRoute: typeof ProtectedRouteRoute
+    }
+    '/_protected/connections/$connectionId/': {
+      id: '/_protected/connections/$connectionId/'
+      path: '/'
+      fullPath: '/connections/$connectionId/'
+      preLoaderRoute: typeof ProtectedConnectionsConnectionIdIndexRouteImport
+      parentRoute: typeof ProtectedConnectionsConnectionIdRouteRoute
+    }
+    '/_protected/connections/$connectionId/tools': {
+      id: '/_protected/connections/$connectionId/tools'
+      path: '/tools'
+      fullPath: '/connections/$connectionId/tools'
+      preLoaderRoute: typeof ProtectedConnectionsConnectionIdToolsRouteImport
+      parentRoute: typeof ProtectedConnectionsConnectionIdRouteRoute
+    }
+    '/_protected/connections/new/': {
+      id: '/_protected/connections/new/'
+      path: '/connections/new'
+      fullPath: '/connections/new/'
+      preLoaderRoute: typeof ProtectedConnectionsNewIndexRouteImport
+      parentRoute: typeof ProtectedRouteRoute
+    }
+    '/_protected/access-groups/$groupId/rename/': {
+      id: '/_protected/access-groups/$groupId/rename/'
+      path: '/rename'
+      fullPath: '/access-groups/$groupId/rename/'
+      preLoaderRoute: typeof ProtectedAccessGroupsGroupIdRenameIndexRouteImport
+      parentRoute: typeof ProtectedAccessGroupsGroupIdRouteRoute
+    }
+    '/_protected/connections/$connectionId/authentication/': {
+      id: '/_protected/connections/$connectionId/authentication/'
+      path: '/authentication'
+      fullPath: '/connections/$connectionId/authentication/'
+      preLoaderRoute: typeof ProtectedConnectionsConnectionIdAuthenticationIndexRouteImport
+      parentRoute: typeof ProtectedConnectionsConnectionIdRouteRoute
+    }
+    '/_protected/connections/$connectionId/import/': {
+      id: '/_protected/connections/$connectionId/import/'
+      path: '/import'
+      fullPath: '/connections/$connectionId/import/'
+      preLoaderRoute: typeof ProtectedConnectionsConnectionIdImportIndexRouteImport
+      parentRoute: typeof ProtectedConnectionsConnectionIdRouteRoute
+    }
+    '/_protected/connections/$connectionId/security/': {
+      id: '/_protected/connections/$connectionId/security/'
+      path: '/security'
+      fullPath: '/connections/$connectionId/security/'
+      preLoaderRoute: typeof ProtectedConnectionsConnectionIdSecurityIndexRouteImport
+      parentRoute: typeof ProtectedConnectionsConnectionIdRouteRoute
+    }
+    '/_protected/connections/$connectionId/settings/': {
+      id: '/_protected/connections/$connectionId/settings/'
+      path: '/settings'
+      fullPath: '/connections/$connectionId/settings/'
+      preLoaderRoute: typeof ProtectedConnectionsConnectionIdSettingsIndexRouteImport
+      parentRoute: typeof ProtectedConnectionsConnectionIdRouteRoute
+    }
+    '/_protected/connections/$connectionId/token/': {
+      id: '/_protected/connections/$connectionId/token/'
+      path: '/token'
+      fullPath: '/connections/$connectionId/token/'
+      preLoaderRoute: typeof ProtectedConnectionsConnectionIdTokenIndexRouteImport
+      parentRoute: typeof ProtectedConnectionsConnectionIdRouteRoute
+    }
+    '/_protected/connections/$connectionId/update/': {
+      id: '/_protected/connections/$connectionId/update/'
+      path: '/update'
+      fullPath: '/connections/$connectionId/update/'
+      preLoaderRoute: typeof ProtectedConnectionsConnectionIdUpdateIndexRouteImport
+      parentRoute: typeof ProtectedConnectionsConnectionIdRouteRoute
+    }
+    '/_protected/connections/new/app/': {
+      id: '/_protected/connections/new/app/'
+      path: '/connections/new/app'
+      fullPath: '/connections/new/app/'
+      preLoaderRoute: typeof ProtectedConnectionsNewAppIndexRouteImport
+      parentRoute: typeof ProtectedRouteRoute
+    }
+    '/_protected/connections/new/mcp/': {
+      id: '/_protected/connections/new/mcp/'
+      path: '/connections/new/mcp'
+      fullPath: '/connections/new/mcp/'
+      preLoaderRoute: typeof ProtectedConnectionsNewMcpIndexRouteImport
+      parentRoute: typeof ProtectedRouteRoute
+    }
+    '/_protected/access-groups/$groupId/connections/$connectionId/': {
+      id: '/_protected/access-groups/$groupId/connections/$connectionId/'
+      path: '/connections/$connectionId'
+      fullPath: '/access-groups/$groupId/connections/$connectionId/'
+      preLoaderRoute: typeof ProtectedAccessGroupsGroupIdConnectionsConnectionIdIndexRouteImport
+      parentRoute: typeof ProtectedAccessGroupsGroupIdRouteRoute
+    }
   }
 }
 
+interface ProtectedAccessGroupsGroupIdRouteRouteChildren {
+  ProtectedAccessGroupsGroupIdIndexRoute: typeof ProtectedAccessGroupsGroupIdIndexRoute
+  ProtectedAccessGroupsGroupIdRenameIndexRoute: typeof ProtectedAccessGroupsGroupIdRenameIndexRoute
+  ProtectedAccessGroupsGroupIdConnectionsConnectionIdIndexRoute: typeof ProtectedAccessGroupsGroupIdConnectionsConnectionIdIndexRoute
+}
+
+const ProtectedAccessGroupsGroupIdRouteRouteChildren: ProtectedAccessGroupsGroupIdRouteRouteChildren =
+  {
+    ProtectedAccessGroupsGroupIdIndexRoute:
+      ProtectedAccessGroupsGroupIdIndexRoute,
+    ProtectedAccessGroupsGroupIdRenameIndexRoute:
+      ProtectedAccessGroupsGroupIdRenameIndexRoute,
+    ProtectedAccessGroupsGroupIdConnectionsConnectionIdIndexRoute:
+      ProtectedAccessGroupsGroupIdConnectionsConnectionIdIndexRoute,
+  }
+
+const ProtectedAccessGroupsGroupIdRouteRouteWithChildren =
+  ProtectedAccessGroupsGroupIdRouteRoute._addFileChildren(
+    ProtectedAccessGroupsGroupIdRouteRouteChildren,
+  )
+
+interface ProtectedConnectionsConnectionIdRouteRouteChildren {
+  ProtectedConnectionsConnectionIdToolsRoute: typeof ProtectedConnectionsConnectionIdToolsRoute
+  ProtectedConnectionsConnectionIdIndexRoute: typeof ProtectedConnectionsConnectionIdIndexRoute
+  ProtectedConnectionsConnectionIdAuthenticationIndexRoute: typeof ProtectedConnectionsConnectionIdAuthenticationIndexRoute
+  ProtectedConnectionsConnectionIdImportIndexRoute: typeof ProtectedConnectionsConnectionIdImportIndexRoute
+  ProtectedConnectionsConnectionIdSecurityIndexRoute: typeof ProtectedConnectionsConnectionIdSecurityIndexRoute
+  ProtectedConnectionsConnectionIdSettingsIndexRoute: typeof ProtectedConnectionsConnectionIdSettingsIndexRoute
+  ProtectedConnectionsConnectionIdTokenIndexRoute: typeof ProtectedConnectionsConnectionIdTokenIndexRoute
+  ProtectedConnectionsConnectionIdUpdateIndexRoute: typeof ProtectedConnectionsConnectionIdUpdateIndexRoute
+}
+
+const ProtectedConnectionsConnectionIdRouteRouteChildren: ProtectedConnectionsConnectionIdRouteRouteChildren =
+  {
+    ProtectedConnectionsConnectionIdToolsRoute:
+      ProtectedConnectionsConnectionIdToolsRoute,
+    ProtectedConnectionsConnectionIdIndexRoute:
+      ProtectedConnectionsConnectionIdIndexRoute,
+    ProtectedConnectionsConnectionIdAuthenticationIndexRoute:
+      ProtectedConnectionsConnectionIdAuthenticationIndexRoute,
+    ProtectedConnectionsConnectionIdImportIndexRoute:
+      ProtectedConnectionsConnectionIdImportIndexRoute,
+    ProtectedConnectionsConnectionIdSecurityIndexRoute:
+      ProtectedConnectionsConnectionIdSecurityIndexRoute,
+    ProtectedConnectionsConnectionIdSettingsIndexRoute:
+      ProtectedConnectionsConnectionIdSettingsIndexRoute,
+    ProtectedConnectionsConnectionIdTokenIndexRoute:
+      ProtectedConnectionsConnectionIdTokenIndexRoute,
+    ProtectedConnectionsConnectionIdUpdateIndexRoute:
+      ProtectedConnectionsConnectionIdUpdateIndexRoute,
+  }
+
+const ProtectedConnectionsConnectionIdRouteRouteWithChildren =
+  ProtectedConnectionsConnectionIdRouteRoute._addFileChildren(
+    ProtectedConnectionsConnectionIdRouteRouteChildren,
+  )
+
 interface ProtectedRouteRouteChildren {
+  ProtectedAccessGroupsGroupIdRouteRoute: typeof ProtectedAccessGroupsGroupIdRouteRouteWithChildren
+  ProtectedConnectionsConnectionIdRouteRoute: typeof ProtectedConnectionsConnectionIdRouteRouteWithChildren
   ProtectedAccessGroupsIndexRoute: typeof ProtectedAccessGroupsIndexRoute
   ProtectedActivityIndexRoute: typeof ProtectedActivityIndexRoute
   ProtectedCatalogIndexRoute: typeof ProtectedCatalogIndexRoute
   ProtectedConnectionsIndexRoute: typeof ProtectedConnectionsIndexRoute
   ProtectedSettingsIndexRoute: typeof ProtectedSettingsIndexRoute
+  ProtectedAccessGroupsNewIndexRoute: typeof ProtectedAccessGroupsNewIndexRoute
+  ProtectedConnectionsNewIndexRoute: typeof ProtectedConnectionsNewIndexRoute
+  ProtectedConnectionsNewAppIndexRoute: typeof ProtectedConnectionsNewAppIndexRoute
+  ProtectedConnectionsNewMcpIndexRoute: typeof ProtectedConnectionsNewMcpIndexRoute
 }
 
 const ProtectedRouteRouteChildren: ProtectedRouteRouteChildren = {
+  ProtectedAccessGroupsGroupIdRouteRoute:
+    ProtectedAccessGroupsGroupIdRouteRouteWithChildren,
+  ProtectedConnectionsConnectionIdRouteRoute:
+    ProtectedConnectionsConnectionIdRouteRouteWithChildren,
   ProtectedAccessGroupsIndexRoute: ProtectedAccessGroupsIndexRoute,
   ProtectedActivityIndexRoute: ProtectedActivityIndexRoute,
   ProtectedCatalogIndexRoute: ProtectedCatalogIndexRoute,
   ProtectedConnectionsIndexRoute: ProtectedConnectionsIndexRoute,
   ProtectedSettingsIndexRoute: ProtectedSettingsIndexRoute,
+  ProtectedAccessGroupsNewIndexRoute: ProtectedAccessGroupsNewIndexRoute,
+  ProtectedConnectionsNewIndexRoute: ProtectedConnectionsNewIndexRoute,
+  ProtectedConnectionsNewAppIndexRoute: ProtectedConnectionsNewAppIndexRoute,
+  ProtectedConnectionsNewMcpIndexRoute: ProtectedConnectionsNewMcpIndexRoute,
 }
 
 const ProtectedRouteRouteWithChildren = ProtectedRouteRoute._addFileChildren(

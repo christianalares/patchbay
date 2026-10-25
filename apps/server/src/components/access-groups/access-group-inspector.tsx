@@ -1,20 +1,20 @@
 import { tryCatch } from "@patchbay/utils";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { ClientOnly } from "@tanstack/react-router";
+import { ClientOnly, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { mutationOptions } from "../../mutations";
 import { alerts, modals } from "../../overlays";
 import { queryOptions } from "../../queries";
 import { AccessGroupGrantForm } from "../forms/access-group-grant-form";
 import { accessModeLabels } from "../forms/access-mode-form";
-import { Button } from "../ui/button";
 import {
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "../ui/dialog";
+  PageContent,
+  PageDescription,
+  PageFooter,
+  PageHeader,
+  PageTitle,
+} from "../page";
+import { Button, buttonVariants } from "../ui/button";
 
 export function AccessGroupInspector({ id }: { id: string }) {
   const [copyStatus, setCopyStatus] = useState("");
@@ -31,14 +31,14 @@ export function AccessGroupInspector({ id }: { id: string }) {
   const group = groupQuery.data;
   const pending = grantMutation.isPending || removeGrantMutation.isPending;
   return (
-    <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
-      <DialogHeader>
-        <DialogTitle>{group?.name ?? "Access Group"}</DialogTitle>
-        <DialogDescription>
+    <PageContent>
+      <PageHeader>
+        <PageTitle>{group?.name ?? "Access Group"}</PageTitle>
+        <PageDescription>
           Choose the connections this group can use, then share its MCP URL and
           enrollment password with your clients.
-        </DialogDescription>
-      </DialogHeader>
+        </PageDescription>
+      </PageHeader>
       {groupQuery.isPending && <p role="status">Loading Access Group…</p>}
       {groupQuery.error && <p role="alert">{groupQuery.error.message}</p>}
       <Button
@@ -60,8 +60,11 @@ export function AccessGroupInspector({ id }: { id: string }) {
       </Button>
       {group && (
         <>
-          <section aria-label="Connection grants">
-            <h3 className="font-medium">Connections</h3>
+          <section
+            aria-label="Connection grants"
+            className="space-y-5 rounded-lg border p-5"
+          >
+            <h2 className="font-semibold">Connections</h2>
             {group.grants.length === 0 ? (
               <p className="mt-2 text-sm text-muted-foreground">
                 No connections added. Choose one below.
@@ -88,18 +91,19 @@ export function AccessGroupInspector({ id }: { id: string }) {
                         {accessModeLabels[grant.mode]}
                       </p>
 
-                      <Button
-                        className="mt-3 mr-2"
-                        variant="outline"
-                        onClick={() => {
-                          return modals.pushModal("toolPolicyInspector", {
-                            id,
-                            connectionId: grant.connectionId,
-                          });
+                      <Link
+                        className={buttonVariants({
+                          variant: "outline",
+                          className: "mt-3 mr-2",
+                        })}
+                        to="/access-groups/$groupId/connections/$connectionId"
+                        params={{
+                          groupId: id,
+                          connectionId: grant.connectionId,
                         }}
                       >
                         Manage {name} tools
-                      </Button>
+                      </Link>
                       <Button
                         className="mt-3"
                         variant="outline"
@@ -152,8 +156,11 @@ export function AccessGroupInspector({ id }: { id: string }) {
           {removeGrantMutation.error && (
             <p role="alert">{removeGrantMutation.error.message}</p>
           )}
-          <section className="space-y-3" aria-label="Consumer enrollment">
-            <h3 className="font-medium">Connect a client</h3>
+          <section
+            className="space-y-3 rounded-lg border p-5"
+            aria-label="Consumer enrollment"
+          >
+            <h2 className="font-semibold">Connect a client</h2>
             <p className="text-sm text-muted-foreground">
               Add this MCP URL in your client. During OAuth sign-in, enter this
               group’s enrollment password.
@@ -255,7 +262,7 @@ export function AccessGroupInspector({ id }: { id: string }) {
               })}
             </ul>
           </section>
-          <DialogFooter className="flex-wrap">
+          <PageFooter className="flex-wrap">
             <Button
               variant="destructive"
               disabled={pending}
@@ -265,18 +272,16 @@ export function AccessGroupInspector({ id }: { id: string }) {
             >
               Delete Access Group
             </Button>
-            <Button
-              variant="outline"
-              disabled={pending}
-              onClick={() => {
-                return modals.replaceWithModal("accessGroupEditor", { group });
-              }}
+            <Link
+              className={buttonVariants({ variant: "outline" })}
+              to="/access-groups/$groupId/rename"
+              params={{ groupId: id }}
             >
               Rename
-            </Button>
-          </DialogFooter>
+            </Link>
+          </PageFooter>
         </>
       )}
-    </DialogContent>
+    </PageContent>
   );
 }

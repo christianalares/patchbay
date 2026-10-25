@@ -1,16 +1,16 @@
 import { useMutation } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
 import { mutationOptions } from "../../mutations";
-import { modals } from "../../overlays";
 import type { QueryOutput } from "../../queries";
 import { OpenapiSecurityForm } from "../forms/openapi-security-form";
-import { Button } from "../ui/button";
 import {
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "../ui/dialog";
+  PageContent,
+  PageDescription,
+  PageFooter,
+  PageHeader,
+  PageTitle,
+} from "../page";
+import { Button } from "../ui/button";
 export function OpenapiSecurityEditor({
   connection,
   operationKey,
@@ -18,15 +18,14 @@ export function OpenapiSecurityEditor({
   connection: QueryOutput["connections"]["list"][number];
   operationKey: string;
 }) {
+  const navigate = useNavigate();
   const editMutation = useMutation(mutationOptions.connections.edit());
   return (
-    <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
-      <DialogHeader>
-        <DialogTitle>Operation security</DialogTitle>
-        <DialogDescription className="break-all">
-          {operationKey}
-        </DialogDescription>
-      </DialogHeader>
+    <PageContent>
+      <PageHeader>
+        <PageTitle>Operation security</PageTitle>
+        <PageDescription className="break-all">{operationKey}</PageDescription>
+      </PageHeader>
       <OpenapiSecurityForm
         id="openapi-security"
         defaults={{
@@ -64,21 +63,23 @@ export function OpenapiSecurityEditor({
             },
             {
               onSuccess: () => {
-                return modals.replaceWithModal("connectionInspector", {
-                  id: connection.id,
+                return navigate({
+                  to: "/connections/$connectionId",
+                  params: { connectionId: connection.id },
                 });
               },
             },
           );
         }}
       />
-      <DialogFooter>
+      <PageFooter>
         <Button
           variant="outline"
           disabled={editMutation.isPending}
           onClick={() => {
-            return modals.replaceWithModal("connectionInspector", {
-              id: connection.id,
+            return navigate({
+              to: "/connections/$connectionId",
+              params: { connectionId: connection.id },
             });
           }}
         >
@@ -91,7 +92,7 @@ export function OpenapiSecurityEditor({
         >
           Save operation security
         </Button>
-      </DialogFooter>
-    </DialogContent>
+      </PageFooter>
+    </PageContent>
   );
 }

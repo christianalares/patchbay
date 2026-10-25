@@ -810,8 +810,9 @@ test("dashboard consolidates saved credentials without token re-entry on desktop
     await page.getByLabel("Email", { exact: true }).fill("owner@example.test");
     await page.getByLabel("Password", { exact: true }).fill(password);
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await page.getByRole("link", { name: "Inspect Bank", exact: true }).click();
     await page
-      .getByRole("button", { name: "Inspect Bank", exact: true })
+      .getByRole("link", { name: "Authentication", exact: true })
       .click();
     await page
       .getByText("Consolidate a saved Connection", { exact: true })

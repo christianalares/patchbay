@@ -104,13 +104,13 @@ test("Notion opens consent without app credentials and keeps two authorizations 
         account === "work" ? "denied" : "normal";
       await page.goto(`${installation.url}/connections`);
       await page
-        .getByRole("button", { name: "Add Connection", exact: true })
+        .getByRole("link", { name: "Add Connection", exact: true })
         .click();
       await expect(
-        page.getByRole("button", { name: "Notion", exact: true }),
+        page.getByRole("link", { name: "Notion", exact: true }),
       ).toHaveCount(1);
       await page
-        .getByRole("button", { name: "Notion (custom app)", exact: true })
+        .getByRole("link", { name: "Notion (custom app)", exact: true })
         .click();
       await expect(
         page.getByLabel("Integration token", { exact: true }),
@@ -144,7 +144,7 @@ test("Notion opens consent without app credentials and keeps two authorizations 
         .click();
       if (account === "work") {
         await expect(page.getByRole("alert")).toBeVisible();
-        await expect(page.getByRole("dialog")).not.toContainText(
+        await expect(page.getByRole("main")).not.toContainText(
           "registration-secret-canary",
         );
         await expect(
@@ -348,7 +348,7 @@ test("custom catalog OAuth can explicitly approve an internal issuer on another 
     );
     await page.goto(`${installation.url}/connections`);
     await page
-      .getByRole("button", { name: "Add Connection", exact: true })
+      .getByRole("link", { name: "Add Connection", exact: true })
       .click();
     await page
       .getByRole("button", { name: "Internal OAuth (custom app)", exact: true })

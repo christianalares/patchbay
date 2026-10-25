@@ -1,18 +1,18 @@
 import { useMutation } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
 import { mutationOptions } from "../../mutations";
-import { modals } from "../../overlays";
 import type { QueryOutput } from "../../queries";
 import { inputValidators } from "../../server-fns";
 import { ConnectionForm } from "../forms/connection-form";
 import { ConnectionTokenForm } from "../forms/connection-token-form";
-import { Button } from "../ui/button";
 import {
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "../ui/dialog";
+  PageContent,
+  PageDescription,
+  PageFooter,
+  PageHeader,
+  PageTitle,
+} from "../page";
+import { Button } from "../ui/button";
 
 export function ConnectionEditor({
   connection,
@@ -23,6 +23,7 @@ export function ConnectionEditor({
   tokenOnly?: boolean;
   connection: QueryOutput["connections"]["list"][number] | undefined;
 }) {
+  const navigate = useNavigate();
   const createConnectionMutation = useMutation(
     mutationOptions.connections.create(),
   );
@@ -53,7 +54,7 @@ export function ConnectionEditor({
         endpoint: "",
         network: "public",
         allowPlaintextCredentials: false,
-        protocolVersion: "2026-07-28",
+        protocolVersion: "2025-11-25",
         credentialType: "none",
         headerName: "",
         secret: "",
@@ -63,9 +64,9 @@ export function ConnectionEditor({
   const error = createConnectionMutation.error ?? editConnectionMutation.error;
   const Form = tokenOnly ? ConnectionTokenForm : ConnectionForm;
   return (
-    <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
-      <DialogHeader>
-        <DialogTitle>
+    <PageContent>
+      <PageHeader>
+        <PageTitle>
           {tokenOnly
             ? "Update token"
             : connection
@@ -73,15 +74,15 @@ export function ConnectionEditor({
               : simple
                 ? "Add MCP server"
                 : "Add Connection"}
-        </DialogTitle>
-        <DialogDescription>
+        </PageTitle>
+        <PageDescription>
           {tokenOnly
             ? "Paste a new token from your app. The saved token is never shown."
             : simple
               ? "Enter the server URL. Add an authentication header or token if your server requires one."
               : "Save a named MCP endpoint or OpenAPI service base URL. Import an OpenAPI description after saving."}
-        </DialogDescription>
-      </DialogHeader>
+        </PageDescription>
+      </PageHeader>
       <Form
         id="connection-editor"
         defaults={defaults}
@@ -102,30 +103,37 @@ export function ConnectionEditor({
               },
               {
                 onSuccess: () => {
-                  return tokenOnly && connection
-                    ? modals.replaceWithModal("connectionInspector", {
-                        id: connection.id,
-                      })
-                    : modals.popModal();
+                  return navigate({
+                    to: "/connections/$connectionId",
+                    params: { connectionId: connection.id },
+                  });
                 },
               },
             );
           } else {
             createConnectionMutation.mutate(settings, {
-              onSuccess: () => {
-                return modals.popModal();
+              onSuccess: (created) => {
+                return navigate({
+                  to: "/connections/$connectionId",
+                  params: { connectionId: created.id },
+                });
               },
             });
           }
         }}
       />
 
-      <DialogFooter>
+      <PageFooter>
         <Button
           variant="outline"
           disabled={pending}
           onClick={() => {
-            return modals.popModal();
+            return connection
+              ? navigate({
+                  to: "/connections/$connectionId",
+                  params: { connectionId: connection.id },
+                })
+              : navigate({ to: "/connections/new" });
           }}
         >
           Cancel
@@ -133,7 +141,7 @@ export function ConnectionEditor({
         <Button type="submit" form="connection-editor" disabled={pending}>
           {pending ? "Saving…" : "Save Connection"}
         </Button>
-      </DialogFooter>
-    </DialogContent>
+      </PageFooter>
+    </PageContent>
   );
 }

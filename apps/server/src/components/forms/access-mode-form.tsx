@@ -2,13 +2,7 @@ import { useForm } from "@tanstack/react-form";
 import { inputValidators } from "../../server-fns";
 import { Button } from "../ui/button";
 import { Field, FieldError, FieldLabel } from "../ui/field";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "../ui/select";
+import { RadioGroup, RadioGroupItem } from "../ui/radio-group";
 
 const validator = inputValidators.accessGroups.grant;
 export const accessModeLabels = {
@@ -50,8 +44,10 @@ export function AccessModeForm({
         {(field) => {
           return (
             <Field data-invalid={field.state.meta.errors.length > 0}>
-              <FieldLabel htmlFor={`${id}-mode`}>Access mode</FieldLabel>
-              <Select
+              <p id={`${id}-mode-label`} className="text-sm font-medium">
+                Access mode
+              </p>
+              <RadioGroup
                 value={field.state.value}
                 disabled={pending}
                 onValueChange={(value) => {
@@ -60,28 +56,30 @@ export function AccessModeForm({
                     field.handleChange(parsed.data);
                   }
                 }}
+                onBlur={field.handleBlur}
+                aria-labelledby={`${id}-mode-label`}
+                aria-invalid={field.state.meta.errors.length > 0}
+                aria-describedby={`${id}-help ${id}-error`}
+                className="grid gap-3 sm:grid-cols-3"
               >
-                <SelectTrigger
-                  id={`${id}-mode`}
-                  onBlur={field.handleBlur}
-                  className="w-full"
-                  aria-invalid={field.state.meta.errors.length > 0}
-                  aria-describedby={`${id}-help ${id}-error`}
-                >
-                  <SelectValue>
-                    {accessModeLabels[field.state.value]}
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  {Object.entries(accessModeLabels).map(([value, label]) => {
-                    return (
-                      <SelectItem key={value} value={value}>
+                {Object.entries(accessModeLabels).map(([value, label]) => {
+                  return (
+                    <Field
+                      key={value}
+                      orientation="horizontal"
+                      className="rounded-md border p-3"
+                    >
+                      <RadioGroupItem
+                        id={`${id}-mode-${value}`}
+                        value={value}
+                      />
+                      <FieldLabel htmlFor={`${id}-mode-${value}`}>
                         {label}
-                      </SelectItem>
-                    );
-                  })}
-                </SelectContent>
-              </Select>
+                      </FieldLabel>
+                    </Field>
+                  );
+                })}
+              </RadioGroup>
               <p id={`${id}-help`} className="text-sm text-muted-foreground">
                 All tools includes new and unknown tools. Selected tools
                 requires current approval. Read-only requires Owner review.

@@ -14,7 +14,7 @@ async function openOwnerPolicyGroup(page: Page, url: string) {
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await page.getByRole("link", { name: "Access Groups", exact: true }).click();
   await page
-    .getByRole("button", { name: "Inspect Policy users", exact: true })
+    .getByRole("link", { name: "Inspect Policy users", exact: true })
     .click();
 }
 
@@ -592,15 +592,14 @@ test("dashboard edits effective policies and retains failed stale form input", a
     await page.setViewportSize({ width: 1280, height: 1000 });
     await openOwnerPolicyGroup(page, installation.url);
     await page
-      .getByRole("button", { name: "Manage Work tools", exact: true })
+      .getByRole("link", { name: "Manage Work tools", exact: true })
       .click();
-    const dialog = page.getByRole("dialog").last();
+    const dialog = page.getByRole("main").last();
     await expect(
       dialog.getByRole("heading", { name: "Tool policy", exact: true }),
     ).toBeVisible();
-    await dialog.getByLabel("Access mode", { exact: true }).click();
     await page
-      .getByRole("option", { name: "Selected tools", exact: true })
+      .getByRole("radio", { name: "Selected tools", exact: true })
       .click();
     await dialog
       .getByRole("button", { name: "Save access mode", exact: true })
@@ -619,7 +618,7 @@ test("dashboard edits effective policies and retains failed stale form input", a
       tool.getByText("Allowed · selected", { exact: true }),
     ).toBeVisible();
     await tool.getByLabel("Owner classification", { exact: true }).click();
-    await page.getByRole("option", { name: "Read-only", exact: true }).click();
+    await page.getByRole("radio", { name: "Read-only", exact: true }).click();
     await tool
       .getByRole("button", { name: "Save classification", exact: true })
       .click();
@@ -1436,7 +1435,6 @@ for (const [mode, label] of [
       await page
         .getByRole("option", { name: "Private · Memories", exact: true })
         .click();
-      await page.getByLabel("Access mode", { exact: true }).click();
       await page.getByRole("option", { name: label, exact: true }).click();
       const submitted = page.waitForRequest((request) => {
         return (
@@ -1449,7 +1447,7 @@ for (const [mode, label] of [
       const request = await submitted;
       expect(request.postData()).toContain(mode);
       await expect(
-        page.getByRole("button", { name: "Manage Private tools", exact: true }),
+        page.getByRole("link", { name: "Manage Private tools", exact: true }),
       ).toBeVisible();
       const saved = await h.request(`access-groups/${h.group.id}`);
       expect(
@@ -1484,11 +1482,10 @@ test("background refresh retains a failed access mode and its stale revision", a
   try {
     await openOwnerPolicyGroup(page, installation.url);
     await page
-      .getByRole("button", { name: "Manage Work tools", exact: true })
+      .getByRole("link", { name: "Manage Work tools", exact: true })
       .click();
-    const dialog = page.getByRole("dialog").last();
-    await dialog.getByLabel("Access mode", { exact: true }).click();
-    await page.getByRole("option", { name: "Read-only", exact: true }).click();
+    const dialog = page.getByRole("main").last();
+    await page.getByRole("radio", { name: "Read-only", exact: true }).click();
     const changed = await h.mode("selected");
     expect(changed.status).toBe(200);
     await dialog
@@ -1502,8 +1499,8 @@ test("background refresh retains a failed access mode and its stale revision", a
       dialog.getByText("Denied · not-selected", { exact: true }),
     ).toBeVisible();
     await expect(
-      dialog.getByLabel("Access mode", { exact: true }),
-    ).toContainText("Read-only");
+      dialog.getByRole("radio", { name: "Read-only", exact: true }),
+    ).toBeChecked();
     await expect(dialog.getByRole("alert")).toContainText("Refresh");
     await dialog
       .getByRole("button", { name: "Save access mode", exact: true })
@@ -1521,8 +1518,8 @@ test("background refresh retains a failed access mode and its stale revision", a
       })
       .click();
     await expect(
-      dialog.getByLabel("Access mode", { exact: true }),
-    ).toContainText("Selected tools");
+      page.getByRole("radio", { name: "Selected tools", exact: true }),
+    ).toBeChecked();
     await expect(dialog.getByRole("alert")).toHaveCount(0);
   } finally {
     await h.close();
@@ -1539,12 +1536,12 @@ test("same-definition classification writes reject stale Owner forms and retain 
     expect(mode.status).toBe(200);
     await openOwnerPolicyGroup(page, installation.url);
     await page
-      .getByRole("button", { name: "Manage Work tools", exact: true })
+      .getByRole("link", { name: "Manage Work tools", exact: true })
       .click();
-    const dialog = page.getByRole("dialog").last();
+    const dialog = page.getByRole("main").last();
     const tool = dialog.getByRole("region", { name: "search", exact: true });
     await tool.getByLabel("Owner classification", { exact: true }).click();
-    await page.getByRole("option", { name: "Read-only", exact: true }).click();
+    await page.getByRole("radio", { name: "Read-only", exact: true }).click();
     const controls = policyControls(h);
     await controls.classify("mutating");
     await tool
@@ -1583,7 +1580,7 @@ test("same-definition classification writes reject stale Owner forms and retain 
       tool.getByLabel("Owner classification", { exact: true }),
     ).toContainText("Mutating");
     await tool.getByLabel("Owner classification", { exact: true }).click();
-    await page.getByRole("option", { name: "Read-only", exact: true }).click();
+    await page.getByRole("radio", { name: "Read-only", exact: true }).click();
     await tool
       .getByRole("button", { name: "Save classification", exact: true })
       .click();
@@ -1622,8 +1619,7 @@ test("background refresh retains a failed initial restricted grant and its stale
     await page
       .getByRole("option", { name: "Private · Memories", exact: true })
       .click();
-    await page.getByLabel("Access mode", { exact: true }).click();
-    await page.getByRole("option", { name: "Read-only", exact: true }).click();
+    await page.getByRole("radio", { name: "Read-only", exact: true }).click();
     const changed = await h.mode("selected");
     expect(changed.status).toBe(200);
     await page
@@ -1638,9 +1634,9 @@ test("background refresh retains a failed initial restricted grant and its stale
         .getByRole("region", { name: "Connection grants", exact: true })
         .getByText("Selected tools", { exact: true }),
     ).toBeVisible();
-    await expect(page.getByLabel("Access mode", { exact: true })).toContainText(
-      "Read-only",
-    );
+    await expect(
+      page.getByRole("radio", { name: "Read-only", exact: true }),
+    ).toBeChecked();
     await expect(
       page.getByLabel("Add a connection", { exact: true }),
     ).toContainText("Private");
@@ -1664,11 +1660,11 @@ test("background refresh retains a failed initial restricted grant and its stale
       window.dispatchEvent(new Event("visibilitychange"));
     });
     await expect(
-      page.getByRole("button", { name: "Manage Private tools", exact: true }),
+      page.getByRole("link", { name: "Manage Private tools", exact: true }),
     ).toBeVisible();
-    await expect(page.getByLabel("Access mode", { exact: true })).toContainText(
-      "Read-only",
-    );
+    await expect(
+      page.getByRole("radio", { name: "Read-only", exact: true }),
+    ).toBeChecked();
     await expect(
       page.getByLabel("Add a connection", { exact: true }),
     ).toContainText("Private");

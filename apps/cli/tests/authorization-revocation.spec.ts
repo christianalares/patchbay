@@ -596,7 +596,7 @@ test("dashboard confirms the exact grant and retains its selection on a failed r
       .getByRole("link", { name: "Access Groups", exact: true })
       .click();
     await page
-      .getByRole("button", { name: "Inspect Revocation users", exact: true })
+      .getByRole("link", { name: "Inspect Revocation users", exact: true })
       .click();
     const selected = page
       .getByRole("listitem")

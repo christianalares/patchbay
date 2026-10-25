@@ -9,6 +9,22 @@ token. Keep protocol and internal-network controls in advanced settings. Provide
 Catalog administration and source configuration belong to the CLI; the old
 `/catalog` dashboard URL redirects to Connections.
 
+Use linked pages for app selection, connection setup, and a Connection's
+Overview, Authentication, Tools, and Settings. Authentication names each
+Credential Scope and its Owner-declared common source; different source accounts
+remain separate Connections. The Tools page identifies the credential selected
+for each observed tool. Keep saved configuration, last observed definitions, and
+a successful live refresh distinct; neither a saved token nor a tool count proves
+current connectivity. Failed checks offer authentication/settings recovery.
+
+Access Group creation, inspection, renaming, and per-Connection tool policy use
+pages with direct links and a route back to the group. Prefer visible choices for
+everyday authentication and access modes. Preserve upstream OAuth return links,
+including returns from an already-open provider update, when routing onto pages.
+Ordinary background refresh failures retain mounted drafts and their original
+revision; background success must not silently give a draft newer authority.
+Reset input and navigate only after confirmed success or an explicit Owner action.
+
 An Access Group leads with its connections and permissions, followed by its MCP
 URL, Enrollment Password, and connected clients. Explain that the password is
 entered during client OAuth enrollment. Keep technical IDs in expandable details.
@@ -52,13 +68,17 @@ Reuse the browser-safe input validators exposed alongside server functions, deri
 
 Use the installed TanStack Form validation APIs and the generated field/label/error primitives. Associate labels, errors, invalid state, and descriptions with their controls. Keep pending state visible, avoid duplicate submission, and preserve entered values when a request fails.
 
-## Dialogs, sheets, and alerts
+## Small dialogs, sheets, and alerts
+
+Core connection/authentication/tools/permissions workflows belong on the pages
+above. Reserve overlays for short confirmations, Enrollment Password proof/reveal,
+and access reset. Avoid stacking a workflow inside an inspector overlay.
 
 Use pushmodal with the compatible Base UI adapter. Maintain separate typed modal, sheet, and alert registries, with their providers mounted once at the application root. Registry keys are camelCase; component files use kebab-case.
 
 Application components open and close overlays through the registries. Avoid inline dialog trees, trigger wrappers, and local open-state flags for application overlays. The registry supplies the matching root wrapper; entries render its content. Generated primitives may retain their own internal primitive composition.
 
-The overlay container owns the mutation and closes after success. A failed submission keeps the overlay and user input available with an actionable error. Check the selected pushmodal version's wrapper and lifecycle APIs instead of assuming an older reference signature.
+The overlay container owns its mutation and closes after success. A failed submission keeps the overlay and user input available with an actionable error. Page containers follow the same success/error rules and own navigation. Check the selected pushmodal version's wrapper and lifecycle APIs instead of assuming an older reference signature.
 
 ## Routes and boundaries
 
@@ -66,4 +86,4 @@ Use nested route directories rather than flat dotted filenames. Use `_public` an
 
 Follow TanStack's file conventions for `route.tsx`, `index.tsx`, `$param` segments, and catch-all routes. Use `.tsx` where JSX is present and `.ts` otherwise. Do not manually edit generated route trees.
 
-Keep the dashboard shell and navigation usable when a page operation fails. Place loading/error boundaries around the data they govern, and never leave protected content accessible after an authorization failure. Detailed page flows and visual design remain to be designed.
+Keep the dashboard shell and navigation usable when a page operation fails. Place loading/error boundaries around the data they govern, and never leave protected content accessible after an authorization failure. The shared query/mutation authorization handler clears protected state and returns to login; ordinary recoverable refetch failures may retain cached content and drafts.

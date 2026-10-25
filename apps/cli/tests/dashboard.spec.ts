@@ -2,6 +2,219 @@ import { consumerInstallation } from "./consumer-installation.js";
 import { expect, test } from "./installation.js";
 import { upstreamFixture } from "./upstream.js";
 
+test("a connection draft survives background failure and recovery without adopting a newer revision", async ({
+  installation,
+  page,
+}) => {
+  const app = await consumerInstallation(installation);
+  const upstream = await upstreamFixture();
+  try {
+    const settings = {
+      name: "Initial account",
+      providerName: "Fixture",
+      endpoint: upstream.endpoint,
+      network: "internal",
+      allowPlaintextCredentials: true,
+      protocolVersion: "2025-11-25",
+      credential: { type: "bearer", secret: "draft-token-canary" },
+    };
+    const created = await fetch(
+      `${installation.url}/api/management/v1/connections`,
+      { method: "POST", headers: app.headers, body: JSON.stringify(settings) },
+    );
+    expect(created.status).toBe(200);
+    const connection = await created.json();
+    await page.context().addCookies(
+      app.cookie.split("; ").map((pair) => {
+        const at = pair.indexOf("=");
+        return {
+          name: pair.slice(0, at),
+          value: pair.slice(at + 1),
+          url: installation.url,
+        };
+      }),
+    );
+    await page.goto(
+      `${installation.url}/connections/${connection.id}/settings`,
+    );
+    const name = page.getByLabel("Connection name", { exact: true });
+    await name.fill("Retained draft");
+    let failures = 0;
+    await page.route("**/_serverFn/**", (route) => {
+      if (
+        route.request().method() === "GET" &&
+        decodeURIComponent(route.request().url()).includes(connection.id)
+      ) {
+        failures++;
+        return route.abort("failed");
+      }
+      return route.continue();
+    });
+    await page.evaluate(() =>
+      window.dispatchEvent(new Event("visibilitychange")),
+    );
+    await expect.poll(() => failures).toBeGreaterThan(0);
+    await expect(name).toHaveValue("Retained draft");
+    await page.unroute("**/_serverFn/**");
+    const changed = await fetch(
+      `${installation.url}/api/management/v1/connections/${connection.id}`,
+      {
+        method: "PATCH",
+        headers: app.headers,
+        body: JSON.stringify({
+          ...settings,
+          name: "Concurrent account",
+          revision: connection.revision,
+        }),
+      },
+    );
+    expect(changed.status).toBe(200);
+    await page.evaluate(() =>
+      window.dispatchEvent(new Event("visibilitychange")),
+    );
+    await expect(
+      page.getByText("Concurrent account", { exact: true }),
+    ).toBeVisible();
+    await expect(name).toHaveValue("Retained draft");
+    await page
+      .getByRole("button", { name: "Save Connection", exact: true })
+      .click();
+    await expect(page.getByRole("alert")).toContainText("changed");
+    await expect(name).toHaveValue("Retained draft");
+    const retained = await fetch(
+      `${installation.url}/api/management/v1/connections/${connection.id}`,
+      { headers: app.headers },
+    );
+    expect((await retained.json()).name).toBe("Concurrent account");
+  } finally {
+    await app.server.stop();
+    await upstream.close();
+  }
+});
+
+test("connection pages support direct links, reload and browser history without overlays", async ({
+  installation,
+  page,
+}, testInfo) => {
+  const app = await consumerInstallation(installation);
+  const upstream = await upstreamFixture();
+  try {
+    upstream.controls.scopedTools = {
+      "Bearer page-token-canary": [
+        { name: "search", inputSchema: { type: "object" } },
+      ],
+      "Bearer page-books-canary": [
+        { name: "create_record", inputSchema: { type: "object" } },
+      ],
+    };
+
+    const created = await fetch(
+      `${installation.url}/api/management/v1/connections`,
+      {
+        method: "POST",
+        headers: app.headers,
+        body: JSON.stringify({
+          name: "Bank Data",
+          providerName: "MCP server",
+          endpoint: upstream.endpoint,
+          network: "internal",
+          allowPlaintextCredentials: true,
+          protocolVersion: "2025-11-25",
+          credential: { type: "bearer", secret: "page-token-canary" },
+        }),
+      },
+    );
+    expect(created.status).toBe(200);
+    const connection = await created.json();
+    const scope = await fetch(
+      `${installation.url}/api/management/v1/connections/${connection.id}/credential-scopes`,
+      {
+        method: "POST",
+        headers: app.headers,
+        body: JSON.stringify({
+          revision: connection.revision,
+          label: "Bookkeeping",
+          sourceIdentity: "Personal Bank Data",
+          confirmSameSource: true,
+          credential: { type: "bearer", secret: "page-books-canary" },
+        }),
+      },
+    );
+    expect(scope.status).toBe(200);
+
+    await page.context().addCookies(
+      app.cookie.split("; ").map((pair) => {
+        const at = pair.indexOf("=");
+        return {
+          name: pair.slice(0, at),
+          value: pair.slice(at + 1),
+          url: installation.url,
+        };
+      }),
+    );
+    await page.goto(`${installation.url}/connections`);
+    await page.screenshot({
+      path: testInfo.outputPath("connections-before.png"),
+    });
+    await page
+      .getByRole("link", { name: "Inspect Bank Data", exact: true })
+      .click();
+    await expect(page).toHaveURL(
+      `${installation.url}/connections/${connection.id}`,
+    );
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await page.getByRole("link", { name: "Tools", exact: true }).click();
+    await expect(page).toHaveURL(
+      `${installation.url}/connections/${connection.id}/tools`,
+    );
+    await page
+      .getByRole("button", { name: "Refresh tools", exact: true })
+      .click();
+    await expect(page.getByRole("status")).toContainText("Tools refreshed");
+    await page.reload();
+    await expect(page.getByText("search", { exact: true })).toBeVisible();
+    await expect(
+      page.getByText("Last observed tools", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByText("Available · Bookkeeping", { exact: true }),
+    ).toBeVisible();
+    await page.screenshot({
+      path: "/tmp/patchbay-45-tools-desktop.png",
+      fullPage: true,
+    });
+    await page
+      .getByRole("link", { name: "Authentication", exact: true })
+      .click();
+    await expect(
+      page.getByRole("heading", { name: "Credential scopes", exact: true }),
+    ).toBeVisible();
+    await page.screenshot({
+      path: "/tmp/patchbay-45-authentication-desktop.png",
+      fullPage: true,
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.screenshot({
+      path: "/tmp/patchbay-45-authentication-mobile.png",
+      fullPage: true,
+    });
+    await page.goBack();
+    await expect(page).toHaveURL(
+      `${installation.url}/connections/${connection.id}/tools`,
+    );
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      ),
+    ).toBe(true);
+  } finally {
+    await app.server.stop();
+    await upstream.close();
+  }
+});
+
 test("simplified dashboard adds an MCP header, retains failed input, and replaces its token", async ({
   installation,
   page,
@@ -25,11 +238,11 @@ test("simplified dashboard adds an MCP header, retains failed input, and replace
       page.getByRole("link", { name: "Provider Catalog" }),
     ).toHaveCount(0);
     await page
-      .getByRole("button", { name: "Add Connection", exact: true })
+      .getByRole("link", { name: "Add Connection", exact: true })
       .click();
     for (const name of ["Notion", "Gmail", "Calendar"]) {
       await expect(
-        page.getByRole("button", { name: new RegExp(`^${name}`) }),
+        page.getByRole("link", { name: new RegExp(`^${name}`) }),
       ).toBeVisible();
     }
     await expect(
@@ -38,7 +251,7 @@ test("simplified dashboard adds an MCP header, retains failed input, and replace
     await page.screenshot({
       path: testInfo.outputPath("add-connection-desktop.png"),
     });
-    await page.getByRole("button", { name: /^Add MCP server/ }).click();
+    await page.getByRole("link", { name: /^Add MCP server/ }).click();
     await page.getByLabel("Connection name", { exact: true }).fill("Memories");
     await page
       .getByLabel("Server URL", { exact: true })
@@ -46,10 +259,7 @@ test("simplified dashboard adds an MCP header, retains failed input, and replace
     await expect(
       page.getByLabel("Protocol revision", { exact: true }),
     ).toBeHidden();
-    await page.getByLabel("Authentication", { exact: true }).click();
-    await page
-      .getByRole("option", { name: "HTTP header", exact: true })
-      .click();
+    await page.getByRole("radio", { name: "HTTP header", exact: true }).click();
     await page.getByLabel("Header name", { exact: true }).fill("X-Account-Key");
     await page
       .getByLabel("Header value or token", { exact: true })
@@ -71,9 +281,9 @@ test("simplified dashboard adds an MCP header, retains failed input, and replace
       .getByRole("button", { name: "Save Connection", exact: true })
       .click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
-    await page
-      .getByRole("button", { name: "Inspect Memories", exact: true })
-      .click();
+    await expect(
+      page.getByRole("heading", { name: "Overview", exact: true }),
+    ).toBeVisible();
     await page
       .getByRole("button", { name: "Refresh tools", exact: true })
       .click();
@@ -84,8 +294,9 @@ test("simplified dashboard adds an MCP header, retains failed input, and replace
         .map((call) => call.apiKey),
     ).toEqual(["first-dashboard-key"]);
     await page
-      .getByRole("button", { name: "Update token", exact: true })
+      .getByRole("link", { name: "Authentication", exact: true })
       .click();
+    await page.getByRole("link", { name: "Update token", exact: true }).click();
     await page
       .getByLabel("New token", { exact: true })
       .fill("replacement-dashboard-key");
@@ -104,7 +315,7 @@ test("simplified dashboard adds an MCP header, retains failed input, and replace
         .filter((call) => call.method === "tools/list")
         .map((call) => call.apiKey),
     ).toEqual(["first-dashboard-key", "replacement-dashboard-key"]);
-    await expect(page.getByRole("dialog")).not.toContainText(
+    await expect(page.getByRole("main")).not.toContainText(
       "replacement-dashboard-key",
     );
     await page.keyboard.press("Escape");
@@ -113,7 +324,7 @@ test("simplified dashboard adds an MCP header, retains failed input, and replace
       .getByRole("link", { name: "Access Groups", exact: true })
       .click();
     await page
-      .getByRole("button", { name: "Inspect Admin", exact: true })
+      .getByRole("link", { name: "Inspect Admin", exact: true })
       .click();
     await page.getByLabel("Add a connection", { exact: true }).click();
     await page
@@ -139,7 +350,8 @@ test("simplified dashboard adds an MCP header, retains failed input, and replace
       .toBe(group.resource);
     await page.setViewportSize({ width: 390, height: 844 });
     await page.screenshot({
-      path: testInfo.outputPath("access-group-mobile.png"),
+      path: "/tmp/patchbay-45-access-group-mobile.png",
+      fullPage: true,
     });
     expect(
       await page.evaluate(

@@ -1,0 +1,87 @@
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { useState } from "react";
+import { mutationOptions } from "../../mutations";
+import { queryOptions } from "../../queries";
+import { Button, buttonVariants } from "../ui/button";
+export function ConnectionCheck({
+  id,
+  showAuthenticationLink = true,
+}: {
+  id: string;
+  showAuthenticationLink?: boolean;
+}) {
+  const [checkedRevision, setCheckedRevision] = useState<number | null>(null);
+  const query = useQuery(queryOptions.connections.inspect(id));
+  const probe = useMutation(mutationOptions.connections.probe());
+  const connection = query.data;
+  if (!connection) {
+    return null;
+  }
+  const checked = probe.isSuccess && checkedRevision === connection.revision;
+  return (
+    <section
+      className="space-y-3 rounded-lg border bg-muted/30 p-5"
+      aria-label="Connection check"
+    >
+      <h2 className="font-semibold">
+        {checked ? "Tool discovery completed" : "Last observed tools"}
+      </h2>
+      <p className="text-sm">
+        {connection.tools.filter((tool) => tool.available).length} supported
+        tools · {connection.credentialScopes.length + 1} credential
+        {connection.credentialScopes.length ? "s" : ""}
+      </p>
+      <p className="text-sm text-muted-foreground">
+        {checked
+          ? "This refresh reached the upstream server. Tool calls still enforce current credentials and live policy."
+          : "Tools were observed previously. Refresh to check current upstream access."}
+      </p>
+      {(connection.credential.status === "reauth-required" ||
+        connection.credentialScopes.some(
+          (scope) => scope.credentialStatus === "reauth-required",
+        )) && (
+        <p role="alert">
+          A saved credential needs attention. Open Authentication to replace it
+          or sign in again.
+        </p>
+      )}
+      <div className="flex flex-wrap gap-3">
+        <Button
+          disabled={probe.isPending}
+          onClick={() => {
+            const revision = connection.revision;
+            probe.mutate(
+              { id },
+              { onSuccess: () => setCheckedRevision(revision) },
+            );
+          }}
+        >
+          {probe.isPending ? "Refreshing…" : "Refresh tools"}
+        </Button>
+        {showAuthenticationLink && (
+          <Link
+            className={buttonVariants({ variant: "outline" })}
+            to="/connections/$connectionId/authentication"
+            params={{ connectionId: id }}
+          >
+            Manage authentication
+          </Link>
+        )}
+      </div>
+      {probe.error && (
+        <p role="alert">
+          {probe.error.message} Check the endpoint in Settings or update
+          Authentication, then retry.
+        </p>
+      )}
+      {checked && (
+        <p role="status">
+          Tools refreshed.{" "}
+          {probe.data.tools.filter((tool) => tool.available).length} supported
+          tools.
+        </p>
+      )}
+    </section>
+  );
+}

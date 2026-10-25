@@ -1,33 +1,34 @@
 import { useMutation } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
 import { mutationOptions } from "../../mutations";
-import { modals } from "../../overlays";
 import type { QueryOutput } from "../../queries";
 import { OpenapiImportForm } from "../forms/openapi-import-form";
-import { Button } from "../ui/button";
 import {
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "../ui/dialog";
+  PageContent,
+  PageDescription,
+  PageFooter,
+  PageHeader,
+  PageTitle,
+} from "../page";
+import { Button } from "../ui/button";
 export function OpenapiImporter({
   connection,
 }: {
   connection: QueryOutput["connections"]["list"][number];
 }) {
+  const navigate = useNavigate();
   const importMutation = useMutation(
     mutationOptions.connections.importOpenapi(),
   );
   return (
-    <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
-      <DialogHeader>
-        <DialogTitle>Import OpenAPI for {connection.name}</DialogTitle>
-        <DialogDescription>
+    <PageContent>
+      <PageHeader>
+        <PageTitle>Import OpenAPI for {connection.name}</PageTitle>
+        <PageDescription>
           The description uses this Connection's saved target and credential
           profile. No operation is invoked during import.
-        </DialogDescription>
-      </DialogHeader>
+        </PageDescription>
+      </PageHeader>
       <OpenapiImportForm
         id="openapi-import"
         defaults={{ document: "" }}
@@ -38,21 +39,23 @@ export function OpenapiImporter({
             { id: connection.id, revision: connection.revision, document },
             {
               onSuccess: () => {
-                return modals.replaceWithModal("connectionInspector", {
-                  id: connection.id,
+                return navigate({
+                  to: "/connections/$connectionId",
+                  params: { connectionId: connection.id },
                 });
               },
             },
           );
         }}
       />
-      <DialogFooter>
+      <PageFooter>
         <Button
           variant="outline"
           disabled={importMutation.isPending}
           onClick={() => {
-            return modals.replaceWithModal("connectionInspector", {
-              id: connection.id,
+            return navigate({
+              to: "/connections/$connectionId",
+              params: { connectionId: connection.id },
             });
           }}
         >
@@ -65,7 +68,7 @@ export function OpenapiImporter({
         >
           {importMutation.isPending ? "Applying…" : "Apply description"}
         </Button>
-      </DialogFooter>
-    </DialogContent>
+      </PageFooter>
+    </PageContent>
   );
 }

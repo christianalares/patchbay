@@ -422,8 +422,8 @@ test("Owner browser reconnect shows unverified account and confirms only the sta
     await page.getByLabel("Email").fill(identifier);
     await page.getByLabel("Password", { exact: true }).fill(password);
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
-    await page.getByRole("button", { name: "Inspect private" }).click();
-    await page.getByRole("button", { name: "Sign in / reconnect" }).click();
+    await page.getByRole("link", { name: "Inspect private" }).click();
+    await page.getByRole("link", { name: "Authentication" }).click();
     await expect(
       page.getByRole("heading", { name: "Connect private" }),
     ).toBeVisible();

@@ -4,6 +4,7 @@ import type { QueryOutput } from "../../queries";
 import { inputValidators } from "../../server-fns";
 import { Button } from "../ui/button";
 import { Field, FieldError, FieldGroup, FieldLabel } from "../ui/field";
+import { RadioGroup, RadioGroupItem } from "../ui/radio-group";
 import {
   Select,
   SelectContent,
@@ -134,10 +135,13 @@ export function AccessGroupGrantForm({
                   {(field) => {
                     return (
                       <Field data-invalid={field.state.meta.errors.length > 0}>
-                        <FieldLabel htmlFor={`${id}-mode`}>
+                        <p
+                          id={`${id}-mode-label`}
+                          className="text-sm font-medium"
+                        >
                           Access mode
-                        </FieldLabel>
-                        <Select
+                        </p>
+                        <RadioGroup
                           value={field.state.value}
                           disabled={pending}
                           onValueChange={(value) => {
@@ -147,30 +151,32 @@ export function AccessGroupGrantForm({
                               field.handleChange(parsed.data);
                             }
                           }}
+                          onBlur={field.handleBlur}
+                          aria-labelledby={`${id}-mode-label`}
+                          aria-invalid={field.state.meta.errors.length > 0}
+                          aria-describedby={`${id}-mode-help ${id}-mode-error`}
+                          className="grid gap-3 sm:grid-cols-3"
                         >
-                          <SelectTrigger
-                            id={`${id}-mode`}
-                            className="w-full"
-                            onBlur={field.handleBlur}
-                            aria-invalid={field.state.meta.errors.length > 0}
-                            aria-describedby={`${id}-mode-help ${id}-mode-error`}
-                          >
-                            <SelectValue>
-                              {accessModeLabels[field.state.value]}
-                            </SelectValue>
-                          </SelectTrigger>
-                          <SelectContent>
-                            {Object.entries(accessModeLabels).map(
-                              ([value, label]) => {
-                                return (
-                                  <SelectItem key={value} value={value}>
+                          {Object.entries(accessModeLabels).map(
+                            ([value, label]) => {
+                              return (
+                                <Field
+                                  key={value}
+                                  orientation="horizontal"
+                                  className="rounded-md border p-3"
+                                >
+                                  <RadioGroupItem
+                                    id={`${id}-mode-${value}`}
+                                    value={value}
+                                  />
+                                  <FieldLabel htmlFor={`${id}-mode-${value}`}>
                                     {label}
-                                  </SelectItem>
-                                );
-                              },
-                            )}
-                          </SelectContent>
-                        </Select>
+                                  </FieldLabel>
+                                </Field>
+                              );
+                            },
+                          )}
+                        </RadioGroup>
                         <p
                           id={`${id}-mode-help`}
                           className="text-sm text-muted-foreground"

@@ -3,20 +3,21 @@ import {
   publicOAuthSetup,
 } from "@patchbay/contracts";
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
+import { useRef, useState } from "react";
 import { mutationOptions } from "../../mutations";
-import { modals } from "../../overlays";
 import { queryOptions } from "../../queries";
 import { inputValidators } from "../../server-fns";
 import { GoogleAppForm } from "../forms/google-app-form";
 import { UpstreamOAuthForm } from "../forms/upstream-oauth-form";
-import { Button } from "../ui/button";
 import {
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "../ui/dialog";
+  PageContent,
+  PageDescription,
+  PageFooter,
+  PageHeader,
+  PageTitle,
+} from "../page";
+import { Button } from "../ui/button";
 import { OAuthGuidance } from "./oauth-guidance";
 
 function RefreshAvailability({ available }: { available: boolean }) {
@@ -39,6 +40,13 @@ export function UpstreamOAuthManager({
   attemptId?: string;
   authorizationError?: string;
 }) {
+  const navigate = useNavigate();
+  const [formVersion, setFormVersion] = useState(0);
+  const configurationDraft = useRef<{
+    revision: number;
+    setupJson: string;
+    clientId: string;
+  } | null>(null);
   const guidanceQuery = useQuery(queryOptions.upstreamOAuth.guidance(id));
   const guidanceMutation = useMutation(
     mutationOptions.upstreamOAuth.guidance(),
@@ -48,9 +56,23 @@ export function UpstreamOAuthManager({
   const previewQuery = useQuery(
     queryOptions.upstreamOAuth.preview(id, attemptId),
   );
-  const configureMutation = useMutation(
-    mutationOptions.connections.configureOAuth(),
-  );
+  const configureOptions = mutationOptions.connections.configureOAuth();
+  const configureMutation = useMutation({
+    ...configureOptions,
+    onSuccess: async (saved, ...args) => {
+      await configureOptions.onSuccess?.(saved, ...args);
+      configurationDraft.current = {
+        revision: saved.revision,
+        setupJson: JSON.stringify(
+          saved.configured ? saved.setup : saved.suggestedSetup,
+          null,
+          2,
+        ),
+        clientId: saved.configured ? (saved.clientId ?? "") : "",
+      };
+      setFormVersion((version) => version + 1);
+    },
+  });
   const startMutation = useMutation(mutationOptions.upstreamOAuth.start());
   const confirmMutation = useMutation(mutationOptions.upstreamOAuth.confirm());
   const cancelMutation = useMutation(mutationOptions.upstreamOAuth.cancel());
@@ -118,22 +140,29 @@ export function UpstreamOAuthManager({
       2,
     ),
   };
+  if (!configurationDraft.current && connection && setup) {
+    configurationDraft.current = {
+      revision: connection.revision,
+      setupJson: defaults.setupJson,
+      clientId: setup.configured ? (setup.clientId ?? "") : "",
+    };
+  }
   return (
-    <DialogContent className="max-h-[90dvh] min-w-0 overflow-y-auto sm:max-w-2xl">
-      <DialogHeader>
-        <DialogTitle>
+    <PageContent>
+      <PageHeader>
+        <PageTitle>
           {attemptId
             ? "Confirm upstream account"
             : `Connect ${connection?.name ?? "Connection"}`}
-        </DialogTitle>
-        <DialogDescription>
+        </PageTitle>
+        <PageDescription>
           {attemptId
             ? "Review the newly authorized grant before replacing this Connection's working credentials."
             : automaticOAuth
               ? "Sign in at the provider and choose the workspace for this connection."
               : "Configure the upstream app, then authorize this Connection in your Owner browser session."}
-        </DialogDescription>
-      </DialogHeader>
+        </PageDescription>
+      </PageHeader>
       {!connection || !setup ? (
         <p role="status">Loading OAuth setup…</p>
       ) : attemptId ? (
@@ -194,20 +223,24 @@ export function UpstreamOAuthManager({
                 {setup.callback ?? guidanceQuery.data?.applied?.callback}
               </p>
               <GoogleAppForm
-                key={setup.revision}
+                key={formVersion}
                 id="google-app-setup"
-                clientId={setup.configured ? (setup.clientId ?? "") : ""}
+                clientId={configurationDraft.current?.clientId ?? ""}
                 pending={pending}
                 error={configureMutation.error?.message}
                 onSubmit={(fields) => {
-                  const value: unknown = JSON.parse(defaults.setupJson);
+                  const value: unknown = JSON.parse(
+                    configurationDraft.current?.setupJson ?? defaults.setupJson,
+                  );
                   const base =
                     inputValidators.connections.configureOAuth.shape.setup.parse(
                       value,
                     );
                   configureMutation.mutate({
                     id,
-                    revision: connection.revision,
+                    revision:
+                      configurationDraft.current?.revision ??
+                      connection.revision,
                     setup: { ...base, ...fields },
                   });
                 }}
@@ -283,9 +316,12 @@ export function UpstreamOAuthManager({
               Advanced OAuth setup
             </summary>
             <UpstreamOAuthForm
-              key={setup.revision}
+              key={formVersion}
               id="upstream-oauth-setup"
-              defaults={defaults}
+              defaults={{
+                setupJson:
+                  configurationDraft.current?.setupJson ?? defaults.setupJson,
+              }}
               pending={pending}
               error={configureMutation.error?.message}
               onSubmit={({ setupJson }, action) => {
@@ -297,14 +333,17 @@ export function UpstreamOAuthManager({
                 if (action === "preview") {
                   guidanceMutation.mutate({
                     id,
-                    revision: connection.revision,
+                    revision:
+                      configurationDraft.current?.revision ??
+                      connection.revision,
                     setup: publicOAuthSetup(configured),
                   });
                   return;
                 }
                 configureMutation.mutate({
                   id,
-                  revision: connection.revision,
+                  revision:
+                    configurationDraft.current?.revision ?? connection.revision,
                   setup: configured,
                 });
               }}
@@ -323,7 +362,7 @@ export function UpstreamOAuthManager({
       )}
       {error && <p role="alert">{error.message}</p>}
       {!error && authorizationError && <p role="alert">{authorizationError}</p>}
-      <DialogFooter className="flex-wrap">
+      <PageFooter className="flex-wrap">
         {attemptId ? (
           <>
             <Button
@@ -334,8 +373,9 @@ export function UpstreamOAuthManager({
                   { id, attemptId },
                   {
                     onSuccess: () => {
-                      return modals.replaceWithModal("connectionInspector", {
-                        id,
+                      return navigate({
+                        to: "/connections/$connectionId",
+                        params: { connectionId: id },
                       });
                     },
                   },
@@ -357,8 +397,9 @@ export function UpstreamOAuthManager({
                     },
                     {
                       onSuccess: () => {
-                        return modals.replaceWithModal("connectionInspector", {
-                          id,
+                        return navigate({
+                          to: "/connections/$connectionId",
+                          params: { connectionId: id },
                         });
                       },
                     },
@@ -375,7 +416,10 @@ export function UpstreamOAuthManager({
               variant="outline"
               disabled={pending}
               onClick={() => {
-                return modals.replaceWithModal("connectionInspector", { id });
+                return navigate({
+                  to: "/connections/$connectionId",
+                  params: { connectionId: id },
+                });
               }}
             >
               Back
@@ -389,8 +433,9 @@ export function UpstreamOAuthManager({
                     { id, revision: connection.revision },
                     {
                       onSuccess: () => {
-                        return modals.replaceWithModal("connectionInspector", {
-                          id,
+                        return navigate({
+                          to: "/connections/$connectionId",
+                          params: { connectionId: id },
                         });
                       },
                     },
@@ -434,7 +479,7 @@ export function UpstreamOAuthManager({
             </Button>
           </>
         )}
-      </DialogFooter>
-    </DialogContent>
+      </PageFooter>
+    </PageContent>
   );
 }

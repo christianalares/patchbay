@@ -428,7 +428,7 @@ test("Owner dashboard reveals only after password proof and clears the secret wh
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await page.getByRole("link", { name: "Access Groups", exact: true }).click();
   await page
-    .getByRole("button", { name: "Inspect Dashboard clients", exact: true })
+    .getByRole("link", { name: "Inspect Dashboard clients", exact: true })
     .click();
   await page
     .getByRole("button", { name: "Reveal Enrollment Password", exact: true })

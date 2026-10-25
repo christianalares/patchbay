@@ -6,13 +6,8 @@ import { type QueryOutput, queryOptions } from "../../queries";
 import { AccessModeForm } from "../forms/access-mode-form";
 import { ToolClassificationForm } from "../forms/tool-classification-form";
 import { ToolRulesForm } from "../forms/tool-rules-form";
+import { PageContent, PageDescription, PageHeader, PageTitle } from "../page";
 import { Button } from "../ui/button";
-import {
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "../ui/dialog";
 
 export function ToolPolicyInspector({
   id,
@@ -31,14 +26,14 @@ export function ToolPolicyInspector({
   const probeMutation = useMutation(mutationOptions.connections.probe());
   const inventory = inventoryQuery.data;
   return (
-    <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
-      <DialogHeader>
-        <DialogTitle>Tool policy</DialogTitle>
-        <DialogDescription>
+    <PageContent>
+      <PageHeader>
+        <PageTitle>Tool policy</PageTitle>
+        <PageDescription>
           Review current definitions and effective permissions. Changes apply
           live to existing clients.
-        </DialogDescription>
-      </DialogHeader>
+        </PageDescription>
+      </PageHeader>
       <Button
         variant="outline"
         disabled={
@@ -126,7 +121,7 @@ export function ToolPolicyInspector({
           })}
         </ClientOnly>
       )}
-    </DialogContent>
+    </PageContent>
   );
 }
 

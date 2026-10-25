@@ -40,15 +40,45 @@ function ProtectedLayout() {
   const navigate = useNavigate();
   const logoutOwnerMutation = useMutation(mutationOptions.owner.logout());
   return (
-    <div className="mx-auto max-w-5xl px-6 py-10">
+    <div className="mx-auto max-w-5xl px-4 py-6 sm:px-6 sm:py-10">
       <header className="mb-10 flex flex-wrap items-center justify-between gap-4 border-b pb-6">
         <Link to="/connections" className="text-xl font-semibold">
           Patchbay
         </Link>
-        <nav className="flex flex-wrap items-center gap-4">
-          <Link to="/connections">Connections</Link>
-          <Link to="/access-groups">Access Groups</Link>
-          <Link to="/activity">Activity</Link>
+        <nav
+          aria-label="Main navigation"
+          className="flex flex-wrap items-center gap-1"
+        >
+          <Link
+            to="/connections"
+            activeProps={{
+              className: "bg-muted text-foreground",
+              "aria-current": "page",
+            }}
+            className="rounded-md px-3 py-2 text-sm text-muted-foreground hover:bg-muted"
+          >
+            Connections
+          </Link>
+          <Link
+            to="/access-groups"
+            activeProps={{
+              className: "bg-muted text-foreground",
+              "aria-current": "page",
+            }}
+            className="rounded-md px-3 py-2 text-sm text-muted-foreground hover:bg-muted"
+          >
+            Access Groups
+          </Link>
+          <Link
+            to="/activity"
+            activeProps={{
+              className: "bg-muted text-foreground",
+              "aria-current": "page",
+            }}
+            className="rounded-md px-3 py-2 text-sm text-muted-foreground hover:bg-muted"
+          >
+            Activity
+          </Link>
         </nav>
         <div className="flex items-center gap-4">
           <Link to="/settings" className="text-sm text-muted-foreground">

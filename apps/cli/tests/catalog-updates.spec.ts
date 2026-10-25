@@ -144,15 +144,10 @@ test("Owner prepares an exact endpoint update with fresh credentials and applies
       }),
     );
     await page.goto(`${installation.url}/connections`);
+    await page.getByRole("link", { name: "Inspect Work", exact: true }).click();
+
     await page
-      .getByRole("button", { name: "Inspect Work", exact: true })
-      .click();
-    await page
-      .getByRole("dialog")
-      .getByText("App setup and updates", { exact: true })
-      .click();
-    await page
-      .getByRole("button", { name: "Review provider update", exact: true })
+      .getByRole("link", { name: "Review provider update", exact: true })
       .click();
     await expect(page.getByLabel("Provider candidate and setup")).toContainText(
       "Example Notes",
@@ -177,22 +172,18 @@ test("Owner prepares an exact endpoint update with fresh credentials and applies
         "Credential (protected input; optional for no auth or OAuth)",
       ),
     ).toHaveValue("work-new-secret-canary");
-    await page.getByRole("dialog").evaluate((element) => {
-      element.scrollTop = 0;
-    });
+    await page.evaluate(() => window.scrollTo(0, 0));
     await page.screenshot({
       path: testInfo.outputPath("provider-update-desktop.png"),
       fullPage: true,
     });
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.getByRole("dialog").evaluate((element) => {
-      element.scrollTop = 0;
-    });
+    await page.evaluate(() => window.scrollTo(0, 0));
     await page.screenshot({
       path: testInfo.outputPath("provider-update-mobile.png"),
       fullPage: true,
     });
-    await expect(page.getByRole("dialog")).toBeVisible();
+    await expect(page.getByRole("main")).toBeVisible();
     await page
       .getByRole("button", { name: "Close review", exact: true })
       .scrollIntoViewIfNeeded();

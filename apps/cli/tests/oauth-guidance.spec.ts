@@ -234,8 +234,8 @@ test("Owner browser previews and actually copies inert guidance while failed set
     await page.getByLabel("Email").fill(identifier);
     await page.getByLabel("Password", { exact: true }).fill(password);
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
-    await page.getByRole("button", { name: "Inspect Guided account" }).click();
-    await page.getByRole("button", { name: "Sign in / reconnect" }).click();
+    await page.getByRole("link", { name: "Inspect Guided account" }).click();
+    await page.getByRole("link", { name: "Authentication" }).click();
     const input = page.getByLabel("OAuth app setup JSON");
     const selected = draft(upstream);
     const externalRequests: string[] = [];
@@ -299,14 +299,12 @@ test("Owner browser previews and actually copies inert guidance while failed set
       .click();
     await expect(page.getByRole("alert")).toBeVisible();
     await expect(input).toHaveValue(failed);
-    await expect(page.getByRole("dialog")).toHaveJSProperty("scrollLeft", 0);
+    await expect(page.getByRole("main")).toHaveJSProperty("scrollLeft", 0);
     const desktopFits = await page
-      .getByRole("dialog")
+      .getByRole("main")
       .evaluate((dialog) => dialog.scrollWidth <= dialog.clientWidth);
     expect(desktopFits).toBe(true);
-    await page.getByRole("dialog").evaluate((dialog) => {
-      dialog.scrollTop = 0;
-    });
+    await page.evaluate(() => window.scrollTo(0, 0));
     await page.screenshot({
       path: testInfo.outputPath("oauth-guidance-desktop.png"),
       fullPage: true,
@@ -314,12 +312,10 @@ test("Owner browser previews and actually copies inert guidance while failed set
     });
     await page.setViewportSize({ width: 390, height: 844 });
     const mobileFits = await page
-      .getByRole("dialog")
+      .getByRole("main")
       .evaluate((dialog) => dialog.scrollWidth <= dialog.clientWidth);
     expect(mobileFits).toBe(true);
-    await page.getByRole("dialog").evaluate((dialog) => {
-      dialog.scrollTop = 0;
-    });
+    await page.evaluate(() => window.scrollTo(0, 0));
     await page.screenshot({
       path: testInfo.outputPath("oauth-guidance-mobile.png"),
       fullPage: true,

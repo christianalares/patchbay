@@ -1,17 +1,17 @@
 import { canAutomaticallyConfigureOAuth } from "@patchbay/contracts";
 import { useMutation } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
 import { mutationOptions } from "../../mutations";
-import { modals } from "../../overlays";
 import type { QueryOutput } from "../../queries";
 import { CatalogCreateForm } from "../forms/catalog-create-form";
-import { Button } from "../ui/button";
 import {
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "../ui/dialog";
+  PageContent,
+  PageDescription,
+  PageFooter,
+  PageHeader,
+  PageTitle,
+} from "../page";
+import { Button } from "../ui/button";
 import { CatalogGuidance } from "./catalog-guidance";
 export function CatalogCreate({
   provider,
@@ -22,6 +22,7 @@ export function CatalogCreate({
   setupId: string;
   simple?: boolean;
 }) {
+  const navigate = useNavigate();
   const preview = useMutation(mutationOptions.catalog.createPreview());
   const create = useMutation(mutationOptions.catalog.create());
   const start = useMutation(mutationOptions.upstreamOAuth.start());
@@ -34,12 +35,12 @@ export function CatalogCreate({
   );
   const pending = preview.isPending || create.isPending || start.isPending;
   return (
-    <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
-      <DialogHeader>
-        <DialogTitle>
+    <PageContent>
+      <PageHeader>
+        <PageTitle>
           {simple ? "Connect" : "Create from"} {provider.name}
-        </DialogTitle>
-        <DialogDescription>
+        </PageTitle>
+        <PageDescription>
           {simple
             ? authentication === "oauth-code"
               ? "Continue to sign in to your account and approve access."
@@ -47,8 +48,8 @@ export function CatalogCreate({
                 ? "Add this app without a token or sign-in."
                 : "Paste your integration token. Only resources shared with the integration will be available."
             : "Review the destination and account access before creating this connection."}
-        </DialogDescription>
-      </DialogHeader>
+        </PageDescription>
+      </PageHeader>
       {simple &&
         provider.providerId === "notion" &&
         authentication !== "oauth-code" && (
@@ -143,10 +144,10 @@ export function CatalogCreate({
       {simple && preview.data && create.error && (
         <p role="alert">{create.error.message}</p>
       )}
-      <DialogFooter>
+      <PageFooter>
         <Button
           variant="outline"
-          onClick={() => modals.popModal()}
+          onClick={() => navigate({ to: "/connections/new" })}
           disabled={pending}
         >
           Cancel
@@ -179,26 +180,24 @@ export function CatalogCreate({
                             onSuccess: (attempt) => {
                               window.location.assign(attempt.authorizationUrl);
                             },
-                            onError: (error) => {
-                              modals.replaceWithModal("upstreamOAuth", {
-                                id: connection.id,
-                                authorizationError: error.message,
+                            onError: () => {
+                              void navigate({
+                                to: "/connections/$connectionId/authentication",
+                                params: { connectionId: connection.id },
+                                search: { startFailed: true },
                               });
                             },
                           },
                         );
                         return;
                       }
-                      if (simple) {
-                        modals.replaceWithModal(
+                      void navigate({
+                        to:
                           authentication === "oauth-code"
-                            ? "upstreamOAuth"
-                            : "connectionInspector",
-                          { id: connection.id },
-                        );
-                      } else {
-                        modals.popModal();
-                      }
+                            ? "/connections/$connectionId/authentication"
+                            : "/connections/$connectionId",
+                        params: { connectionId: connection.id },
+                      });
                     },
                   },
                 );
@@ -214,7 +213,7 @@ export function CatalogCreate({
                 : "Confirm creation"}
           </Button>
         )}
-      </DialogFooter>
-    </DialogContent>
+      </PageFooter>
+    </PageContent>
   );
 }
