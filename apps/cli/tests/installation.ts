@@ -22,6 +22,19 @@ export const installationCliPath =
   process.env.PATCHBAY_TEST_CLI ??
   fileURLToPath(new URL("../dist/main.js", import.meta.url));
 
+const testCommandTimeoutMs = Number(
+  process.env.PATCHBAY_TEST_COMMAND_TIMEOUT_MS ?? 5_000,
+);
+if (
+  !Number.isInteger(testCommandTimeoutMs) ||
+  testCommandTimeoutMs < 5_000 ||
+  testCommandTimeoutMs > 30_000
+) {
+  throw new Error(
+    "PATCHBAY_TEST_COMMAND_TIMEOUT_MS must be an integer from 5000 to 30000 milliseconds",
+  );
+}
+
 export const test = base.extend<{
   installation: Awaited<ReturnType<typeof createInstallation>>;
 }>({
@@ -125,12 +138,19 @@ export async function createInstallation() {
         return { stdout, stderr };
       },
       async result() {
+        let observationDeadlineExpired = false;
         const timeout = setTimeout(() => {
+          observationDeadlineExpired = true;
           child.kill("SIGTERM");
-        }, 5_000);
+        }, testCommandTimeoutMs);
 
         try {
           const [code, signal] = await exited;
+          if (observationDeadlineExpired) {
+            throw new Error(
+              `Test CLI observation deadline expired after ${testCommandTimeoutMs}ms (exitCode=${code ?? "null"}, signal=${signal ?? "none"})`,
+            );
+          }
           return { code, signal, stdout, stderr };
         } finally {
           clearTimeout(timeout);
@@ -148,23 +168,38 @@ export async function createInstallation() {
         return exited;
       },
       async ready() {
-        await expect
-          .poll(async () => {
-            if (child.exitCode !== null) {
-              throw new Error(`Server exited: ${stderr}`);
-            }
+        const [readinessError] = await tryCatch(() => {
+          return expect
+            .poll(
+              async () => {
+                if (child.exitCode !== null || child.signalCode !== null) {
+                  throw new Error("Server process exited before readiness");
+                }
 
-            const [error, response] = await tryCatch(() =>
-              fetch(`${url}/health/ready`),
-            );
+                const [error, response] = await tryCatch(() =>
+                  fetch(`${url}/health/ready`),
+                );
 
-            if (error) {
-              return 0;
-            }
+                if (error) {
+                  return 0;
+                }
 
-            return response.status;
-          })
-          .toBe(200);
+                return response.status;
+              },
+              { timeout: testCommandTimeoutMs },
+            )
+            .toBe(200);
+        });
+        if (readinessError) {
+          const safeStderr =
+            input === undefined
+              ? stderr
+              : "[stderr omitted for a command with private input]";
+          throw new Error(
+            `Server readiness observation failed (budget=${testCommandTimeoutMs}ms, exitCode=${child.exitCode ?? "null"}, signal=${child.signalCode ?? "none"}): ${safeStderr}`,
+            { cause: readinessError },
+          );
+        }
       },
     };
   }

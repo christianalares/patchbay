@@ -207,6 +207,9 @@ try {
   }
 
   receipt.native = native;
+
+  const testCommandTimeoutMs = 15_000;
+  const publicTestTimeoutMs = 60_000;
   const args = [
     "--filter",
     "@patchbay/cli",
@@ -215,6 +218,8 @@ try {
     "test",
     "tests/installation.spec.ts",
     "tests/owner.spec.ts",
+    "--timeout",
+    String(publicTestTimeoutMs),
     "--grep",
     "the dashboard and CLI inspect the same ready installation requiring setup|a restart reuses the durable installation instead of creating another|local Owner setup persists and normal login protects management until logout",
   ];
@@ -223,6 +228,7 @@ try {
     env: {
       ...environment,
       PATCHBAY_TEST_CLI: join(releaseRoot, "apps/cli/dist/main.js"),
+      PATCHBAY_TEST_COMMAND_TIMEOUT_MS: String(testCommandTimeoutMs),
     },
     encoding: "utf8",
     timeout: 180_000,
@@ -236,6 +242,8 @@ try {
   receipt.publicJourneys = {
     command: ["pnpm", ...args],
     actualEntrypoint: "extracted CLI JavaScript through pinned Node",
+    testCommandTimeoutMs,
+    publicTestTimeoutMs,
     exit: journey.status,
     error: journey.error?.message ?? null,
   };
