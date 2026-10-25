@@ -23,9 +23,7 @@ export function ConnectionInspector({ id }: { id: string }) {
       <DialogHeader>
         <DialogTitle>{connection?.name ?? "Connection"}</DialogTitle>
         <DialogDescription>
-          Saved configuration and the last complete tool observation. Probe
-          sends controlled discovery traffic for MCP; OpenAPI probes validate
-          the applied local description.
+          Manage this connection, its credentials, and available tools.
         </DialogDescription>
       </DialogHeader>
       {connectionQuery.isPending && <p role="status">Loading Connection…</p>}
@@ -34,40 +32,49 @@ export function ConnectionInspector({ id }: { id: string }) {
       )}
       {connection && (
         <>
-          <dl className="grid gap-3 break-all text-sm">
-            <div>
-              <dt className="text-muted-foreground">Provider</dt>
-              <dd>{connection.providerName}</dd>
-            </div>
-            <div>
-              <dt className="text-muted-foreground">
-                {connection.adapter === "openapi"
-                  ? "Service base URL"
-                  : "MCP endpoint"}
-              </dt>
-              <dd>{connection.endpoint}</dd>
-            </div>
-            <div>
-              <dt className="text-muted-foreground">Connection ID</dt>
-              <dd>{connection.id}</dd>
-            </div>
-            <div>
-              <dt className="text-muted-foreground">Profile</dt>
-              <dd>
-                {connection.adapter === "openapi"
-                  ? "OpenAPI"
-                  : connection.protocolVersion}{" "}
-                · {connection.network} · {connection.credential.type}
-                {connection.credential.headerName
-                  ? ` (${connection.credential.headerName})`
-                  : ""}
-              </dd>
-            </div>
-          </dl>
+          <p className="text-sm text-muted-foreground">
+            {connection.providerName} ·{" "}
+            {connection.tools.filter((tool) => tool.available).length} tools
+          </p>
+          <details className="space-y-3 text-sm">
+            <summary className="cursor-pointer text-muted-foreground">
+              Technical details
+            </summary>
+            <dl className="grid gap-3 break-all text-sm">
+              <div>
+                <dt className="text-muted-foreground">Provider</dt>
+                <dd>{connection.providerName}</dd>
+              </div>
+              <div>
+                <dt className="text-muted-foreground">
+                  {connection.adapter === "openapi"
+                    ? "Service base URL"
+                    : "MCP endpoint"}
+                </dt>
+                <dd>{connection.endpoint}</dd>
+              </div>
+              <div>
+                <dt className="text-muted-foreground">Connection ID</dt>
+                <dd>{connection.id}</dd>
+              </div>
+              <div>
+                <dt className="text-muted-foreground">Profile</dt>
+                <dd>
+                  {connection.adapter === "openapi"
+                    ? "OpenAPI"
+                    : connection.protocolVersion}{" "}
+                  · {connection.network} · {connection.credential.type}
+                  {connection.credential.headerName
+                    ? ` (${connection.credential.headerName})`
+                    : ""}
+                </dd>
+              </div>
+            </dl>
+          </details>
           {connection.credential.status === "reauth-required" && (
             <p role="alert">
-              This saved credential was rejected. Edit settings to replace it
-              before probing again.
+              The app rejected the saved credentials. Update the token or sign
+              in again, then test the connection.
             </p>
           )}
           {connection.allowPlaintextCredentials && (
@@ -77,8 +84,11 @@ export function ConnectionInspector({ id }: { id: string }) {
             </p>
           )}
           {connection.catalog && (
-            <section className="space-y-2 text-sm">
-              <h3 className="font-medium">Applied Provider Definition</h3>
+            <details className="space-y-2 text-sm">
+              <summary className="cursor-pointer">
+                App setup and updates
+              </summary>
+
               <p className="break-all">
                 {connection.catalog.applied.origin} /{" "}
                 {connection.catalog.applied.providerId} r
@@ -102,14 +112,15 @@ export function ConnectionInspector({ id }: { id: string }) {
               {connection.credential.type !== "oauth" && (
                 <CatalogGuidance input={{ id: connection.id }} />
               )}
-            </section>
+            </details>
           )}
-          <div>
-            <h3 className="font-medium">Observed tools</h3>
+          <details>
+            <summary className="cursor-pointer font-medium">
+              Available tools
+            </summary>
             {connection.tools.length === 0 ? (
               <p className="mt-2 text-muted-foreground">
-                No tools observed. Probe this Connection to discover its
-                inventory.
+                Test the connection to discover its tools.
               </p>
             ) : (
               <ul className="mt-2 space-y-3">
@@ -120,38 +131,36 @@ export function ConnectionInspector({ id }: { id: string }) {
                       className="break-all rounded-md border p-3"
                     >
                       <span className="font-medium">{tool.name}</span>
-                      {connection.adapter === "openapi" && (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => {
-                            return modals.replaceWithModal(
-                              "openapiSecurityEditor",
-                              { connection, operationKey: tool.name },
-                            );
-                          }}
-                        >
-                          Choose operation security
-                        </Button>
-                      )}
+                      {connection.adapter === "openapi" &&
+                        !connection.catalog && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => {
+                              return modals.replaceWithModal(
+                                "openapiSecurityEditor",
+                                { connection, operationKey: tool.name },
+                              );
+                            }}
+                          >
+                            Choose operation security
+                          </Button>
+                        )}
                       <p className="mt-1 text-xs text-muted-foreground">
                         {tool.available ? "Available" : tool.reason}
-                      </p>
-                      <p className="mt-1 text-xs text-muted-foreground">
-                        {tool.id}
                       </p>
                     </li>
                   );
                 })}
               </ul>
             )}
-          </div>
+          </details>
           {probeConnectionMutation.error && (
             <p role="alert">{probeConnectionMutation.error.message}</p>
           )}
           {probeConnectionMutation.isSuccess && (
             <p role="status">
-              Probe complete.{" "}
+              Connection checked.{" "}
               {
                 probeConnectionMutation.data.tools.filter((tool) => {
                   return tool.available;
@@ -161,6 +170,21 @@ export function ConnectionInspector({ id }: { id: string }) {
             </p>
           )}
           <DialogFooter className="flex-wrap">
+            {(connection.credential.type === "bearer" ||
+              connection.credential.type === "header") && (
+              <Button
+                variant="outline"
+                onClick={() =>
+                  modals.replaceWithModal("connectionEditor", {
+                    connection,
+                    tokenOnly: true,
+                  })
+                }
+              >
+                Update token
+              </Button>
+            )}
+
             {connection.credential.type === "oauth" && (
               <Button
                 variant="outline"
@@ -170,7 +194,7 @@ export function ConnectionInspector({ id }: { id: string }) {
                   });
                 }}
               >
-                Manage upstream OAuth
+                Sign in / reconnect
               </Button>
             )}
             {connection.adapter === "openapi" && (
@@ -200,6 +224,7 @@ export function ConnectionInspector({ id }: { id: string }) {
               onClick={() => {
                 return modals.replaceWithModal("connectionEditor", {
                   connection,
+                  simple: connection.adapter === "remote-mcp",
                 });
               }}
             >
@@ -213,7 +238,9 @@ export function ConnectionInspector({ id }: { id: string }) {
                 });
               }}
             >
-              {probeConnectionMutation.isPending ? "Probing…" : "Probe tools"}
+              {probeConnectionMutation.isPending
+                ? "Checking…"
+                : "Test connection"}
             </Button>
           </DialogFooter>
         </>

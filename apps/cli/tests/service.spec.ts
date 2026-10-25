@@ -404,7 +404,7 @@ test("a disconnected PTY and a process crash preserve saved credentials and Owne
     expect(receipt.ready).toBe(true);
     const before = await installation.status();
     await page.goto(`${installation.url}/login`);
-    await page.getByLabel("Owner identifier", { exact: true }).fill(identifier);
+    await page.getByLabel("Email", { exact: true }).fill(identifier);
     await page.getByLabel("Password", { exact: true }).fill(password);
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
     await expect(

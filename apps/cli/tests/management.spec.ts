@@ -583,11 +583,14 @@ test("Settings issues a credential once, retains failed input and changes Owner 
   const server = installation.serve(["--origin", installation.url]);
   await server.ready();
   await page.goto(`${installation.url}/login`);
-  await page.getByLabel("Owner identifier", { exact: true }).fill(identifier);
+  await page.getByLabel("Email", { exact: true }).fill(identifier);
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page).toHaveURL(`${installation.url}/connections`);
   await page.getByRole("link", { name: "Settings", exact: true }).click();
+  await page
+    .getByText("CLI access and advanced client setup", { exact: true })
+    .click();
   await expect(
     page.getByRole("heading", { name: "CLI access", exact: true }),
   ).toBeVisible();
@@ -653,7 +656,7 @@ test("Settings issues a credential once, retains failed input and changes Owner 
   );
   expect(ownerResponse.status).toBe(401);
   await page
-    .getByLabel("Owner identifier", { exact: true })
+    .getByLabel("Email", { exact: true })
     .fill("replacement@example.test");
   await page
     .getByLabel("Replacement password", { exact: true })
@@ -667,7 +670,7 @@ test("Settings issues a credential once, retains failed input and changes Owner 
     .click();
   await expect(page).toHaveURL(`${installation.url}/login`);
   await page
-    .getByLabel("Owner identifier", { exact: true })
+    .getByLabel("Email", { exact: true })
     .fill("replacement@example.test");
   await page
     .getByLabel("Password", { exact: true })

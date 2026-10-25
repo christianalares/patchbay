@@ -442,7 +442,7 @@ test("dashboard retains failed Connection input and supports inspect, probe, edi
     await server.ready();
     await page.goto(`${installation.url}/login`);
     await page
-      .getByLabel("Owner identifier", {
+      .getByLabel("Email", {
         exact: true,
       })
       .fill(identifier);
@@ -462,6 +462,10 @@ test("dashboard retains failed Connection input and supports inspect, probe, edi
         name: "Add Connection",
         exact: true,
       })
+      .click();
+    await page.getByText("Advanced", { exact: true }).click();
+    await page
+      .getByRole("button", { name: "Advanced connection setup", exact: true })
       .click();
     const dialog = page.getByRole("dialog");
     await dialog
@@ -586,7 +590,7 @@ test("dashboard retains failed Connection input and supports inspect, probe, edi
 
     await page
       .getByRole("button", {
-        name: "Probe tools",
+        name: "Test connection",
         exact: true,
       })
       .click();

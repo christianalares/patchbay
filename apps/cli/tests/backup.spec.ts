@@ -421,6 +421,7 @@ test("Settings explains encrypted export and its recovery limits with exact onli
     }),
   );
   await page.goto(`${installation.url}/settings`);
+  await page.getByText("Backup and restore", { exact: true }).click();
   await expect(
     page.getByRole("heading", {
       name: "Encrypted installation backup",

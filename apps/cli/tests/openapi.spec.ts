@@ -405,11 +405,15 @@ test("hydrated dashboard configures OpenAPI and retains rejected document input 
     const { identifier, password } = await import("./management.js");
     const { description } = await import("./openapi.js");
     await page.goto(`${installation.url}/login`);
-    await page.getByLabel("Owner identifier", { exact: true }).fill(identifier);
+    await page.getByLabel("Email", { exact: true }).fill(identifier);
     await page.getByLabel("Password", { exact: true }).fill(password);
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
     await page
       .getByRole("button", { name: "Add Connection", exact: true })
+      .click();
+    await page.getByText("Advanced", { exact: true }).click();
+    await page
+      .getByRole("button", { name: "Advanced connection setup", exact: true })
       .click();
     await page.getByLabel("Connection type", { exact: true }).click();
     await page
@@ -453,6 +457,7 @@ test("hydrated dashboard configures OpenAPI and retains rejected document input 
     await page
       .getByRole("button", { name: "Apply description", exact: true })
       .click();
+    await page.getByText("Available tools", { exact: true }).click();
     await expect(
       page.getByText('["openapi","GET","/items/{id}"]', { exact: true }),
     ).toBeVisible();
@@ -466,7 +471,7 @@ test("hydrated dashboard configures OpenAPI and retains rejected document input 
       .getByRole("button", { name: "Save operation security", exact: true })
       .click();
     await page
-      .getByRole("button", { name: "Probe tools", exact: true })
+      .getByRole("button", { name: "Test connection", exact: true })
       .click();
     await expect(page.getByRole("status")).toContainText("1 supported tools");
     await page.setViewportSize({ width: 1440, height: 1000 });

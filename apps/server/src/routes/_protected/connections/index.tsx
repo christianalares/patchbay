@@ -60,14 +60,12 @@ function Connections() {
         <div>
           <h1 className="text-3xl font-semibold tracking-tight">Connections</h1>
           <p className="mt-3 text-muted-foreground">
-            Named endpoints with independent credentials and account scope.
+            Your apps and MCP servers. Add a connection to get started.
           </p>
         </div>
         <Button
           onClick={() => {
-            modals.pushModal("connectionEditor", {
-              connection: undefined,
-            });
+            modals.pushModal("addConnection");
           }}
         >
           <Icon name="plus" />
@@ -99,7 +97,7 @@ function Connections() {
               <CardContent>
                 <h2 className="font-medium">No Connections yet</h2>
                 <p className="mt-2 text-sm text-muted-foreground">
-                  Add a remote MCP endpoint, then probe its tools.
+                  Connect an app or add your own MCP server.
                 </p>
               </CardContent>
             </Card>
@@ -114,7 +112,7 @@ function Connections() {
                     <h2 className="mb-3 text-lg font-semibold">
                       {providerName}
                     </h2>
-                    <div className="grid gap-4">
+                    <div className="grid gap-4 sm:grid-cols-2">
                       {connections.map((connection) => {
                         return (
                           <Card key={connection.id}>
@@ -124,13 +122,17 @@ function Connections() {
                                   {connection.name}
                                 </h3>
                                 <p className="mt-1 text-sm text-muted-foreground">
-                                  {connection.credential.type}
+                                  {connection.credential.status ===
+                                  "reauth-required"
+                                    ? "Needs new credentials"
+                                    : !connection.credential.configured &&
+                                        connection.credential.type !== "none"
+                                      ? "Finish setup"
+                                      : "Saved connection"}
                                 </p>
                                 {connection.catalog?.pending && (
                                   <p className="mt-2 text-sm">
-                                    Pending Provider Definition r
-                                    {connection.catalog.pending.revision} ·{" "}
-                                    {connection.catalog.pending.status}
+                                    App update available
                                   </p>
                                 )}
                                 <p className="mt-2 break-all text-xs text-muted-foreground">
@@ -146,7 +148,7 @@ function Connections() {
                                   });
                                 }}
                               >
-                                Inspect
+                                Manage
                                 <Icon name="arrowRight" />
                               </Button>
                             </CardContent>

@@ -287,7 +287,7 @@ test("dashboard manages saved grants and retains a failed rename, while Start mu
     });
     expect(createdConnection.status).toBe(200);
     await page.goto(`${installation.url}/login`);
-    await page.getByLabel("Owner identifier", { exact: true }).fill(identifier);
+    await page.getByLabel("Email", { exact: true }).fill(identifier);
     await page.getByLabel("Password", { exact: true }).fill(password);
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
     await page
@@ -312,7 +312,7 @@ test("dashboard manages saved grants and retains a failed rename, while Start mu
     await page
       .getByRole("button", { name: "Inspect Laptop", exact: true })
       .click();
-    await page.getByLabel("Connection to grant", { exact: true }).click();
+    await page.getByLabel("Add a connection", { exact: true }).click();
     await page
       .getByRole("option", { name: "Shared Work · Memories", exact: true })
       .click();
@@ -326,7 +326,7 @@ test("dashboard manages saved grants and retains a failed rename, while Start mu
       }),
     ).toBeVisible();
     await expect(
-      page.getByLabel("Connection to grant", { exact: true }),
+      page.getByLabel("Add a connection", { exact: true }),
     ).toHaveCount(0);
     await page.screenshot({
       animations: "disabled",
@@ -343,7 +343,7 @@ test("dashboard manages saved grants and retains a failed rename, while Start mu
       .getByRole("button", { name: "Remove Shared Work grant", exact: true })
       .click();
     await expect(
-      page.getByLabel("Connection to grant", { exact: true }),
+      page.getByLabel("Add a connection", { exact: true }),
     ).toBeVisible();
     await page.getByRole("button", { name: "Rename", exact: true }).click();
     await page

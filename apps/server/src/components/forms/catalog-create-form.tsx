@@ -18,7 +18,17 @@ export function CatalogCreateForm({
   pending,
   error,
   onSubmit,
+  simple = false,
+  providerName = "",
+  authentication,
+  stale = false,
+  bundled = false,
 }: {
+  simple?: boolean;
+  providerName?: string;
+  authentication?: string | undefined;
+  stale?: boolean;
+  bundled?: boolean;
   id: string;
   pending: boolean;
   error: string | undefined;
@@ -26,9 +36,15 @@ export function CatalogCreateForm({
 }) {
   const form = useForm({
     defaultValues: {
-      name: "",
-      account: "",
-      resource: "",
+      name: simple ? providerName : "",
+      account:
+        simple && bundled
+          ? "Account determined by the saved credential or provider sign-in"
+          : "",
+      resource:
+        simple && bundled
+          ? "Resources shared with this integration in the provider"
+          : "",
       network: "public",
       allowPlaintextCredentials: false,
       acknowledgeStale: false,
@@ -52,14 +68,27 @@ export function CatalogCreateForm({
         {(
           [
             ["name", "Connection name"],
-            ["account", "Account decision"],
-            ["resource", "Resource decision"],
+            ["account", simple ? "Account or workspace" : "Account decision"],
+            [
+              "resource",
+              simple ? "Pages or resources to share" : "Resource decision",
+            ],
             [
               "secret",
-              "Credential (protected input; optional for no auth or OAuth)",
+              simple
+                ? "Integration token"
+                : "Credential (protected input; optional for no auth or OAuth)",
             ],
           ] as const
         ).map(([name, label]) => {
+          if (
+            simple &&
+            ((bundled && (name === "account" || name === "resource")) ||
+              (name === "secret" &&
+                (authentication === "oauth-code" || authentication === "none")))
+          ) {
+            return null;
+          }
           return (
             <form.Field key={name} name={name}>
               {(field) => {
@@ -88,64 +117,75 @@ export function CatalogCreateForm({
             </form.Field>
           );
         })}
-        <form.Field name="network">
-          {(field) => {
-            return (
-              <Field>
-                <FieldLabel htmlFor={`${id}-network`}>
-                  Network permission
-                </FieldLabel>
-                <Select
-                  value={field.state.value}
-                  disabled={pending}
-                  onValueChange={(value) => {
-                    return field.handleChange(
-                      value === "internal" ? "internal" : "public",
-                    );
-                  }}
-                >
-                  <SelectTrigger id={`${id}-network`} onBlur={field.handleBlur}>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="public">Public addresses</SelectItem>
-                    <SelectItem value="internal">
-                      Explicit internal destination permission
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
-              </Field>
-            );
-          }}
-        </form.Field>
-        {(
-          [
-            [
-              "allowPlaintextCredentials",
-              "Accept plaintext credentials at this internal target",
-            ],
-            ["acknowledgeStale", "Acknowledge this stale cached revision"],
-          ] as const
-        ).map(([name, label]) => {
-          return (
-            <form.Field key={name} name={name}>
-              {(field) => {
-                return (
-                  <Field orientation="horizontal">
-                    <Checkbox
-                      id={`${id}-${name}`}
-                      checked={field.state.value}
-                      disabled={pending}
-                      onCheckedChange={field.handleChange}
+        <details open={simple ? undefined : true} className="space-y-4">
+          <summary className="cursor-pointer text-sm text-muted-foreground">
+            Advanced settings
+          </summary>
+          <form.Field name="network">
+            {(field) => {
+              return (
+                <Field>
+                  <FieldLabel htmlFor={`${id}-network`}>
+                    Network permission
+                  </FieldLabel>
+                  <Select
+                    value={field.state.value}
+                    disabled={pending}
+                    onValueChange={(value) => {
+                      return field.handleChange(
+                        value === "internal" ? "internal" : "public",
+                      );
+                    }}
+                  >
+                    <SelectTrigger
+                      id={`${id}-network`}
                       onBlur={field.handleBlur}
-                    />
-                    <FieldLabel htmlFor={`${id}-${name}`}>{label}</FieldLabel>
-                  </Field>
-                );
-              }}
-            </form.Field>
-          );
-        })}
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="public">Public addresses</SelectItem>
+                      <SelectItem value="internal">
+                        Explicit internal destination permission
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                </Field>
+              );
+            }}
+          </form.Field>
+          {(
+            [
+              [
+                "allowPlaintextCredentials",
+                "Accept plaintext credentials at this internal target",
+              ],
+              ["acknowledgeStale", "Acknowledge this stale cached revision"],
+            ] as const
+          ).map(([name, label]) => {
+            if (simple && name === "acknowledgeStale" && !stale) {
+              return null;
+            }
+            return (
+              <form.Field key={name} name={name}>
+                {(field) => {
+                  return (
+                    <Field orientation="horizontal">
+                      <Checkbox
+                        id={`${id}-${name}`}
+                        checked={field.state.value}
+                        disabled={pending}
+                        onCheckedChange={field.handleChange}
+                        onBlur={field.handleBlur}
+                      />
+                      <FieldLabel htmlFor={`${id}-${name}`}>{label}</FieldLabel>
+                    </Field>
+                  );
+                }}
+              </form.Field>
+            );
+          })}
+        </details>
         {error && <FieldError role="alert">{error}</FieldError>}
       </FieldGroup>
     </form>

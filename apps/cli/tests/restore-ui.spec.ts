@@ -112,7 +112,7 @@ test("Owner Settings and CLI expose the same repair report and failed review ret
     ]);
     await server.ready();
     await page.goto(`${installation.url}/login`);
-    await page.getByLabel("Owner identifier", { exact: true }).fill(identifier);
+    await page.getByLabel("Email", { exact: true }).fill(identifier);
     await page
       .getByLabel("Password", { exact: true })
       .fill(restoreOwnerPassword);

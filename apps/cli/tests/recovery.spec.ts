@@ -129,7 +129,7 @@ test("stopped local recovery replaces login and revokes every old browser sessio
   expect(previousPassword.status).toBe(401);
   await page.goto(`${installation.url}/login`);
   await page
-    .getByLabel("Owner identifier", { exact: true })
+    .getByLabel("Email", { exact: true })
     .fill("recovered@example.test");
   await page.getByLabel("Password", { exact: true }).fill(replacement);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();

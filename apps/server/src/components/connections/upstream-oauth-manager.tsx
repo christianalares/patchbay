@@ -4,6 +4,7 @@ import { mutationOptions } from "../../mutations";
 import { modals } from "../../overlays";
 import { queryOptions } from "../../queries";
 import { inputValidators } from "../../server-fns";
+import { GoogleAppForm } from "../forms/google-app-form";
 import { UpstreamOAuthForm } from "../forms/upstream-oauth-form";
 import { Button } from "../ui/button";
 import {
@@ -53,6 +54,9 @@ export function UpstreamOAuthManager({
   );
   const connection = connectionQuery.data;
   const setup = setupQuery.data;
+  const googleApp =
+    connection?.catalog?.applied.origin === "bundled" &&
+    ["gmail", "calendar"].includes(connection.catalog.applied.providerId);
   const preview = previewQuery.data;
   const pending =
     guidanceMutation.isPending ||
@@ -111,7 +115,7 @@ export function UpstreamOAuthManager({
         <DialogTitle>
           {attemptId
             ? "Confirm upstream account"
-            : `Upstream OAuth — ${connection?.name ?? "Connection"}`}
+            : `Connect ${connection?.name ?? "Connection"}`}
         </DialogTitle>
         <DialogDescription>
           {attemptId
@@ -169,86 +173,135 @@ export function UpstreamOAuthManager({
         )
       ) : (
         <div className="min-w-0 space-y-5">
-          {setup.configured && (
-            <div className="space-y-3 break-all text-sm">
-              <p>Account identity: unverified</p>
-              <p>Callback: {setup.callback}</p>
-              <p>Client ID: {setup.clientId}</p>
-              <p>
-                Required scopes:{" "}
-                {setup.requiredScopes.join(", ") || "None configured"}
+          {googleApp && (
+            <>
+              <p className="text-sm">
+                Create a web application in Google Cloud and add this redirect
+                URL:
               </p>
-              {setup.grant && (
-                <>
-                  <p>
-                    Returned scopes:{" "}
-                    {setup.grant.reportedScopes?.join(", ") ?? "Not reported"}
-                  </p>
-                  <RefreshAvailability
-                    available={setup.grant.refreshTokenAvailable}
-                  />
-                  <p>
-                    Expiry:{" "}
-                    {setup.grant.expiresAt === null
-                      ? "Not reported; lifetime is unknown"
-                      : new Date(setup.grant.expiresAt).toISOString()}
-                  </p>
-                </>
-              )}
-              <p>{setup.coupling}</p>
-            </div>
+              <p className="break-all rounded border p-3 text-sm">
+                {setup.callback ?? guidanceQuery.data?.applied?.callback}
+              </p>
+              <GoogleAppForm
+                key={setup.revision}
+                id="google-app-setup"
+                clientId={setup.configured ? (setup.clientId ?? "") : ""}
+                pending={pending}
+                error={configureMutation.error?.message}
+                onSubmit={(fields) => {
+                  const value: unknown = JSON.parse(defaults.setupJson);
+                  const base =
+                    inputValidators.connections.configureOAuth.shape.setup.parse(
+                      value,
+                    );
+                  configureMutation.mutate({
+                    id,
+                    revision: connection.revision,
+                    setup: { ...base, ...fields },
+                  });
+                }}
+              />
+            </>
           )}
-          {guidanceQuery.data?.applied && (
-            <OAuthGuidance
-              guide={guidanceQuery.data.applied}
-              title="Active applied setup"
-            />
-          )}
-          {guidanceQuery.data?.saved && (
-            <OAuthGuidance
-              guide={guidanceQuery.data.saved}
-              title="Saved app setup — review before authorization"
-            />
-          )}
-          {guidanceMutation.data && (
-            <OAuthGuidance
-              guide={guidanceMutation.data}
-              title="Last submitted draft preview"
-            />
-          )}
-          {!setup.configured && (
-            <p className="text-sm">
-              State: missing-app-details. Preview your app binding to obtain its
-              callback before registration.
-            </p>
-          )}
-          <UpstreamOAuthForm
-            key={setup.revision}
-            id="upstream-oauth-setup"
-            defaults={defaults}
-            pending={pending}
-            error={configureMutation.error?.message}
-            onSubmit={({ setupJson }, action) => {
-              const value: unknown = JSON.parse(setupJson);
-              const configured =
-                inputValidators.connections.configureOAuth.shape.setup.parse(
-                  value,
-                );
-              if (action === "preview") {
-                guidanceMutation.mutate({
+          <details open={googleApp ? undefined : true} className="space-y-4">
+            <summary className="cursor-pointer text-sm">
+              Setup help and account details
+            </summary>
+            {setup.configured && (
+              <div className="space-y-3 break-all text-sm">
+                <p>Account identity: unverified</p>
+                <p>Callback: {setup.callback}</p>
+                <p>Client ID: {setup.clientId}</p>
+                <p>
+                  Required scopes:{" "}
+                  {setup.requiredScopes.join(", ") || "None configured"}
+                </p>
+                {setup.grant && (
+                  <>
+                    <p>
+                      Returned scopes:{" "}
+                      {setup.grant.reportedScopes?.join(", ") ?? "Not reported"}
+                    </p>
+                    <RefreshAvailability
+                      available={setup.grant.refreshTokenAvailable}
+                    />
+                    <p>
+                      Expiry:{" "}
+                      {setup.grant.expiresAt === null
+                        ? "Not reported; lifetime is unknown"
+                        : new Date(setup.grant.expiresAt).toISOString()}
+                    </p>
+                  </>
+                )}
+                <p>{setup.coupling}</p>
+              </div>
+            )}
+            {guidanceQuery.data?.applied && (
+              <OAuthGuidance
+                guide={guidanceQuery.data.applied}
+                title="Active applied setup"
+              />
+            )}
+            {guidanceQuery.data?.saved && (
+              <OAuthGuidance
+                guide={guidanceQuery.data.saved}
+                title="Saved app setup — review before authorization"
+              />
+            )}
+            {guidanceMutation.data && (
+              <OAuthGuidance
+                guide={guidanceMutation.data}
+                title="Last submitted draft preview"
+              />
+            )}
+            {!setup.configured && (
+              <p className="text-sm">
+                State: missing-app-details. Preview your app binding to obtain
+                its callback before registration.
+              </p>
+            )}
+          </details>
+          <details open={googleApp ? undefined : true} className="space-y-4">
+            <summary className="cursor-pointer text-sm">
+              Advanced OAuth setup
+            </summary>
+            <UpstreamOAuthForm
+              key={setup.revision}
+              id="upstream-oauth-setup"
+              defaults={defaults}
+              pending={pending}
+              error={configureMutation.error?.message}
+              onSubmit={({ setupJson }, action) => {
+                const value: unknown = JSON.parse(setupJson);
+                const configured =
+                  inputValidators.connections.configureOAuth.shape.setup.parse(
+                    value,
+                  );
+                if (action === "preview") {
+                  guidanceMutation.mutate({
+                    id,
+                    revision: connection.revision,
+                    setup: publicOAuthSetup(configured),
+                  });
+                  return;
+                }
+                configureMutation.mutate({
                   id,
                   revision: connection.revision,
-                  setup: publicOAuthSetup(configured),
+                  setup: configured,
                 });
-                return;
-              }
-              configureMutation.mutate({
-                id,
-                revision: connection.revision,
-                setup: configured,
-              });
-            }}
-          />
+              }}
+            />
+            {googleApp && (
+              <Button
+                type="submit"
+                form="upstream-oauth-setup"
+                disabled={pending}
+              >
+                Save advanced app setup
+              </Button>
+            )}
+          </details>
         </div>
       )}
       {error && <p role="alert">{error.message}</p>}
@@ -331,7 +384,7 @@ export function UpstreamOAuthManager({
             )}
             <Button
               type="submit"
-              form="upstream-oauth-setup"
+              form={googleApp ? "google-app-setup" : "upstream-oauth-setup"}
               disabled={pending}
             >
               Save app setup

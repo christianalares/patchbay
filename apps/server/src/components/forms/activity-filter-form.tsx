@@ -1,5 +1,7 @@
 import { useForm } from "@tanstack/react-form";
+import { useQuery } from "@tanstack/react-query";
 import { ClientOnly } from "@tanstack/react-router";
+import { queryOptions } from "../../queries";
 import { inputValidators } from "../../server-fns";
 import { Button } from "../ui/button";
 import { Field, FieldError, FieldLabel } from "../ui/field";
@@ -34,6 +36,8 @@ export function ActivityFilterForm({
   pending: boolean;
   onSubmit: (input: FormInput) => void;
 }) {
+  const groupsQuery = useQuery(queryOptions.accessGroups.list());
+  const connectionsQuery = useQuery(queryOptions.connections.list());
   const form = useForm({
     defaultValues: defaults,
     validators: { onSubmit: inputValidators.activity.filters },
@@ -92,35 +96,89 @@ export function ActivityFilterForm({
             );
           }}
         </form.Field>
-        {fields.map(([name, label]) => {
+        {(["groupId", "connectionId"] as const).map((name) => {
+          const query = name === "groupId" ? groupsQuery : connectionsQuery;
           return (
             <form.Field key={name} name={name}>
               {(field) => {
                 return (
-                  <OwnerInput
-                    id={`${id}-${name}`}
-                    label={label}
-                    value={field.state.value}
-                    onChange={field.handleChange}
-                    onBlur={field.handleBlur}
-                    errors={field.state.meta.errors}
-                    pending={pending}
-                    {...(name === "from" || name === "to"
-                      ? { descriptionId: `${id}-time-help` }
-                      : {})}
-                  />
+                  <Field>
+                    <FieldLabel htmlFor={`${id}-${name}-choice`}>
+                      {name === "groupId" ? "Access Group" : "Connection"}
+                    </FieldLabel>
+                    <Select
+                      value={field.state.value}
+                      disabled={pending}
+                      onValueChange={(value) => field.handleChange(value ?? "")}
+                    >
+                      <SelectTrigger
+                        id={`${id}-${name}-choice`}
+                        onBlur={field.handleBlur}
+                        className="w-full"
+                      >
+                        <SelectValue>
+                          {query.data?.find(
+                            (item) => item.id === field.state.value,
+                          )?.name ??
+                            (field.state.value || "All")}
+                        </SelectValue>
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="">All</SelectItem>
+                        {query.data?.map((item) => (
+                          <SelectItem key={item.id} value={item.id}>
+                            {item.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    {query.error && (
+                      <p role="alert">
+                        Names could not be loaded. You can filter by ID below.
+                      </p>
+                    )}
+                  </Field>
                 );
               }}
             </form.Field>
           );
         })}
-        <p
-          id={`${id}-time-help`}
-          className="text-sm text-muted-foreground sm:col-span-2"
-        >
-          Times include both endpoints, for example 2026-10-24T12:00:00Z. Leave
-          fields blank to include all retained calls.
-        </p>
+        <details className="space-y-4 sm:col-span-2">
+          <summary className="cursor-pointer text-sm text-muted-foreground">
+            Filter by ID or time
+          </summary>
+          <div className="grid gap-4 sm:grid-cols-2">
+            {fields.map(([name, label]) => {
+              return (
+                <form.Field key={name} name={name}>
+                  {(field) => {
+                    return (
+                      <OwnerInput
+                        id={`${id}-${name}`}
+                        label={label}
+                        value={field.state.value}
+                        onChange={field.handleChange}
+                        onBlur={field.handleBlur}
+                        errors={field.state.meta.errors}
+                        pending={pending}
+                        {...(name === "from" || name === "to"
+                          ? { descriptionId: `${id}-time-help` }
+                          : {})}
+                      />
+                    );
+                  }}
+                </form.Field>
+              );
+            })}
+            <p
+              id={`${id}-time-help`}
+              className="text-sm text-muted-foreground sm:col-span-2"
+            >
+              Times include both endpoints, for example 2026-10-24T12:00:00Z.
+              Leave fields blank to include all retained calls.
+            </p>
+          </div>
+        </details>
         <form.Subscribe selector={(state) => state.errors}>
           {(errors) => {
             return errors.length > 0 ? (

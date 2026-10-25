@@ -423,7 +423,7 @@ test("Owner dashboard reveals only after password proof and clears the secret wh
   const fixture = await consumerInstallation(installation);
   const group = await fixture.group("Dashboard clients");
   await page.goto(`${installation.url}/login`);
-  await page.getByLabel("Owner identifier", { exact: true }).fill(identifier);
+  await page.getByLabel("Email", { exact: true }).fill(identifier);
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await page.getByRole("link", { name: "Access Groups", exact: true }).click();
@@ -549,10 +549,13 @@ test("Owner Settings pre-registers a native OAuth client and lists its safe meta
 }) => {
   await consumerInstallation(installation);
   await page.goto(`${installation.url}/login`);
-  await page.getByLabel("Owner identifier", { exact: true }).fill(identifier);
+  await page.getByLabel("Email", { exact: true }).fill(identifier);
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await page.getByRole("link", { name: "Settings", exact: true }).click();
+  await page
+    .getByText("CLI access and advanced client setup", { exact: true })
+    .click();
   await expect(
     page.getByRole("heading", { name: "OAuth clients", exact: true }),
   ).toBeVisible();

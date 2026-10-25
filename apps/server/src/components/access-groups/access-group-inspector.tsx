@@ -1,3 +1,4 @@
+import { tryCatch } from "@patchbay/utils";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { ClientOnly } from "@tanstack/react-router";
 import { useState } from "react";
@@ -16,6 +17,7 @@ import {
 } from "../ui/dialog";
 
 export function AccessGroupInspector({ id }: { id: string }) {
+  const [copyStatus, setCopyStatus] = useState("");
   const [grantFormVersion, setGrantFormVersion] = useState(0);
   const groupQuery = useQuery(queryOptions.accessGroups.inspect(id));
   const connectionsQuery = useQuery(queryOptions.connections.list());
@@ -33,8 +35,8 @@ export function AccessGroupInspector({ id }: { id: string }) {
       <DialogHeader>
         <DialogTitle>{group?.name ?? "Access Group"}</DialogTitle>
         <DialogDescription>
-          Saved permissions over shared Connections. Each group keeps its own
-          grants.
+          Choose the connections this group can use, then share its MCP URL and
+          enrollment password with your clients.
         </DialogDescription>
       </DialogHeader>
       {groupQuery.isPending && <p role="status">Loading Access Group…</p>}
@@ -54,96 +56,15 @@ export function AccessGroupInspector({ id }: { id: string }) {
           }
         }}
       >
-        Refresh policy
+        Refresh
       </Button>
       {group && (
         <>
-          <dl className="text-sm">
-            <dt className="text-muted-foreground">Access Group ID</dt>
-            <dd className="mt-1 break-all">{group.id}</dd>
-          </dl>
-          <section className="space-y-3" aria-label="Consumer enrollment">
-            <h3 className="font-medium">Consumer enrollment</h3>
-            <ClientOnly>
-              <p className="break-all text-sm">
-                {typeof window === "undefined"
-                  ? ""
-                  : `${window.location.origin}/mcp/${id}`}
-              </p>
-            </ClientOnly>
-            <Button
-              variant="outline"
-              onClick={() => modals.pushModal("enrollmentReveal", { id })}
-            >
-              Reveal Enrollment Password
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={() => {
-                return modals.pushModal("enrollmentReveal", {
-                  id,
-                  resetGroup: {
-                    name: group.name,
-                    revision: group.revision,
-                    generation: group.generation,
-                  },
-                });
-              }}
-            >
-              Reset access
-            </Button>
-            <h3 className="font-medium">Client Authorizations</h3>
-            <p className="text-sm text-muted-foreground">
-              Labels are supplied by clients, not verified people or devices.
-            </p>
-            {authorizationsQuery.isPending && (
-              <p role="status">Loading authorizations…</p>
-            )}
-            {authorizationsQuery.error && (
-              <p role="alert">{authorizationsQuery.error.message}</p>
-            )}
-            {authorizationsQuery.data?.length === 0 && (
-              <p className="text-sm">No Client Authorizations yet.</p>
-            )}
-            <ul className="space-y-2">
-              {authorizationsQuery.data?.map((item) => {
-                return (
-                  <li key={item.id} className="rounded-lg border p-3 text-sm">
-                    <p className="font-medium">{item.label}</p>
-                    <p>
-                      {item.status} · expires{" "}
-                      {new Date(item.expiresAt).toLocaleDateString()}
-                    </p>
-                    <p className="break-all text-xs text-muted-foreground">
-                      {item.id}
-                    </p>
-                    <p className="mt-1 break-all text-xs text-muted-foreground">
-                      Client ID: {item.clientId}
-                    </p>
-                    {item.status === "active" && (
-                      <Button
-                        className="mt-2"
-                        variant="outline"
-                        onClick={() => {
-                          return alerts.pushModal("revokeClientAuthorization", {
-                            id,
-                            authorization: item,
-                          });
-                        }}
-                      >
-                        Revoke authorization
-                      </Button>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
           <section aria-label="Connection grants">
-            <h3 className="font-medium">Connection grants</h3>
+            <h3 className="font-medium">Connections</h3>
             {group.grants.length === 0 ? (
               <p className="mt-2 text-sm text-muted-foreground">
-                No Connections granted.
+                No connections added. Choose one below.
               </p>
             ) : (
               <ul className="mt-3 space-y-3">
@@ -166,9 +87,7 @@ export function AccessGroupInspector({ id }: { id: string }) {
                       <p className="mt-2 text-sm">
                         {accessModeLabels[grant.mode]}
                       </p>
-                      <p className="mt-1 break-all text-xs text-muted-foreground">
-                        {grant.connectionId}
-                      </p>
+
                       <Button
                         className="mt-3 mr-2"
                         variant="outline"
@@ -194,7 +113,7 @@ export function AccessGroupInspector({ id }: { id: string }) {
                           });
                         }}
                       >
-                        Remove grant
+                        Remove from group
                       </Button>
                     </li>
                   );
@@ -204,7 +123,7 @@ export function AccessGroupInspector({ id }: { id: string }) {
           </section>
           {connectionsQuery.error && (
             <p role="alert">
-              {connectionsQuery.error.message} Refresh policy to retry.
+              {connectionsQuery.error.message} Refresh to retry.
             </p>
           )}
           {connectionsQuery.isPending && (
@@ -233,6 +152,109 @@ export function AccessGroupInspector({ id }: { id: string }) {
           {removeGrantMutation.error && (
             <p role="alert">{removeGrantMutation.error.message}</p>
           )}
+          <section className="space-y-3" aria-label="Consumer enrollment">
+            <h3 className="font-medium">Connect a client</h3>
+            <p className="text-sm text-muted-foreground">
+              Add this MCP URL in your client. During OAuth sign-in, enter this
+              group’s enrollment password.
+            </p>
+            <p className="text-sm font-medium">MCP URL</p>
+            <ClientOnly>
+              <p className="break-all text-sm">
+                {typeof window === "undefined"
+                  ? ""
+                  : `${window.location.origin}/mcp/${id}`}
+              </p>
+            </ClientOnly>
+            <Button
+              variant="outline"
+              onClick={async () => {
+                const [error] = await tryCatch(() =>
+                  navigator.clipboard.writeText(
+                    `${window.location.origin}/mcp/${id}`,
+                  ),
+                );
+                setCopyStatus(
+                  error
+                    ? "Select and copy the MCP URL above."
+                    : "MCP URL copied.",
+                );
+              }}
+            >
+              Copy MCP URL
+            </Button>
+            <p role="status" className="text-sm">
+              {copyStatus}
+            </p>
+            <Button
+              variant="outline"
+              onClick={() => modals.pushModal("enrollmentReveal", { id })}
+            >
+              Reveal Enrollment Password
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={() => {
+                return modals.pushModal("enrollmentReveal", {
+                  id,
+                  resetGroup: {
+                    name: group.name,
+                    revision: group.revision,
+                    generation: group.generation,
+                  },
+                });
+              }}
+            >
+              Reset access
+            </Button>
+            <h3 className="font-medium">Connected clients</h3>
+            <p className="text-sm text-muted-foreground">
+              Labels are supplied by clients, not verified people or devices.
+            </p>
+            {authorizationsQuery.isPending && (
+              <p role="status">Loading authorizations…</p>
+            )}
+            {authorizationsQuery.error && (
+              <p role="alert">{authorizationsQuery.error.message}</p>
+            )}
+            {authorizationsQuery.data?.length === 0 && (
+              <p className="text-sm">No clients connected yet.</p>
+            )}
+            <ul className="space-y-2">
+              {authorizationsQuery.data?.map((item) => {
+                return (
+                  <li key={item.id} className="rounded-lg border p-3 text-sm">
+                    <p className="font-medium">{item.label}</p>
+                    <p>
+                      {item.status} · expires{" "}
+                      {new Date(item.expiresAt).toLocaleDateString()}
+                    </p>
+                    <details className="mt-2 text-xs text-muted-foreground">
+                      <summary className="cursor-pointer">
+                        Client details
+                      </summary>
+                      <p className="break-all">{item.id}</p>
+                      <p className="break-all">Client ID: {item.clientId}</p>
+                    </details>
+                    {item.status === "active" && (
+                      <Button
+                        className="mt-2"
+                        variant="outline"
+                        onClick={() => {
+                          return alerts.pushModal("revokeClientAuthorization", {
+                            id,
+                            authorization: item,
+                          });
+                        }}
+                      >
+                        Revoke authorization
+                      </Button>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
           <DialogFooter className="flex-wrap">
             <Button
               variant="destructive"

@@ -788,21 +788,12 @@ test("Owner sees Notion prerequisites and safe copy guidance before entering a t
         };
       }),
     );
-    await page.goto(`${installation.url}/catalog`);
-    const catalog = await fetch(
-      `${installation.url}/api/management/v1/catalog`,
-      { headers: app.headers },
-    );
-    const listing = await catalog.json();
-    const bundled = listing.providers.find(
-      (entry: { origin: string; providerId: string }) =>
-        entry.origin === "bundled" && entry.providerId === "notion",
-    );
+    await page.goto(`${installation.url}/connections`);
     await page
-      .getByRole("article")
-      .filter({ hasText: bundled.digest })
-      .getByRole("button", { name: "Create Connection", exact: true })
+      .getByRole("button", { name: "Add Connection", exact: true })
       .click();
+    await page.getByRole("button", { name: /^Notion/ }).click();
+    await page.getByText("Setup help", { exact: true }).click();
     await page
       .getByRole("button", { name: "Show setup guidance", exact: true })
       .click();
@@ -844,18 +835,11 @@ test("Owner sees Notion prerequisites and safe copy guidance before entering a t
     });
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.getByLabel("Connection name").fill("Notion Work");
-    await page.getByLabel("Account decision").fill("Work workspace unverified");
-    await page.getByLabel("Resource decision").fill("Work page roots");
-    const credential = page.getByLabel(
-      "Credential (protected input; optional for no auth or OAuth)",
-      { exact: true },
-    );
+    const credential = page.getByLabel("Integration token", { exact: true });
     await credential.fill("notion-browser-token-canary");
-    await page
-      .getByRole("button", { name: "Review creation", exact: true })
-      .click();
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
     await expect(
-      page.getByRole("button", { name: "Confirm creation", exact: true }),
+      page.getByRole("button", { name: "Add connection", exact: true }),
     ).toBeVisible();
     const promptAfterCredentialEntry = await prompt.inputValue();
     expect(promptAfterCredentialEntry).not.toContain(
@@ -872,7 +856,7 @@ test("Owner sees Notion prerequisites and safe copy guidance before entering a t
       }
     });
     await page
-      .getByRole("button", { name: "Confirm creation", exact: true })
+      .getByRole("button", { name: "Add connection", exact: true })
       .click();
     await expect(page.getByRole("alert")).toBeVisible();
     await expect(page.getByLabel("Connection name")).toHaveValue("Notion Work");
@@ -894,9 +878,24 @@ test("Owner sees Notion prerequisites and safe copy guidance before entering a t
     ).toBe(true);
     await page.unroute("**/*");
     await page
-      .getByRole("button", { name: "Confirm creation", exact: true })
+      .getByRole("button", { name: "Add connection", exact: true })
       .click();
-    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: "Update token", exact: true }),
+    ).toBeVisible();
+    await page
+      .getByRole("button", { name: "Update token", exact: true })
+      .click();
+    await page
+      .getByLabel("New token", { exact: true })
+      .fill("notion-replacement-token-canary");
+    await page
+      .getByRole("button", { name: "Save Connection", exact: true })
+      .click();
+    await expect(page.getByRole("dialog")).toContainText("Notion Work");
+    await expect(page.getByRole("dialog")).not.toContainText(
+      "notion-replacement-token-canary",
+    );
   } finally {
     await app.server.stop();
   }

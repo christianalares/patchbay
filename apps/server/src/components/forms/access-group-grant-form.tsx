@@ -53,8 +53,8 @@ export function AccessGroupGrantForm({
             return (
               <p className="text-sm text-muted-foreground">
                 {connections.length === 0
-                  ? "Add a Connection to the shared catalog before granting it here."
-                  : "Every current Connection is granted to this group."}
+                  ? "Add a connection on the Connections page first."
+                  : "This group has access to all your connections."}
               </p>
             );
           }
@@ -78,7 +78,7 @@ export function AccessGroupGrantForm({
                     return (
                       <Field data-invalid={field.state.meta.errors.length > 0}>
                         <FieldLabel htmlFor={`${id}-connection`}>
-                          Connection to grant
+                          Add a connection
                         </FieldLabel>
                         <Select
                           value={field.state.value}
@@ -96,7 +96,7 @@ export function AccessGroupGrantForm({
                             aria-invalid={field.state.meta.errors.length > 0}
                             aria-describedby={`${id}-help ${id}-error`}
                           >
-                            <SelectValue placeholder="Choose a shared Connection">
+                            <SelectValue placeholder="Choose a connection">
                               {selected
                                 ? `${selected.name} · ${selected.providerName}`
                                 : undefined}

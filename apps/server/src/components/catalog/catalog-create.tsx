@@ -15,9 +15,11 @@ import { CatalogGuidance } from "./catalog-guidance";
 export function CatalogCreate({
   provider,
   setupId,
+  simple = false,
 }: {
   provider: QueryOutput["catalog"]["browse"]["providers"][number];
   setupId: string;
+  simple?: boolean;
 }) {
   const preview = useMutation(mutationOptions.catalog.createPreview());
   const create = useMutation(mutationOptions.catalog.create());
@@ -27,55 +29,84 @@ export function CatalogCreate({
   return (
     <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
       <DialogHeader>
-        <DialogTitle>Create from {provider.name}</DialogTitle>
+        <DialogTitle>
+          {simple ? "Connect" : "Create from"} {provider.name}
+        </DialogTitle>
         <DialogDescription>
-          Review this immutable revision, exact destination, network and
-          account/resource decisions. Account labels are unverified.{" "}
-          {authentication === "oauth-code"
-            ? "OAuth requires app setup and explicit consent."
-            : "Review provider capabilities and content grants before adding this Connection."}
+          {simple
+            ? authentication === "oauth-code"
+              ? "Add this connection, then set up the app and sign in to your account."
+              : "Paste your integration token. Only resources shared with the integration will be available."
+            : "Review the destination and account access before creating this connection."}
         </DialogDescription>
       </DialogHeader>
-      <p className="break-all text-xs">
-        {provider.origin} / {provider.providerId} / r{provider.revision}
-        <br />
-        {provider.digest}
-      </p>
-      {authentication !== "oauth-code" && (
-        <CatalogGuidance
-          input={{
-            origin: provider.origin,
-            providerId: provider.providerId,
-            revision: provider.revision,
-            digest: provider.digest,
-            setupId,
+      {simple && provider.providerId === "notion" && (
+        <p className="text-sm text-muted-foreground">
+          Create an internal integration in Notion, copy its token, and share
+          the pages you want to use with that integration.
+        </p>
+      )}
+      {(!simple || authentication !== "oauth-code") && (
+        <details>
+          <summary className="cursor-pointer text-sm">Setup help</summary>
+          <CatalogGuidance
+            input={{
+              origin: provider.origin,
+              providerId: provider.providerId,
+              revision: provider.revision,
+              digest: provider.digest,
+              setupId,
+            }}
+          />
+        </details>
+      )}
+      <div hidden={simple && !!preview.data}>
+        <CatalogCreateForm
+          id="catalog-create"
+          simple={simple}
+          providerName={provider.name}
+          authentication={authentication}
+          stale={provider.stale}
+          bundled={provider.origin === "bundled"}
+          pending={preview.isPending || create.isPending}
+          error={preview.error?.message ?? create.error?.message}
+          onSubmit={({ secret, ...input }) => {
+            preview.mutate({
+              ...input,
+              ...(secret ? { secret } : {}),
+              origin: provider.origin,
+              providerId: provider.providerId,
+              revision: provider.revision,
+              digest: provider.digest,
+              setupId,
+            });
           }}
         />
-      )}
-      <CatalogCreateForm
-        id="catalog-create"
-        pending={preview.isPending || create.isPending}
-        error={preview.error?.message ?? create.error?.message}
-        onSubmit={({ secret, ...input }) => {
-          preview.mutate({
-            ...input,
-            ...(secret ? { secret } : {}),
-            origin: provider.origin,
-            providerId: provider.providerId,
-            revision: provider.revision,
-            digest: provider.digest,
-            setupId,
-          });
-        }}
-      />
+      </div>
       {preview.data && (
         <section className="space-y-2 rounded border p-3 text-sm">
-          <h3>Reviewed creation</h3>
-          <p className="break-all">{preview.data.resolved.endpoint}</p>
-          <pre className="max-h-52 overflow-auto whitespace-pre-wrap break-all text-xs">
-            {JSON.stringify(preview.data.resolved, null, 2)}
-          </pre>
-          <p>Provider reference is untrusted setup data.</p>
+          <h3 className="font-medium">Ready to connect {provider.name}</h3>
+          <p>{preview.variables?.name}</p>
+          <p className="break-all text-muted-foreground">
+            {preview.data.resolved.endpoint}
+          </p>
+          <p className="text-muted-foreground">
+            {authentication === "oauth-code"
+              ? "You will sign in after adding this connection."
+              : "Your token will be stored securely."}
+          </p>
+          {simple && (
+            <Button
+              variant="outline"
+              disabled={create.isPending}
+              onClick={() => {
+                preview.reset();
+                create.reset();
+              }}
+            >
+              Edit details
+            </Button>
+          )}
           {preview.data.resolved.credential.type === "oauth" &&
             preview.data.guidance.prerequisites.map((item) => {
               return <p key={item.id}>{item.text}</p>;
@@ -86,6 +117,9 @@ export function CatalogCreate({
             })}
         </section>
       )}
+      {simple && preview.data && create.error && (
+        <p role="alert">{create.error.message}</p>
+      )}
       <DialogFooter>
         <Button
           variant="outline"
@@ -94,13 +128,19 @@ export function CatalogCreate({
         >
           Cancel
         </Button>
-        <Button
-          type="submit"
-          form="catalog-create"
-          disabled={preview.isPending || create.isPending}
-        >
-          Review creation
-        </Button>
+        {(!simple || !preview.data) && (
+          <Button
+            type="submit"
+            form="catalog-create"
+            disabled={preview.isPending || create.isPending}
+          >
+            {preview.isPending
+              ? "Checking…"
+              : simple
+                ? "Continue"
+                : "Review creation"}
+          </Button>
+        )}
         {preview.data && (
           <Button
             disabled={create.isPending}
@@ -111,12 +151,29 @@ export function CatalogCreate({
                     ...preview.variables,
                     confirmation: preview.data.confirmation,
                   },
-                  { onSuccess: () => modals.popModal() },
+                  {
+                    onSuccess: (connection) => {
+                      if (simple) {
+                        modals.replaceWithModal(
+                          authentication === "oauth-code"
+                            ? "upstreamOAuth"
+                            : "connectionInspector",
+                          { id: connection.id },
+                        );
+                      } else {
+                        modals.popModal();
+                      }
+                    },
+                  },
                 );
               }
             }}
           >
-            Confirm creation
+            {create.isPending
+              ? "Connecting…"
+              : simple
+                ? "Add connection"
+                : "Confirm creation"}
           </Button>
         )}
       </DialogFooter>

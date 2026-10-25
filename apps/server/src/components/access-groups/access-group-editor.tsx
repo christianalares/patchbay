@@ -35,7 +35,7 @@ export function AccessGroupEditor({
         <DialogDescription>
           {group
             ? "Change its display name. Its ID and saved grants stay the same."
-            : "Create a policy, then grant Connections from the shared catalog."}
+            : "Give the group a name, then choose which connections it can use."}
         </DialogDescription>
       </DialogHeader>
       <AccessGroupForm

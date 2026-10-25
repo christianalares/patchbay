@@ -20,7 +20,8 @@ function AccessGroups() {
             Access Groups
           </h1>
           <p className="mt-3 text-muted-foreground">
-            Independent policies over the installation’s shared Connections.
+            Choose which connections each group can use. Every group has its own
+            MCP URL and enrollment password.
           </p>
         </div>
         <Button
@@ -57,7 +58,7 @@ function AccessGroups() {
               <CardContent>
                 <h2 className="font-medium">No Access Groups yet</h2>
                 <p className="mt-2 text-sm text-muted-foreground">
-                  Create a group and explicitly grant its Connections.
+                  Create a group, then choose the connections it can use.
                 </p>
               </CardContent>
             </Card>
@@ -69,10 +70,7 @@ function AccessGroups() {
                     <div className="min-w-0">
                       <h2 className="font-medium">{group.name}</h2>
                       <p className="mt-1 text-sm text-muted-foreground">
-                        {group.grants.length} Connection grants
-                      </p>
-                      <p className="mt-2 break-all text-xs text-muted-foreground">
-                        {group.id}
+                        {group.grants.length} connections
                       </p>
                     </div>
                     <Button
@@ -84,7 +82,7 @@ function AccessGroups() {
                         });
                       }}
                     >
-                      Inspect
+                      Manage
                       <Icon name="arrowRight" />
                     </Button>
                   </CardContent>

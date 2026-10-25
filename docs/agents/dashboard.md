@@ -1,5 +1,26 @@
 # Dashboard conventions
 
+## Everyday workflows
+
+The main dashboard follows Connections, Access Groups, and Activity. Connections
+lists saved apps and MCP servers; Add connection offers the available apps and a
+separate Add MCP server form for a URL and optional authentication header or
+token. Keep protocol and internal-network controls in advanced settings. Provider
+Catalog administration and source configuration belong to the CLI; the old
+`/catalog` dashboard URL redirects to Connections.
+
+An Access Group leads with its connections and permissions, followed by its MCP
+URL, Enrollment Password, and connected clients. Explain that the password is
+entered during client OAuth enrollment. Keep technical IDs in expandable details.
+Activity is a compact call log with optional filters and expandable diagnostics.
+Settings leads with email/password management, with CLI, client-registration, and
+backup controls collapsed. Required recovery actions remain visible.
+
+Use **Email** for the Owner's login field. The shared contracts and persisted
+identifier remain unchanged. Provide direct token replacement for static app
+credentials and client ID/secret fields for bundled Google app setup; raw OAuth
+configuration belongs in advanced setup.
+
 ## Components and styling
 
 Use TanStack Start with React, Tailwind, and shadcn components built on Base UI. Mira is the starting preset; the reviewed Kodiak baseline uses preset `b1tM29wmY`. Final visual tuning remains a separate design decision.

@@ -402,7 +402,7 @@ test("catalog quarantines OAuth recipes outside the installed fixed-parameter pr
   }
 });
 
-test("dashboard import clears protected content after Owner authority is revoked", async ({
+test("app setup clears protected content after Owner authority is revoked", async ({
   installation,
   page,
 }) => {
@@ -418,24 +418,21 @@ test("dashboard import clears protected content after Owner authority is revoked
         };
       }),
     );
-    await page.goto(`${installation.url}/catalog`);
+    await page.goto(`${installation.url}/connections`);
     await page
-      .getByRole("button", { name: "Import local definition", exact: true })
+      .getByRole("button", { name: "Add Connection", exact: true })
       .click();
-    await page
-      .getByLabel("Complete Provider Definition JSON")
-      .fill(JSON.stringify(definition()));
+    await page.getByRole("button", { name: /^Notion/ }).click();
+    await page.getByLabel("Integration token").fill("revoked-token-canary");
     const revoked = await fetch(
       `${installation.url}/api/management/v1/owner/logout-all`,
       { method: "POST", headers: runtime.headers },
     );
     expect(revoked.status).toBe(200);
-    await page
-      .getByRole("button", { name: "Import definition", exact: true })
-      .click();
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
     await expect(page).toHaveURL(`${installation.url}/login`);
     await expect(
-      page.getByRole("heading", { name: "Provider Catalog", exact: true }),
+      page.getByRole("heading", { name: "Connections", exact: true }),
     ).toHaveCount(0);
   } finally {
     await runtime.server.stop();
@@ -990,46 +987,32 @@ test("remote profile CLI and hydrated dashboard browse and create the same pinne
         };
       }),
     );
-    await page.goto(`${installation.url}/catalog`);
-    await expect(
-      page.getByRole("heading", { name: "Provider Catalog", exact: true }),
-    ).toBeVisible();
-    await expect(
-      page.getByText(provider.digest, { exact: true }),
-    ).toBeVisible();
-    await page
-      .getByRole("button", { name: "Import local definition", exact: true })
-      .click();
     const invalidDocument =
       '{"schemaVersion":1,"script":"private-payload-canary"}';
+    const invalidPath = join(installation.directory, "invalid-provider.json");
+    await writeFile(invalidPath, invalidDocument);
+    const rejected = await command(["import", "--document", invalidPath]);
+    expect(rejected.code).not.toBe(0);
+    expect(rejected.stderr).not.toContain("private-payload-canary");
+    await page.goto(`${installation.url}/connections`);
     await page
-      .getByLabel("Complete Provider Definition JSON")
-      .fill(invalidDocument);
-    await page
-      .getByRole("button", { name: "Import definition", exact: true })
+      .getByRole("button", { name: "Add Connection", exact: true })
       .click();
-    await expect(page.getByRole("alert")).toContainText(
-      "Unsupported definition schema or setup",
-    );
-    await expect(
-      page.getByLabel("Complete Provider Definition JSON"),
-    ).toHaveValue(invalidDocument);
-    await page.getByRole("button", { name: "Cancel", exact: true }).click();
-    await page
-      .locator("article")
-      .filter({ has: page.getByText(provider.digest, { exact: true }) })
-      .getByRole("button", { name: "Create Connection", exact: true })
-      .click();
+    await page.getByRole("button", { name: /^Example Notes/ }).click();
     await page.getByLabel("Connection name").fill("Browser account");
-    await page.getByLabel("Account decision").fill("Unverified account");
+    await page.getByLabel("Account or workspace").fill("Unverified account");
     await page
-      .getByLabel("Resource decision")
+      .getByLabel("Pages or resources to share")
       .fill("All provider-granted resources");
-    await page.getByRole("button", { name: "Review creation" }).click();
+    await page.getByRole("button", { name: "Continue" }).click();
     await expect(
       page.getByText("https://notes.example/mcp", { exact: true }),
     ).toBeVisible();
-    await page.getByRole("button", { name: "Confirm creation" }).click();
+    await page.getByRole("button", { name: "Add connection" }).click();
+    await expect(
+      page.getByRole("button", { name: "Test connection", exact: true }),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog")).toHaveCount(0);
     const connections = await fetch(
       `${installation.url}/api/management/v1/connections`,
@@ -1048,7 +1031,7 @@ test("remote profile CLI and hydrated dashboard browse and create the same pinne
     ]) {
       await page.setViewportSize(viewport);
       await expect(
-        page.getByRole("heading", { name: "Provider Catalog", exact: true }),
+        page.getByRole("heading", { name: "Connections", exact: true }),
       ).toBeVisible();
       const catalogResponse = await page.evaluate(
         () => document.documentElement.scrollWidth <= innerWidth,

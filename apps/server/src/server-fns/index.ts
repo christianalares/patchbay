@@ -116,6 +116,9 @@ export const inputValidators = {
     changeOwner: ownerChangeSchema,
   },
   connections: {
+    googleAppForm: upstreamOAuthConfigureSchema.shape.setup
+      .pick({ clientId: true, clientSecret: true })
+      .required(),
     oauthForm: upstreamOAuthFormSchema,
     configureOAuth: upstreamOAuthConfigureSchema,
     create: connectionSettingsSchema,

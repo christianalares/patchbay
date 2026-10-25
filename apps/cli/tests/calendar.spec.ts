@@ -614,7 +614,7 @@ test("fresh Calendar grant without refresh material reports its access-only limi
       .getByRole("button", { name: "Inspect Calendar Work", exact: true })
       .click();
     await page
-      .getByRole("button", { name: "Manage upstream OAuth", exact: true })
+      .getByRole("button", { name: "Sign in / reconnect", exact: true })
       .click();
     await expect(
       page.getByRole("paragraph").filter({
@@ -821,35 +821,28 @@ test("Owner opens the selected Calendar app recipe before entering secrets and r
   const h = await calendarHarness(installation);
   try {
     await h.signInOwner(page);
-    await page.goto(`${installation.url}/catalog`);
+    await page.goto(`${installation.url}/connections`);
     await page
-      .getByRole("article")
-      .filter({ hasText: h.released.digest })
-      .getByRole("button", { name: "Create Connection", exact: true })
+      .getByRole("button", { name: "Add Connection", exact: true })
       .click();
+    await page.getByRole("button", { name: "Calendar", exact: true }).click();
     await page
       .getByLabel("Connection name", { exact: true })
       .fill("Calendar Work");
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
     await page
-      .getByLabel("Account decision", { exact: true })
-      .fill("Unverified intended account");
-    await page
-      .getByLabel("Resource decision", { exact: true })
-      .fill("Account-accessible calendars; no per-calendar consent");
-    await page
-      .getByRole("button", { name: "Review creation", exact: true })
+      .getByRole("button", { name: "Add connection", exact: true })
       .click();
+    await expect(
+      page.getByLabel("Google client ID", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByLabel("Google client secret", { exact: true }),
+    ).toBeVisible();
     await page
-      .getByRole("button", { name: "Confirm creation", exact: true })
+      .getByText("Setup help and account details", { exact: true })
       .click();
-    await expect(page.getByRole("dialog")).toHaveCount(0);
-    await page.goto(`${installation.url}/connections`);
-    await page
-      .getByRole("button", { name: "Inspect Calendar Work", exact: true })
-      .click();
-    await page
-      .getByRole("button", { name: "Manage upstream OAuth", exact: true })
-      .click();
+    await page.getByText("Advanced OAuth setup", { exact: true }).click();
     const input = page.getByLabel("OAuth app setup JSON");
     const draftJson = await input.inputValue();
     const draft = JSON.parse(draftJson);
@@ -904,7 +897,7 @@ test("Owner opens the selected Calendar app recipe before entering secrets and r
     h.upstream.oauth.controls.metadataMode = "issuer";
     await input.fill(failed);
     await page
-      .getByRole("button", { name: "Save app setup", exact: true })
+      .getByRole("button", { name: "Save advanced app setup", exact: true })
       .click();
     await expect(page.getByRole("alert").first()).toBeVisible();
     await expect(input).toHaveValue(failed);

@@ -74,13 +74,13 @@ test("a private bootstrap code enables browser setup, preserves failed input and
   await server.ready();
   await page.goto(`${installation.url}/setup`);
   await page.getByLabel("Setup code", { exact: true }).fill("pb_setup_wrong");
-  await page.getByLabel("Owner identifier", { exact: true }).fill(identifier);
+  await page.getByLabel("Email", { exact: true }).fill(identifier);
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Create Owner" }).click();
   await expect(page.getByRole("alert")).toContainText("invalid or expired");
-  await expect(
-    page.getByLabel("Owner identifier", { exact: true }),
-  ).toHaveValue(identifier);
+  await expect(page.getByLabel("Email", { exact: true })).toHaveValue(
+    identifier,
+  );
   await expect(page.getByLabel("Password", { exact: true })).toHaveValue(
     password,
   );
@@ -112,7 +112,7 @@ test("anonymous dashboard redirects, failed login retains fields and browser sig
   await expect(
     page.getByRole("heading", { name: "Connections", exact: true }),
   ).toHaveCount(0);
-  await page.getByLabel("Owner identifier", { exact: true }).fill(identifier);
+  await page.getByLabel("Email", { exact: true }).fill(identifier);
   await page
     .getByLabel("Password", { exact: true })
     .fill("wrong password retained");
@@ -123,9 +123,9 @@ test("anonymous dashboard redirects, failed login retains fields and browser sig
   await expect(page.getByLabel("Password", { exact: true })).toHaveValue(
     "wrong password retained",
   );
-  await expect(
-    page.getByLabel("Owner identifier", { exact: true }),
-  ).toHaveValue(identifier);
+  await expect(page.getByLabel("Email", { exact: true })).toHaveValue(
+    identifier,
+  );
   await page.getByLabel("Password", { exact: true }).fill(password);
   const ownerRead = page.waitForRequest((request) => {
     return request.url().includes("/_serverFn/") && request.method() === "GET";
@@ -624,7 +624,7 @@ test("direct Start setup calls retain their own same-origin and custom-header pr
   await server.ready();
   await page.goto(`${installation.url}/setup`);
   await page.getByLabel("Setup code", { exact: true }).fill("wrong-code");
-  await page.getByLabel("Owner identifier", { exact: true }).fill(identifier);
+  await page.getByLabel("Email", { exact: true }).fill(identifier);
   await page.getByLabel("Password", { exact: true }).fill(password);
   const sent = page.waitForRequest((request) => {
     return request.url().includes("/_serverFn/") && request.method() === "POST";

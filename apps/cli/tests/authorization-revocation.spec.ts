@@ -589,7 +589,7 @@ test("dashboard confirms the exact grant and retains its selection on a failed r
   try {
     const other = await h.client.enroll(page, h.group.resource);
     await page.goto(`${installation.url}/login`);
-    await page.getByLabel("Owner identifier", { exact: true }).fill(identifier);
+    await page.getByLabel("Email", { exact: true }).fill(identifier);
     await page.getByLabel("Password", { exact: true }).fill(password);
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
     await page

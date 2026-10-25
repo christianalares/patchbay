@@ -621,7 +621,7 @@ test("dashboard Activity shows escaped call metadata and retains failed filters 
     await h.call();
     const denied = await h.call({ arguments: { query: 1 } });
     await page.goto(`${installation.url}/login`);
-    await page.getByLabel("Owner identifier", { exact: true }).fill(identifier);
+    await page.getByLabel("Email", { exact: true }).fill(identifier);
     await page.getByLabel("Password", { exact: true }).fill(password);
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
     await expect(
@@ -645,6 +645,8 @@ test("dashboard Activity shows escaped call metadata and retains failed filters 
     await expect(
       page.getByText("Activity client <script>", { exact: false }).first(),
     ).toBeVisible();
+    await page.getByText("Filters", { exact: true }).click();
+    await page.getByText("Filter by ID or time", { exact: true }).click();
     await page
       .getByLabel("Correlation ID", { exact: true })
       .fill(denied.error.data.correlationId);

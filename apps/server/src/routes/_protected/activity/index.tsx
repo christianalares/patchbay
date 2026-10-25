@@ -30,24 +30,26 @@ function Activity() {
     <main className="min-w-0">
       <h1 className="text-3xl font-semibold tracking-tight">Activity</h1>
       <p className="mt-3 mb-6 text-muted-foreground">
-        Call metadata retained for 30 days. Client labels are self-reported.
-        Labels describe the call time; older records may show only IDs.
-        Arguments, results and error bodies are excluded.
+        Recent tool calls, kept for 30 days. Request and response contents are
+        private.
       </p>
-      <ActivityFilterForm
-        id="activity-filters"
-        defaults={defaults}
-        pending={activityQuery.isFetching}
-        onSubmit={(input) => {
-          const parsed = inputValidators.activity.filters.parse(input);
-          setFilters(parsed);
-          setCursor(undefined);
-          setPrevious([]);
-          if (JSON.stringify(parsed) === JSON.stringify(filters) && !cursor) {
-            void activityQuery.refetch();
-          }
-        }}
-      />
+      <details className="mb-6 rounded-lg border p-4">
+        <summary className="cursor-pointer font-medium">Filters</summary>
+        <ActivityFilterForm
+          id="activity-filters"
+          defaults={defaults}
+          pending={activityQuery.isFetching}
+          onSubmit={(input) => {
+            const parsed = inputValidators.activity.filters.parse(input);
+            setFilters(parsed);
+            setCursor(undefined);
+            setPrevious([]);
+            if (JSON.stringify(parsed) === JSON.stringify(filters) && !cursor) {
+              void activityQuery.refetch();
+            }
+          }}
+        />
+      </details>
       <div className="my-5 flex flex-wrap gap-3">
         <Button
           variant="outline"
@@ -79,55 +81,49 @@ function Activity() {
               >
                 <div className="flex flex-wrap justify-between gap-2">
                   <time dateTime={new Date(item.startedAt).toISOString()}>
-                    {new Date(item.startedAt).toISOString()}
+                    {new Date(item.startedAt).toLocaleString()}
                   </time>
                   <strong>{item.outcome}</strong>
                   <span>{item.durationMs} ms</span>
                 </div>
-                <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
-                  <div>
-                    <dt className="text-muted-foreground">Access Group</dt>
-                    <dd>
-                      {item.groupName ?? "Label unavailable"}
-                      <span className="block break-all text-xs">
-                        {item.groupId}
-                      </span>
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-muted-foreground">
-                      Client Authorization · self-reported label
-                    </dt>
-                    <dd>
-                      {item.clientLabel ?? "Label unavailable"}
-                      <span className="block break-all text-xs">
-                        {item.authorizationId}
-                      </span>
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-muted-foreground">Connection</dt>
-                    <dd>
-                      {item.connectionName ?? "Label unavailable"}
-                      <span className="block break-all text-xs">
-                        {item.connectionId ?? "Unavailable"}
-                      </span>
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-muted-foreground">Tool</dt>
-                    <dd>
-                      {item.toolName ?? "Label unavailable"}
-                      <span className="block break-all text-xs">
-                        {item.toolId ?? "Unavailable"}
-                      </span>
-                    </dd>
-                  </div>
-                </dl>
-                <p className="mt-3 break-all text-xs text-muted-foreground">
-                  Correlation ID: {item.id}
-                  {item.code ? ` · ${item.code}` : ""}
+                <p className="mt-2 font-medium">
+                  {item.connectionName ?? "Unknown connection"} ·{" "}
+                  {item.toolName ?? "Unknown tool"}
                 </p>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  {item.groupName ?? "Unknown group"} ·{" "}
+                  {item.clientLabel ?? "Unknown client"}
+                </p>
+                {item.code && <p className="mt-2 text-sm">{item.code}</p>}
+                <details className="mt-3 text-xs text-muted-foreground">
+                  <summary className="cursor-pointer">Details</summary>
+                  <dl className="mt-2 grid gap-2 break-all">
+                    <div>
+                      <dt>Access Group ID</dt>
+                      <dd>{item.groupId}</dd>
+                    </div>
+                    <div>
+                      <dt>Client Authorization ID</dt>
+                      <dd>{item.authorizationId}</dd>
+                    </div>
+                    <div>
+                      <dt>Connection ID</dt>
+                      <dd>{item.connectionId ?? "Unavailable"}</dd>
+                    </div>
+                    <div>
+                      <dt>Tool ID</dt>
+                      <dd>{item.toolId ?? "Unavailable"}</dd>
+                    </div>
+                    <div>
+                      <dt>Correlation ID</dt>
+                      <dd>{item.id}</dd>
+                    </div>
+                  </dl>
+                  <p className="mt-2">
+                    Client labels are supplied by clients. Names reflect the
+                    time of the call.
+                  </p>
+                </details>
                 {item.mayHaveExecuted && (
                   <p className="mt-2 text-sm">
                     This call may have executed. Inspect provider state before

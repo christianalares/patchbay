@@ -42,8 +42,8 @@ function OwnerSetup() {
       <Card className="mt-6">
         <CardContent className="space-y-5">
           <p className="text-sm text-muted-foreground">
-            Use an email-shaped identifier and a password of 15–128 characters.
-            No email is sent.
+            Use your email and a password of 15–128 characters. No email is
+            sent.
           </p>
           <OwnerSetupForm
             id="owner-setup"

@@ -57,7 +57,7 @@ export function OwnerSetupForm({
               return (
                 <OwnerInput
                   id={`${id}-identifier`}
-                  label="Owner identifier"
+                  label="Email"
                   type="email"
                   value={field.state.value}
                   onChange={field.handleChange}

@@ -47,25 +47,28 @@ function ProtectedLayout() {
         </Link>
         <nav className="flex flex-wrap items-center gap-4">
           <Link to="/connections">Connections</Link>
-          <Link to="/catalog">Provider Catalog</Link>
           <Link to="/access-groups">Access Groups</Link>
           <Link to="/activity">Activity</Link>
-          <Link to="/settings">Settings</Link>
         </nav>
-        <Button
-          variant="outline"
-          disabled={logoutOwnerMutation.isPending}
-          onClick={() => {
-            return logoutOwnerMutation.mutate(undefined, {
-              onSuccess: () => {
-                void navigate({ to: "/login" });
-              },
-            });
-          }}
-        >
-          <Icon name="logout" />
-          {logoutOwnerMutation.isPending ? "Signing out…" : "Sign out"}
-        </Button>
+        <div className="flex items-center gap-4">
+          <Link to="/settings" className="text-sm text-muted-foreground">
+            Settings
+          </Link>
+          <Button
+            variant="outline"
+            disabled={logoutOwnerMutation.isPending}
+            onClick={() => {
+              return logoutOwnerMutation.mutate(undefined, {
+                onSuccess: () => {
+                  void navigate({ to: "/login" });
+                },
+              });
+            }}
+          >
+            <Icon name="logout" />
+            {logoutOwnerMutation.isPending ? "Signing out…" : "Sign out"}
+          </Button>
+        </div>
       </header>
       {logoutOwnerMutation.error && (
         <p role="alert" className="mb-5 text-destructive">

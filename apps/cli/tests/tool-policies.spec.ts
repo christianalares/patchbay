@@ -9,7 +9,7 @@ import { upstreamFixture } from "./upstream.js";
 
 async function openOwnerPolicyGroup(page: Page, url: string) {
   await page.goto(`${url}/login`);
-  await page.getByLabel("Owner identifier", { exact: true }).fill(identifier);
+  await page.getByLabel("Email", { exact: true }).fill(identifier);
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await page.getByRole("link", { name: "Access Groups", exact: true }).click();
@@ -1430,7 +1430,7 @@ for (const [mode, label] of [
       expect(probed.status).toBe(200);
       const target = probed.body.tools[0];
       await openOwnerPolicyGroup(page, installation.url);
-      await page.getByLabel("Connection to grant", { exact: true }).click();
+      await page.getByLabel("Add a connection", { exact: true }).click();
       await page
         .getByRole("option", { name: "Private · Memories", exact: true })
         .click();
@@ -1616,7 +1616,7 @@ test("background refresh retains a failed initial restricted grant and its stale
     });
     expect(created.status).toBe(200);
     await openOwnerPolicyGroup(page, installation.url);
-    await page.getByLabel("Connection to grant", { exact: true }).click();
+    await page.getByLabel("Add a connection", { exact: true }).click();
     await page
       .getByRole("option", { name: "Private · Memories", exact: true })
       .click();
@@ -1640,7 +1640,7 @@ test("background refresh retains a failed initial restricted grant and its stale
       "Read-only",
     );
     await expect(
-      page.getByLabel("Connection to grant", { exact: true }),
+      page.getByLabel("Add a connection", { exact: true }),
     ).toContainText("Private");
     await expect(page.getByRole("alert")).toContainText("Refresh");
     await page
@@ -1668,14 +1668,12 @@ test("background refresh retains a failed initial restricted grant and its stale
       "Read-only",
     );
     await expect(
-      page.getByLabel("Connection to grant", { exact: true }),
+      page.getByLabel("Add a connection", { exact: true }),
     ).toContainText("Private");
     await expect(page.getByRole("alert")).toContainText("Refresh");
-    await page
-      .getByRole("button", { name: "Refresh policy", exact: true })
-      .click();
+    await page.getByRole("button", { name: "Refresh", exact: true }).click();
     await expect(
-      page.getByText("Every current Connection is granted to this group.", {
+      page.getByText("This group has access to all your connections.", {
         exact: true,
       }),
     ).toBeVisible();

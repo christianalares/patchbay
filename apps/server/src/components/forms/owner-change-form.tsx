@@ -41,7 +41,7 @@ export function OwnerChangeForm({
               return (
                 <OwnerInput
                   id={`${id}-identifier`}
-                  label="Owner identifier"
+                  label="Email"
                   type="email"
                   pending={pending}
                   value={field.state.value}

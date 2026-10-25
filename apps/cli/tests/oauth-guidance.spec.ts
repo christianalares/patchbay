@@ -231,11 +231,11 @@ test("Owner browser previews and actually copies inert guidance while failed set
       origin: installation.url,
     });
     await page.goto(`${installation.url}/login`);
-    await page.getByLabel("Owner identifier").fill(identifier);
+    await page.getByLabel("Email").fill(identifier);
     await page.getByLabel("Password", { exact: true }).fill(password);
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
     await page.getByRole("button", { name: "Inspect Guided account" }).click();
-    await page.getByRole("button", { name: "Manage upstream OAuth" }).click();
+    await page.getByRole("button", { name: "Sign in / reconnect" }).click();
     const input = page.getByLabel("OAuth app setup JSON");
     const selected = draft(upstream);
     const externalRequests: string[] = [];

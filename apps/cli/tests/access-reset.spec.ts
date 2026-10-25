@@ -364,7 +364,7 @@ test("dashboard confirms reset effects, retains a failed Owner password, and rev
   const h = await resetHarness(installation, page);
   try {
     await page.goto(`${installation.url}/login`);
-    await page.getByLabel("Owner identifier", { exact: true }).fill(identifier);
+    await page.getByLabel("Email", { exact: true }).fill(identifier);
     await page.getByLabel("Password", { exact: true }).fill(password);
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
     await page
@@ -1353,7 +1353,7 @@ test("dashboard lost reset response retains input and uses password-checked reve
   let resets = 0;
   try {
     await page.goto(`${installation.url}/login`);
-    await page.getByLabel("Owner identifier", { exact: true }).fill(identifier);
+    await page.getByLabel("Email", { exact: true }).fill(identifier);
     await page.getByLabel("Password", { exact: true }).fill(password);
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
     await page
@@ -1419,9 +1419,7 @@ test("dashboard lost reset response retains input and uses password-checked reve
     await page.evaluate(() =>
       window.dispatchEvent(new Event("visibilitychange")),
     );
-    await expect(
-      page.getByLabel("Owner identifier", { exact: true }),
-    ).toBeVisible();
+    await expect(page.getByLabel("Email", { exact: true })).toBeVisible();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     const tokens = await h.client.enroll(page, h.group.resource, current);
     const allowed = await h.call(tokens.access_token);
