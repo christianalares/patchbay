@@ -7,6 +7,7 @@ import type { connectionSecretStore } from "./connection-secret.js";
 import { discoverRemoteTools } from "./remote-mcp.js";
 import { connection, type SavedCredentialScope } from "./schema.js";
 import type { prepareTools } from "./tool-preparation.js";
+import type { DiscoveryBudget } from "./upstream-response.js";
 
 type SavedConnection = typeof connection.$inferSelect;
 export function scopeBinding(
@@ -44,56 +45,60 @@ export function scopeFingerprint(
         .digest("hex")}`
     : fingerprint;
 }
-export async function discoverCredentialScopes(
+export async function discoverCredentialScopeInventories(
   saved: SavedConnection,
   secrets: ReturnType<typeof connectionSecretStore>,
   signal: AbortSignal,
   assertCurrent: () => void,
 ) {
-  let inventoryBytes = 0;
+  const discoveryBudget: DiscoveryBudget = { wireBytes: 0, decodedBytes: 0 };
   const inventories: {
     scope: SavedCredentialScope | null;
     tools: Awaited<ReturnType<typeof prepareTools>>;
   }[] = [];
   const bindings = [
     { scope: null, binding: saved },
-    ...saved.credentialScopes.map((scope) => ({
-      scope,
-      binding: scopeBinding(saved, scope),
-    })),
+    ...saved.credentialScopes.map((scope) => {
+      return {
+        scope,
+        binding: scopeBinding(saved, scope),
+      };
+    }),
   ];
   for (const { scope, binding } of bindings) {
     assertCurrent();
     if (binding.credentialStatus !== "ready") {
-      throw new OperationError(
-        "CONNECTION_REAUTH_REQUIRED",
-        `Replace rejected credential scope ${scope?.label ?? "Primary"} before refreshing tools.`,
+      throw Object.assign(
+        new OperationError(
+          "CONNECTION_REAUTH_REQUIRED",
+          `Replace rejected credential scope ${scope?.label ?? "Primary"} before refreshing tools.`,
+        ),
+        { credentialId: scope?.id ?? null },
       );
     }
     const secret = binding.encryptedCredential
       ? await secrets.decrypt(binding, binding.encryptedCredential)
       : null;
-    const [error, tools] = await tryCatch(() =>
-      discoverRemoteTools(
+    const [error, tools] = await tryCatch(() => {
+      return discoverRemoteTools(
         scopedSettings(binding),
         secret,
         saved.targetRevision,
         signal,
         assertCurrent,
-      ),
-    );
+        discoveryBudget,
+      );
+    });
     if (error) {
       throw Object.assign(error, { credentialId: scope?.id ?? null });
     }
-    inventoryBytes += Buffer.byteLength(JSON.stringify(tools));
-    if (inventoryBytes > 4 * 1024 * 1024) {
-      throw new OperationError(
-        "UPSTREAM_INVALID_RESULT",
-        "Combined scope inventory exceeds 4 MiB.",
-      );
-    }
     inventories.push({ scope, tools });
   }
+  return inventories;
+}
+export function mergeCredentialInventories(
+  inventories: Awaited<ReturnType<typeof discoverCredentialScopeInventories>>,
+) {
   const merged = new Map<
     string,
     Awaited<ReturnType<typeof prepareTools>>[number] & {
@@ -106,7 +111,6 @@ export async function discoverCredentialScopes(
       const old = merged.get(tool.name);
       if (old) {
         // Compare the underlying definition fingerprint before binding a route.
-
         if (
           !old.available ||
           !tool.available ||
@@ -140,6 +144,20 @@ export async function discoverCredentialScopes(
     );
   }
   return [...merged.values()];
+}
+export async function discoverCredentialScopes(
+  saved: SavedConnection,
+  secrets: ReturnType<typeof connectionSecretStore>,
+  signal: AbortSignal,
+  assertCurrent: () => void,
+) {
+  const inventories = await discoverCredentialScopeInventories(
+    saved,
+    secrets,
+    signal,
+    assertCurrent,
+  );
+  return mergeCredentialInventories(inventories);
 }
 export function credentialRoute(
   saved: SavedConnection,
@@ -175,13 +193,13 @@ export function rejectCredentialScope(
   }
   db.update(connection)
     .set({
-      credentialScopes: current.credentialScopes.map((scope) =>
-        scope.id === credentialId &&
-        scope.credentialGeneration === expected.credentialGeneration &&
-        scope.credentialRevision === expected.credentialRevision
+      credentialScopes: current.credentialScopes.map((scope) => {
+        return scope.id === credentialId &&
+          scope.credentialGeneration === expected.credentialGeneration &&
+          scope.credentialRevision === expected.credentialRevision
           ? { ...scope, credentialStatus: "reauth-required" }
-          : scope,
-      ),
+          : scope;
+      }),
     })
     .where(eq(connection.id, saved.id))
     .run();

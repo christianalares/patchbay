@@ -22,7 +22,10 @@ export function ConsolidateConnectionForm({
 }: {
   id: string;
   sourceIdentity: string | null;
-  candidates: { id: string; name: string }[];
+  candidates: {
+    id: string;
+    name: string;
+  }[];
   pending: boolean;
   error: string | undefined;
   onSubmit: (input: Input) => void;
@@ -33,6 +36,7 @@ export function ConsolidateConnectionForm({
       label: "",
       sourceIdentity: sourceIdentity ?? "",
       confirmSameSource: false,
+      confirmFreezeAccess: false,
     },
     validators: { onSubmit: inputValidators.connections.consolidateForm },
     onSubmit: ({ value }) => onSubmit(value),
@@ -50,34 +54,49 @@ export function ConsolidateConnectionForm({
       }}
     >
       <form.Field name="sourceId">
-        {(field) => (
-          <Field>
-            <FieldLabel htmlFor={`${id}-source`}>
-              Saved Connection to consolidate
-            </FieldLabel>
-            <Select
-              value={field.state.value}
-              onValueChange={(value) => {
-                if (value) {
-                  field.handleChange(value);
-                }
-              }}
-              disabled={pending}
-            >
-              <SelectTrigger id={`${id}-source`} onBlur={field.handleBlur}>
-                <SelectValue placeholder="Choose a saved Connection" />
-              </SelectTrigger>
-              <SelectContent>
-                {candidates.map((candidate) => (
-                  <SelectItem key={candidate.id} value={candidate.id}>
-                    {candidate.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <FieldError errors={field.state.meta.errors} />
-          </Field>
-        )}
+        {(field) => {
+          return (
+            <Field>
+              <FieldLabel htmlFor={`${id}-source`}>
+                Saved Connection to consolidate
+              </FieldLabel>
+              <Select
+                items={candidates.map((candidate) => {
+                  return { value: candidate.id, label: candidate.name };
+                })}
+                value={field.state.value}
+                onValueChange={(value) => {
+                  if (value) {
+                    field.handleChange(value);
+                  }
+                }}
+                disabled={pending}
+              >
+                <SelectTrigger
+                  id={`${id}-source`}
+                  onBlur={field.handleBlur}
+                  aria-invalid={field.state.meta.errors.length > 0}
+                  aria-describedby={`${id}-source-error`}
+                >
+                  <SelectValue placeholder="Choose a saved Connection" />
+                </SelectTrigger>
+                <SelectContent>
+                  {candidates.map((candidate) => {
+                    return (
+                      <SelectItem key={candidate.id} value={candidate.id}>
+                        {candidate.name}
+                      </SelectItem>
+                    );
+                  })}
+                </SelectContent>
+              </Select>
+              <FieldError
+                id={`${id}-source-error`}
+                errors={field.state.meta.errors}
+              />
+            </Field>
+          );
+        }}
       </form.Field>
       {(
         [
@@ -87,45 +106,87 @@ export function ConsolidateConnectionForm({
             "Source account, service installation or resource",
           ],
         ] as const
-      ).map(([name, label]) => (
-        <form.Field key={name} name={name}>
-          {(field) => (
-            <OwnerInput
-              id={`${id}-${name}`}
-              label={label}
-              value={field.state.value}
-              onChange={field.handleChange}
-              onBlur={field.handleBlur}
-              errors={field.state.meta.errors}
-              pending={pending}
-            />
-          )}
-        </form.Field>
-      ))}
+      ).map(([name, label]) => {
+        return (
+          <form.Field key={name} name={name}>
+            {(field) => {
+              return (
+                <OwnerInput
+                  id={`${id}-${name}`}
+                  label={label}
+                  value={field.state.value}
+                  onChange={field.handleChange}
+                  onBlur={field.handleBlur}
+                  errors={field.state.meta.errors}
+                  pending={pending}
+                />
+              );
+            }}
+          </form.Field>
+        );
+      })}
       <p className="text-sm text-muted-foreground">
         The saved token moves into this Connection without displaying it. The
-        old Connection is removed. Source grants must be removed first; target
-        grants must use Selected tools. The declared source is your assertion
-        and is not verified by the provider.
+        old Connection is removed. Current effective access is preserved as
+        Selected tools; future tools require explicit selection. If a group
+        relies on a different credential route for an overlapping tool,
+        consolidation stops for policy review. The declared source is your
+        assertion and is not verified by the provider.
       </p>
       <form.Field name="confirmSameSource">
-        {(field) => (
-          <Field>
-            <div className="flex gap-2">
-              <Checkbox
-                id={`${id}-same`}
-                checked={field.state.value}
-                onCheckedChange={(value) => field.handleChange(value === true)}
-                disabled={pending}
+        {(field) => {
+          return (
+            <Field>
+              <div className="flex gap-2">
+                <Checkbox
+                  id={`${id}-same`}
+                  aria-invalid={field.state.meta.errors.length > 0}
+                  aria-describedby={`${id}-same-error`}
+                  checked={field.state.value}
+                  onCheckedChange={(value) => {
+                    return field.handleChange(value === true);
+                  }}
+                  disabled={pending}
+                />
+                <FieldLabel htmlFor={`${id}-same`}>
+                  Both credentials belong to the same source account, service
+                  installation or resource
+                </FieldLabel>
+              </div>
+              <FieldError
+                id={`${id}-same-error`}
+                errors={field.state.meta.errors}
               />
-              <FieldLabel htmlFor={`${id}-same`}>
-                Both credentials belong to the same source account, service
-                installation or resource
-              </FieldLabel>
-            </div>
-            <FieldError errors={field.state.meta.errors} />
-          </Field>
-        )}
+            </Field>
+          );
+        }}
+      </form.Field>
+      <form.Field name="confirmFreezeAccess">
+        {(field) => {
+          return (
+            <Field>
+              <div className="flex gap-2">
+                <Checkbox
+                  id={`${id}-freeze`}
+                  checked={field.state.value}
+                  aria-invalid={field.state.meta.errors.length > 0}
+                  aria-describedby={`${id}-freeze-error`}
+                  onCheckedChange={(value) => {
+                    field.handleChange(value === true);
+                  }}
+                  disabled={pending}
+                />
+                <FieldLabel htmlFor={`${id}-freeze`}>
+                  Keep current access and require selection for future tools
+                </FieldLabel>
+              </div>
+              <FieldError
+                id={`${id}-freeze-error`}
+                errors={field.state.meta.errors}
+              />
+            </Field>
+          );
+        }}
       </form.Field>
       {error && <p role="alert">{error}</p>}
     </form>

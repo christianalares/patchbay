@@ -91,6 +91,7 @@ export function createTargetFetch(
     init?: RequestInit,
   ) => Promise<Response>,
   operation?: { url: URL; responseProfile: "openapi" | "oauth" | "metadata" },
+  discoveryBudget?: DiscoveryBudget,
 ): FetchLike {
   const base = validateTarget(settings, settings.credential.type !== "none");
   const target = operation?.url ?? base;
@@ -106,7 +107,7 @@ export function createTargetFetch(
   ) {
     throw targetDenied();
   }
-  const budget: DiscoveryBudget = {
+  const budget: DiscoveryBudget = discoveryBudget ?? {
     wireBytes: 0,
     decodedBytes: 0,
   };

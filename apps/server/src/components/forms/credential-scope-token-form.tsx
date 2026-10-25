@@ -1,7 +1,6 @@
 import { useForm } from "@tanstack/react-form";
 import { inputValidators } from "../../server-fns";
 import { OwnerInput } from "./owner-input";
-
 export function CredentialScopeTokenForm({
   id,
   pending,
@@ -30,19 +29,21 @@ export function CredentialScopeTokenForm({
       }}
     >
       <form.Field name="secret">
-        {(field) => (
-          <OwnerInput
-            id={`${id}-token`}
-            label="Replacement token"
-            type="password"
-            autoComplete="new-password"
-            value={field.state.value}
-            onChange={field.handleChange}
-            onBlur={field.handleBlur}
-            errors={field.state.meta.errors}
-            pending={pending}
-          />
-        )}
+        {(field) => {
+          return (
+            <OwnerInput
+              id={`${id}-token`}
+              label="Replacement token"
+              type="password"
+              autoComplete="new-password"
+              value={field.state.value}
+              onChange={field.handleChange}
+              onBlur={field.handleBlur}
+              errors={field.state.meta.errors}
+              pending={pending}
+            />
+          );
+        }}
       </form.Field>
       {error && <p role="alert">{error}</p>}
     </form>

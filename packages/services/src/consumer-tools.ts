@@ -234,6 +234,7 @@ export function createConsumerToolService(
     const assertCurrent = () => {
       const current = permitted(context, id).saved;
       if (
+        current.revision !== saved.revision ||
         current.targetRevision !== saved.targetRevision ||
         current.credentialGeneration !== saved.credentialGeneration ||
         current.credentialRevision !== saved.credentialRevision ||
@@ -581,6 +582,7 @@ export function createConsumerToolService(
             assertRoute();
             const current = permitted(context, args.connectionId, args.toolId);
             if (
+              current.saved.revision !== prepared.saved.revision ||
               current.saved.targetRevision !== prepared.saved.targetRevision ||
               current.saved.credentialRevision !==
                 prepared.saved.credentialRevision ||
@@ -609,8 +611,7 @@ export function createConsumerToolService(
                   current.saved.oauthRefreshPending ||
                   current.saved.credentialGeneration !==
                     prepared.saved.credentialGeneration ||
-                  (prepared.saved.adapter === "openapi" &&
-                    current.saved.revision !== prepared.saved.revision) ||
+                  current.saved.revision !== prepared.saved.revision ||
                   current.tool?.observationRevision !==
                     tool.observationRevision ||
                   current.tool.classificationRevision !==

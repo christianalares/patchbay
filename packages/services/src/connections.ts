@@ -49,6 +49,27 @@ export function createConnectionService(
   const secrets = connectionSecretStore(key, installationId);
   const active = new Set<AbortController>();
   let stopping = false;
+  function beginDiscovery() {
+    if (stopping || active.size >= 2) {
+      throw new OperationError(
+        "SERVER_BUSY",
+        "Connection discovery is busy or stopping. Retry shortly.",
+      );
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      controller.abort();
+    }, 10000);
+    active.add(controller);
+    return {
+      controller,
+      finish: () => {
+        clearTimeout(timer);
+        controller.abort();
+        active.delete(controller);
+      },
+    };
+  }
   function selected(id: string) {
     if (
       !connectionIdSchema.safeParse({
@@ -475,18 +496,7 @@ export function createConnectionService(
           : saved.encryptedCredential
             ? await secrets.decrypt(saved, saved.encryptedCredential)
             : null;
-        if (stopping || active.size >= 2) {
-          throw new OperationError(
-            "SERVER_BUSY",
-            "Connection probes are busy or stopping. Retry shortly.",
-          );
-        }
-
-        const controller = new AbortController();
-        const timer = setTimeout(() => {
-          return controller.abort();
-        }, 10_000);
-        active.add(controller);
+        const { controller, finish } = beginDiscovery();
         try {
           const assertCurrent = () => {
             authority.assert();
@@ -588,16 +598,21 @@ export function createConnectionService(
             tools: observed,
           };
         } finally {
-          clearTimeout(timer);
-          controller.abort();
-          active.delete(controller);
+          finish();
         }
       });
     },
   };
   return {
     ...operations,
-    ...createConnectionScopeManagement(db, secrets, coordinator, work, summary),
+    ...createConnectionScopeManagement(
+      db,
+      secrets,
+      coordinator,
+      work,
+      summary,
+      beginDiscovery,
+    ),
     updateState(authority: OwnerAuthority, id: string, revision: number) {
       authority.assert();
       return assertRevision(id, revision);

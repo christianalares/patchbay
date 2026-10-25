@@ -14,16 +14,17 @@ export function CredentialScopes({ connection }: { connection: Connection }) {
   const consolidate = useMutation(mutationOptions.connections.consolidate());
   const connections = useQuery(queryOptions.connections.list());
   const candidates =
-    connections.data?.filter(
-      (candidate) =>
+    connections.data?.filter((candidate) => {
+      return (
         candidate.id !== connection.id &&
         !candidate.catalog &&
         candidate.endpoint === connection.endpoint &&
         candidate.network === connection.network &&
         candidate.protocolVersion === connection.protocolVersion &&
         ["bearer", "header"].includes(candidate.credential.type) &&
-        candidate.credentialScopes.length === 0,
-    ) ?? [];
+        candidate.credentialScopes.length === 0
+      );
+    }) ?? [];
   const id = `scope-${connection.id}`;
   return (
     <section className="space-y-3 rounded-md border p-3">
@@ -34,52 +35,83 @@ export function CredentialScopes({ connection }: { connection: Connection }) {
       {connection.sourceIdentity && (
         <p className="text-sm">Declared source: {connection.sourceIdentity}</p>
       )}
-      {connection.credentialScopes.map((scope) => (
-        <div key={scope.id} className="space-y-2 border-t pt-3">
-          <p>
-            {scope.label} · {scope.credentialStatus}
-          </p>
-          <Button
-            variant="outline"
-            disabled={remove.isPending}
-            onClick={() =>
-              remove.mutate({
-                id: connection.id,
-                revision: connection.revision,
-                scopeId: scope.id,
-              })
-            }
-          >
-            Remove {scope.label}
-          </Button>
-          <details>
-            <summary className="cursor-pointer text-sm">
-              Replace {scope.label} token
-            </summary>
-            <CredentialScopeTokenForm
-              id={`${id}-${scope.id}`}
-              pending={replace.isPending}
-              error={replace.error?.message}
-              onSubmit={(secret) =>
-                replace.mutate({
+      {connection.credentialScopes.map((scope) => {
+        return (
+          <div key={scope.id} className="space-y-2 border-t pt-3">
+            <p>
+              {scope.label} · {scope.credentialStatus}
+            </p>
+            <Button
+              variant="outline"
+              disabled={remove.isPending}
+              onClick={() => {
+                return remove.mutate({
                   id: connection.id,
                   revision: connection.revision,
                   scopeId: scope.id,
-                  credential: { type: "bearer", secret },
-                })
-              }
-            />
-            <Button
-              type="submit"
-              form={`${id}-${scope.id}`}
-              disabled={replace.isPending}
+                });
+              }}
             >
-              Save replacement token
+              Remove {scope.label}
             </Button>
-          </details>
-        </div>
-      ))}
+            <details>
+              <summary className="cursor-pointer text-sm">
+                Replace {scope.label} token
+              </summary>
+              <CredentialScopeTokenForm
+                key={scope.credentialGeneration}
+                id={`${id}-${scope.id}`}
+                pending={replace.isPending}
+                error={replace.error?.message}
+                onSubmit={(secret) => {
+                  return replace.mutate({
+                    id: connection.id,
+                    revision: connection.revision,
+                    scopeId: scope.id,
+                    credential:
+                      scope.credentialType === "header"
+                        ? {
+                            type: "header",
+                            headerName: scope.headerName ?? "",
+                            secret,
+                          }
+                        : { type: "bearer", secret },
+                  });
+                }}
+              />
+              <Button
+                type="submit"
+                form={`${id}-${scope.id}`}
+                disabled={replace.isPending}
+              >
+                Save replacement token
+              </Button>
+            </details>
+          </div>
+        );
+      })}
       {remove.error && <p role="alert">{remove.error.message}</p>}
+      {connections.error && (
+        <div role="alert">
+          <p>
+            Saved Connections could not be loaded: {connections.error.message}
+          </p>
+          <Button
+            variant="outline"
+            onClick={() => {
+              void connections.refetch();
+            }}
+          >
+            Retry saved Connections
+          </Button>
+        </div>
+      )}
+      {consolidate.isSuccess && (
+        <p role="status">
+          Credentials consolidated. Current access is preserved as Selected
+          tools; future tools require selection.
+        </p>
+      )}
       {candidates.length > 0 && (
         <details>
           <summary className="cursor-pointer text-sm font-medium">
@@ -102,6 +134,7 @@ export function CredentialScopes({ connection }: { connection: Connection }) {
                   revision: connection.revision,
                   sourceRevision: source.revision,
                   confirmSameSource: true,
+                  confirmFreezeAccess: true,
                 });
               }
             }}
@@ -120,20 +153,21 @@ export function CredentialScopes({ connection }: { connection: Connection }) {
           Add credential scope
         </summary>
         <CredentialScopeForm
+          key={connection.revision}
           id={id}
           sourceIdentity={connection.sourceIdentity}
           pending={add.isPending}
           error={add.error?.message}
-          onSubmit={(input) =>
-            add.mutate({
+          onSubmit={(input) => {
+            return add.mutate({
               id: connection.id,
               revision: connection.revision,
               label: input.label,
               sourceIdentity: input.sourceIdentity,
               confirmSameSource: true,
               credential: { type: "bearer", secret: input.secret },
-            })
-          }
+            });
+          }}
         />
         <Button type="submit" form={id} disabled={add.isPending}>
           {add.isPending ? "Saving…" : "Add scope"}

@@ -108,6 +108,11 @@ pnpm patchbay connection remove --id CONNECTION_UUID --data-dir "$HOME/.patchbay
 
 Create input has `password` and `connection` members. Connection settings are `name`, `providerName`, `endpoint`, `network` (`public`/`internal`), `allowPlaintextCredentials` (boolean), `protocolVersion`, and `credential`. The credential is `{ "type": "none" }`, `{ "type": "bearer", "secret": "…" }`, or `{ "type": "header", "headerName": "X-API-Key", "secret": "…" }`. Edit uses the same shape with the current `connection.revision`; omit `secret` to retain it. List/inspect/probe take `{ "password": "…" }`; removal also takes the current top-level `revision`. Success JSON goes to stdout; safe failure JSON goes to stderr with a nonzero exit. Receipts never contain saved secrets. Restart the same installation to see changes in the dashboard.
 
+A static custom MCP Connection can contain up to eight named credential scopes for the same declared source account, service installation or resource. Use **Inspect → Credential scopes** to add a token or consolidate an existing saved Connection without revealing its secret. Each tool uses one credential; overlapping identical definitions share one tool, conflicting definitions are unavailable, and a denied call never retries with another token. Adding authority requires existing grants to use Selected tools. Consolidation can preserve current effective permissions from both original Connections by freezing them as Selected tools; future tools require selection. It rejects a merge when a group would be switched to an unpermitted credential route. [The scope contract](docs/design/mcp-credential-scopes-contract.md) records these boundaries.
+
+CLI parity uses `connection add-scope`, `replace-scope`, `remove-scope`, and `consolidate`; select the target with `--id`, and use `--scope-id` for replacement/removal. Pass JSON through `--input-stdin`, with the current `revision`. Add input includes `label`, non-secret `sourceIdentity`, `confirmSameSource: true`, and `credential`; consolidation uses `sourceId`, `sourceRevision`, `label`, `sourceIdentity`, `confirmSameSource: true`, and `confirmFreezeAccess: true`. Stopped-local commands additionally require `password`; online commands use the configured management profile. Protocol-only edits can retain and safely rebind static secrets when the endpoint/network/credential profile is unchanged.
+
+
 
 ## Online CLI administration
 
@@ -608,3 +613,5 @@ controlled verification, not a production publisher. Refresh does not fetch
 embedded Provider/documentation URLs or send Owner/consumer/provider credentials.
 See the [catalog contract](docs/design/catalog-contract.md) and
 [T17 delivery evidence](docs/design/t17-delivery.md) for formats and boundaries.
+
+The opt-in real Bank Data check uses an operator-authorized retained installation solely as a read-only source for exact-bound encrypted credentials: `PATCHBAY_REAL_BANK_DATA_DIR="$HOME/.patchbay" pnpm --filter @patchbay/cli test real-bank-data.spec.ts --workers=1`. It creates and disposes a separate controlled installation and enrolled Selected-only consumer, performs safe real reads, and never edits financial records or grants access to existing consumers. Ordinary test runs skip this external prerequisite.

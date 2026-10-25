@@ -3,6 +3,7 @@ import type { ConnectionSettings } from "@patchbay/contracts";
 import { isOperationError, OperationError, tryCatch } from "@patchbay/utils";
 import { prepareTools } from "./tool-preparation.js";
 import { createUpstreamClient } from "./upstream-client.js";
+import type { DiscoveryBudget } from "./upstream-response.js";
 import { createTargetFetch } from "./upstream-target.js";
 
 export async function discoverRemoteTools(
@@ -11,9 +12,17 @@ export async function discoverRemoteTools(
   targetRevision: number,
   signal: AbortSignal,
   assertCurrent: () => void,
+  discoveryBudget?: DiscoveryBudget,
 ) {
   let outboundFailure: OperationError | undefined;
-  const boundedFetch = createTargetFetch(settings, signal, assertCurrent);
+  const boundedFetch = createTargetFetch(
+    settings,
+    signal,
+    assertCurrent,
+    undefined,
+    undefined,
+    discoveryBudget,
+  );
   const { client, transport } = createUpstreamClient(
     settings,
     secret,

@@ -167,6 +167,7 @@ export const connectionScopeReplaceSchema = connectionScopeRemoveSchema.extend({
   credential: connectionCredentialSchema,
 });
 export const connectionConsolidateSchema = scopeSourceSchema.extend({
+  confirmFreezeAccess: z.literal(true),
   sourceId: z.uuid(),
   sourceRevision: z.int().positive(),
 });
@@ -185,4 +186,12 @@ export const connectionScopeFormSchema = z.strictObject({
 export const connectionScopeTokenFormSchema = z.strictObject({ secret });
 export const connectionConsolidateFormSchema = connectionScopeFormSchema
   .omit({ secret: true })
-  .extend({ sourceId: z.uuid() });
+  .extend({
+    sourceId: z.uuid(),
+    confirmFreezeAccess: z
+      .boolean()
+      .refine(
+        (value) => value,
+        "Confirm that future tools will require selection.",
+      ),
+  });

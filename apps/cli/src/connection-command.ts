@@ -169,7 +169,7 @@ export async function connectionCommand(args: string[]) {
     } else {
       throw new OperationError(
         "COMMAND_INVALID",
-        "Use connection create/list/inspect/edit/probe/remove/import-openapi/oauth-guidance/oauth-prompt/oauth-setup/oauth-status/oauth-authorize/oauth-cancel/oauth-disconnect; writes use --input-stdin and resource operations use --id.",
+        "Use connection create/list/inspect/edit/probe/remove/add-scope/replace-scope/remove-scope/consolidate/import-openapi/oauth-guidance/oauth-prompt/oauth-setup/oauth-status/oauth-authorize/oauth-cancel/oauth-disconnect; writes use --input-stdin and resource operations use --id.",
       );
     }
     process.stdout.write(`${JSON.stringify(result)}\n`);
@@ -303,7 +303,7 @@ export async function connectionCommand(args: string[]) {
     if (operation !== "create" || !("connection" in input)) {
       throw new OperationError(
         "COMMAND_INVALID",
-        "Use connection create, list, inspect, edit, probe, remove or import-openapi with --input-stdin. Inspect/edit/probe/remove require --id; edit/remove require the current revision.",
+        "Use connection create, list, inspect, edit, probe, remove, add-scope, replace-scope, remove-scope, consolidate or import-openapi with --input-stdin. Inspect/edit/probe/remove require --id; edit/remove require the current revision.",
       );
     }
 

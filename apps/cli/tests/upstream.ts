@@ -231,7 +231,11 @@ export async function upstreamFixture() {
         resultType: "complete",
         ttlMs: 0,
         cacheScope: "private",
-        tools: controls.scopedTools?.[request.headers.authorization ?? ""] ??
+        tools: controls.scopedTools?.[
+          request.headers.authorization ??
+            request.headers["x-account-key"]?.toString() ??
+            ""
+        ] ??
           controls.tools ?? [
             {
               name: "search",
