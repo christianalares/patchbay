@@ -24,6 +24,15 @@ import {
   consumerScopes as scopes,
 } from "./consumer-profile.js";
 import type { createOwnerAdapter } from "./owner-adapter.js";
+
+export function isConsumerIssuerMetadata(path: string) {
+  return (
+    path === "/.well-known/oauth-authorization-server/oauth" ||
+    path === "/.well-known/oauth-authorization-server" ||
+    path === "/oauth/.well-known/oauth-authorization-server"
+  );
+}
+
 export function consumerResourceGroup(
   service: Installation["consumer"],
   origin: string,
@@ -142,9 +151,7 @@ export function createConsumerResource(
       /^\/(?:mcp\/|\.well-known\/oauth-protected-resource\/mcp\/)([a-f0-9-]{36})$/.exec(
         path,
       );
-    const issuerMetadata =
-      path === "/.well-known/oauth-authorization-server/oauth" ||
-      path === "/.well-known/oauth-authorization-server";
+    const issuerMetadata = isConsumerIssuerMetadata(path);
     if (!match && !issuerMetadata) {
       return undefined;
     }

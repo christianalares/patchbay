@@ -106,11 +106,15 @@ test("consumer discovery requires HTTPS by default and protects the exact group 
   const resource = `${installation.url}/mcp/${group.id}`;
   const httpResponse = await fetch(resource);
   expect(httpResponse.status).toBe(503);
-  const disabledMetadata = await fetch(
-    `${installation.url}/.well-known/oauth-authorization-server`,
-    { headers: { Accept: "application/json" } },
-  );
-  expect(disabledMetadata.status).toBe(503);
+  for (const path of [
+    "/.well-known/oauth-authorization-server",
+    "/oauth/.well-known/oauth-authorization-server",
+  ]) {
+    const disabledMetadata = await fetch(`${installation.url}${path}`, {
+      headers: { Accept: "application/json" },
+    });
+    expect(disabledMetadata.status).toBe(503);
+  }
   await server.stop();
   server = installation.serve([
     "--origin",
@@ -148,36 +152,45 @@ test("consumer discovery requires HTTPS by default and protects the exact group 
   expect(httpResponse2.status).toBe(404);
 });
 
-test("root OAuth metadata supports compatibility discovery without changing issuer or resource authority", async ({
+test("OAuth metadata compatibility paths preserve canonical issuer and resource authority", async ({
   installation,
 }) => {
   const fixture = await consumerInstallation(installation);
   const group = await fixture.group("Compatibility discovery");
-  const path = `${installation.url}/.well-known/oauth-authorization-server`;
   const headers = { Accept: "application/json" };
-  const response = await fetch(path, { headers });
-  expect(response.status).toBe(200);
-  expect(response.headers.get("content-type")).toContain("application/json");
-  expect(response.headers.get("cache-control")).toBe("no-store");
-  const metadata = await response.json();
-  expect(metadata).toMatchObject({
-    issuer: `${installation.url}/oauth`,
-    authorization_endpoint: `${installation.url}/oauth/authorize`,
-    token_endpoint: `${installation.url}/oauth/token`,
-    registration_endpoint: `${installation.url}/oauth/register`,
-    scopes_supported: ["mcp", "offline_access"],
-    grant_types_supported: ["authorization_code", "refresh_token"],
-    code_challenge_methods_supported: ["S256"],
-  });
-  const canonical = await fetch(`${path}/oauth`, { headers });
+  const canonical = await fetch(
+    `${installation.url}/.well-known/oauth-authorization-server/oauth`,
+    { headers },
+  );
+  expect(canonical.status).toBe(200);
   const canonicalMetadata = await canonical.json();
-  expect(metadata).toEqual(canonicalMetadata);
-  const head = await fetch(path, { method: "HEAD", headers });
-  expect(head.status).toBe(200);
-  expect(await head.text()).toBe("");
-  const post = await fetch(path, { method: "POST", headers });
-  expect(post.status).toBe(405);
-  expect(post.headers.get("allow")).toBe("GET, HEAD");
+  for (const suffix of [
+    "/.well-known/oauth-authorization-server",
+    "/oauth/.well-known/oauth-authorization-server",
+  ]) {
+    const path = `${installation.url}${suffix}`;
+    const response = await fetch(path, { headers });
+    expect(response.status, suffix).toBe(200);
+    expect(response.headers.get("content-type")).toContain("application/json");
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    const metadata = await response.json();
+    expect(metadata).toMatchObject({
+      issuer: `${installation.url}/oauth`,
+      authorization_endpoint: `${installation.url}/oauth/authorize`,
+      token_endpoint: `${installation.url}/oauth/token`,
+      registration_endpoint: `${installation.url}/oauth/register`,
+      scopes_supported: ["mcp", "offline_access"],
+      grant_types_supported: ["authorization_code", "refresh_token"],
+      code_challenge_methods_supported: ["S256"],
+    });
+    expect(metadata).toEqual(canonicalMetadata);
+    const head = await fetch(path, { method: "HEAD", headers });
+    expect(head.status).toBe(200);
+    expect(await head.text()).toBe("");
+    const post = await fetch(path, { method: "POST", headers });
+    expect(post.status).toBe(405);
+    expect(post.headers.get("allow")).toBe("GET, HEAD");
+  }
   const protectedResource = await fetch(group.resource);
   expect(protectedResource.status).toBe(401);
   expect(protectedResource.headers.get("www-authenticate")).toContain(
@@ -1279,6 +1292,7 @@ test("trusted HTTPS proxy preserves canonical issuer and Secure consumer cookies
     for (const path of [
       "/.well-known/oauth-authorization-server/oauth",
       "/.well-known/oauth-authorization-server",
+      "/oauth/.well-known/oauth-authorization-server",
     ]) {
       const metadata = await proxy.request(path, {
         headers: {

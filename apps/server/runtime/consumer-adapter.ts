@@ -16,6 +16,7 @@ import { createConsumerProvider } from "./consumer-provider.js";
 import {
   consumerResourceGroup,
   createConsumerResource,
+  isConsumerIssuerMetadata,
 } from "./consumer-resource.js";
 import type { createOwnerAdapter } from "./owner-adapter.js";
 import { ownerFailure, ownerFailureStatus } from "./owner-failure.js";
@@ -267,7 +268,10 @@ export function createConsumerAdapter(
       const preregistration =
         path === "/api/management/v1/oauth-clients" &&
         request.method === "POST";
-      if (!path.startsWith("/oauth/") && !preregistration) {
+      if (
+        isConsumerIssuerMetadata(path) ||
+        (!path.startsWith("/oauth/") && !preregistration)
+      ) {
         return false;
       }
       const headers = new Headers();
