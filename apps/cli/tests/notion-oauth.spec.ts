@@ -351,7 +351,7 @@ test("custom catalog OAuth can explicitly approve an internal issuer on another 
       .getByRole("link", { name: "Add Connection", exact: true })
       .click();
     await page
-      .getByRole("button", { name: "Internal OAuth (custom app)", exact: true })
+      .getByRole("link", { name: "Internal OAuth (custom app)", exact: true })
       .click();
     await page
       .getByLabel("Connection name", { exact: true })

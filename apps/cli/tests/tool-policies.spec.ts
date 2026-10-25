@@ -618,7 +618,7 @@ test("dashboard edits effective policies and retains failed stale form input", a
       tool.getByText("Allowed · selected", { exact: true }),
     ).toBeVisible();
     await tool.getByLabel("Owner classification", { exact: true }).click();
-    await page.getByRole("radio", { name: "Read-only", exact: true }).click();
+    await page.getByRole("option", { name: "Read-only", exact: true }).click();
     await tool
       .getByRole("button", { name: "Save classification", exact: true })
       .click();
@@ -1435,7 +1435,7 @@ for (const [mode, label] of [
       await page
         .getByRole("option", { name: "Private · Memories", exact: true })
         .click();
-      await page.getByRole("option", { name: label, exact: true }).click();
+      await page.getByRole("radio", { name: label, exact: true }).click();
       const submitted = page.waitForRequest((request) => {
         return (
           request.url().includes("/_serverFn/") && request.method() === "POST"
@@ -1541,7 +1541,7 @@ test("same-definition classification writes reject stale Owner forms and retain 
     const dialog = page.getByRole("main").last();
     const tool = dialog.getByRole("region", { name: "search", exact: true });
     await tool.getByLabel("Owner classification", { exact: true }).click();
-    await page.getByRole("radio", { name: "Read-only", exact: true }).click();
+    await page.getByRole("option", { name: "Read-only", exact: true }).click();
     const controls = policyControls(h);
     await controls.classify("mutating");
     await tool
@@ -1580,7 +1580,7 @@ test("same-definition classification writes reject stale Owner forms and retain 
       tool.getByLabel("Owner classification", { exact: true }),
     ).toContainText("Mutating");
     await tool.getByLabel("Owner classification", { exact: true }).click();
-    await page.getByRole("radio", { name: "Read-only", exact: true }).click();
+    await page.getByRole("option", { name: "Read-only", exact: true }).click();
     await tool
       .getByRole("button", { name: "Save classification", exact: true })
       .click();

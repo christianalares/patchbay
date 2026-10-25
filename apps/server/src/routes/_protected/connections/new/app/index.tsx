@@ -15,10 +15,9 @@ export const Route = createFileRoute("/_protected/connections/new/app/")({
 function Screen() {
   const search = Route.useSearch();
   const catalog = useQuery(queryOptions.catalog.browse());
-  const provider = catalog.data?.providers.find(
-    (item) =>
-      item.origin === search.origin && item.providerId === search.provider,
-  );
+  const provider = catalog.data?.providers.find((item) => {
+    return item.origin === search.origin && item.providerId === search.provider;
+  });
   return (
     <main className="space-y-6">
       <Link

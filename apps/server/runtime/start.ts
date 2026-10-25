@@ -895,6 +895,7 @@ async function start() {
         context: {
           installation,
           origin: ownerAuth.requestOrigin(c.req.raw.headers),
+          consumerOrigin: config.origin,
           upstreamOAuthDevelopment: config.devUpstreamOAuth,
           ownerAuth,
           peer: getConnInfo(c).remote.address ?? "unknown",

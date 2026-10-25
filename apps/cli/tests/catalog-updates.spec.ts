@@ -2,6 +2,94 @@ import { catalogHarness, definition } from "./catalog.js";
 import { expect, test } from "./installation.js";
 import { upstreamFixture } from "./upstream.js";
 
+test("provider update drafts retain original authority after a concurrent edit and background refresh", async ({
+  installation,
+  page,
+}) => {
+  const app = await catalogHarness(installation);
+  const upstream = await upstreamFixture();
+  try {
+    app.source.snapshot(42, [definition("notes", 2, upstream.endpoint)]);
+    expect((await app.refresh()).status).toBe(200);
+    const catalog = await app.request();
+    const provider = catalog.body.providers.find(
+      (item: { providerId: string }) => item.providerId === "notes",
+    );
+    const input = {
+      origin: provider.origin,
+      providerId: provider.providerId,
+      revision: provider.revision,
+      digest: provider.digest,
+      setupId: "remote",
+      network: "internal",
+      allowPlaintextCredentials: false,
+      acknowledgeStale: false,
+      account: "Work account",
+      resource: "Work notes",
+      name: "Work",
+    };
+    const preview = await app.request("/create/preview", input);
+    expect(preview.status).toBe(200);
+    const created = await app.request("/create", {
+      ...input,
+      confirmation: preview.body.confirmation,
+    });
+    expect(created.status).toBe(200);
+    const connection = created.body;
+    app.source.snapshot(43, [definition("notes", 3, upstream.endpoint)]);
+    expect((await app.refresh()).status).toBe(200);
+    await page.context().addCookies(
+      app.cookie.split("; ").map((pair) => {
+        const at = pair.indexOf("=");
+        return {
+          name: pair.slice(0, at),
+          value: pair.slice(at + 1),
+          url: installation.url,
+        };
+      }),
+    );
+    await page.goto(`${installation.url}/connections/${connection.id}/update`);
+    const name = page.getByLabel("Connection name", { exact: true });
+    await name.fill("Retained provider draft");
+    const changed = await fetch(
+      `${installation.url}/api/management/v1/connections/${connection.id}`,
+      {
+        method: "PATCH",
+        headers: app.headers,
+        body: JSON.stringify({
+          adapter: connection.adapter,
+          name: "Concurrent account",
+          providerName: connection.providerName,
+          endpoint: connection.endpoint,
+          network: connection.network,
+          allowPlaintextCredentials: connection.allowPlaintextCredentials,
+          protocolVersion: connection.protocolVersion,
+          securityScheme: connection.securityScheme,
+          securitySelections: connection.securitySelections,
+          credential: { type: "none" },
+          revision: connection.revision,
+        }),
+      },
+    );
+    expect(changed.status).toBe(200);
+    await page.evaluate(() =>
+      window.dispatchEvent(new Event("visibilitychange")),
+    );
+    await expect(
+      page.getByText("Concurrent account", { exact: true }),
+    ).toBeVisible();
+    await page
+      .getByRole("button", { name: "Review exact update", exact: true })
+      .click();
+    await expect(page.getByRole("alert")).toContainText("changed");
+    await expect(name).toHaveValue("Retained provider draft");
+    expect(upstream.calls).toHaveLength(0);
+  } finally {
+    await app.close();
+    await upstream.close();
+  }
+});
+
 test("Owner prepares an exact endpoint update with fresh credentials and applies Work only", async ({
   installation,
   page,

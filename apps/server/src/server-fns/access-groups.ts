@@ -24,7 +24,14 @@ export const inspect = createServerFn({ method: "GET" })
   .handler(({ context, data }) => {
     return result(async () => {
       const authority = await context.ownerAuth.authorize(getRequest().headers);
-      return context.installation.accessGroups.inspect(authority, data.id);
+      const group = context.installation.accessGroups.inspect(
+        authority,
+        data.id,
+      );
+      return {
+        ...group,
+        resource: `${context.consumerOrigin}/mcp/${group.id}`,
+      };
     });
   });
 export const create = createServerFn({ method: "POST" })

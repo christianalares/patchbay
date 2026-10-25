@@ -114,9 +114,9 @@ export function ConnectionInspector({
               </details>
               <Button
                 variant="destructive"
-                onClick={() =>
-                  alerts.pushModal("removeConnection", { connection })
-                }
+                onClick={() => {
+                  return alerts.pushModal("removeConnection", { connection });
+                }}
               >
                 Remove Connection
               </Button>

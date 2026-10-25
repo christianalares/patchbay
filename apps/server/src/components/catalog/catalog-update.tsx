@@ -6,7 +6,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useRef } from "react";
 import { type MutationInput, mutationOptions } from "../../mutations";
-import { queryOptions } from "../../queries";
+import { type QueryOutput, queryOptions } from "../../queries";
 import { CatalogUpdateForm } from "../forms/catalog-update-form";
 import {
   PageContent,
@@ -42,9 +42,20 @@ export function CatalogUpdate({
   const submitted = useRef<MutationInput["catalog"]["updatePrepare"] | null>(
     null,
   );
-  const connection = connectionQuery.data;
+  const initialConnection = useRef<
+    QueryOutput["connections"]["inspect"] | null
+  >(null);
+  const initialCatalog = useRef<QueryOutput["catalog"]["browse"] | null>(null);
+  if (!initialConnection.current && connectionQuery.data) {
+    initialConnection.current = connectionQuery.data;
+  }
+  if (!initialCatalog.current && catalogQuery.data) {
+    initialCatalog.current = catalogQuery.data;
+  }
+  const connection = initialConnection.current;
+  const catalog = initialCatalog.current;
   const pin = connection?.catalog?.applied;
-  const candidates = (catalogQuery.data?.providers ?? [])
+  const candidates = (catalog?.providers ?? [])
     .filter((p) => p.available && p.status === "compatible")
     .flatMap((provider) => {
       return provider.setups.map((setup) => {
@@ -221,12 +232,12 @@ export function CatalogUpdate({
         <Button
           variant="outline"
           disabled={pending}
-          onClick={() =>
-            navigate({
+          onClick={() => {
+            return navigate({
               to: "/connections/$connectionId",
               params: { connectionId: id },
-            })
-          }
+            });
+          }}
         >
           Close review
         </Button>
@@ -272,11 +283,12 @@ export function CatalogUpdate({
               return cancel.mutate(
                 { id, attemptId: preparedId },
                 {
-                  onSuccess: () =>
-                    navigate({
+                  onSuccess: () => {
+                    return navigate({
                       to: "/connections/$connectionId",
                       params: { connectionId: id },
-                    }),
+                    });
+                  },
                 },
               );
             }}
@@ -308,11 +320,12 @@ export function CatalogUpdate({
                     ...(oauthAttemptId ? { oauthAttemptId } : {}),
                   },
                   {
-                    onSuccess: () =>
-                      navigate({
+                    onSuccess: () => {
+                      return navigate({
                         to: "/connections/$connectionId",
                         params: { connectionId: id },
-                      }),
+                      });
+                    },
                   },
                 );
               }}

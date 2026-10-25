@@ -459,7 +459,7 @@ test("Owner browser reconnect shows unverified account and confirms only the sta
       .getByRole("button", { name: "Confirm and use this account" })
       .click();
     await expect(
-      page.getByRole("heading", { name: "private", exact: true }),
+      page.getByRole("heading", { name: "Overview", exact: true }),
     ).toBeVisible();
     const response = await fetch(
       `${installation.url}/api/management/v1/connections/${connection.id}`,

@@ -910,6 +910,9 @@ test("Owner can manage a custom Notion token connection with safe copy guidance"
     await page
       .getByRole("button", { name: "Add connection", exact: true })
       .click();
+    await page
+      .getByRole("link", { name: "Authentication", exact: true })
+      .click();
     await expect(
       page.getByRole("link", { name: "Update token", exact: true }),
     ).toBeVisible();

@@ -1,12 +1,12 @@
 import { tryCatch } from "@patchbay/utils";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { ClientOnly, Link } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { mutationOptions } from "../../mutations";
 import { alerts, modals } from "../../overlays";
 import { queryOptions } from "../../queries";
 import { AccessGroupGrantForm } from "../forms/access-group-grant-form";
-import { accessModeLabels } from "../forms/access-mode-form";
+import { accessModeLabels } from "../forms/access-mode-choices";
 import {
   PageContent,
   PageDescription,
@@ -166,20 +166,12 @@ export function AccessGroupInspector({ id }: { id: string }) {
               group’s enrollment password.
             </p>
             <p className="text-sm font-medium">MCP URL</p>
-            <ClientOnly>
-              <p className="break-all text-sm">
-                {typeof window === "undefined"
-                  ? ""
-                  : `${window.location.origin}/mcp/${id}`}
-              </p>
-            </ClientOnly>
+            <p className="break-all text-sm">{group.resource}</p>
             <Button
               variant="outline"
               onClick={async () => {
                 const [error] = await tryCatch(() => {
-                  return navigator.clipboard.writeText(
-                    `${window.location.origin}/mcp/${id}`,
-                  );
+                  return navigator.clipboard.writeText(group.resource);
                 });
                 setCopyStatus(
                   error

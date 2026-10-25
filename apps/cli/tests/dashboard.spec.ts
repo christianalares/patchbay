@@ -2,6 +2,59 @@ import { consumerInstallation } from "./consumer-installation.js";
 import { expect, test } from "./installation.js";
 import { upstreamFixture } from "./upstream.js";
 
+test("Owner pages copy the advertised consumer resource when the dashboard uses another origin", async ({
+  installation,
+  page,
+}) => {
+  const { identifier, password, login, browserHeaders } = await import(
+    "./management.js"
+  );
+  const consumerOrigin = "https://consumer.example.test";
+  const setup = await installation.setupOwner(identifier, password);
+  expect(setup.code).toBe(0);
+  const server = installation.serve(["--origin", consumerOrigin]);
+  await server.ready();
+  try {
+    const cookie = await login(installation.url);
+    const created = await fetch(
+      `${installation.url}/api/management/v1/access-groups`,
+      {
+        method: "POST",
+        headers: browserHeaders(installation.url, cookie),
+        body: JSON.stringify({ name: "Remote clients" }),
+      },
+    );
+    expect(created.status).toBe(200);
+    const group = await created.json();
+    await page.context().addCookies(
+      cookie.split("; ").map((pair) => {
+        const at = pair.indexOf("=");
+        return {
+          name: pair.slice(0, at),
+          value: pair.slice(at + 1),
+          url: installation.url,
+        };
+      }),
+    );
+    await page.goto(`${installation.url}/access-groups/${group.id}`);
+    const resource = `${consumerOrigin}/mcp/${group.id}`;
+    await expect(page.getByText(resource, { exact: true })).toBeVisible();
+    await page
+      .context()
+      .grantPermissions(["clipboard-read", "clipboard-write"], {
+        origin: installation.url,
+      });
+    await page
+      .getByRole("button", { name: "Copy MCP URL", exact: true })
+      .click();
+    await expect
+      .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+      .toBe(resource);
+  } finally {
+    await server.stop();
+  }
+});
+
 test("a connection draft survives background failure and recovery without adopting a newer revision", async ({
   installation,
   page,

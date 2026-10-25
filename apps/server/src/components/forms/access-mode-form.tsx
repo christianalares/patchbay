@@ -1,15 +1,10 @@
 import { useForm } from "@tanstack/react-form";
 import { inputValidators } from "../../server-fns";
 import { Button } from "../ui/button";
-import { Field, FieldError, FieldLabel } from "../ui/field";
-import { RadioGroup, RadioGroupItem } from "../ui/radio-group";
+import { Field, FieldError } from "../ui/field";
+import { AccessModeChoices } from "./access-mode-choices";
 
 const validator = inputValidators.accessGroups.grant;
-export const accessModeLabels = {
-  all: "All tools",
-  selected: "Selected tools",
-  "read-only": "Read-only",
-};
 export function AccessModeForm({
   id,
   defaults,
@@ -44,42 +39,15 @@ export function AccessModeForm({
         {(field) => {
           return (
             <Field data-invalid={field.state.meta.errors.length > 0}>
-              <p id={`${id}-mode-label`} className="text-sm font-medium">
-                Access mode
-              </p>
-              <RadioGroup
+              <AccessModeChoices
+                id={id}
                 value={field.state.value}
-                disabled={pending}
-                onValueChange={(value) => {
-                  const parsed = validator.shape.mode.safeParse(value);
-                  if (parsed.success) {
-                    field.handleChange(parsed.data);
-                  }
-                }}
+                pending={pending}
+                invalid={field.state.meta.errors.length > 0}
+                descriptionId={`${id}-help ${id}-error`}
+                onChange={field.handleChange}
                 onBlur={field.handleBlur}
-                aria-labelledby={`${id}-mode-label`}
-                aria-invalid={field.state.meta.errors.length > 0}
-                aria-describedby={`${id}-help ${id}-error`}
-                className="grid gap-3 sm:grid-cols-3"
-              >
-                {Object.entries(accessModeLabels).map(([value, label]) => {
-                  return (
-                    <Field
-                      key={value}
-                      orientation="horizontal"
-                      className="rounded-md border p-3"
-                    >
-                      <RadioGroupItem
-                        id={`${id}-mode-${value}`}
-                        value={value}
-                      />
-                      <FieldLabel htmlFor={`${id}-mode-${value}`}>
-                        {label}
-                      </FieldLabel>
-                    </Field>
-                  );
-                })}
-              </RadioGroup>
+              />
               <p id={`${id}-help`} className="text-sm text-muted-foreground">
                 All tools includes new and unknown tools. Selected tools
                 requires current approval. Read-only requires Owner review.

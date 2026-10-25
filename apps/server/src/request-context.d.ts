@@ -9,6 +9,7 @@ declare module "@tanstack/react-router" {
         ownerAuth: OwnerAdapter;
         peer: string;
         origin: string;
+        consumerOrigin: string;
         upstreamOAuthDevelopment: boolean;
       };
     };

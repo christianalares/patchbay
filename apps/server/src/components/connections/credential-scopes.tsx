@@ -78,8 +78,9 @@ export function CredentialScopes({ connection }: { connection: Connection }) {
                     scopeId: scope.id,
                   },
                   {
-                    onSuccess: (saved) =>
-                      setDraft({ ...saved, tools: connection.tools }),
+                    onSuccess: (saved) => {
+                      setDraft({ ...saved, tools: connection.tools });
+                    },
                   },
                 );
               }}
@@ -111,8 +112,9 @@ export function CredentialScopes({ connection }: { connection: Connection }) {
                           : { type: "bearer", secret },
                     },
                     {
-                      onSuccess: (saved) =>
-                        setDraft({ ...saved, tools: connection.tools }),
+                      onSuccess: (saved) => {
+                        setDraft({ ...saved, tools: connection.tools });
+                      },
                     },
                   );
                 }}
@@ -178,8 +180,9 @@ export function CredentialScopes({ connection }: { connection: Connection }) {
                     confirmFreezeAccess: true,
                   },
                   {
-                    onSuccess: (saved) =>
-                      setDraft({ ...saved, tools: connection.tools }),
+                    onSuccess: (saved) => {
+                      setDraft({ ...saved, tools: connection.tools });
+                    },
                   },
                 );
               }
@@ -215,8 +218,9 @@ export function CredentialScopes({ connection }: { connection: Connection }) {
                 credential: { type: "bearer", secret: input.secret },
               },
               {
-                onSuccess: (saved) =>
-                  setDraft({ ...saved, tools: connection.tools }),
+                onSuccess: (saved) => {
+                  setDraft({ ...saved, tools: connection.tools });
+                },
               },
             );
           }}
