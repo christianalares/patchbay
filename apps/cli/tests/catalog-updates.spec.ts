@@ -148,6 +148,10 @@ test("Owner prepares an exact endpoint update with fresh credentials and applies
       .getByRole("button", { name: "Inspect Work", exact: true })
       .click();
     await page
+      .getByRole("dialog")
+      .getByText("App setup and updates", { exact: true })
+      .click();
+    await page
       .getByRole("button", { name: "Review provider update", exact: true })
       .click();
     await expect(page.getByLabel("Provider candidate and setup")).toContainText(

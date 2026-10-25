@@ -425,7 +425,7 @@ test("Owner browser reconnect shows unverified account and confirms only the sta
     await page.getByRole("button", { name: "Inspect private" }).click();
     await page.getByRole("button", { name: "Sign in / reconnect" }).click();
     await expect(
-      page.getByRole("heading", { name: "Upstream OAuth — private" }),
+      page.getByRole("heading", { name: "Connect private" }),
     ).toBeVisible();
     const setupInput = page.getByLabel("OAuth app setup JSON");
     const failedSetup = JSON.stringify(upstream.setup("private"), null, 2);

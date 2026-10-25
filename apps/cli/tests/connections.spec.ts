@@ -590,7 +590,7 @@ test("dashboard retains failed Connection input and supports inspect, probe, edi
 
     await page
       .getByRole("button", {
-        name: "Test connection",
+        name: "Refresh tools",
         exact: true,
       })
       .click();

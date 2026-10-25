@@ -596,8 +596,8 @@ test("Settings issues a credential once, retains failed input and changes Owner 
   ).toBeVisible();
   await page.getByLabel("Credential name", { exact: true }).fill("Laptop");
   await page
+    .locator("#credential-create")
     .getByLabel("Current password", { exact: true })
-    .first()
     .fill("wrong-password");
   await page
     .getByRole("button", { name: "Create credential", exact: true })
@@ -607,11 +607,13 @@ test("Settings issues a credential once, retains failed input and changes Owner 
     "Laptop",
   );
   await expect(
-    page.getByLabel("Current password", { exact: true }).first(),
+    page
+      .locator("#credential-create")
+      .getByLabel("Current password", { exact: true }),
   ).toHaveValue("wrong-password");
   await page
+    .locator("#credential-create")
     .getByLabel("Current password", { exact: true })
-    .first()
     .fill(password);
   await page
     .getByRole("button", { name: "Create credential", exact: true })
@@ -628,6 +630,9 @@ test("Settings issues a credential once, retains failed input and changes Owner 
     page.getByLabel("New Management Credential", { exact: true }),
   ).toHaveCount(0);
   await page.reload();
+  await page
+    .getByText("CLI access and advanced client setup", { exact: true })
+    .click();
   await expect(page.getByText("Laptop", { exact: true })).toBeVisible();
   await expect(
     page.getByLabel("New Management Credential", { exact: true }),
@@ -662,8 +667,8 @@ test("Settings issues a credential once, retains failed input and changes Owner 
     .getByLabel("Replacement password", { exact: true })
     .fill("replacement-owner-password");
   await page
+    .locator("#owner-change")
     .getByLabel("Current password", { exact: true })
-    .last()
     .fill(password);
   await page
     .getByRole("button", { name: "Change Owner credentials", exact: true })

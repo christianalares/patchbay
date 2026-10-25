@@ -471,7 +471,7 @@ test("hydrated dashboard configures OpenAPI and retains rejected document input 
       .getByRole("button", { name: "Save operation security", exact: true })
       .click();
     await page
-      .getByRole("button", { name: "Test connection", exact: true })
+      .getByRole("button", { name: "Refresh tools", exact: true })
       .click();
     await expect(page.getByRole("status")).toContainText("1 supported tools");
     await page.setViewportSize({ width: 1440, height: 1000 });

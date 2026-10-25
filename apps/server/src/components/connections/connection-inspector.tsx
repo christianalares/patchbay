@@ -74,7 +74,7 @@ export function ConnectionInspector({ id }: { id: string }) {
           {connection.credential.status === "reauth-required" && (
             <p role="alert">
               The app rejected the saved credentials. Update the token or sign
-              in again, then test the connection.
+              in again.
             </p>
           )}
           {connection.allowPlaintextCredentials && (
@@ -145,7 +145,7 @@ export function ConnectionInspector({ id }: { id: string }) {
             </summary>
             {connection.tools.length === 0 ? (
               <p className="mt-2 text-muted-foreground">
-                Test the connection to discover its tools.
+                Refresh tools to see what this app can do.
               </p>
             ) : (
               <ul className="mt-2 space-y-3">
@@ -156,21 +156,20 @@ export function ConnectionInspector({ id }: { id: string }) {
                       className="break-all rounded-md border p-3"
                     >
                       <span className="font-medium">{tool.name}</span>
-                      {connection.adapter === "openapi" &&
-                        !connection.catalog && (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => {
-                              return modals.replaceWithModal(
-                                "openapiSecurityEditor",
-                                { connection, operationKey: tool.name },
-                              );
-                            }}
-                          >
-                            Choose operation security
-                          </Button>
-                        )}
+                      {connection.adapter === "openapi" && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            return modals.replaceWithModal(
+                              "openapiSecurityEditor",
+                              { connection, operationKey: tool.name },
+                            );
+                          }}
+                        >
+                          Choose operation security
+                        </Button>
+                      )}
                       <p className="mt-1 text-xs text-muted-foreground">
                         {tool.available ? "Available" : tool.reason}
                       </p>
@@ -185,7 +184,7 @@ export function ConnectionInspector({ id }: { id: string }) {
           )}
           {probeConnectionMutation.isSuccess && (
             <p role="status">
-              Connection checked.{" "}
+              Tools refreshed.{" "}
               {
                 probeConnectionMutation.data.tools.filter((tool) => {
                   return tool.available;
@@ -266,8 +265,8 @@ export function ConnectionInspector({ id }: { id: string }) {
               }}
             >
               {probeConnectionMutation.isPending
-                ? "Checking…"
-                : "Test connection"}
+                ? "Refreshing…"
+                : "Refresh tools"}
             </Button>
           </DialogFooter>
         </>

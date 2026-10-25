@@ -1019,7 +1019,7 @@ test("remote profile CLI and hydrated dashboard browse and create the same pinne
     );
     await page.getByRole("button", { name: "Add connection" }).click();
     await expect(
-      page.getByRole("button", { name: "Test connection", exact: true }),
+      page.getByRole("button", { name: "Refresh tools", exact: true }),
     ).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog")).toHaveCount(0);

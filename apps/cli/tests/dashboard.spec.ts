@@ -75,9 +75,9 @@ test("simplified dashboard adds an MCP header, retains failed input, and replace
       .getByRole("button", { name: "Inspect Memories", exact: true })
       .click();
     await page
-      .getByRole("button", { name: "Test connection", exact: true })
+      .getByRole("button", { name: "Refresh tools", exact: true })
       .click();
-    await expect(page.getByRole("status")).toContainText("Connection checked");
+    await expect(page.getByRole("status")).toContainText("Tools refreshed");
     expect(
       upstream.calls
         .filter((call) => call.method === "tools/list")
@@ -93,12 +93,12 @@ test("simplified dashboard adds an MCP header, retains failed input, and replace
       .getByRole("button", { name: "Save Connection", exact: true })
       .click();
     await expect(
-      page.getByRole("button", { name: "Test connection", exact: true }),
+      page.getByRole("button", { name: "Refresh tools", exact: true }),
     ).toBeVisible();
     await page
-      .getByRole("button", { name: "Test connection", exact: true })
+      .getByRole("button", { name: "Refresh tools", exact: true })
       .click();
-    await expect(page.getByRole("status")).toContainText("Connection checked");
+    await expect(page.getByRole("status")).toContainText("Tools refreshed");
     expect(
       upstream.calls
         .filter((call) => call.method === "tools/list")
