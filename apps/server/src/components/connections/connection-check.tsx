@@ -19,6 +19,9 @@ export function ConnectionCheck({
     return null;
   }
   const checked = probe.isSuccess && checkedRevision === connection.revision;
+  const savedCredentials =
+    Number(connection.credential.configured) +
+    connection.credentialScopes.length;
   return (
     <section
       className="space-y-3 rounded-lg border bg-muted/30 p-5"
@@ -29,13 +32,15 @@ export function ConnectionCheck({
       </h2>
       <p className="text-sm">
         {connection.tools.filter((tool) => tool.available).length} supported
-        tools · {connection.credentialScopes.length + 1} credential
-        {connection.credentialScopes.length ? "s" : ""}
+        tools · {savedCredentials} saved credential
+        {savedCredentials === 1 ? "" : "s"}
       </p>
       <p className="text-sm text-muted-foreground">
         {checked
           ? "This refresh reached the upstream server. Tool calls still enforce current credentials and live policy."
-          : "Tools were observed previously. Refresh to check current upstream access."}
+          : connection.tools.length > 0
+            ? "Tools were observed previously. Refresh to check current upstream access."
+            : "No stored tool definitions. Refresh to check upstream access."}
       </p>
       {(connection.credential.status === "reauth-required" ||
         connection.credentialScopes.some(

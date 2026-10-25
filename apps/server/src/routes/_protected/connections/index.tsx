@@ -74,6 +74,9 @@ function Connections() {
         ) : (
           <div className="divide-y overflow-hidden rounded-xl border">
             {connections.data.map((connection) => {
+              const savedCredentials =
+                Number(connection.credential.configured) +
+                connection.credentialScopes.length;
               const attention =
                 connection.credential.status === "reauth-required" ||
                 connection.credentialScopes.some(
@@ -92,9 +95,8 @@ function Connections() {
                       {connection.name}
                     </h2>
                     <p className="text-xs text-muted-foreground">
-                      {connection.providerName} ·{" "}
-                      {connection.credentialScopes.length + 1} credential
-                      {connection.credentialScopes.length ? "s" : ""}
+                      {connection.providerName} · {savedCredentials} saved
+                      credential{savedCredentials === 1 ? "" : "s"}
                       {connection.sourceIdentity
                         ? ` · ${connection.sourceIdentity}`
                         : ""}

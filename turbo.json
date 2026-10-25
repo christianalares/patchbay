@@ -15,7 +15,12 @@
     "test": {
       "dependsOn": ["build"],
       "cache": false,
-      "passThroughEnv": ["PATCHBAY_T22_LAUNCHER", "PATCHBAY_PRE43_LAUNCHER"]
+      "passThroughEnv": [
+        "PATCHBAY_T22_LAUNCHER",
+        "PATCHBAY_PRE43_LAUNCHER",
+        "PATCHBAY_MEMORIES_SOURCE",
+        "PATCHBAY_MEMORIES_TEST_PG"
+      ]
     }
   }
 }

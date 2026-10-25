@@ -27,7 +27,7 @@ Reset input and navigate only after confirmed success or an explicit Owner actio
 
 An Access Group leads with its connections and permissions, followed by its MCP
 URL, Enrollment Password, and connected clients. Explain that the password is
-entered during client OAuth enrollment. Keep technical IDs in expandable details.
+entered during client OAuth enrollment. Show and copy the configured consumer resource URL even when the Owner opens the dashboard through another address. Keep technical IDs in expandable details.
 Activity is a compact call log with optional filters and expandable diagnostics.
 Settings leads with email/password management, with CLI, client-registration, and
 backup controls collapsed. Required recovery actions remain visible.

@@ -114,43 +114,54 @@ export function ConnectionAuthentication({
         </PageDescription>
       </PageHeader>
       <ConnectionCheck id={id} showAuthenticationLink={false} />
-      {(connection.catalog ||
-        connection.adapter !== "remote-mcp" ||
-        !["bearer", "header"].includes(connection.credential.type)) && (
+      {connection.credential.type === "none" && (
         <section
           className="space-y-3 rounded-lg border p-5"
-          aria-label="Primary credential"
+          aria-label="Authentication method"
         >
-          <h2 className="font-semibold">Primary credential</h2>
-          <p className="text-sm">
-            {connection.credential.type} ·{" "}
-            {connection.credential.configured ? "Saved" : "Not configured"}
-          </p>
+          <h2 className="font-semibold">No authentication</h2>
           <p className="text-sm text-muted-foreground">
-            {connection.credential.status === "reauth-required"
-              ? "The app rejected this credential. Replace it, then refresh tools."
-              : "Saved credentials stay hidden. Update the token to replace it."}
+            This Connection sends no credentials. Change authentication if the
+            server requires it.
           </p>
-          {["bearer", "header"].includes(connection.credential.type) && (
-            <Link
-              className={buttonVariants({ variant: "outline" })}
-              to="/connections/$connectionId/token"
-              params={{ connectionId: id }}
-            >
-              Update token
-            </Link>
-          )}
-          {connection.credential.type === "none" && (
-            <Link
-              className={buttonVariants({ variant: "outline" })}
-              to="/connections/$connectionId/settings"
-              params={{ connectionId: id }}
-            >
-              Configure authentication
-            </Link>
-          )}
+          <Link
+            className={buttonVariants({ variant: "outline" })}
+            to="/connections/$connectionId/settings"
+            params={{ connectionId: id }}
+          >
+            Change authentication
+          </Link>
         </section>
       )}
+      {connection.credential.type !== "none" &&
+        (connection.catalog ||
+          connection.adapter !== "remote-mcp" ||
+          !["bearer", "header"].includes(connection.credential.type)) && (
+          <section
+            className="space-y-3 rounded-lg border p-5"
+            aria-label="Primary credential"
+          >
+            <h2 className="font-semibold">Primary credential</h2>
+            <p className="text-sm">
+              {connection.credential.type} ·{" "}
+              {connection.credential.configured ? "Saved" : "Not configured"}
+            </p>
+            <p className="text-sm text-muted-foreground">
+              {connection.credential.status === "reauth-required"
+                ? "The app rejected this credential. Replace it, then refresh tools."
+                : "Saved credentials stay hidden. Update the token to replace it."}
+            </p>
+            {["bearer", "header"].includes(connection.credential.type) && (
+              <Link
+                className={buttonVariants({ variant: "outline" })}
+                to="/connections/$connectionId/token"
+                params={{ connectionId: id }}
+              >
+                Update token
+              </Link>
+            )}
+          </section>
+        )}
       {!connection.catalog &&
         connection.adapter === "remote-mcp" &&
         ["bearer", "header"].includes(connection.credential.type) && (
