@@ -1,3 +1,4 @@
+import { canAutomaticallyConfigureOAuth } from "@patchbay/contracts";
 import { useMutation } from "@tanstack/react-query";
 import { mutationOptions } from "../../mutations";
 import { modals } from "../../overlays";
@@ -27,10 +28,10 @@ export function CatalogCreate({
   const authentication = provider.setups.find(
     (setup) => setup.id === setupId,
   )?.authentication;
-  const automaticOAuth =
-    preview.data?.resolved.oauth?.registration === "dynamic" &&
-    preview.data.resolved.oauth.clientAuthMethod === "none" &&
-    !!preview.data.resolved.oauth.resourceMetadataEndpoint;
+  const automaticOAuth = canAutomaticallyConfigureOAuth(
+    preview.data?.resolved.adapter,
+    preview.data?.resolved.oauth,
+  );
   const pending = preview.isPending || create.isPending || start.isPending;
   return (
     <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">

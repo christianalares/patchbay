@@ -178,6 +178,29 @@ export const upstreamOAuthPublicSetupSchema = upstreamOAuthSetupSchema.pick({
 export type UpstreamOAuthPublicSetup = z.infer<
   typeof upstreamOAuthPublicSetupSchema
 >;
+export function canAutomaticallyConfigureOAuth(
+  adapter: string | undefined,
+  setup:
+    | Pick<
+        UpstreamOAuthPublicSetup,
+        | "registration"
+        | "clientAuthMethod"
+        | "metadataEndpoint"
+        | "resourceMetadataEndpoint"
+        | "registrationEndpoint"
+      >
+    | null
+    | undefined,
+) {
+  return (
+    adapter === "remote-mcp" &&
+    setup?.registration === "dynamic" &&
+    setup.clientAuthMethod === "none" &&
+    !!setup.metadataEndpoint &&
+    !!setup.resourceMetadataEndpoint &&
+    !!setup.registrationEndpoint
+  );
+}
 export const upstreamOAuthGuidanceInputSchema = z.strictObject({
   id: z.uuid(),
   revision: z.int().positive(),

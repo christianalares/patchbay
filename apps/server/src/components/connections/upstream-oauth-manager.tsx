@@ -1,4 +1,7 @@
-import { publicOAuthSetup } from "@patchbay/contracts";
+import {
+  canAutomaticallyConfigureOAuth,
+  publicOAuthSetup,
+} from "@patchbay/contracts";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { mutationOptions } from "../../mutations";
 import { modals } from "../../overlays";
@@ -59,10 +62,7 @@ export function UpstreamOAuthManager({
   const oauthSetup = setup?.configured ? setup.setup : setup?.suggestedSetup;
   const automaticOAuth =
     !!connection?.catalog &&
-    connection?.adapter === "remote-mcp" &&
-    oauthSetup?.registration === "dynamic" &&
-    oauthSetup.clientAuthMethod === "none" &&
-    !!oauthSetup.resourceMetadataEndpoint;
+    canAutomaticallyConfigureOAuth(connection?.adapter, oauthSetup);
   const googleApp =
     connection?.catalog?.applied.origin === "bundled" &&
     ["gmail", "calendar"].includes(connection.catalog.applied.providerId);
@@ -275,49 +275,50 @@ export function UpstreamOAuthManager({
               </p>
             )}
           </details>
-          {!automaticOAuth && (
-            <details open={googleApp ? undefined : true} className="space-y-4">
-              <summary className="cursor-pointer text-sm">
-                Advanced OAuth setup
-              </summary>
-              <UpstreamOAuthForm
-                key={setup.revision}
-                id="upstream-oauth-setup"
-                defaults={defaults}
-                pending={pending}
-                error={configureMutation.error?.message}
-                onSubmit={({ setupJson }, action) => {
-                  const value: unknown = JSON.parse(setupJson);
-                  const configured =
-                    inputValidators.connections.configureOAuth.shape.setup.parse(
-                      value,
-                    );
-                  if (action === "preview") {
-                    guidanceMutation.mutate({
-                      id,
-                      revision: connection.revision,
-                      setup: publicOAuthSetup(configured),
-                    });
-                    return;
-                  }
-                  configureMutation.mutate({
+          <details
+            open={googleApp || automaticOAuth ? undefined : true}
+            className="space-y-4"
+          >
+            <summary className="cursor-pointer text-sm">
+              Advanced OAuth setup
+            </summary>
+            <UpstreamOAuthForm
+              key={setup.revision}
+              id="upstream-oauth-setup"
+              defaults={defaults}
+              pending={pending}
+              error={configureMutation.error?.message}
+              onSubmit={({ setupJson }, action) => {
+                const value: unknown = JSON.parse(setupJson);
+                const configured =
+                  inputValidators.connections.configureOAuth.shape.setup.parse(
+                    value,
+                  );
+                if (action === "preview") {
+                  guidanceMutation.mutate({
                     id,
                     revision: connection.revision,
-                    setup: configured,
+                    setup: publicOAuthSetup(configured),
                   });
-                }}
-              />
-              {googleApp && (
-                <Button
-                  type="submit"
-                  form="upstream-oauth-setup"
-                  disabled={pending}
-                >
-                  Save advanced app setup
-                </Button>
-              )}
-            </details>
-          )}
+                  return;
+                }
+                configureMutation.mutate({
+                  id,
+                  revision: connection.revision,
+                  setup: configured,
+                });
+              }}
+            />
+            {(googleApp || automaticOAuth) && (
+              <Button
+                type="submit"
+                form="upstream-oauth-setup"
+                disabled={pending}
+              >
+                Save advanced app setup
+              </Button>
+            )}
+          </details>
         </div>
       )}
       {error && <p role="alert">{error.message}</p>}

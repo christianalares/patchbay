@@ -3,6 +3,7 @@ import {
   providerDefinitionSchema,
   upstreamOAuthSetupSchema,
 } from "@patchbay/contracts";
+import { definition } from "./catalog.js";
 import { consumerInstallation } from "./consumer-installation.js";
 import { expect, test } from "./installation.js";
 import { upstreamOAuthFixture } from "./upstream-oauth.js";
@@ -265,6 +266,157 @@ test("Notion opens consent without app credentials and keeps two authorizations 
         .filter((call) => call.path !== "/authorize")
         .every((call) => !call.cookie),
     ).toBe(true);
+  } finally {
+    await server.stop();
+    await upstream.close();
+  }
+});
+
+test("custom catalog OAuth can explicitly approve an internal issuer on another origin", async ({
+  installation,
+  page,
+}) => {
+  const app = await consumerInstallation(installation);
+  const upstream = await upstreamOAuthFixture();
+  await app.server.stop();
+  const server = installation.serve([
+    "--origin",
+    installation.url,
+    "--dev-consumer-oauth",
+    "--dev-upstream-oauth",
+    "--dev-catalog",
+  ]);
+  await server.ready();
+  try {
+    const {
+      clientId: _id,
+      clientSecret: _secret,
+      ...baseSetup
+    } = upstream.setup("work");
+    const setup = {
+      ...baseSetup,
+      registration: "dynamic",
+      clientAuthMethod: "none",
+      registrationEndpoint: {
+        url: `${upstream.origin}/register`,
+        network: "internal",
+        allowLoopbackHttp: true,
+      },
+    };
+    const provider = {
+      ...definition("internal-oauth", 1, upstream.resource.endpoint),
+      name: "Internal OAuth",
+      setups: [
+        {
+          ...definition().setups[0],
+          target: {
+            url: upstream.resource.endpoint,
+            protocolVersion: "2026-07-28",
+          },
+          authentication: {
+            type: "oauth-code",
+            setup: {
+              ...setup,
+              metadataEndpoint: setup.metadataEndpoint.url,
+              resourceMetadataEndpoint: setup.resourceMetadataEndpoint.url,
+              authorizationEndpoint: setup.authorizationEndpoint.url,
+              tokenEndpoint: setup.tokenEndpoint.url,
+              registrationEndpoint: setup.registrationEndpoint.url,
+            },
+          },
+        },
+      ],
+    };
+    const imported = await fetch(
+      `${installation.url}/api/management/v1/catalog/local/import`,
+      {
+        method: "POST",
+        headers: app.headers,
+        body: JSON.stringify(provider),
+      },
+    );
+    expect(imported.status).toBe(200);
+    await page.context().addCookies(
+      app.cookie.split("; ").map((pair) => {
+        const at = pair.indexOf("=");
+        return {
+          name: pair.slice(0, at),
+          value: pair.slice(at + 1),
+          url: installation.url,
+        };
+      }),
+    );
+    await page.goto(`${installation.url}/connections`);
+    await page
+      .getByRole("button", { name: "Add Connection", exact: true })
+      .click();
+    await page
+      .getByRole("button", { name: "Internal OAuth (custom app)", exact: true })
+      .click();
+    await page
+      .getByLabel("Connection name", { exact: true })
+      .fill("Internal OAuth");
+    await page.getByLabel("Account or workspace", { exact: true }).fill("Work");
+    await page
+      .getByLabel("Pages or resources to share", { exact: true })
+      .fill("Provider consent");
+    await page.getByText("Advanced settings", { exact: true }).click();
+    await page.getByLabel("Network permission", { exact: true }).click();
+    await page
+      .getByRole("option", {
+        name: "Explicit internal destination permission",
+        exact: true,
+      })
+      .click();
+    await page
+      .getByRole("checkbox", {
+        name: "Accept plaintext credentials at this internal target",
+        exact: true,
+      })
+      .check();
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
+    await page
+      .getByRole("button", { name: "Continue to Internal OAuth", exact: true })
+      .click();
+    await expect(page.getByRole("alert")).toBeVisible();
+    expect(upstream.traffic).toHaveLength(0);
+    await expect(
+      page.getByLabel("OAuth app setup JSON", { exact: true }),
+    ).toBeHidden();
+    await page.getByText("Advanced OAuth setup", { exact: true }).click();
+    await page
+      .getByLabel("OAuth app setup JSON", { exact: true })
+      .fill(JSON.stringify(setup));
+    await page
+      .getByRole("button", { name: "Save advanced app setup", exact: true })
+      .click();
+    await expect(
+      page.getByText("Saved app setup — review before authorization", {
+        exact: true,
+      }),
+    ).toBeAttached();
+    await page
+      .getByRole("button", { name: "Sign in to Internal OAuth", exact: true })
+      .click();
+    await expect(
+      page.getByRole("heading", {
+        name: "Confirm upstream account",
+        exact: true,
+      }),
+    ).toBeVisible();
+    await page
+      .getByRole("button", {
+        name: "Confirm and use this account",
+        exact: true,
+      })
+      .click();
+    await page
+      .getByRole("button", { name: "Refresh tools", exact: true })
+      .click();
+    await expect(page.getByRole("status")).toContainText("Tools refreshed");
+    expect(
+      upstream.traffic.filter((call) => call.path === "/register"),
+    ).toHaveLength(1);
   } finally {
     await server.stop();
     await upstream.close();

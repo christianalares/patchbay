@@ -6,6 +6,7 @@ import {
   validateAuthorizationResponseIssuer,
 } from "@modelcontextprotocol/client";
 import {
+  canAutomaticallyConfigureOAuth,
   catalogOAuthPublicSetup,
   publicOAuthSetup,
   upstreamOAuthCancelSchema,
@@ -944,10 +945,10 @@ export function createUpstreamOAuthService(
         if (!existing && alternative) {
           const suggested = catalogOAuthPublicSetup(alternative);
           if (
-            selectedConnection.adapter === "remote-mcp" &&
-            suggested?.registration === "dynamic" &&
-            suggested.clientAuthMethod === "none" &&
-            suggested.resourceMetadataEndpoint
+            canAutomaticallyConfigureOAuth(
+              selectedConnection.adapter,
+              suggested,
+            )
           ) {
             const setup = upstreamOAuthSetupSchema.parse(suggested);
             // Exact destinations on the MCP origin share its Owner-selected
