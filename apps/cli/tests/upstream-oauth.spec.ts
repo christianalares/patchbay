@@ -2177,95 +2177,105 @@ test("replacement, provider denial, expiry, logout and Owner recovery invalidate
   }
 });
 
-test("HTTP loopback callbacks support HTTPS provider apps without a development flag", async ({
-  installation,
-}) => {
-  const upstream = await upstreamOAuthFixture();
-  const runtime = await consumerInstallation(installation);
-  try {
-    const created = await fetch(
-      `${installation.url}/api/management/v1/connections`,
-      {
-        method: "POST",
-        headers: runtime.headers,
-        body: JSON.stringify({
-          name: "HTTPS provider",
-          providerName: "Controlled OAuth",
-          adapter: "openapi",
-          endpoint: upstream.resource.endpoint,
-          network: "internal",
-          allowPlaintextCredentials: true,
-          protocolVersion: "2026-07-28",
-          credential: { type: "oauth" },
-        }),
-      },
-    );
-    const one = await created.json();
-    const issuer = upstream.origin.replace("http:", "https:");
-    const setup = {
-      appId: "app",
-      issuer,
-      pkceS256: true,
-      authorizationEndpoint: {
-        url: `${issuer}/authorize`,
-        network: "internal",
-      },
-      tokenEndpoint: { url: `${issuer}/token`, network: "internal" },
-      clientId: "app",
-      clientSecret: "app-secret-canary",
-      clientAuthMethod: "client_secret_post",
-      scopes: ["read"],
-    };
-    const response = await fetch(
-      `${installation.url}/api/management/v1/connections/${one.id}/oauth/setup`,
-      {
-        method: "POST",
-        headers: runtime.headers,
-        body: JSON.stringify({ revision: one.revision, setup }),
-      },
-    );
-    expect(response.status).toBe(200);
-    const body = await response.json();
-    expect(new URL(body.callback).origin).toBe(installation.url);
-    const started = await fetch(
-      `${installation.url}/api/management/v1/connections/${one.id}/oauth/start`,
-      {
-        method: "POST",
-        headers: runtime.headers,
-        body: JSON.stringify({ revision: body.revision }),
-      },
-    );
-    expect(started.status).toBe(200);
-    const attempt = await started.json();
-    const authorization = new URL(attempt.authorizationUrl);
-    expect(authorization.origin).toBe(issuer);
-    expect(authorization.searchParams.get("redirect_uri")).toBe(body.callback);
-    expect(authorization.searchParams.get("code_challenge_method")).toBe(
-      "S256",
-    );
-
+for (const callbackHost of ["127.0.0.1", "127.0.0.2", "[::1]"]) {
+  test(`HTTP loopback callback on ${callbackHost} supports HTTPS provider apps without a development flag`, async ({
+    installation,
+  }) => {
+    const upstream = await upstreamOAuthFixture();
+    const runtime = await consumerInstallation(installation);
     const { httpRequest } = await import("./http.js");
-    const remote = await httpRequest(
-      `${installation.url}/api/management/v1/connections/${one.id}/oauth/setup`,
-      {
-        method: "POST",
-        headers: {
-          ...runtime.headers,
-          Host: "patchbay.lan",
-          Origin: "http://patchbay.lan",
+    const callbackOrigin = `http://${callbackHost}:${installation.port}`;
+    const headers = {
+      ...runtime.headers,
+      Host: new URL(callbackOrigin).host,
+      Origin: callbackOrigin,
+    };
+    try {
+      const created = await httpRequest(
+        `${installation.url}/api/management/v1/connections`,
+        {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            name: "HTTPS provider",
+            providerName: "Controlled OAuth",
+            adapter: "openapi",
+            endpoint: upstream.resource.endpoint,
+            network: "internal",
+            allowPlaintextCredentials: true,
+            protocolVersion: "2026-07-28",
+            credential: { type: "oauth" },
+          }),
         },
-        body: JSON.stringify({ revision: body.revision, setup }),
-      },
-    );
-    expect(remote.status).toBe(503);
-    const remoteBody = await remote.json();
-    expect(remoteBody.error.code).toBe("UPSTREAM_OAUTH_HTTPS_REQUIRED");
-    expect(upstream.traffic).toHaveLength(0);
-  } finally {
-    await upstream.close();
-    await runtime.server.stop();
-  }
-});
+      );
+      const one = await created.json();
+      const issuer = upstream.origin.replace("http:", "https:");
+      const setup = {
+        appId: "app",
+        issuer,
+        pkceS256: true,
+        authorizationEndpoint: {
+          url: `${issuer}/authorize`,
+          network: "internal",
+        },
+        tokenEndpoint: { url: `${issuer}/token`, network: "internal" },
+        clientId: "app",
+        clientSecret: "app-secret-canary",
+        clientAuthMethod: "client_secret_post",
+        scopes: ["read"],
+      };
+      const response = await httpRequest(
+        `${installation.url}/api/management/v1/connections/${one.id}/oauth/setup`,
+        {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ revision: one.revision, setup }),
+        },
+      );
+      expect(response.status).toBe(200);
+      const body = await response.json();
+      expect(new URL(body.callback).origin).toBe(callbackOrigin);
+      const started = await httpRequest(
+        `${installation.url}/api/management/v1/connections/${one.id}/oauth/start`,
+        {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ revision: body.revision }),
+        },
+      );
+      expect(started.status).toBe(200);
+      const attempt = await started.json();
+      const authorization = new URL(attempt.authorizationUrl);
+      expect(authorization.origin).toBe(issuer);
+      expect(authorization.searchParams.get("redirect_uri")).toBe(
+        body.callback,
+      );
+      expect(authorization.searchParams.get("code_challenge_method")).toBe(
+        "S256",
+      );
+
+      const remote = await httpRequest(
+        `${installation.url}/api/management/v1/connections/${one.id}/oauth/setup`,
+        {
+          method: "POST",
+          headers: {
+            ...runtime.headers,
+            Host: "patchbay.lan",
+            Origin: "http://patchbay.lan",
+          },
+          body: JSON.stringify({ revision: body.revision, setup }),
+        },
+      );
+      expect(remote.status).toBe(503);
+      const remoteBody = await remote.json();
+      expect(remoteBody.error.code).toBe("UPSTREAM_OAUTH_HTTPS_REQUIRED");
+      expect(upstream.traffic).toHaveLength(0);
+    } finally {
+      await upstream.close();
+      await runtime.server.stop();
+    }
+  });
+}
 
 test("local disconnect erases grant and saved app credentials without remote revocation", async ({
   installation,

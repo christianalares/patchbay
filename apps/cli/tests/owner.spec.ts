@@ -42,49 +42,54 @@ test("Owner login follows the visited host instead of the advertised OAuth origi
     page.getByRole("heading", { name: "Connections", exact: true }),
   ).toBeVisible();
 
-  const alias = "http://my-patchbay.example:80";
-  const aliasHeaders = {
-    ...browserHeaders(new URL(alias).origin),
-    Host: new URL(alias).host,
-  };
-  const login = await httpRequest(
-    `${installation.url}/api/auth/sign-in/email`,
-    {
-      method: "POST",
-      headers: aliasHeaders,
-      body: JSON.stringify({ email: identifier, password }),
-    },
-  );
-  expect(login.status).toBe(200);
-  const cookies = login.headers.getSetCookie();
-  expect(cookies.join(";")).not.toContain("Domain=");
-  expect(cookies.join(";")).not.toContain("Secure");
-  const cookie = cookies.map((value) => value.split(";")[0]).join("; ");
-  const endpoint = `${installation.url}/api/management/v1/owner`;
-  expect((await httpRequest(endpoint, { headers: aliasHeaders })).status).toBe(
-    401,
-  );
-  const authenticated = await httpRequest(endpoint, {
-    headers: { ...aliasHeaders, Cookie: cookie },
-  });
-  expect(authenticated.status).toBe(200);
-  const registered = await httpRequest(
-    `${installation.url}/api/management/v1/oauth-clients`,
-    {
-      method: "POST",
+  for (const alias of [
+    "http://my-patchbay.example:80",
+    "http://patchbay_owner.local",
+    "http://[::ffff:127.0.0.1]:80",
+  ]) {
+    const aliasHeaders = {
+      ...browserHeaders(new URL(alias).origin),
+      Host: new URL(alias).host,
+    };
+    const login = await httpRequest(
+      `${installation.url}/api/auth/sign-in/email`,
+      {
+        method: "POST",
+        headers: aliasHeaders,
+        body: JSON.stringify({ email: identifier, password }),
+      },
+    );
+    expect(login.status).toBe(200);
+    const cookies = login.headers.getSetCookie();
+    expect(cookies.join(";")).not.toContain("Domain=");
+    expect(cookies.join(";")).not.toContain("Secure");
+    const cookie = cookies.map((value) => value.split(";")[0]).join("; ");
+    const endpoint = `${installation.url}/api/management/v1/owner`;
+    expect(
+      (await httpRequest(endpoint, { headers: aliasHeaders })).status,
+    ).toBe(401);
+    const authenticated = await httpRequest(endpoint, {
       headers: { ...aliasHeaders, Cookie: cookie },
-      body: JSON.stringify({
-        application_type: "native",
-        redirect_uris: ["http://127.0.0.1:7777/callback"],
-        client_name: "Owner-managed client",
-        grant_types: ["authorization_code"],
-        response_types: ["code"],
-        token_endpoint_auth_method: "none",
-        scope: "mcp",
-      }),
-    },
-  );
-  expect(registered.status).toBe(201);
+    });
+    expect(authenticated.status).toBe(200);
+    const registered = await httpRequest(
+      `${installation.url}/api/management/v1/oauth-clients`,
+      {
+        method: "POST",
+        headers: { ...aliasHeaders, Cookie: cookie },
+        body: JSON.stringify({
+          application_type: "native",
+          redirect_uris: ["http://127.0.0.1:7777/callback"],
+          client_name: "Owner-managed client",
+          grant_types: ["authorization_code"],
+          response_types: ["code"],
+          token_endpoint_auth_method: "none",
+          scope: "mcp",
+        }),
+      },
+    );
+    expect(registered.status).toBe(201);
+  }
 });
 
 test("local Owner setup persists and normal login protects management until logout", async ({
@@ -242,6 +247,22 @@ test("Owner browser authority rejects forged mutations and consumer credentials 
   );
   expect(getSession.status).toBe(200);
   expect(await getSession.json()).toBeNull();
+
+  for (const host of [
+    "user@patchbay.local",
+    "patchbay.local/path",
+    "patchbay.local?query",
+    "patchbay.local#fragment",
+    "patchbay.local\\path",
+    "patchbay local",
+    "patchbay.local:70000",
+    "[::1",
+  ]) {
+    const response = await httpRequest(`${installation.url}/health/ready`, {
+      headers: { Host: host },
+    });
+    expect([400, 403], host).toContain(response.status);
+  }
 
   const invalidHeaders: Array<Record<string, string | undefined>> = [
     { Origin: undefined },

@@ -22,10 +22,7 @@ export function createOwnerAdapter(installation: Installation, origin: string) {
       throw forbidden();
     }
     const host = headers.get("host");
-    if (
-      !host ||
-      !/^(?:\[[0-9a-fA-F:]+\]|[a-zA-Z0-9.-]+)(?::[0-9]+)?$/.test(host)
-    ) {
+    if (!host || /[/\\?#@\s]/.test(host)) {
       throw forbidden();
     }
     if (!URL.canParse(`http://${host}`)) {

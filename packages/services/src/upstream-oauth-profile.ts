@@ -1,3 +1,4 @@
+import { isIPv4 } from "node:net";
 import type { AddClientAuthentication } from "@modelcontextprotocol/client";
 import {
   type ConnectionSettings,
@@ -224,7 +225,8 @@ export function assertUpstreamOAuthOrigin(origin: string) {
     url.protocol !== "https:" &&
     !(
       url.protocol === "http:" &&
-      ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname)
+      (["localhost", "[::1]"].includes(url.hostname) ||
+        (isIPv4(url.hostname) && url.hostname.startsWith("127.")))
     )
   ) {
     throw new OperationError(
