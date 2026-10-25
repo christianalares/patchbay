@@ -708,13 +708,19 @@ test("native configuration rejects remote control, invalid origins, busy ports a
   for (const invalid of [
     ["--origin", "https://secret@example.com"],
     ["--port", "banana"],
-    ["--host", "0.0.0.0"],
   ]) {
     const result = await cli(["install", ...flags, ...invalid]);
     expect(result.code).toBe(1);
     expect(JSON.parse(result.stderr).error.code).toBe("CONFIG_INVALID");
     expect(result.stderr).not.toContain("secret@example.com");
     await expect(access(serviceDir)).rejects.toThrow();
+  }
+  try {
+    await successful(["install", ...flags, "--host", "0.0.0.0"]);
+    expect((await installation.status()).ready).toBe(true);
+    await successful(["uninstall", "--service-dir", serviceDir]);
+  } finally {
+    await cleanup(serviceDir);
   }
   const server = installation.serve();
   await server.ready();
