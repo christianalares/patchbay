@@ -1,6 +1,6 @@
 # Search isolation after credential rejection
 
-Bounded regression against T7 [#16](https://github.com/christianalares/patchbay/issues/16), found during the Gmail setup journey. The fix is implemented and running locally; the complete suite and the user's ChatGPT retry remain unverified. This does not close real-provider/client acceptance.
+Bounded regression against T7 [#16](https://github.com/christianalares/patchbay/issues/16), found during the Gmail setup journey. The fix is implemented and running locally. The user subsequently reported that the ChatGPT search retry works. This is user-reported search success and does not close complete provider/client acceptance.
 
 ## Behavior and source
 
@@ -18,12 +18,12 @@ Starting baseline: `b512af257858a31377a4cea366e19a38d322afa1`. The reviewed patc
 
 ## Independent review
 
-Both review agents initially lacked filesystem tools, so the parent supplied the exact patch and surrounding permission/cursor behavior. These were independent supplied-patch reviews, not independent filesystem verification.
+Both review agents initially lacked filesystem tools, so the parent supplied the exact patch and surrounding permission/cursor behavior. These initial results were independent supplied-patch reviews, not filesystem verification. Later independent Standards and Spec reviews inspected the combined patch directly in the filesystem (`33f7068..36325db`) and found no actionable findings, closing that source-review limitation.
 
 **Standards:** No substantiated documented-rule violations or actionable code smells. Shared-service ownership, `tryCatch`, permission checks, public-boundary tests and one authoritative contract paragraph were retained.
 
 **Spec:** No findings in the supplied patch/context. Broad, targeted and all-rejected behavior matches the contract; other errors, permission checks and no-retry behavior remain intact.
 
-## Remaining gate
+## Combined verification and acceptance limits
 
-Run one complete suite without overlapping another whole run, then record the exact source/result. The user has been asked to retry `patchbay.search` in ChatGPT; refreshed dashboard tools alone do not prove real consumer invocation. Cross-chat coordination was requested but has not yet been authorized in this chat.
+The user authorized coordination and reported that ChatGPT search works ("seems to work now"). The combined frozen-source verification, its obsolete native-service test failure and passing test-only follow-up, package/upgrade checks, and final integration are recorded once in the [Owner host-access delivery record](request-scoped-owner-origin-delivery.md#verification). The complete run includes a passing search-isolation regression and tool-dispatch cases; final shared-checkout smoke also passes. No pristine monolithic full-suite pass or complete provider/client acceptance is claimed.
