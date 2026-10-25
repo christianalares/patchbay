@@ -58,6 +58,7 @@ export function UpstreamOAuthManager({
   const setup = setupQuery.data;
   const oauthSetup = setup?.configured ? setup.setup : setup?.suggestedSetup;
   const automaticOAuth =
+    !!connection?.catalog &&
     connection?.adapter === "remote-mcp" &&
     oauthSetup?.registration === "dynamic" &&
     oauthSetup.clientAuthMethod === "none" &&
