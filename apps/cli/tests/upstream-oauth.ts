@@ -5,13 +5,15 @@ import type { createInstallation } from "./installation.js";
 import { expect } from "./installation.js";
 import { upstreamFixture } from "./upstream.js";
 
-export async function upstreamOAuthFixture() {
+export async function upstreamOAuthFixture(sameOriginResource = false) {
   const resource = await upstreamFixture();
+  const resourceEndpoint = resource.endpoint;
   const codes = new Map<string, URLSearchParams>();
   const refreshTokens = new Map<string, string>();
   const accessTokens = new Map<string, string>();
   const traffic: {
     path: string;
+    url: string;
     rawBody: string;
     body: URLSearchParams;
     authorization: string;
@@ -45,13 +47,33 @@ export async function upstreamOAuthFixture() {
     const body = new URLSearchParams(Buffer.concat(chunks).toString());
     traffic.push({
       path: url.pathname,
+      url: url.href,
       rawBody: Buffer.concat(chunks).toString(),
       body,
       authorization: request.headers.authorization ?? "",
       cookie: request.headers.cookie ?? "",
     });
     response.setHeader("Content-Type", "application/json");
-    if (url.pathname === "/metadata") {
+    if (sameOriginResource && url.pathname === "/mcp") {
+      const upstream = await fetch(resourceEndpoint, {
+        method: request.method ?? "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json, text/event-stream",
+          ...(request.headers.authorization
+            ? { Authorization: request.headers.authorization }
+            : {}),
+          ...(request.headers["mcp-session-id"]
+            ? { "Mcp-Session-Id": String(request.headers["mcp-session-id"]) }
+            : {}),
+        },
+        ...(!["GET", "HEAD"].includes(request.method ?? "POST")
+          ? { body: Buffer.concat(chunks) }
+          : {}),
+      });
+      response.writeHead(upstream.status, Object.fromEntries(upstream.headers));
+      response.end(Buffer.from(await upstream.arrayBuffer()));
+    } else if (url.pathname === "/metadata") {
       if (controls.metadataMode === "redirect") {
         response.writeHead(302, {
           Location: `${origin}/forbidden-metadata-target`,
@@ -221,7 +243,9 @@ export async function upstreamOAuthFixture() {
       response.end(
         JSON.stringify({
           ...registration,
-          client_id: "registered-client",
+          client_id: sameOriginResource
+            ? `registered-client-${randomUUID()}`
+            : "registered-client",
           ...(controls.registrationMode === "method"
             ? { token_endpoint_auth_method: "client_secret_basic" }
             : {}),
@@ -242,6 +266,9 @@ export async function upstreamOAuthFixture() {
     throw new Error("Expected listener");
   }
   origin = `http://127.0.0.1:${address.port}`;
+  if (sameOriginResource) {
+    resource.endpoint = `${origin}/mcp`;
+  }
   const endpoint = (path: string) => {
     return {
       url: `${origin}${path}`,

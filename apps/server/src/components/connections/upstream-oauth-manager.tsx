@@ -30,9 +30,11 @@ function RefreshAvailability({ available }: { available: boolean }) {
 export function UpstreamOAuthManager({
   id,
   attemptId = "",
+  authorizationError,
 }: {
   id: string;
   attemptId?: string;
+  authorizationError?: string;
 }) {
   const guidanceQuery = useQuery(queryOptions.upstreamOAuth.guidance(id));
   const guidanceMutation = useMutation(
@@ -54,6 +56,12 @@ export function UpstreamOAuthManager({
   );
   const connection = connectionQuery.data;
   const setup = setupQuery.data;
+  const oauthSetup = setup?.configured ? setup.setup : setup?.suggestedSetup;
+  const automaticOAuth =
+    connection?.adapter === "remote-mcp" &&
+    oauthSetup?.registration === "dynamic" &&
+    oauthSetup.clientAuthMethod === "none" &&
+    !!oauthSetup.resourceMetadataEndpoint;
   const googleApp =
     connection?.catalog?.applied.origin === "bundled" &&
     ["gmail", "calendar"].includes(connection.catalog.applied.providerId);
@@ -120,7 +128,9 @@ export function UpstreamOAuthManager({
         <DialogDescription>
           {attemptId
             ? "Review the newly authorized grant before replacing this Connection's working credentials."
-            : "Configure the upstream app, then authorize this Connection in your Owner browser session."}
+            : automaticOAuth
+              ? "Sign in at the provider and choose the workspace for this connection."
+              : "Configure the upstream app, then authorize this Connection in your Owner browser session."}
         </DialogDescription>
       </DialogHeader>
       {!connection || !setup ? (
@@ -203,7 +213,10 @@ export function UpstreamOAuthManager({
               />
             </>
           )}
-          <details open={googleApp ? undefined : true} className="space-y-4">
+          <details
+            open={googleApp || automaticOAuth ? undefined : true}
+            className="space-y-4"
+          >
             <summary className="cursor-pointer text-sm">
               Setup help and account details
             </summary>
@@ -254,57 +267,60 @@ export function UpstreamOAuthManager({
                 title="Last submitted draft preview"
               />
             )}
-            {!setup.configured && (
+            {!setup.configured && !automaticOAuth && (
               <p className="text-sm">
                 State: missing-app-details. Preview your app binding to obtain
                 its callback before registration.
               </p>
             )}
           </details>
-          <details open={googleApp ? undefined : true} className="space-y-4">
-            <summary className="cursor-pointer text-sm">
-              Advanced OAuth setup
-            </summary>
-            <UpstreamOAuthForm
-              key={setup.revision}
-              id="upstream-oauth-setup"
-              defaults={defaults}
-              pending={pending}
-              error={configureMutation.error?.message}
-              onSubmit={({ setupJson }, action) => {
-                const value: unknown = JSON.parse(setupJson);
-                const configured =
-                  inputValidators.connections.configureOAuth.shape.setup.parse(
-                    value,
-                  );
-                if (action === "preview") {
-                  guidanceMutation.mutate({
+          {!automaticOAuth && (
+            <details open={googleApp ? undefined : true} className="space-y-4">
+              <summary className="cursor-pointer text-sm">
+                Advanced OAuth setup
+              </summary>
+              <UpstreamOAuthForm
+                key={setup.revision}
+                id="upstream-oauth-setup"
+                defaults={defaults}
+                pending={pending}
+                error={configureMutation.error?.message}
+                onSubmit={({ setupJson }, action) => {
+                  const value: unknown = JSON.parse(setupJson);
+                  const configured =
+                    inputValidators.connections.configureOAuth.shape.setup.parse(
+                      value,
+                    );
+                  if (action === "preview") {
+                    guidanceMutation.mutate({
+                      id,
+                      revision: connection.revision,
+                      setup: publicOAuthSetup(configured),
+                    });
+                    return;
+                  }
+                  configureMutation.mutate({
                     id,
                     revision: connection.revision,
-                    setup: publicOAuthSetup(configured),
+                    setup: configured,
                   });
-                  return;
-                }
-                configureMutation.mutate({
-                  id,
-                  revision: connection.revision,
-                  setup: configured,
-                });
-              }}
-            />
-            {googleApp && (
-              <Button
-                type="submit"
-                form="upstream-oauth-setup"
-                disabled={pending}
-              >
-                Save advanced app setup
-              </Button>
-            )}
-          </details>
+                }}
+              />
+              {googleApp && (
+                <Button
+                  type="submit"
+                  form="upstream-oauth-setup"
+                  disabled={pending}
+                >
+                  Save advanced app setup
+                </Button>
+              )}
+            </details>
+          )}
         </div>
       )}
       {error && <p role="alert">{error.message}</p>}
+      {!error && authorizationError && <p role="alert">{authorizationError}</p>}
       <DialogFooter className="flex-wrap">
         {attemptId ? (
           <>
@@ -382,15 +398,21 @@ export function UpstreamOAuthManager({
                 Disconnect locally
               </Button>
             )}
+            {!automaticOAuth && (
+              <Button
+                type="submit"
+                form={googleApp ? "google-app-setup" : "upstream-oauth-setup"}
+                disabled={pending}
+              >
+                Save app setup
+              </Button>
+            )}
             <Button
-              type="submit"
-              form={googleApp ? "google-app-setup" : "upstream-oauth-setup"}
-              disabled={pending}
-            >
-              Save app setup
-            </Button>
-            <Button
-              disabled={pending || !setup?.configured || !connection}
+              disabled={
+                pending ||
+                (!setup?.configured && !automaticOAuth) ||
+                !connection
+              }
               onClick={() => {
                 if (connection) {
                   startMutation.mutate(
@@ -404,7 +426,9 @@ export function UpstreamOAuthManager({
                 }
               }}
             >
-              Authorize / reconnect
+              {automaticOAuth
+                ? `Sign in to ${connection?.providerName}`
+                : "Authorize / reconnect"}
             </Button>
           </>
         )}

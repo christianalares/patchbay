@@ -38,11 +38,15 @@ export function AddConnection() {
             return provider.available && provider.status === "compatible";
           })
           .map((provider) => {
-            return provider.setups.map((setup) => {
+            const setups =
+              provider.origin === "bundled"
+                ? provider.setups.slice(0, 1)
+                : provider.setups;
+            return setups.map((setup) => {
               return (
                 <Button
                   key={`${provider.origin}:${provider.providerId}:${setup.id}`}
-                  aria-label={`${provider.name}${provider.origin === "bundled" ? "" : " (custom app)"}${provider.setups.length > 1 ? ` · ${setup.id}` : ""}`}
+                  aria-label={`${provider.name}${provider.origin === "bundled" ? "" : " (custom app)"}${setups.length > 1 ? ` · ${setup.id}` : ""}`}
                   variant="outline"
                   className="h-auto justify-between px-4 py-4 text-left"
                   onClick={() => {
@@ -61,7 +65,7 @@ export function AddConnection() {
                         : setup.authentication === "none"
                           ? "No sign-in required"
                           : "Connect with a token or API key"}
-                      {provider.setups.length > 1 ? ` · ${setup.id}` : ""}
+                      {setups.length > 1 ? ` · ${setup.id}` : ""}
                       {provider.origin === "bundled" ? "" : " · Custom app"}
                     </span>
                   </span>

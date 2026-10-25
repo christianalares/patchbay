@@ -188,10 +188,11 @@ export async function notionHarness(
   expect(forked.status).toBe(200);
   const rawDefinition: unknown = JSON.parse(forked.body.definitionJson);
   const definition = providerDefinitionSchema.parse(rawDefinition);
-  const setup = definition.setups[0];
+  const setup = definition.setups.find((entry) => entry.id === "internal-rest");
   if (!setup || !("document" in setup.target)) {
     throw new Error("Missing released OpenAPI setup");
   }
+  definition.setups = [setup];
   // Labelled test-only Owner fork: replace only the two destination URL fields.
   // All authored operations/authentication/request/response/guidance data is retained.
   setup.target.baseUrl = upstream.endpoint;

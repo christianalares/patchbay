@@ -21,6 +21,13 @@ identifier remain unchanged. Provide direct token replacement for static app
 credentials and client ID/secret fields for bundled Google app setup; raw OAuth
 configuration belongs in advanced setup.
 
+Built-in apps offer their primary setup in Add connection. Notion's primary
+setup uses hosted MCP with dynamic registration: Continue to Notion opens browser
+consent without a pasted token or app credentials. A failed start keeps the saved
+Connection and offers sign-in again. Existing manual token Connections retain
+their applied setup; alternate manual recipes remain available through the CLI
+or an explicitly imported custom app.
+
 ## Components and styling
 
 Use TanStack Start with React, Tailwind, and shadcn components built on Base UI. Mira is the starting preset; the reviewed Kodiak baseline uses preset `b1tM29wmY`. Final visual tuning remains a separate design decision.

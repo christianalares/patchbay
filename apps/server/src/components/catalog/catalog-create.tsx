@@ -23,9 +23,15 @@ export function CatalogCreate({
 }) {
   const preview = useMutation(mutationOptions.catalog.createPreview());
   const create = useMutation(mutationOptions.catalog.create());
+  const start = useMutation(mutationOptions.upstreamOAuth.start());
   const authentication = provider.setups.find(
     (setup) => setup.id === setupId,
   )?.authentication;
+  const automaticOAuth =
+    preview.data?.resolved.oauth?.registration === "dynamic" &&
+    preview.data.resolved.oauth.clientAuthMethod === "none" &&
+    !!preview.data.resolved.oauth.resourceMetadataEndpoint;
+  const pending = preview.isPending || create.isPending || start.isPending;
   return (
     <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
       <DialogHeader>
@@ -35,19 +41,21 @@ export function CatalogCreate({
         <DialogDescription>
           {simple
             ? authentication === "oauth-code"
-              ? "Add this connection, then set up the app and sign in to your account."
+              ? "Continue to sign in to your account and approve access."
               : authentication === "none"
                 ? "Add this app without a token or sign-in."
                 : "Paste your integration token. Only resources shared with the integration will be available."
             : "Review the destination and account access before creating this connection."}
         </DialogDescription>
       </DialogHeader>
-      {simple && provider.providerId === "notion" && (
-        <p className="text-sm text-muted-foreground">
-          Create an internal integration in Notion, copy its token, and share
-          the pages you want to use with that integration.
-        </p>
-      )}
+      {simple &&
+        provider.providerId === "notion" &&
+        authentication !== "oauth-code" && (
+          <p className="text-sm text-muted-foreground">
+            Create an internal integration in Notion, copy its token, and share
+            the pages you want to use with that integration.
+          </p>
+        )}
       {(!simple || authentication !== "oauth-code") && (
         <details>
           <summary className="cursor-pointer text-sm">Setup help</summary>
@@ -70,7 +78,7 @@ export function CatalogCreate({
           authentication={authentication}
           stale={provider.stale}
           bundled={provider.origin === "bundled"}
-          pending={preview.isPending || create.isPending}
+          pending={pending}
           error={preview.error?.message ?? create.error?.message}
           onSubmit={({ secret, ...input }) => {
             preview.mutate({
@@ -94,7 +102,9 @@ export function CatalogCreate({
           </p>
           <p className="text-muted-foreground">
             {authentication === "oauth-code"
-              ? "You will sign in after adding this connection."
+              ? automaticOAuth
+                ? "Continue to sign in and choose your workspace. No app credentials are needed."
+                : "You will sign in after adding this connection."
               : authentication === "none"
                 ? "No credentials are required."
                 : "Your token will be stored securely."}
@@ -102,7 +112,7 @@ export function CatalogCreate({
           {simple && (
             <Button
               variant="outline"
-              disabled={create.isPending}
+              disabled={pending}
               onClick={() => {
                 preview.reset();
                 create.reset();
@@ -111,21 +121,22 @@ export function CatalogCreate({
               Edit details
             </Button>
           )}
-          {preview.data.resolved.credential.type === "oauth" && (
-            <details open={simple ? undefined : true} className="space-y-2">
-              <summary className="cursor-pointer">
-                App setup requirements
-              </summary>
-              {preview.data.resolved.credential.type === "oauth" &&
-                preview.data.guidance.prerequisites.map((item) => {
-                  return <p key={item.id}>{item.text}</p>;
-                })}
-              {preview.data.resolved.credential.type === "oauth" &&
-                preview.data.guidance.steps.map((item) => {
-                  return <p key={item.id}>{item.text}</p>;
-                })}
-            </details>
-          )}
+          {preview.data.resolved.credential.type === "oauth" &&
+            !automaticOAuth && (
+              <details open={simple ? undefined : true} className="space-y-2">
+                <summary className="cursor-pointer">
+                  App setup requirements
+                </summary>
+                {preview.data.resolved.credential.type === "oauth" &&
+                  preview.data.guidance.prerequisites.map((item) => {
+                    return <p key={item.id}>{item.text}</p>;
+                  })}
+                {preview.data.resolved.credential.type === "oauth" &&
+                  preview.data.guidance.steps.map((item) => {
+                    return <p key={item.id}>{item.text}</p>;
+                  })}
+              </details>
+            )}
         </section>
       )}
       {simple && preview.data && create.error && (
@@ -135,16 +146,12 @@ export function CatalogCreate({
         <Button
           variant="outline"
           onClick={() => modals.popModal()}
-          disabled={create.isPending}
+          disabled={pending}
         >
           Cancel
         </Button>
         {(!simple || !preview.data) && (
-          <Button
-            type="submit"
-            form="catalog-create"
-            disabled={preview.isPending || create.isPending}
-          >
+          <Button type="submit" form="catalog-create" disabled={pending}>
             {preview.isPending
               ? "Checking…"
               : simple
@@ -154,7 +161,7 @@ export function CatalogCreate({
         )}
         {preview.data && (
           <Button
-            disabled={create.isPending}
+            disabled={pending}
             onClick={() => {
               if (preview.variables && preview.data) {
                 create.mutate(
@@ -164,6 +171,23 @@ export function CatalogCreate({
                   },
                   {
                     onSuccess: (connection) => {
+                      if (simple && automaticOAuth) {
+                        start.mutate(
+                          { id: connection.id, revision: connection.revision },
+                          {
+                            onSuccess: (attempt) => {
+                              window.location.assign(attempt.authorizationUrl);
+                            },
+                            onError: (error) => {
+                              modals.replaceWithModal("upstreamOAuth", {
+                                id: connection.id,
+                                authorizationError: error.message,
+                              });
+                            },
+                          },
+                        );
+                        return;
+                      }
                       if (simple) {
                         modals.replaceWithModal(
                           authentication === "oauth-code"
@@ -180,10 +204,12 @@ export function CatalogCreate({
               }
             }}
           >
-            {create.isPending
+            {create.isPending || start.isPending
               ? "Connecting…"
               : simple
-                ? "Add connection"
+                ? automaticOAuth
+                  ? `Continue to ${provider.name}`
+                  : "Add connection"
                 : "Confirm creation"}
           </Button>
         )}

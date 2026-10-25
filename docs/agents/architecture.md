@@ -20,7 +20,7 @@ The [catalog contract](../design/catalog-contract.md) is authoritative for defin
 
 The [upstream profiles contract](../design/upstream-profiles-contract.md) is authoritative for supported MCP/OpenAPI features, per-Connection credentials, upstream OAuth completion, network authority, bounded schema work, and the adapter's final outbound handoff.
 
-The [required provider routes contract](../design/provider-routes-contract.md) selects the bounded Notion/Gmail/Calendar REST definitions, exact initial operation/scopes, operator app and resource-grant prerequisites, provider coupling and separate fixture/real-account evidence. Catalog presence does not establish account eligibility or consent.
+The [required provider routes contract](../design/provider-routes-contract.md) selects Notion's hosted MCP OAuth default, the retained manual Notion REST setup, and the bounded Google REST definitions, with their app/resource prerequisites and separate fixture/real-account evidence. Catalog presence does not establish account eligibility or consent.
 
 ## Organize by responsibility
 

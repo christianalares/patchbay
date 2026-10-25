@@ -14,13 +14,14 @@ export function assertCatalogOAuthSetup(
     tokenEndpoint,
     registrationEndpoint,
     metadataEndpoint,
+    resourceMetadataEndpoint,
     ...expectedAuth
   } = proposed;
   const {
     clientId: _clientId,
     clientSecret: _clientSecret,
     metadataEndpoint: selectedMetadata,
-    resourceMetadataEndpoint: _resourceMetadata,
+    resourceMetadataEndpoint: selectedResourceMetadata,
     guidance: _guidance,
     authorizationEndpoint: authorization,
     tokenEndpoint: token,
@@ -31,6 +32,8 @@ export function assertCatalogOAuthSetup(
     canonical(expectedAuth) !== canonical(chosen) ||
     (metadataEndpoint !== undefined &&
       selectedMetadata?.url !== metadataEndpoint) ||
+    (resourceMetadataEndpoint !== undefined &&
+      selectedResourceMetadata?.url !== resourceMetadataEndpoint) ||
     authorization.url !== authorizationEndpoint ||
     token.url !== tokenEndpoint ||
     registration?.url !== registrationEndpoint

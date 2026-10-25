@@ -57,6 +57,7 @@ export const catalogOAuthSchema = upstreamOAuthSetupSchema
   .extend({
     issuer: targetUrl,
     metadataEndpoint: targetUrl.optional(),
+    resourceMetadataEndpoint: targetUrl.optional(),
     resource: targetUrl.optional(),
     authorizationEndpoint: targetUrl,
     tokenEndpoint: targetUrl,
@@ -177,10 +178,20 @@ export function catalogOAuthPublicSetup(
     tokenEndpoint,
     registrationEndpoint,
     metadataEndpoint,
+    resourceMetadataEndpoint,
     ...auth
   } = setup.authentication.setup;
   return {
     ...auth,
+    ...(resourceMetadataEndpoint
+      ? {
+          resourceMetadataEndpoint: {
+            url: resourceMetadataEndpoint,
+            network: "public" as const,
+            allowLoopbackHttp: false,
+          },
+        }
+      : {}),
     ...(metadataEndpoint
       ? {
           metadataEndpoint: {

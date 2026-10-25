@@ -1,3 +1,4 @@
+import { providerDefinitionSchema } from "@patchbay/contracts";
 import { controlledClient } from "./consumer-client.js";
 import { consumerInstallation } from "./consumer-installation.js";
 import { expect, test } from "./installation.js";
@@ -772,12 +773,37 @@ test("Notion failures never replay or borrow a sibling token and safe diagnostic
   }
 });
 
-test("Owner sees Notion prerequisites and safe copy guidance before entering a token", async ({
+test("Owner can manage a custom Notion token connection with safe copy guidance", async ({
   installation,
   page,
 }, testInfo) => {
   const app = await consumerInstallation(installation);
   try {
+    const catalogResponse = await fetch(
+      `${installation.url}/api/management/v1/catalog`,
+      { headers: app.headers },
+    );
+    const catalog = await catalogResponse.json();
+    const released = catalog.providers.find(
+      (entry: { origin: string; providerId: string }) => {
+        return entry.origin === "bundled" && entry.providerId === "notion";
+      },
+    );
+    const definition = providerDefinitionSchema.parse(
+      JSON.parse(released.definitionJson),
+    );
+    definition.setups = definition.setups.filter(
+      (setup) => setup.id === "internal-rest",
+    );
+    const imported = await fetch(
+      `${installation.url}/api/management/v1/catalog/local/import`,
+      {
+        method: "POST",
+        headers: app.headers,
+        body: JSON.stringify(definition),
+      },
+    );
+    expect(imported.status).toBe(200);
     await page.context().addCookies(
       app.cookie.split("; ").map((pair) => {
         const at = pair.indexOf("=");
@@ -792,7 +818,9 @@ test("Owner sees Notion prerequisites and safe copy guidance before entering a t
     await page
       .getByRole("button", { name: "Add Connection", exact: true })
       .click();
-    await page.getByRole("button", { name: /^Notion/ }).click();
+    await page
+      .getByRole("button", { name: "Notion (custom app)", exact: true })
+      .click();
     await page.getByText("Setup help", { exact: true }).click();
     await page
       .getByRole("button", { name: "Show setup guidance", exact: true })
@@ -835,6 +863,12 @@ test("Owner sees Notion prerequisites and safe copy guidance before entering a t
     });
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.getByLabel("Connection name").fill("Notion Work");
+    await page
+      .getByLabel("Account or workspace", { exact: true })
+      .fill("Unverified Work integration");
+    await page
+      .getByLabel("Pages or resources to share", { exact: true })
+      .fill("Work page roots");
     const credential = page.getByLabel("Integration token", { exact: true });
     await credential.fill("notion-browser-token-canary");
     await page.getByRole("button", { name: "Continue", exact: true }).click();
@@ -926,11 +960,17 @@ test("released Notion recipe is available offline and creates independently pinn
     expect(provider).toMatchObject({
       origin: "bundled",
       providerId: "notion",
-      revision: 1,
+      revision: 2,
       status: "compatible",
       stale: false,
       provenance: { kind: "bundled", release: "0.1.0", keyIds: [] },
       setups: [
+        {
+          id: "hosted-mcp",
+          profile: "mcp-http-v1",
+          authentication: "oauth-code",
+          endpoint: "https://mcp.notion.com/mcp",
+        },
         {
           id: "internal-rest",
           profile: "openapi-json-v1",
@@ -949,11 +989,16 @@ test("released Notion recipe is available offline and creates independently pinn
       contentType: "application/json",
     });
     const definition = JSON.parse(provider.definitionJson);
-    expect(definition.setups[0].requires).toEqual(["openapi-3.1"]);
-    expect(definition.setups[0].target.document.openapi).toBe("3.1.1");
-    expect(
-      Object.keys(definition.setups[0].target.document.paths).sort(),
-    ).toEqual(["/blocks/{block_id}/children", "/pages/{page_id}", "/search"]);
+    const internal = definition.setups.find(
+      (setup: { id: string }) => setup.id === "internal-rest",
+    );
+    expect(internal.requires).toEqual(["openapi-3.1"]);
+    expect(internal.target.document.openapi).toBe("3.1.1");
+    expect(Object.keys(internal.target.document.paths).sort()).toEqual([
+      "/blocks/{block_id}/children",
+      "/pages/{page_id}",
+      "/search",
+    ]);
     const connections = [];
     for (const name of ["Notion Private", "Notion Work"]) {
       const input = {
@@ -998,7 +1043,7 @@ test("released Notion recipe is available offline and creates independently pinn
       expect(created.catalog.applied).toMatchObject({
         origin: "bundled",
         providerId: "notion",
-        revision: 1,
+        revision: provider.revision,
         digest: provider.digest,
         setupId: "internal-rest",
         account: input.account,
@@ -1018,7 +1063,11 @@ test("released Notion recipe is available offline and creates independently pinn
         mode: "applied-connection",
         origin: installation.url,
         callback: null,
-        provenance: { origin: "bundled", revision: 1, digest: provider.digest },
+        provenance: {
+          origin: "bundled",
+          revision: provider.revision,
+          digest: provider.digest,
+        },
       });
       expect(guide.prompt).toContain("Workspace Owner");
       expect(guide.prompt).toContain("Read content");

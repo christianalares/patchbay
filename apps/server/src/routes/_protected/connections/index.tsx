@@ -124,10 +124,14 @@ function Connections() {
                                 <p className="mt-1 text-sm text-muted-foreground">
                                   {connection.credential.status ===
                                   "reauth-required"
-                                    ? "Needs new credentials"
+                                    ? connection.credential.type === "oauth"
+                                      ? "Sign in again"
+                                      : "Needs new credentials"
                                     : !connection.credential.configured &&
                                         connection.credential.type !== "none"
-                                      ? "Finish setup"
+                                      ? connection.credential.type === "oauth"
+                                        ? "Sign-in required"
+                                        : "Finish setup"
                                       : "Saved connection"}
                                 </p>
                                 {connection.catalog?.pending && (

@@ -67,7 +67,7 @@ const listResponse = {
 
 // Release-owned supported projection, reviewed 2026-10-24 against the links above.
 // The catalog records release, seed digest and the complete definition digest.
-export const notionDefinition = {
+const notionInternalDefinition = {
   schemaVersion: 1,
   providerId: "notion",
   revision: 1,
@@ -266,5 +266,82 @@ export const notionDefinition = {
         documentation,
       },
     },
+  ],
+} satisfies ProviderDefinition;
+
+const hostedDocumentation = [
+  {
+    label: "Connect to Notion MCP",
+    url: "https://developers.notion.com/guides/mcp/get-started-with-mcp",
+  },
+  {
+    label: "Notion MCP OAuth, registration and token refresh",
+    url: "https://developers.notion.com/guides/mcp/build-mcp-client",
+  },
+];
+
+export const notionDefinition = {
+  ...notionInternalDefinition,
+  revision: 2,
+  summary:
+    "Connect your Notion workspace through Notion's hosted MCP server and browser sign-in.",
+  documentation: hostedDocumentation,
+  setups: [
+    {
+      id: "hosted-mcp",
+      profile: "mcp-http-v1",
+      requires: ["mcp-2025-03-26", "oauth-code-s256"],
+      target: {
+        url: "https://mcp.notion.com/mcp",
+        protocolVersion: "2025-03-26",
+      },
+      authentication: {
+        type: "oauth-code",
+        setup: {
+          appId: "notion-hosted-mcp",
+          issuer: "https://mcp.notion.com",
+          metadataEndpoint:
+            "https://mcp.notion.com/.well-known/oauth-authorization-server",
+          resourceMetadataEndpoint:
+            "https://mcp.notion.com/.well-known/oauth-protected-resource/mcp",
+          resource: "https://mcp.notion.com/mcp",
+          authorizationEndpoint: "https://mcp.notion.com/authorize",
+          tokenEndpoint: "https://mcp.notion.com/token",
+          registrationEndpoint: "https://mcp.notion.com/register",
+          registration: "dynamic",
+          clientAuthMethod: "none",
+          scopes: ["default"],
+          pkceS256: true,
+          issuerResponseParameterSupported: true,
+          authorizationParameters: {},
+          ignoredCallbackParameters: [],
+        },
+      },
+      guidance: {
+        prerequisites: [
+          {
+            id: "notion-account",
+            text: "Sign in to Notion and choose the intended workspace. Patchbay registers this Connection automatically; no integration token or OAuth app credentials are needed.",
+            values: [],
+            documentation: hostedDocumentation[0],
+          },
+        ],
+        steps: [
+          {
+            id: "consent",
+            text: "Continue to Notion, approve access, then confirm the selected account when you return to Patchbay. Add another Connection to authorize another workspace separately.",
+            values: [],
+            documentation: hostedDocumentation[0],
+          },
+        ],
+        caveats: [
+          "Notion controls workspace access and available tools, which can include writes. Access Groups and Owner tool classification still control what consumers may use.",
+          "Each Connection stores its own registration and tokens. Local labels do not verify the selected account or narrow Notion's workspace permissions; provider-side grants and revocation may still be coupled.",
+          "Disconnect removes local access; it does not revoke access in Notion. Actual intended account and workspace isolation remains H2 #37.",
+        ],
+        documentation: hostedDocumentation,
+      },
+    },
+    ...notionInternalDefinition.setups,
   ],
 } satisfies ProviderDefinition;

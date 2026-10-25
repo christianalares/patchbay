@@ -444,6 +444,60 @@ export function createUpstreamOAuthService(
     };
     return prepared;
   }
+  async function saveConfiguration(
+    authority: OwnerAuthority,
+    id: string,
+    revision: number,
+    setup: typeof upstreamOAuthSetupSchema._output,
+    origin: string,
+    dev: boolean,
+  ) {
+    const saved = selected(id, revision);
+    const assertCurrent = () => {
+      authority.assert();
+      selected(id, revision);
+    };
+    const prepared = await prepareConfiguration(
+      saved,
+      setup,
+      origin,
+      dev,
+      assertCurrent,
+    );
+    return coordinator.run(() => {
+      assertCurrent();
+      const old = db
+        .select()
+        .from(upstreamOAuthSetup)
+        .where(eq(upstreamOAuthSetup.connectionId, id))
+        .get();
+      const row = {
+        connectionId: id,
+        generation: (old?.generation ?? 0) + 1,
+        issuer: setup.issuer,
+        appId: setup.appId,
+        resource: prepared.resource ?? "",
+      };
+      const encrypted = secrets.encrypt("setup", binding(row), prepared);
+      db.transaction(() => {
+        db.insert(upstreamOAuthSetup)
+          .values({ ...row, encrypted })
+          .onConflictDoUpdate({
+            target: upstreamOAuthSetup.connectionId,
+            set: { ...row, encrypted },
+          })
+          .run();
+        db.delete(upstreamOAuthAttempt)
+          .where(eq(upstreamOAuthAttempt.connectionId, id))
+          .run();
+        db.update(connection)
+          .set({ revision: revision + 1 })
+          .where(eq(connection.id, id))
+          .run();
+      });
+      return status(authority, id, origin);
+    });
+  }
   async function startPrepared(
     authority: UpstreamOwnerAuthority,
     id: string,
@@ -854,51 +908,7 @@ export function createUpstreamOAuthService(
           throw oauthInput();
         }
         const { id, revision, setup } = parsed.data;
-        const saved = selected(id, revision);
-        const assertCurrent = () => {
-          authority.assert();
-          selected(id, revision);
-        };
-        const prepared = await prepareConfiguration(
-          saved,
-          setup,
-          origin,
-          dev,
-          assertCurrent,
-        );
-        return coordinator.run(() => {
-          assertCurrent();
-          const old = db
-            .select()
-            .from(upstreamOAuthSetup)
-            .where(eq(upstreamOAuthSetup.connectionId, id))
-            .get();
-          const row = {
-            connectionId: id,
-            generation: (old?.generation ?? 0) + 1,
-            issuer: setup.issuer,
-            appId: setup.appId,
-            resource: prepared.resource ?? "",
-          };
-          const encrypted = secrets.encrypt("setup", binding(row), prepared);
-          db.transaction(() => {
-            db.insert(upstreamOAuthSetup)
-              .values({ ...row, encrypted })
-              .onConflictDoUpdate({
-                target: upstreamOAuthSetup.connectionId,
-                set: { ...row, encrypted },
-              })
-              .run();
-            db.delete(upstreamOAuthAttempt)
-              .where(eq(upstreamOAuthAttempt.connectionId, id))
-              .run();
-            db.update(connection)
-              .set({ revision: revision + 1 })
-              .where(eq(connection.id, id))
-              .run();
-          });
-          return status(authority, id, origin);
-        });
+        return saveConfiguration(authority, id, revision, setup, origin, dev);
       });
     },
     async start(
@@ -914,10 +924,10 @@ export function createUpstreamOAuthService(
         if (!parsed.success) {
           throw oauthInput();
         }
-        const { id, revision } = parsed.data;
-        const selectedConnection = selected(id, revision);
+        const { id } = parsed.data;
+        let revision = parsed.data.revision;
+        let selectedConnection = selected(id, revision);
         restoreConnectionGate(db, id, "consent");
-        const { row, prepared } = configured(id);
         const pin = db
           .select()
           .from(connectionCatalog)
@@ -926,6 +936,55 @@ export function createUpstreamOAuthService(
         const alternative = pin?.definition.setups.find(
           (entry) => entry.id === pin.setupId,
         );
+        const existing = db
+          .select()
+          .from(upstreamOAuthSetup)
+          .where(eq(upstreamOAuthSetup.connectionId, id))
+          .get();
+        if (!existing && alternative) {
+          const suggested = catalogOAuthPublicSetup(alternative);
+          if (
+            selectedConnection.adapter === "remote-mcp" &&
+            suggested?.registration === "dynamic" &&
+            suggested.clientAuthMethod === "none" &&
+            suggested.resourceMetadataEndpoint
+          ) {
+            const setup = upstreamOAuthSetupSchema.parse(suggested);
+            // Exact destinations on the MCP origin share its Owner-selected
+            // network permission. Other OAuth origins remain public-only.
+            for (const endpoint of [
+              setup.metadataEndpoint,
+              setup.resourceMetadataEndpoint,
+              setup.authorizationEndpoint,
+              setup.tokenEndpoint,
+              setup.registrationEndpoint,
+            ]) {
+              if (
+                endpoint &&
+                new URL(endpoint.url).origin ===
+                  new URL(selectedConnection.endpoint).origin
+              ) {
+                endpoint.network =
+                  selectedConnection.network === "internal"
+                    ? "internal"
+                    : "public";
+                endpoint.allowLoopbackHttp =
+                  selectedConnection.allowPlaintextCredentials;
+              }
+            }
+            const configuredStatus = await saveConfiguration(
+              authority,
+              id,
+              revision,
+              setup,
+              origin,
+              dev,
+            );
+            revision = configuredStatus.revision;
+            selectedConnection = selected(id, revision);
+          }
+        }
+        const { row, prepared } = configured(id);
         if (alternative) {
           if (alternative.authentication.type !== "oauth-code") {
             throw oauthInput();
