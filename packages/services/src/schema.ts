@@ -71,6 +71,17 @@ export const managementCredential = sqliteTable("management_credential", {
   lastUsedAt: integer("last_used_at"),
 });
 
+export type SavedCredentialScope = {
+  id: string;
+  label: string;
+  credentialType: "bearer" | "header";
+  headerName: string | null;
+  encryptedCredential: string;
+  credentialGeneration: number;
+  credentialRevision: number;
+  credentialStatus: "ready" | "reauth-required";
+};
+
 export const connection = sqliteTable("connection", {
   adapter: text().notNull().default("remote-mcp"),
   securityScheme: text("security_scheme").notNull().default(""),
@@ -104,9 +115,15 @@ export const connection = sqliteTable("connection", {
   }>(),
   revision: integer().notNull().default(1),
   targetRevision: integer("target_revision").notNull().default(1),
+  sourceIdentity: text("source_identity"),
+  credentialScopes: text("credential_scopes", { mode: "json" })
+    .$type<SavedCredentialScope[]>()
+    .notNull()
+    .default([]),
 });
 
 export const connectionTool = sqliteTable("connection_tool", {
+  credentialId: text("credential_id"),
   id: text().primaryKey(),
   connectionId: text("connection_id")
     .notNull()

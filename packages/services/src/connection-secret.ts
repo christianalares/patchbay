@@ -17,7 +17,7 @@ type Binding = Pick<
   | "credentialType"
   | "headerName"
   | "credentialGeneration"
->;
+> & { credentialScopeConnectionId?: string };
 
 export function connectionSecretStore(key: Buffer, installationId: string) {
   const encryptionKey = Buffer.from(
@@ -34,6 +34,9 @@ export function connectionSecretStore(key: Buffer, installationId: string) {
       JSON.stringify([
         "patchbay-connection-static-credential-v1",
         installationId,
+        ...(binding.credentialScopeConnectionId
+          ? ["credential-scope", binding.credentialScopeConnectionId]
+          : []),
         binding.id,
         ...(binding.adapter === "openapi" ? ["openapi"] : []),
         binding.endpoint,

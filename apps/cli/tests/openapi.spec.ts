@@ -588,7 +588,10 @@ test("OpenAPI descriptions cannot change target authority or hide unsupported si
             requestBody: {
               content: {
                 "application/json": {
-                  schema: { type: "string", pattern: "a+" },
+                  schema: {
+                    type: "object",
+                    patternProperties: { "^a": { type: "string" } },
+                  },
                 },
               },
             },
@@ -860,7 +863,7 @@ test("OpenAPI raw intake and schema work are bounded independently of ordinary m
     for (const schema of [
       { $ref: "https://unapproved.example/schema" },
       { $ref: "#/components/schemas/Cycle" },
-      { type: "string", pattern: "(a+)+$" },
+      { type: "object", patternProperties: { "^a": { type: "string" } } },
       Object.fromEntries([
         ["type", "string"],
         ["__proto__", { pattern: ".*" }],

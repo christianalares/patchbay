@@ -65,6 +65,22 @@ export const restoredConnectionSchema = z.preprocess(
       .nullable(),
     revision,
     targetRevision: revision,
+    sourceIdentity: z.string().min(1).max(100).nullable().default(null),
+    credentialScopes: z
+      .array(
+        z.strictObject({
+          id: z.uuid(),
+          label: z.string().min(1).max(100),
+          credentialType: z.enum(["bearer", "header"]),
+          headerName: z.string().max(64).nullable(),
+          encryptedCredential: z.string().max(32768),
+          credentialGeneration: revision,
+          credentialRevision: revision,
+          credentialStatus: z.enum(["ready", "reauth-required"]),
+        }),
+      )
+      .max(7)
+      .default([]),
   }),
 );
 export const restoredUpdateSchema = z.strictObject({

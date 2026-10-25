@@ -1,7 +1,11 @@
 import type {
+  connectionConsolidateSchema,
   connectionEditSchema,
   connectionIdSchema,
   connectionRemoveSchema,
+  connectionScopeAddSchema,
+  connectionScopeRemoveSchema,
+  connectionScopeReplaceSchema,
   connectionSettingsSchema,
   upstreamOAuthConfigureSchema,
 } from "@patchbay/contracts";
@@ -135,6 +139,62 @@ export function configureOAuth() {
           headers: requestHeaders,
         });
       });
+    },
+  });
+}
+
+export function addScope() {
+  return mutationOptions({
+    ...connectionMutationDefaults,
+    mutationFn: (input: typeof connectionScopeAddSchema._input) => {
+      return connectionResult(() =>
+        serverFns.connections.addScope({
+          data: input,
+          headers: requestHeaders,
+        }),
+      );
+    },
+  });
+}
+
+export function removeScope() {
+  return mutationOptions({
+    ...connectionMutationDefaults,
+    mutationFn: (input: typeof connectionScopeRemoveSchema._input) => {
+      return connectionResult(() =>
+        serverFns.connections.removeScope({
+          data: input,
+          headers: requestHeaders,
+        }),
+      );
+    },
+  });
+}
+
+export function replaceScope() {
+  return mutationOptions({
+    ...connectionMutationDefaults,
+    mutationFn: (input: typeof connectionScopeReplaceSchema._input) => {
+      return connectionResult(() =>
+        serverFns.connections.replaceScope({
+          data: input,
+          headers: requestHeaders,
+        }),
+      );
+    },
+  });
+}
+
+export function consolidate() {
+  return mutationOptions({
+    ...connectionMutationDefaults,
+    mutationFn: (input: typeof connectionConsolidateSchema._input) => {
+      return connectionResult(() =>
+        serverFns.connections.consolidate({
+          data: input,
+          headers: requestHeaders,
+        }),
+      );
     },
   });
 }

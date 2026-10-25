@@ -29,6 +29,7 @@ export async function upstreamFixture() {
       | "forbidden"
       | "hold";
     tools?: unknown[];
+    scopedTools?: Record<string, unknown[]>;
     callResult?: Record<string, unknown>;
     callMode?:
       | "unauthorized"
@@ -230,21 +231,22 @@ export async function upstreamFixture() {
         resultType: "complete",
         ttlMs: 0,
         cacheScope: "private",
-        tools: controls.tools ?? [
-          {
-            name: "search",
-            description: "Search the selected account",
-            inputSchema: {
-              type: "object",
-              properties: {
-                query: {
-                  type: "string",
+        tools: controls.scopedTools?.[request.headers.authorization ?? ""] ??
+          controls.tools ?? [
+            {
+              name: "search",
+              description: "Search the selected account",
+              inputSchema: {
+                type: "object",
+                properties: {
+                  query: {
+                    type: "string",
+                  },
                 },
+                required: ["query"],
               },
-              required: ["query"],
             },
-          },
-        ],
+          ],
       };
       if (mode === "cursor-cycle") {
         result.nextCursor = "same-page";

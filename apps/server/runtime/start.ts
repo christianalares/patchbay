@@ -761,6 +761,46 @@ async function start() {
       );
       return c.json(removed);
     });
+    app.post(
+      "/api/management/v1/connections/:id/:operation{credential-scopes|consolidate}",
+      async (c) => {
+        const { authority } = await ownerAuth.authorizeManagement(
+          c.req.raw.headers,
+          true,
+        );
+        const input = await managementInput(c.req.raw);
+        if (typeof input !== "object" || input === null) {
+          throw new OperationError("INPUT_INVALID", "Supply scope settings.");
+        }
+        const operation = c.req.param("operation");
+        const result = await installation.connections[
+          operation === "consolidate" ? "consolidate" : "addScope"
+        ](authority, { ...input, id: c.req.param("id") });
+        return c.json(result);
+      },
+    );
+    app.on(
+      ["PATCH", "DELETE"],
+      "/api/management/v1/connections/:id/credential-scopes/:scopeId",
+      async (c) => {
+        const { authority } = await ownerAuth.authorizeManagement(
+          c.req.raw.headers,
+          true,
+        );
+        const input = await managementInput(c.req.raw);
+        if (typeof input !== "object" || input === null) {
+          throw new OperationError("INPUT_INVALID", "Supply scope settings.");
+        }
+        const result = await installation.connections[
+          c.req.method === "DELETE" ? "removeScope" : "replaceScope"
+        ](authority, {
+          ...input,
+          id: c.req.param("id"),
+          scopeId: c.req.param("scopeId"),
+        });
+        return c.json(result);
+      },
+    );
     app.post("/api/management/v1/connections/:id/probe", async (c) => {
       const { authority } = await ownerAuth.authorizeManagement(
         c.req.raw.headers,

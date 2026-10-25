@@ -950,7 +950,13 @@ test("unsupported candidate tool schemas fail preparation and the applied setup 
     const input = h.selection(h.work, candidate);
     const preview = await h.request("catalog/update/preview", input);
     h.upstream.controls.tools = [
-      { name: "search", inputSchema: { type: "string", pattern: "(a+)+$" } },
+      {
+        name: "search",
+        inputSchema: {
+          type: "object",
+          patternProperties: { "^a": { type: "string" } },
+        },
+      },
     ];
     const prepared = await h.request("catalog/update/prepare", {
       ...input,

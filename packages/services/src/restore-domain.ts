@@ -11,6 +11,7 @@ import type Database from "better-sqlite3";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import { z } from "zod";
 import { canonical, digest, pinnedKeys } from "./catalog-validation.js";
+import { scopeFingerprint } from "./credential-scopes.js";
 import { restoreFailure, restoreJson } from "./restore-format.js";
 import {
   restoreProvenanceSchema,
@@ -323,6 +324,12 @@ export async function validateRestoreDomain(database: Database.Database) {
         throw restoreFailure();
       }
       names.add(tool.name);
+      if (
+        tool.credentialId !== null &&
+        !saved.credentialScopes.some((scope) => scope.id === tool.credentialId)
+      ) {
+        throw restoreFailure();
+      }
       fingerprint.parse(tool.fingerprint);
       fingerprint.parse(tool.classificationFingerprint);
       if (
@@ -345,16 +352,23 @@ export async function validateRestoreDomain(database: Database.Database) {
         if (
           tool.available &&
           tool.fingerprint !==
-            `sha256:${createHash("sha256")
-              .update(
-                canonical({
-                  version: 1,
-                  adapter: saved.adapter,
-                  tool: definition,
-                  targetRevision: saved.targetRevision,
-                }),
-              )
-              .digest("hex")}`
+            scopeFingerprint(
+              `sha256:${createHash("sha256")
+                .update(
+                  canonical({
+                    version: 1,
+                    adapter: saved.adapter,
+                    tool: definition,
+                    targetRevision: saved.targetRevision,
+                  }),
+                )
+                .digest("hex")}`,
+              tool.credentialId
+                ? saved.credentialScopes.find(
+                    (scope) => scope.id === tool.credentialId,
+                  )
+                : undefined,
+            )
         ) {
           throw restoreFailure();
         }

@@ -18,6 +18,12 @@ import { pruneActivity } from "./activity.js";
 import type { BackupFence } from "./backup-fence.js";
 import { connectionSecretStore } from "./connection-secret.js";
 import type { createConsumerService } from "./consumer.js";
+import {
+  credentialRoute,
+  discoverCredentialScopes,
+  rejectCredentialScope,
+  scopedSettings,
+} from "./credential-scopes.js";
 import { invokeOpenapiTool } from "./openapi-invocation.js";
 import { discoverRemoteTools } from "./remote-mcp.js";
 import { restoreConnectionGate } from "./restore-repairs.js";
@@ -161,6 +167,8 @@ export function createConsumerToolService(
       typeof connection.$inferSelect,
       "id" | "credentialGeneration" | "credentialRevision"
     >,
+    fullSaved?: typeof connection.$inferSelect,
+    credentialId?: string | null,
   ) {
     if (
       !isOperationError(error) ||
@@ -170,6 +178,10 @@ export function createConsumerToolService(
     }
     await work.beforeCredentialCompletion();
     await consumer.coordinator.run(() => {
+      if (fullSaved && credentialId) {
+        rejectCredentialScope(db, fullSaved, credentialId);
+        return;
+      }
       db.update(connection)
         .set({ credentialStatus: "reauth-required" })
         .where(
@@ -244,6 +256,14 @@ export function createConsumerToolService(
             : undefined,
         );
       }
+      if (saved.credentialScopes.length > 0) {
+        return discoverCredentialScopes(
+          saved,
+          secrets,
+          discoverySignal,
+          assertCurrent,
+        );
+      }
       return discoverRemoteTools(
         settings,
         secret,
@@ -253,7 +273,11 @@ export function createConsumerToolService(
       );
     });
     if (error) {
-      await persistCredentialRejection(error, saved);
+      const scopeId =
+        "credentialId" in error && typeof error.credentialId === "string"
+          ? error.credentialId
+          : null;
+      await persistCredentialRejection(error, saved, saved, scopeId);
       throw error;
     }
     await consumer.coordinator.run(() => {
@@ -520,20 +544,41 @@ export function createConsumerToolService(
         signal,
         prepared.settings.adapter,
       );
+      const route = credentialRoute(prepared.saved, tool.credentialId);
+      const routeSettings = tool.credentialId
+        ? scopedSettings(route)
+        : prepared.settings;
+      const routeSecret =
+        tool.credentialId && route.encryptedCredential
+          ? await secrets.decrypt(route, route.encryptedCredential)
+          : prepared.secret;
+      const assertRoute = () => {
+        const current = permitted(context, args.connectionId, args.toolId);
+        const currentRoute = credentialRoute(current.saved, tool.credentialId);
+        if (
+          current.tool?.credentialId !== tool.credentialId ||
+          currentRoute.credentialGeneration !== route.credentialGeneration ||
+          currentRoute.credentialRevision !== route.credentialRevision ||
+          currentRoute.credentialStatus !== "ready"
+        ) {
+          throw changed();
+        }
+      };
       const [error, result] = await tryCatch(() => {
         const invoke =
           prepared.saved.adapter === "openapi"
             ? invokeOpenapiTool
             : invokeRemoteTool;
         return invoke(
-          prepared.settings,
-          prepared.secret,
+          routeSettings,
+          routeSecret,
           definition,
           args.arguments,
           signal,
           deadline,
           discoveryDeadline,
           () => {
+            assertRoute();
             const current = permitted(context, args.connectionId, args.toolId);
             if (
               current.saved.targetRevision !== prepared.saved.targetRevision ||
@@ -550,6 +595,7 @@ export function createConsumerToolService(
           (start) => {
             return consumer.coordinator
               .run(() => {
+                assertRoute();
                 const current = permitted(
                   context,
                   args.connectionId,
@@ -583,7 +629,12 @@ export function createConsumerToolService(
         );
       });
       if (error) {
-        await persistCredentialRejection(error, prepared.saved);
+        await persistCredentialRejection(
+          error,
+          prepared.saved,
+          prepared.saved,
+          tool.credentialId,
+        );
         throw error;
       }
       return result;

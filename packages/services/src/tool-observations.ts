@@ -7,7 +7,9 @@ import type { prepareTools } from "./tool-preparation.js";
 export function installToolObservation(
   db: BetterSQLite3Database,
   connectionId: string,
-  tools: Awaited<ReturnType<typeof prepareTools>>,
+  tools: (Awaited<ReturnType<typeof prepareTools>>[number] & {
+    credentialId?: string | null;
+  })[],
 ) {
   return db.transaction((tx) => {
     const names = new Set(tools.map((tool) => tool.name));
@@ -36,6 +38,7 @@ export function installToolObservation(
         old?.available !== tool.available;
       const record = {
         ...tool,
+        credentialId: tool.credentialId ?? null,
         definition: tool.definition ? JSON.stringify(tool.definition) : null,
         id: old?.id ?? randomUUID(),
         connectionId,

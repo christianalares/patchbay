@@ -12,7 +12,9 @@ import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import type { BackupFence } from "./backup-fence.js";
 import { connectionCatalogStatus } from "./catalog-connection.js";
 import type { CatalogPin } from "./catalog-state.js";
+import { createConnectionScopeManagement } from "./connection-scope-management.js";
 import { connectionSecretStore } from "./connection-secret.js";
+import { discoverCredentialScopes, scopeBinding } from "./credential-scopes.js";
 import type { OwnerAuthority } from "./owner.js";
 import { discoverRemoteTools } from "./remote-mcp.js";
 import {
@@ -151,6 +153,8 @@ export function createConnectionService(
         JSON.stringify(settings.securitySelections);
     const saved = {
       id: existing?.id ?? randomUUID(),
+      sourceIdentity: existing?.sourceIdentity ?? null,
+      credentialScopes: existing?.credentialScopes ?? [],
       openapiDocument:
         existing?.adapter === settings.adapter
           ? existing.openapiDocument
@@ -208,6 +212,13 @@ export function createConnectionService(
     return {
       ...settings,
       catalog: connectionCatalogStatus(db, saved.id),
+      sourceIdentity: saved.sourceIdentity,
+      credentialScopes: saved.credentialScopes.map(
+        ({ encryptedCredential: _encrypted, ...scope }) => ({
+          ...scope,
+          configured: true,
+        }),
+      ),
       id: saved.id,
       revision: saved.revision,
       credential: {
@@ -256,6 +267,7 @@ export function createConnectionService(
           available: connectionTool.available,
           fingerprint: connectionTool.fingerprint,
           reason: connectionTool.reason,
+          credentialId: connectionTool.credentialId,
         })
         .from(connectionTool)
         .where(eq(connectionTool.connectionId, id))
@@ -285,7 +297,69 @@ export function createConnectionService(
 
         const { id, revision, ...settings } = parsed.data;
         const existing = assertRevision(id, revision);
+        if (
+          existing.credentialScopes.length > 0 &&
+          (existing.endpoint !== settings.endpoint ||
+            existing.network !== settings.network ||
+            existing.adapter !== settings.adapter ||
+            existing.credentialType !== settings.credential.type ||
+            existing.headerName !==
+              (settings.credential.type === "header"
+                ? settings.credential.headerName
+                : null))
+        ) {
+          throw new OperationError(
+            "INPUT_INVALID",
+            "Remove additional credential scopes before changing the endpoint or credential profile.",
+          );
+        }
+        // An explicit protocol-only edit rebinds the exact retained static secret in process.
+        if (
+          existing.protocolVersion !== settings.protocolVersion &&
+          existing.endpoint === settings.endpoint &&
+          existing.network === settings.network &&
+          existing.adapter === settings.adapter &&
+          existing.securityScheme === settings.securityScheme &&
+          JSON.stringify(existing.securitySelections) ===
+            JSON.stringify(settings.securitySelections) &&
+          existing.credentialType === settings.credential.type &&
+          existing.headerName ===
+            (settings.credential.type === "header"
+              ? settings.credential.headerName
+              : null) &&
+          (settings.credential.type === "bearer" ||
+            settings.credential.type === "header") &&
+          !settings.credential.secret &&
+          existing.encryptedCredential
+        ) {
+          settings.credential.secret = await secrets.decrypt(
+            existing,
+            existing.encryptedCredential,
+          );
+        }
         const { saved, targetChanged } = configured(settings, existing);
+        if (existing.protocolVersion !== saved.protocolVersion) {
+          saved.credentialScopes = await Promise.all(
+            existing.credentialScopes.map(async (scope) => {
+              const secret = await secrets.decrypt(
+                scopeBinding(existing, scope),
+                scope.encryptedCredential,
+              );
+              const replacement = {
+                ...scope,
+                credentialGeneration: scope.credentialGeneration + 1,
+                credentialRevision: scope.credentialRevision + 1,
+              };
+              return {
+                ...replacement,
+                encryptedCredential: secrets.encrypt(
+                  scopeBinding(saved, replacement),
+                  secret,
+                ),
+              };
+            }),
+          );
+        }
         db.transaction((tx) => {
           authority.assert();
           assertRevision(id, revision);
@@ -438,6 +512,14 @@ export function createConnectionService(
                   : undefined,
               );
             }
+            if (saved.credentialScopes.length > 0) {
+              return discoverCredentialScopes(
+                saved,
+                secrets,
+                controller.signal,
+                assertCurrent,
+              );
+            }
             return discoverRemoteTools(
               settings,
               secret,
@@ -459,10 +541,25 @@ export function createConnectionService(
                   isOperationError(error) &&
                   error.code === "CONNECTION_REAUTH_REQUIRED"
                 ) {
+                  const scopeId =
+                    "credentialId" in error ? error.credentialId : null;
                   tx.update(connection)
-                    .set({
-                      credentialStatus: "reauth-required",
-                    })
+                    .set(
+                      typeof scopeId === "string"
+                        ? {
+                            credentialScopes: latest.credentialScopes.map(
+                              (scope) =>
+                                scope.id === scopeId
+                                  ? {
+                                      ...scope,
+                                      credentialStatus:
+                                        "reauth-required" as const,
+                                    }
+                                  : scope,
+                            ),
+                          }
+                        : { credentialStatus: "reauth-required" },
+                    )
                     .where(eq(connection.id, id))
                     .run();
                 }
@@ -500,6 +597,7 @@ export function createConnectionService(
   };
   return {
     ...operations,
+    ...createConnectionScopeManagement(db, secrets, coordinator, work, summary),
     updateState(authority: OwnerAuthority, id: string, revision: number) {
       authority.assert();
       return assertRevision(id, revision);

@@ -27,6 +27,7 @@ export async function connectionCommand(args: string[]) {
       document: { type: "string" },
       "saved-setup": { type: "boolean" },
       revision: { type: "string" },
+      "scope-id": { type: "string" },
       id: {
         type: "string",
       },
@@ -134,6 +135,25 @@ export async function connectionCommand(args: string[]) {
         `${path}/openapi?revision=${encodeURIComponent(values.revision)}`,
         document,
       );
+    } else if (
+      ["add-scope", "replace-scope", "remove-scope", "consolidate"].includes(
+        operation ?? "",
+      ) &&
+      values.id
+    ) {
+      const action =
+        operation === "consolidate"
+          ? "consolidate"
+          : `credential-scopes${values["scope-id"] ? `/${encodeURIComponent(values["scope-id"])}` : ""}`;
+      result = await client.request(
+        `${path}/${action}`,
+        operation === "remove-scope"
+          ? "DELETE"
+          : operation === "replace-scope"
+            ? "PATCH"
+            : "POST",
+        input,
+      );
     } else if (operation === "list" && !values.id) {
       result = await client.request(path);
     } else if (operation === "inspect" && values.id) {
@@ -207,6 +227,29 @@ export async function connectionCommand(args: string[]) {
       return;
     }
 
+    if (
+      ["add-scope", "replace-scope", "remove-scope", "consolidate"].includes(
+        operation ?? "",
+      ) &&
+      values.id
+    ) {
+      const action =
+        operation === "add-scope"
+          ? "addScope"
+          : operation === "replace-scope"
+            ? "replaceScope"
+            : operation === "remove-scope"
+              ? "removeScope"
+              : "consolidate";
+      const { password: _password, ...scopeInput } = input;
+      const result = await installation.connections[action](authority, {
+        ...scopeInput,
+        id: values.id,
+        ...(values["scope-id"] ? { scopeId: values["scope-id"] } : {}),
+      });
+      process.stdout.write(`${JSON.stringify(result)}\n`);
+      return;
+    }
     if (operation === "list") {
       process.stdout.write(
         `${JSON.stringify(installation.connections.list(authority))}\n`,

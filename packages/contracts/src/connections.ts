@@ -149,3 +149,40 @@ export const openapiSecurityChoiceSchema = z.strictObject({
   operationKey: z.string().min(1).max(4096),
   scheme: z.string().max(128),
 });
+
+const scopeSourceSchema = z.strictObject({
+  id: z.uuid(),
+  revision: z.int().positive(),
+  label,
+  sourceIdentity: label,
+  confirmSameSource: z.literal(true),
+});
+export const connectionScopeAddSchema = scopeSourceSchema.extend({
+  credential: connectionCredentialSchema,
+});
+export const connectionScopeRemoveSchema = connectionRemoveSchema.extend({
+  scopeId: z.uuid(),
+});
+export const connectionScopeReplaceSchema = connectionScopeRemoveSchema.extend({
+  credential: connectionCredentialSchema,
+});
+export const connectionConsolidateSchema = scopeSourceSchema.extend({
+  sourceId: z.uuid(),
+  sourceRevision: z.int().positive(),
+});
+
+export const connectionScopeFormSchema = z.strictObject({
+  label,
+  sourceIdentity: label,
+  confirmSameSource: z
+    .boolean()
+    .refine(
+      (value) => value,
+      "Confirm that every credential belongs to this same source account or resource.",
+    ),
+  secret: secret,
+});
+export const connectionScopeTokenFormSchema = z.strictObject({ secret });
+export const connectionConsolidateFormSchema = connectionScopeFormSchema
+  .omit({ secret: true })
+  .extend({ sourceId: z.uuid() });

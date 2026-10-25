@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { parentPort, workerData } from "node:worker_threads";
 import { isReservedUpstreamHeader } from "@patchbay/contracts/upstream-headers";
 import { tryCatch } from "@patchbay/utils";
+import { Ajv } from "ajv";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import { compileOpenapi } from "./openapi-definition.js";
 
@@ -40,10 +41,12 @@ const schemaKeys = new Set([
   "readOnly",
   "writeOnly",
   "format",
+  "pattern",
+  "propertyNames",
   "x-mcp-header",
 ]);
 
-const ajv = new Ajv2020({
+const validationOptions = {
   strictSchema: true,
   strictNumbers: true,
   strictTypes: false,
@@ -51,8 +54,10 @@ const ajv = new Ajv2020({
   strictRequired: false,
   allErrors: false,
   validateFormats: false,
-  logger: false,
-});
+  logger: false as const,
+};
+const ajv = new Ajv2020(validationOptions);
+const draft7 = new Ajv(validationOptions);
 
 function object(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -130,11 +135,18 @@ function prepareSchema(root: unknown, credentialHeader: string | null) {
 
       if (
         key === "$schema" &&
-        item !== "https://json-schema.org/draft/2020-12/schema"
+        item !== "https://json-schema.org/draft/2020-12/schema" &&
+        item !== "http://json-schema.org/draft-07/schema#"
       ) {
         throw new Error("Unsupported dialect");
       }
 
+      if (
+        key === "pattern" &&
+        (typeof item !== "string" || item.length > 512)
+      ) {
+        throw new Error("Pattern bound");
+      }
       if (key === "x-mcp-header") {
         if (
           !mirrorReachable ||
@@ -165,7 +177,9 @@ function prepareSchema(root: unknown, credentialHeader: string | null) {
             ];
           }),
         );
-      } else if (["items", "additionalProperties", "not"].includes(key)) {
+      } else if (
+        ["items", "additionalProperties", "propertyNames", "not"].includes(key)
+      ) {
         output[key] = walk(item, depth + 1, refs, false);
       } else if (["allOf", "anyOf", "oneOf"].includes(key)) {
         if (!Array.isArray(item) || item.length > 16) {
@@ -211,7 +225,10 @@ function prepareSchema(root: unknown, credentialHeader: string | null) {
   if (!object(prepared) && typeof prepared !== "boolean") {
     throw new Error("Invalid schema");
   }
-  return ajv.compile(prepared);
+  const dialect = object(root) ? root.$schema : undefined;
+  return (
+    dialect === "http://json-schema.org/draft-07/schema#" ? draft7 : ajv
+  ).compile(prepared);
 }
 
 const input: unknown = workerData;

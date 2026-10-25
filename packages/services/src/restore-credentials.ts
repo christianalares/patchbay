@@ -238,9 +238,30 @@ export function validateRestoreCredentials(
       32,
     ),
   );
-  function validateConnection(input: unknown) {
+  function validateConnection(input: unknown, scopeConnectionId?: string) {
     const saved = restoredConnectionSchema.parse(input);
     validateRestoreConnectionSettings(saved);
+    if (
+      saved.credentialScopes.length > 0 &&
+      (!saved.sourceIdentity ||
+        saved.adapter !== "remote-mcp" ||
+        !["bearer", "header"].includes(saved.credentialType) ||
+        new Set(saved.credentialScopes.map((scope) => scope.id)).size !==
+          saved.credentialScopes.length)
+    ) {
+      throw restoreFailure();
+    }
+    for (const { label: _label, ...scope } of saved.credentialScopes) {
+      validateConnection(
+        {
+          ...saved,
+          ...scope,
+          credentialScopes: [],
+          sourceIdentity: null,
+        },
+        saved.id,
+      );
+    }
     if (!saved.encryptedCredential) {
       return;
     }
@@ -278,6 +299,7 @@ export function validateRestoreCredentials(
         [
           "patchbay-connection-static-credential-v1",
           installationId,
+          ...(scopeConnectionId ? ["credential-scope", scopeConnectionId] : []),
           saved.id,
           ...(saved.adapter === "openapi" ? ["openapi"] : []),
           saved.endpoint,

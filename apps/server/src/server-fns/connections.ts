@@ -1,7 +1,11 @@
 import {
+  connectionConsolidateSchema,
   connectionEditSchema,
   connectionIdSchema,
   connectionRemoveSchema,
+  connectionScopeAddSchema,
+  connectionScopeRemoveSchema,
+  connectionScopeReplaceSchema,
   connectionSettingsSchema,
   upstreamOAuthConfigureSchema,
 } from "@patchbay/contracts";
@@ -88,5 +92,42 @@ export const configureOAuth = createServerFn({ method: "POST" })
         context.upstreamOAuthDevelopment,
         data,
       );
+    });
+  });
+
+export const addScope = createServerFn({ method: "POST" })
+  .validator(connectionScopeAddSchema)
+  .handler(({ context, data }) => {
+    return result(async () => {
+      context.ownerAuth.assertBrowserMutation(getRequest().headers);
+      const authority = await context.ownerAuth.authorize(getRequest().headers);
+      return context.installation.connections.addScope(authority, data);
+    });
+  });
+export const removeScope = createServerFn({ method: "POST" })
+  .validator(connectionScopeRemoveSchema)
+  .handler(({ context, data }) => {
+    return result(async () => {
+      context.ownerAuth.assertBrowserMutation(getRequest().headers);
+      const authority = await context.ownerAuth.authorize(getRequest().headers);
+      return context.installation.connections.removeScope(authority, data);
+    });
+  });
+export const replaceScope = createServerFn({ method: "POST" })
+  .validator(connectionScopeReplaceSchema)
+  .handler(({ context, data }) => {
+    return result(async () => {
+      context.ownerAuth.assertBrowserMutation(getRequest().headers);
+      const authority = await context.ownerAuth.authorize(getRequest().headers);
+      return context.installation.connections.replaceScope(authority, data);
+    });
+  });
+export const consolidate = createServerFn({ method: "POST" })
+  .validator(connectionConsolidateSchema)
+  .handler(({ context, data }) => {
+    return result(async () => {
+      context.ownerAuth.assertBrowserMutation(getRequest().headers);
+      const authority = await context.ownerAuth.authorize(getRequest().headers);
+      return context.installation.connections.consolidate(authority, data);
     });
   });

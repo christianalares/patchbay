@@ -915,7 +915,7 @@ test("tool quarantine rejects inherited JSON Pointers and credential header mirr
           properties: {
             value: {
               type: "string",
-              pattern: "(a+)+$",
+              patternProperties: { "^a": { type: "string" } },
             },
           },
         },

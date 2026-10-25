@@ -11,6 +11,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "../ui/dialog";
+import { CredentialScopes } from "./credential-scopes";
 
 export function ConnectionInspector({ id }: { id: string }) {
   const connectionQuery = useQuery(queryOptions.connections.inspect(id));
@@ -139,6 +140,11 @@ export function ConnectionInspector({ id }: { id: string }) {
               )}
             </details>
           )}
+          {!connection.catalog &&
+            connection.adapter === "remote-mcp" &&
+            ["bearer", "header"].includes(connection.credential.type) && (
+              <CredentialScopes connection={connection} />
+            )}
           <details>
             <summary className="cursor-pointer font-medium">
               Available tools
@@ -171,7 +177,9 @@ export function ConnectionInspector({ id }: { id: string }) {
                         </Button>
                       )}
                       <p className="mt-1 text-xs text-muted-foreground">
-                        {tool.available ? "Available" : tool.reason}
+                        {tool.available
+                          ? `Available · ${tool.credentialId ? (connection.credentialScopes.find((scope) => scope.id === tool.credentialId)?.label ?? "Credential scope") : "Primary credential"}`
+                          : tool.reason}
                       </p>
                     </li>
                   );

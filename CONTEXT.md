@@ -30,6 +30,10 @@ The collection of provider definitions available when creating connections. It i
 A named, configured link to an external service or MCP server, including any account or resource scope selected for that link. Several connections can exist for the same service, such as Notion Private and Notion Work.
 _Avoid_: Using the service name alone when a particular connection is intended.
 
+**Credential Scope**:
+A named credential within one Connection, authorizing a particular set of tools for the same declared source account or resource.
+_Avoid_: Access Group, consumer authority.
+
 **Access Group**:
 A named access policy selecting connections and tools from the installation's shared catalog. Several client authorizations can use the same Access Group, and a connection can be available to several groups.
 _Avoid_: Tenant, workspace, organization when referring to this access boundary.
