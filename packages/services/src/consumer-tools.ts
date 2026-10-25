@@ -286,17 +286,35 @@ export function createConsumerToolService(
       ) {
         throw toolUnavailable();
       }
+      const discoveredGrants: typeof grants = [];
+      let rejectedCredential: Error | undefined;
       for (const grant of grants) {
-        if (!args.connectionId || args.connectionId === grant.connectionId) {
-          await refresh(context, grant.connectionId, signal);
+        if (args.connectionId && args.connectionId !== grant.connectionId) {
+          continue;
         }
+
+        const [error] = await tryCatch(() => {
+          return refresh(context, grant.connectionId, signal);
+        });
+        if (error) {
+          if (
+            args.connectionId ||
+            !isOperationError(error) ||
+            error.code !== "CONNECTION_REAUTH_REQUIRED"
+          ) {
+            throw error;
+          }
+          rejectedCredential ??= error;
+          continue;
+        }
+        discoveredGrants.push(grant);
+      }
+      if (discoveredGrants.length === 0 && rejectedCredential) {
+        throw rejectedCredential;
       }
       authority(context);
-      const items = grants
+      const items = discoveredGrants
         .flatMap((grant) => {
-          if (args.connectionId && args.connectionId !== grant.connectionId) {
-            return [];
-          }
           const { saved, grant: currentGrant } = permitted(
             context,
             grant.connectionId,
@@ -358,7 +376,7 @@ export function createConsumerToolService(
         args.query ?? "",
         args.connectionId ?? null,
         args.limit,
-        grants.map((grant) => {
+        discoveredGrants.map((grant) => {
           const saved = permitted(context, grant.connectionId).saved;
           return [
             saved.id,

@@ -498,6 +498,73 @@ test("rejected Connection credentials stay unusable and no error triggers an inv
   }
 });
 
+test("rejected credentials do not block discovery of other granted Connections", async ({
+  installation,
+  page,
+}) => {
+  const h = await toolHarness(installation, page);
+  const rejectedUpstream = await upstreamFixture();
+  try {
+    const rejectedConnection = await h.create("Rejected", rejectedUpstream);
+    await h.grant(rejectedConnection.id);
+    rejectedUpstream.controls.mode = "unauthorized";
+    h.upstream.controls.tools = [
+      { name: "first", inputSchema: { type: "object" } },
+      { name: "second", inputSchema: { type: "object" } },
+    ];
+
+    const first = await h.rpc("patchbay.search", { limit: 1 });
+    expect(first.error, JSON.stringify(first)).toBeUndefined();
+    const firstPage = first.result.structuredContent;
+    expect(firstPage.items).toHaveLength(1);
+    expect(firstPage.items[0].connectionId).toBe(h.work.id);
+    expect(firstPage.nextCursor).toBeTruthy();
+
+    const next = await h.rpc("patchbay.search", {
+      limit: 1,
+      cursor: firstPage.nextCursor,
+    });
+    expect(next.error, JSON.stringify(next)).toBeUndefined();
+    expect(next.result.structuredContent.items).toHaveLength(1);
+    expect(next.result.structuredContent.items[0]).toMatchObject({
+      connectionId: h.work.id,
+    });
+    expect(next.result.structuredContent.items[0].toolId).not.toBe(
+      firstPage.items[0].toolId,
+    );
+
+    const targeted = await h.rpc("patchbay.search", {
+      connectionId: h.work.id,
+    });
+    expect(targeted.error, JSON.stringify(targeted)).toBeUndefined();
+    expect(targeted.result.structuredContent.items).toHaveLength(2);
+    const item = targeted.result.structuredContent.items[0];
+    const called = await h.rpc("patchbay.call", {
+      connectionId: item.connectionId,
+      toolId: item.toolId,
+      definitionFingerprint: item.definitionFingerprint,
+      arguments: {},
+    });
+    expect(called.result.content).toEqual([
+      { type: "text", text: "Selected account result" },
+    ]);
+
+    const requestsBefore = rejectedUpstream.calls.length;
+    const rejected = await h.rpc("patchbay.search", {
+      connectionId: rejectedConnection.id,
+    });
+    expect(rejected.error?.data.code).toBe("CONNECTION_REAUTH_REQUIRED");
+    expect(rejectedUpstream.calls).toHaveLength(requestsBefore);
+    expect(rejectedUpstream.sideEffects()).toBe(0);
+    expect(JSON.stringify([first, next, targeted, rejected])).not.toContain(
+      "secret-canary",
+    );
+  } finally {
+    await rejectedUpstream.close();
+    await h.close();
+  }
+});
+
 for (const mode of ["unauthorized", "forbidden"] as const) {
   test(`discovery ${mode} disables the credential until Owner replacement`, async ({
     installation,
