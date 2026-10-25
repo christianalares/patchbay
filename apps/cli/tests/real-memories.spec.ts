@@ -61,13 +61,14 @@ test("real Memories write credential permits explicitly Selected reads and live 
       saved.encryptedCredential,
     );
     const privateConfiguration = await readFile(environment, "utf8");
+    const parsedConfiguration = await memoriesJson(privateConfiguration);
     const configuration = z
       .object({
         MEMORIES_WRITE_TOKEN: z.string(),
         MEMORIES_ADMIN_TOKEN: z.string(),
         MEMORIES_READ_TOKEN: z.string(),
       })
-      .parse(memoriesJson(privateConfiguration));
+      .parse(parsedConfiguration);
     expect(secret === configuration.MEMORIES_WRITE_TOKEN).toBe(true);
     expect(
       secret === configuration.MEMORIES_ADMIN_TOKEN ||
@@ -99,26 +100,29 @@ test("real Memories write credential permits explicitly Selected reads and live 
       [...reads].sort(),
     );
     const list = await consumer.call("memories_list", { limit: 1 });
+    const listedPayload = await memoryPayload(list);
     const records = z
       .object({
         memories: z.array(z.object({ id: z.string(), title: z.string() })),
       })
-      .parse(memoryPayload(list));
+      .parse(listedPayload);
     expect(records.memories.length > 0).toBe(true);
     const record = records.memories[0];
     if (!record) {
       throw new Error("The retained archive returned no memory");
     }
     const got = await consumer.call("memories_get", { id: record.id });
-    const fetched = z.object({ id: z.string() }).parse(memoryPayload(got));
+    const fetchedPayload = await memoryPayload(got);
+    const fetched = z.object({ id: z.string() }).parse(fetchedPayload);
     expect(fetched.id === record.id).toBe(true);
     const searched = await consumer.call("memories_search", {
       query: record.title.slice(0, 4000),
       limit: 5,
     });
+    const searchedPayload = await memoryPayload(searched);
     const matches = z
       .object({ hits: z.array(z.object({ id: z.string() })) })
-      .parse(memoryPayload(searched));
+      .parse(searchedPayload);
     expect(matches.hits.length > 0).toBe(true);
     const denied = await consumer.call("memories_create", {});
     expect(denied.error?.data?.code).toBe("TOOL_UNAVAILABLE");

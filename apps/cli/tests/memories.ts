@@ -1,3 +1,4 @@
+import { tryCatch } from "@patchbay/utils";
 import type { Page } from "@playwright/test";
 import { z } from "zod";
 import { controlledClient } from "./consumer-client.js";
@@ -30,12 +31,14 @@ const envelopeSchema = z.object({
     .optional(),
 });
 
-export function memoriesJson(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch {
+export async function memoriesJson(text: string): Promise<unknown> {
+  const [error, value] = await tryCatch(() => {
+    return JSON.parse(text) as unknown;
+  });
+  if (error) {
     throw new Error("Invalid JSON at the Memories verification boundary");
   }
+  return value;
 }
 
 export async function memoriesRpc(
@@ -70,10 +73,13 @@ export async function memoriesRpc(
         .map((line) => line.slice(5))
         .join("\n")
     : text;
-  return envelopeSchema.parse(memoriesJson(payload));
+  const value = await memoriesJson(payload);
+  return envelopeSchema.parse(value);
 }
 
-export function memoryPayload(result: Awaited<ReturnType<typeof memoriesRpc>>) {
+export async function memoryPayload(
+  result: Awaited<ReturnType<typeof memoriesRpc>>,
+) {
   expect(result.error?.data?.code).toBeUndefined();
   expect(result.result?.isError ?? false).toBe(false);
   const text = result.result?.content.find(

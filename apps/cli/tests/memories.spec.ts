@@ -58,7 +58,7 @@ for (const scenario of ["knowledge", "media"] as const) {
         schema: S,
       ) => {
         const result = await consumer.call(name, args);
-        const payload = memoryPayload(result);
+        const payload = await memoryPayload(result);
         return schema.parse(payload);
       };
       const input = {
