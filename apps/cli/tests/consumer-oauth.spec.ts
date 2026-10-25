@@ -33,6 +33,7 @@ test("Raycast iOS app callback retains browser consent, exact redirects and S256
 }) => {
   const fixture = await consumerInstallation(installation);
   const group = await fixture.group("Phone authorization");
+  const other = await fixture.group("Other phone resource");
   const redirect = "com.raycast.ios://oauth";
   const registration = await fetch(`${installation.url}/oauth/register`, {
     method: "POST",
@@ -139,19 +140,67 @@ test("Raycast iOS app callback retains browser consent, exact redirects and S256
         code_verifier: wrongVerifier
           ? randomBytes(32).toString("base64url")
           : verifier,
-        resource: group.resource,
       }),
     });
     expect(exchange.status).toBe(wrongVerifier ? 400 : 200);
-    if (!wrongVerifier) {
+    if (wrongVerifier) {
+      const rejected = await exchange.json();
+      expect(rejected.error).toBe("invalid_grant");
+    } else {
       const tokens = await exchange.json();
       expect(tokens.id_token).toBeUndefined();
+      expect(tokens.scope).toBe("mcp");
       expect(tokens.refresh_token).toBeTruthy();
       const initialization = await initialize(
         group.resource,
         tokens.access_token,
       );
       expect(initialization.status).toBe(200);
+      const wrongAudience = await initialize(
+        other.resource,
+        tokens.access_token,
+      );
+      expect(wrongAudience.status).toBe(401);
+
+      const refreshBody = new URLSearchParams({
+        grant_type: "refresh_token",
+        client_id: registered.client_id,
+        refresh_token: tokens.refresh_token,
+      });
+      for (const resource of ["", "https://unknown.example/mcp"]) {
+        const invalid = new URLSearchParams(refreshBody);
+        invalid.set("resource", resource);
+        const rejected = await fetch(`${installation.url}/oauth/token`, {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: invalid,
+        });
+        expect(rejected.status).toBe(400);
+      }
+      const refreshed = await fetch(`${installation.url}/oauth/token`, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: refreshBody,
+      });
+      expect(refreshed.status).toBe(200);
+      const rotated = await refreshed.json();
+      expect(rotated.refresh_token).not.toBe(tokens.refresh_token);
+      expect(rotated.scope).toBe("mcp");
+      const continued = await initialize(group.resource, rotated.access_token);
+      expect(continued.status).toBe(200);
+      const otherAudience = await initialize(
+        other.resource,
+        rotated.access_token,
+      );
+      expect(otherAudience.status).toBe(401);
+      const replay = await fetch(`${installation.url}/oauth/token`, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: refreshBody,
+      });
+      expect(replay.status).toBe(400);
+      const revoked = await initialize(group.resource, rotated.access_token);
+      expect(revoked.status).toBe(401);
     }
   }
 });

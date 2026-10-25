@@ -218,10 +218,13 @@ export function createConsumerAdapter(
         peer,
       );
       const body = object.parse(bodies.get(ctx.req));
+      // An omitted token resource is inferred by the library from the
+      // validated code/refresh token, never from a default Access Group.
       if (
         ctx.path === "/token" &&
-        (typeof body.resource !== "string" ||
-          !resourceGroup(body.resource) ||
+        ((body.resource !== undefined &&
+          (typeof body.resource !== "string" ||
+            !resourceGroup(body.resource))) ||
           (body.scope !== undefined &&
             (typeof body.scope !== "string" ||
               body.scope.split(" ").some((item) => !scopes.includes(item)))))
