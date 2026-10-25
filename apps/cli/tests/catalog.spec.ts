@@ -423,7 +423,9 @@ test("app setup clears protected content after Owner authority is revoked", asyn
       .getByRole("button", { name: "Add Connection", exact: true })
       .click();
     await page.getByRole("button", { name: /^Notion/ }).click();
-    await page.getByLabel("Integration token").fill("revoked-token-canary");
+    await page
+      .getByLabel("Connection name", { exact: true })
+      .fill("Revoked Notion");
     const revoked = await fetch(
       `${installation.url}/api/management/v1/owner/logout-all`,
       { method: "POST", headers: runtime.headers },
