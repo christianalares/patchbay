@@ -176,9 +176,9 @@ export async function createInstallation() {
                   throw new Error("Server process exited before readiness");
                 }
 
-                const [error, response] = await tryCatch(() =>
-                  fetch(`${url}/health/ready`),
-                );
+                const [error, response] = await tryCatch(() => {
+                  return fetch(`${url}/health/ready`);
+                });
 
                 if (error) {
                   return 0;
