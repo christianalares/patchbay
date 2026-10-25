@@ -62,5 +62,5 @@ claim that discovery proves a consumer's next call will succeed.
 The authoritative interaction rules are in the
 [dashboard guide](../agents/dashboard.md). Rendered QA, source-specific checks,
 independent reviews, and retained-installation evidence are recorded in the
-delivery outcome. Subjective Owner acceptance and native lifecycle proof remain
-separate under #40.
+[delivery outcome](dashboard-navigation-delivery.md). Subjective Owner acceptance
+and native lifecycle proof remain separate under #40.
