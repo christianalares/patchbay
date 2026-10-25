@@ -632,6 +632,8 @@ for (const change of [
         const current = currentResponse2.body;
         const {
           catalog: _catalog,
+          sourceIdentity: _sourceIdentity,
+          credentialScopes: _credentialScopes,
           credential: _credential,
           id: _id,
           tools: _tools,
@@ -937,7 +939,7 @@ test("a failed durable publication leaves the old applied digest recoverable aft
   }
 });
 
-test("unsupported candidate tool schemas fail preparation and the applied setup remains callable", async ({
+test("malformed candidate MCP input schemas fail preparation and the applied setup remains callable", async ({
   installation,
 }) => {
   const { updateHarness } = await import("./provider-updates.js");
@@ -950,13 +952,7 @@ test("unsupported candidate tool schemas fail preparation and the applied setup 
     const input = h.selection(h.work, candidate);
     const preview = await h.request("catalog/update/preview", input);
     h.upstream.controls.tools = [
-      {
-        name: "search",
-        inputSchema: {
-          type: "object",
-          patternProperties: { "^a": { type: "string" } },
-        },
-      },
+      { name: "search", inputSchema: { type: "string" } },
     ];
     const prepared = await h.request("catalog/update/prepare", {
       ...input,

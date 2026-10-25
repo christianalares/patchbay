@@ -317,6 +317,8 @@ for (const change of [
           tools: _tools,
           credential: _credential,
           catalog,
+          sourceIdentity: _sourceIdentity,
+          credentialScopes: _credentialScopes,
           ...settings
         } = connection.body;
         expect(catalog).toBeNull();

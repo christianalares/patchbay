@@ -27,7 +27,6 @@ import {
 } from "./restore-records.js";
 import {
   account,
-  connection,
   connectionUpdate,
   consumerEnrollment,
   consumerRecord,
@@ -212,6 +211,29 @@ export function restoreOAuthValue(
     encryptionKey.fill(0);
   }
 }
+const sqliteBoolean = z
+  .union([z.literal(0), z.literal(1)])
+  .transform((value) => value === 1);
+
+function restoreConnectionRow(value: unknown) {
+  const saved = camelRestoreRecord(value);
+  const json = (value: unknown) => {
+    const text = z.string().parse(value);
+    return restoreJson(Buffer.from(text));
+  };
+  return {
+    ...saved,
+    allowPlaintextCredentials: sqliteBoolean.parse(
+      saved.allowPlaintextCredentials,
+    ),
+    oauthRefreshPending: sqliteBoolean.parse(saved.oauthRefreshPending),
+    securitySelections: json(saved.securitySelections),
+    oauthBinding: saved.oauthBinding === null ? null : json(saved.oauthBinding),
+    credentialScopes:
+      saved.credentialScopes === undefined ? [] : json(saved.credentialScopes),
+  };
+}
+
 export function validateRestoreCredentials(
   db: BetterSQLite3Database,
   key: Buffer,
@@ -333,8 +355,10 @@ export function validateRestoreCredentials(
     }
   }
   try {
-    for (const saved of db.select().from(connection).all()) {
-      validateConnection(saved);
+    // The release-owned schema is already matched, but newer columns may not
+    // exist until migration. Authenticate every historical row before migrating.
+    for (const saved of db.all<unknown>("SELECT * FROM connection")) {
+      validateConnection(restoreConnectionRow(saved));
     }
     for (const saved of db.select().from(upstreamOAuthSetup).all()) {
       const prepared = preparedSetupSchema.parse(

@@ -157,7 +157,12 @@ test("a target-bound CLI profile manages every current Connection operation with
       ...created,
       tools: [],
     });
-    const { catalog, ...editableConnection } = created;
+    const {
+      catalog,
+      sourceIdentity: _sourceIdentity,
+      credentialScopes: _credentialScopes,
+      ...editableConnection
+    } = created;
     expect(catalog).toBeNull();
     const updated = await command(
       "edit",

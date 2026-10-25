@@ -73,9 +73,9 @@ function schemaObjects(database: Database.Database) {
 }
 function validateSchema(database: Database.Database, head: number) {
   const migrations = readMigrationFiles({ migrationsFolder: folder });
-  // Version-1 export first shipped with T22's 0020. These are deliberately
-  // release-owned supported profiles, independent of producer semver.
-  if (head !== 21 && head !== migrations.length) {
+  // Version-1 export shipped at T22's 0020; restore then added 0021.
+  // Keep both released histories explicit alongside the current profile.
+  if (![21, 22, migrations.length].includes(head)) {
     throw restoreFailure("BACKUP_INCOMPATIBLE");
   }
   const expected = new Database(":memory:");

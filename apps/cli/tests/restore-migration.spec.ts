@@ -1,6 +1,6 @@
 import { access, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { expect, test } from "./installation.js";
+import { type createInstallation, expect, test } from "./installation.js";
 import { browserHeaders, identifier, login, password } from "./management.js";
 import {
   damageRequiredSnapshot,
@@ -12,15 +12,10 @@ import {
 } from "./restore-fixture.js";
 import { upstreamFixture } from "./upstream.js";
 
-test("retained T22 launcher creates and exports a real installation migrated by the current restore", async ({
-  installation,
-}) => {
-  test.skip(
-    !process.env.PATCHBAY_T22_LAUNCHER,
-    "Requires independently retained T22 release launcher; exercised separately in T23 delivery evidence.",
-  );
-  test.setTimeout(90_000);
-  const launcher = process.env.PATCHBAY_T22_LAUNCHER;
+async function retainedRestore(
+  installation: Awaited<ReturnType<typeof createInstallation>>,
+  launcher: string,
+) {
   const old = (args: string[], input?: string) => {
     return installation.launch(args, false, input, {}, launcher);
   };
@@ -228,7 +223,27 @@ test("retained T22 launcher creates and exports a real installation migrated by 
   } finally {
     await upstream.close();
   }
-});
+}
+
+for (const { label, variable } of [
+  { label: "T22", variable: "PATCHBAY_T22_LAUNCHER" },
+  { label: "pre-scope", variable: "PATCHBAY_PRE43_LAUNCHER" },
+]) {
+  test(`retained ${label} launcher creates and exports a real installation migrated by the current restore`, async ({
+    installation,
+  }) => {
+    const launcher = process.env[variable];
+    test.skip(
+      !launcher,
+      "Requires the independently retained release launcher for this migration profile.",
+    );
+    test.setTimeout(90_000);
+    if (!launcher) {
+      return;
+    }
+    await retainedRestore(installation, launcher);
+  });
+}
 
 test("an ownerless encrypted installation restores with normal first Owner setup", async ({
   installation,

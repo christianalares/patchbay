@@ -186,7 +186,11 @@ export function boundRestoreRows(database: Database.Database) {
           }
           if (
             (name === "connection" &&
-              ["security_selections", "oauth_binding"].includes(column.name)) ||
+              [
+                "security_selections",
+                "oauth_binding",
+                "credential_scopes",
+              ].includes(column.name)) ||
             (name === "connection_catalog" && column.name === "snapshot") ||
             (["catalog_state", "restore_state", "restore_history"].includes(
               name,

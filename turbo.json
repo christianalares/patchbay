@@ -15,7 +15,7 @@
     "test": {
       "dependsOn": ["build"],
       "cache": false,
-      "passThroughEnv": ["PATCHBAY_T22_LAUNCHER"]
+      "passThroughEnv": ["PATCHBAY_T22_LAUNCHER", "PATCHBAY_PRE43_LAUNCHER"]
     }
   }
 }
