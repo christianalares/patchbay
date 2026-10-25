@@ -143,7 +143,8 @@ export function createConsumerResource(
         path,
       );
     const issuerMetadata =
-      path === "/.well-known/oauth-authorization-server/oauth";
+      path === "/.well-known/oauth-authorization-server/oauth" ||
+      path === "/.well-known/oauth-authorization-server";
     if (!match && !issuerMetadata) {
       return undefined;
     }

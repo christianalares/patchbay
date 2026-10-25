@@ -28,6 +28,7 @@ Use `O` for the configured canonical installation origin, `G` for an immutable p
 | `O/.well-known/oauth-protected-resource/mcp/G` | RFC 9728 document: exact `resource: R`, `authorization_servers: [I]`, `bearer_methods_supported: ["header"]`, `scopes_supported: ["mcp"]`. No group name, grants, or connection list. |
 | Missing/invalid MCP token | HTTP 401 and Bearer challenge with this document's `resource_metadata` and `scope="mcp"`; never a login HTML redirect. |
 | `O/.well-known/oauth-authorization-server/oauth` | RFC 8414 metadata for exact issuer `I`, projected from the library's actual endpoints/capabilities to the allowed OAuth profile. |
+| `O/.well-known/oauth-authorization-server` | Compatibility discovery for clients that probe the server origin directly. Returns the identical OAuth-only document naming issuer `I`; it does not establish another issuer, change resource audiences, or bypass enrollment. |
 | Raw OIDC discovery / identity endpoints | Return 404; only RFC 8414 discovery is public. No UserInfo or OIDC authentication/identity service is exposed. |
 | `O/oauth/authorize`, `/oauth/token`, `/oauth/register`, `/oauth/revoke` | Authorization-code flow, token exchange/refresh, RFC 7591 registration, and RFC 7009 revocation. Metadata advertises the actual enabled endpoints. |
 | `O/oauth/interaction/UID` | Short-lived browser interaction bound to the library's validated request and browser cookie. UID possession alone grants nothing. |

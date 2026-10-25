@@ -106,6 +106,11 @@ test("consumer discovery requires HTTPS by default and protects the exact group 
   const resource = `${installation.url}/mcp/${group.id}`;
   const httpResponse = await fetch(resource);
   expect(httpResponse.status).toBe(503);
+  const disabledMetadata = await fetch(
+    `${installation.url}/.well-known/oauth-authorization-server`,
+    { headers: { Accept: "application/json" } },
+  );
+  expect(disabledMetadata.status).toBe(503);
   await server.stop();
   server = installation.serve([
     "--origin",
@@ -141,6 +146,43 @@ test("consumer discovery requires HTTPS by default and protects the exact group 
     `${installation.url}/oauth/.well-known/openid-configuration`,
   );
   expect(httpResponse2.status).toBe(404);
+});
+
+test("root OAuth metadata supports compatibility discovery without changing issuer or resource authority", async ({
+  installation,
+}) => {
+  const fixture = await consumerInstallation(installation);
+  const group = await fixture.group("Compatibility discovery");
+  const path = `${installation.url}/.well-known/oauth-authorization-server`;
+  const headers = { Accept: "application/json" };
+  const response = await fetch(path, { headers });
+  expect(response.status).toBe(200);
+  expect(response.headers.get("content-type")).toContain("application/json");
+  expect(response.headers.get("cache-control")).toBe("no-store");
+  const metadata = await response.json();
+  expect(metadata).toMatchObject({
+    issuer: `${installation.url}/oauth`,
+    authorization_endpoint: `${installation.url}/oauth/authorize`,
+    token_endpoint: `${installation.url}/oauth/token`,
+    registration_endpoint: `${installation.url}/oauth/register`,
+    scopes_supported: ["mcp", "offline_access"],
+    grant_types_supported: ["authorization_code", "refresh_token"],
+    code_challenge_methods_supported: ["S256"],
+  });
+  const canonical = await fetch(`${path}/oauth`, { headers });
+  const canonicalMetadata = await canonical.json();
+  expect(metadata).toEqual(canonicalMetadata);
+  const head = await fetch(path, { method: "HEAD", headers });
+  expect(head.status).toBe(200);
+  expect(await head.text()).toBe("");
+  const post = await fetch(path, { method: "POST", headers });
+  expect(post.status).toBe(405);
+  expect(post.headers.get("allow")).toBe("GET, HEAD");
+  const protectedResource = await fetch(group.resource);
+  expect(protectedResource.status).toBe(401);
+  expect(protectedResource.headers.get("www-authenticate")).toContain(
+    `resource_metadata="${installation.url}/.well-known/oauth-protected-resource/mcp/${group.id}"`,
+  );
 });
 
 test("two clients enroll independently with one password and keep exact-resource OAuth credentials across restart", async ({
@@ -1234,17 +1276,20 @@ test("trusted HTTPS proxy preserves canonical issuer and Secure consumer cookies
     });
     const group = await created.json();
     const resource = `${proxy.origin}/mcp/${group.id}`;
-    const metadata = await proxy.request(
+    for (const path of [
       "/.well-known/oauth-authorization-server/oauth",
-      {
+      "/.well-known/oauth-authorization-server",
+    ]) {
+      const metadata = await proxy.request(path, {
         headers: {
           "X-Forwarded-Proto": "http",
           "X-Forwarded-Host": "attacker.example",
         },
-      },
-    );
-    const responseBody6 = await metadata.json();
-    expect(responseBody6.issuer).toBe(`${proxy.origin}/oauth`);
+      });
+      expect(metadata.status).toBe(200);
+      const document = await metadata.json();
+      expect(document.issuer).toBe(`${proxy.origin}/oauth`);
+    }
     const registered = await proxy.request("/oauth/register", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
