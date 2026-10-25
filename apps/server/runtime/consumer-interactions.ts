@@ -1,5 +1,8 @@
 import { randomBytes } from "node:crypto";
-import { consumerEnrollmentInputSchema } from "@patchbay/contracts";
+import {
+  consumerEnrollmentInputSchema,
+  raycastIosCallback,
+} from "@patchbay/contracts";
 import type { Installation } from "@patchbay/services";
 import { OperationError, tryCatch } from "@patchbay/utils";
 import type Provider from "oidc-provider";
@@ -174,7 +177,10 @@ export function consumerInteractions(
         stage:
           proven && details.prompt.name === "consent" ? "consent" : "enroll",
         clientName: client?.clientName ?? state.clientId,
-        redirectHost: redirect.host,
+        redirectHost:
+          state.redirect === raycastIosCallback
+            ? state.redirect
+            : redirect.host,
         loopback: ["127.0.0.1", "localhost", "[::1]"].includes(
           redirect.hostname,
         ),

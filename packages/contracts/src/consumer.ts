@@ -25,6 +25,8 @@ export const accessGroupResetSchema = enrollmentRevealSchema.extend({
   generation: z.int().positive(),
 });
 
+export const raycastIosCallback = "com.raycast.ios://oauth";
+
 export const oauthClientRegistrationSchema = z
   .strictObject({
     client_name: z.string().max(120).optional(),
@@ -49,18 +51,38 @@ export const oauthClientRegistrationSchema = z
       )
       .optional(),
   })
+  .overwrite((metadata) => {
+    if (
+      metadata.redirect_uris.length === 1 &&
+      metadata.redirect_uris[0] === raycastIosCallback
+    ) {
+      return {
+        ...metadata,
+        application_type: metadata.application_type ?? "native",
+        token_endpoint_auth_method:
+          metadata.token_endpoint_auth_method ?? "none",
+      };
+    }
+    return metadata;
+  })
   .superRefine((metadata, ctx) => {
     for (const [index, value] of metadata.redirect_uris.entries()) {
       const url = new URL(value);
       const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(
         url.hostname,
       );
+      const appCallback =
+        value === raycastIosCallback &&
+        metadata.redirect_uris.length === 1 &&
+        metadata.application_type === "native" &&
+        metadata.token_endpoint_auth_method === "none";
       if (
         url.username ||
         url.password ||
         url.hash ||
         value.includes("*") ||
         (url.protocol !== "https:" &&
+          !appCallback &&
           !(
             url.protocol === "http:" &&
             loopback &&
@@ -71,7 +93,7 @@ export const oauthClientRegistrationSchema = z
           code: "custom",
           path: ["redirect_uris", index],
           message:
-            "Use HTTPS or an explicit native HTTP loopback callback without credentials, fragments or wildcards.",
+            "Use HTTPS, an explicit native HTTP loopback callback, or the exact public Raycast iOS app callback, without credentials, fragments or wildcards.",
         });
       }
     }

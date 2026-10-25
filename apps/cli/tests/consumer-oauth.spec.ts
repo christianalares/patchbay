@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import { request as httpRequest } from "node:http";
 import { createConnection } from "node:net";
@@ -25,6 +26,181 @@ import {
 } from "./management.js";
 import { createTlsProxy } from "./tls-proxy.js";
 import { upstreamFixture } from "./upstream.js";
+
+test("Raycast iOS app callback retains browser consent, exact redirects and S256 PKCE", async ({
+  installation,
+  page,
+}) => {
+  const fixture = await consumerInstallation(installation);
+  const group = await fixture.group("Phone authorization");
+  const redirect = "com.raycast.ios://oauth";
+  const registration = await fetch(`${installation.url}/oauth/register`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      client_name: "Raycast iOS",
+      redirect_uris: [redirect],
+      grant_types: ["authorization_code", "refresh_token"],
+      response_types: ["code"],
+      scope: "mcp",
+    }),
+  });
+  expect(registration.status).toBe(201);
+  const registered = await registration.json();
+  expect(registered.application_type).toBe("native");
+  expect(registered.token_endpoint_auth_method).toBe("none");
+  expect(registered.client_secret).toBeUndefined();
+  expect(await fixture.authorizations(group.id)).toHaveLength(0);
+
+  const callbacks: URL[] = [];
+  // Capture the library's redirect at the public resume response. The test
+  // models receipt by a native app; Chromium cannot launch the real iOS app.
+  await page.route("**/oauth/authorize/*", async (route) => {
+    const response = await route.fetch({ maxRedirects: 0 });
+    const location = response.headers().location;
+    expect(response.status()).toBe(303);
+    expect(location).toBeTruthy();
+    const target = new URL(location ?? "", installation.url);
+    if (target.protocol !== "com.raycast.ios:") {
+      await route.fulfill({ response });
+      return;
+    }
+    callbacks.push(target);
+    await route.fulfill({
+      status: 200,
+      contentType: "text/html",
+      body: "<!doctype html><h1>Native callback received</h1>",
+    });
+  });
+  for (const wrongVerifier of [true, false]) {
+    callbacks.length = 0;
+    const verifier = randomBytes(32).toString("base64url");
+    const state = randomBytes(32).toString("base64url");
+    const params = new URLSearchParams({
+      client_id: registered.client_id,
+      redirect_uri: redirect,
+      response_type: "code",
+      resource: group.resource,
+      scope: "mcp",
+      state,
+      code_challenge: createHash("sha256").update(verifier).digest("base64url"),
+      code_challenge_method: "S256",
+    });
+    const mismatched = new URLSearchParams(params);
+    mismatched.set("redirect_uri", `${redirect}/other`);
+    const rejected = await fetch(
+      `${installation.url}/oauth/authorize?${mismatched}`,
+      { redirect: "manual" },
+    );
+    expect(rejected.status).toBe(400);
+    expect(rejected.headers.get("location")).toBeNull();
+
+    await page.goto(`${installation.url}/oauth/authorize?${params}`);
+    if (wrongVerifier) {
+      await expect(
+        page.getByText(`Callback: ${redirect}`, { exact: false }),
+      ).toBeVisible();
+      await expect(
+        page.getByText("does not verify the client's identity", {
+          exact: false,
+        }),
+      ).toBeVisible();
+      await page
+        .getByLabel("Enrollment Password", { exact: true })
+        .fill(group.password);
+      await page.getByRole("button", { name: "Continue", exact: true }).click();
+    }
+    await expect(
+      page.getByRole("button", { name: "Authorize client", exact: true }),
+    ).toBeVisible();
+    await page
+      .getByRole("button", { name: "Authorize client", exact: true })
+      .click();
+    await expect(
+      page.getByRole("heading", { name: "Native callback received" }),
+    ).toBeVisible();
+    const received = callbacks.at(-1);
+    expect(received?.protocol).toBe("com.raycast.ios:");
+    expect(received?.host).toBe("oauth");
+    expect(received?.pathname).toBe("");
+    expect(received?.searchParams.get("state")).toBe(state);
+    expect(received?.searchParams.get("iss")).toBe(`${installation.url}/oauth`);
+    const code = received?.searchParams.get("code");
+    expect(code).toBeTruthy();
+    const exchange = await fetch(`${installation.url}/oauth/token`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "authorization_code",
+        client_id: registered.client_id,
+        redirect_uri: redirect,
+        code: code ?? "",
+        code_verifier: wrongVerifier
+          ? randomBytes(32).toString("base64url")
+          : verifier,
+        resource: group.resource,
+      }),
+    });
+    expect(exchange.status).toBe(wrongVerifier ? 400 : 200);
+    if (!wrongVerifier) {
+      const tokens = await exchange.json();
+      expect(tokens.id_token).toBeUndefined();
+      expect(tokens.refresh_token).toBeTruthy();
+      const initialization = await initialize(
+        group.resource,
+        tokens.access_token,
+      );
+      expect(initialization.status).toBe(200);
+    }
+  }
+});
+
+test("Raycast iOS callback exception rejects alternate URIs and confidential or web registrations", async ({
+  installation,
+}) => {
+  const fixture = await consumerInstallation(installation);
+  const redirect = "com.raycast.ios://oauth";
+  const metadata = {
+    application_type: "native",
+    redirect_uris: [redirect],
+    token_endpoint_auth_method: "none",
+  };
+  const updates = [
+    { application_type: "web" },
+    { token_endpoint_auth_method: "client_secret_basic" },
+    { token_endpoint_auth_method: "client_secret_post" },
+    { redirect_uris: [`${redirect}/other`] },
+    { redirect_uris: [`${redirect}?next=https://example.com`] },
+    { redirect_uris: [`${redirect}#fragment`] },
+    { redirect_uris: ["com.raycast.ios.evil://oauth"] },
+    { redirect_uris: ["com.raycast.ios://user@oauth"] },
+    { redirect_uris: [redirect, "https://client.example/callback"] },
+  ];
+  for (const endpoint of [
+    "/oauth/register",
+    "/api/management/v1/oauth-clients",
+  ]) {
+    for (const update of updates) {
+      const response = await fetch(`${installation.url}${endpoint}`, {
+        method: "POST",
+        headers: endpoint.startsWith("/api/")
+          ? fixture.headers
+          : { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...metadata, ...update }),
+      });
+      expect(response.status).toBe(400);
+    }
+  }
+  const ownerRegistration = await fetch(
+    `${installation.url}/api/management/v1/oauth-clients`,
+    {
+      method: "POST",
+      headers: fixture.headers,
+      body: JSON.stringify(metadata),
+    },
+  );
+  expect(ownerRegistration.status).toBe(201);
+});
 
 test("Owner explicitly reveals a reusable group Enrollment Password without ordinary output disclosure", async ({
   installation,

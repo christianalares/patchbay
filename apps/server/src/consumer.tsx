@@ -3,6 +3,7 @@ import {
   type consumerEnrollmentInputSchema,
   consumerInteractionSchema,
   failureSchema,
+  raycastIosCallback,
 } from "@patchbay/contracts";
 import { tryCatch } from "@patchbay/utils";
 import { useState } from "react";
@@ -91,6 +92,13 @@ function ConsumerPage() {
         <p className="rounded-lg border p-3 text-sm">
           This client returns to a loopback address on your computer. Continue
           only if you started this authorization.
+        </p>
+      )}
+      {interaction.redirectHost === raycastIosCallback && (
+        <p className="rounded-lg border p-3 text-sm">
+          This client returns directly to the Raycast iPhone app. An app
+          callback does not verify the client&apos;s identity. Continue only if
+          you started this authorization in Raycast.
         </p>
       )}
       {interaction.stage === "enroll" ? (

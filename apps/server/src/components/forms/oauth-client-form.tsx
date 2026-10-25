@@ -116,7 +116,7 @@ export function OAuthClientForm({
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="native">
-                      Native · loopback callback
+                      Native · loopback or supported app callback
                     </SelectItem>
                     <SelectItem value="web">Web · HTTPS callback</SelectItem>
                   </SelectContent>

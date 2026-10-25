@@ -257,7 +257,7 @@ async function authenticatedRequest(
         "This registration has active Client Authorizations. Inspect its groups and revoke those authorizations before removing it.";
     } else if (path.startsWith("oauth-clients") && response.status === 400) {
       message =
-        "Client registration was rejected. Use native HTTP loopback or web HTTPS callbacks, code/refresh grants, mcp scope, and none/client_secret_basic/client_secret_post authentication. Remote metadata and private-use callbacks are unsupported.";
+        "Client registration was rejected. Use native HTTP loopback, web HTTPS, or the exact public Raycast iOS app callback, with code/refresh grants and mcp scope. Remote metadata and other private-use callbacks are unsupported.";
     } else if (code === "TOOL_POLICY_CHANGED") {
       message =
         "Tool policy or definition changed. Refresh with connection probe and tool-policy inspect, review the current definition/revisions, and try again.";

@@ -36,6 +36,19 @@ export function createConsumerAdapter(
   const enabled = config.origin.startsWith("https:") || config.devConsumerOAuth;
   const peers = new WeakMap<IncomingMessage, string>();
   const bodies = new WeakMap<IncomingMessage, unknown>();
+  function saveBody(
+    request: IncomingMessage,
+    koaRequest: object,
+    body: unknown,
+  ) {
+    bodies.set(request, body);
+    for (const target of [request, koaRequest]) {
+      Object.defineProperty(target, "body", {
+        value: body,
+        configurable: true,
+      });
+    }
+  }
   const resourceGroup = (resource: unknown) => {
     return consumerResourceGroup(service, config.origin, resource);
   };
@@ -94,15 +107,7 @@ export function createConsumerAdapter(
       }
       if (ctx.method === "POST") {
         const body = await consumerBody(ctx.req);
-        bodies.set(ctx.req, body);
-        Object.defineProperty(ctx.req, "body", {
-          value: body,
-          configurable: true,
-        });
-        Object.defineProperty(ctx.request, "body", {
-          value: body,
-          configurable: true,
-        });
+        saveBody(ctx.req, ctx.request, body);
       }
       await next();
     });
@@ -228,7 +233,8 @@ export function createConsumerAdapter(
         return;
       }
       if (ctx.path === "/register") {
-        validateRegistration(body);
+        const metadata = validateRegistration(body);
+        saveBody(ctx.req, ctx.request, metadata);
       }
     }
     if (
@@ -351,9 +357,11 @@ export function createConsumerAdapter(
 }
 
 function validateRegistration(body: Record<string, unknown>) {
-  if (!oauthClientRegistrationSchema.safeParse(body).success) {
+  const metadata = oauthClientRegistrationSchema.safeParse(body);
+  if (!metadata.success) {
     throw new errors.InvalidClientMetadata(
       "Use the supported client registration profile",
     );
   }
+  return metadata.data;
 }
