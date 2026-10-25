@@ -83,6 +83,7 @@ test("Raycast iOS app callback retains browser consent, exact redirects and S256
       resource: group.resource,
       scope: "mcp",
       state,
+      nonce: randomBytes(32).toString("base64url"),
       code_challenge: createHash("sha256").update(verifier).digest("base64url"),
       code_challenge_method: "S256",
     });
@@ -1504,6 +1505,8 @@ test("trusted HTTPS proxy preserves canonical issuer and Secure consumer cookies
       code_challenge_method: "S256",
       code_challenge: createHash("sha256").update(verifier).digest("base64url"),
     });
+    params.set("nonce", "unused-oidc-nonce");
+    params.set("state", "unchanged-oauth-state");
     const authorization = await proxy.request(`/oauth/authorize?${params}`, {
       headers: { "X-Forwarded-Proto": "http", "X-Forwarded-For": "192.0.2.1" },
     });
@@ -1516,6 +1519,10 @@ test("trusted HTTPS proxy preserves canonical issuer and Secure consumer cookies
     expect(
       new URL(authorization.headers.get("location") ?? "", proxy.origin).origin,
     ).toBe(proxy.origin);
+    expect(
+      new URL(authorization.headers.get("location") ?? "", proxy.origin)
+        .pathname,
+    ).toMatch(/^\/oauth\/interaction\/[^/]+$/);
     const wrongHost = await proxy.request("/oauth/authorize", {
       headers: {
         Host: "attacker.example",
@@ -2035,6 +2042,10 @@ test("OAuth-only profile rejects identity, remote metadata, invalid modes and PO
       { request_uri: client.redirect },
       { client_id: client.redirect },
       { code_challenge_method: "plain" },
+      {
+        nonce: "unused-oidc-nonce",
+        claims: JSON.stringify({ id_token: { sub: null } }),
+      },
     ]) {
       const response = await fetch(
         client.authorization(group.resource, overrides).url,

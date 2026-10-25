@@ -193,7 +193,8 @@ export function createConsumerAdapter(
         (params.has("response_mode") &&
           params.get("response_mode") !== "query") ||
         params.has("request") ||
-        params.has("request_uri")
+        params.has("request_uri") ||
+        params.has("claims")
       ) {
         ctx.status = 400;
         ctx.body = {
@@ -320,6 +321,15 @@ export function createConsumerAdapter(
         request.headers["x-forwarded-proto"] = new URL(
           config.origin,
         ).protocol.slice(0, -1);
+        if (path === "/oauth/authorize" && request.method === "GET") {
+          const authorization = new URL(request.url ?? path, config.origin);
+          if (authorization.searchParams.has("nonce")) {
+            // An OIDC nonce has no meaning without an ID token. Normalize it
+            // before the library infers its mount from originalUrl and url.
+            authorization.searchParams.delete("nonce");
+            request.url = authorization.pathname + authorization.search;
+          }
+        }
         Object.defineProperty(request, "originalUrl", {
           value: request.url,
           configurable: true,
