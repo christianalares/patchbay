@@ -1,7 +1,122 @@
+import type { Route } from "@playwright/test";
 import { consumerInstallation } from "./consumer-installation.js";
 import { expect, test } from "./installation.js";
 import { identifier, password } from "./management.js";
 import { upstreamFixture } from "./upstream.js";
+
+test("saved credential loading offers recovery without an empty verdict or lost draft", async ({
+  installation,
+  page,
+}) => {
+  const app = await consumerInstallation(installation);
+  const upstream = await upstreamFixture();
+  try {
+    const connections = [];
+    for (const name of ["Bank recovery fixture", "Books recovery fixture"]) {
+      const response = await fetch(
+        `${installation.url}/api/management/v1/connections`,
+        {
+          method: "POST",
+          headers: app.headers,
+          body: JSON.stringify({
+            name,
+            providerName: "Bank Data",
+            endpoint: upstream.endpoint,
+            network: "internal",
+            allowPlaintextCredentials: true,
+            protocolVersion: "2025-11-25",
+            credential: { type: "bearer", secret: `${name}-fixture` },
+          }),
+        },
+      );
+      expect(response.status).toBe(200);
+      connections.push(await response.json());
+    }
+    const connection = connections[0];
+    await page.context().addCookies(
+      app.cookie.split("; ").map((pair) => {
+        const at = pair.indexOf("=");
+        return {
+          name: pair.slice(0, at),
+          value: pair.slice(at + 1),
+          url: installation.url,
+        };
+      }),
+    );
+    const knownReadPaths = new Set<string>();
+    let trackingReads = true;
+    page.on("request", (request) => {
+      const path = new URL(request.url()).pathname;
+      if (
+        trackingReads &&
+        request.method() === "GET" &&
+        path.startsWith("/_serverFn/")
+      ) {
+        knownReadPaths.add(path);
+      }
+    });
+    await page.goto(
+      `${installation.url}/connections/${connection.id}/authentication`,
+    );
+    await expect(
+      page.getByRole("link", { name: "Add credential", exact: true }),
+    ).toBeVisible();
+    await page.getByRole("link", { name: "Tools", exact: true }).click();
+    await page
+      .getByRole("link", { name: "Authentication", exact: true })
+      .click();
+    await expect(
+      page.getByRole("link", { name: "Add credential", exact: true }),
+    ).toBeVisible();
+    trackingReads = false;
+    let failures = 0;
+    const failSavedConnections = (route: Route) => {
+      if (
+        route.request().method() === "GET" &&
+        !knownReadPaths.has(new URL(route.request().url()).pathname)
+      ) {
+        failures++;
+        return route.abort("failed");
+      }
+      return route.continue();
+    };
+    await page.route("**/_serverFn/**", failSavedConnections);
+    await page
+      .getByText("Consolidate a saved Connection", { exact: true })
+      .click();
+    await expect(page.getByRole("alert")).toContainText(
+      "Could not refresh saved Connections",
+    );
+    await expect(page.getByText(/No compatible saved Connections/)).toHaveCount(
+      0,
+    );
+    await page.unroute("**/_serverFn/**");
+    await page
+      .getByRole("button", { name: "Retry saved Connections", exact: true })
+      .click();
+    const label = page.getByLabel("Scope name", { exact: true });
+    await label.fill("Bookkeeping draft");
+    await page.route("**/_serverFn/**", failSavedConnections);
+    const beforeRefetch = failures;
+    await page.evaluate(() =>
+      window.dispatchEvent(new Event("visibilitychange")),
+    );
+    await expect.poll(() => failures).toBeGreaterThan(beforeRefetch);
+    await expect(page.getByRole("alert")).toContainText(
+      "Your draft is retained",
+    );
+    await expect(label).toHaveValue("Bookkeeping draft");
+    await page.unroute("**/_serverFn/**");
+    await page
+      .getByRole("button", { name: "Retry saved Connections", exact: true })
+      .click();
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    await expect(label).toHaveValue("Bookkeeping draft");
+  } finally {
+    await upstream.close();
+    await app.server.stop();
+  }
+});
 
 test("credential cards and tool groups explain bank routing, and scoped token edits keep failed drafts", async ({
   installation,

@@ -179,11 +179,25 @@ function CredentialEditor({
         {mode === "consolidate" && (
           <>
             {candidatesQuery.error && (
-              <p role="alert">{candidatesQuery.error.message}</p>
+              <div className="space-y-3">
+                <p role="alert">
+                  Could not refresh saved Connections. Your draft is retained.{" "}
+                  {candidatesQuery.error.message}
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={candidatesQuery.isFetching}
+                  onClick={() => void candidatesQuery.refetch()}
+                >
+                  Retry saved Connections
+                </Button>
+              </div>
             )}
             {candidatesQuery.isPending ? (
               <p role="status">Loading saved Connections…</p>
-            ) : candidates.length === 0 ? (
+            ) : candidatesQuery.error &&
+              !candidatesQuery.data ? null : candidates.length === 0 ? (
               <p className="text-sm text-muted-foreground">
                 No compatible saved Connections. Choose a connection with the
                 same endpoint and a single token, or add a new credential
