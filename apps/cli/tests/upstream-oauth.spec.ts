@@ -1340,7 +1340,9 @@ test("a rotated refresh that cannot be persisted is never replayed after restart
     expect(controlProbe16.status).toBe(200);
     await server.stop();
     upstream.controls.largeRotation = true;
-    server = installation.serve(flags, 32);
+    // Leave room for the pending-refresh fence, then fail the larger rotated grant.
+    const fileLimit = await installation.startupWriteLimit(flags);
+    server = installation.serve(flags, fileLimit);
     await server.ready();
     const probe = () => {
       return fetch(

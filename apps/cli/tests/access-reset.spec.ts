@@ -1439,10 +1439,9 @@ test("storage failure during a reset request preserves old enrollment and runtim
   const h = await resetHarness(installation, page);
   try {
     await h.server.stop();
-    const faulted = installation.serve(
-      ["--origin", installation.url, "--dev-consumer-oauth"],
-      32,
-    );
+    const flags = ["--origin", installation.url, "--dev-consumer-oauth"];
+    const fileLimit = await installation.startupWriteLimit(flags);
+    const faulted = installation.serve(flags, fileLimit);
     await faulted.ready();
     const [error, response] = await tryCatch(() => h.reset());
     expect(error !== null || response?.status !== 200).toBe(true);

@@ -204,10 +204,14 @@ test("failed recovery leaves previous credentials and sessions usable after inva
     expect(refused.stderr).toContain(expected);
     await writeFile(path, saved, { mode: 0o600 });
   }
+  const fileLimit = await installation.startupWriteLimit([
+    "--origin",
+    installation.url,
+  ]);
   const faulted = await installation
     .launch(
       args.filter((arg) => arg !== "--json"),
-      32,
+      fileLimit,
       replacement,
     )
     .result();

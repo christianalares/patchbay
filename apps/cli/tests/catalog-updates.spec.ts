@@ -989,7 +989,8 @@ test("a failed durable publication leaves the old applied digest recoverable aft
     });
     const staged = await h.stage();
     await server.stop();
-    server = installation.serve(flags, 32);
+    const fileLimit = await installation.startupWriteLimit(flags);
+    server = installation.serve(flags, fileLimit);
     await server.ready();
     const [error, response] = await tryCatch(() =>
       h.request("catalog/update/apply", staged.apply),

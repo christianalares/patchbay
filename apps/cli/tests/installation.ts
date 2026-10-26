@@ -1,4 +1,4 @@
-import { type ChildProcess, spawn } from "node:child_process";
+import { type ChildProcess, execFile, spawn } from "node:child_process";
 import { once } from "node:events";
 import {
   mkdir,
@@ -7,12 +7,14 @@ import {
   realpath,
   rename,
   rm,
+  stat,
   writeFile,
 } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { installationStatusSchema } from "@patchbay/contracts";
 import { tryCatch } from "@patchbay/utils";
 import { test as base, expect } from "@playwright/test";
@@ -276,6 +278,44 @@ globalThis.Date = class extends NativeDate {
       const lockDatabase = new Database(lockPath);
       lockDatabase.exec("CREATE TABLE lock_file (id INTEGER)");
       lockDatabase.close();
+    },
+    async startupWriteLimit(extra: string[] = []) {
+      // Shells disagree on ulimit -f units. Observe one unit as an actual byte
+      // limit in an isolated Node process; never print the full diagnostic report.
+      const unitProbe = await promisify(execFile)(
+        "/bin/sh",
+        [
+          "-c",
+          'ulimit -f 1; exec "$@"',
+          "patchbay-limit-unit",
+          process.execPath,
+          "--report-exclude-env",
+          "--report-exclude-network",
+          "-e",
+          "process.stdout.write(String(process.report.getReport().userLimits.file_size_blocks.soft))",
+        ],
+        { timeout: 5_000 },
+      );
+      const unitBytes = Number(unitProbe.stdout.trim());
+      if (!Number.isSafeInteger(unitBytes) || unitBytes <= 0) {
+        throw new Error("Could not observe the shell's file-size limit unit");
+      }
+      const calibration = this.serve(extra);
+      try {
+        await calibration.ready();
+        const wal = await stat(join(dataDir, "patchbay.sqlite-wal"));
+        if (wal.size === 0) {
+          throw new Error(
+            "Expected startup writes before calibrating the storage fault",
+          );
+        }
+        // Allow startup plus one startup-sized span for preliminary commits,
+        // such as a pending-refresh fence. Each test still requires the target
+        // write to fail.
+        return Math.ceil((2 * wal.size) / unitBytes);
+      } finally {
+        await calibration.stop();
+      }
     },
     serve(extra: string[] = [], limitFileWrites: boolean | number = false) {
       return launch(
