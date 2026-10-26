@@ -134,7 +134,7 @@ test("Notion opens consent without app credentials and keeps two authorizations 
         .click();
       await page
         .getByRole("checkbox", {
-          name: "Accept plaintext credentials at this internal target",
+          name: "Allow sending this token over unencrypted HTTP",
           exact: true,
         })
         .check();
@@ -370,7 +370,7 @@ test("custom catalog OAuth can explicitly approve an internal issuer on another 
       .click();
     await page
       .getByRole("checkbox", {
-        name: "Accept plaintext credentials at this internal target",
+        name: "Allow sending this token over unencrypted HTTP",
         exact: true,
       })
       .check();
