@@ -4,6 +4,7 @@ import { once } from "node:events";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { installationStatusSchema } from "@patchbay/contracts";
+import { defaultServerPort } from "@patchbay/services";
 import { isOperationError, OperationError, tryCatch } from "@patchbay/utils";
 import { accessGroupCommand } from "./access-group-command.js";
 import { activityCommand } from "./activity-command.js";
@@ -65,7 +66,7 @@ async function main() {
   patchbay access-group create|list|inspect|rename|remove|grant|remove-grant|authorizations|revoke-authorization|reveal|reset-access --profile NAME [--input-stdin] [--id UUID] [--connection-id UUID] [--authorization-id ID] [--output NEW_PRIVATE_FILE] [--json]
 
 serve runs in the foreground; Ctrl-C stops it. Defaults: ~/.patchbay,
-127.0.0.1:3000. PATCHBAY_DATA_DIR, PATCHBAY_HOST, PATCHBAY_PORT, and
+127.0.0.1:${defaultServerPort}. PATCHBAY_DATA_DIR, PATCHBAY_HOST, PATCHBAY_PORT, and
 PATCHBAY_ORIGIN provide defaults; explicit flags take precedence.
 Owner access follows the visited host. --origin advertises consumer OAuth.
 Keep data on durable storage.
@@ -305,7 +306,7 @@ lock; an uncertain refresh requires consumer logout/login, never token replay.
       const response = await fetch(
         new URL(
           "/api/installation/status",
-          values.url ?? "http://localhost:3000",
+          values.url ?? `http://localhost:${defaultServerPort}`,
         ),
         { signal: AbortSignal.timeout(5_000) },
       );

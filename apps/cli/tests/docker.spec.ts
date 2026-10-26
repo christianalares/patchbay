@@ -364,7 +364,7 @@ test("Docker Compose preserves credentials and consumer authority across restart
         "--mount",
         `type=volume,source=${volume},target=/var/lib/patchbay`,
         "--env",
-        "PATCHBAY_ORIGIN=http://localhost:3000",
+        "PATCHBAY_ORIGIN=http://localhost:7331",
         image ?? "",
       ]);
     });

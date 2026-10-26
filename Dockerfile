@@ -14,12 +14,12 @@ FROM node:24.21.0-bookworm-slim@sha256:d6aa754f16b3197301076f047b5def2f02ea1dbbc
 ENV NODE_ENV=production \
     PATCHBAY_DATA_DIR=/var/lib/patchbay \
     PATCHBAY_HOST=0.0.0.0 \
-    PATCHBAY_PORT=3000
+    PATCHBAY_PORT=7331
 COPY --from=build /opt/patchbay /opt/patchbay
 RUN mkdir -m 0700 /var/lib/patchbay && chown node:node /var/lib/patchbay
 USER node
 WORKDIR /opt/patchbay
 VOLUME ["/var/lib/patchbay"]
-EXPOSE 3000
+EXPOSE 7331
 ENTRYPOINT ["/opt/patchbay/bin/patchbay"]
 CMD ["serve"]

@@ -4,6 +4,8 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { OperationError, tryCatch } from "@patchbay/utils";
 
+export const defaultServerPort = 7331;
+
 export async function readServerConfiguration(
   args: string[],
   env: NodeJS.ProcessEnv,
@@ -30,7 +32,8 @@ export async function readServerConfiguration(
     );
   }
 
-  const rawPort = parsed.values.port ?? env.PATCHBAY_PORT ?? "3000";
+  const rawPort =
+    parsed.values.port ?? env.PATCHBAY_PORT ?? String(defaultServerPort);
   const port = Number(rawPort);
 
   if (

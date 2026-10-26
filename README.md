@@ -16,14 +16,14 @@ pnpm install --frozen-lockfile
 pnpm build
 # Run setup while the server is stopped; the password prompt has no echo.
 pnpm patchbay owner setup --data-dir "$HOME/.patchbay"
-pnpm patchbay serve --data-dir "$HOME/.patchbay" --port 3000
+pnpm patchbay serve --data-dir "$HOME/.patchbay"
 ```
 
-Open [localhost:3000/login](http://localhost:3000/login) and sign in with the Owner identifier/password. The public installation status remains at `/`. In another terminal:
+Open [localhost:7331/login](http://localhost:7331/login) and sign in with the Owner identifier/password. The public installation status remains at `/`. In another terminal:
 
 ```sh
-pnpm patchbay status --url http://localhost:3000
-pnpm patchbay status --url http://localhost:3000 --json
+pnpm patchbay status --url http://localhost:7331
+pnpm patchbay status --url http://localhost:7331 --json
 pnpm patchbay --help
 ```
 
@@ -52,7 +52,7 @@ The terminal offers the existing identifier and a hidden new-password prompt, an
 From a complete release at a stable path, install the same foreground server under the logged-in user's LaunchAgent:
 
 ```sh
-patchbay service install --data-dir "$HOME/.patchbay" --origin http://localhost:3000
+patchbay service install --data-dir "$HOME/.patchbay" --origin http://localhost:7331
 patchbay service status --json
 patchbay service stop
 patchbay service start
@@ -199,7 +199,7 @@ Give consumer software the inspector's public `https://patchbay.example/mcp/GROU
 
 Access tokens last at most five minutes. Refresh-capable clients receive continuing access after consent, rotate refresh credentials on each use, and must serialize refresh and save replacements atomically. A consumed-token replay invalidates that authorization; a lost replacement can require enrollment again. Refresh has a 30-day inactivity limit and a 365-day absolute authorization deadline. Client RFC 7009 revocation invalidates that authorization's whole family. Owner recovery preserves these consumer credentials and Connection credentials while revoking Owner sessions and Management Credentials.
 
-OAuth requires an advertised HTTPS origin supplied through the operator's reverse proxy. Preserve the configured external Host/Origin and protect direct backend access. For isolated local development, `serve --origin http://127.0.0.1:3000 --dev-consumer-oauth` permits HTTP only when both listening and advertised hosts are literal loopback/localhost. Default HTTP consumer endpoints return 503; management/status retain their existing behavior. This explicit development exception does not establish production client compatibility.
+OAuth requires an advertised HTTPS origin supplied through the operator's reverse proxy. Preserve the configured external Host/Origin and protect direct backend access. For isolated local development, `serve --origin http://127.0.0.1:7331 --dev-consumer-oauth` permits HTTP only when both listening and advertised hosts are literal loopback/localhost. Default HTTP consumer endpoints return 503; management/status retain their existing behavior. This explicit development exception does not establish production client compatibility.
 
 Settings → **OAuth clients** pre-registers native loopback or HTTPS web callback software and lists/removes unused registrations. Confidential secrets appear only in the explicit registration result. Names are self-asserted, and a registration grants no group access. Remote metadata documents, private-use callback schemes, identity/OIDC requests and non-code grants are unsupported. Client callback validation and PKCE remain mandatory.
 

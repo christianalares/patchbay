@@ -3,7 +3,7 @@
 Use a complete Patchbay release and Node.js 24.15–24.x at stable absolute paths. Run `patchbay service install` as the logged-in service user, without sudo. The CLI selects the macOS backend once; native Linux/Windows backends are deferred. Docker and cloud hosts supervise `patchbay serve` themselves. Service commands reject remote `--url`/`--profile` targets before host configuration changes; local service authority does not grant Owner or consumer authority.
 
 ```sh
-patchbay service install --data-dir "$HOME/.patchbay" --host 127.0.0.1 --port 3000 --origin http://localhost:3000 --json
+patchbay service install --data-dir "$HOME/.patchbay" --host 127.0.0.1 --port 7331 --origin http://localhost:7331 --json
 patchbay service status --json
 patchbay service stop
 # Offline Owner recovery/Connection operations can now acquire the installation lock.
