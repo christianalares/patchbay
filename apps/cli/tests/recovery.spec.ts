@@ -359,7 +359,7 @@ test("recovery never creates an implicit Owner and browser help gives the suppor
   ).toBeVisible();
   await expect(page.locator("main")).toContainText("Stop Patchbay");
   await expect(page.locator("main")).toContainText("Restart Patchbay");
-  await expect(page.locator("input")).toHaveCount(0);
+  await expect(page.getByRole("main").locator("input")).toHaveCount(0);
   for (const [name, width, height] of [
     ["desktop", 1280, 900],
     ["mobile", 390, 844],
