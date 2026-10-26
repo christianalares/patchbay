@@ -5,6 +5,9 @@ import { Icon } from "../icon";
 import { PageContent, PageDescription, PageHeader, PageTitle } from "../page";
 import { Button, buttonVariants } from "../ui/button";
 
+const choiceClassName =
+  "flex min-w-0 items-center justify-between gap-4 rounded-lg border bg-card p-4 text-left text-sm text-card-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+
 export function AddConnection() {
   const catalogQuery = useQuery(queryOptions.catalog.browse());
   return (
@@ -15,19 +18,16 @@ export function AddConnection() {
           Choose an app or connect your own MCP server.
         </PageDescription>
       </PageHeader>
-      <div className="grid gap-3">
-        {catalogQuery.isPending && <p role="status">Loading apps…</p>}
-        {catalogQuery.error && (
-          <div role="alert">
-            <p>Apps could not be loaded.</p>
-            <Button
-              variant="outline"
-              onClick={() => void catalogQuery.refetch()}
-            >
-              Retry
-            </Button>
-          </div>
-        )}
+      {catalogQuery.isPending && <p role="status">Loading apps…</p>}
+      {catalogQuery.error && (
+        <div role="alert">
+          <p>Apps could not be loaded.</p>
+          <Button variant="outline" onClick={() => void catalogQuery.refetch()}>
+            Retry
+          </Button>
+        </div>
+      )}
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,13.5rem),1fr))] gap-3">
         {catalogQuery.data?.providers
           .filter((provider) => {
             return provider.available && provider.status === "compatible";
@@ -42,10 +42,7 @@ export function AddConnection() {
                 <Link
                   key={`${provider.origin}:${provider.providerId}:${setup.id}`}
                   aria-label={`${provider.name}${provider.origin === "bundled" ? "" : " (custom app)"}${setups.length > 1 ? ` · ${setup.id}` : ""}`}
-                  className={buttonVariants({
-                    variant: "outline",
-                    className: "h-auto justify-between px-4 py-4 text-left",
-                  })}
+                  className={choiceClassName}
                   to="/connections/new/app"
                   search={{
                     origin: provider.origin,
@@ -53,7 +50,7 @@ export function AddConnection() {
                     setup: setup.id,
                   }}
                 >
-                  <span>
+                  <span className="min-w-0 [overflow-wrap:anywhere]">
                     <span className="block font-medium">{provider.name}</span>
                     <span className="mt-1 block text-xs font-normal text-muted-foreground">
                       {setup.authentication === "oauth-code"
@@ -65,27 +62,21 @@ export function AddConnection() {
                       {provider.origin === "bundled" ? "" : " · Custom app"}
                     </span>
                   </span>
-                  <Icon name="arrowRight" />
+                  <Icon name="arrowRight" className="size-4 shrink-0" />
                 </Link>
               );
             });
           })}
-      </div>
-      <Link
-        to="/connections/new/mcp"
-        className={buttonVariants({
-          variant: "outline",
-          className: "h-auto justify-between px-4 py-4",
-        })}
-      >
-        <span className="text-left">
-          <span className="block">Add MCP server</span>
-          <span className="mt-1 block text-xs font-normal text-muted-foreground">
-            Server URL and optional authentication header
+        <Link to="/connections/new/mcp" className={choiceClassName}>
+          <span className="min-w-0 [overflow-wrap:anywhere]">
+            <span className="block">Add MCP server</span>
+            <span className="mt-1 block text-xs font-normal text-muted-foreground">
+              Server URL and optional authentication header
+            </span>
           </span>
-        </span>
-        <Icon name="plus" />
-      </Link>
+          <Icon name="plus" className="size-4 shrink-0" />
+        </Link>
+      </div>
       <details>
         <summary className="cursor-pointer text-sm text-muted-foreground">
           Advanced

@@ -317,6 +317,11 @@ test("simplified dashboard adds an MCP header, retains failed input, and replace
     await page
       .getByLabel("Header value or token", { exact: true })
       .fill("first-dashboard-key");
+    const httpConsent = page.getByRole("checkbox", {
+      name: "Allow sending this token over unencrypted HTTP",
+      exact: true,
+    });
+    await expect(httpConsent).toHaveCount(0);
     await page
       .getByRole("button", { name: "Save Connection", exact: true })
       .click();
@@ -329,7 +334,14 @@ test("simplified dashboard adds an MCP header, retains failed input, and replace
     await page
       .getByRole("option", { name: "Internal target", exact: true })
       .click();
-    await page.getByRole("checkbox").check();
+    await expect(httpConsent).toBeVisible();
+    await expect(httpConsent).not.toBeChecked();
+    await page
+      .getByRole("button", { name: "Save Connection", exact: true })
+      .click();
+    await expect(page.getByRole("alert")).toContainText("HTTPS");
+    expect(upstream.calls).toHaveLength(0);
+    await httpConsent.check();
     await page
       .getByRole("button", { name: "Save Connection", exact: true })
       .click();

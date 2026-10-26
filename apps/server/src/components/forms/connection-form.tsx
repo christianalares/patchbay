@@ -395,10 +395,8 @@ export function ConnectionForm({
                   <form.Subscribe
                     selector={(state) => {
                       return (
-                        !simple ||
-                        state.values.allowPlaintextCredentials ||
-                        (state.values.network === "internal" &&
-                          state.values.endpoint.startsWith("http:"))
+                        state.values.network === "internal" &&
+                        state.values.endpoint.startsWith("http:")
                       );
                     }}
                   >
@@ -417,8 +415,7 @@ export function ConnectionForm({
                                   disabled={pending}
                                 />
                                 <FieldLabel htmlFor={`${id}-plaintext`}>
-                                  I accept sending credentials without TLS to
-                                  this internal HTTP endpoint.
+                                  Allow sending this token over unencrypted HTTP
                                 </FieldLabel>
                               </Field>
                             );

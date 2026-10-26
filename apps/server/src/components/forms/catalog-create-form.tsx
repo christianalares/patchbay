@@ -21,12 +21,14 @@ export function CatalogCreateForm({
   simple = false,
   providerName = "",
   authentication,
+  endpoint,
   stale = false,
   bundled = false,
 }: {
   simple?: boolean;
   providerName?: string;
   authentication?: string | undefined;
+  endpoint?: string | undefined;
   stale?: boolean;
   bundled?: boolean;
   id: string;
@@ -154,37 +156,58 @@ export function CatalogCreateForm({
               );
             }}
           </form.Field>
-          {(
-            [
-              [
-                "allowPlaintextCredentials",
-                "Accept plaintext credentials at this internal target",
-              ],
-              ["acknowledgeStale", "Acknowledge this stale cached revision"],
-            ] as const
-          ).map(([name, label]) => {
-            if (simple && name === "acknowledgeStale" && !stale) {
-              return null;
-            }
-            return (
-              <form.Field key={name} name={name}>
-                {(field) => {
-                  return (
-                    <Field orientation="horizontal">
-                      <Checkbox
-                        id={`${id}-${name}`}
-                        checked={field.state.value}
-                        disabled={pending}
-                        onCheckedChange={field.handleChange}
-                        onBlur={field.handleBlur}
-                      />
-                      <FieldLabel htmlFor={`${id}-${name}`}>{label}</FieldLabel>
-                    </Field>
-                  );
-                }}
-              </form.Field>
-            );
-          })}
+          <form.Subscribe selector={(state) => state.values.network}>
+            {(network) => {
+              return (
+                <>
+                  {(
+                    [
+                      [
+                        "allowPlaintextCredentials",
+                        "Allow sending this token over unencrypted HTTP",
+                      ],
+                      [
+                        "acknowledgeStale",
+                        "Acknowledge this stale cached revision",
+                      ],
+                    ] as const
+                  ).map(([name, label]) => {
+                    if (simple && name === "acknowledgeStale" && !stale) {
+                      return null;
+                    }
+                    if (
+                      name === "allowPlaintextCredentials" &&
+                      (network !== "internal" ||
+                        !endpoint?.startsWith("http:") ||
+                        authentication === "none")
+                    ) {
+                      return null;
+                    }
+                    return (
+                      <form.Field key={name} name={name}>
+                        {(field) => {
+                          return (
+                            <Field orientation="horizontal">
+                              <Checkbox
+                                id={`${id}-${name}`}
+                                checked={field.state.value}
+                                disabled={pending}
+                                onCheckedChange={field.handleChange}
+                                onBlur={field.handleBlur}
+                              />
+                              <FieldLabel htmlFor={`${id}-${name}`}>
+                                {label}
+                              </FieldLabel>
+                            </Field>
+                          );
+                        }}
+                      </form.Field>
+                    );
+                  })}
+                </>
+              );
+            }}
+          </form.Subscribe>
         </details>
         {error && <FieldError role="alert">{error}</FieldError>}
       </FieldGroup>

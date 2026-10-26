@@ -26,9 +26,8 @@ export function CatalogCreate({
   const preview = useMutation(mutationOptions.catalog.createPreview());
   const create = useMutation(mutationOptions.catalog.create());
   const start = useMutation(mutationOptions.upstreamOAuth.start());
-  const authentication = provider.setups.find(
-    (setup) => setup.id === setupId,
-  )?.authentication;
+  const setup = provider.setups.find((setup) => setup.id === setupId);
+  const authentication = setup?.authentication;
   const automaticOAuth = canAutomaticallyConfigureOAuth(
     preview.data?.resolved.adapter,
     preview.data?.resolved.oauth,
@@ -78,6 +77,7 @@ export function CatalogCreate({
           simple={simple}
           providerName={provider.name}
           authentication={authentication}
+          endpoint={setup?.endpoint}
           stale={provider.stale}
           bundled={provider.origin === "bundled"}
           pending={pending}

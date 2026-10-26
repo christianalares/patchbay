@@ -68,6 +68,8 @@ export function CatalogUpdate({
             setupId: setup.id,
           }),
           label: `${provider.name} r${provider.revision} · ${setup.id} · ${provider.origin}/${provider.providerId}`,
+          endpoint: setup.endpoint,
+          authentication: setup.authentication,
         };
       });
     });
