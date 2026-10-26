@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 import { z } from "zod";
 import { Icon } from "../../../components/icon";
+import { ProviderLogo } from "../../../components/provider-logo";
 import { Button, buttonVariants } from "../../../components/ui/button";
 import { Card, CardContent } from "../../../components/ui/card";
 import { queryOptions } from "../../../queries";
@@ -47,7 +48,13 @@ function Connections() {
             Connection.
           </p>
         </div>
-        <Link className={buttonVariants()} to="/connections/new">
+        <Link
+          className={buttonVariants({
+            size: "lg",
+            className: "h-10 gap-2 px-4 text-sm shadow-xs",
+          })}
+          to="/connections/new"
+        >
           <Icon name="plus" />
           Add Connection
         </Link>
@@ -72,7 +79,7 @@ function Connections() {
             </CardContent>
           </Card>
         ) : (
-          <div className="divide-y overflow-hidden rounded-xl border">
+          <div className="grid gap-4 sm:grid-cols-2">
             {connections.data.map((connection) => {
               const savedCredentials =
                 Number(connection.credential.configured) +
@@ -88,22 +95,37 @@ function Connections() {
                   aria-label={`Inspect ${connection.name}`}
                   to="/connections/$connectionId"
                   params={{ connectionId: connection.id }}
-                  className="group flex min-w-0 items-center justify-between gap-5 p-5 transition-colors hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-ring"
+                  className="group flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-5 shadow-xs transition-colors hover:border-primary/40 focus-visible:outline-2 focus-visible:outline-ring"
                 >
-                  <div className="min-w-0 space-y-2">
-                    <h2 className="break-words font-semibold">
-                      {connection.name}
-                    </h2>
-                    <p className="text-xs text-muted-foreground">
-                      {connection.providerName} · {savedCredentials} saved
-                      credential{savedCredentials === 1 ? "" : "s"}
-                      {connection.sourceIdentity
-                        ? ` · ${connection.sourceIdentity}`
-                        : ""}
-                    </p>
-                    <p className="break-all text-xs text-muted-foreground">
-                      {connection.endpoint}
-                    </p>
+                  <div className="flex w-full items-start gap-3">
+                    <ProviderLogo
+                      providerId={
+                        connection.catalog?.applied.origin === "bundled"
+                          ? connection.catalog.applied.providerId
+                          : undefined
+                      }
+                    />
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <h2 className="break-words font-semibold">
+                        {connection.name}
+                      </h2>
+                      <p className="text-xs text-muted-foreground">
+                        {connection.providerName} · {savedCredentials} saved
+                        credential{savedCredentials === 1 ? "" : "s"}
+                        {connection.sourceIdentity
+                          ? ` · ${connection.sourceIdentity}`
+                          : ""}
+                      </p>
+                    </div>
+                    <Icon
+                      name="arrowRight"
+                      className="mt-1 size-4 shrink-0 text-muted-foreground group-hover:text-primary"
+                    />
+                  </div>
+                  <p className="w-full break-all text-xs leading-relaxed text-muted-foreground">
+                    {connection.endpoint}
+                  </p>
+                  <div className="mt-auto w-full border-t pt-3">
                     <p
                       className={
                         attention
@@ -122,10 +144,6 @@ function Connections() {
                       <p className="text-sm">App update available</p>
                     )}
                   </div>
-                  <Icon
-                    name="arrowRight"
-                    className="shrink-0 text-muted-foreground"
-                  />
                 </Link>
               );
             })}

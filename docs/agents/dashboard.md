@@ -50,6 +50,11 @@ Use TanStack Start with React, Tailwind, and shadcn components built on Base UI.
 
 Add supported primitives through the official shadcn CLI/registry in the owning application. Check compatibility with the selected versions rather than recreating primitives from memory or mixing older Radix-based reference implementations into the Base UI setup.
 
+Use semantic theme tokens for both light and dark appearances. The shared theme
+provider owns the saved Light, Dark, or System preference and follows live system
+changes in System mode. Keep the theme selector available on public and protected
+dashboard pages, and apply the preference before hydration to avoid a light flash.
+
 Keep reusable primitives in `components/ui/`, forms in `components/forms/`, and product components near the feature they serve. Do not put application components in the primitive directory to bypass its narrow exceptions.
 
 ## Icons
@@ -57,6 +62,11 @@ Keep reusable primitives in `components/ui/`, forms in `components/forms/`, and 
 Application components use a shared typed `<Icon name="..." />` component and its exported `IconName` type. Its registry uses static named Lucide imports and forwards the appropriate SVG props; adding an application icon means adding a registry entry.
 
 Direct Lucide imports are limited to the registry and generated UI primitives that require them. Custom navigation, blocks, and other application components use `Icon`. Provider logos are distinct visual assets and do not replace the application icon system.
+
+Use the shared `ProviderLogo` for bundled apps, keyed by their bundled Provider ID.
+Keep logo assets and their source/license information in `src/assets/providers/`;
+serve them with the application instead of fetching a logo service at runtime.
+Custom apps and MCP servers use the generic connection icon.
 
 ## Forms
 

@@ -3,10 +3,11 @@ import { Link } from "@tanstack/react-router";
 import { queryOptions } from "../../queries";
 import { Icon } from "../icon";
 import { PageContent, PageDescription, PageHeader, PageTitle } from "../page";
+import { ProviderLogo } from "../provider-logo";
 import { Button, buttonVariants } from "../ui/button";
 
 const choiceClassName =
-  "flex min-w-0 items-center justify-between gap-4 rounded-lg border bg-card p-4 text-left text-sm text-card-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+  "group flex min-w-0 flex-col items-start gap-4 rounded-xl border bg-card p-5 text-left text-sm text-card-foreground shadow-xs transition-colors hover:border-primary/40 hover:bg-accent/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 export function AddConnection() {
   const catalogQuery = useQuery(queryOptions.catalog.browse());
@@ -50,6 +51,19 @@ export function AddConnection() {
                     setup: setup.id,
                   }}
                 >
+                  <span className="flex w-full items-center justify-between">
+                    <ProviderLogo
+                      providerId={
+                        provider.origin === "bundled"
+                          ? provider.providerId
+                          : undefined
+                      }
+                    />
+                    <Icon
+                      name="arrowRight"
+                      className="size-4 text-muted-foreground transition-colors group-hover:text-primary"
+                    />
+                  </span>
                   <span className="min-w-0 [overflow-wrap:anywhere]">
                     <span className="block font-medium">{provider.name}</span>
                     <span className="mt-1 block text-xs font-normal text-muted-foreground">
@@ -62,19 +76,21 @@ export function AddConnection() {
                       {provider.origin === "bundled" ? "" : " · Custom app"}
                     </span>
                   </span>
-                  <Icon name="arrowRight" className="size-4 shrink-0" />
                 </Link>
               );
             });
           })}
         <Link to="/connections/new/mcp" className={choiceClassName}>
+          <span className="flex w-full items-center justify-between">
+            <ProviderLogo />
+            <Icon name="plus" className="size-4 text-muted-foreground" />
+          </span>
           <span className="min-w-0 [overflow-wrap:anywhere]">
-            <span className="block">Add MCP server</span>
+            <span className="block font-medium">Add MCP server</span>
             <span className="mt-1 block text-xs font-normal text-muted-foreground">
               Server URL and optional authentication header
             </span>
           </span>
-          <Icon name="plus" className="size-4 shrink-0" />
         </Link>
       </div>
       <details>

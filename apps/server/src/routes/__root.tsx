@@ -5,6 +5,7 @@ import {
   Outlet,
   Scripts,
 } from "@tanstack/react-router";
+import { ThemeProvider, themeScript } from "../components/theme-provider";
 import { alerts, modals, sheets } from "../overlays";
 import styles from "../styles.css?url";
 
@@ -29,15 +30,19 @@ function Root() {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <html lang="en">
+      <html lang="en" suppressHydrationWarning>
         <head>
+          {/* biome-ignore lint/security/noDangerouslySetInnerHtml: static first-paint theme initialization; no external input */}
+          <script dangerouslySetInnerHTML={{ __html: themeScript }} />
           <HeadContent />
         </head>
         <body>
-          <Outlet />
-          <modals.ModalProvider />
-          <alerts.ModalProvider />
-          <sheets.ModalProvider />
+          <ThemeProvider>
+            <Outlet />
+            <modals.ModalProvider />
+            <alerts.ModalProvider />
+            <sheets.ModalProvider />
+          </ThemeProvider>
           <Scripts />
         </body>
       </html>

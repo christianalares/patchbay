@@ -18,6 +18,7 @@ import {
   PageTitle,
 } from "../page";
 import { Button } from "../ui/button";
+import { GoogleAppHelp } from "./google-app-help";
 import { OAuthGuidance } from "./oauth-guidance";
 
 function RefreshAvailability({ available }: { available: boolean }) {
@@ -215,6 +216,7 @@ export function UpstreamOAuthManager({
         <div className="min-w-0 space-y-5">
           {googleApp && (
             <>
+              <GoogleAppHelp />
               <p className="text-sm">
                 Create a web application in Google Cloud and add this redirect
                 URL:

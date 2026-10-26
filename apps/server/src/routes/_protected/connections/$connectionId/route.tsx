@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, Outlet } from "@tanstack/react-router";
+import { ProviderLogo } from "../../../../components/provider-logo";
 import { queryOptions } from "../../../../queries";
 export const Route = createFileRoute("/_protected/connections/$connectionId")({
   component: ConnectionLayout,
@@ -15,13 +16,22 @@ function ConnectionLayout() {
       >
         ← Connections
       </Link>
-      <div>
-        <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-          Connection
-        </p>
-        <p className="mt-2 break-words text-2xl font-semibold">
-          {connection.data?.name ?? "Connection"}
-        </p>
+      <div className="flex items-center gap-3">
+        <ProviderLogo
+          providerId={
+            connection.data?.catalog?.applied.origin === "bundled"
+              ? connection.data.catalog.applied.providerId
+              : undefined
+          }
+        />
+        <div>
+          <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+            Connection
+          </p>
+          <p className="mt-2 break-words text-2xl font-semibold">
+            {connection.data?.name ?? "Connection"}
+          </p>
+        </div>
       </div>
       <nav
         aria-label="Connection navigation"
