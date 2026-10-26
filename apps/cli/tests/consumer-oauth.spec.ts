@@ -818,7 +818,8 @@ test("authenticated online CLI lists authorizations and delivers Enrollment Pass
   expect(clients.code, clients.stderr).toBe(0);
   expect(clients.stdout).toContain(savedClient.client_id);
   expect(clients.stdout).not.toContain(savedClient.client_secret);
-  const removed = await oauth(["remove", "--id", savedClient.client_id]);
+  // Opaque client IDs can start with a hyphen; bind the value to its option.
+  const removed = await oauth(["remove", `--id=${savedClient.client_id}`]);
   expect(removed.code, removed.stderr).toBe(0);
   const clientReceipt = await oauth(["list"]);
   expect(clientReceipt.stdout).not.toContain(savedClient.client_id);
