@@ -3,6 +3,7 @@ import { EnrollmentReveal } from "../components/access-groups/enrollment-reveal"
 import { RemoveAccessGroup } from "../components/access-groups/remove-access-group";
 import { RevokeClientAuthorization } from "../components/access-groups/revoke-client-authorization";
 import { RemoveConnection } from "../components/connections/remove-connection";
+import { RemoveCredentialScope } from "../components/connections/remove-credential-scope";
 import { AlertDialog } from "../components/ui/alert-dialog";
 import { Dialog } from "../components/ui/dialog";
 import { Sheet } from "../components/ui/sheet";
@@ -17,6 +18,7 @@ export const alerts = createPushModal({
   Wrapper: AlertDialog,
   modals: {
     removeConnection: RemoveConnection,
+    removeCredentialScope: RemoveCredentialScope,
     removeAccessGroup: RemoveAccessGroup,
     revokeClientAuthorization: RevokeClientAuthorization,
   },

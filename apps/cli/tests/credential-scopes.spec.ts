@@ -849,7 +849,10 @@ test("dashboard consolidates saved credentials without token re-entry on desktop
       })
       .click();
     await expect(
-      page.getByText("Bookkeeping · ready", { exact: true }),
+      page.getByRole("article", {
+        name: "Bookkeeping credential",
+        exact: true,
+      }),
     ).toBeVisible();
     await page
       .getByRole("button", { name: "Refresh tools", exact: true })
@@ -864,9 +867,7 @@ test("dashboard consolidates saved credentials without token re-entry on desktop
     await page
       .getByRole("button", { name: "Save replacement token", exact: true })
       .click();
-    await expect(
-      page.getByLabel("Replacement token", { exact: true }),
-    ).toHaveValue("");
+    await expect(page).toHaveURL(/\/connections\/[^/]+\/authentication$/);
     await page
       .getByRole("button", { name: "Refresh tools", exact: true })
       .click();
@@ -880,7 +881,6 @@ test("dashboard consolidates saved credentials without token re-entry on desktop
     ).json();
     expect(saved[0].credentialScopes[0].credentialType).toBe("header");
     expect(saved[0].credentialScopes[0].headerName).toBe("X-Account-Key");
-    await page.getByText("Replace Bookkeeping token", { exact: true }).click();
     await page.setViewportSize({ width: 1440, height: 1100 });
     await page.screenshot({
       path: "/tmp/patchbay-43-scopes-desktop.png",

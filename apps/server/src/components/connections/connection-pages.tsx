@@ -109,11 +109,15 @@ export function ConnectionAuthentication({
       <PageHeader>
         <PageTitle>Authentication</PageTitle>
         <PageDescription>
-          Credentials belong to this Connection. Tool permissions are selected
-          separately in Access Groups.
+          Manage the tokens this connection uses and see which tools use each
+          one. Consumer permissions are managed separately in Access Groups.
         </PageDescription>
       </PageHeader>
-      <ConnectionCheck id={id} showAuthenticationLink={false} />
+      {(connection.catalog ||
+        connection.adapter !== "remote-mcp" ||
+        !["bearer", "header"].includes(connection.credential.type)) && (
+        <ConnectionCheck id={id} showAuthenticationLink={false} />
+      )}
       {connection.credential.type === "none" && (
         <section
           className="space-y-3 rounded-lg border p-5"
@@ -165,7 +169,10 @@ export function ConnectionAuthentication({
       {!connection.catalog &&
         connection.adapter === "remote-mcp" &&
         ["bearer", "header"].includes(connection.credential.type) && (
-          <CredentialScopes connection={connection} />
+          <>
+            <CredentialScopes connection={connection} />
+            <ConnectionCheck id={id} showAuthenticationLink={false} />
+          </>
         )}
     </PageContent>
   );

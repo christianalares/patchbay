@@ -11,6 +11,7 @@ import {
   PageHeader,
   PageTitle,
 } from "../page";
+import { ProviderLogo } from "../provider-logo";
 import { Button } from "../ui/button";
 import { CatalogGuidance } from "./catalog-guidance";
 export function CatalogCreate({
@@ -36,6 +37,12 @@ export function CatalogCreate({
   return (
     <PageContent>
       <PageHeader>
+        <ProviderLogo
+          providerId={
+            provider.origin === "bundled" ? provider.providerId : undefined
+          }
+          className="mb-4 size-14"
+        />
         <PageTitle>
           {simple ? "Connect" : "Create from"} {provider.name}
         </PageTitle>
@@ -49,6 +56,25 @@ export function CatalogCreate({
             : "Review the destination and account access before creating this connection."}
         </PageDescription>
       </PageHeader>
+      {simple && (
+        <p className="rounded-xl border bg-card p-4 text-sm leading-relaxed">
+          {provider.summary}
+        </p>
+      )}
+      {simple && setup?.profile === "mcp-http-v1" && (
+        <aside
+          className="space-y-2 rounded-xl border bg-card p-4 text-sm leading-relaxed"
+          aria-label="Before connecting"
+        >
+          <h2 className="font-medium">Before connecting</h2>
+          {setup.prerequisites.map((text) => (
+            <p key={text} className="text-muted-foreground">
+              {text}
+            </p>
+          ))}
+        </aside>
+      )}
+
       {simple &&
         provider.providerId === "notion" &&
         authentication !== "oauth-code" && (

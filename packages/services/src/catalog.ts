@@ -71,6 +71,7 @@ function publicProvider(provider: CatalogProvider) {
           id: setup.id,
           profile: setup.profile,
           authentication: setup.authentication.type,
+          prerequisites: setup.guidance.prerequisites.map((step) => step.text),
           endpoint:
             "url" in setup.target ? setup.target.url : setup.target.baseUrl,
         };

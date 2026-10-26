@@ -40,7 +40,16 @@ test("theme follows the system, keeps an explicit choice across routes and reloa
       }
     });
     await page.reload();
-    for (const name of ["Gmail", "Calendar", "Notion"]) {
+    for (const name of [
+      "Gmail",
+      "Calendar",
+      "Notion",
+      "GitHub",
+      "Supabase",
+      "Neon",
+      "Railway",
+      "Cloudflare",
+    ]) {
       const logo = page.getByRole("link", { name, exact: true }).locator("img");
       await expect(logo).toBeVisible();
       expect(
@@ -55,6 +64,24 @@ test("theme follows the system, keeps an explicit choice across routes and reloa
       ).toBe(true);
     }
     expect(logoRequests).toEqual([]);
+    await page.getByLabel("Search apps", { exact: true }).fill("GitHub");
+    await expect(
+      page.getByRole("link", { name: "GitHub", exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "Gmail", exact: true }),
+    ).toHaveCount(0);
+    await page.getByLabel("Search apps", { exact: true }).fill("Trigger");
+    await expect(
+      page.getByRole("article", {
+        name: "Trigger.dev availability",
+        exact: true,
+      }),
+    ).toContainText("Local MCP support needed");
+    await expect(
+      page.getByRole("link", { name: "Trigger.dev", exact: true }),
+    ).toHaveCount(0);
+    await page.getByLabel("Search apps", { exact: true }).fill("");
     await page.screenshot({
       path: testInfo.outputPath("apps-light.png"),
       fullPage: true,

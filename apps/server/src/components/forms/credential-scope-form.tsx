@@ -42,7 +42,7 @@ export function CredentialScopeForm({
     >
       {(
         [
-          ["label", "Scope name"],
+          ["label", "Credential name"],
           ["sourceIdentity", "Source account or resource"],
           ["secret", "Bearer token"],
         ] as const
@@ -67,10 +67,12 @@ export function CredentialScopeForm({
           </form.Field>
         );
       })}
-      <p className="text-xs text-muted-foreground">
-        Use a non-secret account label. Credentials for different accounts
-        belong in separate Connections. Existing All tools and Read-only grants
-        must be changed to Selected tools before adding a scope.
+      <p className="text-xs leading-relaxed text-muted-foreground">
+        Name this credential for its purpose, such as “Bookkeeping” or “Bank
+        statements”. Use a non-secret account label. Credentials for different
+        accounts belong in separate Connections. Existing All tools and
+        Read-only grants must be changed to Selected tools before adding a
+        scope.
       </p>
       <form.Field name="confirmSameSource">
         {(field) => {

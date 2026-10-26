@@ -37,6 +37,9 @@ import { Route as ProtectedConnectionsConnectionIdUpdateIndexRouteImport } from 
 import { Route as ProtectedConnectionsNewAppIndexRouteImport } from './routes/_protected/connections/new/app/index'
 import { Route as ProtectedConnectionsNewMcpIndexRouteImport } from './routes/_protected/connections/new/mcp/index'
 import { Route as ProtectedAccessGroupsGroupIdConnectionsConnectionIdIndexRouteImport } from './routes/_protected/access-groups/$groupId/connections/$connectionId/index'
+import { Route as ProtectedConnectionsConnectionIdCredentialsScopeIdIndexRouteImport } from './routes/_protected/connections/$connectionId/credentials/$scopeId/index'
+import { Route as ProtectedConnectionsConnectionIdCredentialsConsolidateIndexRouteImport } from './routes/_protected/connections/$connectionId/credentials/consolidate/index'
+import { Route as ProtectedConnectionsConnectionIdCredentialsNewIndexRouteImport } from './routes/_protected/connections/$connectionId/credentials/new/index'
 
 const ProtectedRouteRoute = ProtectedRouteRouteImport.update({
   id: '/_protected',
@@ -195,6 +198,26 @@ const ProtectedAccessGroupsGroupIdConnectionsConnectionIdIndexRoute =
     path: '/connections/$connectionId/',
     getParentRoute: () => ProtectedAccessGroupsGroupIdRouteRoute,
   } as any)
+const ProtectedConnectionsConnectionIdCredentialsScopeIdIndexRoute =
+  ProtectedConnectionsConnectionIdCredentialsScopeIdIndexRouteImport.update({
+    id: '/credentials/$scopeId/',
+    path: '/credentials/$scopeId/',
+    getParentRoute: () => ProtectedConnectionsConnectionIdRouteRoute,
+  } as any)
+const ProtectedConnectionsConnectionIdCredentialsConsolidateIndexRoute =
+  ProtectedConnectionsConnectionIdCredentialsConsolidateIndexRouteImport.update(
+    {
+      id: '/credentials/consolidate/',
+      path: '/credentials/consolidate/',
+      getParentRoute: () => ProtectedConnectionsConnectionIdRouteRoute,
+    } as any,
+  )
+const ProtectedConnectionsConnectionIdCredentialsNewIndexRoute =
+  ProtectedConnectionsConnectionIdCredentialsNewIndexRouteImport.update({
+    id: '/credentials/new/',
+    path: '/credentials/new/',
+    getParentRoute: () => ProtectedConnectionsConnectionIdRouteRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof PublicIndexRoute
@@ -223,6 +246,9 @@ export interface FileRoutesByFullPath {
   '/connections/new/app/': typeof ProtectedConnectionsNewAppIndexRoute
   '/connections/new/mcp/': typeof ProtectedConnectionsNewMcpIndexRoute
   '/access-groups/$groupId/connections/$connectionId/': typeof ProtectedAccessGroupsGroupIdConnectionsConnectionIdIndexRoute
+  '/connections/$connectionId/credentials/$scopeId/': typeof ProtectedConnectionsConnectionIdCredentialsScopeIdIndexRoute
+  '/connections/$connectionId/credentials/consolidate/': typeof ProtectedConnectionsConnectionIdCredentialsConsolidateIndexRoute
+  '/connections/$connectionId/credentials/new/': typeof ProtectedConnectionsConnectionIdCredentialsNewIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof PublicIndexRoute
@@ -249,6 +275,9 @@ export interface FileRoutesByTo {
   '/connections/new/app': typeof ProtectedConnectionsNewAppIndexRoute
   '/connections/new/mcp': typeof ProtectedConnectionsNewMcpIndexRoute
   '/access-groups/$groupId/connections/$connectionId': typeof ProtectedAccessGroupsGroupIdConnectionsConnectionIdIndexRoute
+  '/connections/$connectionId/credentials/$scopeId': typeof ProtectedConnectionsConnectionIdCredentialsScopeIdIndexRoute
+  '/connections/$connectionId/credentials/consolidate': typeof ProtectedConnectionsConnectionIdCredentialsConsolidateIndexRoute
+  '/connections/$connectionId/credentials/new': typeof ProtectedConnectionsConnectionIdCredentialsNewIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -280,6 +309,9 @@ export interface FileRoutesById {
   '/_protected/connections/new/app/': typeof ProtectedConnectionsNewAppIndexRoute
   '/_protected/connections/new/mcp/': typeof ProtectedConnectionsNewMcpIndexRoute
   '/_protected/access-groups/$groupId/connections/$connectionId/': typeof ProtectedAccessGroupsGroupIdConnectionsConnectionIdIndexRoute
+  '/_protected/connections/$connectionId/credentials/$scopeId/': typeof ProtectedConnectionsConnectionIdCredentialsScopeIdIndexRoute
+  '/_protected/connections/$connectionId/credentials/consolidate/': typeof ProtectedConnectionsConnectionIdCredentialsConsolidateIndexRoute
+  '/_protected/connections/$connectionId/credentials/new/': typeof ProtectedConnectionsConnectionIdCredentialsNewIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -310,6 +342,9 @@ export interface FileRouteTypes {
     | '/connections/new/app/'
     | '/connections/new/mcp/'
     | '/access-groups/$groupId/connections/$connectionId/'
+    | '/connections/$connectionId/credentials/$scopeId/'
+    | '/connections/$connectionId/credentials/consolidate/'
+    | '/connections/$connectionId/credentials/new/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -336,6 +371,9 @@ export interface FileRouteTypes {
     | '/connections/new/app'
     | '/connections/new/mcp'
     | '/access-groups/$groupId/connections/$connectionId'
+    | '/connections/$connectionId/credentials/$scopeId'
+    | '/connections/$connectionId/credentials/consolidate'
+    | '/connections/$connectionId/credentials/new'
   id:
     | '__root__'
     | '/_protected'
@@ -366,6 +404,9 @@ export interface FileRouteTypes {
     | '/_protected/connections/new/app/'
     | '/_protected/connections/new/mcp/'
     | '/_protected/access-groups/$groupId/connections/$connectionId/'
+    | '/_protected/connections/$connectionId/credentials/$scopeId/'
+    | '/_protected/connections/$connectionId/credentials/consolidate/'
+    | '/_protected/connections/$connectionId/credentials/new/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -571,6 +612,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProtectedAccessGroupsGroupIdConnectionsConnectionIdIndexRouteImport
       parentRoute: typeof ProtectedAccessGroupsGroupIdRouteRoute
     }
+    '/_protected/connections/$connectionId/credentials/$scopeId/': {
+      id: '/_protected/connections/$connectionId/credentials/$scopeId/'
+      path: '/credentials/$scopeId'
+      fullPath: '/connections/$connectionId/credentials/$scopeId/'
+      preLoaderRoute: typeof ProtectedConnectionsConnectionIdCredentialsScopeIdIndexRouteImport
+      parentRoute: typeof ProtectedConnectionsConnectionIdRouteRoute
+    }
+    '/_protected/connections/$connectionId/credentials/consolidate/': {
+      id: '/_protected/connections/$connectionId/credentials/consolidate/'
+      path: '/credentials/consolidate'
+      fullPath: '/connections/$connectionId/credentials/consolidate/'
+      preLoaderRoute: typeof ProtectedConnectionsConnectionIdCredentialsConsolidateIndexRouteImport
+      parentRoute: typeof ProtectedConnectionsConnectionIdRouteRoute
+    }
+    '/_protected/connections/$connectionId/credentials/new/': {
+      id: '/_protected/connections/$connectionId/credentials/new/'
+      path: '/credentials/new'
+      fullPath: '/connections/$connectionId/credentials/new/'
+      preLoaderRoute: typeof ProtectedConnectionsConnectionIdCredentialsNewIndexRouteImport
+      parentRoute: typeof ProtectedConnectionsConnectionIdRouteRoute
+    }
   }
 }
 
@@ -604,6 +666,9 @@ interface ProtectedConnectionsConnectionIdRouteRouteChildren {
   ProtectedConnectionsConnectionIdSettingsIndexRoute: typeof ProtectedConnectionsConnectionIdSettingsIndexRoute
   ProtectedConnectionsConnectionIdTokenIndexRoute: typeof ProtectedConnectionsConnectionIdTokenIndexRoute
   ProtectedConnectionsConnectionIdUpdateIndexRoute: typeof ProtectedConnectionsConnectionIdUpdateIndexRoute
+  ProtectedConnectionsConnectionIdCredentialsScopeIdIndexRoute: typeof ProtectedConnectionsConnectionIdCredentialsScopeIdIndexRoute
+  ProtectedConnectionsConnectionIdCredentialsConsolidateIndexRoute: typeof ProtectedConnectionsConnectionIdCredentialsConsolidateIndexRoute
+  ProtectedConnectionsConnectionIdCredentialsNewIndexRoute: typeof ProtectedConnectionsConnectionIdCredentialsNewIndexRoute
 }
 
 const ProtectedConnectionsConnectionIdRouteRouteChildren: ProtectedConnectionsConnectionIdRouteRouteChildren =
@@ -624,6 +689,12 @@ const ProtectedConnectionsConnectionIdRouteRouteChildren: ProtectedConnectionsCo
       ProtectedConnectionsConnectionIdTokenIndexRoute,
     ProtectedConnectionsConnectionIdUpdateIndexRoute:
       ProtectedConnectionsConnectionIdUpdateIndexRoute,
+    ProtectedConnectionsConnectionIdCredentialsScopeIdIndexRoute:
+      ProtectedConnectionsConnectionIdCredentialsScopeIdIndexRoute,
+    ProtectedConnectionsConnectionIdCredentialsConsolidateIndexRoute:
+      ProtectedConnectionsConnectionIdCredentialsConsolidateIndexRoute,
+    ProtectedConnectionsConnectionIdCredentialsNewIndexRoute:
+      ProtectedConnectionsConnectionIdCredentialsNewIndexRoute,
   }
 
 const ProtectedConnectionsConnectionIdRouteRouteWithChildren =

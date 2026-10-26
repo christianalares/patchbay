@@ -6,6 +6,7 @@ import { CatalogGuidance } from "../catalog/catalog-guidance";
 import { PageContent, PageDescription, PageHeader, PageTitle } from "../page";
 import { Button, buttonVariants } from "../ui/button";
 import { ConnectionCheck } from "./connection-check";
+import { ConnectionTools, CredentialSummary } from "./connection-tools";
 
 export function ConnectionInspector({
   id,
@@ -35,6 +36,9 @@ export function ConnectionInspector({
           <ConnectionCheck id={id} />
           {section === "overview" ? (
             <>
+              {connection.credentialScopes.length > 0 && (
+                <CredentialSummary connection={connection} />
+              )}
               <section
                 className="space-y-4 rounded-lg border p-5"
                 aria-label="Connection identity"
@@ -122,55 +126,7 @@ export function ConnectionInspector({
               </Button>
             </>
           ) : (
-            <section className="space-y-4" aria-label="Available tools">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <h2 className="font-semibold">Available tools</h2>
-                {connection.adapter === "openapi" && (
-                  <Link
-                    className={buttonVariants({ variant: "outline" })}
-                    to="/connections/$connectionId/import"
-                    params={{ connectionId: id }}
-                  >
-                    Import OpenAPI
-                  </Link>
-                )}
-              </div>
-              {connection.tools.length === 0 ? (
-                <p className="text-sm text-muted-foreground">
-                  Refresh tools to see what this app can do.
-                </p>
-              ) : (
-                <ul className="divide-y rounded-lg border">
-                  {connection.tools.map((tool) => {
-                    return (
-                      <li key={tool.id} className="space-y-2 p-4">
-                        <div className="flex flex-wrap items-center justify-between gap-3">
-                          <h3 className="break-all font-medium">{tool.name}</h3>
-                          {connection.adapter === "openapi" && (
-                            <Link
-                              className={buttonVariants({
-                                variant: "outline",
-                                size: "sm",
-                              })}
-                              to="/connections/$connectionId/security"
-                              params={{ connectionId: id }}
-                              search={{ operation: tool.name }}
-                            >
-                              Choose operation security
-                            </Link>
-                          )}
-                        </div>
-                        <p className="text-sm text-muted-foreground">
-                          {tool.available
-                            ? `Available · ${tool.credentialId ? (connection.credentialScopes.find((scope) => scope.id === tool.credentialId)?.label ?? "Credential scope") : "Primary credential"}`
-                            : tool.reason}
-                        </p>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </section>
+            <ConnectionTools connection={connection} />
           )}
         </>
       )}

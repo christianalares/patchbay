@@ -66,7 +66,28 @@ Direct Lucide imports are limited to the registry and generated UI primitives th
 Use the shared `ProviderLogo` for bundled apps, keyed by their bundled Provider ID.
 Keep logo assets and their source/license information in `src/assets/providers/`;
 serve them with the application instead of fetching a logo service at runtime.
-Custom apps and MCP servers use the generic connection icon.
+Custom apps and MCP servers use locally bundled generic or category icons.
+
+Use locally bundled category icons for custom bank/data Connections when their
+Owner label identifies that category. This is presentation, not verified provider
+identity. App selection distinguishes available definitions from services that
+still need integration work; an unavailable service must not offer a working
+connection action. Prefer official hosted MCP recipes compatible with the accepted
+transport and authentication profiles before adding new REST projections.
+
+## Credential clarity
+
+Authentication shows each static MCP Credential Scope as a separate card, including
+the default credential, its saved/rejected state and the exact tools currently
+routed through it. Show the shared declared source once. Counts and lists describe
+the last observed routing, not all authority possessed by the provider token.
+Explain duplicate-tool precedence without inferring access from credential labels.
+The Tools page groups tools by the same credential and preserves unavailable tools
+and their reasons. Access Groups continue to control consumer permissions separately.
+
+Adding, replacing and consolidating credentials use addressable pages with pinned
+revisions and retained failed drafts. Removal uses a short confirmation describing
+affected tools; token values stay hidden after saving.
 
 ## Forms
 

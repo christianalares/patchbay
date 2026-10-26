@@ -18,6 +18,7 @@ function ConnectionLayout() {
       </Link>
       <div className="flex items-center gap-3">
         <ProviderLogo
+          name={connection.data?.name}
           providerId={
             connection.data?.catalog?.applied.origin === "bundled"
               ? connection.data.catalog.applied.providerId

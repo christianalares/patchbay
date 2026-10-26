@@ -230,7 +230,7 @@ test("connection pages support direct links, reload and browser history without 
       page.getByText("Last observed tools", { exact: true }),
     ).toBeVisible();
     await expect(
-      page.getByText("Available · Bookkeeping", { exact: true }),
+      page.getByText("Uses Bookkeeping", { exact: true }),
     ).toBeVisible();
     await page.screenshot({
       path: "/tmp/patchbay-45-tools-desktop.png",
@@ -240,7 +240,7 @@ test("connection pages support direct links, reload and browser history without 
       .getByRole("link", { name: "Authentication", exact: true })
       .click();
     await expect(
-      page.getByRole("heading", { name: "Credential scopes", exact: true }),
+      page.getByRole("heading", { name: "Credentials", exact: true }),
     ).toBeVisible();
     await page.screenshot({
       path: "/tmp/patchbay-45-authentication-desktop.png",

@@ -1,10 +1,15 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, redirect } from "@tanstack/react-router";
+import { useState } from "react";
 import { z } from "zod";
+import {
+  ConnectionCard,
+  needsAttention,
+} from "../../../components/connections/connection-card";
 import { Icon } from "../../../components/icon";
-import { ProviderLogo } from "../../../components/provider-logo";
 import { Button, buttonVariants } from "../../../components/ui/button";
 import { Card, CardContent } from "../../../components/ui/card";
+import { Input } from "../../../components/ui/input";
 import { queryOptions } from "../../../queries";
 
 export const Route = createFileRoute("/_protected/connections/")({
@@ -38,14 +43,35 @@ export const Route = createFileRoute("/_protected/connections/")({
 });
 function Connections() {
   const connections = useQuery(queryOptions.connections.list());
+  const [search, setSearch] = useState("");
+  const [attentionOnly, setAttentionOnly] = useState(false);
+  const all = connections.data ?? [];
+  const attentionCount = all.filter(needsAttention).length;
+  const visible = all.filter((connection) => {
+    return (
+      (!attentionOnly || needsAttention(connection)) &&
+      `${connection.name} ${connection.providerName} ${connection.sourceIdentity ?? ""} ${connection.credentialScopes.map((scope) => scope.label).join(" ")}`
+        .toLowerCase()
+        .includes(search.trim().toLowerCase())
+    );
+  });
+  const groups = new Map<string, typeof visible>();
+  for (const connection of visible) {
+    const name = connection.catalog ? connection.providerName : "MCP servers";
+    const items = groups.get(name) ?? [];
+    items.push(connection);
+    groups.set(name, items);
+  }
   return (
     <main className="space-y-8">
       <div className="flex flex-wrap items-start justify-between gap-5">
         <div>
+          <p className="mb-2 text-xs font-medium uppercase tracking-widest text-primary">
+            Your workspace
+          </p>
           <h1 className="text-3xl font-semibold tracking-tight">Connections</h1>
-          <p className="mt-3 text-sm text-muted-foreground">
-            Your apps and MCP servers. Keep each source account in its own named
-            Connection.
+          <p className="mt-3 max-w-xl text-sm leading-relaxed text-muted-foreground">
+            Your apps, accounts and tools, together in one place.
           </p>
         </div>
         <Link
@@ -68,87 +94,81 @@ function Connections() {
           </Button>
         </div>
       )}
-      {connections.data &&
-        (connections.data.length === 0 ? (
-          <Card>
-            <CardContent>
-              <h2 className="font-medium">No Connections yet</h2>
-              <p className="mt-2 text-sm text-muted-foreground">
-                Connect an app or add your own MCP server.
-              </p>
-            </CardContent>
-          </Card>
-        ) : (
-          <div className="grid gap-4 sm:grid-cols-2">
-            {connections.data.map((connection) => {
-              const savedCredentials =
-                Number(connection.credential.configured) +
-                connection.credentialScopes.length;
-              const attention =
-                connection.credential.status === "reauth-required" ||
-                connection.credentialScopes.some(
-                  (scope) => scope.credentialStatus === "reauth-required",
-                );
-              return (
-                <Link
-                  key={connection.id}
-                  aria-label={`Inspect ${connection.name}`}
-                  to="/connections/$connectionId"
-                  params={{ connectionId: connection.id }}
-                  className="group flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-5 shadow-xs transition-colors hover:border-primary/40 focus-visible:outline-2 focus-visible:outline-ring"
-                >
-                  <div className="flex w-full items-start gap-3">
-                    <ProviderLogo
-                      providerId={
-                        connection.catalog?.applied.origin === "bundled"
-                          ? connection.catalog.applied.providerId
-                          : undefined
-                      }
-                    />
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <h2 className="break-words font-semibold">
-                        {connection.name}
-                      </h2>
-                      <p className="text-xs text-muted-foreground">
-                        {connection.providerName} · {savedCredentials} saved
-                        credential{savedCredentials === 1 ? "" : "s"}
-                        {connection.sourceIdentity
-                          ? ` · ${connection.sourceIdentity}`
-                          : ""}
-                      </p>
-                    </div>
-                    <Icon
-                      name="arrowRight"
-                      className="mt-1 size-4 shrink-0 text-muted-foreground group-hover:text-primary"
-                    />
-                  </div>
-                  <p className="w-full break-all text-xs leading-relaxed text-muted-foreground">
-                    {connection.endpoint}
-                  </p>
-                  <div className="mt-auto w-full border-t pt-3">
-                    <p
-                      className={
-                        attention
-                          ? "text-sm text-destructive"
-                          : "text-sm text-muted-foreground"
-                      }
-                    >
-                      {attention
-                        ? "Authentication needs attention"
-                        : !connection.credential.configured &&
-                            connection.credential.type !== "none"
-                          ? "Finish authentication"
-                          : "Saved · refresh tools to check access"}
-                    </p>
-                    {connection.catalog?.pending && (
-                      <p className="text-sm">App update available</p>
-                    )}
-                  </div>
-                </Link>
-              );
-            })}
+      {all.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="relative w-full sm:max-w-sm">
+            <Icon
+              name="search"
+              className="absolute left-3 top-3 size-4 text-muted-foreground"
+            />
+            <Input
+              aria-label="Search connections"
+              placeholder="Search connections or credentials…"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              className="h-10 bg-card pl-9"
+            />
           </div>
-        ))}
+          <div className="flex gap-1 rounded-lg border bg-card p-1">
+            <Button
+              size="sm"
+              variant={attentionOnly ? "ghost" : "secondary"}
+              aria-pressed={!attentionOnly}
+              onClick={() => setAttentionOnly(false)}
+            >
+              All{" "}
+              <span className="ml-1 text-muted-foreground">{all.length}</span>
+            </Button>
+            <Button
+              size="sm"
+              variant={attentionOnly ? "secondary" : "ghost"}
+              aria-pressed={attentionOnly}
+              onClick={() => setAttentionOnly(true)}
+            >
+              Needs attention{" "}
+              <span className="ml-1 text-muted-foreground">
+                {attentionCount}
+              </span>
+            </Button>
+          </div>
+        </div>
+      )}
+      {connections.data && all.length === 0 && (
+        <Card>
+          <CardContent>
+            <h2 className="font-medium">No Connections yet</h2>
+            <p className="mt-2 text-sm text-muted-foreground">
+              Connect an app or add your own MCP server.
+            </p>
+          </CardContent>
+        </Card>
+      )}
+      {[...groups].map(([provider, items]) => {
+        return (
+          <section
+            key={provider}
+            className="space-y-3"
+            aria-label={`${provider} connections`}
+          >
+            <div className="flex items-center gap-2">
+              <h2 className="text-sm font-semibold">{provider}</h2>
+              <span className="rounded-md bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
+                {items.length}
+              </span>
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {items.map((connection) => (
+                <ConnectionCard key={connection.id} connection={connection} />
+              ))}
+            </div>
+          </section>
+        );
+      })}
+      {all.length > 0 && visible.length === 0 && (
+        <p className="rounded-xl border border-dashed p-10 text-center text-sm text-muted-foreground">
+          No connections match these filters.
+        </p>
+      )}
     </main>
   );
 }

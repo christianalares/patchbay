@@ -1,239 +1,174 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useRef, useState } from "react";
-import { mutationOptions } from "../../mutations";
-import { type QueryOutput, queryOptions } from "../../queries";
-import { ConsolidateConnectionForm } from "../forms/consolidate-connection-form";
-import { CredentialScopeForm } from "../forms/credential-scope-form";
-import { CredentialScopeTokenForm } from "../forms/credential-scope-token-form";
+import { alerts } from "../../overlays";
+import type { QueryOutput } from "../../queries";
+import { Icon } from "../icon";
 import { Button, buttonVariants } from "../ui/button";
+import { credentialInventory, toolTitle } from "./credential-inventory";
 
 type Connection = QueryOutput["connections"]["inspect"];
+
 export function CredentialScopes({ connection }: { connection: Connection }) {
-  const [draft, setDraft] = useState(connection);
-  const candidateRevisions = useRef(new Map<string, number>());
-  const add = useMutation(mutationOptions.connections.addScope());
-  const remove = useMutation(mutationOptions.connections.removeScope());
-  const replace = useMutation(mutationOptions.connections.replaceScope());
-  const consolidate = useMutation(mutationOptions.connections.consolidate());
-  const connections = useQuery(queryOptions.connections.list());
-  const candidates =
-    connections.data?.filter((candidate) => {
-      return (
-        candidate.id !== connection.id &&
-        !candidate.catalog &&
-        candidate.endpoint === connection.endpoint &&
-        candidate.network === connection.network &&
-        candidate.protocolVersion === connection.protocolVersion &&
-        ["bearer", "header"].includes(candidate.credential.type) &&
-        candidate.credentialScopes.length === 0
-      );
-    }) ?? [];
-  for (const candidate of candidates) {
-    if (!candidateRevisions.current.has(candidate.id)) {
-      candidateRevisions.current.set(candidate.id, candidate.revision);
-    }
-  }
-  const id = `scope-${connection.id}`;
+  const credentials = credentialInventory(connection);
   return (
-    <section className="space-y-4 rounded-lg border p-5">
-      <h2 className="font-semibold">Credential scopes</h2>
-      <p className="text-sm text-muted-foreground">
-        Credentials share one Owner-declared source. Keep different source
-        accounts in separate Connections.
-      </p>
-      {connection.revision !== draft.revision && (
-        <p role="status" className="text-sm">
-          This Connection changed. Drafts retain the earlier revision. Leave and
-          reopen Authentication to review the current setup before retrying.
-        </p>
-      )}
-      <p className="text-sm text-muted-foreground">
-        Primary · {connection.credential.type} · {connection.credential.status}
-      </p>
-      <Link
-        className={buttonVariants({ variant: "outline" })}
-        to="/connections/$connectionId/token"
-        params={{ connectionId: connection.id }}
-      >
-        Update token
-      </Link>
-      {connection.sourceIdentity && (
-        <p className="text-sm">Declared source: {connection.sourceIdentity}</p>
-      )}
-      {draft.credentialScopes.map((scope) => {
-        return (
-          <div key={scope.id} className="space-y-2 border-t pt-3">
-            <p>
-              {scope.label} · {scope.credentialStatus}
-            </p>
-            <Button
-              variant="outline"
-              disabled={remove.isPending}
-              onClick={() => {
-                return remove.mutate(
-                  {
-                    id: connection.id,
-                    revision: draft.revision,
-                    scopeId: scope.id,
-                  },
-                  {
-                    onSuccess: (saved) => {
-                      setDraft({ ...saved, tools: connection.tools });
-                    },
-                  },
-                );
-              }}
-            >
-              Remove {scope.label}
-            </Button>
-            <details>
-              <summary className="cursor-pointer text-sm">
-                Replace {scope.label} token
-              </summary>
-              <CredentialScopeTokenForm
-                key={`${scope.id}:${draft.revision}`}
-                id={`${id}-${scope.id}`}
-                pending={replace.isPending}
-                error={replace.error?.message}
-                onSubmit={(secret) => {
-                  return replace.mutate(
-                    {
-                      id: connection.id,
-                      revision: draft.revision,
-                      scopeId: scope.id,
-                      credential:
-                        scope.credentialType === "header"
-                          ? {
-                              type: "header",
-                              headerName: scope.headerName ?? "",
-                              secret,
-                            }
-                          : { type: "bearer", secret },
-                    },
-                    {
-                      onSuccess: (saved) => {
-                        setDraft({ ...saved, tools: connection.tools });
-                      },
-                    },
-                  );
-                }}
-              />
-              <Button
-                type="submit"
-                form={`${id}-${scope.id}`}
-                disabled={replace.isPending}
-              >
-                Save replacement token
-              </Button>
-            </details>
-          </div>
-        );
-      })}
-      {remove.error && <p role="alert">{remove.error.message}</p>}
-      {connections.error && (
-        <div role="alert">
-          <p>
-            Saved Connections could not be loaded: {connections.error.message}
+    <section className="space-y-5" aria-label="Credential scopes">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="space-y-2">
+          <h2 className="text-lg font-semibold">Credentials</h2>
+          <p className="max-w-xl text-sm leading-relaxed text-muted-foreground">
+            Each credential unlocks tools from the same source. Patchbay uses
+            the credential shown below when calling a tool.
           </p>
-          <Button
-            variant="outline"
-            onClick={() => {
-              void connections.refetch();
-            }}
-          >
-            Retry saved Connections
-          </Button>
         </div>
-      )}
-      {consolidate.isSuccess && (
-        <p role="status">
-          Credentials consolidated. Current access is preserved as Selected
-          tools; future tools require selection.
+        <Link
+          to="/connections/$connectionId/credentials/new"
+          params={{ connectionId: connection.id }}
+          className={buttonVariants({ variant: "outline" })}
+        >
+          <Icon name="plus" /> Add credential
+        </Link>
+      </div>
+      {connection.sourceIdentity && (
+        <p className="rounded-lg bg-muted/50 px-4 py-3 text-sm">
+          <span className="text-muted-foreground">Shared source</span>{" "}
+          <span className="font-medium">{connection.sourceIdentity}</span>
         </p>
       )}
-      {candidates.length > 0 && (
-        <details>
-          <summary className="cursor-pointer text-sm font-medium">
-            Consolidate a saved Connection
-          </summary>
-          <ConsolidateConnectionForm
-            id={`${id}-consolidate`}
-            sourceIdentity={connection.sourceIdentity}
-            candidates={candidates}
-            pending={consolidate.isPending}
-            error={consolidate.error?.message}
-            onSubmit={(input) => {
-              const source = candidates.find(
-                (candidate) => candidate.id === input.sourceId,
-              );
-              if (source) {
-                consolidate.mutate(
-                  {
-                    ...input,
-                    id: connection.id,
-                    revision: draft.revision,
-                    sourceRevision:
-                      candidateRevisions.current.get(source.id) ??
-                      source.revision,
-                    confirmSameSource: true,
-                    confirmFreezeAccess: true,
-                  },
-                  {
-                    onSuccess: (saved) => {
-                      setDraft({ ...saved, tools: connection.tools });
-                    },
-                  },
-                );
-              }
-            }}
-          />
-          <Button
-            type="submit"
-            form={`${id}-consolidate`}
-            disabled={consolidate.isPending}
-          >
-            Consolidate saved credential
-          </Button>
-        </details>
-      )}
-      <details>
-        <summary className="cursor-pointer text-sm font-medium">
-          Add credential scope
-        </summary>
-        <CredentialScopeForm
-          key={draft.revision}
-          id={id}
-          sourceIdentity={connection.sourceIdentity}
-          pending={add.isPending}
-          error={add.error?.message}
-          onSubmit={(input) => {
-            return add.mutate(
-              {
-                id: connection.id,
-                revision: draft.revision,
-                label: input.label,
-                sourceIdentity: input.sourceIdentity,
-                confirmSameSource: true,
-                credential: { type: "bearer", secret: input.secret },
-              },
-              {
-                onSuccess: (saved) => {
-                  setDraft({ ...saved, tools: connection.tools });
-                },
-              },
-            );
-          }}
-        />
-        <Button type="submit" form={id} disabled={add.isPending}>
-          {add.isPending ? "Saving…" : "Add scope"}
-        </Button>
-        {add.isSuccess && (
-          <p role="status">
-            Credential scope saved. Refresh tools to verify it.
-          </p>
-        )}
-      </details>
+      <div className="grid items-start gap-4 lg:grid-cols-2">
+        {credentials.map((credential) => {
+          const primary = credential.id === "primary";
+          return (
+            <article
+              key={credential.id}
+              id={`credential-${credential.id}`}
+              aria-label={`${credential.label} credential`}
+              className="min-w-0 overflow-hidden rounded-xl border bg-card shadow-xs"
+            >
+              <div className="space-y-4 p-5">
+                <div className="flex items-start gap-3">
+                  <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                    <Icon name="key" className="size-5" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <h3 className="break-words font-semibold">
+                      {credential.label}
+                    </h3>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {primary
+                        ? "Primary credential · "
+                        : "Additional credential · "}
+                      {credential.type === "header"
+                        ? `API key · ${credential.headerName}`
+                        : "Bearer token"}
+                    </p>
+                  </div>
+                  <span
+                    className={`shrink-0 rounded-full px-2 py-1 text-xs font-medium ${credential.status === "reauth-required" ? "bg-destructive/10 text-destructive" : "bg-muted text-muted-foreground"}`}
+                  >
+                    {credential.status === "reauth-required"
+                      ? "Needs attention"
+                      : credential.configured
+                        ? "Saved"
+                        : "Missing"}
+                  </span>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Token stored securely · hidden after saving
+                </p>
+                <div className="border-t pt-4">
+                  <p className="mb-3 text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                    Used by {credential.tools.length} tool
+                    {credential.tools.length === 1 ? "" : "s"}
+                  </p>
+                  {credential.tools.length > 0 ? (
+                    <ul className="space-y-2">
+                      {credential.tools.map((tool) => {
+                        return (
+                          <li
+                            key={tool.id}
+                            className="flex items-start gap-2 text-sm"
+                          >
+                            <Icon
+                              name="arrowRight"
+                              className="mt-0.5 size-3.5 shrink-0 text-primary"
+                            />
+                            <span className="break-words">
+                              {toolTitle(tool.name)}
+                            </span>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  ) : (
+                    <p className="text-sm text-muted-foreground">
+                      No tools currently assigned. Refresh tools to discover
+                      access with this credential.
+                    </p>
+                  )}
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 border-t bg-muted/20 px-5 py-3">
+                {primary ? (
+                  <Link
+                    className={buttonVariants({
+                      variant: "outline",
+                      size: "sm",
+                    })}
+                    to="/connections/$connectionId/token"
+                    params={{ connectionId: connection.id }}
+                  >
+                    Update token
+                  </Link>
+                ) : (
+                  <>
+                    <Link
+                      className={buttonVariants({
+                        variant: "outline",
+                        size: "sm",
+                      })}
+                      to="/connections/$connectionId/credentials/$scopeId"
+                      params={{
+                        connectionId: connection.id,
+                        scopeId: credential.id,
+                      }}
+                    >
+                      Replace {credential.label} token
+                    </Link>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="text-muted-foreground hover:text-destructive"
+                      onClick={() => {
+                        alerts.pushModal("removeCredentialScope", {
+                          connection,
+                          scopeId: credential.id,
+                          label: credential.label,
+                          toolCount: credential.tools.length,
+                        });
+                      }}
+                    >
+                      Remove {credential.label}
+                    </Button>
+                  </>
+                )}
+              </div>
+            </article>
+          );
+        })}
+      </div>
+      <div className="rounded-xl border border-dashed p-4 text-sm leading-relaxed text-muted-foreground">
+        These are the routes from the last tool discovery, not limits on what
+        the tokens can access at the provider. When credentials expose the same
+        tool, Patchbay prefers the default token, then the first added
+        credential. Access Groups separately control which tools consumers can
+        use.
+      </div>
+      <Link
+        to="/connections/$connectionId/credentials/consolidate"
+        params={{ connectionId: connection.id }}
+        className="inline-block text-sm text-muted-foreground underline-offset-4 hover:underline"
+      >
+        Consolidate a saved Connection
+      </Link>
     </section>
   );
 }
