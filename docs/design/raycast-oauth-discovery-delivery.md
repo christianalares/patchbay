@@ -1,5 +1,10 @@
 # Raycast iPhone OAuth discovery repair
 
+Follow-up: the [iPhone OAuth delivery](raycast-ios-oauth-delivery.md) records the
+subsequent native callback, nonce and token-resource repairs, verified app return
+and tool loading, and current **Dynamic + App Scheme** settings. The evidence
+below preserves the earlier discovery-only delivery.
+
 Raycast for iOS 1.5.0 reached Patchbay's protected-resource metadata, then failed
 to fetch authorization-server metadata. Its issuer-relative request to
 `/oauth/.well-known/oauth-authorization-server` entered the library dispatcher,
@@ -35,12 +40,13 @@ issuer-appended path. The extended regression reproduced that 404 before the
 dispatcher fix and passed afterward. Preserve that failed client attempt rather
 than treating the first candidate's automated checks as actual interoperability.
 
-Operator-side probes of the retained Tailscale installation now return 200 and
-identical JSON at the canonical, root and issuer-appended discovery URLs. No
-phone retry was received after the final deployment. **Actual iPhone OAuth,
-consent and tool use remain unverified.** Keep #39 open for its complete client,
-independent-revocation/reset and unattended-consumer matrix. The phone should
-retain Dynamic OAuth, HTTPS callback and empty headers for its next attempt.
+At this discovery delivery, operator-side probes returned 200 and identical JSON
+at the canonical, root and issuer-appended URLs. No phone retry had yet been
+received, so actual iPhone OAuth, consent and tool use were unverified. The next
+attempt then used Dynamic OAuth, HTTPS callback and empty headers; the follow-up
+above supersedes those settings and records the later actual result. Keep #39
+open for its complete client, independent-revocation/reset and unattended-consumer
+matrix.
 
 The [official historical MCP profile](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/docs/specification/2025-03-26/basic/authorization.mdx#authorization-base-url)
 explains root discovery compatibility; the issuer-appended alias addresses the
