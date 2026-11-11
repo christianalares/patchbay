@@ -83,6 +83,10 @@ export function UpstreamOAuthManager({
   );
   const connection = connectionQuery.data;
   const setup = setupQuery.data;
+  const callback =
+    setup?.callback ??
+    guidanceQuery.data?.saved?.callback ??
+    guidanceQuery.data?.applied?.callback;
   const oauthSetup = setup?.configured ? setup.setup : setup?.suggestedSetup;
   const automaticOAuth =
     !!connection?.catalog &&
@@ -225,11 +229,7 @@ export function UpstreamOAuthManager({
               {googleApp && <GoogleAppHelp />}
               {slackWebApi && (
                 <SlackAppHelp
-                  callback={
-                    setup.callback ??
-                    guidanceQuery.data?.saved?.callback ??
-                    guidanceQuery.data?.applied?.callback
-                  }
+                  callback={callback}
                   scopes={oauthSetup?.scopes ?? []}
                 />
               )}
@@ -240,11 +240,7 @@ export function UpstreamOAuthManager({
                     : "Create an internal Slack app, add the required User Token Scopes, and register this redirect URL:"
                   : "Create a web application in Google Cloud and add this redirect URL:"}
               </p>
-              <p className="break-all rounded border p-3 text-sm">
-                {setup.callback ??
-                  guidanceQuery.data?.saved?.callback ??
-                  guidanceQuery.data?.applied?.callback}
-              </p>
+              <p className="break-all rounded border p-3 text-sm">{callback}</p>
               <OAuthAppForm
                 key={formVersion}
                 id="oauth-app-setup"
