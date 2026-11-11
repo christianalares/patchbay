@@ -37,3 +37,18 @@ workspace that allows app creation, rather than claiming an administrator role
 is always necessary.
 
 Findings: Standards zero unresolved (one judgment call resolved); Spec zero.
+
+## Real token-response correction
+
+The first real Slack callback returned a successful user-only PKCE token response
+with top-level `token_type: Bearer`, refresh token, expiry and comma-delimited
+scopes. It omitted `authed_user`; the earlier fixture incorrectly represented
+this endpoint with an explicit `user` token type. No token values were logged.
+
+Commit `f846180` adds a separate opt-in `slack-user-rfc` response profile and
+`oauth-slack-user-rfc-v1` capability, selected by provider revision 3. Both
+independent reviewers inspected `96f952e..f846180` against the updated contract.
+Standards: no violations or material smells. Spec: no actionable findings.
+Legacy normalization remains strict, bot-marked and ambiguous RFC payloads are
+rejected, and account identity is still explicitly unverified. Neither reviewer
+changed files or ran tests. Real acceptance results belong in the delivery record.
