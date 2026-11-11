@@ -49,7 +49,13 @@ Slack defaults to the browser-only user OAuth flow in the
 [Slack Web API contract](../design/slack-web-api-contract.md). Show the callback,
 user-only app manifest and Client ID form for first setup, without a client secret
 for PKCE apps. Reuse the installation OAuth App Registration for subsequent
-workspace Connections and manage its Client ID under Settings → Slack app.
+workspace Connections. Manage its Client ID on the Slack app setup page linked
+from the Slack group in Connections and each Slack authentication page; keep
+provider-specific configuration out of general Settings. Add connection remains
+the app picker, with no separate Apps menu or Enable step. Subsequent Slack
+Connections with a saved registration open provider authorization directly after
+creation; first setup collects the Client ID within the Connection flow. Apps
+without shared setup continue directly to their existing authentication flow.
 Keep the browser-session and hosted MCP setups as explicit alternatives; hosted
 MCP retains its client ID/secret form. Channel access follows Slack permissions;
 Access Groups select tools.

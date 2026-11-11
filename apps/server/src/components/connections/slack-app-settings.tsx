@@ -17,7 +17,7 @@ export function SlackAppSettings() {
   return (
     <Card>
       <CardContent className="space-y-4">
-        <h2 className="text-xl font-semibold">Slack app</h2>
+        <h2 className="text-xl font-semibold">App registration</h2>
         <p className="text-sm text-muted-foreground">
           Save the Slack app registration once for this installation. New
           workspace Connections reuse it and receive their own user grants.

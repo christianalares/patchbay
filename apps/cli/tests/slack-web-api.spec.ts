@@ -278,7 +278,7 @@ test("Slack reads preserve API error envelopes and never retry rate limits or lo
   }
 });
 
-test("Add Slack uses the dashboard OAuth setup without a desktop helper or client secret", async ({
+test("Slack setup stays in Connections and later workspaces go straight to authorization", async ({
   installation,
   page,
 }, testInfo) => {
@@ -338,29 +338,41 @@ test("Add Slack uses the dashboard OAuth setup without a desktop helper or clien
     await expect(
       page.getByRole("button", { name: "Authorize / reconnect", exact: true }),
     ).toBeEnabled();
+    const firstAuthenticationUrl = page.url();
+    await page.route(
+      "https://slack.com/oauth/v2_user/authorize**",
+      async (route) => {
+        await route.fulfill({
+          contentType: "text/html",
+          body: "<h1>Slack authorization</h1>",
+        });
+      },
+    );
     await page.goto(`${installation.url}/connections/new`);
     await page.getByRole("link", { name: "Slack", exact: true }).click();
+    await expect(page.getByRole("main")).toContainText(
+      "Slack app is configured for this installation.",
+    );
     await page
       .getByLabel("Connection name", { exact: true })
       .fill("Slack second workspace");
     await page.getByRole("button", { name: "Continue", exact: true }).click();
     await page
-      .getByRole("button", { name: "Add connection", exact: true })
+      .getByRole("button", { name: "Continue to Slack", exact: true })
       .click();
-    await expect(
-      page.getByRole("region", { name: "Installation Slack app" }),
-    ).toContainText("123.456");
-    await expect(
-      page.getByLabel("Slack client ID", { exact: true }),
-    ).toHaveCount(0);
-    await expect(
-      page.getByRole("button", { name: "Authorize / reconnect", exact: true }),
-    ).toBeEnabled();
+    await expect(page).toHaveURL(
+      /^https:\/\/slack\.com\/oauth\/v2_user\/authorize\?/,
+    );
+    expect(new URL(page.url()).searchParams.get("client_id")).toBe("123.456");
+
+    await page.goto(`${installation.url}/connections`);
     await page
-      .getByRole("link", { name: "Manage Slack app", exact: true })
+      .getByRole("region", { name: "Slack connections", exact: true })
+      .getByRole("link", { name: "Manage app setup", exact: true })
       .click();
+    await expect(page).toHaveURL(/\/connections\/slack-app$/);
     await expect(
-      page.getByRole("heading", { name: "Slack app", exact: true }),
+      page.getByRole("heading", { name: "Slack app setup", exact: true }),
     ).toBeVisible();
     await expect(
       page.getByLabel("Slack client ID", { exact: true }),
@@ -372,6 +384,30 @@ test("Add Slack uses the dashboard OAuth setup without a desktop helper or clien
     await expect(page.getByRole("status")).toContainText(
       "Slack app saved for new workspace Connections.",
     );
+    await page
+      .getByRole("link", { name: "Back to Connections", exact: true })
+      .click();
+    await expect(page).toHaveURL(`${installation.url}/connections`);
+
+    await page.goto(firstAuthenticationUrl);
+    await expect(
+      page.getByRole("region", { name: "Installation Slack app" }),
+    ).toContainText("This Connection keeps its existing app binding: 123.456.");
+    await expect(
+      page.getByLabel("Slack client ID", { exact: true }),
+    ).toHaveCount(0);
+    await page
+      .getByRole("link", { name: "Manage Slack app", exact: true })
+      .click();
+    await expect(page).toHaveURL(/\/connections\/slack-app\?connection=/);
+    await page
+      .getByRole("link", { name: "Back to connection", exact: true })
+      .click();
+    await expect(page).toHaveURL(firstAuthenticationUrl);
+    await page.goto(`${installation.url}/settings`);
+    await expect(
+      page.getByLabel("Slack client ID", { exact: true }),
+    ).toHaveCount(0);
     await page.screenshot({
       path: testInfo.outputPath("slack-user-oauth-setup.png"),
       fullPage: true,

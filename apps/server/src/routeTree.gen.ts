@@ -29,6 +29,7 @@ import { Route as ProtectedAccessGroupsNewIndexRouteImport } from './routes/_pro
 import { Route as ProtectedConnectionsConnectionIdIndexRouteImport } from './routes/_protected/connections/$connectionId/index'
 import { Route as ProtectedConnectionsConnectionIdToolsRouteImport } from './routes/_protected/connections/$connectionId/tools'
 import { Route as ProtectedConnectionsNewIndexRouteImport } from './routes/_protected/connections/new/index'
+import { Route as ProtectedConnectionsSlackAppIndexRouteImport } from './routes/_protected/connections/slack-app/index'
 import { Route as ProtectedConnectionsSlackLoginIndexRouteImport } from './routes/_protected/connections/slack-login/index'
 import { Route as ProtectedAccessGroupsGroupIdRenameIndexRouteImport } from './routes/_protected/access-groups/$groupId/rename/index'
 import { Route as ProtectedConnectionsConnectionIdAuthenticationIndexRouteImport } from './routes/_protected/connections/$connectionId/authentication/index'
@@ -153,6 +154,12 @@ const ProtectedConnectionsNewIndexRoute =
     path: '/connections/new/',
     getParentRoute: () => ProtectedRouteRoute,
   } as any)
+const ProtectedConnectionsSlackAppIndexRoute =
+  ProtectedConnectionsSlackAppIndexRouteImport.update({
+    id: '/connections/slack-app/',
+    path: '/connections/slack-app/',
+    getParentRoute: () => ProtectedRouteRoute,
+  } as any)
 const ProtectedConnectionsSlackLoginIndexRoute =
   ProtectedConnectionsSlackLoginIndexRouteImport.update({
     id: '/connections/slack-login/',
@@ -271,6 +278,7 @@ export interface FileRoutesByFullPath {
   '/access-groups/new/': typeof ProtectedAccessGroupsNewIndexRoute
   '/connections/$connectionId/': typeof ProtectedConnectionsConnectionIdIndexRoute
   '/connections/new/': typeof ProtectedConnectionsNewIndexRoute
+  '/connections/slack-app/': typeof ProtectedConnectionsSlackAppIndexRoute
   '/connections/slack-login/': typeof ProtectedConnectionsSlackLoginIndexRoute
   '/connections/$connectionId/tools/$toolId': typeof ProtectedConnectionsConnectionIdToolsToolIdRoute
   '/access-groups/$groupId/rename/': typeof ProtectedAccessGroupsGroupIdRenameIndexRoute
@@ -304,6 +312,7 @@ export interface FileRoutesByTo {
   '/access-groups/new': typeof ProtectedAccessGroupsNewIndexRoute
   '/connections/$connectionId': typeof ProtectedConnectionsConnectionIdIndexRoute
   '/connections/new': typeof ProtectedConnectionsNewIndexRoute
+  '/connections/slack-app': typeof ProtectedConnectionsSlackAppIndexRoute
   '/connections/slack-login': typeof ProtectedConnectionsSlackLoginIndexRoute
   '/connections/$connectionId/tools/$toolId': typeof ProtectedConnectionsConnectionIdToolsToolIdRoute
   '/access-groups/$groupId/rename': typeof ProtectedAccessGroupsGroupIdRenameIndexRoute
@@ -343,6 +352,7 @@ export interface FileRoutesById {
   '/_protected/access-groups/new/': typeof ProtectedAccessGroupsNewIndexRoute
   '/_protected/connections/$connectionId/': typeof ProtectedConnectionsConnectionIdIndexRoute
   '/_protected/connections/new/': typeof ProtectedConnectionsNewIndexRoute
+  '/_protected/connections/slack-app/': typeof ProtectedConnectionsSlackAppIndexRoute
   '/_protected/connections/slack-login/': typeof ProtectedConnectionsSlackLoginIndexRoute
   '/_protected/connections/$connectionId/tools/$toolId': typeof ProtectedConnectionsConnectionIdToolsToolIdRoute
   '/_protected/access-groups/$groupId/rename/': typeof ProtectedAccessGroupsGroupIdRenameIndexRoute
@@ -381,6 +391,7 @@ export interface FileRouteTypes {
     | '/access-groups/new/'
     | '/connections/$connectionId/'
     | '/connections/new/'
+    | '/connections/slack-app/'
     | '/connections/slack-login/'
     | '/connections/$connectionId/tools/$toolId'
     | '/access-groups/$groupId/rename/'
@@ -414,6 +425,7 @@ export interface FileRouteTypes {
     | '/access-groups/new'
     | '/connections/$connectionId'
     | '/connections/new'
+    | '/connections/slack-app'
     | '/connections/slack-login'
     | '/connections/$connectionId/tools/$toolId'
     | '/access-groups/$groupId/rename'
@@ -452,6 +464,7 @@ export interface FileRouteTypes {
     | '/_protected/access-groups/new/'
     | '/_protected/connections/$connectionId/'
     | '/_protected/connections/new/'
+    | '/_protected/connections/slack-app/'
     | '/_protected/connections/slack-login/'
     | '/_protected/connections/$connectionId/tools/$toolId'
     | '/_protected/access-groups/$groupId/rename/'
@@ -616,6 +629,13 @@ declare module '@tanstack/react-router' {
       path: '/connections/new'
       fullPath: '/connections/new/'
       preLoaderRoute: typeof ProtectedConnectionsNewIndexRouteImport
+      parentRoute: typeof ProtectedRouteRoute
+    }
+    '/_protected/connections/slack-app/': {
+      id: '/_protected/connections/slack-app/'
+      path: '/connections/slack-app'
+      fullPath: '/connections/slack-app/'
+      preLoaderRoute: typeof ProtectedConnectionsSlackAppIndexRouteImport
       parentRoute: typeof ProtectedRouteRoute
     }
     '/_protected/connections/slack-login/': {
@@ -828,6 +848,7 @@ interface ProtectedRouteRouteChildren {
   ProtectedSettingsIndexRoute: typeof ProtectedSettingsIndexRoute
   ProtectedAccessGroupsNewIndexRoute: typeof ProtectedAccessGroupsNewIndexRoute
   ProtectedConnectionsNewIndexRoute: typeof ProtectedConnectionsNewIndexRoute
+  ProtectedConnectionsSlackAppIndexRoute: typeof ProtectedConnectionsSlackAppIndexRoute
   ProtectedConnectionsSlackLoginIndexRoute: typeof ProtectedConnectionsSlackLoginIndexRoute
   ProtectedConnectionsNewAppIndexRoute: typeof ProtectedConnectionsNewAppIndexRoute
   ProtectedConnectionsNewMcpIndexRoute: typeof ProtectedConnectionsNewMcpIndexRoute
@@ -846,6 +867,8 @@ const ProtectedRouteRouteChildren: ProtectedRouteRouteChildren = {
   ProtectedSettingsIndexRoute: ProtectedSettingsIndexRoute,
   ProtectedAccessGroupsNewIndexRoute: ProtectedAccessGroupsNewIndexRoute,
   ProtectedConnectionsNewIndexRoute: ProtectedConnectionsNewIndexRoute,
+  ProtectedConnectionsSlackAppIndexRoute:
+    ProtectedConnectionsSlackAppIndexRoute,
   ProtectedConnectionsSlackLoginIndexRoute:
     ProtectedConnectionsSlackLoginIndexRoute,
   ProtectedConnectionsNewAppIndexRoute: ProtectedConnectionsNewAppIndexRoute,

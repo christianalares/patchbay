@@ -111,14 +111,11 @@ export function AddConnection() {
                 </span>
                 <span className="flex w-full flex-wrap items-center gap-1.5 border-t pt-3 text-xs text-muted-foreground">
                   <span className="rounded bg-muted px-1.5 py-0.5">
-                    {provider.origin === "bundled" &&
-                    provider.providerId === "slack"
-                      ? "Browser session"
-                      : setup.profile === "mcp-http-v1"
-                        ? provider.origin === "bundled"
-                          ? "Official MCP"
-                          : "MCP"
-                        : "API tools"}
+                    {setup.profile === "mcp-http-v1"
+                      ? provider.origin === "bundled"
+                        ? "Official MCP"
+                        : "MCP"
+                      : "API tools"}
                   </span>
                   <Icon name="key" className="size-3" />
                   {setup.authentication === "oauth-code"

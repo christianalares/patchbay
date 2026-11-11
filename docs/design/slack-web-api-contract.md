@@ -12,14 +12,21 @@ The selected default is recorded in [ADR 0025](../adr/0025-slack-web-api-user-oa
 The installation operator registers one Slack app through Slack's website,
 without a bot feature or Bot Token Scopes. The installation saves one reusable
 OAuth App Registration for the `web-api` setup. The first Client ID save establishes
-that default; Settings → Slack app manages it thereafter. New workspace Connections
+that default; the Slack app setup page under Connections manages it thereafter.
+Link it from the Slack group and Slack authentication pages, with a return to the
+originating Connection when applicable. General Settings has no Slack app card,
+and no separate Apps menu or app-enablement state is introduced. New workspace Connections
 reuse it without another Client ID entry. Each Connection retains its approved
 app configuration snapshot and separate user grant. Changing the default affects
 new bindings; existing bindings and grants remain active until explicitly
 reconfigured. Removing Connections does not remove the registration. See
 [ADR 0026](../adr/0026-installation-slack-app-registration.md).
 
-The Owner opens Add connection → Slack, creates a named Connection, authorizes
+The Owner opens Add connection → Slack and creates a named Connection. The first
+setup collects app details inline. With a saved registration, creation continues
+directly to Slack authorization using its reviewed registration revision. A
+failed start preserves the new Connection and opens authentication recovery.
+The Owner authorizes
 the intended workspace/user in that browser, and explicitly confirms the returned
 grant. The operator registers the exact displayed HTTPS callback once in the
 Slack app. Patchbay exchanges and encrypts tokens on its server.

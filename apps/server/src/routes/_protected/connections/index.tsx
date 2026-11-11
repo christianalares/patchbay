@@ -113,11 +113,24 @@ function Connections() {
             className="space-y-3"
             aria-label={`${provider} connections`}
           >
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-sm font-semibold">{provider}</h2>
               <span className="rounded-md bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
                 {items.length}
               </span>
+              {items.some((connection) => {
+                return (
+                  connection.catalog?.applied.origin === "bundled" &&
+                  connection.catalog.applied.providerId === "slack"
+                );
+              }) && (
+                <Link
+                  to="/connections/slack-app"
+                  className="ml-auto text-xs text-muted-foreground underline hover:text-foreground"
+                >
+                  Manage app setup
+                </Link>
+              )}
             </div>
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {items.map((connection) => {

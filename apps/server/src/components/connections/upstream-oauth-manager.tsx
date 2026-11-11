@@ -256,7 +256,11 @@ export function UpstreamOAuthManager({
                     {setup.clientId}.
                   </p>
                 )}
-              <Link to="/settings" className="underline">
+              <Link
+                to="/connections/slack-app"
+                search={{ connection: id }}
+                className="underline"
+              >
                 Manage Slack app
               </Link>
             </section>
