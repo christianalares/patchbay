@@ -49,3 +49,6 @@ that public default left all existing Connection, app binding, credential,
 Access Group, policy and Client Authorization records unchanged. The server is
 ready. No fresh Slack consent was performed for this change, and no acceptance
 issue was closed.
+
+The subsequent [Connections setup follow-up](slack-connection-setup-delivery.md)
+moves shared Slack app management out of Settings and into Connections.
