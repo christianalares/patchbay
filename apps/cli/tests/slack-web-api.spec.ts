@@ -384,6 +384,19 @@ test("Slack setup stays in Connections and later workspaces go straight to autho
     await expect(page.getByRole("status")).toContainText(
       "Slack app saved for new workspace Connections.",
     );
+    await page.screenshot({
+      path: testInfo.outputPath("slack-app-setup-desktop.png"),
+      fullPage: true,
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+      .toBeLessThanOrEqual(390);
+    await page.screenshot({
+      path: testInfo.outputPath("slack-app-setup-mobile.png"),
+      fullPage: true,
+    });
+    await page.setViewportSize({ width: 1280, height: 720 });
     await page
       .getByRole("link", { name: "Back to Connections", exact: true })
       .click();
@@ -408,10 +421,54 @@ test("Slack setup stays in Connections and later workspaces go straight to autho
     await expect(
       page.getByLabel("Slack client ID", { exact: true }),
     ).toHaveCount(0);
-    await page.screenshot({
-      path: testInfo.outputPath("slack-user-oauth-setup.png"),
-      fullPage: true,
+    await page.goto(`${installation.url}/connections/new`);
+    await page.getByRole("link", { name: "Slack", exact: true }).click();
+    await page
+      .getByLabel("Connection name", { exact: true })
+      .fill("Slack reviewed draft");
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
+    await expect(
+      page.getByRole("heading", {
+        name: "Ready to connect Slack",
+        exact: true,
+      }),
+    ).toBeVisible();
+    const changed = await fetch(
+      `${installation.url}/api/management/v1/upstream/oauth/apps/slack`,
+      {
+        method: "PUT",
+        headers: app.headers,
+        body: JSON.stringify({ clientId: "135.246", revision: 2 }),
+      },
+    );
+    expect(changed.status).toBe(200);
+    const refreshed = page.waitForResponse(async (response) => {
+      if (
+        response.request().method() !== "GET" ||
+        !response.url().includes("/_serverFn/")
+      ) {
+        return false;
+      }
+      const body = await response.text();
+      return body.includes("135.246");
     });
+    await page.evaluate(() =>
+      window.dispatchEvent(new Event("visibilitychange")),
+    );
+    await refreshed;
+    await page
+      .getByRole("button", { name: "Continue to Slack", exact: true })
+      .click();
+    await expect(page).toHaveURL(
+      /\/connections\/[^/]+\/authentication\?startFailed=true$/,
+    );
+    const staleConnectionId = new URL(page.url()).pathname.split("/")[2];
+    const rejected = await fetch(
+      `${installation.url}/api/management/v1/connections/${staleConnectionId}/oauth`,
+      { headers: app.headers },
+    );
+    const rejectedSetup = await rejected.json();
+    expect(rejectedSetup.configured).toBe(false);
   } finally {
     await app.server.stop();
   }

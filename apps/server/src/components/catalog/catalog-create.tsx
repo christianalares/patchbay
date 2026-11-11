@@ -1,6 +1,7 @@
 import { canAutomaticallyConfigureOAuth } from "@patchbay/contracts";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
+import { useState } from "react";
 import { mutationOptions } from "../../mutations";
 import { type QueryOutput, queryOptions } from "../../queries";
 import { CatalogCreateForm } from "../forms/catalog-create-form";
@@ -37,7 +38,13 @@ export function CatalogCreate({
     ...queryOptions.connections.slackApp(),
     enabled: slackWebApi,
   });
-  const installationSlackApp = slackWebApi ? slackAppQuery.data : null;
+  const [reviewedSlackApp, setReviewedSlackApp] =
+    useState<QueryOutput["connections"]["slackApp"]>(null);
+  const installationSlackApp = slackWebApi
+    ? preview.data
+      ? reviewedSlackApp
+      : slackAppQuery.data
+    : null;
   const automaticOAuth = canAutomaticallyConfigureOAuth(
     preview.data?.resolved.adapter,
     preview.data?.resolved.oauth,
@@ -47,7 +54,7 @@ export function CatalogCreate({
     preview.isPending ||
     create.isPending ||
     start.isPending ||
-    (slackWebApi && !slackAppQuery.isSuccess);
+    (slackWebApi && slackAppQuery.data === undefined);
   return (
     <PageContent>
       <PageHeader>
@@ -187,15 +194,25 @@ export function CatalogCreate({
           pending={pending}
           error={preview.error?.message ?? create.error?.message}
           onSubmit={({ secret, ...input }) => {
-            preview.mutate({
-              ...input,
-              ...(secret ? { secret } : {}),
-              origin: provider.origin,
-              providerId: provider.providerId,
-              revision: provider.revision,
-              digest: provider.digest,
-              setupId,
-            });
+            const registration = slackWebApi
+              ? (slackAppQuery.data ?? null)
+              : null;
+            preview.mutate(
+              {
+                ...input,
+                ...(secret ? { secret } : {}),
+                origin: provider.origin,
+                providerId: provider.providerId,
+                revision: provider.revision,
+                digest: provider.digest,
+                setupId,
+              },
+              {
+                onSuccess: () => {
+                  setReviewedSlackApp(registration);
+                },
+              },
+            );
           }}
         />
       </div>
@@ -222,6 +239,7 @@ export function CatalogCreate({
               onClick={() => {
                 preview.reset();
                 create.reset();
+                setReviewedSlackApp(null);
               }}
             >
               Edit details
