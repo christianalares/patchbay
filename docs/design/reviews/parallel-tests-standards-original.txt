@@ -1,0 +1,7 @@
+No documented-standard breaches or baseline smell findings.
+
+The configuration change is focused and explicit. The workflow paragraph belongs in the authoritative delivery guide and introduces no conflicting rule. Its serial comparison command matches the CLI package’s test script. No test files override the stated within-file sequencing.
+
+Reviewed the supplied diff against AGENTS.md and the five listed guides. No CONTRIBUTING.md or CODING_STANDARDS.md exists in the checkout. No tests or builds were run.
+
+Standards findings: **0**.

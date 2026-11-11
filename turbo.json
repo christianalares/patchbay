@@ -1,0 +1,26 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "tasks": {
+    "build": {
+      "dependsOn": ["^build"],
+      "outputs": ["dist/**"]
+    },
+    "typecheck": {
+      "dependsOn": ["^build"],
+      "outputs": []
+    },
+    "lint": {
+      "outputs": []
+    },
+    "test": {
+      "dependsOn": ["build"],
+      "cache": false,
+      "passThroughEnv": [
+        "PATCHBAY_T22_LAUNCHER",
+        "PATCHBAY_PRE43_LAUNCHER",
+        "PATCHBAY_MEMORIES_SOURCE",
+        "PATCHBAY_MEMORIES_TEST_PG"
+      ]
+    }
+  }
+}

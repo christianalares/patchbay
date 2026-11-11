@@ -1,0 +1,28 @@
+{
+  "name": "patchbay",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.6.0",
+  "engines": {
+    "node": ">=24.15 <25"
+  },
+  "scripts": {
+    "draft:dashboard": "pnpm --filter @patchbay/server exec vite --host 127.0.0.1 --port 4173 --strictPort",
+    "build": "turbo run build",
+    "typecheck": "turbo run typecheck",
+    "lint": "biome check . && turbo run lint",
+    "format": "biome check --write .",
+    "test": "turbo run test && pnpm test:build-cache",
+    "test:installation": "pnpm --filter @patchbay/cli test",
+    "patchbay": "node apps/cli/dist/main.js",
+    "release": "pnpm build && node scripts/assemble-release.mjs",
+    "test:build-cache": "node --test scripts/tests/build-cache.test.mjs"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.2",
+    "@playwright/test": "1.64.1",
+    "@types/node": "24.19.2",
+    "turbo": "2.11.10",
+    "typescript": "7.0.2"
+  }
+}

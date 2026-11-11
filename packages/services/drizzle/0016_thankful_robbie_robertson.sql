@@ -1,0 +1,1 @@
+ALTER TABLE `connection` ADD `security_selections` text DEFAULT '{}' NOT NULL;

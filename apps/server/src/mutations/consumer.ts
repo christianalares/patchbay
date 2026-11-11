@@ -1,0 +1,61 @@
+import {
+  type oauthClientIdSchema,
+  oauthClientReceiptSchema,
+  type oauthClientRegistrationSchema,
+} from "@patchbay/contracts";
+import { tryCatch } from "@patchbay/utils";
+import { mutationOptions } from "@tanstack/react-query";
+import { unwrapOwnerResult } from "../lib/owner-client";
+import { queryOptions } from "../queries";
+import { serverFns } from "../server-fns";
+export function register() {
+  return mutationOptions({
+    gcTime: 0,
+    mutationFn: async (input: typeof oauthClientRegistrationSchema._input) => {
+      const [error, response] = await tryCatch(() =>
+        fetch("/api/management/v1/oauth-clients", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Patchbay-Request": "1",
+          },
+          body: JSON.stringify(input),
+        }),
+      );
+      if (error) {
+        throw new Error(
+          "Registration could not be confirmed. Refresh the client list before retrying.",
+        );
+      }
+      if (!response.ok) {
+        throw new Error(
+          "Registration was rejected. Check the callback, application type and current Owner session, then try again.",
+        );
+      }
+      const result: unknown = await response.json();
+      return oauthClientReceiptSchema.parse(result);
+    },
+    onSuccess: async (_data, _input, _result, context) => {
+      await context.client.invalidateQueries(
+        queryOptions.consumer.registrations(),
+      );
+    },
+  });
+}
+export function removeRegistration() {
+  return mutationOptions({
+    gcTime: 0,
+    mutationFn: async (input: typeof oauthClientIdSchema._input) => {
+      const result = await serverFns.consumer.removeRegistration({
+        data: input,
+        headers: { "X-Patchbay-Request": "1" },
+      });
+      return unwrapOwnerResult(result);
+    },
+    onSuccess: async (_data, _input, _result, context) => {
+      await context.client.invalidateQueries(
+        queryOptions.consumer.registrations(),
+      );
+    },
+  });
+}

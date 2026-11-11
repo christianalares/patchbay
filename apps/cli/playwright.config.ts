@@ -1,0 +1,9 @@
+import { defineConfig } from "@playwright/test";
+
+export default defineConfig({
+  testDir: "./tests",
+  workers: 2,
+  fullyParallel: false,
+  timeout: 30_000,
+  use: { browserName: "chromium", headless: true },
+});

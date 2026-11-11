@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.turbo/
+.output/
+.env
+.env.*
+!.env.example
+playwright-report/
+test-results/
+release/
+*.tsbuildinfo

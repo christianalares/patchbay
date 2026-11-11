@@ -1,0 +1,30 @@
+import { z } from "zod";
+
+export const installationStatusSchema = z.object({
+  ready: z.literal(true),
+  setup: z.enum(["required", "complete"]),
+  installationId: z.uuid(),
+  createdAt: z.iso.datetime(),
+});
+
+export type InstallationStatus = z.infer<typeof installationStatusSchema>;
+
+export const failureSchema = z.object({
+  error: z.object({ code: z.string(), message: z.string() }),
+});
+
+export * from "./access-groups.js";
+export * from "./activity.js";
+export * from "./backup.js";
+export * from "./catalog.js";
+export * from "./connections.js";
+export * from "./consumer.js";
+export * from "./management.js";
+export * from "./oauth-guidance.js";
+export * from "./owner.js";
+export * from "./restore.js";
+export * from "./slack-login.js";
+export * from "./slack-session.js";
+export * from "./tool-policies.js";
+export * from "./tools.js";
+export * from "./upstream-oauth.js";

@@ -1,0 +1,383 @@
+import { randomUUID } from "node:crypto";
+import {
+  createMcpHandler,
+  McpServer,
+  OAuthError,
+  OAuthErrorCode,
+  ProtocolError,
+  readRequestBody,
+  requireBearerAuth,
+  specTypeSchemas,
+} from "@modelcontextprotocol/server";
+import { consumerToolDefinitions } from "@patchbay/contracts";
+import type { Installation } from "@patchbay/services";
+import { exceedsJsonDepth, isOperationError, tryCatch } from "@patchbay/utils";
+import type Provider from "oidc-provider";
+import type { readConfiguration } from "./configuration.js";
+import {
+  mcpCors,
+  registeredOrigins,
+  validBrowserOrigin,
+} from "./consumer-cors.js";
+import type { ConsumerService } from "./consumer-profile.js";
+import {
+  consumerAuthMethods as authMethods,
+  consumerScopes as scopes,
+} from "./consumer-profile.js";
+import type { createOwnerAdapter } from "./owner-adapter.js";
+
+export function isConsumerIssuerMetadata(path: string) {
+  return (
+    path === "/.well-known/oauth-authorization-server/oauth" ||
+    path === "/.well-known/oauth-authorization-server" ||
+    path === "/oauth/.well-known/oauth-authorization-server"
+  );
+}
+
+export function consumerResourceGroup(
+  service: ConsumerService,
+  origin: string,
+  resource: unknown,
+) {
+  if (typeof resource !== "string" || !resource.startsWith(`${origin}/mcp/`)) {
+    return undefined;
+  }
+  const id = resource.slice(`${origin}/mcp/`.length);
+  return /^[a-f0-9-]{36}$/.test(id) && resource === `${origin}/mcp/${id}`
+    ? service.currentGroup(id)
+    : undefined;
+}
+export function createConsumerResource(
+  service: ConsumerService,
+  tools: Installation["tools"],
+  config: Awaited<ReturnType<typeof readConfiguration>>,
+  provider: Provider,
+  ownerAuth: ReturnType<typeof createOwnerAdapter>,
+) {
+  const issuer = `${config.origin}/oauth`;
+  const enabled = config.origin.startsWith("https:") || config.devConsumerOAuth;
+  const mcp = createMcpHandler(
+    ({ authInfo }) => {
+      const server = new McpServer(
+        { name: "Patchbay", version: "0.1.0" },
+        { capabilities: { tools: { listChanged: false } } },
+      );
+      const context = {
+        authorizationId: String(authInfo?.extra?.authorizationId ?? ""),
+        clientId: authInfo?.clientId ?? "",
+        resource: String(authInfo?.resource ?? ""),
+        expiresAt: authInfo?.expiresAt ?? 0,
+      };
+      server.server.setRequestHandler("tools/list", async () => {
+        tools.assertAuthority(context);
+        const validated = await specTypeSchemas.ListToolsResult[
+          "~standard"
+        ].validate({
+          tools: consumerToolDefinitions,
+          ttlMs: 0,
+          cacheScope: "private",
+        });
+        if (validated.issues) {
+          throw new ProtocolError(-32603, "Tool definitions are unavailable.");
+        }
+        return validated.value;
+      });
+      server.server.setRequestHandler("tools/call", async (request, ctx) => {
+        if (
+          !["patchbay.call", "patchbay.describe", "patchbay.search"].includes(
+            request.params.name,
+          )
+        ) {
+          throw new ProtocolError(-32602, "Unknown tool.", {
+            code: "INPUT_INVALID",
+          });
+        }
+        const [error, result] = await tryCatch(async () => {
+          const name = request.params.name;
+          const args = request.params.arguments ?? {};
+          if (name === "patchbay.call") {
+            return tools.call(context, args, ctx.mcpReq.signal);
+          }
+          const value =
+            name === "patchbay.search"
+              ? await tools.search(context, args, ctx.mcpReq.signal)
+              : name === "patchbay.describe"
+                ? await tools.describe(context, args, ctx.mcpReq.signal)
+                : undefined;
+          if (value === undefined) {
+            throw new ProtocolError(-32601, "Unknown tool.");
+          }
+          return {
+            content: [{ type: "text" as const, text: JSON.stringify(value) }],
+            structuredContent: value,
+          };
+        });
+        if (error) {
+          const code = isOperationError(error) ? error.code : "INTERNAL_ERROR";
+          throw new ProtocolError(
+            [
+              "INPUT_INVALID",
+              "TOOL_UNAVAILABLE",
+              "TOOL_DEFINITION_CHANGED",
+              "SEARCH_CHANGED",
+            ].includes(code)
+              ? -32602
+              : -32603,
+            isOperationError(error)
+              ? error.message
+              : "The tool request could not complete.",
+            {
+              code,
+              ...(code === "SERVER_BUSY" ? { retryAfterSeconds: 1 } : {}),
+              correlationId:
+                "correlationId" in error &&
+                typeof error.correlationId === "string"
+                  ? error.correlationId
+                  : randomUUID(),
+              ...("mayHaveExecuted" in error && error.mayHaveExecuted === true
+                ? { mayHaveExecuted: true }
+                : {}),
+            },
+          );
+        }
+        return server.server.projectCallToolResult(result, undefined);
+      });
+      return server;
+    },
+    { legacy: "stateless" },
+  );
+  return async (request: Request, rawHeaders?: readonly string[]) => {
+    const path = new URL(request.url).pathname;
+    const match =
+      /^\/(?:mcp\/|\.well-known\/oauth-protected-resource\/mcp\/)([a-f0-9-]{36})$/.exec(
+        path,
+      );
+    const issuerMetadata = isConsumerIssuerMetadata(path);
+    if (!match && !issuerMetadata) {
+      return undefined;
+    }
+    ownerAuth.assertCanonicalHost(request.headers, rawHeaders);
+    if (!enabled) {
+      return Response.json(
+        {
+          error: {
+            code: "CONSUMER_HTTPS_REQUIRED",
+            message:
+              "Configure HTTPS for consumer OAuth; local development requires --dev-consumer-oauth.",
+          },
+        },
+        { status: 503 },
+      );
+    }
+    const cors = {
+      "Access-Control-Allow-Origin": "*",
+      "Cache-Control": "no-store",
+    };
+    if (
+      request.method !== "GET" &&
+      request.method !== "HEAD" &&
+      (issuerMetadata || path.startsWith("/.well-known/"))
+    ) {
+      return new Response(null, {
+        status: 405,
+        headers: { Allow: "GET, HEAD" },
+      });
+    }
+    if (issuerMetadata) {
+      return Response.json(
+        {
+          issuer,
+          authorization_endpoint: `${issuer}/authorize`,
+          token_endpoint: `${issuer}/token`,
+          registration_endpoint: `${issuer}/register`,
+          revocation_endpoint: `${issuer}/revoke`,
+          jwks_uri: `${issuer}/jwks`,
+          scopes_supported: scopes,
+          response_types_supported: ["code"],
+          response_modes_supported: ["query"],
+          grant_types_supported: ["authorization_code", "refresh_token"],
+          token_endpoint_auth_methods_supported: authMethods,
+          revocation_endpoint_auth_methods_supported: authMethods,
+          code_challenge_methods_supported: ["S256"],
+          authorization_response_iss_parameter_supported: true,
+        },
+        { headers: cors },
+      );
+    }
+    const id = match?.[1] ?? "";
+    if (!service.currentGroup(id)) {
+      return Response.json({ error: "not_found" }, { status: 404 });
+    }
+    const resource = `${config.origin}/mcp/${id}`;
+    const resourceMetadataUrl = `${config.origin}/.well-known/oauth-protected-resource/mcp/${id}`;
+    if (path.startsWith("/.well-known/")) {
+      return Response.json(
+        {
+          resource,
+          authorization_servers: [issuer],
+          bearer_methods_supported: ["header"],
+          scopes_supported: ["mcp"],
+        },
+        { headers: cors },
+      );
+    }
+    const origin = request.headers.get("origin");
+    if (request.method === "OPTIONS") {
+      if (
+        !origin ||
+        !validBrowserOrigin(origin) ||
+        (origin !== config.origin && !registeredOrigins(service).has(origin))
+      ) {
+        return Response.json({ error: "access_denied" }, { status: 403 });
+      }
+      const requested =
+        request.headers
+          .get("access-control-request-headers")
+          ?.toLowerCase()
+          .split(",")
+          .map((name) => name.trim()) ?? [];
+      const allowed = mcpCors(origin)
+        ["Access-Control-Allow-Headers"].toLowerCase()
+        .split(", ");
+      if (requested.some((name) => !allowed.includes(name))) {
+        return Response.json({ error: "access_denied" }, { status: 403 });
+      }
+      return new Response(null, { status: 204, headers: mcpCors(origin) });
+    }
+    const gate = requireBearerAuth({
+      verifier: {
+        async verifyAccessToken(token) {
+          const value = await provider.AccessToken.find(token);
+          const authorization =
+            value?.grantId && service.binding(value.grantId);
+          if (
+            !value ||
+            !authorization ||
+            value.aud !== resource ||
+            authorization.resource !== resource ||
+            !value.exp ||
+            !Number.isFinite(value.exp) ||
+            value.exp <= Date.now() / 1000 ||
+            value.clientId !== authorization.clientId
+          ) {
+            throw new OAuthError(
+              OAuthErrorCode.InvalidToken,
+              "Enroll this client for the selected MCP resource.",
+            );
+          }
+          return {
+            token,
+            clientId: value.clientId,
+            scopes: value.scope?.split(" ") ?? [],
+            expiresAt: value.exp,
+            resource: new URL(resource),
+            extra: { authorizationId: authorization.id },
+          };
+        },
+      },
+      requiredScopes: ["mcp"],
+      expectedResource: new URL(resource),
+      resourceMetadataUrl,
+    });
+    const authInfo = await gate(request);
+    if (authInfo instanceof Response) {
+      if (
+        origin &&
+        validBrowserOrigin(origin) &&
+        (origin === config.origin || registeredOrigins(service).has(origin))
+      ) {
+        for (const [name, value] of Object.entries(mcpCors(origin))) {
+          authInfo.headers.set(name, value);
+        }
+      }
+      return authInfo;
+    }
+    if (
+      origin !== null &&
+      (!validBrowserOrigin(origin) ||
+        (origin !== config.origin &&
+          !registeredOrigins(service, authInfo.clientId).has(origin)))
+    ) {
+      return Response.json({ error: "access_denied" }, { status: 403 });
+    }
+    let parsedBody: unknown;
+    if (request.method === "POST") {
+      let deadline: ReturnType<typeof setTimeout> | undefined;
+      const [readError, body] = await tryCatch(() => {
+        return Promise.race([
+          readRequestBody(request, 262144),
+          new Promise<never>((_resolve, reject) => {
+            deadline = setTimeout(
+              () => reject(new Error("Body deadline")),
+              5000,
+            );
+          }),
+        ]);
+      });
+      clearTimeout(deadline);
+      if (readError) {
+        return Response.json({ error: "invalid_request" }, { status: 408 });
+      }
+      if (body.tooLarge) {
+        return Response.json({ error: "request_too_large" }, { status: 413 });
+      }
+      const [parseError, value] = await tryCatch((): unknown => {
+        if (exceedsJsonDepth(body.text, 40)) {
+          throw new Error("Request nesting limit");
+        }
+        return JSON.parse(body.text);
+      });
+      if (parseError || Array.isArray(value)) {
+        return Response.json({ error: "invalid_request" }, { status: 400 });
+      }
+      if (
+        typeof value === "object" &&
+        value !== null &&
+        "method" in value &&
+        value.method === "tools/call" &&
+        "params" in value &&
+        typeof value.params === "object" &&
+        value.params !== null
+      ) {
+        const params = value.params;
+        const unsupported =
+          Object.keys(params).some(
+            (name) => !["name", "arguments", "_meta"].includes(name),
+          ) ||
+          ("_meta" in params &&
+            typeof params._meta === "object" &&
+            params._meta !== null &&
+            Object.hasOwn(
+              params._meta,
+              "io.modelcontextprotocol/related-task",
+            ));
+        if (unsupported) {
+          return Response.json({
+            jsonrpc: "2.0",
+            id:
+              "id" in value &&
+              (typeof value.id === "string" || typeof value.id === "number")
+                ? value.id
+                : null,
+            error: {
+              code: -32602,
+              message: "Supply only supported tool parameters.",
+              data: { code: "INPUT_INVALID", correlationId: randomUUID() },
+            },
+          });
+        }
+      }
+      parsedBody = value;
+    }
+    const response = await mcp.fetch(request, {
+      authInfo,
+      ...(request.method === "POST" ? { parsedBody } : {}),
+    });
+    if (origin) {
+      for (const [name, value] of Object.entries(mcpCors(origin))) {
+        response.headers.set(name, value);
+      }
+    }
+    return response;
+  };
+}

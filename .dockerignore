@@ -1,0 +1,16 @@
+.git
+node_modules
+**/node_modules
+**/dist
+**/.output
+**/.turbo
+**/*.tsbuildinfo
+release
+playwright-report
+**/test-results
+.env
+.env.*
+docs
+
+**/tests
+.github

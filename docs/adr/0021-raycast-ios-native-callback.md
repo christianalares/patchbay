@@ -1,0 +1,3 @@
+# Permit the exact Raycast iOS native callback
+
+Support the single public-client callback `com.raycast.ios://oauth` for the Owner's requested Raycast iPhone interoperability repair, because the actual HTTPS callback stalls at Raycast's web-to-app handoff. This is a bounded exception to D3's HTTPS/loopback-only callback rule and MCP 2026-07-28's redirect transport requirement, using RFC 8252 native-app redirection with exact registration matching, S256 PKCE, explicit group enrollment/consent and unchanged resource binding; it does not establish app identity or general private-use-scheme support. The [consumer contract](../design/consumer-oauth-contract.md) defines the single-URI/public-native restriction, omitted-metadata defaults and verification limits.

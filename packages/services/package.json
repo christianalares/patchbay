@@ -1,0 +1,38 @@
+{
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "name": "@patchbay/services",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "drizzle"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "biome check src",
+    "db:generate": "drizzle-kit generate"
+  },
+  "dependencies": {
+    "@better-auth/drizzle-adapter": "1.7.12",
+    "@modelcontextprotocol/client": "2.3.1",
+    "@patchbay/contracts": "workspace:*",
+    "@patchbay/utils": "workspace:*",
+    "ajv": "8.20.0",
+    "better-auth": "1.7.12",
+    "better-sqlite3": "13.0.3",
+    "drizzle-orm": "0.45.4",
+    "ipaddr.js": "2.3.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "9.6.0",
+    "drizzle-kit": "0.31.11"
+  }
+}

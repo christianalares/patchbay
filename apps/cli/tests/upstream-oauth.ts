@@ -1,0 +1,442 @@
+import { createHash, randomUUID } from "node:crypto";
+import { once } from "node:events";
+import { createServer } from "node:http";
+import type { createInstallation } from "./installation.js";
+import { expect } from "./installation.js";
+import { upstreamFixture } from "./upstream.js";
+
+export async function upstreamOAuthFixture(sameOriginResource = false) {
+  const resource = await upstreamFixture();
+  const resourceEndpoint = resource.endpoint;
+  const codes = new Map<string, URLSearchParams>();
+  const refreshTokens = new Map<string, string>();
+  const accessTokens = new Map<string, string>();
+  const traffic: {
+    path: string;
+    url: string;
+    rawBody: string;
+    body: URLSearchParams;
+    authorization: string;
+    cookie: string;
+  }[] = [];
+  const controls = {
+    tokenMode: "normal",
+    registrationMode: "normal",
+    metadataMode: "normal",
+    expiresIn: 3600,
+    scope: "read",
+    iss: true,
+    omitRefresh: false,
+    omitInitialRefresh: false,
+    account: "",
+    uniqueTokens: false,
+    authorizationError: "",
+    omitExpiry: false,
+    omitScope: false,
+    holdToken: false,
+    largeRotation: false,
+    resource: "",
+    tokenShape: "standard",
+  };
+  const held: (() => void)[] = [];
+  let origin = "";
+  const server = createServer(async (request, response) => {
+    const url = new URL(request.url ?? "/", origin);
+    const chunks: Buffer[] = [];
+    for await (const chunk of request) {
+      chunks.push(Buffer.from(chunk));
+    }
+    const body = new URLSearchParams(Buffer.concat(chunks).toString());
+    traffic.push({
+      path: url.pathname,
+      url: url.href,
+      rawBody: Buffer.concat(chunks).toString(),
+      body,
+      authorization: request.headers.authorization ?? "",
+      cookie: request.headers.cookie ?? "",
+    });
+    response.setHeader("Content-Type", "application/json");
+    if (sameOriginResource && url.pathname === "/mcp") {
+      const upstream = await fetch(resourceEndpoint, {
+        method: request.method ?? "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json, text/event-stream",
+          ...(request.headers.authorization
+            ? { Authorization: request.headers.authorization }
+            : {}),
+          ...(request.headers["mcp-session-id"]
+            ? { "Mcp-Session-Id": String(request.headers["mcp-session-id"]) }
+            : {}),
+        },
+        ...(!["GET", "HEAD"].includes(request.method ?? "POST")
+          ? { body: Buffer.concat(chunks) }
+          : {}),
+      });
+      response.writeHead(upstream.status, Object.fromEntries(upstream.headers));
+      response.end(Buffer.from(await upstream.arrayBuffer()));
+    } else if (url.pathname === "/metadata") {
+      if (controls.metadataMode === "redirect") {
+        response.writeHead(302, {
+          Location: `${origin}/forbidden-metadata-target`,
+        });
+        response.end();
+        return;
+      }
+      response.end(
+        JSON.stringify({
+          issuer:
+            controls.metadataMode === "issuer" ? `${origin}/foreign` : origin,
+          authorization_endpoint: `${origin}/authorize`,
+          token_endpoint: `${origin}/token`,
+          ...(controls.registrationMode === "unsupported"
+            ? {}
+            : { registration_endpoint: `${origin}/register` }),
+          response_types_supported: ["code"],
+          grant_types_supported: ["authorization_code", "refresh_token"],
+          code_challenge_methods_supported: ["S256"],
+          token_endpoint_auth_methods_supported: [
+            "none",
+            "client_secret_basic",
+            "client_secret_post",
+          ],
+          authorization_response_iss_parameter_supported: controls.iss,
+        }),
+      );
+    } else if (url.pathname === "/resource-metadata") {
+      response.end(
+        JSON.stringify({
+          resource: controls.resource || resource.endpoint,
+          authorization_servers: [origin],
+          scopes_supported: ["read"],
+        }),
+      );
+    } else if (url.pathname === "/authorize") {
+      if (controls.account) {
+        url.searchParams.set("account", controls.account);
+      }
+      const code = randomUUID();
+      codes.set(code, url.searchParams);
+      const redirect = new URL(url.searchParams.get("redirect_uri") ?? "");
+      if (controls.authorizationError) {
+        redirect.searchParams.set("error", controls.authorizationError);
+        redirect.searchParams.set(
+          "error_description",
+          "admin-denial-content-canary",
+        );
+      } else {
+        redirect.searchParams.set("code", code);
+      }
+      redirect.searchParams.set("state", url.searchParams.get("state") ?? "");
+      if (controls.iss) {
+        redirect.searchParams.set("iss", origin);
+      }
+      response.writeHead(302, { Location: redirect.href });
+      response.end();
+    } else if (url.pathname === "/token") {
+      if (controls.tokenMode === "redirect") {
+        response.writeHead(307, {
+          Location: `${origin}/forbidden-token-target`,
+        });
+        response.end();
+        return;
+      }
+      if (controls.tokenMode === "oversize") {
+        response.end(
+          JSON.stringify({
+            access_token: "oversize-secret-canary",
+            token_type: "Bearer",
+            padding: "x".repeat(66_000),
+          }),
+        );
+        return;
+      }
+      if (["invalid", "invalid_client"].includes(controls.tokenMode)) {
+        response.writeHead(400);
+        response.end(
+          JSON.stringify({
+            error:
+              controls.tokenMode === "invalid_client"
+                ? "invalid_client"
+                : "invalid_grant",
+            error_description: "provider-error-secret-canary",
+          }),
+        );
+        return;
+      }
+      let account = "";
+      if (body.get("grant_type") === "authorization_code") {
+        const code = body.get("code") ?? "";
+        const authorization = codes.get(code);
+        codes.delete(code);
+        const challenge = createHash("sha256")
+          .update(body.get("code_verifier") ?? "")
+          .digest("base64url");
+        if (
+          !authorization ||
+          authorization.get("code_challenge") !== challenge ||
+          authorization.get("redirect_uri") !== body.get("redirect_uri") ||
+          authorization.get("resource") !== body.get("resource")
+        ) {
+          response.writeHead(400);
+          response.end('{"error":"invalid_grant"}');
+          return;
+        }
+        account = authorization.get("account") ?? "private";
+      } else {
+        const old = body.get("refresh_token") ?? "";
+        account = refreshTokens.get(old) ?? "";
+        if (!controls.omitRefresh) {
+          refreshTokens.delete(old);
+        }
+        if (!account) {
+          response.writeHead(400);
+          response.end('{"error":"invalid_grant"}');
+          return;
+        }
+      }
+      const refresh = `refresh-${account}-${randomUUID()}${controls.largeRotation && body.get("grant_type") === "refresh_token" ? "x".repeat(3400) : ""}`;
+      refreshTokens.set(refresh, account);
+      if (controls.holdToken) {
+        await new Promise<void>((resolve) => {
+          held.push(resolve);
+        });
+      }
+      if (controls.tokenMode === "lost") {
+        request.socket.destroy();
+        return;
+      }
+      const access = `access-${account}-${body.get("grant_type") === "refresh_token" ? "rotated-" : ""}secret-canary${controls.uniqueTokens ? `-${randomUUID()}` : ""}${controls.largeRotation && body.get("grant_type") === "refresh_token" ? "x".repeat(3400) : ""}`;
+      accessTokens.set(access, account);
+      const tokens = {
+        access_token: access,
+        token_type: "Bearer",
+        ...(controls.omitScope ? {} : { scope: controls.scope }),
+        ...(controls.omitExpiry ? {} : { expires_in: controls.expiresIn }),
+        ...((
+          body.get("grant_type") === "authorization_code"
+            ? !controls.omitInitialRefresh
+            : !controls.omitRefresh
+        )
+          ? { refresh_token: refresh }
+          : {}),
+      };
+      response.end(
+        JSON.stringify(
+          controls.tokenShape === "slack-rfc"
+            ? { ...tokens, ok: true }
+            : controls.tokenShape === "slack-rfc-bot-marker"
+              ? { ...tokens, ok: true, bot_user_id: "U_BOT" }
+              : controls.tokenShape === "slack-rfc-ambiguous"
+                ? { ...tokens, ok: true, authed_user: { id: "U123" } }
+                : controls.tokenShape === "slack"
+                  ? {
+                      ...tokens,
+                      ok: true,
+                      token_type: "user",
+                      scope: undefined,
+                      authed_user: {
+                        id: "U123",
+                        scope: controls.omitScope ? undefined : controls.scope,
+                      },
+                    }
+                  : controls.tokenShape === "slack-nested"
+                    ? {
+                        ok: true,
+                        access_token: "bot-secret-canary",
+                        token_type: "bot",
+                        authed_user: { ...tokens, token_type: "user" },
+                      }
+                    : controls.tokenShape === "slack-bot"
+                      ? { ...tokens, ok: true, token_type: "bot" }
+                      : controls.tokenShape === "slack-error"
+                        ? {
+                            ...tokens,
+                            ok: false,
+                            error: "slack-error-secret-canary",
+                            token_type: "user",
+                          }
+                        : tokens,
+        ),
+      );
+    } else if (url.pathname === "/register") {
+      if (controls.registrationMode === "denied") {
+        response.writeHead(400);
+        response.end(
+          '{"error":"invalid_client_metadata","error_description":"registration-secret-canary"}',
+        );
+        return;
+      }
+      if (controls.registrationMode === "malformed") {
+        response.end(
+          '{"client_id":null,"client_secret":"registration-secret-canary"}',
+        );
+        return;
+      }
+      if (controls.registrationMode === "lost") {
+        request.socket.destroy();
+        return;
+      }
+      const registration = JSON.parse(Buffer.concat(chunks).toString());
+      response.end(
+        JSON.stringify({
+          ...registration,
+          client_id: sameOriginResource
+            ? `registered-client-${randomUUID()}`
+            : "registered-client",
+          ...(controls.registrationMode === "method"
+            ? { token_endpoint_auth_method: "client_secret_basic" }
+            : {}),
+          ...(registration.token_endpoint_auth_method === "none"
+            ? {}
+            : { client_secret: "registered-app-secret-canary" }),
+        }),
+      );
+    } else {
+      response.writeHead(404);
+      response.end("{}");
+    }
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  if (!address || typeof address === "string") {
+    throw new Error("Expected listener");
+  }
+  origin = `http://127.0.0.1:${address.port}`;
+  if (sameOriginResource) {
+    resource.endpoint = `${origin}/mcp`;
+  }
+  const endpoint = (path: string) => {
+    return {
+      url: `${origin}${path}`,
+      network: "internal",
+      allowLoopbackHttp: true,
+    };
+  };
+  return {
+    resource,
+    origin,
+    traffic,
+    accessTokens,
+    controls,
+    revokeAccount(account: string) {
+      for (const [token, owner] of refreshTokens) {
+        if (owner === account) {
+          refreshTokens.delete(token);
+        }
+      }
+      for (const [token, owner] of accessTokens) {
+        if (owner === account) {
+          accessTokens.delete(token);
+        }
+      }
+    },
+    held,
+    release() {
+      for (const release of held.splice(0)) {
+        release();
+      }
+    },
+    setup(account = "private") {
+      return {
+        appId: "controlled-shared-app",
+        issuer: origin,
+        metadataEndpoint: endpoint("/metadata"),
+        resourceMetadataEndpoint: endpoint("/resource-metadata"),
+        authorizationEndpoint: endpoint("/authorize"),
+        tokenEndpoint: endpoint("/token"),
+        clientId: "shared-client",
+        clientAuthMethod: "client_secret_post",
+        clientSecret: "app-secret-canary",
+        scopes: ["read"],
+        authorizationParameters: { account },
+      };
+    },
+    async callback(authorizationUrl: string) {
+      const response = await fetch(authorizationUrl, { redirect: "manual" });
+      return new URL(response.headers.get("location") ?? "");
+    },
+    async close() {
+      this.release();
+      server.closeAllConnections();
+      server.close();
+      await once(server, "close");
+      await resource.close();
+    },
+  };
+}
+
+export async function connectUpstream(
+  installation: Awaited<ReturnType<typeof createInstallation>>,
+  headers: Record<string, string>,
+  upstream: Awaited<ReturnType<typeof upstreamOAuthFixture>>,
+  account: string,
+  settings: Record<string, unknown> = {},
+  oauthSetup: unknown = upstream.setup(account),
+) {
+  const base = `${installation.url}/api/management/v1/connections`;
+  const created = await fetch(base, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      name: account,
+      providerName: "Controlled OAuth",
+      endpoint: upstream.resource.endpoint,
+      network: "internal",
+      allowPlaintextCredentials: true,
+      protocolVersion: "2026-07-28",
+      credential: { type: "oauth" },
+      ...settings,
+    }),
+  });
+  expect(created.status).toBe(200);
+  const connection = await created.json();
+  const configured = await fetch(`${base}/${connection.id}/oauth/setup`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ revision: connection.revision, setup: oauthSetup }),
+  });
+  expect(configured.status).toBe(200);
+  const setup = await configured.json();
+  const started = await fetch(`${base}/${connection.id}/oauth/start`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ revision: setup.revision }),
+  });
+  expect(started.status).toBe(200);
+  const attempt = await started.json();
+  const flowCookie = started.headers
+    .getSetCookie()
+    .map((value) => {
+      return value.split(";")[0];
+    })
+    .join("; ");
+  const callback = await upstream.callback(attempt.authorizationUrl);
+  const boundHeaders = {
+    ...headers,
+    Cookie: `${headers.Cookie}; ${flowCookie}`,
+  };
+  const staged = await fetch(
+    `${callback.origin}${callback.pathname}/complete`,
+    {
+      method: "POST",
+      headers: boundHeaders,
+      body: JSON.stringify({ query: callback.search }),
+    },
+  );
+  expect(staged.status).toBe(200);
+  const preview = await staged.json();
+  const applied = await fetch(`${base}/${connection.id}/oauth/confirm`, {
+    method: "POST",
+    headers: boundHeaders,
+    body: JSON.stringify({
+      attemptId: preview.attemptId,
+      revision: setup.revision,
+      confirmUnverifiedAccount: true,
+    }),
+  });
+  expect(applied.status).toBe(200);
+  const appliedBody = await applied.json();
+  return { ...connection, revision: appliedBody.revision };
+}

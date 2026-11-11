@@ -1,0 +1,27 @@
+{
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "name": "@patchbay/contracts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./upstream-headers": {
+      "types": "./dist/upstream-headers.d.ts",
+      "default": "./dist/upstream-headers.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "biome check src"
+  },
+  "dependencies": {
+    "zod": "4.6.7"
+  }
+}

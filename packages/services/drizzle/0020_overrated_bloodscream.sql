@@ -1,0 +1,1 @@
+ALTER TABLE `installation` ADD `recovery_origin` text;

@@ -2,6 +2,22 @@
 
 The owner approved the 39-issue breakdown and requested publication and a handoff for a new implementation session on 2026-10-23. All issues are published; the application is not yet implemented.
 
+Implementation update (2026-10-23): D1 (#2) is resolved in the [accepted installation contract](installation-contract.md) and [ADR 0012](../adr/0012-installation-key-custody-and-lifecycle.md). T1 (#10) supplies the initial runnable workspace; see its [delivery record](t1-delivery.md) and live issue for current verification/review state. The index and publication status below preserve the original publication snapshot. Continue from live blockers, not that historical state.
+
+D2 (#3) now has a recorded [owner access and remote management contract](owner-access-contract.md) and [ADR 0013](../adr/0013-local-owner-bootstrap-and-separate-management-credentials.md). Consult the live issue for gate state; the contract does not claim owner authentication, local recovery, or remote CLI implementation.
+
+D3 (#4) now has a recorded [consumer OAuth and enrollment contract](consumer-oauth-contract.md) and [ADR 0014](../adr/0014-group-bound-consumer-oauth.md). Consult the live issue for gate state; selected components and public verification expectations do not establish implemented enrollment, client interoperability, or bot continuity.
+
+D4 (#5) now has a recorded [tool discovery, policy, and invocation contract](tool-policy-contract.md) and [ADR 0015](../adr/0015-tool-discovery-and-live-dispatch-policy.md). It settles identity/fingerprints, Owner classification, mode/block precedence, dispatch races, forwarding, and bounded execution, with concrete T7/T8 scenarios. Consult the live issue for gate state; no tool runtime or provider/client acceptance is claimed.
+
+D5 (#6) now has a recorded [upstream profiles contract](upstream-profiles-contract.md) and [ADR 0016](../adr/0016-bounded-upstream-profiles-and-connection-credentials.md). It settles MCP/OpenAPI subsets, Connection credential isolation, owner-bound upstream OAuth, refresh/reconnect, network authority, schema work bounds, and the SDK's final outbound dispatch seam, with T4/T14/T15 fixtures. Its isolated component probe does not implement these features or establish real-provider compatibility. D8 retains required provider routes/prerequisites.
+
+D6 (#7) now has a recorded [catalog data and update trust contract](catalog-contract.md) and [ADR 0017](../adr/0017-authenticated-catalog-data-and-explicit-connection-updates.md). It settles versioned definitions/setup data, explicitly pinned source trust, compatibility, automatic compatible additions, cached offline use, local forks and revision-safe Owner application, with T16/T17/T18 public scenarios. Configured-source fixtures need no public feed; any later official default needs actual publication and authentic trust information. This is a decision, not implemented catalog behavior or provider acceptance.
+
+D7 (#8) now has a recorded [backup and restore contract](backup-restore-contract.md) and [ADR 0018](../adr/0018-restore-with-fresh-local-authority.md). It settles consistent encrypted export, fixed format/KDF/version limits, stopped fresh-directory validation/publication and mandatory authority/provider/catalog repair. Every restore requires fresh local/client authority even at the same origin; ordinary restart retains continuity. Primitive/API probes establish feasibility only. T22/T23 retain implementation/public tests and H5 retains Owner restore acceptance.
+
+D8 (#9) now has a recorded [required provider routes and prerequisites contract](provider-routes-contract.md). It selects bounded release-owned OpenAPI REST projections for Notion internal integrations and Google Gmail/Calendar OAuth, with exact initial read/search operations, app/scope/account prerequisites, resource and grant coupling, refresh/expiry limits and public fixtures. T19/T20/T21 each require OpenAPI T14 (#23); upstream OAuth T15 (#24) is already required through T16 (#25). The route decision needs no new adapter behavior or ADR and establishes no real account/consent evidence; H2/H3 remain required.
+
 ## Read first
 
 1. Root [AGENTS.md](../../AGENTS.md), the [delivery workflow](../agents/workflow.md), and relevant architecture/dashboard/data-access/code-style guides. `CLAUDE.md` links to the same root instructions.

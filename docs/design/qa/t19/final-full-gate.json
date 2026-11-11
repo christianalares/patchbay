@@ -1,0 +1,55 @@
+{
+  "command": "pnpm test",
+  "cwd": "/Users/christian/.codex/worktrees/t19-notion/patchbay",
+  "head": "9e5bf925af80d90bbadde189be1322c22e619950",
+  "started": "2026-10-24T10:19:30.425706+00:00",
+  "finished": "2026-10-24T10:56:48.878684+00:00",
+  "elapsedSeconds": 2238.5410809170003,
+  "exitCode": 0,
+  "state": "complete",
+  "reviewedApplicationAndTestCommit": "72219b42da43c7e66973cced9fcf5dcb084395ac",
+  "runtime": {
+    "passed": 397,
+    "failed": 0,
+    "notionPassed": 10,
+    "playwrightReportedDuration": "36.9m",
+    "turboSuccessfulTasks": 6,
+    "turboTotalTasks": 6,
+    "turboCachedBuildTasks": 5,
+    "testTask": "cache bypass, force executing"
+  },
+  "buildCacheRegression": {
+    "passed": 1,
+    "failed": 0,
+    "cancelled": 0,
+    "skipped": 0,
+    "todo": 0,
+    "coldBuildTasks": {
+      "MISS": 5
+    },
+    "coldBuildPublicOwnerJourney": "passed",
+    "freshInstallBuildTasks": {
+      "HIT": 5
+    },
+    "freshInstallCachedBuildPublicOwnerJourney": "passed",
+    "testDurationMs": 26856.390708,
+    "totalDurationMs": 26907.764625
+  },
+  "originalLog": {
+    "path": "/tmp/patchbay-t19-final-full.log",
+    "bytes": 75602,
+    "sha256": "af8d89f64bd645ae7ea0664decfed9444306e33dcd9a26690fedaad1a07aaae2"
+  },
+  "originalMetadata": {
+    "path": "/tmp/patchbay-t19-final-full.json",
+    "sha256": "5b2432c4812386df258566574f9b54e06e2b84ac43b5a92ce67efe83f4cbadef"
+  },
+  "processAudit": {
+    "path": "/tmp/patchbay-t19-worker-process-audit.json",
+    "recordedAt": "2026-10-24T10:57:13.232146+00:00",
+    "workerOrCacheCwdOrArgvMatches": 0,
+    "ownedRuntimeBuildTestProcesses": 0,
+    "coveredCachePrefix": "patchbay-build-cache-",
+    "scope": "actual argv and lsof cwd; persistent app/editor tooling and unrelated Vitalplus dev jobs preserved"
+  }
+}

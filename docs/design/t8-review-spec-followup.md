@@ -1,0 +1,9 @@
+Actual shell checks confirmed the assigned checkout, clean unchanged HEAD `1ec533aac5ccc2ef6042bd52b59d246dfb8a1da3`, all pinned refs, and a nonempty exact delta from `a4e278a07070215b486c65732e5125a0d728dbec`, containing one fix commit.
+
+Both original P2 findings are addressed. Initial dashboard grants submit the chosen restricted mode atomically. Stable form identities and complete shared-contract values preserve touched/failed input, errors and old revisions through background refresh, including when the final available Connection becomes granted elsewhere. Explicit refresh and each form’s successful submission reset its snapshot. The installed TanStack Form update behavior supports this implementation.
+
+The additional classification overwrite is also addressed: inventory exposes `classificationRevision`; the shared schema requires it; the coordinated service compares and increments it; receipts and UI snapshots carry it. Public test source covers these boundaries and CLI stale-classification rejection.
+
+- **P3 — Top-level CLI help omits the newly required revision.** [v1-spec.md:36](/Users/christian/.codex/worktrees/t8-tool-policies/patchbay/docs/design/v1-spec.md:36) requires CLI equivalents with “helpful interactive guidance and structured output.” [main.ts:99](/Users/christian/.codex/worktrees/t8-tool-policies/patchbay/apps/cli/src/main.ts:99) still advertises classification input as `{definitionFingerprint,observationRevision,classification:"read-only"}`. That shape now fails the strict shared schema because `classificationRevision` is mandatory. Add it to the advertised input shape and inspect-field guidance. The README and command-specific error guidance already include it.
+
+No other missing, incorrect or unrequested behavior found in this delta. Review remained read-only; no tests ran. Full-suite/cache completion and real provider/client/Owner acceptance remain unestablished.

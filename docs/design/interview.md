@@ -234,7 +234,7 @@ These were the questions asked in round 6. Outcomes below record the user's agre
 
 Accepted by the user on 2026-10-23:
 
-29. **Backup and migration:** Include encrypted installation export/import. See [ADR 0008](../adr/0008-encrypted-installation-backups.md). Detailed recovery guarantees and revocation-state handling remain open.
+29. **Backup and migration:** Include encrypted installation export/import. See [ADR 0008](../adr/0008-encrypted-installation-backups.md). The later [D7 contract](backup-restore-contract.md) and [ADR 0018](../adr/0018-restore-with-fresh-local-authority.md) settle recovery guarantees and revocation replay through fresh restore authority; #31/#32 retain implementation/verification.
 30. **Initial adapter scope:** Remote HTTP MCP plus OpenAPI. Local process-based MCP and generic GraphQL can follow unless required by a launch integration. See [ADR 0009](../adr/0009-remote-mcp-and-openapi-initially.md).
 31. **Verified acceptance scenarios:** The user's bank-statements and memories MCPs; independently selectable Notion Private and Notion Work; Gmail and Calendar; consumer authorization in Claude Code, Cursor, Raycast, and ChatGPT; and a bot continuing after restart without another login. Catalog entries alone are not evidence these scenarios work. Each requires actual verification, including provider account eligibility and upstream grant behavior.
 32. **Dashboard information architecture:** Connections grouped by provider, Access Groups, Activity, and Settings. The user explicitly separates accepting this structure from choosing the implementation stack and wants to discuss components, icons, TanStack Start structure, and related conventions.

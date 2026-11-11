@@ -1,0 +1,11 @@
+Same-axis Spec follow-up: **both original P2 findings resolved; zero unresolved or new findings; no unasked scope.**
+
+Verified actual `/bin/zsh` cwd `/Users/christian/.codex/worktrees/t12-consumer-cli/patchbay`, clean `git status --porcelain=v1` before/after, HEAD `6bc2d3c5f4c10611ad7a6793285ddf604ac7d349`, and baseline `ba2b8b9600a00ccd17f14a288ff4fa29d0944517`. Their exact three-dot diff is nonempty: 10 files, 462 additions/84 deletions; the sole commit is `6bc2d3c fix(cli): complete cancellation and erase interrupted profiles (#21)`. Live #21/parent #1 remain OPEN; sole native blocker #16 remains CLOSED.
+
+- **Cancellation resolved.** D3 line 34: “cancel returns access denied through the library.” [consumer-command.ts:173](/Users/christian/.codex/worktrees/t12-consumer-cli/patchbay/apps/cli/src/consumer-command.ts:173) now accepts bounded, unique `error_description`/`error_uri` only on error callbacks, retaining exact Host/path/issuer/state and one-use validation. Their contents are neither displayed nor followed. The accepted denial reaches safe `CONSUMER_ENROLLMENT_DENIED` before any code exchange. The regression drives actual browser Cancel.
+
+- **Temporary custody resolved.** D3 line 116: “Its logout revokes the authorization and deletes the local copy”. [consumer-profile.ts:184](/Users/christian/.codex/worktrees/t12-consumer-cli/patchbay/apps/cli/src/consumer-profile.ts:184) attempts cleanup after write/fsync/close failures. Logout validates exact-profile UUID temporary artifacts as owned regular mode0600/nlink1 files before removing them; sibling/unrelated files remain untouched. Unsafe links fail with explicit incomplete-cleanup guidance and no erasure receipt.
+
+The shared token transformation preserves issuer/type binding and durable-before-use refresh behavior. Existing no-retry, consent, scope, authority and custody obligations remain intact.
+
+The updated delivery record honestly distinguishes actual recoverable EFBIG coverage, the explicit token-bearing crash-artifact fixture, and the separate SIGKILL rotation case. It records 30/30 focused cases; I did not execute them. No files, tracker state, dependencies or runtime were mutated. Final full-suite/cache verification remains pending; #39 acceptance remains separate.
