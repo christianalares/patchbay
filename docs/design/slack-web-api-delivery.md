@@ -54,3 +54,6 @@ authorization in another workspace where the Owner is only a regular member,
 provider refresh after real expiry, and a new real consumer-client acceptance
 remain separate checks; fixtures and the operator read probe do not establish
 those outcomes. No acceptance issue was closed by this delivery.
+
+The subsequent [installation app registration delivery](slack-app-registration-delivery.md)
+replaces repeated Client ID entry with a saved installation default.
