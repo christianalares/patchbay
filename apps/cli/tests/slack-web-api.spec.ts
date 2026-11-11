@@ -399,7 +399,8 @@ test("a local Slack fork cannot inherit the installation app registration", asyn
     const start = await h.request(`connections/${connection.id}/oauth/start`, {
       revision: connection.revision,
     });
-    expect(start.status).toBe(400);
+    expect(start.status).toBe(503);
+    expect(start.body.error.code).toBe("UPSTREAM_OAUTH_SETUP_REQUIRED");
   } finally {
     await h.close();
   }

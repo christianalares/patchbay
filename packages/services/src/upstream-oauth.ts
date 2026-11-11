@@ -815,7 +815,10 @@ export function createUpstreamOAuthService(
         authority.assert();
         const parsed = slackAppRegistrationWriteSchema.safeParse(input);
         if (!parsed.success) {
-          throw oauthInput();
+          throw new OperationError(
+            "INPUT_INVALID",
+            "Enter a valid Slack client ID and the reviewed app revision.",
+          );
         }
         return coordinator.run(() => {
           authority.assert();
