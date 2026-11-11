@@ -21,7 +21,7 @@ const documentation = [
 export const slackDefinition = {
   schemaVersion: 1,
   providerId: "slack",
-  revision: 2,
+  revision: 3,
   name: "Slack",
   summary:
     "Read Slack channels, DMs and threads as the authorizing Slack user. Browser-based user OAuth; no bot or local CLI is needed. Existing browser-session and hosted MCP setups remain available.",

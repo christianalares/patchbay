@@ -20,6 +20,7 @@ export const capabilities = [
   "oauth-code-s256",
   "oauth-resource-uri-v1",
   "oauth-slack-user-v1",
+  "oauth-slack-user-rfc-v1",
 ];
 export function digest(value: string | Buffer) {
   return `sha256:${createHash("sha256").update(value).digest("hex")}`;

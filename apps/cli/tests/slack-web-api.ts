@@ -7,7 +7,7 @@ export async function slackWebApiFixture() {
   const oauth = await upstreamOAuthFixture();
   oauth.controls.scope =
     "channels:read,groups:read,im:read,mpim:read,channels:history,groups:history,im:history,mpim:history,search:read,users:read";
-  oauth.controls.tokenShape = "slack";
+  oauth.controls.tokenShape = "slack-rfc";
   oauth.controls.uniqueTokens = true;
   oauth.controls.iss = false;
   oauth.controls.expiresIn = 120;

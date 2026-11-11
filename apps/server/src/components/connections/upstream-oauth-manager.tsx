@@ -95,7 +95,9 @@ export function UpstreamOAuthManager({
     connection?.catalog?.applied.origin === "bundled" &&
     ["gmail", "calendar"].includes(connection.catalog.applied.providerId);
   const slackApp =
-    !!connection?.catalog && oauthSetup?.tokenResponseProfile === "slack-user";
+    !!connection?.catalog &&
+    (oauthSetup?.tokenResponseProfile === "slack-user" ||
+      oauthSetup?.tokenResponseProfile === "slack-user-rfc");
   const simpleApp = googleApp || slackApp;
   const slackWebApi = slackApp && connection?.adapter === "openapi";
   const appName = slackApp ? "Slack" : "Google";

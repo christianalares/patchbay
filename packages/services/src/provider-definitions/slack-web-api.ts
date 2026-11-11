@@ -99,7 +99,7 @@ function operation(
 export const slackWebApiSetup = {
   id: "web-api",
   profile: "openapi-json-v1",
-  requires: ["openapi-3.1", "oauth-code-s256", "oauth-slack-user-v1"],
+  requires: ["openapi-3.1", "oauth-code-s256", "oauth-slack-user-rfc-v1"],
   target: {
     baseUrl,
     securityScheme: "SlackUserOAuth",
@@ -209,7 +209,7 @@ export const slackWebApiSetup = {
       tokenEndpoint: tokenUrl,
       registration: "preregistered",
       clientAuthMethod: "none",
-      tokenResponseProfile: "slack-user",
+      tokenResponseProfile: "slack-user-rfc",
       scopes,
       authorizationParameters: {},
       ignoredCallbackParameters: [],

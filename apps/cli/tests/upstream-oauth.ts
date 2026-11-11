@@ -223,34 +223,40 @@ export async function upstreamOAuthFixture(sameOriginResource = false) {
       };
       response.end(
         JSON.stringify(
-          controls.tokenShape === "slack"
-            ? {
-                ...tokens,
-                ok: true,
-                token_type: "user",
-                scope: undefined,
-                authed_user: {
-                  id: "U123",
-                  scope: controls.omitScope ? undefined : controls.scope,
-                },
-              }
-            : controls.tokenShape === "slack-nested"
-              ? {
-                  ok: true,
-                  access_token: "bot-secret-canary",
-                  token_type: "bot",
-                  authed_user: { ...tokens, token_type: "user" },
-                }
-              : controls.tokenShape === "slack-bot"
-                ? { ...tokens, ok: true, token_type: "bot" }
-                : controls.tokenShape === "slack-error"
+          controls.tokenShape === "slack-rfc"
+            ? { ...tokens, ok: true }
+            : controls.tokenShape === "slack-rfc-bot-marker"
+              ? { ...tokens, ok: true, bot_user_id: "U_BOT" }
+              : controls.tokenShape === "slack-rfc-ambiguous"
+                ? { ...tokens, ok: true, authed_user: { id: "U123" } }
+                : controls.tokenShape === "slack"
                   ? {
                       ...tokens,
-                      ok: false,
-                      error: "slack-error-secret-canary",
+                      ok: true,
                       token_type: "user",
+                      scope: undefined,
+                      authed_user: {
+                        id: "U123",
+                        scope: controls.omitScope ? undefined : controls.scope,
+                      },
                     }
-                  : tokens,
+                  : controls.tokenShape === "slack-nested"
+                    ? {
+                        ok: true,
+                        access_token: "bot-secret-canary",
+                        token_type: "bot",
+                        authed_user: { ...tokens, token_type: "user" },
+                      }
+                    : controls.tokenShape === "slack-bot"
+                      ? { ...tokens, ok: true, token_type: "bot" }
+                      : controls.tokenShape === "slack-error"
+                        ? {
+                            ...tokens,
+                            ok: false,
+                            error: "slack-error-secret-canary",
+                            token_type: "user",
+                          }
+                        : tokens,
         ),
       );
     } else if (url.pathname === "/register") {

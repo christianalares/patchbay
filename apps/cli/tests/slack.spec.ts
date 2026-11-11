@@ -591,7 +591,15 @@ test("Slack rejects bot and failed grants without replacing the applied user cre
       { ...upstream.setup(), tokenResponseProfile: "slack-user" },
     );
     const base = `${installation.url}/api/management/v1/connections/${connection.id}`;
-    for (const shape of ["slack-bot", "slack-error", "standard", "slack"]) {
+    for (const shape of [
+      "slack-bot",
+      "slack-error",
+      "standard",
+      "slack",
+      "slack-rfc",
+      "slack-rfc-bot-marker",
+      "slack-rfc-ambiguous",
+    ]) {
       upstream.controls.tokenShape = shape;
       upstream.controls.scope = shape === "slack" ? "read,,write" : "read";
       const start = await fetch(`${base}/oauth/start`, {

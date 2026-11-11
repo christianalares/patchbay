@@ -18,7 +18,7 @@ confirms the returned grant. Patchbay exchanges and encrypts tokens on its serve
 Neither a CLI on the browsing computer nor a browser on the server is required.
 
 Use Slack's dedicated `oauth/v2_user/authorize` and `oauth.v2.user.access` flow,
-the `slack-user` token-response profile, and S256 PKCE. Enable Slack's one-way
+the `slack-user-rfc` token-response profile, and S256 PKCE. Enable Slack's one-way
 public-client PKCE setting; the exchange sends the Client ID and verifier without
 a client secret. The generated manifest sets `oauth_config.pkce_enabled` and
 requests token rotation. Slack documents a 30-day refresh-token lifetime for
@@ -69,10 +69,17 @@ local access without uninstalling the Slack app.
 
 ## Compatibility and acceptance
 
-The bundled Slack definition advances to revision 2, retaining `hosted-mcp` as an
+The bundled Slack definition advances to revision 3, retaining `hosted-mcp` as an
 explicit alternative. The selected [browser-session setup](slack-browser-session-contract.md)
 remains available under Other Slack setup methods. Existing Connections retain
 their pinned definitions and credentials; the new default does not migrate them.
+
+The initial revision-2 trial exposed a real response-format mismatch: Slack's
+user-only endpoint returned `ok: true` and top-level `token_type: Bearer`, with
+comma-separated scopes and no `authed_user`. Revision 3 explicitly selects the
+RFC user-only profile and its runtime capability. The legacy profile's stricter
+token-shape rule is preserved. The redacted diagnosis records types and field
+presence only; token values and identity fields are not diagnostic output.
 
 Verify catalog creation and browser setup, public-client exchange without a secret,
 separate workspace grants, restart/refresh, consumer DM/search reads, live policy

@@ -41,7 +41,7 @@ export const upstreamOAuthSetupSchema = z.strictObject({
     "client_secret_post",
   ]),
   scopes: z.array(text.max(256)).max(64),
-  tokenResponseProfile: z.literal("slack-user").optional(),
+  tokenResponseProfile: z.enum(["slack-user", "slack-user-rfc"]).optional(),
   resource: z.url().max(2048).optional(),
   authorizationParameters: z
     .record(

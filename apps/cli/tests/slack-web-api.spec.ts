@@ -48,7 +48,7 @@ test("Slack Web API offers browser-only user authorization for read access acros
         issuer: "https://slack.com",
         pkceS256: true,
         clientAuthMethod: "none",
-        tokenResponseProfile: "slack-user",
+        tokenResponseProfile: "slack-user-rfc",
         authorizationEndpoint: {
           url: "https://slack.com/oauth/v2_user/authorize",
         },
@@ -85,6 +85,7 @@ test("Slack Web API offers browser-only user authorization for read access acros
     const recipe = JSON.parse(fork.definitionJson).setups.find(
       (setup: { id: string }) => setup.id === "web-api",
     );
+    expect(recipe.requires).toContain("oauth-slack-user-rfc-v1");
     expect(Object.keys(recipe.target.document.paths).sort()).toEqual([
       "/auth.test",
       "/conversations.history",
@@ -186,12 +187,14 @@ test("Slack bot-only, missing-scope and denied grants cannot replace a working u
     for (const shape of [
       "slack-bot",
       "slack-error",
+      "slack-rfc-bot-marker",
+      "slack-rfc-ambiguous",
       "missing-scope",
       "denied",
     ]) {
       h.upstream.oauth.controls.tokenShape = shape.startsWith("slack-")
         ? shape
-        : "slack";
+        : "slack-rfc";
       h.upstream.oauth.controls.scope =
         shape === "missing-scope" ? "channels:read" : scope;
       h.upstream.oauth.controls.authorizationError =
