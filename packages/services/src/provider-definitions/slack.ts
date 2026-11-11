@@ -1,4 +1,5 @@
 import type { ProviderDefinition } from "@patchbay/contracts";
+import { slackWebApiSetup } from "./slack-web-api.js";
 
 const documentation = [
   {
@@ -20,12 +21,13 @@ const documentation = [
 export const slackDefinition = {
   schemaVersion: 1,
   providerId: "slack",
-  revision: 1,
+  revision: 2,
   name: "Slack",
   summary:
-    "Search, read and write in Slack as the user who authorizes this Connection.",
+    "Read Slack channels, DMs and threads as the authorizing Slack user. Browser-based user OAuth; no bot or local CLI is needed. Existing browser-session and hosted MCP setups remain available.",
   documentation,
   setups: [
+    slackWebApiSetup,
     {
       id: "hosted-mcp",
       profile: "mcp-http-v1",

@@ -164,7 +164,7 @@ export function SlackBrowserSetup({
             search={{
               origin: "bundled",
               provider: "slack",
-              setup: "hosted-mcp",
+              setup: "web-api",
               method: "oauth",
             }}
           >

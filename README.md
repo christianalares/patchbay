@@ -72,7 +72,7 @@ Install [SlackCLI](https://github.com/shaharia-lab/slackcli) and the complete Pa
 patchbay slack install-helper --url https://patchbay.example
 ```
 
-In Patchbay, choose **Add connection → Slack → Sign in to Slack**. Continue in the Owner setup page, finish normal Slack sign-in in its dedicated browser, and choose one workspace/user. Patchbay verifies and encrypts that session and confirms the Connection automatically. The server can run on another machine; later Slack calls do not need the local computer online. This uses an unofficial browser session, requires no developer app or channel bot, and needs explicit reconnect after session expiry.
+In Patchbay, choose **Add connection → Slack → Other Slack setup methods → Use an existing browser session → Sign in to Slack**. Continue in the Owner setup page, finish normal Slack sign-in in its dedicated browser, and choose one workspace/user. Patchbay verifies and encrypts that session and confirms the Connection automatically. The server can run on another machine; later Slack calls do not need the local computer online. This uses an unofficial browser session, requires no developer app or channel bot, and needs explicit reconnect after session expiry.
 
 Use `--executable /absolute/path/to/slackcli` or `--browser /absolute/path/to/chromium` during helper installation when needed. Keep the release at a stable path; rerun installation after moving it or deliberately replacing the target installation. The launcher accepts only its configured origin and installation identity. On other platforms, `patchbay slack connect --url https://patchbay.example` starts the same browser handoff; `--no-browser` prints its non-secret setup URL. Existing selected-file imports and official Slack app OAuth remain available. See the [local login contract](docs/design/slack-local-login-contract.md) for authority and lifecycle details.
 
@@ -630,16 +630,27 @@ See the [catalog contract](docs/design/catalog-contract.md) and
 
 ### Slack
 
-Choose **Connections → Add connection → Slack**. Create an internal Slack app
-for the intended workspace (or use your own Marketplace-published app), add the
-callback shown in Patchbay and the required **User Token Scopes**, then save its
-client ID and secret. Authorize in your browser and confirm the returned grant.
-The setup help lists scopes, token-rotation prerequisites and official links.
+Choose **Connections → Add connection → Slack** for user-only OAuth through
+Slack's regular Web API. Create a Slack app using the manifest shown in Patchbay,
+register its exact HTTPS callback and enable PKCE. The manifest requests User
+Token Scopes only, with no bot. Save the Client ID, authorize the intended
+workspace/user in your browser, then confirm the returned grant. No client CLI
+or server browser is required.
 
-Slack reads use the authorizing user's access and granted permissions; messages
-and reactions act as that user. Access Groups restrict tools. There is no
-channel allowlist, and public-channel search can include channels the user has
-not joined. See [Slack's MCP documentation](https://docs.slack.dev/ai/slack-mcp-server/)
-and the [implementation evidence](docs/design/slack-integration-delivery.md).
+Register the app in a workspace you control. For other workspaces, enable app
+distribution where Slack permits it; ordinary members can authorize if their
+workspace allows apps, while restricted workspaces may require administrator
+approval. Each workspace/user uses a separate named Connection and grant.
+PKCE apps have a 30-day refresh-token lifetime; reconnect when Slack requires it.
+
+The six tools read identity, channels/DMs, history, threads, search and user info
+as the connected user. Access Groups restrict tools; there is no channel
+allowlist. The setup requests no write permissions. See the
+[Web API contract](docs/design/slack-web-api-contract.md) for scope, rate-limit,
+distribution and real-account acceptance limits.
+
+**Other Slack setup methods** retains existing browser-session imports and the
+hosted MCP alternative. Hosted MCP needs an eligible internal or Marketplace app
+and its client ID/secret. Existing Connections retain their saved setup.
 
 The opt-in real Bank Data check uses an operator-authorized retained installation solely as a read-only source for exact-bound encrypted credentials: `PATCHBAY_REAL_BANK_DATA_DIR="$HOME/.patchbay" pnpm --filter @patchbay/cli test real-bank-data.spec.ts --workers=1`. It creates and disposes a separate controlled installation and enrolled Selected-only consumer, performs safe real reads, and never edits financial records or grants access to existing consumers. Ordinary test runs skip this external prerequisite.

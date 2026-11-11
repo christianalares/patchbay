@@ -45,11 +45,12 @@ Connection and offers sign-in again. Existing manual token Connections retain
 their applied setup; alternate manual recipes remain available through the CLI
 or an explicitly imported custom app.
 
-Slack defaults to the selected browser-session flow in the
-[Slack browser-session contract](../design/slack-browser-session-contract.md).
-Keep official Slack app OAuth available as an alternate setup. Its hosted MCP
-setup shows the callback and accepts client ID/secret through the shared OAuth
-app form. Channel access follows Slack permissions; Access Groups select tools.
+Slack defaults to the browser-only user OAuth flow in the
+[Slack Web API contract](../design/slack-web-api-contract.md). Show the callback,
+user-only app manifest and Client ID form without a client secret for PKCE apps.
+Keep the browser-session and hosted MCP setups as explicit alternatives; hosted
+MCP retains its client ID/secret form. Channel access follows Slack permissions;
+Access Groups select tools.
 
 ## Components and styling
 

@@ -1,0 +1,96 @@
+# Slack Web API user OAuth
+
+Accepted implementation scope, 2026-11-11. After discussing the limits on community
+workspaces, the Owner asked to try user OAuth. This supersedes the earlier
+no-app-grant requirement in the [authorization research](slack-authorization-research.md).
+It extends the user OAuth integration in [#50](https://github.com/christianalares/patchbay/issues/50),
+using the existing public-installation, controlled-upstream and browser test seam.
+The selected default is recorded in [ADR 0025](../adr/0025-slack-web-api-user-oauth.md).
+
+## Setup and authority
+
+The installation operator registers one Slack app through Slack's website,
+without a bot feature or Bot Token Scopes. Each Connection stores its own app
+configuration and user grant. The Owner opens Add connection → Slack, creates a
+named Connection, registers its exact displayed HTTPS callback, saves the Client
+ID, authorizes the intended workspace/user in that browser, and explicitly
+confirms the returned grant. Patchbay exchanges and encrypts tokens on its server.
+Neither a CLI on the browsing computer nor a browser on the server is required.
+
+Use Slack's dedicated `oauth/v2_user/authorize` and `oauth.v2.user.access` flow,
+the `slack-user` token-response profile, and S256 PKCE. Enable Slack's one-way
+public-client PKCE setting; the exchange sends the Client ID and verifier without
+a client secret. The generated manifest sets `oauth_config.pkce_enabled` and
+requests token rotation. Slack documents a 30-day refresh-token lifetime for
+PKCE apps; reconnect remains necessary when Slack expires or revokes access.
+User-token normalization, browser/state binding, explicit confirmation, missing
+scope rejection, encrypted custody, refresh fencing and disconnect behavior use
+the [upstream profiles contract](upstream-profiles-contract.md).
+
+An app grant remains required in each workspace. A regular member can authorize
+where workspace policy permits; app restrictions or required administrator
+approval can prevent this. An operator can register the app in a workspace they
+control and activate unlisted distribution for testing/pilots in other workspaces,
+subject to Slack's distribution rules. This regular Web API route does not inherit
+Slack hosted MCP's internal/Marketplace-only eligibility. No shared Patchbay app
+broker, Marketplace publication, approval bypass or infrastructure service is in scope.
+
+## Read projection
+
+The `web-api` setup pins `https://slack.com/api` and six GET methods:
+
+- `auth.test`: explicitly verify the connected user/workspace.
+- `conversations.list`: list accessible conversations, including DMs when requested.
+- `conversations.history`: read a channel or DM page.
+- `conversations.replies`: read a thread page.
+- `search.messages`: search as the connected user.
+- `users.info`: read basic user information.
+
+The exact user scopes are `channels:read`, `groups:read`, `im:read`, `mpim:read`,
+`channels:history`, `groups:history`, `im:history`, `mpim:history`, `search:read`
+and `users:read`. No write method, bot scope, channel join, mark-read operation,
+automatic pagination, retry or upstream executable definition is introduced.
+Paging and searches are explicit bounded arguments. Slack may impose stricter
+rate limits or method restrictions for the app's distribution class.
+
+Slack's HTTP-200 `ok:false` JSON envelopes remain explicit results; tools explain
+that callers must inspect `ok` and `error`. Transport failures remain sanitized
+errors and are not retried. This slice does not add automatic reauthentication
+classification for every Slack error envelope. Labels are Owner notes, not
+verified identity claims; identity checks are explicit API calls after consent.
+
+Access follows the authorizing user's Slack permissions and scopes, including
+eligible private conversations and DMs; a grant is not limited to one channel.
+Access Groups select tools, not channels or search terms. Read-only classification
+still requires Owner review under the [tool policy contract](tool-policy-contract.md).
+Separate Connections keep separate local credentials but do not promise that
+Slack independently revokes grants for the same app/user. Disconnect removes
+local access without uninstalling the Slack app.
+
+## Compatibility and acceptance
+
+The bundled Slack definition advances to revision 2, retaining `hosted-mcp` as an
+explicit alternative. The selected [browser-session setup](slack-browser-session-contract.md)
+remains available under Other Slack setup methods. Existing Connections retain
+their pinned definitions and credentials; the new default does not migrate them.
+
+Verify catalog creation and browser setup, public-client exchange without a secret,
+separate workspace grants, restart/refresh, consumer DM/search reads, live policy
+removal, rejected bot-only/failed/missing-scope/denied reconnects, explicit API error
+envelopes, and one request on transport/rate-limit failures through public seams.
+Retain private-client OAuth form regression coverage for hosted MCP and Google.
+
+Synthetic provider fixtures do not establish real Slack consent, actual community
+workspace eligibility or endpoint reachability. A real attempt must separately
+confirm app manifest acceptance, browser callback, explicit grant confirmation,
+identity, safe channel/DM reads and another workspace where policy permits.
+
+## Official references checked 2026-11-11
+
+- [User OAuth](https://docs.slack.dev/authentication/installing-with-oauth/)
+- [User token exchange](https://docs.slack.dev/reference/methods/oauth.v2.user.access/)
+- [PKCE and refresh lifetime](https://docs.slack.dev/authentication/using-pkce/)
+- [App distribution](https://docs.slack.dev/app-management/distribution/)
+- [Member app approval](https://slack.com/help/articles/202035138-Add-apps-to-your-Slack-workspace)
+- [Conversation history access](https://docs.slack.dev/reference/methods/conversations.history/)
+- [Search messages](https://docs.slack.dev/reference/methods/search.messages/)

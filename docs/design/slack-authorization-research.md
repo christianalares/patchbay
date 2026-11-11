@@ -1,5 +1,11 @@
 # Slack authorization research
 
+Update, 2026-11-11: after clarifying member and administrator approval limits,
+the Owner accepted trying user OAuth. The [Slack Web API contract](slack-web-api-contract.md)
+now selects regular Web API reads with an operator-owned app and optional unlisted
+distribution. The earlier no-app-grant requirement and hosted-browser proposal
+below are preserved as discussion history, not the current implementation scope.
+
 Implementation clarification, 2026-11-09: the Owner explicitly answered
 **“No—there must be no Slack app grant or installation.”** This adds the
 stronger condition discussed below. The user-only OAuth route therefore does

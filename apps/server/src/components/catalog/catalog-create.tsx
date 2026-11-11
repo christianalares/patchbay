@@ -1,6 +1,6 @@
 import { canAutomaticallyConfigureOAuth } from "@patchbay/contracts";
 import { useMutation } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { mutationOptions } from "../../mutations";
 import type { QueryOutput } from "../../queries";
 import { CatalogCreateForm } from "../forms/catalog-create-form";
@@ -74,6 +74,41 @@ export function CatalogCreate({
           ))}
         </aside>
       )}
+      {simple &&
+        provider.origin === "bundled" &&
+        provider.providerId === "slack" && (
+          <details className="space-y-3 text-sm">
+            <summary className="cursor-pointer">
+              Other Slack setup methods
+            </summary>
+            <Link
+              className="block underline"
+              to="/connections/new/app"
+              search={{
+                origin: "bundled",
+                provider: "slack",
+                setup: "web-api",
+                method: "browser",
+              }}
+            >
+              Use an existing browser session
+            </Link>
+            {setupId !== "hosted-mcp" && (
+              <Link
+                className="block underline"
+                to="/connections/new/app"
+                search={{
+                  origin: "bundled",
+                  provider: "slack",
+                  setup: "hosted-mcp",
+                  method: "oauth",
+                }}
+              >
+                Use Slack hosted MCP
+              </Link>
+            )}
+          </details>
+        )}
 
       {simple &&
         provider.providerId === "notion" &&

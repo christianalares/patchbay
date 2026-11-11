@@ -10,7 +10,7 @@ export const Route = createFileRoute("/_protected/connections/new/app/")({
     origin: z.string().max(128),
     provider: z.string().max(128),
     setup: z.string().max(128),
-    method: z.literal("oauth").optional(),
+    method: z.enum(["oauth", "browser"]).optional(),
   }),
   component: Screen,
 });
@@ -20,7 +20,7 @@ function Screen() {
   if (
     search.origin === "bundled" &&
     search.provider === "slack" &&
-    search.method !== "oauth"
+    search.method === "browser"
   ) {
     return (
       <main>

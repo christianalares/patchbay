@@ -147,6 +147,9 @@ export const inputValidators = {
     oauthAppForm: upstreamOAuthConfigureSchema.shape.setup
       .pick({ clientId: true, clientSecret: true })
       .required(),
+    oauthPublicAppForm: upstreamOAuthConfigureSchema.shape.setup
+      .pick({ clientId: true })
+      .required(),
     oauthForm: upstreamOAuthFormSchema,
     configureOAuth: upstreamOAuthConfigureSchema,
     create: connectionSettingsSchema,

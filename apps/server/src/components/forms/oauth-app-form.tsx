@@ -4,11 +4,13 @@ import { FieldError, FieldGroup } from "../ui/field";
 import { OwnerInput } from "./owner-input";
 
 const schema = inputValidators.connections.oauthAppForm;
+const publicSchema = inputValidators.connections.oauthPublicAppForm;
 
 export function OAuthAppForm({
   id,
   clientId,
   providerName,
+  publicClient = false,
   pending,
   error,
   onSubmit,
@@ -16,13 +18,14 @@ export function OAuthAppForm({
   id: string;
   clientId: string;
   providerName: string;
+  publicClient?: boolean;
   pending: boolean;
   error: string | undefined;
-  onSubmit: (input: typeof schema._input) => void;
+  onSubmit: (input: typeof schema._input | typeof publicSchema._input) => void;
 }) {
   const form = useForm({
-    defaultValues: { clientId, clientSecret: "" },
-    validators: { onSubmit: schema },
+    defaultValues: { clientId, ...(!publicClient ? { clientSecret: "" } : {}) },
+    validators: { onSubmit: publicClient ? publicSchema : schema },
     onSubmit: ({ value }) => onSubmit(value),
   });
   return (
@@ -38,6 +41,9 @@ export function OAuthAppForm({
     >
       <FieldGroup>
         {(["clientId", "clientSecret"] as const).map((name) => {
+          if (publicClient && name === "clientSecret") {
+            return null;
+          }
           return (
             <form.Field key={name} name={name}>
               {(field) => {
@@ -51,7 +57,7 @@ export function OAuthAppForm({
                     }
                     type={name === "clientSecret" ? "password" : "text"}
                     autoComplete="off"
-                    value={field.state.value}
+                    value={field.state.value ?? ""}
                     onChange={field.handleChange}
                     onBlur={field.handleBlur}
                     errors={field.state.meta.errors}

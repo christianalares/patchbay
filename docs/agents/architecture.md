@@ -24,7 +24,7 @@ The [upstream profiles contract](../design/upstream-profiles-contract.md) is aut
 
 The [required provider routes contract](../design/provider-routes-contract.md) selects Notion's hosted MCP OAuth default, the retained manual Notion REST setup, and the bounded Google REST definitions, with their app/resource prerequisites and separate fixture/real-account evidence. Catalog presence does not establish account eligibility or consent.
 
-The [Slack browser-session contract](../design/slack-browser-session-contract.md) owns selected SlackCLI import, session custody, fixed tools and reconnect behavior. Its [local login handoff](../design/slack-local-login-contract.md) keeps optional client-side capture separate from Owner and consumer authority.
+The [Slack Web API contract](../design/slack-web-api-contract.md) selects the default user-only OAuth read projection and its app/distribution prerequisites. The alternate [Slack browser-session contract](../design/slack-browser-session-contract.md) owns selected SlackCLI import, session custody, fixed tools and reconnect behavior. Its [local login handoff](../design/slack-local-login-contract.md) keeps optional client-side capture separate from Owner and consumer authority.
 
 ## Organize by responsibility
 

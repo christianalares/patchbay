@@ -6,7 +6,7 @@ import { browserHeaders, identifier, issue } from "./management.js";
 import { updateRpc } from "./provider-updates.js";
 import { slackHarness } from "./slack-session.js";
 
-test("Slack's default setup imports one explicit private CLI profile without app registration", async ({
+test("Slack's alternate browser setup imports one explicit private CLI profile without app registration", async ({
   installation,
   page,
 }, testInfo) => {
@@ -40,6 +40,13 @@ test("Slack's default setup imports one explicit private CLI profile without app
     );
     await page.goto(`${installation.url}/connections/new`);
     await page.getByRole("link", { name: "Slack", exact: true }).click();
+    await page.getByText("Other Slack setup methods", { exact: true }).click();
+    await page
+      .getByRole("link", {
+        name: "Use an existing browser session",
+        exact: true,
+      })
+      .click();
     await expect(
       page.getByRole("heading", { name: "Connect Slack", exact: true }),
     ).toBeVisible();

@@ -20,6 +20,7 @@ import {
 import { Button } from "../ui/button";
 import { GoogleAppHelp } from "./google-app-help";
 import { OAuthGuidance } from "./oauth-guidance";
+import { SlackAppHelp } from "./slack-app-help";
 
 function RefreshAvailability({ available }: { available: boolean }) {
   return (
@@ -92,6 +93,7 @@ export function UpstreamOAuthManager({
   const slackApp =
     !!connection?.catalog && oauthSetup?.tokenResponseProfile === "slack-user";
   const simpleApp = googleApp || slackApp;
+  const slackWebApi = slackApp && connection?.adapter === "openapi";
   const appName = slackApp ? "Slack" : "Google";
   const preview = previewQuery.data;
   const pending =
@@ -221,9 +223,21 @@ export function UpstreamOAuthManager({
           {simpleApp && (
             <>
               {googleApp && <GoogleAppHelp />}
+              {slackWebApi && (
+                <SlackAppHelp
+                  callback={
+                    setup.callback ??
+                    guidanceQuery.data?.saved?.callback ??
+                    guidanceQuery.data?.applied?.callback
+                  }
+                  scopes={oauthSetup?.scopes ?? []}
+                />
+              )}
               <p className="text-sm">
                 {slackApp
-                  ? "Create an internal Slack app, add the required User Token Scopes, and register this redirect URL:"
+                  ? slackWebApi
+                    ? "Register this exact redirect URL in your Slack app:"
+                    : "Create an internal Slack app, add the required User Token Scopes, and register this redirect URL:"
                   : "Create a web application in Google Cloud and add this redirect URL:"}
               </p>
               <p className="break-all rounded border p-3 text-sm">
@@ -235,6 +249,7 @@ export function UpstreamOAuthManager({
                 key={formVersion}
                 id="oauth-app-setup"
                 providerName={appName}
+                publicClient={oauthSetup?.clientAuthMethod === "none"}
                 clientId={configurationDraft.current?.clientId ?? ""}
                 pending={pending}
                 error={configureMutation.error?.message}

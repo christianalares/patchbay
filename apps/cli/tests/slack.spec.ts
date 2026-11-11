@@ -36,8 +36,9 @@ test("Slack is offered as a user OAuth app with an explicit source-access explan
     );
     await page.goto(`${installation.url}/connections/new`);
     await page.getByRole("link", { name: "Slack", exact: true }).click();
+    await page.getByText("Other Slack setup methods", { exact: true }).click();
     await page
-      .getByRole("link", { name: "Use Slack app OAuth", exact: true })
+      .getByRole("link", { name: "Use Slack hosted MCP", exact: true })
       .click();
     await expect(page.getByRole("main")).toContainText(
       "authorizing Slack user",
@@ -60,7 +61,9 @@ test("Slack is offered as a user OAuth app with an explicit source-access explan
     const definition = providerDefinitionSchema.parse(
       JSON.parse(fork.definitionJson),
     );
-    const releasedSetup = definition.setups[0];
+    const releasedSetup = definition.setups.find(
+      (setup) => setup.id === "hosted-mcp",
+    );
     if (!releasedSetup) {
       throw new Error("Missing Slack recipe");
     }
@@ -148,7 +151,7 @@ test("Slack's catalog recipe accepts app credentials and completes explicit brow
     const definition = providerDefinitionSchema.parse(
       JSON.parse(fork.definitionJson),
     );
-    const recipe = definition.setups[0];
+    const recipe = definition.setups.find((setup) => setup.id === "hosted-mcp");
     if (
       !recipe ||
       !("url" in recipe.target) ||

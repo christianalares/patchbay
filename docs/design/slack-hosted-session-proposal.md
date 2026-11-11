@@ -1,5 +1,9 @@
 # Slack sign-in inside a hosted Patchbay dashboard
 
+Not selected, 2026-11-11: the Owner accepted trying workspace app authorization.
+The [Slack Web API contract](slack-web-api-contract.md) implements remote browser
+OAuth without a server browser; the proposal below remains historical.
+
 Status: proposal, 2026-11-09. No production implementation or Slack account
 acceptance is claimed. This follows the Owner's explicit clarification that
 there must be no Slack app grant or workspace app installation, in addition to

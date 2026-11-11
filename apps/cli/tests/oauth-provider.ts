@@ -18,7 +18,7 @@ const itemsSchema = z.array(
     definitionFingerprint: z.string(),
   }),
 );
-export async function googleProviderHarness<
+export async function oauthProviderHarness<
   T extends {
     oauth: Awaited<ReturnType<typeof upstreamOAuthFixture>>;
     endpoint: string;
@@ -101,10 +101,10 @@ export async function googleProviderHarness<
     .looseObject({
       flows: z.object({ authorizationCode: z.record(z.string(), z.unknown()) }),
     })
-    .parse(schemes.GoogleOAuth);
+    .parse(schemes[setup.target.securityScheme]);
   scheme.flows.authorizationCode.authorizationUrl = `${upstream.oauth.origin}/authorize`;
   scheme.flows.authorizationCode.tokenUrl = `${upstream.oauth.origin}/token`;
-  schemes.GoogleOAuth = scheme;
+  schemes[setup.target.securityScheme] = scheme;
   setup.target.document.components = { securitySchemes: schemes };
   setup.authentication.setup.issuer = upstream.oauth.origin;
   setup.authentication.setup.metadataEndpoint = `${upstream.oauth.origin}/metadata`;
@@ -120,6 +120,7 @@ export async function googleProviderHarness<
   if (!publicSetup) {
     throw new Error("Missing OAuth setup");
   }
+  const setupId = setup.id;
   const endpoint = (path: string) => {
     return {
       url: `${upstream.oauth.origin}${path}`,
@@ -133,7 +134,9 @@ export async function googleProviderHarness<
     authorizationEndpoint: endpoint("/authorize"),
     tokenEndpoint: endpoint("/token"),
     clientId: "shared-client",
-    clientSecret: `${providerId}-app-secret-canary`,
+    ...(publicSetup.clientAuthMethod === "none"
+      ? {}
+      : { clientSecret: `${providerId}-app-secret-canary` }),
   };
   async function create(connectionName = `${name} Work`) {
     const input = {
@@ -141,7 +144,7 @@ export async function googleProviderHarness<
       providerId: provider.providerId,
       revision: provider.revision,
       digest: provider.digest,
-      setupId: "rest",
+      setupId,
       name: connectionName,
       account: "unverified fixture account",
       resource,
