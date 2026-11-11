@@ -20,7 +20,8 @@ export function createUpstreamOAuthAdapter(
       true,
     );
     const input = await jsonInput(c.req.raw);
-    return c.json(await lifecycle.saveAppRegistration(authority, input));
+    const registration = await lifecycle.saveAppRegistration(authority, input);
+    return c.json(registration);
   });
   app.get("/api/upstream/oauth/callback/:binding", (c) => {
     owner.assertRequestHost(c.req.raw.headers);

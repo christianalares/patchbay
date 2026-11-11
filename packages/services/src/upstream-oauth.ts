@@ -280,6 +280,17 @@ export function createUpstreamOAuthService(
         })
       : null;
   }
+  function assertAppRevision(
+    authority: OwnerAuthority,
+    revision: number | undefined,
+  ) {
+    if (appRegistration(authority)?.revision !== revision) {
+      throw new OperationError(
+        "CONNECTION_CHANGED",
+        "The installation Slack app changed. Refresh before authorizing this Connection.",
+      );
+    }
+  }
   function status(authority: OwnerAuthority, id: string, origin: string) {
     authority.assert();
     const saved = selected(id);
@@ -503,11 +514,15 @@ export function createUpstreamOAuthService(
     setup: typeof upstreamOAuthSetupSchema._output,
     origin: string,
     dev: boolean,
+    appRegistrationRevision?: number,
   ) {
     const saved = selected(id, revision);
     const assertCurrent = () => {
       authority.assert();
       selected(id, revision);
+      if (appRegistrationRevision !== undefined) {
+        assertAppRevision(authority, appRegistrationRevision);
+      }
     };
     const prepared = await prepareConfiguration(
       saved,
@@ -1051,14 +1066,8 @@ export function createUpstreamOAuthService(
           const registration = installationSlackSetup(selectedConnection)
             ? appRegistration(authority)
             : null;
-          if (
-            registration &&
-            parsed.data.appRegistrationRevision !== registration.revision
-          ) {
-            throw new OperationError(
-              "CONNECTION_CHANGED",
-              "The installation Slack app changed. Refresh before authorizing this Connection.",
-            );
+          if (registration) {
+            assertAppRevision(authority, parsed.data.appRegistrationRevision);
           }
           if (
             registration ||
@@ -1100,6 +1109,7 @@ export function createUpstreamOAuthService(
               setup,
               origin,
               dev,
+              registration?.revision,
             );
             revision = configuredStatus.revision;
             selectedConnection = selected(id, revision);
