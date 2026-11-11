@@ -1,3 +1,5 @@
 # Bind consumer OAuth grants to one Access Group
 
 Use a same-process `oidc-provider` authorization server with durable SQLite/Drizzle protocol storage and Patchbay-owned group enrollment interactions, separate from Better Auth owner authentication; each completed enrollment creates a fresh Client Authorization for one group's public MCP resource URL. Prefer maintained protocol machinery over frozen MCP authorization-server helpers or a second user-account system, accepting a bounded dynamic-registration/pre-registration profile while the library's experimental CIMD draft differs from MCP's specified draft. The [D3 contract](../design/consumer-oauth-contract.md) records browser binding, continuing-delegation consent, credentials, expiry, revocation, transport limits, and public verification expectations; selection is not implementation or real-client evidence.
+
+[ADR 0024](0024-restricted-public-consumer-ingress.md) extends the original single-origin boundary with an optional explicitly configured restricted public ingress; each ingress retains an exact issuer/resource namespace and shared live installation policy.

@@ -1,4 +1,5 @@
 import type { Installation } from "@patchbay/services";
+import type { readConfiguration } from "../runtime/configuration";
 import type { OwnerAdapter } from "../runtime/owner-adapter";
 
 declare module "@tanstack/react-router" {
@@ -10,6 +11,9 @@ declare module "@tanstack/react-router" {
         peer: string;
         origin: string;
         consumerOrigin: string;
+        publicConsumer: Awaited<
+          ReturnType<typeof readConfiguration>
+        >["publicIngress"];
         upstreamOAuthDevelopment: boolean;
       };
     };

@@ -8,10 +8,12 @@ import * as consumer from "./consumer";
 import { status } from "./installation";
 import * as management from "./management";
 import { current } from "./owner";
+import * as slackLogin from "./slack-login";
 import * as toolPolicies from "./tool-policies";
 import * as upstreamOAuth from "./upstream-oauth";
 
 export const queryOptions = {
+  slackLogin,
   backup,
   catalog,
   upstreamOAuth,
@@ -25,6 +27,7 @@ export const queryOptions = {
   owner: { current },
 };
 export type QueryInput = {
+  slackLogin: { status: Parameters<typeof slackLogin.status> };
   backup: { status: Parameters<typeof backup.status> };
   catalog: {
     browse: Parameters<typeof catalog.browse>;
@@ -52,6 +55,11 @@ export type QueryInput = {
   owner: { current: Parameters<typeof current> };
 };
 export type QueryOutput = {
+  slackLogin: {
+    status: ReturnType<
+      typeof slackLogin.status
+    >["queryKey"][typeof dataTagSymbol];
+  };
   backup: {
     status: ReturnType<typeof backup.status>["queryKey"][typeof dataTagSymbol];
   };
@@ -97,6 +105,9 @@ export type QueryOutput = {
     list: ReturnType<typeof management.list>["queryKey"][typeof dataTagSymbol];
   };
   connections: {
+    slackCliProfiles: ReturnType<
+      typeof connections.slackCliProfiles
+    >["queryKey"][typeof dataTagSymbol];
     oauthStatus: ReturnType<
       typeof connections.oauthStatus
     >["queryKey"][typeof dataTagSymbol];

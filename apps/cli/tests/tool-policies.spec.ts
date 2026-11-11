@@ -1,6 +1,10 @@
 import { readFile, rm, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import type { Installation } from "@patchbay/services";
 import type { Page } from "@playwright/test";
+
+type PolicyInventory = ReturnType<Installation["toolPolicies"]["inventory"]>;
+
 import { controlledClient } from "./consumer-client.js";
 import { consumerInstallation } from "./consumer-installation.js";
 import { expect, test } from "./installation.js";
@@ -594,100 +598,123 @@ test("dashboard edits effective policies and retains failed stale form input", a
     await page
       .getByRole("link", { name: "Manage Work tools", exact: true })
       .click();
-    const dialog = page.getByRole("main").last();
+    const screen = page.getByRole("main").last();
     await expect(
-      dialog.getByRole("heading", { name: "Tool policy", exact: true }),
+      screen.getByRole("heading", { name: "Tool permissions", exact: true }),
     ).toBeVisible();
+    const row = page.getByRole("row", { name: "search", exact: true });
+    await expect(
+      row.getByText("Allowed by All tools", { exact: true }),
+    ).toBeVisible();
+    await expect(row.getByText("Unreviewed", { exact: true })).toBeVisible();
+    await expect(
+      row.getByRole("checkbox", { name: "Include search", exact: true }),
+    ).toHaveCount(0);
     await page
       .getByRole("radio", { name: "Selected tools", exact: true })
       .click();
-    await dialog
-      .getByRole("button", { name: "Save access mode", exact: true })
-      .click();
-    const tool = dialog.getByRole("region", { name: "search", exact: true });
-    await expect(
-      tool.getByText("Denied · not-selected", { exact: true }),
-    ).toBeVisible();
-    await tool
-      .getByRole("checkbox", { name: "Select / allow", exact: true })
+    await page
+      .getByRole("checkbox", { name: "Include search", exact: true })
       .check();
-    await tool
-      .getByRole("button", { name: "Save tool rules", exact: true })
+    // Both changes are staged together, without an intermediate All-tools grant.
+    await expect(
+      row.getByText("Allowed by All tools", { exact: true }),
+    ).toBeVisible();
+    await page
+      .getByRole("button", { name: "Save changes", exact: true })
       .click();
     await expect(
-      tool.getByText("Allowed · selected", { exact: true }),
+      row.getByText("Selected for this group", { exact: true }),
     ).toBeVisible();
-    await tool.getByLabel("Owner classification", { exact: true }).click();
+    await row.getByRole("link", { name: "Review search", exact: true }).click();
+    const review = page.getByRole("region", { name: "search", exact: true });
+    await expect(
+      page.getByText(
+        "Review what this tool can do. This classification applies to this Connection across all Access Groups.",
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await review.getByLabel("Reviewed effect", { exact: true }).click();
     await page.getByRole("option", { name: "Read-only", exact: true }).click();
-    await tool
+    await review
       .getByRole("button", { name: "Save classification", exact: true })
       .click();
     await expect(
-      tool.getByText("read-only · owner", { exact: true }),
+      review.getByText("Read-only", { exact: true }).first(),
     ).toBeVisible();
-    await tool.getByRole("checkbox", { name: "Block", exact: true }).check();
-    const changed = await h.mode("all");
-    expect(changed.status).toBe(200);
-    await tool
-      .getByRole("button", { name: "Save tool rules", exact: true })
+    await page
+      .getByRole("link", { name: "Back to group permissions", exact: false })
       .click();
-    await expect(tool.getByRole("alert")).toContainText("Refresh");
+    await expect(row.getByText("Read-only", { exact: true })).toBeVisible();
+    await row.getByLabel("Group rule for search", { exact: true }).click();
+    await page.getByRole("option", { name: "Block", exact: true }).click();
+    expect((await h.mode("all")).status).toBe(200);
+    await page
+      .getByRole("button", { name: "Save changes", exact: true })
+      .click();
+    await expect(screen.getByRole("alert")).toContainText("Refresh");
     await expect(
-      tool.getByRole("checkbox", { name: "Block", exact: true }),
+      row.getByLabel("Group rule for search", { exact: true }),
+    ).toContainText("Block");
+    await expect(
+      row.getByRole("checkbox", { name: "Include search", exact: true }),
     ).toBeChecked();
+    await page.evaluate(() =>
+      window.dispatchEvent(new Event("visibilitychange")),
+    );
     await expect(
-      tool.getByRole("checkbox", { name: "Select / allow", exact: true }),
-    ).toBeChecked();
-    await page.evaluate(() => {
-      window.dispatchEvent(new Event("visibilitychange"));
-    });
-    await expect(
-      tool.getByText("Allowed · all-tools", { exact: true }),
+      row.getByText("Allowed by All tools", { exact: true }),
     ).toBeVisible();
-    await expect(tool.getByRole("alert")).toContainText("Refresh");
+    await expect(screen.getByRole("alert")).toContainText("Refresh");
     await expect(
-      tool.getByRole("checkbox", { name: "Block", exact: true }),
-    ).toBeChecked();
+      row.getByLabel("Group rule for search", { exact: true }),
+    ).toContainText("Block");
     await expect(
-      tool.getByRole("checkbox", { name: "Select / allow", exact: true }),
+      row.getByRole("checkbox", { name: "Include search", exact: true }),
     ).toBeChecked();
-    await tool
-      .getByRole("button", { name: "Save tool rules", exact: true })
+    await page
+      .getByRole("button", { name: "Save changes", exact: true })
       .click();
-    await expect(tool.getByRole("alert")).toContainText("Refresh");
-    const retainedPolicy = await policyControls(h).inventory();
-    expect(retainedPolicy.tools[0].blocked).toBe(false);
-    await dialog
+    await expect(screen.getByRole("alert")).toContainText("Refresh");
+    expect((await policyControls(h).inventory()).tools[0].blocked).toBe(false);
+    await page
       .getByRole("button", {
         name: "Refresh definitions and policy",
         exact: true,
       })
       .click();
     await expect(
-      tool.getByRole("checkbox", { name: "Block", exact: true }),
-    ).not.toBeChecked();
+      row.getByLabel("Group rule for search", { exact: true }),
+    ).toContainText("Use group rule");
     await expect(
-      tool.getByText("Allowed · all-tools", { exact: true }),
-    ).toBeVisible();
-    await tool.getByRole("checkbox", { name: "Block", exact: true }).check();
-    await tool
-      .getByRole("button", { name: "Save tool rules", exact: true })
+      row.getByRole("checkbox", { name: "Include search", exact: true }),
+    ).toHaveCount(0);
+    await row.getByLabel("Group rule for search", { exact: true }).click();
+    await page.getByRole("option", { name: "Block", exact: true }).click();
+    await page
+      .getByRole("button", { name: "Save changes", exact: true })
       .click();
     await expect(
-      tool.getByText("Denied · blocked", { exact: true }),
+      row.getByText("Blocked for this group", { exact: true }),
     ).toBeVisible();
-    await dialog
-      .getByRole("heading", { name: "Tool policy", exact: true })
+    await page
+      .getByRole("heading", { name: "Tool permissions", exact: true })
       .scrollIntoViewIfNeeded();
     await page.screenshot({
-      path: testInfo.outputPath("t8-policy-desktop.png"),
+      path: testInfo.outputPath("tool-policy-desktop.png"),
+      fullPage: true,
     });
     await page.setViewportSize({ width: 390, height: 844 });
-    await expect(dialog).toBeVisible();
-    await tool.scrollIntoViewIfNeeded();
+    await expect(screen).toBeVisible();
     await page.screenshot({
-      path: testInfo.outputPath("t8-policy-mobile.png"),
+      path: testInfo.outputPath("tool-policy-mobile.png"),
+      fullPage: true,
     });
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      ),
+    ).toBe(true);
     const denied = await h.call();
     expect(denied.error?.data.code).toBe("TOOL_UNAVAILABLE");
     expect(h.upstream.sideEffects()).toBe(0);
@@ -1431,6 +1458,9 @@ for (const [mode, label] of [
       expect(probed.status).toBe(200);
       const target = probed.body.tools[0];
       await openOwnerPolicyGroup(page, installation.url);
+      await page
+        .getByRole("button", { name: "Connect app", exact: true })
+        .click();
       await page.getByLabel("Add a connection", { exact: true }).click();
       await page
         .getByRole("option", { name: "Private · Memories", exact: true })
@@ -1484,34 +1514,31 @@ test("background refresh retains a failed access mode and its stale revision", a
     await page
       .getByRole("link", { name: "Manage Work tools", exact: true })
       .click();
-    const dialog = page.getByRole("main").last();
+    const screen = page.getByRole("main").last();
     await page.getByRole("radio", { name: "Read-only", exact: true }).click();
-    const changed = await h.mode("selected");
-    expect(changed.status).toBe(200);
-    await dialog
-      .getByRole("button", { name: "Save access mode", exact: true })
+    expect((await h.mode("selected")).status).toBe(200);
+    await screen
+      .getByRole("button", { name: "Save changes", exact: true })
       .click();
-    await expect(dialog.getByRole("alert")).toContainText("Refresh");
-    await page.evaluate(() => {
-      window.dispatchEvent(new Event("visibilitychange"));
-    });
+    await expect(screen.getByRole("alert")).toContainText("Refresh");
+    await page.evaluate(() =>
+      window.dispatchEvent(new Event("visibilitychange")),
+    );
     await expect(
-      dialog.getByText("Denied · not-selected", { exact: true }),
+      screen.getByText("Not selected for this group", { exact: true }),
     ).toBeVisible();
     await expect(
-      dialog.getByRole("radio", { name: "Read-only", exact: true }),
+      screen.getByRole("radio", { name: "Read-only", exact: true }),
     ).toBeChecked();
-    await expect(dialog.getByRole("alert")).toContainText("Refresh");
-    await dialog
-      .getByRole("button", { name: "Save access mode", exact: true })
+    await expect(screen.getByRole("alert")).toContainText("Refresh");
+    await screen
+      .getByRole("button", { name: "Save changes", exact: true })
       .click();
-    await expect(dialog.getByRole("alert")).toContainText("Refresh");
-    const current = await policyControls(h).inventory();
-    expect(current.mode).toBe("selected");
-    const denied = await h.call();
-    expect(denied.error?.data.code).toBe("TOOL_UNAVAILABLE");
+    await expect(screen.getByRole("alert")).toContainText("Refresh");
+    expect((await policyControls(h).inventory()).mode).toBe("selected");
+    expect((await h.call()).error?.data.code).toBe("TOOL_UNAVAILABLE");
     expect(h.upstream.sideEffects()).toBe(0);
-    await dialog
+    await screen
       .getByRole("button", {
         name: "Refresh definitions and policy",
         exact: true,
@@ -1520,7 +1547,7 @@ test("background refresh retains a failed access mode and its stale revision", a
     await expect(
       page.getByRole("radio", { name: "Selected tools", exact: true }),
     ).toBeChecked();
-    await expect(dialog.getByRole("alert")).toHaveCount(0);
+    await expect(screen.getByRole("alert")).toHaveCount(0);
   } finally {
     await h.close();
   }
@@ -1532,15 +1559,16 @@ test("same-definition classification writes reject stale Owner forms and retain 
 }) => {
   const h = await policyHarness(installation, page);
   try {
-    const mode = await h.mode("read-only");
-    expect(mode.status).toBe(200);
+    expect((await h.mode("read-only")).status).toBe(200);
     await openOwnerPolicyGroup(page, installation.url);
     await page
       .getByRole("link", { name: "Manage Work tools", exact: true })
       .click();
-    const dialog = page.getByRole("main").last();
-    const tool = dialog.getByRole("region", { name: "search", exact: true });
-    await tool.getByLabel("Owner classification", { exact: true }).click();
+    await page
+      .getByRole("link", { name: "Review search", exact: true })
+      .click();
+    const tool = page.getByRole("region", { name: "search", exact: true });
+    await tool.getByLabel("Reviewed effect", { exact: true }).click();
     await page.getByRole("option", { name: "Read-only", exact: true }).click();
     const controls = policyControls(h);
     await controls.classify("mutating");
@@ -1549,46 +1577,44 @@ test("same-definition classification writes reject stale Owner forms and retain 
       .click();
     await expect(tool.getByRole("alert")).toContainText(/refresh/i);
     await expect(
-      tool.getByLabel("Owner classification", { exact: true }),
+      tool.getByLabel("Reviewed effect", { exact: true }),
     ).toContainText("Read-only");
-    await page.evaluate(() => {
-      window.dispatchEvent(new Event("visibilitychange"));
-    });
+    await page.evaluate(() =>
+      window.dispatchEvent(new Event("visibilitychange")),
+    );
     await expect(
-      tool.getByText("mutating · owner", { exact: true }),
+      tool.getByText("Writes / changes data", { exact: true }).first(),
     ).toBeVisible();
     await expect(tool.getByRole("alert")).toContainText(/refresh/i);
     await expect(
-      tool.getByLabel("Owner classification", { exact: true }),
+      tool.getByLabel("Reviewed effect", { exact: true }),
     ).toContainText("Read-only");
     await tool
       .getByRole("button", { name: "Save classification", exact: true })
       .click();
     await expect(tool.getByRole("alert")).toContainText(/refresh/i);
-    const current = await controls.inventory();
-    expect(current.tools[0].classification.value).toBe("mutating");
-    const denied = await h.call();
-    expect(denied.error?.data.code).toBe("TOOL_UNAVAILABLE");
+    expect((await controls.inventory()).tools[0].classification.value).toBe(
+      "mutating",
+    );
+    expect((await h.call()).error?.data.code).toBe("TOOL_UNAVAILABLE");
     expect(h.upstream.sideEffects()).toBe(0);
-    await dialog
-      .getByRole("button", {
-        name: "Refresh definitions and policy",
-        exact: true,
-      })
+    await page
+      .getByRole("button", { name: "Refresh definition", exact: true })
       .click();
     await expect(
-      tool.getByLabel("Owner classification", { exact: true }),
-    ).toContainText("Mutating");
-    await tool.getByLabel("Owner classification", { exact: true }).click();
+      tool.getByLabel("Reviewed effect", { exact: true }),
+    ).toContainText("Writes / changes data");
+    await tool.getByLabel("Reviewed effect", { exact: true }).click();
     await page.getByRole("option", { name: "Read-only", exact: true }).click();
     await tool
       .getByRole("button", { name: "Save classification", exact: true })
       .click();
-    await expect(
-      tool.getByText("read-only · owner", { exact: true }),
-    ).toBeVisible();
-    const permitted = await h.call();
-    expect(permitted.result).toBeDefined();
+    await expect
+      .poll(
+        async () => (await controls.inventory()).tools[0].classification.value,
+      )
+      .toBe("read-only");
+    expect((await h.call()).result).toBeDefined();
     expect(h.upstream.sideEffects()).toBe(1);
   } finally {
     await h.close();
@@ -1615,6 +1641,9 @@ test("background refresh retains a failed initial restricted grant and its stale
     });
     expect(created.status).toBe(200);
     await openOwnerPolicyGroup(page, installation.url);
+    await page
+      .getByRole("button", { name: "Connect app", exact: true })
+      .click();
     await page.getByLabel("Add a connection", { exact: true }).click();
     await page
       .getByRole("option", { name: "Private · Memories", exact: true })
@@ -1641,6 +1670,18 @@ test("background refresh retains a failed initial restricted grant and its stale
       page.getByLabel("Add a connection", { exact: true }),
     ).toContainText("Private");
     await expect(page.getByRole("alert")).toContainText("Refresh");
+    await page
+      .getByRole("button", { name: "Connect app", exact: true })
+      .click();
+    await expect(
+      page.getByRole("radio", { name: "Read-only", exact: true }),
+    ).toBeHidden();
+    await page
+      .getByRole("button", { name: "Connect app", exact: true })
+      .click();
+    await expect(
+      page.getByRole("radio", { name: "Read-only", exact: true }),
+    ).toBeChecked();
     await page
       .getByRole("button", { name: "Grant Read-only", exact: true })
       .click();
@@ -1678,6 +1719,373 @@ test("background refresh retains a failed initial restricted grant and its stale
     await expect(page.getByLabel("Access mode", { exact: true })).toHaveCount(
       0,
     );
+    expect(h.upstream.sideEffects()).toBe(0);
+  } finally {
+    await h.close();
+  }
+});
+
+function compactTool(name: string) {
+  return {
+    name,
+    description: `Controlled ${name} tool`,
+    inputSchema: { type: "object", properties: {} },
+  };
+}
+
+test("atomic policy saves reject stale, duplicate and foreign edits without applying any row or mode", async ({
+  installation,
+  page,
+}) => {
+  const h = await policyHarness(installation, page);
+  try {
+    h.upstream.controls.tools = [compactTool("read-a"), compactTool("write-b")];
+    expect(
+      (await h.request(`connections/${h.work.id}/probe`, "POST")).status,
+    ).toBe(200);
+    const controls = policyControls(h);
+    const current: PolicyInventory = await controls.inventory();
+    const changes = current.tools
+      .filter((tool) => tool.available)
+      .map((tool) => {
+        return {
+          toolId: tool.id,
+          definitionFingerprint: tool.fingerprint,
+          observationRevision: tool.observationRevision,
+          selected: true,
+        };
+      });
+    const [readTool, writeTool] = changes;
+    if (!readTool || !writeTool) {
+      throw new Error("Expected two available fixture tools");
+    }
+    const path = `access-groups/${h.group.id}/grants/${h.work.id}/tools`;
+    const stale = await h.request(path, "PUT", {
+      revision: current.revision,
+      mode: "selected",
+      changes: [
+        readTool,
+        {
+          ...writeTool,
+          observationRevision: writeTool.observationRevision + 1,
+        },
+      ],
+    });
+    expect(stale.status).toBe(409);
+    expect(stale.body.error.code).toBe("TOOL_POLICY_CHANGED");
+    const after = await controls.inventory();
+    expect(after.revision).toBe(current.revision);
+    expect(after.mode).toBe("all");
+    expect(
+      after.tools.every(
+        (tool: { selection: unknown }) => tool.selection === null,
+      ),
+    ).toBe(true);
+    const duplicate = await h.request(path, "PUT", {
+      revision: current.revision,
+      mode: "selected",
+      changes: [readTool, readTool],
+    });
+    expect(duplicate.status).toBe(400);
+    const foreign = await h.request(path, "PUT", {
+      revision: current.revision,
+      mode: "selected",
+      changes: [
+        readTool,
+        { ...writeTool, toolId: "00000000-0000-4000-8000-000000000001" },
+      ],
+    });
+    expect(foreign.body.error.code).toBe("TOOL_POLICY_CHANGED");
+    expect((await controls.inventory()).revision).toBe(current.revision);
+    const consumer = await fetch(
+      `${installation.url}/api/management/v1/${path}`,
+      {
+        method: "PUT",
+        headers: {
+          Authorization: `Bearer ${h.tokens.access_token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          revision: current.revision,
+          mode: "all",
+          changes: [],
+        }),
+      },
+    );
+    expect(consumer.status).toBe(401);
+    const saved = await h.request(path, "PUT", {
+      revision: current.revision,
+      mode: "selected",
+      changes: [readTool, { ...writeTool, selected: false, blocked: true }],
+    });
+    expect(saved.status).toBe(200);
+    expect(saved.body.revision).toBe(current.revision + 1);
+    expect(saved.body.mode).toBe("selected");
+    expect(
+      saved.body.tools.find(
+        (tool: PolicyInventory["tools"][number]) => tool.id === readTool.toolId,
+      ).effective.allowed,
+    ).toBe(true);
+    expect(
+      saved.body.tools.find(
+        (tool: PolicyInventory["tools"][number]) =>
+          tool.id === writeTool.toolId,
+      ).effective,
+    ).toMatchObject({
+      allowed: false,
+      reason: "blocked",
+    });
+    const denied = await h.call({
+      toolId: writeTool.toolId,
+      definitionFingerprint: writeTool.definitionFingerprint,
+    });
+    expect(denied.error?.data.code).toBe("TOOL_UNAVAILABLE");
+    expect(h.upstream.sideEffects()).toBe(0);
+    const changedAgain = await h.request(path, "PUT", {
+      revision: saved.body.revision,
+      mode: "all",
+      changes: [{ ...readTool, selected: undefined, blocked: true }],
+    });
+    expect(changedAgain.status).toBe(200);
+    expect(
+      changedAgain.body.tools.find(
+        (tool: PolicyInventory["tools"][number]) => tool.id === readTool.toolId,
+      ).selection.state,
+    ).toBe("current");
+    expect(
+      changedAgain.body.tools.find(
+        (tool: PolicyInventory["tools"][number]) => tool.id === readTool.toolId,
+      ).effective.reason,
+    ).toBe("blocked");
+    const management = await issue(installation.url, h.cookie);
+    const cli = await installation
+      .launch(
+        [
+          "tool-policy",
+          "save",
+          "--url",
+          installation.url,
+          "--group-id",
+          h.group.id,
+          "--connection-id",
+          h.work.id,
+          "--input-stdin",
+          "--json",
+        ],
+        false,
+        JSON.stringify({
+          revision: changedAgain.body.revision,
+          mode: "selected",
+          changes: [{ ...readTool, selected: undefined, blocked: false }],
+        }),
+        { PATCHBAY_MANAGEMENT_TOKEN: management.token },
+      )
+      .result();
+    expect(cli.code, cli.stderr).toBe(0);
+    const cliSaved: PolicyInventory = JSON.parse(cli.stdout);
+    expect(cliSaved.mode).toBe("selected");
+    expect(
+      cliSaved.tools.find((tool) => tool.id === readTool.toolId)?.effective
+        .allowed,
+    ).toBe(true);
+    expect(h.upstream.sideEffects()).toBe(0);
+  } finally {
+    await h.close();
+  }
+});
+
+test("compact table distinguishes inherited access from effects and bulk edits affect only visible selected rows", async ({
+  installation,
+  page,
+}, testInfo) => {
+  const h = await policyHarness(installation, page);
+  try {
+    h.upstream.controls.tools = [
+      compactTool("accept-deploy"),
+      compactTool("read-a"),
+      compactTool("read-b"),
+      ...Array.from({ length: 9 }, (_, index) =>
+        compactTool(`tool-${index + 1}`),
+      ),
+    ];
+    expect(
+      (await h.request(`connections/${h.work.id}/probe`, "POST")).status,
+    ).toBe(200);
+    const observed: PolicyInventory = await policyControls(h).inventory();
+    for (const [name, classification] of [
+      ["accept-deploy", "mutating"],
+      ["read-a", "read-only"],
+    ] as const) {
+      const tool = observed.tools.find((tool) => tool.name === name);
+      if (!tool) {
+        throw new Error("Expected a controlled tool to review");
+      }
+      const reviewed = await h.request(
+        `connections/${h.work.id}/tools/${tool.id}/classification`,
+        "PUT",
+        {
+          definitionFingerprint: tool.fingerprint,
+          observationRevision: tool.observationRevision,
+          classificationRevision: tool.classificationRevision,
+          classification,
+        },
+      );
+      expect(reviewed.status).toBe(200);
+    }
+    await openOwnerPolicyGroup(page, installation.url);
+    await page
+      .getByRole("link", { name: "Manage Work tools", exact: true })
+      .click();
+    await expect(
+      page.getByRole("table", { name: "Tool permissions", exact: true }),
+    ).toBeVisible();
+    const deploy = page.getByRole("row", {
+      name: "accept-deploy",
+      exact: true,
+    });
+    await expect(
+      deploy.getByText("Allowed by All tools", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      deploy.getByText("Writes / changes data", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page
+        .getByRole("row", { name: "read-a", exact: true })
+        .getByText("Read-only", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page
+        .getByRole("row", { name: "read-b", exact: true })
+        .getByText("Unreviewed", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByText("11 unreviewed", { exact: true }),
+    ).toBeVisible();
+    await page.getByLabel("Filter by reviewed effect", { exact: true }).click();
+    await page.getByRole("option", { name: "Read-only", exact: true }).click();
+    await expect(
+      page.getByRole("row", { name: "read-a", exact: true }),
+    ).toBeVisible();
+    await expect(deploy).toHaveCount(0);
+    await page.getByLabel("Filter by reviewed effect", { exact: true }).click();
+    await page
+      .getByRole("option", { name: "All effects", exact: true })
+      .click();
+    await expect(
+      deploy.getByLabel("Group rule for accept-deploy", { exact: true }),
+    ).toContainText("Use group rule");
+    await expect(page.getByText("12 allowed", { exact: true })).toBeVisible();
+    await page
+      .getByRole("checkbox", {
+        name: "Select up to 50 visible rows",
+        exact: true,
+      })
+      .check();
+    await page.getByLabel("Search tools", { exact: true }).fill("read-");
+    await expect(
+      page.getByText("2 visible rows selected", { exact: true }),
+    ).toBeVisible();
+    await page
+      .getByRole("button", { name: "Block selected rows", exact: true })
+      .click();
+    await expect(page.getByText("12 allowed", { exact: true })).toBeVisible();
+    await page
+      .getByRole("button", { name: "Save changes", exact: true })
+      .click();
+    await expect(page.getByText("10 allowed", { exact: true })).toBeVisible();
+    const current = await policyControls(h).inventory();
+    expect(
+      current.tools
+        .filter((tool: { blocked: boolean }) => tool.blocked)
+        .map((tool: { name: string }) => tool.name),
+    ).toEqual(["read-a", "read-b"]);
+    await page.getByLabel("Filter by access", { exact: true }).click();
+    await page.getByRole("option", { name: "Denied", exact: true }).click();
+    await expect(
+      page.getByRole("row", { name: "read-a", exact: true }),
+    ).toBeVisible();
+    await expect(deploy).toHaveCount(0);
+    await page.getByLabel("Filter by access", { exact: true }).click();
+    await page.getByRole("option", { name: "All access", exact: true }).click();
+    await expect(page.getByRole("listbox")).toBeHidden();
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.screenshot({
+      path: testInfo.outputPath("tools-table-desktop.png"),
+      fullPage: true,
+    });
+    await page.emulateMedia({ colorScheme: "dark" });
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          document.documentElement.classList.contains("dark"),
+        ),
+      )
+      .toBe(true);
+    await page.screenshot({
+      path: testInfo.outputPath("tools-table-dark.png"),
+      fullPage: true,
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.screenshot({
+      path: testInfo.outputPath("tools-table-mobile.png"),
+      fullPage: true,
+    });
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      ),
+    ).toBe(true);
+    expect(h.upstream.sideEffects()).toBe(0);
+  } finally {
+    await h.close();
+  }
+});
+
+test("bulk policy controls bound a save to 50 rows and leave other tools available", async ({
+  installation,
+  page,
+}) => {
+  const h = await policyHarness(installation, page);
+  try {
+    h.upstream.controls.tools = Array.from({ length: 60 }, (_, index) =>
+      compactTool(`tool-${String(index).padStart(2, "0")}`),
+    );
+    expect(
+      (await h.request(`connections/${h.work.id}/probe`, "POST")).status,
+    ).toBe(200);
+    await openOwnerPolicyGroup(page, installation.url);
+    await page
+      .getByRole("link", { name: "Manage Work tools", exact: true })
+      .click();
+    await page.getByLabel("Search tools", { exact: true }).fill("tool-");
+    await page
+      .getByRole("checkbox", {
+        name: "Select up to 50 visible rows",
+        exact: true,
+      })
+      .check();
+    await expect(
+      page.getByText("50 visible rows selected", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("checkbox", { name: "Select row tool-59", exact: true }),
+    ).toBeDisabled();
+    await page
+      .getByRole("button", { name: "Block selected rows", exact: true })
+      .click();
+    await expect(
+      page.getByLabel("Group rule for tool-59", { exact: true }),
+    ).toBeDisabled();
+    await page
+      .getByRole("button", { name: "Save changes", exact: true })
+      .click();
+    await expect(page.getByText("10 allowed", { exact: true })).toBeVisible();
+    const saved: PolicyInventory = await policyControls(h).inventory();
+    expect(saved.tools.filter((tool) => tool.blocked)).toHaveLength(50);
+    expect(
+      saved.tools.find((tool) => tool.name === "tool-59")?.effective.allowed,
+    ).toBe(true);
     expect(h.upstream.sideEffects()).toBe(0);
   } finally {
     await h.close();

@@ -2,28 +2,6 @@ import { ProviderLogo } from "../provider-logo";
 
 const apps = [
   {
-    id: "vercel",
-    name: "Vercel",
-    status: "Approved OAuth client required",
-    detail: "Vercel's hosted MCP restricts which clients can connect.",
-    url: "https://vercel.com/docs/mcp/vercel-mcp",
-  },
-  {
-    id: "trigger",
-    name: "Trigger.dev",
-    status: "Local MCP support needed",
-    detail: "Its documented MCP runs as a local CLI process.",
-    url: "https://trigger.dev/docs/mcp-introduction",
-  },
-  {
-    id: "slack",
-    name: "Slack",
-    status: "Additional OAuth support needed",
-    detail:
-      "An internal Slack app and a compatible OAuth resource flow are required.",
-    url: "https://docs.slack.dev/ai/slack-mcp-server/",
-  },
-  {
     id: "google-drive",
     name: "Google Drive",
     status: "Workspace preview requirements",

@@ -113,6 +113,12 @@ export function validateRestoreConnectionSettings(
       ...(saved.headerName ? { headerName: saved.headerName } : {}),
     },
   });
+  if (
+    (settings.adapter === "slack-browser") !==
+    (settings.credential.type === "slack-session")
+  ) {
+    throw restoreFailure();
+  }
   validateTarget(settings, settings.credential.type !== "none");
   return settings;
 }

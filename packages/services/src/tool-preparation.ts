@@ -20,6 +20,7 @@ type Validation = {
   adapter: "remote-mcp" | "openapi";
 };
 type PreparationWork = {
+  toolAdapter?: "slack-browser" | undefined;
   tools?: unknown[];
   targetRevision: number;
   credentialHeader?: string | null;
@@ -48,9 +49,10 @@ export function prepareTools(
   signal: AbortSignal,
   credentialHeader: string | null,
   validation?: Validation,
+  toolAdapter?: "slack-browser",
 ) {
   return runPreparation(
-    { tools, targetRevision, credentialHeader, validation },
+    { tools, targetRevision, credentialHeader, validation, toolAdapter },
     signal,
   );
 }

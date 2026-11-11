@@ -9,6 +9,7 @@ import { consumerBody } from "./consumer-body.js";
 import { validBrowserOrigin } from "./consumer-cors.js";
 import { consumerInteractions } from "./consumer-interactions.js";
 import {
+  type ConsumerService,
   consumerContentSecurityPolicy,
   consumerScopes as scopes,
 } from "./consumer-profile.js";
@@ -27,8 +28,9 @@ export function createConsumerAdapter(
   installation: Installation,
   config: Awaited<ReturnType<typeof readConfiguration>>,
   ownerAuth: ReturnType<typeof createOwnerAdapter>,
+  protocol?: { service: ConsumerService; cookieSuffix: string },
 ) {
-  const service = installation.consumer;
+  const service = protocol?.service ?? installation.consumer;
   const issuer = `${config.origin}/oauth`;
   service.configure(issuer);
   const development =
@@ -52,7 +54,11 @@ export function createConsumerAdapter(
   const resourceGroup = (resource: unknown) => {
     return consumerResourceGroup(service, config.origin, resource);
   };
-  const provider = createConsumerProvider(service, config);
+  const provider = createConsumerProvider(
+    service,
+    config,
+    protocol?.cookieSuffix,
+  );
   // Installed in this order: bounded read, mutation queue, validated profile, provider router.
   provider.use(async (ctx, next) => {
     ctx.set("Cache-Control", "no-store");
@@ -163,6 +169,7 @@ export function createConsumerAdapter(
       provider,
       service,
       config.origin,
+      protocol?.cookieSuffix ?? "",
       development,
       (request) => bodies.get(request),
       (request) => peers.get(request) ?? "unknown",
@@ -330,8 +337,19 @@ export function createConsumerAdapter(
             // An OIDC nonce has no meaning without an ID token. Normalize it
             // before the library infers its mount from originalUrl and url.
             authorization.searchParams.delete("nonce");
-            request.url = authorization.pathname + authorization.search;
           }
+          if (
+            authorization.searchParams
+              .get("scope")
+              ?.split(" ")
+              .includes("offline_access") &&
+            !authorization.searchParams.has("prompt")
+          ) {
+            // Retain the requested offline scope through the library's consent
+            // check. Explicit prompts, including none, keep their semantics.
+            authorization.searchParams.set("prompt", "consent");
+          }
+          request.url = authorization.pathname + authorization.search;
         }
         Object.defineProperty(request, "originalUrl", {
           value: request.url,

@@ -3,10 +3,10 @@ import {
   consumerEnrollmentInputSchema,
   raycastIosCallback,
 } from "@patchbay/contracts";
-import type { Installation } from "@patchbay/services";
 import { OperationError, tryCatch } from "@patchbay/utils";
 import type Provider from "oidc-provider";
 import { z } from "zod";
+import type { ConsumerService } from "./consumer-profile.js";
 
 import { consumerContentSecurityPolicy } from "./consumer-profile.js";
 
@@ -33,13 +33,14 @@ const inputSchema = z.strictObject({
 
 export function consumerInteractions(
   provider: Provider,
-  service: Installation["consumer"],
+  service: ConsumerService,
   origin: string,
+  cookieSuffix: string,
   development: boolean,
   body: (request: import("node:http").IncomingMessage) => unknown,
   peer: (request: import("node:http").IncomingMessage) => string,
 ): Parameters<Provider["use"]>[0] {
-  const cookieName = "pb_consumer_proof";
+  const cookieName = `pb_consumer_proof${cookieSuffix}`;
   return async (ctx, next) => {
     const matched =
       /^\/interaction\/([^/]+)(?:\/(enroll|approve|cancel|forget))?$/.exec(

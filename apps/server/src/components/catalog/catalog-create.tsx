@@ -52,7 +52,7 @@ export function CatalogCreate({
               ? "Continue to sign in to your account and approve access."
               : authentication === "none"
                 ? "Add this app without a token or sign-in."
-                : "Paste your integration token. Only resources shared with the integration will be available."
+                : "Paste your API key or access token. Its permissions determine which resources this Connection can use."
             : "Review the destination and account access before creating this connection."}
         </PageDescription>
       </PageHeader>
@@ -61,7 +61,7 @@ export function CatalogCreate({
           {provider.summary}
         </p>
       )}
-      {simple && setup?.profile === "mcp-http-v1" && (
+      {simple && setup && setup.prerequisites.length > 0 && (
         <aside
           className="space-y-2 rounded-xl border bg-card p-4 text-sm leading-relaxed"
           aria-label="Before connecting"

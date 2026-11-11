@@ -279,7 +279,7 @@ globalThis.Date = class extends NativeDate {
       lockDatabase.exec("CREATE TABLE lock_file (id INTEGER)");
       lockDatabase.close();
     },
-    async startupWriteLimit(extra: string[] = []) {
+    async startupWriteLimit(extra: string[] = [], postStartupBytes?: number) {
       // Shells disagree on ulimit -f units. Observe one unit as an actual byte
       // limit in an isolated Node process; never print the full diagnostic report.
       const unitProbe = await promisify(execFile)(
@@ -309,10 +309,12 @@ globalThis.Date = class extends NativeDate {
             "Expected startup writes before calibrating the storage fault",
           );
         }
-        // Allow startup plus one startup-sized span for preliminary commits,
-        // such as a pending-refresh fence. Each test still requires the target
-        // write to fail.
-        return Math.ceil((2 * wal.size) / unitBytes);
+        // Allow startup and preliminary commits. A fixed allowance keeps a
+        // particular fault independent of catalog growth at startup; other
+        // callers retain one startup-sized span. Require the target write to fail.
+        return Math.ceil(
+          (wal.size + (postStartupBytes ?? wal.size)) / unitBytes,
+        );
       } finally {
         await calibration.stop();
       }

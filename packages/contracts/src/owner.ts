@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { slackLoginApproveSchema } from "./slack-login.js";
 
 export const ownerIdentifierSchema = z
   .string()
@@ -26,12 +27,35 @@ export const ownerSummarySchema = z.object({
   identifier: z.email(),
 });
 
-export function ownerReturnPath(value: unknown): "/connections" {
+export function ownerReturnPath(
+  value: unknown,
+): "/connections" | `/connections/slack-login?${string}` {
   if (value === undefined) {
     return "/connections";
   }
-  if (value !== "/connections") {
-    throw new Error("Choose a local dashboard page.");
+  if (value === "/connections") {
+    return value;
   }
-  return value;
+  if (
+    typeof value === "string" &&
+    value.startsWith("/connections/slack-login?") &&
+    value.length <= 512
+  ) {
+    const url = new URL(value, "https://patchbay.invalid");
+    const input = Object.fromEntries(url.searchParams);
+    const parsed = slackLoginApproveSchema
+      .pick({ attemptId: true, challenge: true, id: true })
+      .safeParse(input);
+    if (
+      !url.hash &&
+      url.pathname === "/connections/slack-login" &&
+      parsed.success &&
+      [...url.searchParams.keys()].every(
+        (key) => url.searchParams.getAll(key).length === 1,
+      )
+    ) {
+      return `/connections/slack-login?${url.searchParams.toString()}`;
+    }
+  }
+  throw new Error("Choose a local dashboard page.");
 }

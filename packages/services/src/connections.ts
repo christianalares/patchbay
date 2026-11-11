@@ -5,6 +5,7 @@ import {
   connectionSettingsSchema,
   isReservedUpstreamHeader,
   openapiImportSchema,
+  slackSessionImportSchema,
 } from "@patchbay/contracts";
 import { isOperationError, OperationError, tryCatch } from "@patchbay/utils";
 import { eq, inArray, sql } from "drizzle-orm";
@@ -12,11 +13,11 @@ import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import type { BackupFence } from "./backup-fence.js";
 import { connectionCatalogStatus } from "./catalog-connection.js";
 import type { CatalogPin } from "./catalog-state.js";
+import { discoverConnectionTools } from "./connection-discovery.js";
 import { createConnectionScopeManagement } from "./connection-scope-management.js";
 import { connectionSecretStore } from "./connection-secret.js";
 import { discoverCredentialScopes, scopeBinding } from "./credential-scopes.js";
 import type { OwnerAuthority } from "./owner.js";
-import { discoverRemoteTools } from "./remote-mcp.js";
 import {
   restoreConnectionGate,
   restoredConnectionVerified,
@@ -30,7 +31,9 @@ import {
   upstreamOAuthAttempt,
   upstreamOAuthSetup,
 } from "./schema.js";
+import { discoverSlackTools, validateSlackWorkspace } from "./slack-session.js";
 import { installToolObservation } from "./tool-observations.js";
+import { observedTool } from "./tool-policy.js";
 import { prepareOpenapi } from "./tool-preparation.js";
 import { assertTargetResolvable, validateTarget } from "./upstream-target.js";
 
@@ -45,6 +48,7 @@ export function createConnectionService(
     typeof import("./upstream-oauth.js").createUpstreamOAuthService
   >,
   work: BackupFence,
+  slackDevelopment = false,
 ) {
   const secrets = connectionSecretStore(key, installationId);
   const active = new Set<AbortController>();
@@ -117,6 +121,7 @@ export function createConnectionService(
   function configured(
     input: unknown,
     existing?: typeof connection.$inferSelect,
+    slackImport = false,
   ) {
     const parsed = connectionSettingsSchema.safeParse(input);
     if (!parsed.success) {
@@ -125,6 +130,37 @@ export function createConnectionService(
 
     const settings = parsed.data;
     const credential = settings.credential;
+    if (
+      (settings.adapter === "slack-browser") !==
+      (credential.type === "slack-session")
+    ) {
+      throw inputInvalid();
+    }
+    if (settings.adapter === "slack-browser") {
+      if (credential.type !== "slack-session") {
+        throw inputInvalid();
+      }
+      validateSlackWorkspace(settings, slackDevelopment);
+      if (
+        !slackImport &&
+        (!existing ||
+          credential.secret !== undefined ||
+          existing.endpoint !== settings.endpoint ||
+          existing.adapter !== settings.adapter ||
+          existing.network !== settings.network ||
+          existing.protocolVersion !== settings.protocolVersion ||
+          existing.allowPlaintextCredentials !==
+            settings.allowPlaintextCredentials ||
+          existing.securityScheme !== settings.securityScheme ||
+          JSON.stringify(existing.securitySelections) !==
+            JSON.stringify(settings.securitySelections))
+      ) {
+        throw new OperationError(
+          "SLACK_IMPORT_REQUIRED",
+          "Use the SlackCLI workspace import to connect or reconnect Slack. The imported workspace and user are verified before saving.",
+        );
+      }
+    }
     validateTarget(settings, credential.type !== "none");
     if (
       credential.type === "header" &&
@@ -282,18 +318,12 @@ export function createConnectionService(
       authority.assert();
       const saved = selected(id);
       const tools = db
-        .select({
-          id: connectionTool.id,
-          name: connectionTool.name,
-          available: connectionTool.available,
-          fingerprint: connectionTool.fingerprint,
-          reason: connectionTool.reason,
-          credentialId: connectionTool.credentialId,
-        })
+        .select()
         .from(connectionTool)
         .where(eq(connectionTool.connectionId, id))
         .orderBy(connectionTool.name)
-        .all();
+        .all()
+        .map(observedTool);
       return {
         ...summary(saved),
         tools,
@@ -306,6 +336,93 @@ export function createConnectionService(
         authority.assert();
         db.insert(connection).values(saved).run();
         return summary(saved);
+      });
+    },
+    importSlackSession(authority: OwnerAuthority, input: unknown) {
+      return work.run(async () => {
+        authority.assert();
+        const parsed = slackSessionImportSchema.safeParse(input);
+        if (
+          !parsed.success ||
+          (parsed.data.id === undefined) !==
+            (parsed.data.revision === undefined)
+        ) {
+          throw inputInvalid();
+        }
+        const { name, id, revision, ...session } = parsed.data;
+        const existing =
+          id && revision ? assertRevision(id, revision) : undefined;
+        if (existing) {
+          restoreConnectionGate(db, existing.id, "test");
+        }
+        const principal = `slack:${session.teamId}/${session.userId}`;
+        if (
+          existing &&
+          (existing.adapter !== "slack-browser" ||
+            existing.sourceIdentity !== principal)
+        ) {
+          throw new OperationError(
+            "SLACK_IDENTITY_MISMATCH",
+            "Reconnect with the same Slack workspace and user. Create a separate Connection for a different account.",
+          );
+        }
+        const fixture =
+          slackDevelopment &&
+          new URL(session.workspaceUrl).protocol === "http:";
+        const { saved } = configured(
+          {
+            name,
+            providerName: "Slack",
+            adapter: "slack-browser",
+            endpoint: session.workspaceUrl,
+            network: fixture ? "internal" : "public",
+            allowPlaintextCredentials: fixture,
+            protocolVersion: "2025-03-26",
+            credential: {
+              type: "slack-session",
+              secret: JSON.stringify(session),
+            },
+          },
+          existing,
+          true,
+        );
+        saved.sourceIdentity = principal;
+        const assertCurrent = () => {
+          authority.assert();
+          if (existing) {
+            assertRevision(existing.id, existing.revision);
+          }
+        };
+        const discovery = beginDiscovery();
+        try {
+          const settings = settingsFrom(saved);
+          const tools = await discoverSlackTools(
+            settings,
+            JSON.stringify(session),
+            saved.targetRevision,
+            discovery.controller.signal,
+            assertCurrent,
+            slackDevelopment,
+          );
+          return await coordinator.run(() => {
+            assertCurrent();
+            db.transaction(() => {
+              if (existing) {
+                db.update(connection)
+                  .set(saved)
+                  .where(eq(connection.id, existing.id))
+                  .run();
+              } else {
+                db.insert(connection).values(saved).run();
+              }
+              installToolObservation(db, saved.id, tools);
+              restoredConnectionVerified(db, saved.id, "test");
+            });
+            return summary(saved);
+          });
+        } finally {
+          discovery.finish();
+        }
       });
     },
     edit(authority: OwnerAuthority, input: unknown) {
@@ -530,12 +647,13 @@ export function createConnectionService(
                 assertCurrent,
               );
             }
-            return discoverRemoteTools(
+            return discoverConnectionTools(
               settings,
               secret,
               saved.targetRevision,
               controller.signal,
               assertCurrent,
+              slackDevelopment,
             );
           });
 
@@ -683,12 +801,13 @@ export function createConnectionService(
             (oauth ? upstreamOAuth.profile(existing) : undefined),
         );
       } else {
-        tools = await discoverRemoteTools(
+        tools = await discoverConnectionTools(
           parsed,
           secret,
           saved.targetRevision,
           signal,
           assertCurrent,
+          slackDevelopment,
         );
       }
       assertCurrent();

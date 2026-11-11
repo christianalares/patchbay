@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   Client,
@@ -13,13 +14,11 @@ import { upstreamFixture } from "./upstream.js";
 async function activityHarness(
   installation: Parameters<typeof consumerInstallation>[0],
   page: Page,
+  clientLabel = "Activity client <script>",
 ) {
   const upstream = await upstreamFixture();
   const app = await consumerInstallation(installation);
-  const client = await controlledClient(
-    installation.url,
-    "Activity client <script>",
-  );
+  const client = await controlledClient(installation.url, clientLabel);
   const root = `${installation.url}/api/management/v1`;
   async function request(path: string, method = "GET", input?: unknown) {
     const response = await fetch(`${root}/${path}`, {
@@ -653,8 +652,8 @@ test("dashboard Activity shows escaped call metadata and retains failed filters 
     await page
       .getByRole("button", { name: "Apply filters", exact: true })
       .click();
-    await expect(page.getByRole("article")).toHaveCount(1);
-    await expect(page.getByText("denied", { exact: true })).toBeVisible();
+    await expect(page.locator("[data-activity-call]")).toHaveCount(1);
+    await expect(page.getByText("Denied", { exact: true })).toBeVisible();
     const historyPath = new URL(historyRequest.url()).pathname;
     await page.route(`**${historyPath}*`, (route) => route.abort("failed"));
     await page
@@ -676,15 +675,30 @@ test("dashboard Activity shows escaped call metadata and retains failed filters 
       .getByRole("button", { name: "Apply filters", exact: true })
       .click();
     await expect(page.getByRole("alert")).toHaveCount(0);
-    await expect(page.getByRole("article")).toHaveCount(1);
+    await expect(page.locator("[data-activity-call]")).toHaveCount(1);
+    await page.getByRole("button", { name: "Filters", exact: true }).click();
+    await expect(
+      page.getByLabel("Correlation ID", { exact: true }),
+    ).toBeHidden();
+    await page.getByRole("button", { name: "Filters", exact: true }).click();
+    await expect(
+      page.getByLabel("Correlation ID", { exact: true }),
+    ).toHaveValue(denied.error.data.correlationId);
+    await expect(
+      page.getByLabel("Access Group ID", { exact: true }),
+    ).toHaveValue(h.group.id);
+    await page.getByRole("button", { name: "Filters", exact: true }).click();
+    await page.evaluate(() => window.scrollTo(0, 0));
     await page.screenshot({
       path: testInfo.outputPath("activity-desktop.png"),
       fullPage: true,
+      animations: "disabled",
     });
     await page.setViewportSize({ width: 390, height: 844 });
     await page.screenshot({
       path: testInfo.outputPath("activity-mobile.png"),
       fullPage: true,
+      animations: "disabled",
     });
     const fitsViewport = await page.evaluate(
       () => document.documentElement.scrollWidth <= window.innerWidth,
@@ -716,13 +730,58 @@ test("dashboard Activity shows escaped call metadata and retains failed filters 
       .getByRole("button", { name: "Refresh Activity", exact: true })
       .click();
     await expect(page).toHaveURL(`${installation.url}/login`);
-    await expect(page.getByRole("article")).toHaveCount(0);
+    await expect(page.locator("[data-activity-call]")).toHaveCount(0);
     const replay = await fetch(historyRequest.url(), {
       headers: requestHeaders,
     });
     expect(replay.status).toBe(401);
   } finally {
     await h.close();
+  }
+});
+
+test("dashboard page search and CSV preserve metadata while neutralizing client-supplied spreadsheet formulas", async ({
+  installation,
+  page,
+}, testInfo) => {
+  const label = '=HYPERLINK("https://example.invalid","client")';
+  const harness = await activityHarness(installation, page, label);
+  try {
+    await harness.call();
+    await page.goto(`${installation.url}/login`);
+    await page.getByLabel("Email", { exact: true }).fill(identifier);
+    await page.getByLabel("Password", { exact: true }).fill(password);
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await page.getByRole("link", { name: "Activity", exact: true }).click();
+    await expect(page.locator("[data-activity-call]")).toHaveCount(1);
+    const search = page.getByLabel("Search loaded Activity page", {
+      exact: true,
+    });
+    await search.fill("not-a-real-tool");
+    await expect(page.locator("[data-activity-call]")).toHaveCount(0);
+    await search.fill("Activity Work");
+    await expect(page.locator("[data-activity-call]")).toHaveCount(1);
+    const downloading = page.waitForEvent("download");
+    await page
+      .getByRole("button", { name: "Export page CSV", exact: true })
+      .click();
+    const download = await downloading;
+    const exportedPath = testInfo.outputPath("activity.csv");
+    await download.saveAs(exportedPath);
+    const csv = await readFile(exportedPath, "utf8");
+    expect(csv).toContain(`"'${label.replaceAll('"', '""')}"`);
+    expect(csv).toContain('"Activity Work"');
+    expect(csv).not.toContain("activity-argument-secret-canary");
+    expect(csv).not.toContain("activity-credential-secret-canary");
+    await page.getByRole("button", { name: /Details for/ }).click();
+    await expect(
+      page.getByRole("heading", { name: "Call diagnostics", exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByText(harness.item.toolId, { exact: true }),
+    ).toBeVisible();
+  } finally {
+    await harness.close();
   }
 });
 

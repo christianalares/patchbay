@@ -48,6 +48,7 @@ import {
   clientSchema,
   exactClientAuthentication,
   grantSchema,
+  mcpOAuthResource,
   metadataSchema,
   oauthFetch,
   oauthInput,
@@ -58,6 +59,8 @@ import {
   type OAuthSecretBinding,
   upstreamOAuthSecretStore,
 } from "./upstream-oauth-secret.js";
+
+import { oauthTokenFetch } from "./upstream-oauth-token.js";
 
 export type UpstreamOwnerAuthority = OwnerAuthority & {
   browser: {
@@ -355,12 +358,11 @@ export function createUpstreamOAuthService(
       throw oauthInput();
     }
     const resource =
-      saved.adapter === "remote-mcp" ? saved.endpoint : setup.resource;
+      saved.adapter === "remote-mcp"
+        ? mcpOAuthResource(saved.endpoint, setup.resource)
+        : setup.resource;
     if (saved.adapter === "remote-mcp") {
-      if (
-        !setup.resourceMetadataEndpoint ||
-        (setup.resource && setup.resource !== saved.endpoint)
-      ) {
+      if (!setup.resourceMetadataEndpoint) {
         throw oauthInput();
       }
       const response = await oauthFetch(
@@ -865,9 +867,7 @@ export function createUpstreamOAuthService(
         authority.assert();
         selected(id, revision);
         if (
-          (saved.adapter === "remote-mcp" &&
-            (!setup.resourceMetadataEndpoint ||
-              (setup.resource && setup.resource !== saved.endpoint))) ||
+          (saved.adapter === "remote-mcp" && !setup.resourceMetadataEndpoint) ||
           (setup.registration === "dynamic" &&
             (saved.adapter !== "remote-mcp" ||
               !setup.metadataEndpoint ||
@@ -880,7 +880,9 @@ export function createUpstreamOAuthService(
           setup: {
             ...setup,
             resource:
-              saved.adapter === "remote-mcp" ? saved.endpoint : setup.resource,
+              saved.adapter === "remote-mcp"
+                ? mcpOAuthResource(saved.endpoint, setup.resource)
+                : setup.resource,
           },
           provider: saved.providerName,
           connectionId: id,
@@ -997,7 +999,11 @@ export function createUpstreamOAuthService(
         }
         if (
           selectedConnection.adapter === "remote-mcp" &&
-          row.resource !== selectedConnection.endpoint
+          row.resource !==
+            mcpOAuthResource(
+              selectedConnection.endpoint,
+              prepared.setup.resource,
+            )
         ) {
           throw oauthInput();
         }
@@ -1124,15 +1130,9 @@ export function createUpstreamOAuthService(
             redirectUri: prepared.callback,
             ...(prepared.resource ? { resource: prepared.resource } : {}),
             addClientAuthentication: exactClientAuthentication(prepared),
-            fetchFn: oauthFetch(
-              prepared.setup.tokenEndpoint,
-              dev,
-              "oauth",
-              budget(),
-              () => {
-                currentAttempt(authority, row.id, flowBindings, "consumed");
-              },
-            ),
+            fetchFn: oauthTokenFetch(prepared, dev, budget(), () => {
+              currentAttempt(authority, row.id, flowBindings, "consumed");
+            }),
           });
           return checkedGrant(prepared, { ...tokens, issuer: attempt.issuer });
         });

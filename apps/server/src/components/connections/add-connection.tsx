@@ -13,6 +13,7 @@ const choiceClassName =
   "group flex min-w-0 flex-col items-start gap-4 rounded-xl border bg-card p-5 text-left text-sm text-card-foreground shadow-xs transition-all hover:border-primary/40 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 const summaries = new Map([
+  ["slack", "Connect your Slack account and use the channels you can access."],
   ["gmail", "Search and read messages in your Gmail account."],
   ["calendar", "Find calendars and read upcoming events."],
   ["notion", "Connect pages and workspaces through Notion's official MCP."],
@@ -110,11 +111,14 @@ export function AddConnection() {
                 </span>
                 <span className="flex w-full flex-wrap items-center gap-1.5 border-t pt-3 text-xs text-muted-foreground">
                   <span className="rounded bg-muted px-1.5 py-0.5">
-                    {setup.profile === "mcp-http-v1"
-                      ? provider.origin === "bundled"
-                        ? "Official MCP"
-                        : "MCP"
-                      : "API tools"}
+                    {provider.origin === "bundled" &&
+                    provider.providerId === "slack"
+                      ? "Browser session"
+                      : setup.profile === "mcp-http-v1"
+                        ? provider.origin === "bundled"
+                          ? "Official MCP"
+                          : "MCP"
+                        : "API tools"}
                   </span>
                   <Icon name="key" className="size-3" />
                   {setup.authentication === "oauth-code"

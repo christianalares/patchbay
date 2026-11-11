@@ -23,3 +23,5 @@ minimumReleaseAgeExclude:
   - '@tanstack/start-server-core@1.169.45'
   - '@tanstack/start-storage-context@1.167.41'
   - oidc-provider@9.13.0
+  - '@shadcn/registry@0.2.1'
+  - shadcn@4.23.0

@@ -7,6 +7,7 @@ import {
   connectionScopeRemoveSchema,
   connectionScopeReplaceSchema,
   connectionSettingsSchema,
+  slackCliSelectionSchema,
   upstreamOAuthConfigureSchema,
 } from "@patchbay/contracts";
 import { createServerFn } from "@tanstack/react-start";
@@ -19,6 +20,23 @@ export const list = createServerFn({ method: "GET" }).handler(({ context }) => {
     return context.installation.connections.list(authority);
   });
 });
+export const slackCliProfiles = createServerFn({ method: "GET" }).handler(
+  ({ context }) => {
+    return result(async () => {
+      const authority = await context.ownerAuth.authorize(getRequest().headers);
+      return context.installation.slackCli.list(authority);
+    });
+  },
+);
+export const connectSlack = createServerFn({ method: "POST" })
+  .validator(slackCliSelectionSchema)
+  .handler(({ context, data }) => {
+    return result(async () => {
+      context.ownerAuth.assertBrowserMutation(getRequest().headers);
+      const authority = await context.ownerAuth.authorize(getRequest().headers);
+      return context.installation.slackCli.connect(authority, data);
+    });
+  });
 export const inspect = createServerFn({ method: "GET" })
   .validator(connectionIdSchema)
   .handler(({ context, data }) => {

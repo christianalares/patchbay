@@ -23,6 +23,8 @@ export * from "./management.js";
 export * from "./oauth-guidance.js";
 export * from "./owner.js";
 export * from "./restore.js";
+export * from "./slack-login.js";
+export * from "./slack-session.js";
 export * from "./tool-policies.js";
 export * from "./tools.js";
 export * from "./upstream-oauth.js";

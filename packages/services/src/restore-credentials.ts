@@ -4,6 +4,7 @@ import {
   createPrivateKey,
   hkdfSync,
 } from "node:crypto";
+import { slackSessionSchema } from "@patchbay/contracts";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import { z } from "zod";
 import { consumerSecrets } from "./consumer-secrets.js";
@@ -36,6 +37,7 @@ import {
   upstreamOAuthAttempt,
   upstreamOAuthSetup,
 } from "./schema.js";
+import { validateSlackWorkspace } from "./slack-session.js";
 import { grantSchema, preparedSetupSchema } from "./upstream-oauth-profile.js";
 import {
   type OAuthSecretBinding,
@@ -262,7 +264,7 @@ export function validateRestoreCredentials(
   );
   function validateConnection(input: unknown, scopeConnectionId?: string) {
     const saved = restoredConnectionSchema.parse(input);
-    validateRestoreConnectionSettings(saved);
+    const settings = validateRestoreConnectionSettings(saved);
     if (
       saved.credentialScopes.length > 0 &&
       (!saved.sourceIdentity ||
@@ -314,7 +316,9 @@ export function validateRestoreCredentials(
       ) {
         throw restoreFailure();
       }
-    } else if (["bearer", "header"].includes(saved.credentialType)) {
+    } else if (
+      ["bearer", "header", "slack-session"].includes(saved.credentialType)
+    ) {
       const bytes = plaintext(
         saved.encryptedCredential,
         staticKey,
@@ -324,6 +328,7 @@ export function validateRestoreCredentials(
           ...(scopeConnectionId ? ["credential-scope", scopeConnectionId] : []),
           saved.id,
           ...(saved.adapter === "openapi" ? ["openapi"] : []),
+          ...(saved.adapter === "slack-browser" ? ["slack-browser"] : []),
           saved.endpoint,
           saved.network,
           saved.protocolVersion,
@@ -346,6 +351,17 @@ export function validateRestoreCredentials(
           )
         ) {
           throw restoreFailure();
+        }
+        if (saved.credentialType === "slack-session") {
+          const session = slackSessionSchema.parse(
+            restoreJson(Buffer.from(secret)),
+          );
+          if (
+            session.workspaceUrl !== validateSlackWorkspace(settings, true) ||
+            saved.sourceIdentity !== `slack:${session.teamId}/${session.userId}`
+          ) {
+            throw restoreFailure();
+          }
         }
       } finally {
         bytes.fill(0);

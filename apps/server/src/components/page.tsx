@@ -21,7 +21,7 @@ export function PageTitle(props: ComponentProps<"h1">) {
     <h1
       ref={ref}
       tabIndex={-1}
-      className="text-2xl font-semibold tracking-tight outline-none sm:text-3xl"
+      className="text-2xl font-semibold tracking-tight outline-none"
       {...props}
     />
   );

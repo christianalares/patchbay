@@ -16,6 +16,7 @@ import { readConfiguration } from "./configuration.js";
 import { createConsumerAdapter } from "./consumer-adapter.js";
 import { createOwnerAdapter } from "./owner-adapter.js";
 import { ownerFailure, ownerFailureStatus } from "./owner-failure.js";
+import { createPublicConsumer } from "./public-consumer.js";
 import {
   createUpstreamOAuthAdapter,
   flowBindings,
@@ -26,6 +27,7 @@ async function start() {
   const installation = await openInstallation(config.dataDir, {
     upstreamOAuthDevelopment: config.devUpstreamOAuth,
     catalogDevelopment: config.devCatalog,
+    slackCliWorkspaceFile: config.slackCliWorkspaceFile,
   });
   installation.catalog.start();
   if (config.devCatalog) {
@@ -51,6 +53,7 @@ async function start() {
     } = await import(entryUrl.href);
     const ownerAuth = createOwnerAdapter(installation, config.origin);
     const consumer = createConsumerAdapter(installation, config, ownerAuth);
+    const publicConsumer = createPublicConsumer(installation, config);
     if (config.devConsumerOAuth) {
       process.stderr.write(
         "Consumer OAuth loopback development mode enabled.\n",
@@ -483,6 +486,84 @@ async function start() {
         c.env.outgoing.off("close", closed);
       }
     });
+    app.post("/api/slack-login/client", async (c) => {
+      if (
+        ["origin", "cookie", "authorization", "sec-fetch-site"].some((name) =>
+          c.req.raw.headers.has(name),
+        )
+      ) {
+        throw new OperationError(
+          "FORBIDDEN",
+          "Use the local Slack connector for this operation.",
+        );
+      }
+      const input = await managementInput(c.req.raw);
+      return c.json(
+        await installation.slackLogin.client(
+          ownerAuth.requestOrigin(c.req.raw.headers),
+          input,
+        ),
+      );
+    });
+    app.get("/api/management/v1/slack-login/:attemptId", async (c) => {
+      const authority = await ownerAuth.authorize(c.req.raw.headers);
+      return c.json(
+        await installation.slackLogin.status(
+          authority,
+          ownerAuth.requestOrigin(c.req.raw.headers),
+          { attemptId: c.req.param("attemptId") },
+        ),
+      );
+    });
+    app.post("/api/management/v1/slack-login/:operation", async (c) => {
+      ownerAuth.assertBrowserMutation(c.req.raw.headers);
+      const authority = await ownerAuth.authorize(c.req.raw.headers);
+      const input = await managementInput(c.req.raw);
+      const origin = ownerAuth.requestOrigin(c.req.raw.headers);
+      switch (c.req.param("operation")) {
+        case "approve":
+          return c.json(
+            await installation.slackLogin.approve(authority, origin, input),
+          );
+        case "select":
+          return c.json(
+            await installation.slackLogin.select(authority, origin, input),
+          );
+        case "cancel":
+          return c.json(
+            await installation.slackLogin.cancel(authority, origin, input),
+          );
+        default:
+          throw new OperationError(
+            "INPUT_INVALID",
+            "Choose approve, select or cancel for Slack sign-in.",
+          );
+      }
+    });
+    app.get("/api/management/v1/slack-cli/profiles", async (c) => {
+      const { authority } = await ownerAuth.authorizeManagement(
+        c.req.raw.headers,
+      );
+      return c.json(await installation.slackCli.list(authority));
+    });
+    app.post("/api/management/v1/slack-cli/connect", async (c) => {
+      const { authority } = await ownerAuth.authorizeManagement(
+        c.req.raw.headers,
+        true,
+      );
+      const input = await managementInput(c.req.raw);
+      return c.json(await installation.slackCli.connect(authority, input));
+    });
+    app.post("/api/management/v1/connections/slack-session", async (c) => {
+      const { authority } = await ownerAuth.authorizeManagement(
+        c.req.raw.headers,
+        true,
+      );
+      const input = await managementInput(c.req.raw);
+      return c.json(
+        await installation.connections.importSlackSession(authority, input),
+      );
+    });
     app.get("/api/management/v1/connections", async (c) => {
       const { authority } = await ownerAuth.authorizeManagement(
         c.req.raw.headers,
@@ -682,6 +763,22 @@ async function start() {
           connectionId: c.req.param("connectionId"),
         });
         c.header("Cache-Control", "no-store");
+        return c.json(result);
+      },
+    );
+    app.put(
+      "/api/management/v1/access-groups/:id/grants/:connectionId/tools",
+      async (c) => {
+        const { authority } = await ownerAuth.authorizeManagement(
+          c.req.raw.headers,
+          true,
+        );
+        const input = await managementInput(c.req.raw);
+        const result = await installation.toolPolicies.save(authority, {
+          ...(typeof input === "object" && input !== null ? input : {}),
+          id: c.req.param("id"),
+          connectionId: c.req.param("connectionId"),
+        });
         return c.json(result);
       },
     );
@@ -896,6 +993,7 @@ async function start() {
           installation,
           origin: ownerAuth.requestOrigin(c.req.raw.headers),
           consumerOrigin: config.origin,
+          publicConsumer: config.publicIngress,
           upstreamOAuthDevelopment: config.devUpstreamOAuth,
           ownerAuth,
           peer: getConnInfo(c).remote.address ?? "unknown",
@@ -911,11 +1009,35 @@ async function start() {
         }
       });
     });
-    server.listen(config.port, config.host);
-
-    const [listenError] = await tryCatch(() => once(server, "listening"));
+    const listeners = [
+      ...(publicConsumer && config.publicIngress
+        ? [
+            {
+              server: publicConsumer,
+              port: config.publicIngress.port,
+              host: "127.0.0.1",
+            },
+          ]
+        : []),
+      { server, port: config.port, host: config.host },
+    ];
+    const closeListeners = async () => {
+      for (const listener of listeners) {
+        listener.server.closeAllConnections();
+        await new Promise<void>((resolve) => {
+          listener.server.close(() => resolve());
+        });
+      }
+    };
+    const [listenError] = await tryCatch(async () => {
+      for (const listener of listeners) {
+        listener.server.listen(listener.port, listener.host);
+        await once(listener.server, "listening");
+      }
+    });
 
     if (listenError) {
+      await closeListeners();
       throw new OperationError(
         "LISTEN_FAILED",
         "Could not listen on the configured host/port. Stop the process using that port, choose --port, or check --host and local permissions.",
@@ -937,8 +1059,7 @@ async function start() {
         });
       }
     } catch (error) {
-      server.closeAllConnections();
-      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await closeListeners();
       throw error;
     }
 
@@ -952,13 +1073,15 @@ async function start() {
       installation.work.stop();
       installation.tools.closeAdmission();
       installation.catalog.stop();
-      server.close();
+      for (const listener of listeners) {
+        listener.server.close();
+      }
       shutdownTimer = setTimeout(() => {
         installation.tools.abortAll();
         installation.connections.stop();
         installation.upstreamOAuth.stop();
-        if ("closeAllConnections" in server) {
-          server.closeAllConnections();
+        for (const listener of listeners) {
+          listener.server.closeAllConnections();
         }
       }, 5_000);
       shutdownTimer.unref();
@@ -968,7 +1091,11 @@ async function start() {
     process.on("SIGTERM", shutdown);
 
     try {
-      await once(server, "close");
+      await Promise.all(
+        listeners.map((listener) => {
+          return once(listener.server, "close");
+        }),
+      );
     } finally {
       clearTimeout(shutdownTimer);
       process.off("SIGINT", shutdown);

@@ -248,6 +248,18 @@ function argumentsFor(config: ServerConfiguration) {
     String(config.port),
     "--origin",
     config.origin,
+    "--slackcli-file",
+    config.slackCliWorkspaceFile,
+    ...(config.publicIngress
+      ? [
+          "--public-origin",
+          config.publicIngress.origin,
+          "--public-access-group",
+          config.publicIngress.accessGroupId,
+          "--public-port",
+          String(config.publicIngress.port),
+        ]
+      : []),
     ...(config.devConsumerOAuth ? ["--dev-consumer-oauth"] : []),
     ...(config.devUpstreamOAuth ? ["--dev-upstream-oauth"] : []),
     ...(config.devCatalog ? ["--dev-catalog"] : []),

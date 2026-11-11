@@ -21,19 +21,19 @@ export async function toolPolicyCommand(args: string[]) {
   const toolId = values["tool-id"];
   if (
     !connectionId ||
-    !["inspect", "set", "classify"].includes(operation ?? "") ||
+    !["inspect", "set", "save", "classify"].includes(operation ?? "") ||
     (operation !== "classify" && !groupId) ||
-    (operation !== "inspect" && !toolId)
+    (["set", "classify"].includes(operation ?? "") && !toolId)
   ) {
     throw new OperationError(
       "COMMAND_INVALID",
-      "Use tool-policy inspect/set with --group-id and --connection-id; set/classify also require --tool-id. Classification applies installation-wide to this Connection/tool.",
+      "Use tool-policy inspect/set/save with --group-id and --connection-id; set/classify also require --tool-id. Classification applies installation-wide to this Connection/tool.",
     );
   }
   if (operation !== "inspect" && !values["input-stdin"]) {
     throw new OperationError(
       "INPUT_REQUIRED",
-      "Use --input-stdin with current definitionFingerprint/observationRevision. set also needs revision and selected/blocked; classify needs classificationRevision and classification (unknown/read-only/mutating). Inspect and refresh policy before retrying.",
+      "Use --input-stdin with current definitionFingerprint/observationRevision. save needs revision, mode and up to 50 changes; set also needs revision and selected/blocked; classify needs classificationRevision and classification (unknown/read-only/mutating). Inspect and refresh policy before retrying.",
     );
   }
   const client = await managementClient(values);

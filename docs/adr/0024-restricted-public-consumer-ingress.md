@@ -1,0 +1,3 @@
+# Keep a restricted public consumer ingress beside the private installation
+
+Provide an optional loopback listener in the same application process for one explicitly configured public HTTPS origin and Access Group, exposing only its consumer MCP/OAuth surface. Use a separate exact OAuth issuer, protocol namespace and consumer cookies for that ingress while sharing live policy, enrollment, revocation and durable state; this preserves existing private consumer authority instead of migrating its canonical URLs or inventing proxy token translation. The [public ingress contract](../design/public-consumer-ingress-contract.md) extends ADR 0014's one-origin transport boundary to explicitly configured ingresses; the operator still owns TLS and internet exposure.

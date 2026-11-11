@@ -2,6 +2,7 @@ import { isIP } from "node:net";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { accessGroupIdSchema } from "@patchbay/contracts";
 import { OperationError, tryCatch } from "@patchbay/utils";
 
 export const defaultServerPort = 7331;
@@ -15,12 +16,16 @@ export async function readServerConfiguration(
       args,
       options: {
         "data-dir": { type: "string" },
+        "slackcli-file": { type: "string" },
         "dev-upstream-oauth": { type: "boolean" },
         "dev-catalog": { type: "boolean" },
         "dev-consumer-oauth": { type: "boolean" },
         port: { type: "string" },
         host: { type: "string" },
         origin: { type: "string" },
+        "public-origin": { type: "string" },
+        "public-access-group": { type: "string" },
+        "public-port": { type: "string" },
       },
     });
   });
@@ -76,6 +81,16 @@ export async function readServerConfiguration(
     );
   }
 
+  const slackCliWorkspaceFile =
+    parsed.values["slackcli-file"] ??
+    join(homedir(), ".config", "slackcli", "workspaces.json");
+  if (!slackCliWorkspaceFile.trim() || slackCliWorkspaceFile.includes("\0")) {
+    throw new OperationError(
+      "CONFIG_INVALID",
+      "Set --slackcli-file to a non-empty file path.",
+    );
+  }
+
   const [originError, parsedOrigin] = await tryCatch(
     () => new URL(explicitOrigin ?? `http://localhost:${port}`),
   );
@@ -118,7 +133,59 @@ export async function readServerConfiguration(
       "Catalog development mode requires a literal loopback listener and origin.",
     );
   }
+  let publicIngress:
+    | { origin: string; accessGroupId: string; port: number }
+    | undefined;
+  const publicOptions = [
+    parsed.values["public-origin"],
+    parsed.values["public-access-group"],
+    parsed.values["public-port"],
+  ];
+  if (publicOptions.some((value) => value !== undefined)) {
+    const rawOrigin = parsed.values["public-origin"] ?? "";
+    const group = accessGroupIdSchema.safeParse({
+      id: parsed.values["public-access-group"],
+    });
+    const publicPort = Number(parsed.values["public-port"]);
+    if (
+      !publicOptions.every((value) => value !== undefined) ||
+      !URL.canParse(rawOrigin) ||
+      !group.success ||
+      !/^\d+$/.test(parsed.values["public-port"] ?? "") ||
+      !Number.isInteger(publicPort) ||
+      publicPort < 1 ||
+      publicPort > 65535 ||
+      publicPort === port
+    ) {
+      throw new OperationError(
+        "CONFIG_INVALID",
+        "Public ingress requires --public-origin, --public-access-group and a distinct valid --public-port together.",
+      );
+    }
+    const publicOrigin = new URL(rawOrigin);
+    if (
+      publicOrigin.protocol !== "https:" ||
+      publicOrigin.username ||
+      publicOrigin.password ||
+      publicOrigin.pathname !== "/" ||
+      publicOrigin.search ||
+      publicOrigin.hash ||
+      publicOrigin.origin === parsedOrigin.origin
+    ) {
+      throw new OperationError(
+        "CONFIG_INVALID",
+        "The public origin must be a distinct HTTPS origin without credentials, path, query or fragment.",
+      );
+    }
+    publicIngress = {
+      origin: publicOrigin.origin,
+      accessGroupId: group.data.id,
+      port: publicPort,
+    };
+  }
   return {
+    publicIngress,
+    slackCliWorkspaceFile: resolve(slackCliWorkspaceFile),
     devCatalog,
     devConsumerOAuth,
     devUpstreamOAuth,

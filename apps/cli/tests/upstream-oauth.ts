@@ -35,6 +35,8 @@ export async function upstreamOAuthFixture(sameOriginResource = false) {
     omitScope: false,
     holdToken: false,
     largeRotation: false,
+    resource: "",
+    tokenShape: "standard",
   };
   const held: (() => void)[] = [];
   let origin = "";
@@ -104,7 +106,7 @@ export async function upstreamOAuthFixture(sameOriginResource = false) {
     } else if (url.pathname === "/resource-metadata") {
       response.end(
         JSON.stringify({
-          resource: resource.endpoint,
+          resource: controls.resource || resource.endpoint,
           authorization_servers: [origin],
           scopes_supported: ["read"],
         }),
@@ -206,20 +208,50 @@ export async function upstreamOAuthFixture(sameOriginResource = false) {
       }
       const access = `access-${account}-${body.get("grant_type") === "refresh_token" ? "rotated-" : ""}secret-canary${controls.uniqueTokens ? `-${randomUUID()}` : ""}${controls.largeRotation && body.get("grant_type") === "refresh_token" ? "x".repeat(3400) : ""}`;
       accessTokens.set(access, account);
+      const tokens = {
+        access_token: access,
+        token_type: "Bearer",
+        ...(controls.omitScope ? {} : { scope: controls.scope }),
+        ...(controls.omitExpiry ? {} : { expires_in: controls.expiresIn }),
+        ...((
+          body.get("grant_type") === "authorization_code"
+            ? !controls.omitInitialRefresh
+            : !controls.omitRefresh
+        )
+          ? { refresh_token: refresh }
+          : {}),
+      };
       response.end(
-        JSON.stringify({
-          access_token: access,
-          token_type: "Bearer",
-          ...(controls.omitScope ? {} : { scope: controls.scope }),
-          ...(controls.omitExpiry ? {} : { expires_in: controls.expiresIn }),
-          ...((
-            body.get("grant_type") === "authorization_code"
-              ? !controls.omitInitialRefresh
-              : !controls.omitRefresh
-          )
-            ? { refresh_token: refresh }
-            : {}),
-        }),
+        JSON.stringify(
+          controls.tokenShape === "slack"
+            ? {
+                ...tokens,
+                ok: true,
+                token_type: "user",
+                scope: undefined,
+                authed_user: {
+                  id: "U123",
+                  scope: controls.omitScope ? undefined : controls.scope,
+                },
+              }
+            : controls.tokenShape === "slack-nested"
+              ? {
+                  ok: true,
+                  access_token: "bot-secret-canary",
+                  token_type: "bot",
+                  authed_user: { ...tokens, token_type: "user" },
+                }
+              : controls.tokenShape === "slack-bot"
+                ? { ...tokens, ok: true, token_type: "bot" }
+                : controls.tokenShape === "slack-error"
+                  ? {
+                      ...tokens,
+                      ok: false,
+                      error: "slack-error-secret-canary",
+                      token_type: "user",
+                    }
+                  : tokens,
+        ),
       );
     } else if (url.pathname === "/register") {
       if (controls.registrationMode === "denied") {

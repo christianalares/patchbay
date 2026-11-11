@@ -75,6 +75,27 @@ export function oauthInput() {
     "Check the exact issuer, approved endpoints, S256 support, scopes and app credentials. Use protected input for secrets.",
   );
 }
+export function mcpOAuthResource(endpoint: string, declared?: string) {
+  const resource = declared ?? endpoint;
+  const target = new URL(endpoint);
+  const audience = new URL(resource);
+  const prefix = audience.pathname.endsWith("/")
+    ? audience.pathname
+    : `${audience.pathname}/`;
+  if (
+    audience.origin !== target.origin ||
+    audience.username ||
+    audience.password ||
+    audience.search ||
+    audience.hash ||
+    (resource !== audience.href && resource !== audience.origin) ||
+    (target.pathname !== audience.pathname &&
+      !target.pathname.startsWith(prefix))
+  ) {
+    throw oauthInput();
+  }
+  return resource;
+}
 export function endpointSettings(
   endpoint: UpstreamOAuthSetup["tokenEndpoint"],
   dev: boolean,

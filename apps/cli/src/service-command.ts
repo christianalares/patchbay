@@ -13,9 +13,13 @@ export async function serviceCommand(args: string[]) {
       options: {
         "service-dir": { type: "string" },
         "data-dir": { type: "string" },
+        "slackcli-file": { type: "string" },
         host: { type: "string" },
         port: { type: "string" },
         origin: { type: "string" },
+        "public-origin": { type: "string" },
+        "public-access-group": { type: "string" },
+        "public-port": { type: "string" },
         "dev-consumer-oauth": { type: "boolean" },
         "dev-upstream-oauth": { type: "boolean" },
         "dev-catalog": { type: "boolean" },
@@ -58,7 +62,16 @@ export async function serviceCommand(args: string[]) {
   );
 
   const startupFlags: string[] = [];
-  for (const name of ["data-dir", "host", "port", "origin"] as const) {
+  for (const name of [
+    "data-dir",
+    "host",
+    "port",
+    "origin",
+    "public-origin",
+    "public-access-group",
+    "public-port",
+    "slackcli-file",
+  ] as const) {
     const value = values[name];
     if (value !== undefined) {
       startupFlags.push(`--${name}`, value);

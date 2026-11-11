@@ -49,6 +49,8 @@ test("theme follows the system, keeps an explicit choice across routes and reloa
       "Neon",
       "Railway",
       "Cloudflare",
+      "Trigger.dev",
+      "Vercel",
     ]) {
       const logo = page.getByRole("link", { name, exact: true }).locator("img");
       await expect(logo).toBeVisible();
@@ -77,10 +79,10 @@ test("theme follows the system, keeps an explicit choice across routes and reloa
         name: "Trigger.dev availability",
         exact: true,
       }),
-    ).toContainText("Local MCP support needed");
+    ).toHaveCount(0);
     await expect(
       page.getByRole("link", { name: "Trigger.dev", exact: true }),
-    ).toHaveCount(0);
+    ).toContainText("API tools");
     await page.getByLabel("Search apps", { exact: true }).fill("");
     await page.screenshot({
       path: testInfo.outputPath("apps-light.png"),
@@ -112,6 +114,9 @@ test("theme follows the system, keeps an explicit choice across routes and reloa
         () => document.documentElement.scrollWidth <= window.innerWidth,
       ),
     ).toBe(true);
+    await page
+      .getByRole("button", { name: "Toggle Sidebar", exact: true })
+      .click();
     for (const name of [
       "Connections",
       "Access Groups",

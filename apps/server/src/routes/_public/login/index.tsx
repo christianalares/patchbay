@@ -10,7 +10,7 @@ import { mutationOptions } from "../../../mutations";
 export const Route = createFileRoute("/_public/login/")({
   validateSearch: (
     input: Record<string, unknown>,
-  ): { returnTo?: "/connections" } => {
+  ): { returnTo?: ReturnType<typeof ownerReturnPath> } => {
     return input.returnTo === undefined
       ? {}
       : { returnTo: ownerReturnPath(input.returnTo) };
@@ -38,7 +38,7 @@ function OwnerLogin() {
             onSubmit={(input) => {
               return loginOwnerMutation.mutate(input, {
                 onSuccess: () => {
-                  void navigate({ to: returnTo ?? "/connections" });
+                  void navigate({ href: returnTo ?? "/connections" });
                 },
               });
             }}

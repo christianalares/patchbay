@@ -19,6 +19,7 @@ import {
   registeredOrigins,
   validBrowserOrigin,
 } from "./consumer-cors.js";
+import type { ConsumerService } from "./consumer-profile.js";
 import {
   consumerAuthMethods as authMethods,
   consumerScopes as scopes,
@@ -34,7 +35,7 @@ export function isConsumerIssuerMetadata(path: string) {
 }
 
 export function consumerResourceGroup(
-  service: Installation["consumer"],
+  service: ConsumerService,
   origin: string,
   resource: unknown,
 ) {
@@ -47,7 +48,7 @@ export function consumerResourceGroup(
     : undefined;
 }
 export function createConsumerResource(
-  service: Installation["consumer"],
+  service: ConsumerService,
   tools: Installation["tools"],
   config: Awaited<ReturnType<typeof readConfiguration>>,
   provider: Provider,

@@ -17,7 +17,10 @@ function expectCatalogCounts(
     "neon",
     "notion",
     "railway",
+    "slack",
     "supabase",
+    "trigger",
+    "vercel",
   ];
   expect(
     catalog.providers

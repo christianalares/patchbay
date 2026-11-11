@@ -300,7 +300,9 @@ const adapter =
   typeof input.document === "string" ||
   (object(input.validation) && input.validation.adapter === "openapi")
     ? "openapi"
-    : "remote-mcp";
+    : input.toolAdapter === "slack-browser"
+      ? "slack-browser"
+      : "remote-mcp";
 
 const names = input.tools.map((tool) => {
   return object(tool) ? tool.name : undefined;

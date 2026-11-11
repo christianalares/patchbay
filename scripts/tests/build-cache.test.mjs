@@ -98,7 +98,14 @@ test("a fresh frozen install runs the Owner journey after every build restores f
       ["ls-files", "--cached", "--others", "--exclude-standard", "-z"],
       { cwd: repository },
     );
+    const removed = await execute("git", ["ls-files", "--deleted", "-z"], {
+      cwd: repository,
+    });
+    const deleted = new Set(removed.stdout.split("\0").filter(Boolean));
     for (const name of listed.stdout.split("\0").filter(Boolean)) {
+      if (deleted.has(name)) {
+        continue;
+      }
       const destination = join(checkout, name);
       await mkdir(dirname(destination), { recursive: true });
       await copyFile(join(repository, name), destination);

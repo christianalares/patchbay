@@ -100,6 +100,9 @@ test("a first startup interrupted by a disk write failure can restart without a 
 test("interrupted key, migration, insertion, and database publication recover the intended installation", async ({
   installation,
 }) => {
+  // Nine cold starts and stopped-server recoveries share this test's budget.
+  // Keep each individual readiness observation at the normal five seconds.
+  test.setTimeout(90_000);
   await installation.prepareWriteFault();
   const interrupted = await installation.serve([], true).result();
   expect(interrupted.code).not.toBe(0);

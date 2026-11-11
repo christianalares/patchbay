@@ -7,6 +7,7 @@ import type {
   connectionScopeRemoveSchema,
   connectionScopeReplaceSchema,
   connectionSettingsSchema,
+  slackCliSelectionSchema,
   upstreamOAuthConfigureSchema,
 } from "@patchbay/contracts";
 import {
@@ -24,6 +25,19 @@ import { connectionMutationDefaults } from "./connection-lifecycle";
 const requestHeaders = {
   "X-Patchbay-Request": "1",
 };
+export function connectSlack() {
+  return mutationOptions({
+    ...connectionMutationDefaults,
+    mutationFn: (input: typeof slackCliSelectionSchema._input) => {
+      return connectionResult(() =>
+        serverFns.connections.connectSlack({
+          data: input,
+          headers: requestHeaders,
+        }),
+      );
+    },
+  });
+}
 
 async function connectionResult<T>(
   request: () => Promise<Parameters<typeof unwrapOwnerResult<T>>[0]>,

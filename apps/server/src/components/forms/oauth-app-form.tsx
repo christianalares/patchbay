@@ -3,17 +3,19 @@ import { inputValidators } from "../../server-fns";
 import { FieldError, FieldGroup } from "../ui/field";
 import { OwnerInput } from "./owner-input";
 
-const schema = inputValidators.connections.googleAppForm;
+const schema = inputValidators.connections.oauthAppForm;
 
-export function GoogleAppForm({
+export function OAuthAppForm({
   id,
   clientId,
+  providerName,
   pending,
   error,
   onSubmit,
 }: {
   id: string;
   clientId: string;
+  providerName: string;
   pending: boolean;
   error: string | undefined;
   onSubmit: (input: typeof schema._input) => void;
@@ -44,8 +46,8 @@ export function GoogleAppForm({
                     id={`${id}-${name}`}
                     label={
                       name === "clientId"
-                        ? "Google client ID"
-                        : "Google client secret"
+                        ? `${providerName} client ID`
+                        : `${providerName} client secret`
                     }
                     type={name === "clientSecret" ? "password" : "text"}
                     autoComplete="off"

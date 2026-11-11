@@ -8,7 +8,7 @@ import { useRef, useState } from "react";
 import { mutationOptions } from "../../mutations";
 import { queryOptions } from "../../queries";
 import { inputValidators } from "../../server-fns";
-import { GoogleAppForm } from "../forms/google-app-form";
+import { OAuthAppForm } from "../forms/oauth-app-form";
 import { UpstreamOAuthForm } from "../forms/upstream-oauth-form";
 import {
   PageContent,
@@ -89,6 +89,10 @@ export function UpstreamOAuthManager({
   const googleApp =
     connection?.catalog?.applied.origin === "bundled" &&
     ["gmail", "calendar"].includes(connection.catalog.applied.providerId);
+  const slackApp =
+    !!connection?.catalog && oauthSetup?.tokenResponseProfile === "slack-user";
+  const simpleApp = googleApp || slackApp;
+  const appName = slackApp ? "Slack" : "Google";
   const preview = previewQuery.data;
   const pending =
     guidanceMutation.isPending ||
@@ -214,19 +218,23 @@ export function UpstreamOAuthManager({
         )
       ) : (
         <div className="min-w-0 space-y-5">
-          {googleApp && (
+          {simpleApp && (
             <>
-              <GoogleAppHelp />
+              {googleApp && <GoogleAppHelp />}
               <p className="text-sm">
-                Create a web application in Google Cloud and add this redirect
-                URL:
+                {slackApp
+                  ? "Create an internal Slack app, add the required User Token Scopes, and register this redirect URL:"
+                  : "Create a web application in Google Cloud and add this redirect URL:"}
               </p>
               <p className="break-all rounded border p-3 text-sm">
-                {setup.callback ?? guidanceQuery.data?.applied?.callback}
+                {setup.callback ??
+                  guidanceQuery.data?.saved?.callback ??
+                  guidanceQuery.data?.applied?.callback}
               </p>
-              <GoogleAppForm
+              <OAuthAppForm
                 key={formVersion}
-                id="google-app-setup"
+                id="oauth-app-setup"
+                providerName={appName}
                 clientId={configurationDraft.current?.clientId ?? ""}
                 pending={pending}
                 error={configureMutation.error?.message}
@@ -250,7 +258,7 @@ export function UpstreamOAuthManager({
             </>
           )}
           <details
-            open={googleApp || automaticOAuth ? undefined : true}
+            open={simpleApp || automaticOAuth ? undefined : true}
             className="space-y-4"
           >
             <summary className="cursor-pointer text-sm">
@@ -311,7 +319,7 @@ export function UpstreamOAuthManager({
             )}
           </details>
           <details
-            open={googleApp || automaticOAuth ? undefined : true}
+            open={simpleApp || automaticOAuth ? undefined : true}
             className="space-y-4"
           >
             <summary className="cursor-pointer text-sm">
@@ -350,7 +358,7 @@ export function UpstreamOAuthManager({
                 });
               }}
             />
-            {(googleApp || automaticOAuth) && (
+            {(simpleApp || automaticOAuth) && (
               <Button
                 type="submit"
                 form="upstream-oauth-setup"
@@ -450,7 +458,7 @@ export function UpstreamOAuthManager({
             {!automaticOAuth && (
               <Button
                 type="submit"
-                form={googleApp ? "google-app-setup" : "upstream-oauth-setup"}
+                form={simpleApp ? "oauth-app-setup" : "upstream-oauth-setup"}
                 disabled={pending}
               >
                 Save app setup

@@ -41,6 +41,7 @@ export const upstreamOAuthSetupSchema = z.strictObject({
     "client_secret_post",
   ]),
   scopes: z.array(text.max(256)).max(64),
+  tokenResponseProfile: z.literal("slack-user").optional(),
   resource: z.url().max(2048).optional(),
   authorizationParameters: z
     .record(
@@ -172,6 +173,7 @@ export const upstreamOAuthPublicSetupSchema = upstreamOAuthSetupSchema.pick({
   clientId: true,
   clientAuthMethod: true,
   scopes: true,
+  tokenResponseProfile: true,
   resource: true,
   guidance: true,
 });
@@ -273,6 +275,9 @@ export function publicOAuthSetup(
     clientId: setup.clientId,
     clientAuthMethod: setup.clientAuthMethod,
     scopes: setup.scopes,
+    ...(setup.tokenResponseProfile
+      ? { tokenResponseProfile: setup.tokenResponseProfile }
+      : {}),
     resource: setup.resource,
     guidance: setup.guidance,
   };
