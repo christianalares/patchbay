@@ -44,6 +44,7 @@ export function UpstreamOAuthManager({
 }) {
   const navigate = useNavigate();
   const [formVersion, setFormVersion] = useState(0);
+  const installationAppMode = useRef<boolean | null>(null);
   const configurationDraft = useRef<{
     revision: number;
     setupJson: string;
@@ -63,6 +64,7 @@ export function UpstreamOAuthManager({
     ...configureOptions,
     onSuccess: async (saved, ...args) => {
       await configureOptions.onSuccess?.(saved, ...args);
+      installationAppMode.current = !!saved.appRegistration;
       configurationDraft.current = {
         revision: saved.revision,
         setupJson: JSON.stringify(
@@ -101,9 +103,14 @@ export function UpstreamOAuthManager({
   const simpleApp = googleApp || slackApp;
   const slackWebApi = slackApp && connection?.adapter === "openapi";
   const appName = slackApp ? "Slack" : "Google";
-  const installationSlackApp = setup?.installationAppSupported
-    ? setup.appRegistration
-    : null;
+  if (installationAppMode.current === null && setup) {
+    installationAppMode.current = !!setup.appRegistration;
+  }
+  // A background default change must not unmount an unfinished app form.
+  const installationSlackApp =
+    installationAppMode.current && setup?.installationAppSupported
+      ? setup.appRegistration
+      : null;
   const preview = previewQuery.data;
   const pending =
     guidanceMutation.isPending ||
