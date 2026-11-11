@@ -49,3 +49,15 @@ export function oauthStatus(id: string) {
     },
   });
 }
+
+export function slackApp() {
+  return queryOptions({
+    queryKey: ["connections", "slack-app"],
+    meta: { protected: true },
+    retry: false,
+    queryFn: async () => {
+      const result = await serverFns.connections.slackApp();
+      return unwrapOwnerResult(result);
+    },
+  });
+}

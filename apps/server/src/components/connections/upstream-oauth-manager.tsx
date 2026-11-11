@@ -3,7 +3,7 @@ import {
   publicOAuthSetup,
 } from "@patchbay/contracts";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import { mutationOptions } from "../../mutations";
 import { queryOptions } from "../../queries";
@@ -101,6 +101,9 @@ export function UpstreamOAuthManager({
   const simpleApp = googleApp || slackApp;
   const slackWebApi = slackApp && connection?.adapter === "openapi";
   const appName = slackApp ? "Slack" : "Google";
+  const installationSlackApp = setup?.installationAppSupported
+    ? setup.appRegistration
+    : null;
   const preview = previewQuery.data;
   const pending =
     guidanceMutation.isPending ||
@@ -171,7 +174,7 @@ export function UpstreamOAuthManager({
         <PageDescription>
           {attemptId
             ? "Review the newly authorized grant before replacing this Connection's working credentials."
-            : automaticOAuth
+            : automaticOAuth || installationSlackApp
               ? "Sign in at the provider and choose the workspace for this connection."
               : "Configure the upstream app, then authorize this Connection in your Owner browser session."}
         </PageDescription>
@@ -226,7 +229,32 @@ export function UpstreamOAuthManager({
         )
       ) : (
         <div className="min-w-0 space-y-5">
-          {simpleApp && (
+          {installationSlackApp && (
+            <section
+              className="space-y-2 rounded border p-3 text-sm"
+              aria-label="Installation Slack app"
+            >
+              <h2 className="font-medium">
+                Slack app configured for this installation
+              </h2>
+              <p>
+                New workspace Connections reuse this app. Each Connection
+                authorizes its own Slack workspace and user.
+              </p>
+              <p>Client ID: {installationSlackApp.clientId}</p>
+              {setup.configured &&
+                setup.clientId !== installationSlackApp.clientId && (
+                  <p>
+                    This Connection keeps its existing app binding:{" "}
+                    {setup.clientId}.
+                  </p>
+                )}
+              <Link to="/settings" className="underline">
+                Manage Slack app
+              </Link>
+            </section>
+          )}
+          {simpleApp && !installationSlackApp && (
             <>
               {googleApp && <GoogleAppHelp />}
               {slackWebApi && (
@@ -468,7 +496,7 @@ export function UpstreamOAuthManager({
                 Disconnect locally
               </Button>
             )}
-            {!automaticOAuth && (
+            {!automaticOAuth && !installationSlackApp && (
               <Button
                 type="submit"
                 form={simpleApp ? "oauth-app-setup" : "upstream-oauth-setup"}
@@ -480,13 +508,24 @@ export function UpstreamOAuthManager({
             <Button
               disabled={
                 pending ||
-                (!setup?.configured && !automaticOAuth) ||
+                (!setup?.configured &&
+                  !automaticOAuth &&
+                  !installationSlackApp) ||
                 !connection
               }
               onClick={() => {
                 if (connection) {
                   startMutation.mutate(
-                    { id, revision: connection.revision },
+                    {
+                      id,
+                      revision: connection.revision,
+                      ...(!setup?.configured && installationSlackApp
+                        ? {
+                            appRegistrationRevision:
+                              installationSlackApp.revision,
+                          }
+                        : {}),
+                    },
                     {
                       onSuccess: (attempt) => {
                         window.location.assign(attempt.authorizationUrl);

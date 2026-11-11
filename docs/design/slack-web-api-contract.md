@@ -10,11 +10,19 @@ The selected default is recorded in [ADR 0025](../adr/0025-slack-web-api-user-oa
 ## Setup and authority
 
 The installation operator registers one Slack app through Slack's website,
-without a bot feature or Bot Token Scopes. Each Connection stores its own app
-configuration and user grant. The Owner opens Add connection → Slack, creates a
-named Connection, registers its exact displayed HTTPS callback, saves the Client
-ID, authorizes the intended workspace/user in that browser, and explicitly
-confirms the returned grant. Patchbay exchanges and encrypts tokens on its server.
+without a bot feature or Bot Token Scopes. The installation saves one reusable
+OAuth App Registration for the `web-api` setup. The first Client ID save establishes
+that default; Settings → Slack app manages it thereafter. New workspace Connections
+reuse it without another Client ID entry. Each Connection retains its approved
+app configuration snapshot and separate user grant. Changing the default affects
+new bindings; existing bindings and grants remain active until explicitly
+reconfigured. Removing Connections does not remove the registration. See
+[ADR 0026](../adr/0026-installation-slack-app-registration.md).
+
+The Owner opens Add connection → Slack, creates a named Connection, authorizes
+the intended workspace/user in that browser, and explicitly confirms the returned
+grant. The operator registers the exact displayed HTTPS callback once in the
+Slack app. Patchbay exchanges and encrypts tokens on its server.
 Neither a CLI on the browsing computer nor a browser on the server is required.
 
 Use Slack's dedicated `oauth/v2_user/authorize` and `oauth.v2.user.access` flow,
@@ -34,6 +42,13 @@ control and activate unlisted distribution for testing/pilots in other workspace
 subject to Slack's distribution rules. This regular Web API route does not inherit
 Slack hosted MCP's internal/Marketplace-only eligibility. No shared Patchbay app
 broker, Marketplace publication, approval bypass or infrastructure service is in scope.
+
+The reusable registration is limited to the bundled Slack Web API public-client
+setup. Local forks, hosted MCP, custom endpoints and other providers cannot inherit
+it. New authorization checks the displayed registration revision before preparing
+its binding. Owner authority, revision checks and the backup fence protect app
+changes. The public Client ID is durable installation data and survives backup;
+user tokens remain encrypted per Connection.
 
 ## Read projection
 

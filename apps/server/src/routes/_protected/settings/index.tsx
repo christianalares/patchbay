@@ -1,6 +1,7 @@
 import { useMutation, useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
+import { SlackAppSettings } from "../../../components/connections/slack-app-settings";
 import { OAuthClientManagement } from "../../../components/consumer/oauth-client-management";
 import { ManagementCredentialForm } from "../../../components/forms/management-credential-form";
 import { OwnerChangeForm } from "../../../components/forms/owner-change-form";
@@ -104,6 +105,7 @@ function Settings() {
           </div>
         </CardContent>
       </Card>
+      <SlackAppSettings />
       <details className="space-y-4 rounded-lg border p-4">
         <summary className="cursor-pointer font-medium">
           CLI access and advanced client setup

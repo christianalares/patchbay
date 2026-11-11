@@ -7,6 +7,7 @@ import {
   connectionScopeRemoveSchema,
   connectionScopeReplaceSchema,
   connectionSettingsSchema,
+  slackAppRegistrationWriteSchema,
   slackCliSelectionSchema,
   upstreamOAuthConfigureSchema,
 } from "@patchbay/contracts";
@@ -147,5 +148,26 @@ export const consolidate = createServerFn({ method: "POST" })
       context.ownerAuth.assertBrowserMutation(getRequest().headers);
       const authority = await context.ownerAuth.authorize(getRequest().headers);
       return context.installation.connections.consolidate(authority, data);
+    });
+  });
+
+export const slackApp = createServerFn({ method: "GET" }).handler(
+  ({ context }) => {
+    return result(async () => {
+      const authority = await context.ownerAuth.authorize(getRequest().headers);
+      return context.installation.upstreamOAuth.appRegistration(authority);
+    });
+  },
+);
+export const saveSlackApp = createServerFn({ method: "POST" })
+  .validator(slackAppRegistrationWriteSchema)
+  .handler(({ context, data }) => {
+    return result(async () => {
+      context.ownerAuth.assertBrowserMutation(getRequest().headers);
+      const authority = await context.ownerAuth.authorize(getRequest().headers);
+      return context.installation.upstreamOAuth.saveAppRegistration(
+        authority,
+        data,
+      );
     });
   });

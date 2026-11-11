@@ -10,6 +10,18 @@ export function createUpstreamOAuthAdapter(
 ) {
   const app = new Hono();
   const lifecycle = installation.upstreamOAuth;
+  app.get("/api/management/v1/upstream/oauth/apps/slack", async (c) => {
+    const { authority } = await owner.authorizeManagement(c.req.raw.headers);
+    return c.json(lifecycle.appRegistration(authority));
+  });
+  app.put("/api/management/v1/upstream/oauth/apps/slack", async (c) => {
+    const { authority } = await owner.authorizeManagement(
+      c.req.raw.headers,
+      true,
+    );
+    const input = await jsonInput(c.req.raw);
+    return c.json(await lifecycle.saveAppRegistration(authority, input));
+  });
   app.get("/api/upstream/oauth/callback/:binding", (c) => {
     owner.assertRequestHost(c.req.raw.headers);
     c.header(

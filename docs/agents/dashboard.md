@@ -47,7 +47,9 @@ or an explicitly imported custom app.
 
 Slack defaults to the browser-only user OAuth flow in the
 [Slack Web API contract](../design/slack-web-api-contract.md). Show the callback,
-user-only app manifest and Client ID form without a client secret for PKCE apps.
+user-only app manifest and Client ID form for first setup, without a client secret
+for PKCE apps. Reuse the installation OAuth App Registration for subsequent
+workspace Connections and manage its Client ID under Settings → Slack app.
 Keep the browser-session and hosted MCP setups as explicit alternatives; hosted
 MCP retains its client ID/secret form. Channel access follows Slack permissions;
 Access Groups select tools.

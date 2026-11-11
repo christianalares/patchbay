@@ -9,6 +9,8 @@ import {
   canAutomaticallyConfigureOAuth,
   catalogOAuthPublicSetup,
   publicOAuthSetup,
+  slackAppRegistrationSchema,
+  slackAppRegistrationWriteSchema,
   upstreamOAuthCancelSchema,
   upstreamOAuthCompleteSchema,
   upstreamOAuthConfigureSchema,
@@ -38,6 +40,7 @@ import {
   connectionCatalog,
   connectionTool,
   connectionUpdate,
+  upstreamOAuthApp,
   upstreamOAuthAttempt,
   upstreamOAuthSetup,
 } from "./schema.js";
@@ -239,9 +242,51 @@ export function createUpstreamOAuthService(
       refreshTokenAvailable: !!grant.tokens.refresh_token,
     };
   }
+  function installationSlackSetup(saved: typeof connection.$inferSelect) {
+    const pin = db
+      .select()
+      .from(connectionCatalog)
+      .where(eq(connectionCatalog.connectionId, saved.id))
+      .get()?.snapshot;
+    if (
+      pin?.origin !== "bundled" ||
+      pin.providerId !== "slack" ||
+      pin.setupId !== "web-api" ||
+      saved.adapter !== "openapi" ||
+      saved.endpoint !== "https://slack.com/api"
+    ) {
+      return null;
+    }
+    const alternative = pin.definition.setups.find(
+      (entry) => entry.id === pin.setupId,
+    );
+    const setup = alternative ? catalogOAuthPublicSetup(alternative) : null;
+    return setup?.tokenResponseProfile === "slack-user-rfc" &&
+      setup.clientAuthMethod === "none"
+      ? setup
+      : null;
+  }
+  function appRegistration(authority: OwnerAuthority) {
+    authority.assert();
+    const row = db
+      .select()
+      .from(upstreamOAuthApp)
+      .where(eq(upstreamOAuthApp.appId, "slack-web-api"))
+      .get();
+    return row
+      ? slackAppRegistrationSchema.parse({
+          clientId: row.clientId,
+          revision: row.revision,
+        })
+      : null;
+  }
   function status(authority: OwnerAuthority, id: string, origin: string) {
     authority.assert();
     const saved = selected(id);
+    const installationAppSupported = !!installationSlackSetup(saved);
+    const registration = installationAppSupported
+      ? appRegistration(authority)
+      : null;
     const row = db
       .select()
       .from(upstreamOAuthSetup)
@@ -257,6 +302,8 @@ export function createUpstreamOAuthService(
         (entry) => entry.id === pin.setupId,
       );
       return {
+        installationAppSupported,
+        appRegistration: registration,
         suggestedSetup: alternative
           ? catalogOAuthPublicSetup(alternative)
           : null,
@@ -271,6 +318,8 @@ export function createUpstreamOAuthService(
     return {
       connectionId: id,
       revision: saved.revision,
+      installationAppSupported,
+      appRegistration: registration,
       configured: true as const,
       authorizationPage: `${origin}/connections?connection=${id}`,
       setup,
@@ -483,6 +532,18 @@ export function createUpstreamOAuthService(
       };
       const encrypted = secrets.encrypt("setup", binding(row), prepared);
       db.transaction(() => {
+        if (installationSlackSetup(saved) && setup.clientId) {
+          // First app setup becomes the installation default. A Connection override
+          // never silently replaces an already saved default.
+          db.insert(upstreamOAuthApp)
+            .values({
+              appId: "slack-web-api",
+              clientId: setup.clientId,
+              revision: 1,
+            })
+            .onConflictDoNothing()
+            .run();
+        }
         db.insert(upstreamOAuthSetup)
           .values({ ...row, encrypted })
           .onConflictDoUpdate({
@@ -748,6 +809,44 @@ export function createUpstreamOAuthService(
       shutdown.abort();
     },
     status,
+    appRegistration,
+    async saveAppRegistration(authority: OwnerAuthority, input: unknown) {
+      return work.run(async () => {
+        authority.assert();
+        const parsed = slackAppRegistrationWriteSchema.safeParse(input);
+        if (!parsed.success) {
+          throw oauthInput();
+        }
+        return coordinator.run(() => {
+          authority.assert();
+          const current = appRegistration(authority);
+          if ((current?.revision ?? 0) !== parsed.data.revision) {
+            throw new OperationError(
+              "CONNECTION_CHANGED",
+              "The Slack app changed. Refresh before saving again.",
+            );
+          }
+          db.insert(upstreamOAuthApp)
+            .values({
+              appId: "slack-web-api",
+              clientId: parsed.data.clientId,
+              revision: parsed.data.revision + 1,
+            })
+            .onConflictDoUpdate({
+              target: upstreamOAuthApp.appId,
+              set: {
+                clientId: parsed.data.clientId,
+                revision: parsed.data.revision + 1,
+              },
+            })
+            .run();
+          return slackAppRegistrationSchema.parse({
+            clientId: parsed.data.clientId,
+            revision: parsed.data.revision + 1,
+          });
+        });
+      });
+    },
     guidance(authority: OwnerAuthority, id: string, origin: string) {
       authority.assert();
       const saved = selected(id);
@@ -946,13 +1045,29 @@ export function createUpstreamOAuthService(
           .get();
         if (!existing && alternative) {
           const suggested = catalogOAuthPublicSetup(alternative);
+          const registration = installationSlackSetup(selectedConnection)
+            ? appRegistration(authority)
+            : null;
           if (
+            registration &&
+            parsed.data.appRegistrationRevision !== registration.revision
+          ) {
+            throw new OperationError(
+              "CONNECTION_CHANGED",
+              "The installation Slack app changed. Refresh before authorizing this Connection.",
+            );
+          }
+          if (
+            registration ||
             canAutomaticallyConfigureOAuth(
               selectedConnection.adapter,
               suggested,
             )
           ) {
-            const setup = upstreamOAuthSetupSchema.parse(suggested);
+            const setup = upstreamOAuthSetupSchema.parse({
+              ...suggested,
+              ...(registration ? { clientId: registration.clientId } : {}),
+            });
             // Exact destinations on the MCP origin share its Owner-selected
             // network permission. Other OAuth origins remain public-only.
             for (const endpoint of [

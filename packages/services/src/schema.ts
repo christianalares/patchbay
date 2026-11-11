@@ -305,6 +305,12 @@ export const catalogState = sqliteTable("catalog_state", {
     .$type<import("./catalog-state.js").CatalogState>()
     .notNull(),
 });
+export const upstreamOAuthApp = sqliteTable("upstream_oauth_app", {
+  appId: text("app_id").primaryKey(),
+  clientId: text("client_id").notNull(),
+  revision: integer().notNull().default(1),
+});
+
 export const connectionCatalog = sqliteTable("connection_catalog", {
   connectionId: text("connection_id")
     .primaryKey()

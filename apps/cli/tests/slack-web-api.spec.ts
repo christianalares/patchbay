@@ -338,11 +338,69 @@ test("Add Slack uses the dashboard OAuth setup without a desktop helper or clien
     await expect(
       page.getByRole("button", { name: "Authorize / reconnect", exact: true }),
     ).toBeEnabled();
+    await page.goto(`${installation.url}/connections/new`);
+    await page.getByRole("link", { name: "Slack", exact: true }).click();
+    await page
+      .getByLabel("Connection name", { exact: true })
+      .fill("Slack second workspace");
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
+    await page
+      .getByRole("button", { name: "Add connection", exact: true })
+      .click();
+    await expect(
+      page.getByRole("region", { name: "Installation Slack app" }),
+    ).toContainText("123.456");
+    await expect(
+      page.getByLabel("Slack client ID", { exact: true }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: "Authorize / reconnect", exact: true }),
+    ).toBeEnabled();
+    await page
+      .getByRole("link", { name: "Manage Slack app", exact: true })
+      .click();
+    await expect(
+      page.getByRole("heading", { name: "Slack app", exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByLabel("Slack client ID", { exact: true }),
+    ).toHaveValue("123.456");
+    await page.getByLabel("Slack client ID", { exact: true }).fill("789.012");
+    await page
+      .getByRole("button", { name: "Save Slack app", exact: true })
+      .click();
+    await expect(page.getByRole("status")).toContainText(
+      "Slack app saved for new workspace Connections.",
+    );
     await page.screenshot({
       path: testInfo.outputPath("slack-user-oauth-setup.png"),
       fullPage: true,
     });
   } finally {
     await app.server.stop();
+  }
+});
+
+test("a local Slack fork cannot inherit the installation app registration", async ({
+  installation,
+}) => {
+  const h = await slackWebApiHarness(installation);
+  try {
+    const registered = await h.request(
+      "upstream/oauth/apps/slack",
+      { clientId: "installation-app", revision: 0 },
+      "PUT",
+    );
+    expect(registered.status).toBe(200);
+    const connection = await h.create("Local Slack app");
+    const status = await h.request(`connections/${connection.id}/oauth`);
+    expect(status.body.installationAppSupported).toBe(false);
+    expect(status.body.appRegistration).toBeNull();
+    const start = await h.request(`connections/${connection.id}/oauth/start`, {
+      revision: connection.revision,
+    });
+    expect(start.status).toBe(400);
+  } finally {
+    await h.close();
   }
 });

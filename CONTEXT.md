@@ -26,6 +26,9 @@ A reusable description of a provider's connection and authentication requirement
 **Provider Catalog**:
 The collection of provider definitions available when creating connections. It is distinct from the installation's configured connections.
 
+**OAuth App Registration**:
+An installation's saved registration of an app at an external provider, reusable by several Connections. It identifies the client requesting access; each Connection has its own authorized account grant.
+
 **Connection**:
 A named, configured link to an external service or MCP server, including any account or resource scope selected for that link. Several connections can exist for the same service, such as Notion Private and Notion Work.
 _Avoid_: Using the service name alone when a particular connection is intended.

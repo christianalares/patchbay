@@ -47,6 +47,7 @@ export type QueryInput = {
   };
   management: { list: Parameters<typeof management.list> };
   connections: {
+    slackApp: Parameters<typeof connections.slackApp>;
     oauthStatus: Parameters<typeof connections.oauthStatus>;
     list: Parameters<typeof connections.list>;
     inspect: Parameters<typeof connections.inspect>;
@@ -105,6 +106,9 @@ export type QueryOutput = {
     list: ReturnType<typeof management.list>["queryKey"][typeof dataTagSymbol];
   };
   connections: {
+    slackApp: ReturnType<
+      typeof connections.slackApp
+    >["queryKey"][typeof dataTagSymbol];
     slackCliProfiles: ReturnType<
       typeof connections.slackCliProfiles
     >["queryKey"][typeof dataTagSymbol];

@@ -7,6 +7,7 @@ import type {
   connectionScopeRemoveSchema,
   connectionScopeReplaceSchema,
   connectionSettingsSchema,
+  slackAppRegistrationWriteSchema,
   slackCliSelectionSchema,
   upstreamOAuthConfigureSchema,
 } from "@patchbay/contracts";
@@ -205,6 +206,20 @@ export function consolidate() {
     mutationFn: (input: typeof connectionConsolidateSchema._input) => {
       return connectionResult(() =>
         serverFns.connections.consolidate({
+          data: input,
+          headers: requestHeaders,
+        }),
+      );
+    },
+  });
+}
+
+export function saveSlackApp() {
+  return mutationOptions({
+    ...connectionMutationDefaults,
+    mutationFn: (input: typeof slackAppRegistrationWriteSchema._input) => {
+      return connectionResult(() =>
+        serverFns.connections.saveSlackApp({
           data: input,
           headers: requestHeaders,
         }),

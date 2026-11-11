@@ -75,6 +75,15 @@ export function supportsOAuthSetupValues(
     !setup.scopes.some((scope) => /["\\]/.test(scope))
   );
 }
+export const slackAppRegistrationSchema = z.strictObject({
+  clientId: upstreamOAuthProtocolValueSchema,
+  revision: z.int().positive(),
+});
+export const slackAppRegistrationWriteSchema =
+  slackAppRegistrationSchema.extend({
+    revision: z.int().nonnegative(),
+  });
+
 export const upstreamOAuthConfigureSchema = z.strictObject({
   id: z.uuid(),
   revision: z.int().positive(),
@@ -83,11 +92,14 @@ export const upstreamOAuthConfigureSchema = z.strictObject({
 export const upstreamOAuthStartSchema = z.strictObject({
   id: z.uuid(),
   revision: z.int().positive(),
+  appRegistrationRevision: z.int().positive().optional(),
 });
-export const upstreamOAuthConfirmSchema = upstreamOAuthStartSchema.extend({
-  attemptId: z.uuid(),
-  confirmUnverifiedAccount: z.literal(true),
-});
+export const upstreamOAuthConfirmSchema = upstreamOAuthStartSchema
+  .omit({ appRegistrationRevision: true })
+  .extend({
+    attemptId: z.uuid(),
+    confirmUnverifiedAccount: z.literal(true),
+  });
 export const upstreamOAuthCancelSchema = z.strictObject({
   id: z.uuid(),
   attemptId: z.uuid(),
