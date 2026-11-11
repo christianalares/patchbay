@@ -637,7 +637,7 @@ Token Scopes only, with no bot. Save the Client ID, authorize the intended
 workspace/user in your browser, then confirm the returned grant. No client CLI
 or server browser is required.
 
-Register the app in a workspace you control. For other workspaces, enable app
+Register the app in a workspace that allows you to create apps. For other workspaces, enable app
 distribution where Slack permits it; ordinary members can authorize if their
 workspace allows apps, while restricted workspaces may require administrator
 approval. Each workspace/user uses a separate named Connection and grant.

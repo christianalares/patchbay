@@ -28,9 +28,9 @@ export function SlackAppHelp({
         each workspace and user through Slack in this browser.
       </p>
       <p>
-        Create the app in a workspace you control. Under Manage Distribution,
-        enable distribution to connect other workspaces where members may
-        authorize apps. Workspace approval rules still apply.
+        Create the app in a workspace that allows you to register apps. Under
+        Manage Distribution, enable distribution to connect other workspaces
+        where members may authorize apps. Workspace approval rules still apply.
       </p>
       <a
         className="underline"
