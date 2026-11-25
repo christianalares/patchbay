@@ -515,6 +515,29 @@ test("non-loopback serving needs no advertised origin and rejects invalid origin
   await server.ready();
 });
 
+test("invalid Activity proxy addresses fail before creating durable state", async ({
+  installation,
+}) => {
+  for (const proxies of [
+    "",
+    "localhost",
+    "127.0.0.0/8",
+    "127.0.0.1,secret-canary",
+    "fe80::1%en0",
+    Array(33).fill("127.0.0.1").join(","),
+  ]) {
+    const result = await installation
+      .serve(["--activity-trusted-proxies", proxies])
+      .result();
+    expect(result.code).toBe(1);
+    const failure = JSON.parse(result.stderr).error;
+    expect(failure.code).toBe("CONFIG_INVALID");
+    expect(failure.message).toContain("activity-trusted-proxies");
+    expect(result.stderr).not.toContain("secret-canary");
+    await expect(access(installation.dataDir)).rejects.toThrow();
+  }
+});
+
 test("one active server owns a data directory even when another requests a different port", async ({
   installation,
 }) => {

@@ -53,7 +53,7 @@ function Activity() {
     : undefined;
   const visible =
     items?.filter((item) => {
-      return `${item.connectionName ?? ""} ${item.toolName ?? ""} ${item.clientLabel ?? ""} ${item.code ?? ""}`
+      return `${item.connectionName ?? ""} ${item.toolName ?? ""} ${item.clientLabel ?? ""} ${item.clientIpAddress ?? ""} ${item.clientUserAgent ?? ""} ${item.code ?? ""}`
         .toLowerCase()
         .includes(search.trim().toLowerCase());
     }) ?? [];

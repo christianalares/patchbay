@@ -5,12 +5,19 @@ import { browserHeaders, identifier, login, password } from "./management.js";
 export async function consumerInstallation(
   installation: Awaited<ReturnType<typeof createInstallation>>,
   origin = installation.url,
+  runtime: string[] = [],
 ) {
   await installation.advanceClock(0);
   const ownerSetup = await installation.setupOwner(identifier, password);
   expect(ownerSetup.code).toBe(0);
-  const serve = () =>
-    installation.serve(["--origin", origin, "--dev-consumer-oauth"]);
+  const serve = () => {
+    return installation.serve([
+      "--origin",
+      origin,
+      "--dev-consumer-oauth",
+      ...runtime,
+    ]);
+  };
   const server = serve();
   await server.ready();
   const cookie = await login(origin);

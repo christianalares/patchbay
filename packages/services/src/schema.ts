@@ -236,6 +236,8 @@ export const toolCallOutcome = sqliteTable(
     authorizationId: text("authorization_id").notNull(),
     groupName: text("group_name"),
     clientLabel: text("client_label"),
+    clientIpAddress: text("client_ip_address"),
+    clientUserAgent: text("client_user_agent"),
     connectionId: text("connection_id"),
     connectionName: text("connection_name"),
     toolId: text("tool_id"),

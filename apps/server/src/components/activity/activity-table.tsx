@@ -46,6 +46,8 @@ export function ActivityTable({ items }: { items: ActivityItem[] }) {
               "Time",
               "Status",
               "Client",
+              "IP address",
+              "User-Agent",
               "App · tool",
               "Access Group",
               "Duration",
@@ -87,6 +89,15 @@ export function ActivityTable({ items }: { items: ActivityItem[] }) {
                 </TableCell>
                 <TableCell>
                   <ClientLabel label={item.clientLabel ?? "Unknown client"} />
+                </TableCell>
+                <TableCell className="font-mono text-xs text-muted-foreground">
+                  {item.clientIpAddress ?? "Unavailable"}
+                </TableCell>
+                <TableCell
+                  className="max-w-56 truncate font-mono text-xs text-muted-foreground"
+                  title={item.clientUserAgent ?? undefined}
+                >
+                  {item.clientUserAgent ?? "Unavailable"}
                 </TableCell>
                 <TableCell>
                   <CollapsibleTrigger
@@ -135,7 +146,7 @@ export function ActivityTable({ items }: { items: ActivityItem[] }) {
               <CollapsibleContent
                 render={<TableRow className="bg-muted/20 hover:bg-muted/20" />}
               >
-                <TableCell colSpan={7} className="whitespace-normal">
+                <TableCell colSpan={9} className="whitespace-normal">
                   <ScrollArea className="max-w-full">
                     <div className="space-y-3 py-3">
                       <h3 className="text-xs font-semibold">
@@ -146,6 +157,8 @@ export function ActivityTable({ items }: { items: ActivityItem[] }) {
                           ["Correlation ID", item.id],
                           ["Access Group ID", item.groupId],
                           ["Client Authorization ID", item.authorizationId],
+                          ["IP address", item.clientIpAddress],
+                          ["User-Agent", item.clientUserAgent],
                           ["Connection ID", item.connectionId],
                           ["Tool ID", item.toolId],
                           ["Outcome", item.outcome],
@@ -163,9 +176,10 @@ export function ActivityTable({ items }: { items: ActivityItem[] }) {
                         })}
                       </dl>
                       <p className="text-muted-foreground">
-                        Client labels are supplied by clients. Names reflect the
-                        time of the call. Request and response contents are not
-                        recorded.
+                        Client labels and User-Agent are supplied by clients. IP
+                        address comes from the connection or a configured
+                        trusted proxy. Names reflect the time of the call.
+                        Request and response contents are not recorded.
                       </p>
                       {item.mayHaveExecuted && (
                         <p className="font-medium text-warning">

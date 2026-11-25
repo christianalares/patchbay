@@ -26,6 +26,7 @@ export async function readServerConfiguration(
         "public-origin": { type: "string" },
         "public-access-group": { type: "string" },
         "public-port": { type: "string" },
+        "activity-trusted-proxies": { type: "string" },
       },
     });
   });
@@ -66,6 +67,23 @@ export async function readServerConfiguration(
     throw new OperationError(
       "CONFIG_INVALID",
       "Set --host or PATCHBAY_HOST to a valid IP address or hostname.",
+    );
+  }
+
+  const rawActivityProxies =
+    parsed.values["activity-trusted-proxies"] ??
+    env.PATCHBAY_ACTIVITY_TRUSTED_PROXIES;
+  const activityTrustedProxies =
+    rawActivityProxies?.split(",").map((address) => address.trim()) ?? [];
+  if (
+    activityTrustedProxies.length > 32 ||
+    activityTrustedProxies.some(
+      (address) => !isIP(address) || address.includes("%"),
+    )
+  ) {
+    throw new OperationError(
+      "CONFIG_INVALID",
+      "Set --activity-trusted-proxies or PATCHBAY_ACTIVITY_TRUSTED_PROXIES to a comma-separated list of at most 32 proxy IP addresses.",
     );
   }
 
@@ -184,6 +202,7 @@ export async function readServerConfiguration(
     };
   }
   return {
+    activityTrustedProxies,
     publicIngress,
     slackCliWorkspaceFile: resolve(slackCliWorkspaceFile),
     devCatalog,

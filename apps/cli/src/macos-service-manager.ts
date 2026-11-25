@@ -250,6 +250,9 @@ function argumentsFor(config: ServerConfiguration) {
     config.origin,
     "--slackcli-file",
     config.slackCliWorkspaceFile,
+    ...(config.activityTrustedProxies.length
+      ? ["--activity-trusted-proxies", config.activityTrustedProxies.join(",")]
+      : []),
     ...(config.publicIngress
       ? [
           "--public-origin",

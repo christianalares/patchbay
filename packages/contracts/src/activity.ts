@@ -9,6 +9,10 @@ export const activityOutcomeSchema = z.enum([
   "timed-out",
   "unknown-after-dispatch",
 ]);
+export const activityClientMetadataSchema = z.object({
+  clientIpAddress: z.union([z.ipv4(), z.ipv6()]).nullable().default(null),
+  clientUserAgent: z.string().max(1024).nullable().default(null),
+});
 const authorizationIdSchema = z
   .string()
   .min(1)
@@ -49,6 +53,7 @@ export const activityListSchema = z
     },
   );
 export const activityItemSchema = z.strictObject({
+  ...activityClientMetadataSchema.shape,
   id: z.uuid(),
   startedAt: z.number().int(),
   groupId: z.uuid(),

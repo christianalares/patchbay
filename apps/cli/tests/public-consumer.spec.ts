@@ -245,6 +245,8 @@ test("public OAuth uses the selected group, preserves private cookies and follow
           Accept: "application/json, text/event-stream",
           Authorization: `Bearer ${token}`,
           "MCP-Protocol-Version": "2025-06-18",
+          "User-Agent": "PublicActivityClient/1.0",
+          "X-Forwarded-For": "203.0.113.17",
         },
         body: JSON.stringify({
           jsonrpc: "2.0",
@@ -280,6 +282,17 @@ test("public OAuth uses the selected group, preserves private cookies and follow
     expect(call.result.content).toEqual([
       { type: "text", text: "Selected account result" },
     ]);
+    const activity = await fetch(`${app.origin}/api/management/v1/activity`, {
+      headers: app.headers,
+    });
+    expect(activity.status).toBe(200);
+    const history = await activity.json();
+    expect(history.items).toHaveLength(1);
+    expect(history.items[0]).toMatchObject({
+      clientIpAddress: "127.0.0.1",
+      clientUserAgent: "PublicActivityClient/1.0",
+      outcome: "success",
+    });
     expect(
       upstream.calls.filter((entry) => entry.method === "tools/call"),
     ).toHaveLength(1);

@@ -43,7 +43,11 @@ export function createPublicConsumer(
     return new Response(null, { status: 403 });
   });
   app.use(async (c) => {
-    const response = await consumer.fetch(c.req.raw, c.env.incoming.rawHeaders);
+    const response = await consumer.fetch(
+      c.req.raw,
+      c.env.incoming.rawHeaders,
+      c.env.incoming.socket.remoteAddress,
+    );
     if (response) {
       return response;
     }

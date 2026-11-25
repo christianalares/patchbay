@@ -126,6 +126,7 @@ async function start() {
       const response = await consumer.fetch(
         c.req.raw,
         c.env.incoming.rawHeaders,
+        c.env.incoming.socket.remoteAddress,
       );
       if (response) {
         return response;

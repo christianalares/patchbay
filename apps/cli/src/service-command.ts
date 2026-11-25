@@ -20,6 +20,7 @@ export async function serviceCommand(args: string[]) {
         "public-origin": { type: "string" },
         "public-access-group": { type: "string" },
         "public-port": { type: "string" },
+        "activity-trusted-proxies": { type: "string" },
         "dev-consumer-oauth": { type: "boolean" },
         "dev-upstream-oauth": { type: "boolean" },
         "dev-catalog": { type: "boolean" },
@@ -70,6 +71,7 @@ export async function serviceCommand(args: string[]) {
     "public-origin",
     "public-access-group",
     "public-port",
+    "activity-trusted-proxies",
     "slackcli-file",
   ] as const) {
     const value = values[name];

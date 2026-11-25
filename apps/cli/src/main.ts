@@ -41,9 +41,9 @@ async function main() {
   patchbay catalog update-preview|update-prepare|update-apply|update-cancel --profile NAME --input-stdin [--json]
   patchbay catalog import --profile NAME --document PATH [--id LOCAL_UUID --revision N] [--json]
   patchbay activity list --profile NAME [--group-id UUID] [--authorization-id ID] [--connection-id UUID] [--tool-id UUID] [--correlation-id UUID] [--outcome CATEGORY] [--from ISO_UTC] [--to ISO_UTC] [--limit 1-100] [--cursor CURSOR] [--json]
-  patchbay service install [--slackcli-file PATH] [--service-dir PATH] [--data-dir PATH] [--host HOST] [--port PORT] [--origin URL] [--public-origin HTTPS_ORIGIN --public-access-group UUID --public-port PORT] [--json]
+  patchbay service install [--slackcli-file PATH] [--service-dir PATH] [--data-dir PATH] [--host HOST] [--port PORT] [--origin URL] [--activity-trusted-proxies IP,IP] [--public-origin HTTPS_ORIGIN --public-access-group UUID --public-port PORT] [--json]
   patchbay service status|start|stop|restart|uninstall [--service-dir PATH] [--json]
-  patchbay serve [--data-dir PATH] [--host HOST] [--port PORT] [--origin URL] [--public-origin HTTPS_ORIGIN --public-access-group UUID --public-port PORT] [--slackcli-file PATH] [--dev-consumer-oauth] [--dev-upstream-oauth] [--dev-catalog]
+  patchbay serve [--data-dir PATH] [--host HOST] [--port PORT] [--origin URL] [--activity-trusted-proxies IP,IP] [--public-origin HTTPS_ORIGIN --public-access-group UUID --public-port PORT] [--slackcli-file PATH] [--dev-consumer-oauth] [--dev-upstream-oauth] [--dev-catalog]
   patchbay slack connect --url HTTPS_ORIGIN [--no-browser] [--id UUID] [--executable PATH] [--browser PATH] [--json]
   patchbay slack install-helper --url HTTPS_ORIGIN [--executable PATH] [--browser PATH] [--json]
   patchbay slack login [--executable ABSOLUTE_PATH] [--json]
@@ -76,6 +76,11 @@ serve runs in the foreground; Ctrl-C stops it. Defaults: ~/.patchbay,
 PATCHBAY_ORIGIN provide defaults; explicit flags take precedence.
 Owner access follows the visited host. --origin advertises consumer OAuth.
 Keep data on durable storage.
+Activity uses the socket IP by default. --activity-trusted-proxies IP,IP (or
+PATCHBAY_ACTIVITY_TRUSTED_PROXIES) trusts X-Forwarded-For only through those
+proxy addresses, for Activity metadata only. Configure proxies to replace or
+append the observed caller IP and isolate their backend. This does not change
+authentication, request origins or rate limiting.
 status reads the live server and never opens its database. JSON failures go to
 stderr with a nonzero exit code. Native service commands manage only this host; --url and profiles are refused.
 The macOS per-user LaunchAgent starts at login, survives terminal disconnect,

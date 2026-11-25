@@ -18,6 +18,12 @@ Run available type, lint and focused behavior checks for the changed behavior, s
 
 The Playwright suite runs independent test files with two workers; tests within each file remain sequential. Keep installation data, ports, subprocesses and output paths isolated. Use `pnpm --filter @patchbay/cli test --workers=1` for a serial comparison. Do not overlap the suite with another full run or changes to its source, build output or release assembly.
 
+Choose the check that covers the change:
+
+- `pnpm test:focused <file.spec.ts> [--grep 'scenario']` builds the current source and runs the selected installation tests. It requires at least one `.spec.ts` file and refuses an unfiltered invocation before building.
+- `pnpm test:smoke` builds and runs six representative journeys covering Owner login/restart, dashboard navigation, MCP discovery/dispatch, live grants, independent authorization revocation and OpenAPI dispatch. Use it for a shared-path integration check alongside the affected tests; it does not replace their coverage.
+- `pnpm test:full` (also `pnpm test`) runs the entire installation suite followed by the cold/fresh-install build-cache regression. Budget roughly 45–60 minutes until a new complete run establishes a lower cost. Reserve it for the reasons above; a routine final check is not itself a comprehensive verification milestone.
+
 The installed `code-review` compares committed changes using `<baseline>...HEAD`. Make a local checkpoint commit before invoking it so the implementation is in that diff. Commit any review fixes and verify them before declaring the slice complete. Review against the current originating issue/spec and repository standards; a committed checkpoint is not itself proof of completion.
 
 Accept worker evidence for the exact reviewed source. On integration, verify that application, test, dependency and release inputs match, then use cached checks and a focused integration smoke check. Cherry-picking identical code alone does not require rebuilding it or repeating the full suite.

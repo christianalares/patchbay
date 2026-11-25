@@ -5,6 +5,7 @@ import {
   timingSafeEqual,
 } from "node:crypto";
 import {
+  activityClientMetadataSchema,
   toolCallSchema as callSchema,
   connectionSettingsSchema,
   toolSearchSchema as searchSchema,
@@ -675,10 +676,12 @@ export function createConsumerToolService(
       context: ConsumerToolAuthority,
       input: unknown,
       signal: AbortSignal,
+      clientMetadata: z.input<typeof activityClientMetadataSchema> = {},
     ) {
       const releaseCompletion = work.reserveCompletion();
       try {
         const authorization = authority(context);
+        const client = activityClientMetadataSchema.parse(clientMetadata);
         const target = z
           .object({ connectionId: z.uuid(), toolId: z.uuid() })
           .safeParse(input);
@@ -734,6 +737,7 @@ export function createConsumerToolService(
                   authorizationId: authorization.id,
                   groupName,
                   clientLabel: authorization.label,
+                  ...client,
                   connectionId: target.success
                     ? target.data.connectionId
                     : null,

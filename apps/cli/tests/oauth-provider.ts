@@ -31,18 +31,11 @@ export async function oauthProviderHarness<
   resource: string,
   fixture: () => Promise<T>,
 ) {
-  const app = await consumerInstallation(installation);
-  await app.server.stop();
-  const serve = () => {
-    return installation.serve([
-      "--origin",
-      installation.url,
-      "--dev-consumer-oauth",
-      "--dev-upstream-oauth",
-    ]);
-  };
-  let server = serve();
-  await server.ready();
+  const app = await consumerInstallation(installation, installation.url, [
+    "--dev-upstream-oauth",
+  ]);
+  const { serve } = app;
+  let server = app.server;
   const upstream = await fixture();
   async function request(
     path: string,

@@ -186,6 +186,8 @@ test("a local LaunchAgent starts, stops and preserves its installation", async (
       String(installation.port),
       "--origin",
       installation.url,
+      "--activity-trusted-proxies",
+      "127.0.0.1,::1",
     ]);
     expect(result.code, result.stderr).toBe(0);
     const installed = JSON.parse(result.stdout);

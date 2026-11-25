@@ -55,7 +55,7 @@ export function ActivityPageSearchForm({
               <InputGroupInput
                 ref={searchRef}
                 aria-label="Search loaded Activity page"
-                placeholder="Search this page by tool, client or code…"
+                placeholder="Search tool, client, IP, User-Agent or code…"
                 value={field.state.value}
                 onChange={(event) => field.handleChange(event.target.value)}
                 onBlur={field.handleBlur}
