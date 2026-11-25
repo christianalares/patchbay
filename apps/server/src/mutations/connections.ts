@@ -7,6 +7,8 @@ import type {
   connectionScopeRemoveSchema,
   connectionScopeReplaceSchema,
   connectionSettingsSchema,
+  slackAppRegistrationWriteSchema,
+  slackCliSelectionSchema,
   upstreamOAuthConfigureSchema,
 } from "@patchbay/contracts";
 import {
@@ -24,6 +26,19 @@ import { connectionMutationDefaults } from "./connection-lifecycle";
 const requestHeaders = {
   "X-Patchbay-Request": "1",
 };
+export function connectSlack() {
+  return mutationOptions({
+    ...connectionMutationDefaults,
+    mutationFn: (input: typeof slackCliSelectionSchema._input) => {
+      return connectionResult(() =>
+        serverFns.connections.connectSlack({
+          data: input,
+          headers: requestHeaders,
+        }),
+      );
+    },
+  });
+}
 
 async function connectionResult<T>(
   request: () => Promise<Parameters<typeof unwrapOwnerResult<T>>[0]>,
@@ -191,6 +206,20 @@ export function consolidate() {
     mutationFn: (input: typeof connectionConsolidateSchema._input) => {
       return connectionResult(() =>
         serverFns.connections.consolidate({
+          data: input,
+          headers: requestHeaders,
+        }),
+      );
+    },
+  });
+}
+
+export function saveSlackApp() {
+  return mutationOptions({
+    ...connectionMutationDefaults,
+    mutationFn: (input: typeof slackAppRegistrationWriteSchema._input) => {
+      return connectionResult(() =>
+        serverFns.connections.saveSlackApp({
           data: input,
           headers: requestHeaders,
         }),

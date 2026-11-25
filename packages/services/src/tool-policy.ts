@@ -75,3 +75,18 @@ export function effectiveToolPolicy(
     reason: mode === "selected" ? "not-selected" : "not-read-only",
   };
 }
+
+export function observedTool(tool: typeof connectionTool.$inferSelect) {
+  return {
+    id: tool.id,
+    name: tool.name,
+    available: tool.available,
+    fingerprint: tool.fingerprint,
+    reason: tool.reason,
+    credentialId: tool.credentialId,
+    observationRevision: tool.observationRevision,
+    classificationRevision: tool.classificationRevision,
+    classification: effectiveClassification(tool),
+    definitionJson: tool.definition,
+  };
+}

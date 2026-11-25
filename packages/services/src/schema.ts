@@ -236,6 +236,8 @@ export const toolCallOutcome = sqliteTable(
     authorizationId: text("authorization_id").notNull(),
     groupName: text("group_name"),
     clientLabel: text("client_label"),
+    clientIpAddress: text("client_ip_address"),
+    clientUserAgent: text("client_user_agent"),
     connectionId: text("connection_id"),
     connectionName: text("connection_name"),
     toolId: text("tool_id"),
@@ -305,6 +307,12 @@ export const catalogState = sqliteTable("catalog_state", {
     .$type<import("./catalog-state.js").CatalogState>()
     .notNull(),
 });
+export const upstreamOAuthApp = sqliteTable("upstream_oauth_app", {
+  appId: text("app_id").primaryKey(),
+  clientId: text("client_id").notNull(),
+  revision: integer().notNull().default(1),
+});
+
 export const connectionCatalog = sqliteTable("connection_catalog", {
   connectionId: text("connection_id")
     .primaryKey()

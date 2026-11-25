@@ -1,7 +1,9 @@
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import type { QueryOutput } from "../../queries";
+import { StatusBadge } from "../dashboard/status-badge";
 import { Icon } from "../icon";
+import { effectLabels } from "../tool-policies/tool-policy-view";
 import { buttonVariants } from "../ui/button";
 import { Input } from "../ui/input";
 import { credentialInventory, toolTitle } from "./credential-inventory";
@@ -104,6 +106,30 @@ export function ConnectionTools({ connection }: { connection: Connection }) {
                             {tool.reason}
                           </p>
                         )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-3">
+                        <StatusBadge
+                          tone={
+                            tool.classification.value === "unknown"
+                              ? "warning"
+                              : "info"
+                          }
+                          dot={false}
+                        >
+                          {effectLabels[tool.classification.value]}
+                        </StatusBadge>
+                        <Link
+                          to="/connections/$connectionId/tools/$toolId"
+                          params={{
+                            connectionId: connection.id,
+                            toolId: tool.id,
+                          }}
+                          search={{ groupId: undefined }}
+                          className="text-xs text-muted-foreground hover:underline"
+                          aria-label={`Review ${tool.name}`}
+                        >
+                          Review effect
+                        </Link>
                       </div>
                       {tool.available && (
                         <span className="rounded-md bg-primary/8 px-2 py-1 text-xs text-primary">

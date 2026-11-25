@@ -328,6 +328,7 @@ test("dashboard manages saved grants and retains a failed rename, while Start mu
     await expect(
       page.getByLabel("Add a connection", { exact: true }),
     ).toHaveCount(0);
+    await page.evaluate(() => window.scrollTo(0, 0));
     await page.screenshot({
       animations: "disabled",
       path: testInfo.outputPath("t5-groups-desktop.png"),

@@ -716,17 +716,26 @@ export function createCatalogService(
         shutdown.signal,
         AbortSignal.timeout(30_000),
       ]);
+      // Reuse only results validated during this initialization, never persisted
+      // compatibility flags. Identical cached and release definitions need one job.
+      const validatedDefinitions = new Map<string, ValidatedDefinition>();
       const revalidate = async (providers: Record<string, CatalogProvider>) => {
         const checked = { ...providers };
         for (const [id, provider] of Object.entries(providers)) {
           if (!provider.definitionJson || provider.status === "withdrawn") {
             continue;
           }
-          const [error, received] = await tryCatch(() => {
-            return catalogJob<ValidatedDefinition>(
+          const [error, received] = await tryCatch(async () => {
+            const cached = validatedDefinitions.get(provider.definitionJson);
+            if (cached) {
+              return cached;
+            }
+            const received = await catalogJob<ValidatedDefinition>(
               { kind: "definition", document: provider.definitionJson },
               signal,
             );
+            validatedDefinitions.set(provider.definitionJson, received);
+            return received;
           });
           checked[id] = error
             ? {
@@ -763,9 +772,13 @@ export function createCatalogService(
       });
       for (const value of seedError ? [] : catalogSeed.definitions) {
         const [entryError, received] = await tryCatch(() => {
-          return catalogJob<ValidatedDefinition>(
-            { kind: "definition", value },
-            signal,
+          const cached = validatedDefinitions.get(canonical(value));
+          return (
+            cached ??
+            catalogJob<ValidatedDefinition>(
+              { kind: "definition", value },
+              signal,
+            )
           );
         });
         if (entryError || !seed) {

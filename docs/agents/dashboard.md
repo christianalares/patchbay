@@ -2,7 +2,8 @@
 
 ## Everyday workflows
 
-The main dashboard follows Connections, Access Groups, and Activity. Connections
+The main dashboard follows Connections, Access Groups, Clients, and Activity. Clients
+lists Client Authorizations across Access Groups, not human accounts. Connections
 lists saved apps and MCP servers; Add connection offers the available apps and a
 separate Add MCP server form for a URL and optional authentication header or
 token. Keep protocol and internal-network controls in advanced settings. Provider
@@ -44,9 +45,26 @@ Connection and offers sign-in again. Existing manual token Connections retain
 their applied setup; alternate manual recipes remain available through the CLI
 or an explicitly imported custom app.
 
+Slack defaults to the browser-only user OAuth flow in the
+[Slack Web API contract](../design/slack-web-api-contract.md). Show the callback,
+user-only app manifest and Client ID form for first setup, without a client secret
+for PKCE apps. Reuse the installation OAuth App Registration for subsequent
+workspace Connections. Manage its Client ID on the Slack app setup page linked
+from the Slack group in Connections and each Slack authentication page; keep
+provider-specific configuration out of general Settings. Add connection remains
+the app picker, with no separate Apps menu or Enable step. Subsequent Slack
+Connections with a saved registration open provider authorization directly after
+creation; first setup collects the Client ID within the Connection flow. Apps
+without shared setup continue directly to their existing authentication flow.
+Keep the browser-session and hosted MCP setups as explicit alternatives; hosted
+MCP retains its client ID/secret form. Channel access follows Slack permissions;
+Access Groups select tools.
+
 ## Components and styling
 
-Use TanStack Start with React, Tailwind, and shadcn components built on Base UI. Mira is the starting preset; the reviewed Kodiak baseline uses preset `b1tM29wmY`. Final visual tuning remains a separate design decision.
+Use TanStack Start with React, Tailwind, and shadcn components built on Base UI. Mira is the starting preset; the reviewed Kodiak baseline uses preset `b1tM29wmY`. The Owner-approved direction uses compact sidebar navigation, neutral card/table surfaces, and restrained status colors; see the [shadcn dashboard delivery](../design/dashboard-shadcn-delivery.md).
+
+Use actual service data for production summaries and label their time and pagination scope. Keep fictional prototype counts separate from the protected dashboard. Collapsing a form panel must preserve its input and pinned revision; hiding a panel is not a discard action.
 
 Add supported primitives through the official shadcn CLI/registry in the owning application. Check compatibility with the selected versions rather than recreating primitives from memory or mixing older Radix-based reference implementations into the Base UI setup.
 
@@ -74,6 +92,21 @@ identity. App selection distinguishes available definitions from services that
 still need integration work; an unavailable service must not offer a working
 connection action. Prefer official hosted MCP recipes compatible with the accepted
 transport and authentication profiles before adding new REST projections.
+
+## Tool permissions
+
+Per-Connection Access Group policy uses a compact table with the saved effective
+access and its reason beside each tool's reviewed effect. Show pending edits
+separately from saved authority. Individual inclusion controls appear in Selected
+tools; blocks apply in every mode, and inactive saved selections stay visible.
+Row-selection checkboxes support explicitly scoped bulk actions, not grants.
+Search, effect/access filters and summaries describe the observed inventory.
+
+Review tool effects on the Connection's Tools pages and explain that classification
+applies across all Access Groups using that Connection. Keep provider hints
+separate from Owner review; the [tool policy contract](../design/tool-policy-contract.md)
+remains authoritative. Preserve draft revisions on background refresh and failed
+saves; reset only after explicit refresh/discard or confirmed success.
 
 ## Credential clarity
 

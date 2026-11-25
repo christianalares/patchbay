@@ -1,5 +1,6 @@
 import type {
   toolClassificationWriteSchema,
+  toolPolicySaveSchema,
   toolPolicyWriteSchema,
 } from "@patchbay/contracts";
 import {
@@ -22,6 +23,7 @@ const defaults = {
       queryOptions.toolPolicies.inventory(),
     );
     await context.client.invalidateQueries(queryOptions.accessGroups.list());
+    await context.client.invalidateQueries(queryOptions.connections.list());
   },
 };
 export function write() {
@@ -41,6 +43,19 @@ export function classify() {
     ...defaults,
     mutationFn: async (input: typeof toolClassificationWriteSchema._input) => {
       const result = await serverFns.toolPolicies.classify({
+        data: input,
+        headers: { "X-Patchbay-Request": "1" },
+      });
+      return unwrapOwnerResult(result);
+    },
+  });
+}
+
+export function save() {
+  return mutationOptions({
+    ...defaults,
+    mutationFn: async (input: typeof toolPolicySaveSchema._input) => {
+      const result = await serverFns.toolPolicies.save({
         data: input,
         headers: { "X-Patchbay-Request": "1" },
       });

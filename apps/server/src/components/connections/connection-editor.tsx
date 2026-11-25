@@ -78,9 +78,11 @@ export function ConnectionEditor({
         <PageDescription>
           {tokenOnly
             ? "Paste a new token from your app. The saved token is never shown."
-            : simple
-              ? "Enter the server URL. Add an authentication header or token if your server requires one."
-              : "Save a named MCP endpoint or OpenAPI service base URL. Import an OpenAPI description after saving."}
+            : connection?.adapter === "slack-browser"
+              ? "Rename this Slack Connection. Use Authentication to reconnect its workspace and user."
+              : simple
+                ? "Enter the server URL. Add an authentication header or token if your server requires one."
+                : "Save a named MCP endpoint or OpenAPI service base URL. Import an OpenAPI description after saving."}
         </PageDescription>
       </PageHeader>
       <Form

@@ -45,8 +45,13 @@ import {
   ownerLoginSchema,
   restoreReviewFormSchema,
   restoreReviewSchema,
+  slackCliSelectionSchema,
+  slackLoginApproveSchema,
+  slackLoginIdSchema,
+  slackLoginSelectSchema,
   toolClassificationWriteSchema,
   toolPolicyInventorySchema,
+  toolPolicySaveSchema,
   toolPolicyWriteSchema,
   upstreamOAuthConfigureSchema,
   upstreamOAuthFormSchema,
@@ -61,9 +66,11 @@ import { status } from "./installation";
 import * as management from "./management";
 import { current, setup } from "./owner";
 import * as restore from "./restore";
+import * as slackLogin from "./slack-login";
 import * as toolPolicies from "./tool-policies";
 
 export const serverFns = {
+  slackLogin,
   backup,
   restore,
   catalog,
@@ -78,6 +85,11 @@ export const serverFns = {
 };
 
 export const inputValidators = {
+  slackLogin: {
+    approve: slackLoginApproveSchema,
+    select: slackLoginSelectSchema,
+    cancel: slackLoginIdSchema,
+  },
   restore: { review: restoreReviewSchema, form: restoreReviewFormSchema },
   catalog: {
     guidance: catalogGuidanceSchema,
@@ -100,6 +112,7 @@ export const inputValidators = {
   toolPolicies: {
     inventory: toolPolicyInventorySchema,
     write: toolPolicyWriteSchema,
+    save: toolPolicySaveSchema,
     classify: toolClassificationWriteSchema,
   },
   consumer: {
@@ -123,6 +136,7 @@ export const inputValidators = {
     changeOwner: ownerChangeSchema,
   },
   connections: {
+    connectSlack: slackCliSelectionSchema,
     addScope: connectionScopeAddSchema,
     removeScope: connectionScopeRemoveSchema,
     replaceScope: connectionScopeReplaceSchema,
@@ -130,8 +144,11 @@ export const inputValidators = {
     scopeForm: connectionScopeFormSchema,
     scopeTokenForm: connectionScopeTokenFormSchema,
     consolidateForm: connectionConsolidateFormSchema,
-    googleAppForm: upstreamOAuthConfigureSchema.shape.setup
+    oauthAppForm: upstreamOAuthConfigureSchema.shape.setup
       .pick({ clientId: true, clientSecret: true })
+      .required(),
+    oauthPublicAppForm: upstreamOAuthConfigureSchema.shape.setup
+      .pick({ clientId: true })
       .required(),
     oauthForm: upstreamOAuthFormSchema,
     configureOAuth: upstreamOAuthConfigureSchema,

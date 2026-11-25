@@ -686,6 +686,9 @@ test("dashboard retains failed Connection input and supports inspect, probe, edi
     await expect(page.getByRole("alertdialog")).toBeHidden();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await page
+      .getByRole("button", { name: "Toggle Sidebar", exact: true })
+      .click();
+    await page
       .getByRole("button", {
         name: "Sign out",
         exact: true,
@@ -1039,6 +1042,9 @@ test("Connection management shares persisted password limits and denies a runnin
   installation,
   request,
 }) => {
+  // Budget the complete sequence of cold CLI commands and server restarts;
+  // each command and readiness observation retains its five-second deadline.
+  test.setTimeout(90_000);
   const { upstreamFixture } = await import("./upstream.js");
   const fixture = await upstreamFixture();
   try {

@@ -51,7 +51,9 @@ function ConnectionLayout() {
               key={to}
               to={to}
               params={{ connectionId }}
-              activeOptions={{ exact: true }}
+              activeOptions={{
+                exact: to !== "/connections/$connectionId/tools",
+              }}
               activeProps={{
                 className: "bg-muted text-foreground",
                 "aria-current": "page",

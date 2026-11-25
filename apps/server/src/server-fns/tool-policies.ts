@@ -1,6 +1,7 @@
 import {
   toolClassificationWriteSchema,
   toolPolicyInventorySchema,
+  toolPolicySaveSchema,
   toolPolicyWriteSchema,
 } from "@patchbay/contracts";
 import { createServerFn } from "@tanstack/react-start";
@@ -32,5 +33,15 @@ export const classify = createServerFn({ method: "POST" })
       context.ownerAuth.assertBrowserMutation(getRequest().headers);
       const authority = await context.ownerAuth.authorize(getRequest().headers);
       return context.installation.toolPolicies.classify(authority, data);
+    });
+  });
+
+export const save = createServerFn({ method: "POST" })
+  .validator(toolPolicySaveSchema)
+  .handler(({ context, data }) => {
+    return result(async () => {
+      context.ownerAuth.assertBrowserMutation(getRequest().headers);
+      const authority = await context.ownerAuth.authorize(getRequest().headers);
+      return context.installation.toolPolicies.save(authority, data);
     });
   });

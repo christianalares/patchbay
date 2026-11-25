@@ -1315,6 +1315,97 @@ test("finite access, browser proof, refresh inactivity and absolute authorizatio
   }
 });
 
+test("Codex offline scope survives authorization without a prompt and explicit refresh", async ({
+  installation,
+  page,
+}) => {
+  const fixture = await consumerInstallation(installation);
+  const group = await fixture.group("Codex offline access");
+  const client = await controlledClient(
+    installation.url,
+    "Codex",
+    "none",
+    true,
+    "mcp offline_access",
+  );
+  try {
+    const authorization = client.authorization(group.resource, {
+      scope: "mcp offline_access",
+    });
+    await page.goto(authorization.url);
+    await page
+      .getByLabel("Enrollment Password", { exact: true })
+      .fill(group.password);
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
+    await expect(
+      page.getByRole("button", { name: "Authorize client", exact: true }),
+    ).toBeVisible();
+    expect(await fixture.authorizations(group.id)).toHaveLength(0);
+    await page
+      .getByRole("button", { name: "Authorize client", exact: true })
+      .click();
+    await expect(
+      page.getByRole("heading", { name: "Client callback received" }),
+    ).toBeVisible();
+    const callback = client.callbacks.at(-1);
+    expect(callback?.searchParams.get("state")).toBe(authorization.state);
+    expect(callback?.searchParams.get("iss")).toBe(`${installation.url}/oauth`);
+    const response = await client.exchange(
+      callback?.searchParams.get("code") ?? "",
+      authorization.verifier,
+      group.resource,
+    );
+    expect(response.status).toBe(200);
+    const tokens = await response.json();
+    expect(tokens.scope).toBe("mcp");
+    expect(tokens.refresh_token).toBeTruthy();
+    expect(tokens.id_token).toBeUndefined();
+
+    await installation.advanceClock(301_000);
+    const expired = await initialize(group.resource, tokens.access_token);
+    expect(expired.status).toBe(401);
+    // Refreshing with both scopes proves the continuing grant retained the
+    // requested offline scope; the MCP access token must still carry only mcp.
+    const refreshed = await client.refresh(
+      tokens.refresh_token,
+      group.resource,
+      {
+        scope: "mcp offline_access",
+      },
+    );
+    expect(refreshed.status).toBe(200);
+    const renewed = await refreshed.json();
+    expect(renewed.scope).toBe("mcp");
+    expect(renewed.refresh_token).toBeTruthy();
+    expect(renewed.refresh_token).not.toBe(tokens.refresh_token);
+    const initialized = await initialize(group.resource, renewed.access_token);
+    expect(initialized.status).toBe(200);
+
+    const cookies = await page.context().cookies(`${installation.url}/oauth`);
+    const silent = await fetch(
+      client.authorization(group.resource, {
+        scope: "mcp offline_access",
+        prompt: "none",
+      }).url,
+      {
+        redirect: "manual",
+        headers: {
+          Cookie: cookies
+            .map((cookie) => `${cookie.name}=${cookie.value}`)
+            .join("; "),
+        },
+      },
+    );
+    expect(silent.status).toBe(303);
+    const rejected = new URL(silent.headers.get("location") ?? "");
+    expect(rejected.searchParams.get("error")).toMatch(/required$/);
+    expect(rejected.searchParams.has("code")).toBe(false);
+    expect(await fixture.authorizations(group.id)).toHaveLength(1);
+  } finally {
+    await client.close();
+  }
+});
+
 test("official pinned OAuth client uses discovery, public DCR, offline consent, refresh and modern MCP", async ({
   installation,
   page,

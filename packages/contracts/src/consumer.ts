@@ -30,6 +30,22 @@ export const raycastIosCallback = "com.raycast.ios://oauth";
 export const oauthClientRegistrationSchema = z
   .strictObject({
     client_name: z.string().max(120).optional(),
+    logo_uri: z
+      .url()
+      .max(2048)
+      .refine((value) => {
+        if (!URL.canParse(value)) {
+          return false;
+        }
+        const url = new URL(value);
+        return (
+          url.protocol === "https:" &&
+          !url.username &&
+          !url.password &&
+          !url.hash
+        );
+      })
+      .optional(),
     application_type: z.enum(["native", "web"]).optional(),
     redirect_uris: z.array(z.url()).min(1).max(10),
     token_endpoint_auth_method: z
@@ -51,7 +67,7 @@ export const oauthClientRegistrationSchema = z
       )
       .optional(),
   })
-  .overwrite((metadata) => {
+  .overwrite(({ logo_uri: _logoUri, ...metadata }) => {
     if (
       metadata.redirect_uris.length === 1 &&
       metadata.redirect_uris[0] === raycastIosCallback
@@ -62,6 +78,22 @@ export const oauthClientRegistrationSchema = z
         token_endpoint_auth_method:
           metadata.token_endpoint_auth_method ?? "none",
       };
+    }
+    if (
+      metadata.application_type === undefined &&
+      metadata.token_endpoint_auth_method === "none" &&
+      metadata.redirect_uris.some((value) => {
+        if (!URL.canParse(value)) {
+          return false;
+        }
+        const url = new URL(value);
+        return (
+          url.protocol === "http:" &&
+          ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
+        );
+      })
+    ) {
+      return { ...metadata, application_type: "native" };
     }
     return metadata;
   })

@@ -12,6 +12,8 @@ Administrative operations require owner authority. Access Group enrollment grant
 
 The [owner access contract](../design/owner-access-contract.md) is authoritative for bootstrap, sessions, local recovery, Management Credentials, and management origin/proxy/CSRF behavior.
 
+The [restricted public consumer contract](../design/public-consumer-ingress-contract.md) defines the optional second loopback listener and its separate OAuth namespace. It shares the installation and services; internet exposure remains operator infrastructure.
+
 The [consumer OAuth contract](../design/consumer-oauth-contract.md) is authoritative for group resource URLs, enrollment, consumer protocol/browser binding, continuing-delegation consent, credential continuity, and revocation. Consumer and Owner authority remain separate at every entry point.
 
 Keep upstream credentials and provider-specific transport details behind the backend boundary. Provider definitions are versioned data consumed by supported adapters; catalog updates must not introduce arbitrary downloaded executable code.
@@ -21,6 +23,8 @@ The [catalog contract](../design/catalog-contract.md) is authoritative for defin
 The [upstream profiles contract](../design/upstream-profiles-contract.md) is authoritative for supported MCP/OpenAPI features, per-Connection credentials, upstream OAuth completion, network authority, bounded schema work, and the adapter's final outbound handoff.
 
 The [required provider routes contract](../design/provider-routes-contract.md) selects Notion's hosted MCP OAuth default, the retained manual Notion REST setup, and the bounded Google REST definitions, with their app/resource prerequisites and separate fixture/real-account evidence. Catalog presence does not establish account eligibility or consent.
+
+The [Slack Web API contract](../design/slack-web-api-contract.md) selects the default user-only OAuth read projection and its app/distribution prerequisites. The alternate [Slack browser-session contract](../design/slack-browser-session-contract.md) owns selected SlackCLI import, session custody, fixed tools and reconnect behavior. Its [local login handoff](../design/slack-local-login-contract.md) keeps optional client-side capture separate from Owner and consumer authority.
 
 ## Organize by responsibility
 

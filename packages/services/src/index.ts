@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { closeSync, existsSync, openSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { installationStatusSchema } from "@patchbay/contracts";
@@ -38,6 +39,8 @@ import { createOwnerService } from "./owner.js";
 import { createOwnerAuthentication } from "./owner-auth.js";
 import { createRestoreRepairService } from "./restore-repairs.js";
 import { installation, owner } from "./schema.js";
+import { createSlackCliService } from "./slack-cli-sessions.js";
+import { createSlackLoginService } from "./slack-login.js";
 import { prepareStorage } from "./storage.js";
 import { createToolPolicyService } from "./tool-policies.js";
 import { createUpstreamOAuthService } from "./upstream-oauth.js";
@@ -47,6 +50,7 @@ export async function openInstallation(
   options: {
     upstreamOAuthDevelopment?: boolean;
     catalogDevelopment?: boolean;
+    slackCliWorkspaceFile?: string;
   } = {},
 ) {
   const dataDir = prepareStorage(directory);
@@ -187,6 +191,7 @@ export async function openInstallation(
       consumer.coordinator,
       upstreamOAuth,
       work,
+      options.catalogDevelopment ?? false,
     );
     const catalog = createCatalogService(
       durableDb,
@@ -199,7 +204,13 @@ export async function openInstallation(
       ownerService,
     );
     await catalog.initialize();
+    const slackLogin = createSlackLoginService(
+      connections,
+      work,
+      options.catalogDevelopment ?? false,
+    );
     const installationServices = {
+      slackLogin,
       work,
       backup,
       restore: createRestoreRepairService(
@@ -238,6 +249,7 @@ export async function openInstallation(
         consumer,
         upstreamOAuth,
         work,
+        options.catalogDevelopment ?? false,
       ),
       management: createManagementService(
         durableDb,
@@ -246,6 +258,12 @@ export async function openInstallation(
         work,
       ),
       connections,
+      slackCli: createSlackCliService(
+        connections,
+        options.slackCliWorkspaceFile ??
+          join(homedir(), ".config", "slackcli", "workspaces.json"),
+        options.catalogDevelopment ?? false,
+      ),
       authenticateOwner(origin: string) {
         return createOwnerAuthentication(
           durableDb,
@@ -265,6 +283,7 @@ export async function openInstallation(
         };
       },
       async close() {
+        slackLogin.stop();
         backup.stop();
         work.stop();
         await backup.cancel();
@@ -299,8 +318,8 @@ export {
 export { invalidCredentials, OwnerFailure } from "./owner.js";
 export type { OwnerAuthentication } from "./owner-auth.js";
 export { restoreInstallation } from "./restore.js";
-
 export {
   defaultServerPort,
   readServerConfiguration,
 } from "./server-configuration.js";
+export { readSlackCliSessions } from "./slack-cli-sessions.js";

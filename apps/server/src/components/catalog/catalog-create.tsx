@@ -1,8 +1,9 @@
 import { canAutomaticallyConfigureOAuth } from "@patchbay/contracts";
-import { useMutation } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { useState } from "react";
 import { mutationOptions } from "../../mutations";
-import type { QueryOutput } from "../../queries";
+import { type QueryOutput, queryOptions } from "../../queries";
 import { CatalogCreateForm } from "../forms/catalog-create-form";
 import {
   PageContent,
@@ -29,11 +30,31 @@ export function CatalogCreate({
   const start = useMutation(mutationOptions.upstreamOAuth.start());
   const setup = provider.setups.find((setup) => setup.id === setupId);
   const authentication = setup?.authentication;
+  const slackWebApi =
+    provider.origin === "bundled" &&
+    provider.providerId === "slack" &&
+    setupId === "web-api";
+  const slackAppQuery = useQuery({
+    ...queryOptions.connections.slackApp(),
+    enabled: slackWebApi,
+  });
+  const [reviewedSlackApp, setReviewedSlackApp] =
+    useState<QueryOutput["connections"]["slackApp"]>(null);
+  const installationSlackApp = slackWebApi
+    ? preview.data
+      ? reviewedSlackApp
+      : slackAppQuery.data
+    : null;
   const automaticOAuth = canAutomaticallyConfigureOAuth(
     preview.data?.resolved.adapter,
     preview.data?.resolved.oauth,
   );
-  const pending = preview.isPending || create.isPending || start.isPending;
+  const directOAuth = automaticOAuth || !!installationSlackApp;
+  const pending =
+    preview.isPending ||
+    create.isPending ||
+    start.isPending ||
+    (slackWebApi && slackAppQuery.data === undefined);
   return (
     <PageContent>
       <PageHeader>
@@ -52,7 +73,7 @@ export function CatalogCreate({
               ? "Continue to sign in to your account and approve access."
               : authentication === "none"
                 ? "Add this app without a token or sign-in."
-                : "Paste your integration token. Only resources shared with the integration will be available."
+                : "Paste your API key or access token. Its permissions determine which resources this Connection can use."
             : "Review the destination and account access before creating this connection."}
         </PageDescription>
       </PageHeader>
@@ -61,19 +82,83 @@ export function CatalogCreate({
           {provider.summary}
         </p>
       )}
-      {simple && setup?.profile === "mcp-http-v1" && (
-        <aside
-          className="space-y-2 rounded-xl border bg-card p-4 text-sm leading-relaxed"
-          aria-label="Before connecting"
-        >
-          <h2 className="font-medium">Before connecting</h2>
-          {setup.prerequisites.map((text) => (
-            <p key={text} className="text-muted-foreground">
-              {text}
-            </p>
-          ))}
-        </aside>
+      {slackWebApi && slackAppQuery.isPending && (
+        <p role="status">Loading Slack app setup…</p>
       )}
+      {slackWebApi && slackAppQuery.error && (
+        <div role="alert">
+          <p>Slack app setup could not be loaded.</p>
+          <Button
+            variant="outline"
+            onClick={() => void slackAppQuery.refetch()}
+          >
+            Retry
+          </Button>
+        </div>
+      )}
+      {simple && installationSlackApp && (
+        <section className="space-y-2 rounded-xl border bg-card p-4 text-sm">
+          <p>Slack app is configured for this installation.</p>
+          <p className="text-muted-foreground">
+            Sign in and choose your workspace. Workspace approval rules still
+            apply.
+          </p>
+          <Link to="/connections/slack-app" className="underline">
+            Manage Slack app
+          </Link>
+        </section>
+      )}
+      {simple &&
+        !installationSlackApp &&
+        setup &&
+        setup.prerequisites.length > 0 && (
+          <aside
+            className="space-y-2 rounded-xl border bg-card p-4 text-sm leading-relaxed"
+            aria-label="Before connecting"
+          >
+            <h2 className="font-medium">Before connecting</h2>
+            {setup.prerequisites.map((text) => (
+              <p key={text} className="text-muted-foreground">
+                {text}
+              </p>
+            ))}
+          </aside>
+        )}
+      {simple &&
+        provider.origin === "bundled" &&
+        provider.providerId === "slack" && (
+          <details className="space-y-3 text-sm">
+            <summary className="cursor-pointer">
+              Other Slack setup methods
+            </summary>
+            <Link
+              className="block underline"
+              to="/connections/new/app"
+              search={{
+                origin: "bundled",
+                provider: "slack",
+                setup: "web-api",
+                method: "browser",
+              }}
+            >
+              Use an existing browser session
+            </Link>
+            {setupId !== "hosted-mcp" && (
+              <Link
+                className="block underline"
+                to="/connections/new/app"
+                search={{
+                  origin: "bundled",
+                  provider: "slack",
+                  setup: "hosted-mcp",
+                  method: "oauth",
+                }}
+              >
+                Use Slack hosted MCP
+              </Link>
+            )}
+          </details>
+        )}
 
       {simple &&
         provider.providerId === "notion" &&
@@ -109,15 +194,25 @@ export function CatalogCreate({
           pending={pending}
           error={preview.error?.message ?? create.error?.message}
           onSubmit={({ secret, ...input }) => {
-            preview.mutate({
-              ...input,
-              ...(secret ? { secret } : {}),
-              origin: provider.origin,
-              providerId: provider.providerId,
-              revision: provider.revision,
-              digest: provider.digest,
-              setupId,
-            });
+            const registration = slackWebApi
+              ? (slackAppQuery.data ?? null)
+              : null;
+            preview.mutate(
+              {
+                ...input,
+                ...(secret ? { secret } : {}),
+                origin: provider.origin,
+                providerId: provider.providerId,
+                revision: provider.revision,
+                digest: provider.digest,
+                setupId,
+              },
+              {
+                onSuccess: () => {
+                  setReviewedSlackApp(registration);
+                },
+              },
+            );
           }}
         />
       </div>
@@ -130,7 +225,7 @@ export function CatalogCreate({
           </p>
           <p className="text-muted-foreground">
             {authentication === "oauth-code"
-              ? automaticOAuth
+              ? directOAuth
                 ? "Continue to sign in and choose your workspace. No app credentials are needed."
                 : "You will sign in after adding this connection."
               : authentication === "none"
@@ -144,13 +239,14 @@ export function CatalogCreate({
               onClick={() => {
                 preview.reset();
                 create.reset();
+                setReviewedSlackApp(null);
               }}
             >
               Edit details
             </Button>
           )}
           {preview.data.resolved.credential.type === "oauth" &&
-            !automaticOAuth && (
+            !directOAuth && (
               <details open={simple ? undefined : true} className="space-y-2">
                 <summary className="cursor-pointer">
                   App setup requirements
@@ -199,9 +295,18 @@ export function CatalogCreate({
                   },
                   {
                     onSuccess: (connection) => {
-                      if (simple && automaticOAuth) {
+                      if (simple && directOAuth) {
                         start.mutate(
-                          { id: connection.id, revision: connection.revision },
+                          {
+                            id: connection.id,
+                            revision: connection.revision,
+                            ...(installationSlackApp
+                              ? {
+                                  appRegistrationRevision:
+                                    installationSlackApp.revision,
+                                }
+                              : {}),
+                          },
                           {
                             onSuccess: (attempt) => {
                               window.location.assign(attempt.authorizationUrl);
@@ -233,7 +338,7 @@ export function CatalogCreate({
             {create.isPending || start.isPending
               ? "Connecting…"
               : simple
-                ? automaticOAuth
+                ? directOAuth
                   ? `Continue to ${provider.name}`
                   : "Add connection"
                 : "Confirm creation"}

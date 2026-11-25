@@ -1,25 +1,32 @@
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   Client,
   StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
 import type { Page } from "@playwright/test";
+import Database from "better-sqlite3";
 import { controlledClient } from "./consumer-client.js";
 import { consumerInstallation } from "./consumer-installation.js";
 import { expect, test } from "./installation.js";
 import { identifier, issue, login, password } from "./management.js";
 import { upstreamFixture } from "./upstream.js";
 
+const activityUserAgent = "ActivityClient/1.0 <script>";
+
 async function activityHarness(
   installation: Parameters<typeof consumerInstallation>[0],
   page: Page,
+  clientLabel = "Activity client <script>",
+  runtime: string[] = [],
 ) {
   const upstream = await upstreamFixture();
-  const app = await consumerInstallation(installation);
-  const client = await controlledClient(
+  const app = await consumerInstallation(
+    installation,
     installation.url,
-    "Activity client <script>",
+    runtime,
   );
+  const client = await controlledClient(installation.url, clientLabel);
   const root = `${installation.url}/api/management/v1`;
   async function request(path: string, method = "GET", input?: unknown) {
     const response = await fetch(`${root}/${path}`, {
@@ -51,7 +58,12 @@ async function activityHarness(
   );
   expect(grant.status).toBe(200);
   const tokens = await client.enroll(page, group.resource, group.password);
-  async function rpc(name: string, args: unknown, signal?: AbortSignal) {
+  async function rpc(
+    name: string,
+    args: unknown,
+    signal?: AbortSignal,
+    headers: Record<string, string> = {},
+  ) {
     const response = await fetch(group.resource, {
       method: "POST",
       headers: {
@@ -59,6 +71,8 @@ async function activityHarness(
         Accept: "application/json, text/event-stream",
         Authorization: `Bearer ${tokens.access_token}`,
         "MCP-Protocol-Version": "2025-06-18",
+        "User-Agent": activityUserAgent,
+        ...headers,
       },
       body: JSON.stringify({
         jsonrpc: "2.0",
@@ -92,7 +106,11 @@ async function activityHarness(
     tokens,
     item,
     request,
-    call(overrides: Record<string, unknown> = {}, signal?: AbortSignal) {
+    call(
+      overrides: Record<string, unknown> = {},
+      signal?: AbortSignal,
+      headers?: Record<string, string>,
+    ) {
       return rpc(
         "patchbay.call",
         {
@@ -103,6 +121,7 @@ async function activityHarness(
           ...overrides,
         },
         signal,
+        headers,
       );
     },
     async history(query = "") {
@@ -133,6 +152,8 @@ test("Owner history exposes safe metadata for a successful actual OAuth tool cal
       toolId: h.item.toolId,
       outcome: "success",
       mayHaveExecuted: false,
+      clientIpAddress: "127.0.0.1",
+      clientUserAgent: activityUserAgent,
     });
     expect(history.items[0].authorizationId).toBeTruthy();
     expect(history.items[0].startedAt).toEqual(expect.any(Number));
@@ -143,6 +164,95 @@ test("Owner history exposes safe metadata for a successful actual OAuth tool cal
     await h.close();
   }
 });
+
+test("Activity records socket IP and bounded User-Agent for successful and denied calls without trusting forwarding headers", async ({
+  installation,
+  page,
+}) => {
+  const harness = await activityHarness(installation, page);
+  try {
+    for (const userAgent of [activityUserAgent, "", "a".repeat(1400)]) {
+      await harness.call({}, undefined, {
+        "User-Agent": userAgent,
+        "X-Forwarded-For": "203.0.113.10",
+        "X-Real-IP": "203.0.113.11",
+        Forwarded: 'for="203.0.113.12";host=spoofed.invalid',
+      });
+      const history = await harness.history();
+      expect(history.items).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            clientIpAddress: "127.0.0.1",
+            clientUserAgent: userAgent.slice(0, 1024) || null,
+            outcome: "success",
+          }),
+        ]),
+      );
+      expect(JSON.stringify(history)).not.toContain("203.0.113.");
+      expect(JSON.stringify(history)).not.toContain("spoofed.invalid");
+    }
+    const denied = await harness.call({ arguments: { query: 1 } });
+    const history = await harness.history(
+      `?correlationId=${denied.error.data.correlationId}`,
+    );
+    expect(history.items).toHaveLength(1);
+    expect(history.items[0]).toMatchObject({
+      clientIpAddress: "127.0.0.1",
+      clientUserAgent: activityUserAgent,
+      outcome: "denied",
+    });
+    expect(harness.upstream.sideEffects()).toBe(3);
+  } finally {
+    await harness.close();
+  }
+});
+
+for (const proxy of ["127.0.0.1", "192.0.2.100"]) {
+  test(`Activity uses forwarded addresses only through configured proxy ${proxy} and stops at an untrusted hop`, async ({
+    installation,
+    page,
+  }) => {
+    const harness = await activityHarness(installation, page, undefined, [
+      "--activity-trusted-proxies",
+      proxy,
+    ]);
+    try {
+      const cases: Array<[string, string]> = [
+        ["198.51.100.20", "198.51.100.20"],
+        ["203.0.113.8, 198.51.100.20", "198.51.100.20"],
+        ["203.0.113.8, 198.51.100.20, 127.0.0.1", "198.51.100.20"],
+        ["203.0.113.8, 2001:db8::20", "2001:db8::20"],
+        ["::ffff:198.51.100.20", "198.51.100.20"],
+        ["", "127.0.0.1"],
+        ["unknown", "127.0.0.1"],
+        ["198.51.100.20:443", "127.0.0.1"],
+        ["198.51.100.20, invalid", "127.0.0.1"],
+        [Array(17).fill("198.51.100.20").join(","), "127.0.0.1"],
+        ["a".repeat(1025), "127.0.0.1"],
+      ];
+      for (const [forwarded, expected] of cases) {
+        const denied = await harness.call(
+          { arguments: { query: 1 } },
+          undefined,
+          { "X-Forwarded-For": forwarded },
+        );
+        expect(denied.error.data.code).toBe("INPUT_INVALID");
+        const history = await harness.history(
+          `?correlationId=${denied.error.data.correlationId}`,
+        );
+        expect(history.items).toHaveLength(1);
+        expect(history.items[0]).toMatchObject({
+          clientIpAddress: proxy === "127.0.0.1" ? expected : "127.0.0.1",
+          clientUserAgent: activityUserAgent,
+          outcome: "denied",
+        });
+      }
+      expect(harness.upstream.sideEffects()).toBe(0);
+    } finally {
+      await harness.close();
+    }
+  });
+}
 
 test("quiet history expires at exactly thirty days and retains newer records through restart", async ({
   installation,
@@ -174,6 +284,63 @@ test("quiet history expires at exactly thirty days and retains newer records thr
     expect(h.upstream.sideEffects()).toBe(2);
   } finally {
     await h.close();
+  }
+});
+
+test("Activity upgrades existing history with unavailable client metadata and captures it for new calls", async ({
+  installation,
+  page,
+}) => {
+  const harness = await activityHarness(installation, page);
+  try {
+    await harness.call();
+    const original = await harness.history();
+    await harness.app.server.stop();
+    const database = new Database(
+      join(installation.dataDir, "patchbay.sqlite"),
+    );
+    try {
+      // Recreate the previous release's schema on a stopped installation.
+      // Assertions use public history after the normal startup migration.
+      database.transaction(() => {
+        database.exec(
+          "ALTER TABLE tool_call_outcome DROP COLUMN client_ip_address",
+        );
+        database.exec(
+          "ALTER TABLE tool_call_outcome DROP COLUMN client_user_agent",
+        );
+        database.exec(
+          "DELETE FROM __drizzle_migrations WHERE created_at = (SELECT max(created_at) FROM __drizzle_migrations)",
+        );
+      })();
+    } finally {
+      database.close();
+    }
+    const server = harness.app.serve();
+    await server.ready();
+    const retained = await harness.history();
+    expect(retained.items).toEqual([
+      {
+        ...original.items[0],
+        clientIpAddress: null,
+        clientUserAgent: null,
+      },
+    ]);
+    await harness.call();
+    const history = await harness.history();
+    expect(history.items).toHaveLength(2);
+    expect(history.items).toEqual(
+      expect.arrayContaining([
+        retained.items[0],
+        expect.objectContaining({
+          clientIpAddress: "127.0.0.1",
+          clientUserAgent: activityUserAgent,
+        }),
+      ]),
+    );
+    expect(harness.upstream.sideEffects()).toBe(2);
+  } finally {
+    await harness.close();
   }
 });
 
@@ -345,7 +512,10 @@ test("modern cancellation before and after dispatch records safe cancellation or
     await client.connect(
       new StreamableHTTPClientTransport(new URL(h.group.resource), {
         requestInit: {
-          headers: { Authorization: `Bearer ${h.tokens.access_token}` },
+          headers: {
+            Authorization: `Bearer ${h.tokens.access_token}`,
+            "User-Agent": activityUserAgent,
+          },
         },
         reconnectionOptions: {
           maxRetries: 0,
@@ -405,6 +575,12 @@ test("modern cancellation before and after dispatch records safe cancellation or
     }
     const history = await h.history();
     expect(history.items).toHaveLength(2);
+    for (const item of history.items) {
+      expect(item).toMatchObject({
+        clientIpAddress: "127.0.0.1",
+        clientUserAgent: activityUserAgent,
+      });
+    }
     expect(h.upstream.sideEffects()).toBe(1);
     expect(JSON.stringify(history)).not.toContain("secret-canary");
   } finally {
@@ -521,6 +697,21 @@ test("authenticated online CLI exposes the same filtered safe Activity and usefu
     expect(listed.stdout + listed.stderr + invalid.stderr).not.toContain(
       "secret-canary",
     );
+    expect(history.items[0]).toMatchObject({
+      clientIpAddress: "127.0.0.1",
+      clientUserAgent: activityUserAgent,
+    });
+    const readable = await installation
+      .launch(
+        ["activity", "list", "--url", installation.url],
+        false,
+        undefined,
+        { PATCHBAY_MANAGEMENT_TOKEN: credential.token },
+      )
+      .result();
+    expect(readable.code).toBe(0);
+    expect(readable.stdout).toContain('IP "127.0.0.1"');
+    expect(readable.stdout).toContain(`User-Agent "${activityUserAgent}"`);
     expect(h.upstream.sideEffects()).toBe(0);
     const cliDir = join(installation.directory, "activity-cli");
     const enrolled = await installation
@@ -653,8 +844,8 @@ test("dashboard Activity shows escaped call metadata and retains failed filters 
     await page
       .getByRole("button", { name: "Apply filters", exact: true })
       .click();
-    await expect(page.getByRole("article")).toHaveCount(1);
-    await expect(page.getByText("denied", { exact: true })).toBeVisible();
+    await expect(page.locator("[data-activity-call]")).toHaveCount(1);
+    await expect(page.getByText("Denied", { exact: true })).toBeVisible();
     const historyPath = new URL(historyRequest.url()).pathname;
     await page.route(`**${historyPath}*`, (route) => route.abort("failed"));
     await page
@@ -676,15 +867,30 @@ test("dashboard Activity shows escaped call metadata and retains failed filters 
       .getByRole("button", { name: "Apply filters", exact: true })
       .click();
     await expect(page.getByRole("alert")).toHaveCount(0);
-    await expect(page.getByRole("article")).toHaveCount(1);
+    await expect(page.locator("[data-activity-call]")).toHaveCount(1);
+    await page.getByRole("button", { name: "Filters", exact: true }).click();
+    await expect(
+      page.getByLabel("Correlation ID", { exact: true }),
+    ).toBeHidden();
+    await page.getByRole("button", { name: "Filters", exact: true }).click();
+    await expect(
+      page.getByLabel("Correlation ID", { exact: true }),
+    ).toHaveValue(denied.error.data.correlationId);
+    await expect(
+      page.getByLabel("Access Group ID", { exact: true }),
+    ).toHaveValue(h.group.id);
+    await page.getByRole("button", { name: "Filters", exact: true }).click();
+    await page.evaluate(() => window.scrollTo(0, 0));
     await page.screenshot({
       path: testInfo.outputPath("activity-desktop.png"),
       fullPage: true,
+      animations: "disabled",
     });
     await page.setViewportSize({ width: 390, height: 844 });
     await page.screenshot({
       path: testInfo.outputPath("activity-mobile.png"),
       fullPage: true,
+      animations: "disabled",
     });
     const fitsViewport = await page.evaluate(
       () => document.documentElement.scrollWidth <= window.innerWidth,
@@ -716,13 +922,72 @@ test("dashboard Activity shows escaped call metadata and retains failed filters 
       .getByRole("button", { name: "Refresh Activity", exact: true })
       .click();
     await expect(page).toHaveURL(`${installation.url}/login`);
-    await expect(page.getByRole("article")).toHaveCount(0);
+    await expect(page.locator("[data-activity-call]")).toHaveCount(0);
     const replay = await fetch(historyRequest.url(), {
       headers: requestHeaders,
     });
     expect(replay.status).toBe(401);
   } finally {
     await h.close();
+  }
+});
+
+test("dashboard page search and CSV preserve metadata while neutralizing client-supplied spreadsheet formulas", async ({
+  installation,
+  page,
+}, testInfo) => {
+  const label = '=HYPERLINK("https://example.invalid","client")';
+  const harness = await activityHarness(installation, page, label);
+  try {
+    await harness.call({}, undefined, { "User-Agent": label });
+    await page.goto(`${installation.url}/login`);
+    await page.getByLabel("Email", { exact: true }).fill(identifier);
+    await page.getByLabel("Password", { exact: true }).fill(password);
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await page.getByRole("link", { name: "Activity", exact: true }).click();
+    await expect(page.locator("[data-activity-call]")).toHaveCount(1);
+    await expect(
+      page.getByRole("columnheader", { name: "IP address", exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("columnheader", { name: "User-Agent", exact: true }),
+    ).toBeVisible();
+    const search = page.getByLabel("Search loaded Activity page", {
+      exact: true,
+    });
+    await search.fill("not-a-real-tool");
+    await expect(page.locator("[data-activity-call]")).toHaveCount(0);
+    await search.fill("Activity Work");
+    await expect(page.locator("[data-activity-call]")).toHaveCount(1);
+    await search.fill("127.0.0.1");
+    await expect(page.locator("[data-activity-call]")).toHaveCount(1);
+    await search.fill("HYPERLINK");
+    await expect(page.locator("[data-activity-call]")).toHaveCount(1);
+    const downloading = page.waitForEvent("download");
+    await page
+      .getByRole("button", { name: "Export page CSV", exact: true })
+      .click();
+    const download = await downloading;
+    const exportedPath = testInfo.outputPath("activity.csv");
+    await download.saveAs(exportedPath);
+    const csv = await readFile(exportedPath, "utf8");
+    expect(csv).toContain(`"'${label.replaceAll('"', '""')}"`);
+    expect(csv).toContain('"IP address","User-Agent"');
+    expect(csv).toContain('"127.0.0.1"');
+    expect(csv.match(/HYPERLINK/g)).toHaveLength(2);
+    expect(csv.match(/"'=HYPERLINK/g)).toHaveLength(2);
+    expect(csv).toContain('"Activity Work"');
+    expect(csv).not.toContain("activity-argument-secret-canary");
+    expect(csv).not.toContain("activity-credential-secret-canary");
+    await page.getByRole("button", { name: /Details for/ }).click();
+    await expect(
+      page.getByRole("heading", { name: "Call diagnostics", exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByText(harness.item.toolId, { exact: true }),
+    ).toBeVisible();
+  } finally {
+    await harness.close();
   }
 });
 

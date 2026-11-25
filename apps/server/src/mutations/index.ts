@@ -5,10 +5,12 @@ import * as consumer from "./consumer";
 import * as management from "./management";
 import { login, logout, setup } from "./owner";
 import * as restore from "./restore";
+import * as slackLogin from "./slack-login";
 import * as toolPolicies from "./tool-policies";
 import * as upstreamOAuth from "./upstream-oauth";
 
 export const mutationOptions = {
+  slackLogin,
   catalog,
   restore,
   upstreamOAuth,
@@ -20,6 +22,11 @@ export const mutationOptions = {
   owner: { login, logout, setup },
 };
 export type MutationInput = {
+  slackLogin: {
+    [K in keyof typeof slackLogin]: Parameters<
+      NonNullable<ReturnType<(typeof slackLogin)[K]>["mutationFn"]>
+    >[0];
+  };
   restore: {
     review: Parameters<
       NonNullable<ReturnType<typeof restore.review>["mutationFn"]>
@@ -67,6 +74,11 @@ export type MutationInput = {
   };
 };
 export type MutationOutput = {
+  slackLogin: {
+    [K in keyof typeof slackLogin]: Awaited<
+      ReturnType<NonNullable<ReturnType<(typeof slackLogin)[K]>["mutationFn"]>>
+    >;
+  };
   restore: {
     review: Awaited<
       ReturnType<NonNullable<ReturnType<typeof restore.review>["mutationFn"]>>

@@ -9,6 +9,8 @@ export async function controlledClient(
   name = "Controlled MCP client",
   authMethod: "none" | "client_secret_basic" | "client_secret_post" = "none",
   refresh = true,
+  scope = "mcp",
+  send: typeof fetch = fetch,
 ) {
   const callbacks: URL[] = [];
   const listener = createServer((request, response) => {
@@ -24,7 +26,7 @@ export async function controlledClient(
     throw new Error("No callback listener");
   }
   const redirect = `http://127.0.0.1:${address.port}/callback`;
-  const registration = await fetch(`${origin}/oauth/register`, {
+  const registration = await send(`${origin}/oauth/register`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -36,7 +38,7 @@ export async function controlledClient(
         : ["authorization_code"],
       response_types: ["code"],
       token_endpoint_auth_method: authMethod,
-      scope: "mcp",
+      scope,
     }),
   });
   expect(registration.status).toBe(201);
@@ -79,7 +81,7 @@ export async function controlledClient(
       resource: string,
       overrides: Record<string, string> = {},
     ) {
-      return fetch(`${origin}/oauth/token`, {
+      return send(`${origin}/oauth/token`, {
         method: "POST",
         headers: {
           "Content-Type": "application/x-www-form-urlencoded",
@@ -108,7 +110,7 @@ export async function controlledClient(
       resource: string,
       overrides: Record<string, string> = {},
     ) {
-      return fetch(`${origin}/oauth/token`, {
+      return send(`${origin}/oauth/token`, {
         method: "POST",
         headers: {
           "Content-Type": "application/x-www-form-urlencoded",

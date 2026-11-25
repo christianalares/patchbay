@@ -65,6 +65,14 @@ export function createConsumerService(
     work,
   );
   const coordinator = createConsumerCoordinator(work);
+  const protocols = new Map<
+    string,
+    {
+      records: typeof records;
+      origin: string;
+      accessGroupId?: string;
+    }
+  >();
   function binding(id: string) {
     const saved = db
       .select()
@@ -79,7 +87,14 @@ export function createConsumerService(
       group.generation === saved.generation &&
       saved.revokedAt === null &&
       saved.expiresAt > Date.now() &&
-      (!issuer || saved.resource.startsWith(`${new URL(issuer).origin}/mcp/`))
+      (!issuer ||
+        [...protocols.values()].some((protocol) => {
+          return (
+            saved.resource === `${protocol.origin}/mcp/${saved.groupId}` &&
+            (!protocol.accessGroupId ||
+              protocol.accessGroupId === saved.groupId)
+          );
+        }))
       ? saved
       : undefined;
   }
@@ -97,8 +112,10 @@ export function createConsumerService(
           ),
         )
         .run();
-      records.revoke(id);
-      records.remove("Grant", id);
+      for (const store of protocolRecords()) {
+        store.revoke(id);
+        store.remove("Grant", id);
+      }
     });
   }
   function currentGroup(id: string) {
@@ -155,17 +172,27 @@ export function createConsumerService(
       initialize(group);
     }
   });
-  function activeClientIds() {
+  function protocolRecords() {
+    return protocols.size
+      ? [...protocols.values()].map((protocol) => protocol.records)
+      : [records];
+  }
+  function activeClientIds(origin?: string) {
     return new Set(
       db
         .select()
         .from(clientAuthorization)
         .all()
-        .filter((saved) => binding(saved.id))
+        .filter((saved) => {
+          return (
+            binding(saved.id) &&
+            (!origin || saved.resource === `${origin}/mcp/${saved.groupId}`)
+          );
+        })
         .map((saved) => saved.clientId),
     );
   }
-  function pruneRegistrations() {
+  function pruneRegistrations(store = records) {
     work.assertWritable();
 
     const active = new Set<string>();
@@ -189,7 +216,7 @@ export function createConsumerService(
         );
       }
     }
-    for (const client of records.list("Client")) {
+    for (const client of store.list("Client")) {
       if (
         typeof client.client_id !== "string" ||
         typeof client.patchbayCreatedAt !== "number"
@@ -207,7 +234,7 @@ export function createConsumerService(
         !active.has(client.client_id) &&
         unreferencedAt + 30 * 86400_000 <= Date.now()
       ) {
-        records.remove("Client", client.client_id);
+        store.remove("Client", client.client_id);
       }
     }
   }
@@ -229,7 +256,7 @@ export function createConsumerService(
     }
   }
 
-  return {
+  const service = {
     initialize,
     revokeGroup,
     records,
@@ -242,17 +269,21 @@ export function createConsumerService(
       if (issuer && issuer !== value) {
         throw new OperationError(
           "CONSUMER_UNAVAILABLE",
-          "One installation process has one canonical consumer issuer.",
+          "The primary consumer ingress has one canonical issuer.",
         );
       }
       issuer = value;
+      protocols.set(value, { records, origin: new URL(value).origin });
     },
     activeClientIds,
     pruneRegistrations,
     registrations(authority: OwnerAuthority) {
       authority.assert();
-      pruneRegistrations();
-      return records.list("Client").map((client) => ({
+      const clients = protocolRecords().flatMap((store) => {
+        pruneRegistrations(store);
+        return store.list("Client");
+      });
+      return clients.map((client) => ({
         clientId: z.string().parse(client.client_id),
         label:
           typeof client.client_name === "string"
@@ -286,7 +317,9 @@ export function createConsumerService(
             "This registration has active Client Authorizations. Revoke those authorizations before removing the registration.",
           );
         }
-        records.remove("Client", id);
+        for (const store of protocolRecords()) {
+          store.remove("Client", id);
+        }
         return { removed: true, clientId: id };
       });
     },
@@ -607,6 +640,92 @@ export function createConsumerService(
         saved.generation === group?.generation
         ? group
         : undefined;
+    },
+  };
+  return {
+    ...service,
+    protocol(value: string, accessGroupId: string) {
+      if (!issuer || protocols.has(value) || !currentGroup(accessGroupId)) {
+        throw new OperationError(
+          "CONFIG_INVALID",
+          "Configure the primary issuer and an existing Access Group before the distinct public ingress.",
+        );
+      }
+      const origin = new URL(value).origin;
+      const scopedRecords = consumerRecords(
+        db,
+        secrets,
+        () => `${value}:${epoch}`,
+        work,
+      );
+      protocols.set(value, {
+        records: scopedRecords,
+        origin,
+        accessGroupId,
+      });
+      return {
+        ...service,
+        records: scopedRecords,
+        configure(expected: string) {
+          if (expected !== value) {
+            throw new OperationError(
+              "CONFIG_INVALID",
+              "The public consumer issuer must match its explicit configuration.",
+            );
+          }
+        },
+        currentGroup(id: string) {
+          return id === accessGroupId ? currentGroup(id) : undefined;
+        },
+        binding(id: string) {
+          const saved = binding(id);
+          return saved?.groupId === accessGroupId &&
+            saved.resource === `${origin}/mcp/${accessGroupId}`
+            ? saved
+            : undefined;
+        },
+        groupForAccount(id: string) {
+          const group = service.groupForAccount(id);
+          return group?.id === accessGroupId ? group : undefined;
+        },
+        verifyPassword(id: string, password: string) {
+          return id === accessGroupId
+            ? service.verifyPassword(id, password)
+            : undefined;
+        },
+        activeClientIds() {
+          return activeClientIds(origin);
+        },
+        pruneRegistrations() {
+          return pruneRegistrations(scopedRecords);
+        },
+        createAuthorization(
+          id: string,
+          groupId: string,
+          generation: number,
+          clientId: string,
+          resource: string,
+          label: string,
+        ) {
+          if (
+            groupId !== accessGroupId ||
+            resource !== `${origin}/mcp/${accessGroupId}`
+          ) {
+            throw new OperationError(
+              "INVALID_ENROLLMENT",
+              "This public ingress authorizes only its configured Access Group.",
+            );
+          }
+          return service.createAuthorization(
+            id,
+            groupId,
+            generation,
+            clientId,
+            resource,
+            label,
+          );
+        },
+      };
     },
   };
 }

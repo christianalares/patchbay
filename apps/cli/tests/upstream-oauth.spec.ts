@@ -423,7 +423,9 @@ test("Owner browser reconnect shows unverified account and confirms only the sta
     await page.getByLabel("Password", { exact: true }).fill(password);
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
     await page.getByRole("link", { name: "Inspect private" }).click();
-    await page.getByRole("link", { name: "Authentication" }).click();
+    await page
+      .getByRole("link", { name: "Authentication", exact: true })
+      .click();
     await expect(
       page.getByRole("heading", { name: "Connect private" }),
     ).toBeVisible();
@@ -1341,7 +1343,7 @@ test("a rotated refresh that cannot be persisted is never replayed after restart
     await server.stop();
     upstream.controls.largeRotation = true;
     // Leave room for the pending-refresh fence, then fail the larger rotated grant.
-    const fileLimit = await installation.startupWriteLimit(flags);
+    const fileLimit = await installation.startupWriteLimit(flags, 16 * 1024);
     server = installation.serve(flags, fileLimit);
     await server.ready();
     const probe = () => {
@@ -1356,6 +1358,13 @@ test("a rotated refresh that cannot be persisted is never replayed after restart
       return call.body.get("grant_type") === "refresh_token";
     });
     expect(rotations).toHaveLength(2);
+    expect(
+      upstream.resource.calls.every((call) => {
+        return call.authorization?.startsWith(
+          "Bearer access-control-rotated-secret-canary",
+        );
+      }),
+    ).toBe(true);
     await server.stop();
     server = installation.serve(flags);
     await server.ready();

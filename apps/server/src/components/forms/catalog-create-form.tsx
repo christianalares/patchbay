@@ -55,6 +55,8 @@ export function CatalogCreateForm({
     validators: { onSubmit: schema },
     onSubmit: ({ value }) => onSubmit(value),
   });
+  const tokenRequired =
+    authentication === "bearer" || authentication === "header-key";
   return (
     <form
       id={id}
@@ -92,7 +94,21 @@ export function CatalogCreateForm({
             return null;
           }
           return (
-            <form.Field key={name} name={name}>
+            <form.Field
+              key={name}
+              name={name}
+              validators={
+                name === "secret" && tokenRequired
+                  ? {
+                      onSubmit: ({ value }) => {
+                        return value.trim()
+                          ? undefined
+                          : { message: "Enter an API key or token." };
+                      },
+                    }
+                  : {}
+              }
+            >
               {(field) => {
                 return (
                   <Field data-invalid={field.state.meta.errors.length > 0}>
@@ -100,6 +116,10 @@ export function CatalogCreateForm({
                     <Input
                       id={`${id}-${name}`}
                       type={name === "secret" ? "password" : "text"}
+                      autoComplete={
+                        name === "secret" ? "new-password" : undefined
+                      }
+                      required={name === "secret" && tokenRequired}
                       value={field.state.value}
                       disabled={pending}
                       onChange={(event) =>

@@ -39,6 +39,7 @@ export function connectionSecretStore(key: Buffer, installationId: string) {
           : []),
         binding.id,
         ...(binding.adapter === "openapi" ? ["openapi"] : []),
+        ...(binding.adapter === "slack-browser" ? ["slack-browser"] : []),
         binding.endpoint,
         binding.network,
         binding.protocolVersion,

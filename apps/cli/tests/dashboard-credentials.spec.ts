@@ -43,17 +43,18 @@ test("saved credential loading offers recovery without an empty verdict or lost 
         };
       }),
     );
-    const knownReadPaths = new Set<string>();
-    let trackingReads = true;
-    page.on("request", (request) => {
-      const path = new URL(request.url()).pathname;
+    const savedConnectionsRead = page.waitForResponse(async (response) => {
       if (
-        trackingReads &&
-        request.method() === "GET" &&
-        path.startsWith("/_serverFn/")
+        response.request().method() !== "GET" ||
+        !new URL(response.url()).pathname.startsWith("/_serverFn/")
       ) {
-        knownReadPaths.add(path);
+        return false;
       }
+      const body = await response.text();
+      return (
+        body.includes("Bank recovery fixture") &&
+        body.includes("Books recovery fixture")
+      );
     });
     await page.goto(
       `${installation.url}/connections/${connection.id}/authentication`,
@@ -68,12 +69,14 @@ test("saved credential loading offers recovery without an empty verdict or lost 
     await expect(
       page.getByRole("link", { name: "Add credential", exact: true }),
     ).toBeVisible();
-    trackingReads = false;
+    const savedConnectionsResponse = await savedConnectionsRead;
+    const savedConnectionsPath = new URL(savedConnectionsResponse.url())
+      .pathname;
     let failures = 0;
     const failSavedConnections = (route: Route) => {
       if (
         route.request().method() === "GET" &&
-        !knownReadPaths.has(new URL(route.request().url()).pathname)
+        new URL(route.request().url()).pathname === savedConnectionsPath
       ) {
         failures++;
         return route.abort("failed");
@@ -94,6 +97,7 @@ test("saved credential loading offers recovery without an empty verdict or lost 
     await page
       .getByRole("button", { name: "Retry saved Connections", exact: true })
       .click();
+    await expect(page.getByRole("alert")).toHaveCount(0);
     const label = page.getByLabel("Scope name", { exact: true });
     await label.fill("Bookkeeping draft");
     await page.route("**/_serverFn/**", failSavedConnections);

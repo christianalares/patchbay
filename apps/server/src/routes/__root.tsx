@@ -6,6 +6,7 @@ import {
   Scripts,
 } from "@tanstack/react-router";
 import { ThemeProvider, themeScript } from "../components/theme-provider";
+import { TooltipProvider } from "../components/ui/tooltip";
 import { alerts, modals, sheets } from "../overlays";
 import styles from "../styles.css?url";
 
@@ -38,10 +39,12 @@ function Root() {
         </head>
         <body>
           <ThemeProvider>
-            <Outlet />
-            <modals.ModalProvider />
-            <alerts.ModalProvider />
-            <sheets.ModalProvider />
+            <TooltipProvider>
+              <Outlet />
+              <modals.ModalProvider />
+              <alerts.ModalProvider />
+              <sheets.ModalProvider />
+            </TooltipProvider>
           </ThemeProvider>
           <Scripts />
         </body>

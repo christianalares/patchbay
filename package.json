@@ -7,11 +7,15 @@
     "node": ">=24.15 <25"
   },
   "scripts": {
+    "draft:dashboard": "pnpm --filter @patchbay/server exec vite --host 127.0.0.1 --port 4173 --strictPort",
     "build": "turbo run build",
     "typecheck": "turbo run typecheck",
     "lint": "biome check . && turbo run lint",
     "format": "biome check --write .",
     "test": "turbo run test && pnpm test:build-cache",
+    "test:focused": "node scripts/run-focused-tests.mjs",
+    "test:smoke": "pnpm test:focused owner.spec.ts tool-dispatch.spec.ts authorization-revocation.spec.ts openapi.spec.ts dashboard.spec.ts --grep 'local Owner setup persists|consumer discovers fixed tools|same-provider grants change live|Owner revokes one listed authorization|Owner imports an OpenAPI Connection|connection pages support direct links'",
+    "test:full": "pnpm test",
     "test:installation": "pnpm --filter @patchbay/cli test",
     "patchbay": "node apps/cli/dist/main.js",
     "release": "pnpm build && node scripts/assemble-release.mjs",

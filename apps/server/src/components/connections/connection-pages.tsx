@@ -9,6 +9,7 @@ import { ConnectionEditor } from "./connection-editor";
 import { CredentialScopes } from "./credential-scopes";
 import { OpenapiImporter } from "./openapi-importer";
 import { OpenapiSecurityEditor } from "./openapi-security-editor";
+import { SlackBrowserSetup } from "./slack-browser-setup";
 import { UpstreamOAuthManager } from "./upstream-oauth-manager";
 
 type Connection = QueryOutput["connections"]["inspect"];
@@ -58,6 +59,9 @@ function ConnectionEditSnapshot({
   // Keep the revision that the Owner opened. A background refresh must not
   // silently authorize a stale draft against newer settings.
   const [connection] = useState(initial);
+  if (connection.adapter === "slack-browser" && view !== "settings") {
+    return <SlackBrowserSetup connection={connection} />;
+  }
   if (view === "import") {
     return <OpenapiImporter connection={connection} />;
   }
@@ -103,6 +107,9 @@ export function ConnectionAuthentication({
         authorizationError={authorizationError ?? ""}
       />
     );
+  }
+  if (connection.adapter === "slack-browser") {
+    return <SlackBrowserSetup connection={connection} />;
   }
   return (
     <PageContent>

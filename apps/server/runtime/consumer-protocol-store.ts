@@ -1,7 +1,7 @@
 import { generateKeyPairSync, randomBytes } from "node:crypto";
-import type { Installation } from "@patchbay/services";
 import { type Adapter, type AdapterPayload, errors } from "oidc-provider";
 import { z } from "zod";
+import type { ConsumerService } from "./consumer-profile.js";
 import { consumerResourceGroup } from "./consumer-resource.js";
 
 const payloadSchema = z.record(z.string(), z.unknown());
@@ -10,7 +10,7 @@ const keySchema = z.object({
   cookies: z.array(z.string()),
 });
 export function consumerProtocolStore(
-  service: Installation["consumer"],
+  service: ConsumerService,
   issuer: string,
 ) {
   const records = service.records;

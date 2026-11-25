@@ -1,11 +1,16 @@
 import { z } from "zod";
 
-export const connectionAdapterSchema = z.enum(["remote-mcp", "openapi"]);
+export const connectionAdapterSchema = z.enum([
+  "remote-mcp",
+  "openapi",
+  "slack-browser",
+]);
 export const connectionCredentialTypeSchema = z.enum([
   "none",
   "bearer",
   "header",
   "oauth",
+  "slack-session",
 ]);
 export const connectionProtocolVersionSchema = z.enum([
   "2026-07-28",
@@ -26,6 +31,10 @@ const secret = z
   }, "Secrets cannot contain control characters.");
 
 export const connectionCredentialSchema = z.discriminatedUnion("type", [
+  z.strictObject({
+    type: z.literal("slack-session"),
+    secret: secret.optional(),
+  }),
   z.strictObject({ type: z.literal("oauth") }),
   z.strictObject({
     type: z.literal("none"),
@@ -99,6 +108,10 @@ function formCredential(
       type: "bearer",
       ...credentialSecret,
     };
+  }
+
+  if (input.credentialType === "slack-session") {
+    return { type: "slack-session", ...credentialSecret };
   }
 
   return {

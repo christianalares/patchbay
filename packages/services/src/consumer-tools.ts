@@ -5,6 +5,7 @@ import {
   timingSafeEqual,
 } from "node:crypto";
 import {
+  activityClientMetadataSchema,
   toolCallSchema as callSchema,
   connectionSettingsSchema,
   toolSearchSchema as searchSchema,
@@ -16,6 +17,7 @@ import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import { z } from "zod";
 import { pruneActivity } from "./activity.js";
 import type { BackupFence } from "./backup-fence.js";
+import { discoverConnectionTools } from "./connection-discovery.js";
 import { connectionSecretStore } from "./connection-secret.js";
 import type { createConsumerService } from "./consumer.js";
 import {
@@ -25,7 +27,6 @@ import {
   scopedSettings,
 } from "./credential-scopes.js";
 import { invokeOpenapiTool } from "./openapi-invocation.js";
-import { discoverRemoteTools } from "./remote-mcp.js";
 import { restoreConnectionGate } from "./restore-repairs.js";
 import {
   accessGroupGrant,
@@ -33,6 +34,7 @@ import {
   connectionTool,
   toolCallOutcome,
 } from "./schema.js";
+import { invokeSlackTool } from "./slack-session.js";
 import { createToolExecution } from "./tool-execution.js";
 import { invokeRemoteTool } from "./tool-invocation.js";
 import { installToolObservation } from "./tool-observations.js";
@@ -82,6 +84,7 @@ export function createConsumerToolService(
     typeof import("./upstream-oauth.js").createUpstreamOAuthService
   >,
   work: BackupFence,
+  slackDevelopment = false,
 ) {
   const execution = createToolExecution(db, consumer.coordinator, work);
   const secrets = connectionSecretStore(key, installationId);
@@ -265,12 +268,13 @@ export function createConsumerToolService(
           assertCurrent,
         );
       }
-      return discoverRemoteTools(
+      return discoverConnectionTools(
         settings,
         secret,
         saved.targetRevision,
         discoverySignal,
         assertCurrent,
+        slackDevelopment,
       );
     });
     if (error) {
@@ -543,7 +547,7 @@ export function createConsumerToolService(
         args.arguments,
         false,
         signal,
-        prepared.settings.adapter,
+        prepared.settings.adapter === "openapi" ? "openapi" : "remote-mcp",
       );
       const route = credentialRoute(prepared.saved, tool.credentialId);
       const routeSettings = tool.credentialId
@@ -569,7 +573,10 @@ export function createConsumerToolService(
         const invoke =
           prepared.saved.adapter === "openapi"
             ? invokeOpenapiTool
-            : invokeRemoteTool;
+            : prepared.saved.adapter === "slack-browser"
+              ? (...input: Parameters<typeof invokeRemoteTool>) =>
+                  invokeSlackTool(...input, slackDevelopment)
+              : invokeRemoteTool;
         return invoke(
           routeSettings,
           routeSecret,
@@ -669,10 +676,12 @@ export function createConsumerToolService(
       context: ConsumerToolAuthority,
       input: unknown,
       signal: AbortSignal,
+      clientMetadata: z.input<typeof activityClientMetadataSchema> = {},
     ) {
       const releaseCompletion = work.reserveCompletion();
       try {
         const authorization = authority(context);
+        const client = activityClientMetadataSchema.parse(clientMetadata);
         const target = z
           .object({ connectionId: z.uuid(), toolId: z.uuid() })
           .safeParse(input);
@@ -728,6 +737,7 @@ export function createConsumerToolService(
                   authorizationId: authorization.id,
                   groupName,
                   clientLabel: authorization.label,
+                  ...client,
                   connectionId: target.success
                     ? target.data.connectionId
                     : null,

@@ -6,10 +6,11 @@ import {
   ConnectionCard,
   needsAttention,
 } from "../../../components/connections/connection-card";
+import { PageHeading } from "../../../components/dashboard/page-heading";
+import { ConnectionSearchForm } from "../../../components/forms/connection-search-form";
 import { Icon } from "../../../components/icon";
 import { Button, buttonVariants } from "../../../components/ui/button";
 import { Card, CardContent } from "../../../components/ui/card";
-import { Input } from "../../../components/ui/input";
 import { queryOptions } from "../../../queries";
 
 export const Route = createFileRoute("/_protected/connections/")({
@@ -43,16 +44,15 @@ export const Route = createFileRoute("/_protected/connections/")({
 });
 function Connections() {
   const connections = useQuery(queryOptions.connections.list());
-  const [search, setSearch] = useState("");
-  const [attentionOnly, setAttentionOnly] = useState(false);
+  const [filters, setFilters] = useState({ query: "", attentionOnly: false });
   const all = connections.data ?? [];
   const attentionCount = all.filter(needsAttention).length;
   const visible = all.filter((connection) => {
     return (
-      (!attentionOnly || needsAttention(connection)) &&
+      (!filters.attentionOnly || needsAttention(connection)) &&
       `${connection.name} ${connection.providerName} ${connection.sourceIdentity ?? ""} ${connection.credentialScopes.map((scope) => scope.label).join(" ")}`
         .toLowerCase()
-        .includes(search.trim().toLowerCase())
+        .includes(filters.query.trim().toLowerCase())
     );
   });
   const groups = new Map<string, typeof visible>();
@@ -64,27 +64,22 @@ function Connections() {
   }
   return (
     <main className="space-y-8">
-      <div className="flex flex-wrap items-start justify-between gap-5">
-        <div>
-          <p className="mb-2 text-xs font-medium uppercase tracking-widest text-primary">
-            Your workspace
-          </p>
-          <h1 className="text-3xl font-semibold tracking-tight">Connections</h1>
-          <p className="mt-3 max-w-xl text-sm leading-relaxed text-muted-foreground">
-            Your apps, accounts and tools, together in one place.
-          </p>
-        </div>
-        <Link
-          className={buttonVariants({
-            size: "lg",
-            className: "h-10 gap-2 px-4 text-sm shadow-xs",
-          })}
-          to="/connections/new"
-        >
-          <Icon name="plus" />
-          Add Connection
-        </Link>
-      </div>
+      <PageHeading
+        title="Connections"
+        description="Your apps, accounts and tools, together in one place."
+        actions={
+          <Link
+            className={buttonVariants({
+              size: "lg",
+              className: "h-9 gap-2 px-3",
+            })}
+            to="/connections/new"
+          >
+            <Icon name="plus" />
+            Add Connection
+          </Link>
+        }
+      />
       {connections.isPending && <p role="status">Loading Connections…</p>}
       {connections.error && (
         <div role="alert">
@@ -95,43 +90,11 @@ function Connections() {
         </div>
       )}
       {all.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="relative w-full sm:max-w-sm">
-            <Icon
-              name="search"
-              className="absolute left-3 top-3 size-4 text-muted-foreground"
-            />
-            <Input
-              aria-label="Search connections"
-              placeholder="Search connections or credentials…"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              className="h-10 bg-card pl-9"
-            />
-          </div>
-          <div className="flex gap-1 rounded-lg border bg-card p-1">
-            <Button
-              size="sm"
-              variant={attentionOnly ? "ghost" : "secondary"}
-              aria-pressed={!attentionOnly}
-              onClick={() => setAttentionOnly(false)}
-            >
-              All{" "}
-              <span className="ml-1 text-muted-foreground">{all.length}</span>
-            </Button>
-            <Button
-              size="sm"
-              variant={attentionOnly ? "secondary" : "ghost"}
-              aria-pressed={attentionOnly}
-              onClick={() => setAttentionOnly(true)}
-            >
-              Needs attention{" "}
-              <span className="ml-1 text-muted-foreground">
-                {attentionCount}
-              </span>
-            </Button>
-          </div>
-        </div>
+        <ConnectionSearchForm
+          total={all.length}
+          attentionCount={attentionCount}
+          onChange={setFilters}
+        />
       )}
       {connections.data && all.length === 0 && (
         <Card>
@@ -150,16 +113,31 @@ function Connections() {
             className="space-y-3"
             aria-label={`${provider} connections`}
           >
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-sm font-semibold">{provider}</h2>
               <span className="rounded-md bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
                 {items.length}
               </span>
+              {items.some((connection) => {
+                return (
+                  connection.catalog?.applied.origin === "bundled" &&
+                  connection.catalog.applied.providerId === "slack"
+                );
+              }) && (
+                <Link
+                  to="/connections/slack-app"
+                  className="ml-auto text-xs text-muted-foreground underline hover:text-foreground"
+                >
+                  Manage app setup
+                </Link>
+              )}
             </div>
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {items.map((connection) => (
-                <ConnectionCard key={connection.id} connection={connection} />
-              ))}
+              {items.map((connection) => {
+                return (
+                  <ConnectionCard key={connection.id} connection={connection} />
+                );
+              })}
             </div>
           </section>
         );

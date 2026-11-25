@@ -13,6 +13,7 @@ const choiceClassName =
   "group flex min-w-0 flex-col items-start gap-4 rounded-xl border bg-card p-5 text-left text-sm text-card-foreground shadow-xs transition-all hover:border-primary/40 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 const summaries = new Map([
+  ["slack", "Connect your Slack account and use the channels you can access."],
   ["gmail", "Search and read messages in your Gmail account."],
   ["calendar", "Find calendars and read upcoming events."],
   ["notion", "Connect pages and workspaces through Notion's official MCP."],

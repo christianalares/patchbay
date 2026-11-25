@@ -6,6 +6,7 @@ import {
   ownerIdentifierSchema,
   providerDefinitionSchema,
   restoreReportSchema,
+  slackAppRegistrationSchema,
 } from "@patchbay/contracts";
 import type Database from "better-sqlite3";
 import { drizzle } from "drizzle-orm/better-sqlite3";
@@ -36,6 +37,7 @@ import {
   restoreState,
   toolCallOutcome,
   toolPolicy,
+  upstreamOAuthApp,
   upstreamOAuthAttempt,
   upstreamOAuthSetup,
   user,
@@ -437,6 +439,13 @@ export async function validateRestoreDomain(database: Database.Database) {
     ) {
       throw restoreFailure();
     }
+  }
+  for (const registration of db.select().from(upstreamOAuthApp).all()) {
+    z.literal("slack-web-api").parse(registration.appId);
+    slackAppRegistrationSchema.parse({
+      clientId: registration.clientId,
+      revision: registration.revision,
+    });
   }
   for (const setup of db.select().from(upstreamOAuthSetup).all()) {
     if (

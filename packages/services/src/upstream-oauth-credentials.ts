@@ -13,12 +13,13 @@ import {
   endpointSettings,
   exactClientAuthentication,
   grantSchema,
-  oauthFetch,
 } from "./upstream-oauth-profile.js";
 import {
   upstreamOAuthSecretStore,
   upstreamReconnect,
 } from "./upstream-oauth-secret.js";
+
+import { oauthTokenFetch } from "./upstream-oauth-token.js";
 
 type SavedConnection = typeof connection.$inferSelect;
 export function createUpstreamOAuthCredentials(
@@ -122,21 +123,15 @@ export function createUpstreamOAuthCredentials(
           refreshToken: prior.tokens.refresh_token,
           ...(prepared.resource ? { resource: prepared.resource } : {}),
           addClientAuthentication: exactClientAuthentication(prepared),
-          fetchFn: oauthFetch(
-            prepared.setup.tokenEndpoint,
-            development,
-            "oauth",
-            budget,
-            () => {
-              const latest = current(saved, assertCurrent);
-              if (
-                latest.credentialRevision !== saved.credentialRevision ||
-                !latest.oauthRefreshPending
-              ) {
-                throw upstreamReconnect();
-              }
-            },
-          ),
+          fetchFn: oauthTokenFetch(prepared, development, budget, () => {
+            const latest = current(saved, assertCurrent);
+            if (
+              latest.credentialRevision !== saved.credentialRevision ||
+              !latest.oauthRefreshPending
+            ) {
+              throw upstreamReconnect();
+            }
+          }),
         });
         const replacement = checkedGrant(prepared, {
           ...tokens,

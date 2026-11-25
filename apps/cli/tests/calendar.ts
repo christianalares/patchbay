@@ -1,6 +1,6 @@
 import { once } from "node:events";
 import { createServer, type IncomingHttpHeaders } from "node:http";
-import { googleProviderHarness } from "./google-provider.js";
+import { oauthProviderHarness } from "./oauth-provider.js";
 import { upstreamOAuthFixture } from "./upstream-oauth.js";
 
 export const calendarScopes = [
@@ -114,9 +114,9 @@ export async function calendarFixture() {
   };
 }
 export function calendarHarness(
-  installation: Parameters<typeof googleProviderHarness>[0],
+  installation: Parameters<typeof oauthProviderHarness>[0],
 ) {
-  return googleProviderHarness(
+  return oauthProviderHarness(
     installation,
     "calendar",
     "Calendar",

@@ -1,6 +1,7 @@
 import {
   toolClassificationWriteSchema,
   toolPolicyInventorySchema,
+  toolPolicySaveSchema,
   toolPolicyWriteSchema,
 } from "@patchbay/contracts";
 import { OperationError } from "@patchbay/utils";
@@ -15,9 +16,9 @@ import {
   toolPolicy,
 } from "./schema.js";
 import {
-  effectiveClassification,
   effectiveToolPolicy,
   hasCurrentSelection,
+  observedTool,
   savedToolPolicy,
 } from "./tool-policy.js";
 
@@ -64,13 +65,7 @@ export function createToolPolicyService(
       .map((tool) => {
         const policy = savedToolPolicy(db, id, tool.id);
         return {
-          id: tool.id,
-          name: tool.name,
-          fingerprint: tool.fingerprint,
-          observationRevision: tool.observationRevision,
-          classificationRevision: tool.classificationRevision,
-          available: tool.available,
-          reason: tool.reason,
+          ...observedTool(tool),
           blocked: policy?.blocked ?? false,
           selection: policy?.selectedFingerprint
             ? {
@@ -80,8 +75,6 @@ export function createToolPolicyService(
                   : "invalidated",
               }
             : null,
-          classification: effectiveClassification(tool),
-          definitionJson: tool.definition,
           effective: effectiveToolPolicy(grant.mode, tool, policy),
         };
       });
@@ -110,6 +103,82 @@ export function createToolPolicyService(
       mode: grant.mode,
       tools,
     };
+  }
+  function save(
+    authority: OwnerAuthority,
+    args: Omit<typeof toolPolicySaveSchema._output, "mode"> & {
+      mode?: typeof toolPolicySaveSchema._output.mode;
+    },
+  ) {
+    return coordinator.run(() => {
+      authority.assert();
+      return db.transaction((tx) => {
+        const current = inventory(authority, {
+          id: args.id,
+          connectionId: args.connectionId,
+        });
+        if (current.revision !== args.revision) {
+          throw changed();
+        }
+        for (const change of args.changes) {
+          const tool = current.tools.find((tool) => tool.id === change.toolId);
+          if (
+            !tool ||
+            tool.fingerprint !== change.definitionFingerprint ||
+            tool.observationRevision !== change.observationRevision
+          ) {
+            throw changed();
+          }
+          if (change.selected && !tool.available) {
+            throw invalid();
+          }
+          const previous = savedToolPolicy(db, args.id, change.toolId);
+          const record = {
+            groupId: args.id,
+            toolId: change.toolId,
+            blocked: change.blocked ?? previous?.blocked ?? false,
+            selectedFingerprint:
+              change.selected === undefined
+                ? (previous?.selectedFingerprint ?? null)
+                : change.selected
+                  ? tool.fingerprint
+                  : null,
+            selectedRevision:
+              change.selected === undefined
+                ? (previous?.selectedRevision ?? null)
+                : change.selected
+                  ? tool.observationRevision
+                  : null,
+          };
+          tx.insert(toolPolicy)
+            .values(record)
+            .onConflictDoUpdate({
+              target: [toolPolicy.groupId, toolPolicy.toolId],
+              set: record,
+            })
+            .run();
+        }
+        if (args.mode !== undefined) {
+          tx.update(accessGroupGrant)
+            .set({ mode: args.mode })
+            .where(
+              and(
+                eq(accessGroupGrant.groupId, args.id),
+                eq(accessGroupGrant.connectionId, args.connectionId),
+              ),
+            )
+            .run();
+        }
+        tx.update(accessGroup)
+          .set({ revision: current.revision + 1 })
+          .where(eq(accessGroup.id, args.id))
+          .run();
+        return inventory(authority, {
+          id: args.id,
+          connectionId: args.connectionId,
+        });
+      });
+    });
   }
   return {
     inventory,
@@ -162,70 +231,22 @@ export function createToolPolicyService(
         };
       });
     },
+    save(authority: OwnerAuthority, input: unknown) {
+      authority.assert();
+      const parsed = toolPolicySaveSchema.safeParse(input);
+      if (!parsed.success) {
+        throw invalid();
+      }
+      return save(authority, parsed.data);
+    },
     write(authority: OwnerAuthority, input: unknown) {
       authority.assert();
       const parsed = toolPolicyWriteSchema.safeParse(input);
       if (!parsed.success) {
         throw invalid();
       }
-      const args = parsed.data;
-      return coordinator.run(() => {
-        authority.assert();
-        return db.transaction((tx) => {
-          const current = inventory(authority, {
-            id: args.id,
-            connectionId: args.connectionId,
-          });
-          const tool = current.tools.find((tool) => tool.id === args.toolId);
-          if (
-            current.revision !== args.revision ||
-            !tool ||
-            tool.fingerprint !== args.definitionFingerprint ||
-            tool.observationRevision !== args.observationRevision
-          ) {
-            throw new OperationError(
-              "TOOL_POLICY_CHANGED",
-              "The policy or tool definition changed. Refresh policy, review the current definition, and try again.",
-            );
-          }
-          if (args.selected && !tool.available) {
-            throw invalid();
-          }
-          const previous = savedToolPolicy(db, args.id, args.toolId);
-          const record = {
-            groupId: args.id,
-            toolId: args.toolId,
-            blocked: args.blocked ?? previous?.blocked ?? false,
-            selectedFingerprint:
-              args.selected === undefined
-                ? (previous?.selectedFingerprint ?? null)
-                : args.selected
-                  ? tool.fingerprint
-                  : null,
-            selectedRevision:
-              args.selected === undefined
-                ? (previous?.selectedRevision ?? null)
-                : args.selected
-                  ? tool.observationRevision
-                  : null,
-          };
-          tx.insert(toolPolicy)
-            .values(record)
-            .onConflictDoUpdate({
-              target: [toolPolicy.groupId, toolPolicy.toolId],
-              set: record,
-            })
-            .run();
-          tx.update(accessGroup)
-            .set({ revision: current.revision + 1 })
-            .where(eq(accessGroup.id, args.id))
-            .run();
-          return inventory(authority, {
-            id: args.id,
-            connectionId: args.connectionId,
-          });
-        });
-      });
+      const { id, connectionId, revision, ...change } = parsed.data;
+      return save(authority, { id, connectionId, revision, changes: [change] });
     },
   };
 }
@@ -233,5 +254,12 @@ function invalid() {
   return new OperationError(
     "INPUT_INVALID",
     "Supply current policy/definition revisions and a selection or block change. Refresh policy before retrying.",
+  );
+}
+
+function changed() {
+  return new OperationError(
+    "TOOL_POLICY_CHANGED",
+    "The policy or tool definition changed. Refresh policy, review the current definition, and try again.",
   );
 }

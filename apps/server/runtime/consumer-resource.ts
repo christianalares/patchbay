@@ -13,12 +13,14 @@ import { consumerToolDefinitions } from "@patchbay/contracts";
 import type { Installation } from "@patchbay/services";
 import { exceedsJsonDepth, isOperationError, tryCatch } from "@patchbay/utils";
 import type Provider from "oidc-provider";
+import { createActivityClientAddress } from "./activity-client-address.js";
 import type { readConfiguration } from "./configuration.js";
 import {
   mcpCors,
   registeredOrigins,
   validBrowserOrigin,
 } from "./consumer-cors.js";
+import type { ConsumerService } from "./consumer-profile.js";
 import {
   consumerAuthMethods as authMethods,
   consumerScopes as scopes,
@@ -34,7 +36,7 @@ export function isConsumerIssuerMetadata(path: string) {
 }
 
 export function consumerResourceGroup(
-  service: Installation["consumer"],
+  service: ConsumerService,
   origin: string,
   resource: unknown,
 ) {
@@ -47,7 +49,7 @@ export function consumerResourceGroup(
     : undefined;
 }
 export function createConsumerResource(
-  service: Installation["consumer"],
+  service: ConsumerService,
   tools: Installation["tools"],
   config: Awaited<ReturnType<typeof readConfiguration>>,
   provider: Provider,
@@ -55,8 +57,12 @@ export function createConsumerResource(
 ) {
   const issuer = `${config.origin}/oauth`;
   const enabled = config.origin.startsWith("https:") || config.devConsumerOAuth;
+  const peers = new WeakMap<Request, string>();
+  const clientAddress = createActivityClientAddress(
+    config.activityTrustedProxies,
+  );
   const mcp = createMcpHandler(
-    ({ authInfo }) => {
+    ({ authInfo, requestInfo }) => {
       const server = new McpServer(
         { name: "Patchbay", version: "0.1.0" },
         { capabilities: { tools: { listChanged: false } } },
@@ -95,7 +101,13 @@ export function createConsumerResource(
           const name = request.params.name;
           const args = request.params.arguments ?? {};
           if (name === "patchbay.call") {
-            return tools.call(context, args, ctx.mcpReq.signal);
+            return tools.call(context, args, ctx.mcpReq.signal, {
+              clientIpAddress: requestInfo
+                ? (peers.get(requestInfo) ?? null)
+                : null,
+              clientUserAgent:
+                requestInfo?.headers.get("user-agent")?.slice(0, 1024) || null,
+            });
           }
           const value =
             name === "patchbay.search"
@@ -145,7 +157,11 @@ export function createConsumerResource(
     },
     { legacy: "stateless" },
   );
-  return async (request: Request, rawHeaders?: readonly string[]) => {
+  return async (
+    request: Request,
+    rawHeaders?: readonly string[],
+    remoteAddress?: string,
+  ) => {
     const path = new URL(request.url).pathname;
     const match =
       /^\/(?:mcp\/|\.well-known\/oauth-protected-resource\/mcp\/)([a-f0-9-]{36})$/.exec(
@@ -367,6 +383,10 @@ export function createConsumerResource(
         }
       }
       parsedBody = value;
+    }
+    const ipAddress = clientAddress(remoteAddress, request.headers);
+    if (ipAddress) {
+      peers.set(request, ipAddress);
     }
     const response = await mcp.fetch(request, {
       authInfo,

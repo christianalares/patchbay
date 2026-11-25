@@ -41,6 +41,7 @@ export const upstreamOAuthSetupSchema = z.strictObject({
     "client_secret_post",
   ]),
   scopes: z.array(text.max(256)).max(64),
+  tokenResponseProfile: z.enum(["slack-user", "slack-user-rfc"]).optional(),
   resource: z.url().max(2048).optional(),
   authorizationParameters: z
     .record(
@@ -74,6 +75,15 @@ export function supportsOAuthSetupValues(
     !setup.scopes.some((scope) => /["\\]/.test(scope))
   );
 }
+export const slackAppRegistrationSchema = z.strictObject({
+  clientId: upstreamOAuthProtocolValueSchema,
+  revision: z.int().positive(),
+});
+export const slackAppRegistrationWriteSchema =
+  slackAppRegistrationSchema.extend({
+    revision: z.int().nonnegative(),
+  });
+
 export const upstreamOAuthConfigureSchema = z.strictObject({
   id: z.uuid(),
   revision: z.int().positive(),
@@ -82,11 +92,14 @@ export const upstreamOAuthConfigureSchema = z.strictObject({
 export const upstreamOAuthStartSchema = z.strictObject({
   id: z.uuid(),
   revision: z.int().positive(),
+  appRegistrationRevision: z.int().positive().optional(),
 });
-export const upstreamOAuthConfirmSchema = upstreamOAuthStartSchema.extend({
-  attemptId: z.uuid(),
-  confirmUnverifiedAccount: z.literal(true),
-});
+export const upstreamOAuthConfirmSchema = upstreamOAuthStartSchema
+  .omit({ appRegistrationRevision: true })
+  .extend({
+    attemptId: z.uuid(),
+    confirmUnverifiedAccount: z.literal(true),
+  });
 export const upstreamOAuthCancelSchema = z.strictObject({
   id: z.uuid(),
   attemptId: z.uuid(),
@@ -172,6 +185,7 @@ export const upstreamOAuthPublicSetupSchema = upstreamOAuthSetupSchema.pick({
   clientId: true,
   clientAuthMethod: true,
   scopes: true,
+  tokenResponseProfile: true,
   resource: true,
   guidance: true,
 });
@@ -273,6 +287,9 @@ export function publicOAuthSetup(
     clientId: setup.clientId,
     clientAuthMethod: setup.clientAuthMethod,
     scopes: setup.scopes,
+    ...(setup.tokenResponseProfile
+      ? { tokenResponseProfile: setup.tokenResponseProfile }
+      : {}),
     resource: setup.resource,
     guidance: setup.guidance,
   };

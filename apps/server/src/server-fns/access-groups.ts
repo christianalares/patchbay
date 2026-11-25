@@ -28,9 +28,15 @@ export const inspect = createServerFn({ method: "GET" })
         authority,
         data.id,
       );
+      const privateResource = `${context.consumerOrigin}/mcp/${group.id}`;
+      const publicResource =
+        context.publicConsumer?.accessGroupId === group.id
+          ? `${context.publicConsumer.origin}/mcp/${group.id}`
+          : undefined;
       return {
         ...group,
-        resource: `${context.consumerOrigin}/mcp/${group.id}`,
+        resource: publicResource ?? privateResource,
+        privateResource: publicResource ? privateResource : undefined,
       };
     });
   });

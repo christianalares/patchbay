@@ -1,7 +1,7 @@
-import type { Installation } from "@patchbay/services";
 import Provider, { errors, interactionPolicy } from "oidc-provider";
 import type { readConfiguration } from "./configuration.js";
 import { validBrowserOrigin } from "./consumer-cors.js";
+import type { ConsumerService } from "./consumer-profile.js";
 import {
   consumerAuthMethods as authMethods,
   consumerScopes as scopes,
@@ -11,8 +11,9 @@ import { consumerResourceGroup } from "./consumer-resource.js";
 
 const day = 86400;
 export function createConsumerProvider(
-  service: Installation["consumer"],
+  service: ConsumerService,
   config: Awaited<ReturnType<typeof readConfiguration>>,
+  cookieSuffix = "",
 ) {
   const issuer = `${config.origin}/oauth`;
   const development =
@@ -70,9 +71,9 @@ export function createConsumerProvider(
     cookies: {
       keys: keys.cookies.map(service.cookieKey),
       names: {
-        session: "pb_consumer_session",
-        interaction: "pb_consumer_interaction",
-        resume: "pb_consumer_resume",
+        session: `pb_consumer_session${cookieSuffix}`,
+        interaction: `pb_consumer_interaction${cookieSuffix}`,
+        resume: `pb_consumer_resume${cookieSuffix}`,
       },
       short: { httpOnly: true, sameSite: "lax", secure: !development },
       long: { httpOnly: true, sameSite: "lax", secure: !development },

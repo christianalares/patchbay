@@ -1,4 +1,4 @@
-import type { Installation } from "@patchbay/services";
+import type { ConsumerService } from "./consumer-profile.js";
 
 export function validBrowserOrigin(origin: string) {
   return (
@@ -7,10 +7,7 @@ export function validBrowserOrigin(origin: string) {
     new URL(origin).origin === origin
   );
 }
-export function registeredOrigins(
-  service: Installation["consumer"],
-  clientId?: string,
-) {
+export function registeredOrigins(service: ConsumerService, clientId?: string) {
   const clients = clientId
     ? [service.records.get("Client", clientId)]
     : service.records.list("Client");

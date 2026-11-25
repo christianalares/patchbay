@@ -1,4 +1,5 @@
 import { useForm } from "@tanstack/react-form";
+import { useState } from "react";
 import { inputValidators } from "../../server-fns";
 import { Button } from "../ui/button";
 import { Field, FieldError, FieldLabel } from "../ui/field";
@@ -26,8 +27,9 @@ export function ToolClassificationForm({
   error: string | undefined;
   onSubmit: (input: typeof validator._input) => void;
 }) {
+  const [initialDefaults] = useState(defaults);
   const form = useForm({
-    defaultValues: defaults,
+    defaultValues: initialDefaults,
     validators: { onSubmit: validator },
     onSubmit: ({ value }) => onSubmit(value),
   });
@@ -47,9 +49,7 @@ export function ToolClassificationForm({
         {(field) => {
           return (
             <Field data-invalid={field.state.meta.errors.length > 0}>
-              <FieldLabel htmlFor={`${id}-value`}>
-                Owner classification
-              </FieldLabel>
+              <FieldLabel htmlFor={`${id}-value`}>Reviewed effect</FieldLabel>
               <Select
                 value={field.state.value}
                 disabled={pending || !available}
@@ -72,14 +72,16 @@ export function ToolClassificationForm({
                     {field.state.value === "read-only"
                       ? "Read-only"
                       : field.state.value === "mutating"
-                        ? "Mutating"
-                        : "Unknown"}
+                        ? "Writes / changes data"
+                        : "Unreviewed"}
                   </SelectValue>
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="unknown">Unknown</SelectItem>
+                  <SelectItem value="unknown">Unreviewed</SelectItem>
                   <SelectItem value="read-only">Read-only</SelectItem>
-                  <SelectItem value="mutating">Mutating</SelectItem>
+                  <SelectItem value="mutating">
+                    Writes / changes data
+                  </SelectItem>
                 </SelectContent>
               </Select>
               <p id={`${id}-help`} className="text-sm text-muted-foreground">

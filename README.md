@@ -8,7 +8,7 @@ The runnable workspace starts one durable installation, creates its single Owner
 
 Use Node.js 24.15–24.x (development patch in `.node-version`) and pnpm 12.6.0.
 
-Dependency installation from a source checkout needs `node-gyp` on PATH and its [platform prerequisites](https://github.com/nodejs/node-gyp#installation). On macOS, these include a supported Python version and Xcode Command Line Tools. CI pins `node-gyp` 12.3.0:
+Dependency installation from a source checkout needs `node-gyp` on PATH and its [platform prerequisites](https://github.com/nodejs/node-gyp#installation). On macOS, these include a supported Python version and Xcode Command Line Tools; the build also uses their Swift compiler for the optional Slack login launcher. CI pins `node-gyp` 12.3.0:
 
 ```sh
 npm install --global node-gyp@12.3.0
@@ -30,6 +30,8 @@ pnpm patchbay --help
 Stop the foreground server with Ctrl-C. Starting with the same directory preserves its identity, creation time, and key. Defaults and failure/recovery behavior are defined in the [installation contract](docs/design/installation-contract.md).
 
 Flags override `PATCHBAY_DATA_DIR`, `PATCHBAY_HOST`, `PATCHBAY_PORT`, and `PATCHBAY_ORIGIN`. A non-loopback bind such as `--host 0.0.0.0` needs no host allowlist. Owner access works through the address you visit; `--origin` advertises the consumer OAuth identity. The operator supplies network exposure and HTTPS; an HTTPS proxy preserves Host and overwrites `X-Forwarded-Proto: https`. See the [Owner origin rules](docs/design/owner-access-contract.md#origin-proxy-and-browser-request-boundaries). Use one active server per private, durable data directory; retain SQLite, its installation key, and `installation-state.json` together. An incomplete established installation fails with recovery guidance; restore matching state from backup before restarting.
+
+To let a hosted MCP consumer reach one Access Group, configure a [restricted public listener](docs/operations/public-consumer.md). It has a separate HTTPS OAuth origin, shares live permissions with the private installation, and excludes Owner administration and other groups. The dashboard shows the public MCP URL for that group. Public exposure remains an operator action.
 
 For browser setup, replace terminal setup with the following stopped-server command, then start the server and open the installation at `/setup`:
 
@@ -61,6 +63,18 @@ patchbay service uninstall
 ```
 
 The Agent starts at login, survives terminal/SSH disconnect while the login remains active, restarts after a process crash and stops at logout. Reboot resumes after user login; sleep suspends availability. Stop unloads it until start or the next login. Uninstall preserves the installation database, key and state. Service control is local-only and grants no Owner/remote management authority. See [native service operations](docs/operations/native-service.md) for private configuration, logs, failure recovery and lifecycle verification limits. Other platforms use foreground serving with their host supervisor or Docker.
+
+## Slack sign-in on your computer
+
+Install [SlackCLI](https://github.com/shaharia-lab/slackcli) and the complete Patchbay release on the computer where you will sign in. On macOS, register the local launcher once for your exact Patchbay installation:
+
+```sh
+patchbay slack install-helper --url https://patchbay.example
+```
+
+In Patchbay, choose **Add connection → Slack → Other Slack setup methods → Use an existing browser session → Sign in to Slack**. Continue in the Owner setup page, finish normal Slack sign-in in its dedicated browser, and choose one workspace/user. Patchbay verifies and encrypts that session and confirms the Connection automatically. The server can run on another machine; later Slack calls do not need the local computer online. This uses an unofficial browser session, requires no developer app or channel bot, and needs explicit reconnect after session expiry.
+
+Use `--executable /absolute/path/to/slackcli` or `--browser /absolute/path/to/chromium` during helper installation when needed. Keep the release at a stable path; rerun installation after moving it or deliberately replacing the target installation. The launcher accepts only its configured origin and installation identity. On other platforms, `patchbay slack connect --url https://patchbay.example` starts the same browser handoff; `--no-browser` prints its non-secret setup URL. Existing selected-file imports and official Slack app OAuth remain available. See the [local login contract](docs/design/slack-local-login-contract.md) for authority and lifecycle details.
 
 ## Verify and assemble
 
@@ -613,5 +627,30 @@ controlled verification, not a production publisher. Refresh does not fetch
 embedded Provider/documentation URLs or send Owner/consumer/provider credentials.
 See the [catalog contract](docs/design/catalog-contract.md) and
 [T17 delivery evidence](docs/design/t17-delivery.md) for formats and boundaries.
+
+### Slack
+
+Choose **Connections → Add connection → Slack** for user-only OAuth through
+Slack's regular Web API. Create a Slack app using the manifest shown in Patchbay,
+register its exact HTTPS callback and enable PKCE. The manifest requests User
+Token Scopes only, with no bot. Save the Client ID, authorize the intended
+workspace/user in your browser, then confirm the returned grant. No client CLI
+or server browser is required.
+
+Register the app in a workspace that allows you to create apps. For other workspaces, enable app
+distribution where Slack permits it; ordinary members can authorize if their
+workspace allows apps, while restricted workspaces may require administrator
+approval. Each workspace/user uses a separate named Connection and grant.
+PKCE apps have a 30-day refresh-token lifetime; reconnect when Slack requires it.
+
+The six tools read identity, channels/DMs, history, threads, search and user info
+as the connected user. Access Groups restrict tools; there is no channel
+allowlist. The setup requests no write permissions. See the
+[Web API contract](docs/design/slack-web-api-contract.md) for scope, rate-limit,
+distribution and real-account acceptance limits.
+
+**Other Slack setup methods** retains existing browser-session imports and the
+hosted MCP alternative. Hosted MCP needs an eligible internal or Marketplace app
+and its client ID/secret. Existing Connections retain their saved setup.
 
 The opt-in real Bank Data check uses an operator-authorized retained installation solely as a read-only source for exact-bound encrypted credentials: `PATCHBAY_REAL_BANK_DATA_DIR="$HOME/.patchbay" pnpm --filter @patchbay/cli test real-bank-data.spec.ts --workers=1`. It creates and disposes a separate controlled installation and enrolled Selected-only consumer, performs safe real reads, and never edits financial records or grants access to existing consumers. Ordinary test runs skip this external prerequisite.

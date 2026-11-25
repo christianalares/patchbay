@@ -148,6 +148,9 @@ test("stopped local recovery replaces login and revokes every old browser sessio
 test("failed recovery leaves previous credentials and sessions usable after invalid input, damaged state and a transaction write fault", async ({
   installation,
 }) => {
+  // Multiple CLI failures, calibration and restart share an aggregate budget.
+  // Individual command and readiness observations retain their normal bounds.
+  test.setTimeout(90_000);
   const setup = await installation.setupOwner(identifier, password);
   expect(setup.code).toBe(0);
   const server = installation.serve(["--origin", installation.url]);
@@ -211,7 +214,9 @@ test("failed recovery leaves previous credentials and sessions usable after inva
   const faulted = await installation
     .launch(
       args.filter((arg) => arg !== "--json"),
-      fileLimit,
+      // Recovery has no preliminary refresh fence. Allow one startup span so
+      // catalog growth cannot mask the credential transaction's write fault.
+      Math.ceil(fileLimit / 2),
       replacement,
     )
     .result();

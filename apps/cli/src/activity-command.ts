@@ -67,7 +67,7 @@ export async function activityCommand(args: string[]) {
   }
   for (const item of page.data.items) {
     process.stdout.write(
-      `${new Date(item.startedAt).toISOString()} ${item.outcome} ${item.durationMs}ms\n  Group ${JSON.stringify(item.groupName)} (${item.groupId}); client ${JSON.stringify(item.clientLabel)} (${item.authorizationId})\n  Connection ${JSON.stringify(item.connectionName)} (${item.connectionId}); tool ${JSON.stringify(item.toolName)} (${item.toolId})\n  Correlation ${item.id}${item.code ? `; ${item.code}` : ""}${item.mayHaveExecuted ? "; may have executed — inspect provider state before retrying" : ""}\n`,
+      `${new Date(item.startedAt).toISOString()} ${item.outcome} ${item.durationMs}ms\n  Group ${JSON.stringify(item.groupName)} (${item.groupId}); client ${JSON.stringify(item.clientLabel)} (${item.authorizationId})\n  IP ${JSON.stringify(item.clientIpAddress)}; User-Agent ${JSON.stringify(item.clientUserAgent)}\n  Connection ${JSON.stringify(item.connectionName)} (${item.connectionId}); tool ${JSON.stringify(item.toolName)} (${item.toolId})\n  Correlation ${item.id}${item.code ? `; ${item.code}` : ""}${item.mayHaveExecuted ? "; may have executed — inspect provider state before retrying" : ""}\n`,
     );
   }
   if (page.data.items.length === 0) {

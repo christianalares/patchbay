@@ -3,18 +3,31 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { z } from "zod";
 import { CatalogCreate } from "../../../../../components/catalog/catalog-create";
+import { SlackBrowserSetup } from "../../../../../components/connections/slack-browser-setup";
 import { type QueryOutput, queryOptions } from "../../../../../queries";
 export const Route = createFileRoute("/_protected/connections/new/app/")({
   validateSearch: z.object({
     origin: z.string().max(128),
     provider: z.string().max(128),
     setup: z.string().max(128),
+    method: z.enum(["oauth", "browser"]).optional(),
   }),
   component: Screen,
 });
 function Screen() {
   const search = Route.useSearch();
   const catalog = useQuery(queryOptions.catalog.browse());
+  if (
+    search.origin === "bundled" &&
+    search.provider === "slack" &&
+    search.method === "browser"
+  ) {
+    return (
+      <main>
+        <SlackBrowserSetup />
+      </main>
+    );
+  }
   const provider = catalog.data?.providers.find((item) => {
     return item.origin === search.origin && item.providerId === search.provider;
   });

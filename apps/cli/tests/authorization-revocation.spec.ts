@@ -592,15 +592,13 @@ test("dashboard confirms the exact grant and retains its selection on a failed r
     await page.getByLabel("Email", { exact: true }).fill(identifier);
     await page.getByLabel("Password", { exact: true }).fill(password);
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
-    await page
-      .getByRole("link", { name: "Access Groups", exact: true })
-      .click();
-    await page
-      .getByRole("link", { name: "Inspect Revocation users", exact: true })
-      .click();
-    const selected = page
-      .getByRole("listitem")
-      .filter({ hasText: h.authorization.id });
+    await page.getByRole("link", { name: "Clients", exact: true }).click();
+    await expect(
+      page.getByRole("heading", { name: "Clients", exact: true }),
+    ).toBeVisible();
+    const selected = page.locator(
+      `[data-authorization-id="${h.authorization.id}"]`,
+    );
     await expect(
       selected.getByRole("button", {
         name: "Revoke authorization",
@@ -649,7 +647,7 @@ test("dashboard confirms the exact grant and retains its selection on a failed r
         exact: true,
       }),
     ).toHaveCount(0);
-    await expect(selected).toContainText("inactive");
+    await expect(selected).toContainText("Inactive");
     const denied = await h.call();
     expect(denied.status).toBe(401);
     const allowed = await h.call(other.access_token);

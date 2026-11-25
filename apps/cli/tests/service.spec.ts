@@ -13,6 +13,8 @@ import {
 import { tryCatch } from "@patchbay/utils";
 import { z } from "zod";
 import { controlledClient } from "./consumer-client.js";
+import { consumerInstallation } from "./consumer-installation.js";
+import { httpRequest } from "./http.js";
 import {
   createInstallation,
   expect,
@@ -184,6 +186,8 @@ test("a local LaunchAgent starts, stops and preserves its installation", async (
       String(installation.port),
       "--origin",
       installation.url,
+      "--activity-trusted-proxies",
+      "127.0.0.1,::1",
     ]);
     expect(result.code, result.stderr).toBe(0);
     const installed = JSON.parse(result.stdout);
@@ -1020,5 +1024,78 @@ test("a missing adapter on automatic restart stops without a persistent startup 
     await successful(["start", ...flags]);
   } finally {
     await cleanup(serviceDir);
+  }
+});
+
+test("native service preserves its restricted public ingress through stop and restart", async ({
+  installation,
+}) => {
+  test.skip(process.platform !== "darwin", "actual macOS LaunchAgent");
+  test.setTimeout(90_000);
+  const app = await consumerInstallation(installation);
+  const group = await app.group("Hosted consumer");
+  const publicPort = await createInstallation();
+  const serviceDir = join(installation.directory, "public-ingress-service");
+  const flags = ["--service-dir", serviceDir];
+  const origin = "https://public-native.example";
+  try {
+    await app.server.stop();
+    const installed = await cli([
+      "install",
+      ...flags,
+      "--data-dir",
+      installation.dataDir,
+      "--port",
+      String(installation.port),
+      "--origin",
+      installation.url,
+      "--dev-consumer-oauth",
+      "--public-origin",
+      origin,
+      "--public-access-group",
+      group.id,
+      "--public-port",
+      String(publicPort.port),
+    ]);
+    expect(installed.code, installed.stderr).toBe(0);
+    expect(JSON.parse(installed.stdout)).toMatchObject({
+      ready: true,
+      running: true,
+    });
+    const metadata = () =>
+      httpRequest(
+        `${publicPort.url}/.well-known/oauth-protected-resource/mcp/${group.id}`,
+        { headers: { Host: new URL(origin).host } },
+      );
+    const initial = await metadata();
+    expect(initial.status).toBe(200);
+    expect(await initial.json()).toMatchObject({
+      resource: `${origin}/mcp/${group.id}`,
+    });
+    expect(
+      (
+        await httpRequest(`${publicPort.url}/connections`, {
+          headers: { Host: new URL(origin).host },
+        })
+      ).status,
+    ).toBe(404);
+    await successful(["stop", ...flags]);
+    await expect(metadata()).rejects.toThrow();
+    await successful(["start", ...flags]);
+    expect((await metadata()).status).toBe(200);
+    await successful(["restart", ...flags]);
+    expect((await metadata()).status).toBe(200);
+    expect(await serviceStatus(flags)).toMatchObject({
+      ready: true,
+      running: true,
+    });
+    const inspected = await fetch(
+      `${app.origin}/api/management/v1/access-groups/${group.id}`,
+      { headers: app.headers },
+    );
+    expect(inspected.status).toBe(200);
+  } finally {
+    await cleanup(serviceDir);
+    await publicPort.dispose();
   }
 });
