@@ -223,21 +223,22 @@ test("Owner Slack handoff reports shortcut name conflicts at selection and compl
       profiles: [profile],
     });
     expect(profiles.status).toBe(200);
-    const select = (name: string) =>
-      h.request("slack-login/select", {
+    const select = (name: string) => {
+      return h.request("slack-login/select", {
         attemptId: attempt.attemptId,
         profile: profile.profile,
         sourceRevision,
         name,
       });
+    };
     const occupied = await select("SLACK--Work");
     expect(occupied.status).toBe(409);
     expect(occupied.body.error.code).toBe("CONNECTION_SHORTCUT_NAME_CONFLICT");
-    expect((await attempt.client({ action: "poll" })).body.state).toBe(
-      "select-workspace",
-    );
+    const pending = await attempt.client({ action: "poll" });
+    expect(pending.body.state).toBe("select-workspace");
 
-    expect((await select("Slack Personal")).status).toBe(200);
+    const selected = await select("Slack Personal");
+    expect(selected.status).toBe(200);
     await h.connect("Slack.Personal");
     const completed = await attempt.client({
       action: "complete",

@@ -125,9 +125,11 @@ export const connection = sqliteTable(
       .notNull()
       .default([]),
   },
-  (table) => [
-    uniqueIndex("connection_shortcut_name_unique").on(table.shortcutName),
-  ],
+  (table) => {
+    return [
+      uniqueIndex("connection_shortcut_name_unique").on(table.shortcutName),
+    ];
+  },
 );
 
 export const connectionTool = sqliteTable("connection_tool", {

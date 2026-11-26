@@ -26,17 +26,16 @@ test("Owner Connection labels reserve portable shortcut names and renames preser
   expect(setup.code, setup.stderr).toBe(0);
   const server = installation.serve();
   await server.ready();
-  const headers = browserHeaders(
-    installation.url,
-    await login(installation.url),
-  );
+  const cookie = await login(installation.url);
+  const headers = browserHeaders(installation.url, cookie);
   const management = `${installation.url}/api/management/v1`;
-  const create = (name: string) =>
-    fetch(`${management}/connections`, {
+  const create = (name: string) => {
+    return fetch(`${management}/connections`, {
       method: "POST",
       headers,
       body: JSON.stringify({ ...settings, name }),
     });
+  };
   const inspect = (path: string) => fetch(`${management}/${path}`, { headers });
 
   const workResponse = await create("Notion.Work");
@@ -44,7 +43,8 @@ test("Owner Connection labels reserve portable shortcut names and renames preser
   const work = await workResponse.json();
   const duplicate = await create(" NOTION--Work ");
   expect(duplicate.status).toBe(409);
-  expect(await duplicate.json()).toMatchObject({
+  const duplicateError = await duplicate.json();
+  expect(duplicateError).toMatchObject({
     error: {
       code: "CONNECTION_SHORTCUT_NAME_CONFLICT",
       message: expect.stringMatching(/connection name/i),
@@ -73,24 +73,28 @@ test("Owner Connection labels reserve portable shortcut names and renames preser
   expect(grant.status).toBe(200);
   const grantState = await grant.json();
   const connectionPath = `connections/${personal.id}`;
-  const rename = (name: string, revision: number) =>
-    fetch(`${management}/${connectionPath}`, {
+  const rename = (name: string, revision: number) => {
+    return fetch(`${management}/${connectionPath}`, {
       method: "PATCH",
       headers,
       body: JSON.stringify({ ...settings, name, revision }),
     });
+  };
 
   const conflict = await rename("Notion Work", personal.revision);
   expect(conflict.status).toBe(409);
-  expect(await conflict.json()).toMatchObject({
+  const conflictError = await conflict.json();
+  expect(conflictError).toMatchObject({
     error: { code: "CONNECTION_SHORTCUT_NAME_CONFLICT" },
   });
   const unchanged = await inspect(connectionPath);
   expect(unchanged.status).toBe(200);
-  expect(await unchanged.json()).toMatchObject(personal);
+  const unchangedConnection = await unchanged.json();
+  expect(unchangedConnection).toMatchObject(personal);
   const unchangedGroup = await inspect(groupPath);
   expect(unchangedGroup.status).toBe(200);
-  expect(await unchangedGroup.json()).toMatchObject(grantState);
+  const unchangedGrantState = await unchangedGroup.json();
+  expect(unchangedGrantState).toMatchObject(grantState);
 
   const sameReservation = await rename("NOTION--Private", personal.revision);
   expect(sameReservation.status).toBe(200);
@@ -98,27 +102,37 @@ test("Owner Connection labels reserve portable shortcut names and renames preser
   expect(sameName).toMatchObject({ id: personal.id, name: "NOTION--Private" });
   const moved = await rename("Notes Home", sameName.revision);
   expect(moved.status).toBe(200);
-  expect(await moved.json()).toMatchObject({
+  const renamed = await moved.json();
+  expect(renamed).toMatchObject({
     id: personal.id,
     name: "Notes Home",
   });
   const movedGroup = await inspect(groupPath);
   expect(movedGroup.status).toBe(200);
-  expect(await movedGroup.json()).toMatchObject(grantState);
-  expect((await create("notes.home")).status).toBe(409);
+  const movedGrantState = await movedGroup.json();
+  expect(movedGrantState).toMatchObject(grantState);
+  const renamedConflict = await create("notes.home");
+  expect(renamedConflict.status).toBe(409);
   const reused = await create("Notion Private");
   expect(reused.status).toBe(200);
-  expect((await reused.json()).id).not.toBe(personal.id);
+  const reusedConnection = await reused.json();
+  expect(reusedConnection.id).not.toBe(personal.id);
   const occupied = await inspect(`connections/${work.id}`);
-  expect(await occupied.json()).toMatchObject(work);
+  const occupiedConnection = await occupied.json();
+  expect(occupiedConnection).toMatchObject(work);
 
-  expect((await create("K東京")).status).toBe(200);
-  expect((await create("...")).status).toBe(409);
   const prefix = "a".repeat(59);
-  expect((await create(`${prefix}-tail`)).status).toBe(200);
-  expect((await create(prefix)).status).toBe(409);
-  expect((await create(`${prefix}B`)).status).toBe(200);
-  expect((await create(`${prefix}bc`)).status).toBe(409);
+  for (const [label, status] of [
+    ["K東京", 200],
+    ["...", 409],
+    [`${prefix}-tail`, 200],
+    [prefix, 409],
+    [`${prefix}B`, 200],
+    [`${prefix}bc`, 409],
+  ] as const) {
+    const result = await create(label);
+    expect(result.status, label).toBe(status);
+  }
 });
 
 test("catalog create and apply honor the same Connection shortcut reservations", async ({
@@ -133,12 +147,11 @@ test("catalog create and apply honor the same Connection shortcut reservations",
     } = h.selection({ ...h.work, name: " WORK!!! " });
     const preview = await h.request("catalog/create/preview", createInput);
     expect(preview.status).toBe(200);
-    expectConflict(
-      await h.request("catalog/create", {
-        ...createInput,
-        confirmation: preview.body.confirmation,
-      }),
-    );
+    const duplicate = await h.request("catalog/create", {
+      ...createInput,
+      confirmation: preview.body.confirmation,
+    });
+    expectConflict(duplicate);
 
     const group = await h.group("Catalog policy");
     const grants = await h.grant(group, h.work.id, "selected");
@@ -169,9 +182,12 @@ test("catalog create and apply honor the same Connection shortcut reservations",
       confirmUnverifiedAccount: true,
     };
     const before = await h.request(connectionPath);
-    expectConflict(await h.request("catalog/update/apply", apply));
-    expect(await h.request(connectionPath)).toEqual(before);
-    expect((await h.request(`access-groups/${group.id}`)).body).toEqual(grants);
+    const conflict = await h.request("catalog/update/apply", apply);
+    expectConflict(conflict);
+    const unchanged = await h.request(connectionPath);
+    expect(unchanged).toEqual(before);
+    const unchangedGroup = await h.request(`access-groups/${group.id}`);
+    expect(unchangedGroup.body).toEqual(grants);
 
     const released = await h.request(
       `connections/${competing.body.id}`,
@@ -182,10 +198,13 @@ test("catalog create and apply honor the same Connection shortcut reservations",
     const applied = await h.request("catalog/update/apply", apply);
     expect(applied.status).toBe(200);
     expect(applied.body).toMatchObject({ id: h.work.id, name: "Updated.Work" });
-    expect((await h.request(`access-groups/${group.id}`)).body).toEqual(grants);
-    expectConflict(
-      await h.request("connections", { ...settings, name: "UPDATED WORK" }),
-    );
+    const updatedGroup = await h.request(`access-groups/${group.id}`);
+    expect(updatedGroup.body).toEqual(grants);
+    const appliedConflict = await h.request("connections", {
+      ...settings,
+      name: "UPDATED WORK",
+    });
+    expectConflict(appliedConflict);
   } finally {
     await h.close();
   }
@@ -202,26 +221,28 @@ test("Slack session import and reconnect honor the same Connection shortcut rese
       name: "Slack.Work",
     });
     expect(occupied.status).toBe(200);
-    expectConflict(
-      await h.request(importPath, {
-        ...h.upstream.session,
-        name: "SLACK--Work",
-      }),
-    );
+    const duplicate = await h.request(importPath, {
+      ...h.upstream.session,
+      name: "SLACK--Work",
+    });
+    expectConflict(duplicate);
     expect(h.upstream.calls).toHaveLength(0);
 
     const saved = await h.connect("Slack Home");
     const connectionPath = `connections/${saved.id}`;
     const before = await h.request(connectionPath);
-    const reconnect = (name: string) =>
-      h.request(importPath, {
+    const reconnect = (name: string) => {
+      return h.request(importPath, {
         ...h.upstream.session,
         name,
         id: saved.id,
         revision: saved.revision,
       });
-    expectConflict(await reconnect("Slack Work"));
-    expect(await h.request(connectionPath)).toEqual(before);
+    };
+    const conflict = await reconnect("Slack Work");
+    expectConflict(conflict);
+    const unchanged = await h.request(connectionPath);
+    expect(unchanged).toEqual(before);
     expect(h.upstream.calls).toHaveLength(1);
 
     const reconnected = await reconnect("Slack Personal");
@@ -230,9 +251,11 @@ test("Slack session import and reconnect honor the same Connection shortcut rese
       id: saved.id,
       name: "Slack Personal",
     });
-    expectConflict(
-      await h.request("connections", { ...settings, name: "Slack.Personal" }),
-    );
+    const reconnectedConflict = await h.request("connections", {
+      ...settings,
+      name: "Slack.Personal",
+    });
+    expectConflict(reconnectedConflict);
   } finally {
     await h.close();
   }

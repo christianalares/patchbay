@@ -20,7 +20,8 @@ function management(installation: Installation, cookie: string) {
         ...(input === undefined ? {} : { body: JSON.stringify(input) }),
       },
     );
-    return { status: response.status, body: await response.json() };
+    const body = await response.json();
+    return { status: response.status, body };
   };
 }
 
@@ -40,18 +41,22 @@ async function retainedInstallation(
   installation: Installation,
   launcher: string,
   secondName: string,
+  additionalNames: readonly string[] = [],
 ) {
-  const old = (args: string[], input?: string) =>
-    installation.launch(args, false, input, {}, launcher);
-  const serveArgs = (dataDir: string) => [
-    "serve",
-    "--data-dir",
-    dataDir,
-    "--origin",
-    installation.url,
-    "--port",
-    String(installation.port),
-  ];
+  const old = (args: string[], input?: string) => {
+    return installation.launch(args, false, input, {}, launcher);
+  };
+  const serveArgs = (dataDir: string) => {
+    return [
+      "serve",
+      "--data-dir",
+      dataDir,
+      "--origin",
+      installation.url,
+      "--port",
+      String(installation.port),
+    ];
+  };
   const setup = await old(
     [
       "owner",
@@ -69,31 +74,36 @@ async function retainedInstallation(
   const source = old(serveArgs(installation.dataDir));
   await source.ready();
   const status = await installation.status();
-  const request = management(installation, await login(installation.url));
-  const work = await request("connections", "POST", settings("Notion.Work"));
-  expect(work.status).toBe(200);
-  const personal = await request("connections", "POST", settings(secondName));
-  expect(personal.status).toBe(200);
-  const connections = (await request("connections")).body;
+  const cookie = await login(installation.url);
+  const request = management(installation, cookie);
+  async function create(name: string) {
+    const created = await request("connections", "POST", settings(name));
+    expect(created.status, JSON.stringify(name)).toBe(200);
+    expect(created.body.name).toBe(name);
+    return created.body;
+  }
+  const work = await create("Notion.Work");
+  const personal = await create(secondName);
+  for (const name of additionalNames) {
+    await create(name);
+  }
+  const list = await request("connections");
+  expect(list.status).toBe(200);
+  const connections = list.body;
   const group = await request("access-groups", "POST", {
     name: "Retained policy",
   });
   expect(group.status).toBe(200);
   const groupPath = `access-groups/${group.body.id}`;
-  const firstGrant = await request(
-    `${groupPath}/grants/${work.body.id}`,
-    "PUT",
-    { revision: group.body.revision, mode: "read-only" },
-  );
+  const firstGrant = await request(`${groupPath}/grants/${work.id}`, "PUT", {
+    revision: group.body.revision,
+    mode: "read-only",
+  });
   expect(firstGrant.status).toBe(200);
-  const grants = await request(
-    `${groupPath}/grants/${personal.body.id}`,
-    "PUT",
-    {
-      revision: firstGrant.body.revision,
-      mode: "selected",
-    },
-  );
+  const grants = await request(`${groupPath}/grants/${personal.id}`, "PUT", {
+    revision: firstGrant.body.revision,
+    mode: "selected",
+  });
   expect(grants.status).toBe(200);
   await source.stop();
 
@@ -123,8 +133,8 @@ async function retainedInstallation(
     status,
     startSource: () => old(serveArgs(installation.dataDir)),
     startCurrent: (dataDir: string) => installation.launch(serveArgs(dataDir)),
-    restore: (dataDir = destination) =>
-      installation
+    restore: (dataDir = destination) => {
+      return installation
         .launch(
           [
             "backup",
@@ -144,21 +154,37 @@ async function retainedInstallation(
           false,
           restoreBackupSecret,
         )
-        .result(),
+        .result();
+    },
     expectRetained: async () => {
-      expect(await installation.status()).toEqual(status);
-      const current = management(installation, await login(installation.url));
-      expect(await current("connections")).toEqual({
+      const currentStatus = await installation.status();
+      expect(currentStatus).toEqual(status);
+      const cookie = await login(installation.url);
+      const current = management(installation, cookie);
+      const currentConnections = await current("connections");
+      expect(currentConnections).toEqual({
         status: 200,
         body: connections,
       });
-      expect(await current(groupPath)).toEqual({
+      const currentGrants = await current(groupPath);
+      expect(currentGrants).toEqual({
         status: 200,
         body: grants.body,
       });
       return current;
     },
   };
+}
+
+async function expectReservations(
+  request: ReturnType<typeof management>,
+  labels: readonly string[],
+) {
+  for (const label of labels) {
+    const duplicate = await request("connections", "POST", settings(label));
+    expect(duplicate.status, JSON.stringify(label)).toBe(409);
+    expect(duplicate.body.error.code).toBe("CONNECTION_SHORTCUT_NAME_CONFLICT");
+  }
 }
 
 test("distinct retained Connection names reserve their shortcuts after upgrade and staged restore", async ({
@@ -172,21 +198,28 @@ test("distinct retained Connection names reserve their shortcuts after upgrade a
     return;
   }
   test.setTimeout(60_000);
+  const retainedLabels = [
+    ["---Build..  Logs!--", "build logs"],
+    ["K東京", "..."],
+    [`${"A".repeat(59)}-tail`, "a".repeat(59)],
+    [`${"B".repeat(60)}2`, `${"b".repeat(60)}9`],
+    ["Null\u0000Record", "Null Record"],
+  ] as const;
+  const collisions = [
+    " NOTION--Work ",
+    "Notion Private",
+    ...retainedLabels.map(([, duplicate]) => duplicate),
+  ];
   const retained = await retainedInstallation(
     installation,
     retainedLauncher,
     "Notion.Private",
+    retainedLabels.map(([label]) => label),
   );
   const upgraded = retained.startCurrent(installation.dataDir);
   await upgraded.ready();
   const current = await retained.expectRetained();
-  const duplicate = await current(
-    "connections",
-    "POST",
-    settings(" NOTION--Work "),
-  );
-  expect(duplicate.status).toBe(409);
-  expect(duplicate.body.error.code).toBe("CONNECTION_SHORTCUT_NAME_CONFLICT");
+  await expectReservations(current, collisions);
   await upgraded.stop();
 
   const restored = await retained.restore();
@@ -206,11 +239,12 @@ test("distinct retained Connection names reserve their shortcuts after upgrade a
       state: "review-required",
       policy: expect.arrayContaining(
         retained.grants.grants.map(
-          (grant: { connectionId: string; mode: string }) =>
-            expect.objectContaining({
+          (grant: { connectionId: string; mode: string }) => {
+            return expect.objectContaining({
               connectionId: grant.connectionId,
               mode: grant.mode,
-            }),
+            });
+          },
         ),
       ),
     }),
@@ -228,15 +262,7 @@ test("distinct retained Connection names reserve their shortcuts after upgrade a
     .map((value) => value.split(";")[0])
     .join("; ");
   const restoredManagement = management(installation, cookie);
-  const restoredDuplicate = await restoredManagement(
-    "connections",
-    "POST",
-    settings("Notion Private"),
-  );
-  expect(restoredDuplicate.status).toBe(409);
-  expect(restoredDuplicate.body.error.code).toBe(
-    "CONNECTION_SHORTCUT_NAME_CONFLICT",
-  );
+  await expectReservations(restoredManagement, collisions);
 });
 
 test("a collided migration leaves the restore unpublished and the source readable by its matching release", async ({
@@ -299,8 +325,10 @@ test("a collided migration leaves the restore unpublished and the source readabl
 
   const retried = retained.startCurrent(installation.dataDir);
   await retried.ready();
-  expect(await installation.status()).toEqual(retained.status);
-  const upgraded = management(installation, await login(installation.url));
+  const currentStatus = await installation.status();
+  expect(currentStatus).toEqual(retained.status);
+  const cookie = await login(installation.url);
+  const upgraded = management(installation, cookie);
   const saved = await upgraded(`connections/${original.id}`);
   expect(saved.status).toBe(200);
   expect(saved.body).toMatchObject(renamed.body);

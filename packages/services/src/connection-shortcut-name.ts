@@ -3,7 +3,7 @@ import { OperationError } from "@patchbay/utils";
 export const connectionShortcutNameConflictCode =
   "CONNECTION_SHORTCUT_NAME_CONFLICT";
 
-// The version 1 migration uses this same derivation to backfill saved labels.
+// Keep this rule aligned with the version 1 backfill in migration 0025.
 export function deriveConnectionShortcutName(label: string) {
   const normalized = label
     .replace(/[^A-Za-z0-9]+/g, "-")

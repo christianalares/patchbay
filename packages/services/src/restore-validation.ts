@@ -19,10 +19,7 @@ import { pinnedKeys } from "./catalog-validation.js";
 import { createConsumerService } from "./consumer.js";
 import { verifyInstallationKey } from "./installation-key.js";
 import { readPublication } from "./installation-publication.js";
-import {
-  migrateInstallation,
-  registerMigrationFunctions,
-} from "./migrations.js";
+import { migrateInstallation } from "./migrations.js";
 import { upstreamOAuthCallback } from "./oauth-guidance.js";
 import { createOwnerService } from "./owner.js";
 import {
@@ -82,7 +79,6 @@ function validateSchema(database: Database.Database, head: number) {
   }
   const expected = new Database(":memory:");
   try {
-    registerMigrationFunctions(expected);
     expected.exec(
       'CREATE TABLE "__drizzle_migrations" (\n\t\t\t\tid SERIAL PRIMARY KEY,\n\t\t\t\thash text NOT NULL,\n\t\t\t\tcreated_at numeric\n\t\t\t)',
     );

@@ -137,14 +137,14 @@ export function createConnectionService(
   }
   function saveNamedConnection(
     saved: typeof connection.$inferSelect,
-    replacing = false,
+    mode: "insert" | "update",
   ) {
     // A prepared catalog update may have been saved before the backfill.
     const shortcutName = deriveConnectionShortcutName(saved.name);
     const values = { ...saved, shortcutName };
-    // Keep the write synchronous so callers can atomically publish related rows.
+    // Throw synchronously so the enclosing SQLite transaction rolls back.
     try {
-      if (replacing) {
+      if (mode === "update") {
         db.update(connection)
           .set(values)
           .where(eq(connection.id, saved.id))
@@ -378,7 +378,7 @@ export function createConnectionService(
         authority.assert();
         const { saved } = configured(input);
         authority.assert();
-        saveNamedConnection(saved);
+        saveNamedConnection(saved, "insert");
         return summary(saved);
       });
     },
@@ -451,7 +451,7 @@ export function createConnectionService(
           return await coordinator.run(() => {
             assertCurrent();
             db.transaction(() => {
-              saveNamedConnection(saved, !!existing);
+              saveNamedConnection(saved, existing ? "update" : "insert");
               installToolObservation(db, saved.id, tools);
               restoredConnectionVerified(db, saved.id, "test");
             });
@@ -538,7 +538,7 @@ export function createConnectionService(
         db.transaction(() => {
           authority.assert();
           assertRevision(id, revision);
-          saveNamedConnection(saved, true);
+          saveNamedConnection(saved, "update");
           if (targetChanged) {
             db.update(connectionTool)
               .set({
@@ -937,7 +937,7 @@ export function createConnectionService(
           saved.oauthRefreshPending = false;
         }
         db.transaction(() => {
-          saveNamedConnection(saved, true);
+          saveNamedConnection(saved, "update");
           db.insert(connectionCatalog)
             .values({ connectionId: current.id, snapshot })
             .onConflictDoUpdate({
@@ -988,7 +988,10 @@ export function createConnectionService(
           assertCurrent();
           const { saved } = configured(input);
           db.transaction(() => {
-            saveNamedConnection({ ...saved, openapiDocument: document });
+            saveNamedConnection(
+              { ...saved, openapiDocument: document },
+              "insert",
+            );
             db.insert(connectionCatalog)
               .values({ connectionId: saved.id, snapshot })
               .run();
