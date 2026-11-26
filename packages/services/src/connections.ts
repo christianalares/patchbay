@@ -28,6 +28,7 @@ import {
   isConnectionShortcutNameConstraint,
 } from "./connection-shortcut-name.js";
 import { discoverCredentialScopes, scopeBinding } from "./credential-scopes.js";
+import { openapiRepairVerifier } from "./openapi-repair.js";
 import type { OwnerAuthority } from "./owner.js";
 import {
   restoreConnectionGate,
@@ -42,6 +43,13 @@ import {
   upstreamOAuthAttempt,
   upstreamOAuthSetup,
 } from "./schema.js";
+import {
+  assertWorkspaceConnectionActive,
+  hasUnownedWorkspaceCredential,
+  workspaceConnectionIsPaused,
+  workspaceConnectionPaused,
+  workspaceCredentialProvenance,
+} from "./shared-connection-credentials.js";
 import { discoverSlackTools, validateSlackWorkspace } from "./slack-session.js";
 import { installToolObservation } from "./tool-observations.js";
 import { observedTool } from "./tool-policy.js";
@@ -260,9 +268,13 @@ export function createConnectionService(
       id,
       workspaceId,
     );
-    const saved = {
+    const saved: typeof connection.$inferSelect = {
       id,
       workspaceId,
+      workspaceCredentialPaused: existing?.workspaceCredentialPaused ?? false,
+      workspaceCredentialProvenance: credentialChanged
+        ? null
+        : (existing?.workspaceCredentialProvenance ?? null),
       sourceIdentity: existing?.sourceIdentity ?? null,
       credentialScopes: existing?.credentialScopes ?? [],
       openapiDocument:
@@ -315,8 +327,44 @@ export function createConnectionService(
 
     return {
       saved,
+      settings,
       targetChanged,
     };
+  }
+  function recordStaticCredential(
+    authority: ConnectionAuthority,
+    saved: typeof connection.$inferSelect,
+    input: ReturnType<typeof connectionSettingsSchema.parse>,
+    existing?: typeof connection.$inferSelect,
+  ) {
+    const credential = input.credential;
+    const teamControl =
+      "teamControl" in credential ? credential.teamControl : undefined;
+    const replacing = "secret" in credential && credential.secret !== undefined;
+    if (teamControl && !replacing) {
+      throw new OperationError(
+        "CREDENTIAL_REQUIRED",
+        "Supply the credential when confirming independent team control.",
+      );
+    }
+    if (!replacing) {
+      return;
+    }
+    saved.workspaceCredentialProvenance = workspaceCredentialProvenance(
+      db,
+      authority,
+      saved,
+      null,
+      saved.credentialGeneration,
+      { issuer: saved.endpoint },
+      teamControl,
+    );
+    if (existing && workspaceConnectionIsPaused(db, existing)) {
+      saved.workspaceCredentialPaused = hasUnownedWorkspaceCredential(
+        db,
+        saved,
+      );
+    }
   }
   function summary(saved: typeof connection.$inferSelect) {
     const { credential, ...settings } = settingsFrom(saved);
@@ -324,8 +372,13 @@ export function createConnectionService(
       ...settings,
       catalog: connectionCatalogStatus(db, saved.id),
       sourceIdentity: saved.sourceIdentity,
+      paused: workspaceConnectionIsPaused(db, saved),
       credentialScopes: saved.credentialScopes.map(
-        ({ encryptedCredential: _encrypted, ...scope }) => ({
+        ({
+          encryptedCredential: _encrypted,
+          provenance: _provenance,
+          ...scope
+        }) => ({
           ...scope,
           configured: true,
         }),
@@ -392,12 +445,13 @@ export function createConnectionService(
     create(authority: ConnectionAuthority, input: unknown) {
       return work.run(async () => {
         assertConnectionAuthority(authority);
-        const { saved } = configured(
+        const { saved, settings } = configured(
           input,
           undefined,
           connectionWorkspaceId(authority),
         );
         assertConnectionAuthority(authority);
+        recordStaticCredential(authority, saved, settings);
         saveNamedConnection(saved, "insert");
         return summary(saved);
       });
@@ -494,6 +548,38 @@ export function createConnectionService(
 
         const { id, revision, ...settings } = parsed.data;
         const existing = assertRevision(id, revision, workspaceId);
+        const repairing = workspaceConnectionIsPaused(db, existing);
+        if (
+          repairing &&
+          (existing.endpoint !== settings.endpoint ||
+            existing.adapter !== settings.adapter ||
+            existing.network !== settings.network ||
+            existing.protocolVersion !== settings.protocolVersion ||
+            existing.securityScheme !== settings.securityScheme ||
+            JSON.stringify(existing.securitySelections) !==
+              JSON.stringify(settings.securitySelections) ||
+            existing.credentialType !== settings.credential.type ||
+            existing.headerName !==
+              (settings.credential.type === "header"
+                ? settings.credential.headerName
+                : null))
+        ) {
+          throw workspaceConnectionPaused();
+        }
+        const suppliedSecret =
+          "secret" in settings.credential
+            ? settings.credential.secret
+            : undefined;
+        if (
+          "teamControl" in settings.credential &&
+          settings.credential.teamControl &&
+          !suppliedSecret
+        ) {
+          throw new OperationError(
+            "CREDENTIAL_REQUIRED",
+            "Supply a replacement credential when confirming independent team control.",
+          );
+        }
         if (
           existing.credentialScopes.length > 0 &&
           (existing.endpoint !== settings.endpoint ||
@@ -535,6 +621,26 @@ export function createConnectionService(
           );
         }
         const { saved, targetChanged } = configured(settings, existing);
+        // A protocol-only rebind retains the original supplying authority.
+        if (
+          !suppliedSecret &&
+          saved.credentialGeneration !== existing.credentialGeneration
+        ) {
+          const provenance = existing.workspaceCredentialProvenance;
+          if (
+            provenance &&
+            existing.encryptedCredential &&
+            saved.encryptedCredential
+          ) {
+            saved.workspaceCredentialProvenance = {
+              ...provenance,
+              generation: saved.credentialGeneration,
+            };
+          }
+        }
+        if (suppliedSecret) {
+          recordStaticCredential(authority, saved, settings, existing);
+        }
         if (existing.protocolVersion !== saved.protocolVersion) {
           saved.credentialScopes = await Promise.all(
             existing.credentialScopes.map(async (scope) => {
@@ -546,6 +652,14 @@ export function createConnectionService(
                 ...scope,
                 credentialGeneration: scope.credentialGeneration + 1,
                 credentialRevision: scope.credentialRevision + 1,
+                ...(scope.provenance
+                  ? {
+                      provenance: {
+                        ...scope.provenance,
+                        generation: scope.credentialGeneration + 1,
+                      },
+                    }
+                  : {}),
               };
               return {
                 ...replacement,
@@ -557,23 +671,86 @@ export function createConnectionService(
             }),
           );
         }
-        db.transaction(() => {
+        const assertCurrent = () => {
           assertConnectionAuthority(authority);
-          assertRevision(id, revision, workspaceId);
-          saveNamedConnection(saved, "update");
-          if (targetChanged) {
-            db.update(connectionTool)
-              .set({
-                available: false,
-                fingerprint: null,
-                reason: "Connection target or credential changed. Probe again.",
-              })
-              .where(eq(connectionTool.connectionId, id))
-              .run();
+          const current = assertRevision(id, revision, workspaceId);
+          if (
+            current.targetRevision !== existing.targetRevision ||
+            current.credentialGeneration !== existing.credentialGeneration ||
+            current.credentialRevision !== existing.credentialRevision ||
+            current.credentialStatus !== existing.credentialStatus ||
+            JSON.stringify(current.credentialScopes) !==
+              JSON.stringify(existing.credentialScopes) ||
+            current.oauthRefreshPending !== existing.oauthRefreshPending
+          ) {
+            throw new OperationError(
+              "CONNECTION_CHANGED",
+              "The Connection credential changed. Refresh its settings and try again.",
+            );
           }
-        });
+        };
+        if (repairing && suppliedSecret) {
+          const discovery = beginDiscovery();
+          try {
+            assertCurrent();
+            if (saved.adapter === "openapi") {
+              const pin = db
+                .select({ snapshot: connectionCatalog.snapshot })
+                .from(connectionCatalog)
+                .where(eq(connectionCatalog.connectionId, id))
+                .get()?.snapshot;
+              const verify = openapiRepairVerifier(pin, settings);
+              await prepareOpenapi(
+                saved.openapiDocument ?? "",
+                settings,
+                saved.targetRevision,
+                discovery.controller.signal,
+              );
+              const provider = await verify(
+                suppliedSecret,
+                discovery.controller.signal,
+                assertCurrent,
+              );
+              const provenance = saved.workspaceCredentialProvenance;
+              if (provenance) {
+                saved.workspaceCredentialProvenance = {
+                  ...provenance,
+                  provider,
+                };
+              }
+            } else {
+              await discoverConnectionTools(
+                settings,
+                suppliedSecret,
+                saved.targetRevision,
+                discovery.controller.signal,
+                assertCurrent,
+                slackDevelopment,
+              );
+            }
+          } finally {
+            discovery.finish();
+          }
+        }
 
-        return summary(saved);
+        return coordinator.run(() => {
+          assertCurrent();
+          db.transaction(() => {
+            saveNamedConnection(saved, "update");
+            if (targetChanged) {
+              db.update(connectionTool)
+                .set({
+                  available: false,
+                  fingerprint: null,
+                  reason:
+                    "Connection target or credential changed. Probe again.",
+                })
+                .where(eq(connectionTool.connectionId, id))
+                .run();
+            }
+          });
+          return summary(saved);
+        });
       });
     },
     remove(authority: ConnectionAuthority, id: string, revision: number) {
@@ -655,6 +832,7 @@ export function createConnectionService(
         let saved = selected(id, workspaceId);
         assertWorkspaceConnectionNetwork(workspaceId, saved);
         restoreConnectionGate(db, id, "test");
+        assertWorkspaceConnectionActive(db, saved);
         if (saved.credentialStatus !== "ready") {
           throw reauthRequired();
         }
@@ -682,6 +860,7 @@ export function createConnectionService(
           const assertCurrent = () => {
             assertConnectionAuthority(authority);
             const latest = assertRevision(id, saved.revision, workspaceId);
+            assertWorkspaceConnectionActive(db, latest);
             if (
               latest.credentialStatus !== "ready" ||
               latest.credentialRevision !== saved.credentialRevision ||
@@ -1013,11 +1192,12 @@ export function createConnectionService(
         return coordinator.run(() => {
           assertConnectionAuthority(authority);
           assertCurrent();
-          const { saved } = configured(
+          const { saved, settings } = configured(
             input,
             undefined,
             connectionWorkspaceId(authority),
           );
+          recordStaticCredential(authority, saved, settings);
           db.transaction(() => {
             saveNamedConnection(
               { ...saved, openapiDocument: document },
@@ -1034,11 +1214,6 @@ export function createConnectionService(
     create(authority: ConnectionAuthority, input: unknown) {
       return work.run(async () => {
         return coordinator.run(() => operations.create(authority, input));
-      });
-    },
-    edit(authority: ConnectionAuthority, input: unknown) {
-      return work.run(async () => {
-        return coordinator.run(() => operations.edit(authority, input));
       });
     },
     remove(authority: ConnectionAuthority, id: string, revision: number) {

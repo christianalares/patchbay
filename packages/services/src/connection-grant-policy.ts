@@ -5,6 +5,7 @@ import { and, asc, eq, inArray } from "drizzle-orm";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import { connectionTool, type memberConnectionGrant } from "./schema.js";
 import {
+  effectiveClassification,
   effectiveToolPolicy,
   hasCurrentSelection,
   observedTool,
@@ -121,6 +122,16 @@ export function summarizeGrant(
     mode: grant.mode,
     revision: grant.revision,
     allowedCount: allowed.length,
+    reviewRequired:
+      grant.mode === "selected"
+        ? selections.some((selection) => !selection.current)
+        : grant.mode === "read-only" &&
+          tools.some((tool) => {
+            const saved = effectiveClassification(tool).saved;
+            return (
+              saved?.state === "invalidated" && saved.value === "read-only"
+            );
+          }),
     selections,
   };
 }

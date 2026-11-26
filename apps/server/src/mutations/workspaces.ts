@@ -1,10 +1,15 @@
 import type {
   workspaceCreateSchema,
+  workspaceMemberRemovalSchema,
   workspaceRenameSchema,
   workspaceShortcutPrefixEditSchema,
 } from "@patchbay/contracts";
 import { mutationOptions } from "@tanstack/react-query";
 import type { z } from "zod";
+import {
+  type ConnectionWorkspace,
+  workspaceConnectionMeta,
+} from "../lib/connection-workspace";
 import { clearDeniedWorkspaceQueries } from "../lib/protected-cache";
 import { RequestResultError, unwrapRequestResult } from "../lib/request-result";
 import { queryOptions } from "../queries";
@@ -82,6 +87,29 @@ export function editShortcutPrefix(personalId: string) {
       ) {
         clearDeniedWorkspaceQueries(context.client, personalId, input.id);
       }
+    },
+  });
+}
+
+export function removeMember(scope: ConnectionWorkspace) {
+  return mutationOptions({
+    meta: workspaceConnectionMeta(scope),
+    mutationFn: async (
+      input: Pick<typeof workspaceMemberRemovalSchema._input, "memberId">,
+    ) => {
+      const result = await serverFns.workspaces.removeMember({
+        data: { ...input, id: scope.workspaceId, personalId: scope.personalId },
+        headers,
+      });
+      return unwrapRequestResult(result);
+    },
+    onSuccess: (_member, _input, _result, context) => {
+      return Promise.all([
+        context.client.invalidateQueries(
+          queryOptions.workspaces.members(scope.personalId, scope.workspaceId),
+        ),
+        context.client.invalidateQueries(queryOptions.connections.list(scope)),
+      ]);
     },
   });
 }

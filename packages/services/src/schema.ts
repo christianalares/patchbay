@@ -74,6 +74,21 @@ export const managementCredential = sqliteTable("management_credential", {
   lastUsedAt: integer("last_used_at"),
 });
 
+export type WorkspaceCredentialProvenance = {
+  connectionId: string;
+  scopeId: string | null;
+  generation: number;
+  memberId: string;
+  userId: string;
+  provider: { issuer?: string; resource?: string; subject?: string };
+} & (
+  | { authority: "member" }
+  | {
+      authority: "team";
+      attestation: { endpoint: string; resource: string; independent: true };
+    }
+);
+
 export type SavedCredentialScope = {
   id: string;
   label: string;
@@ -83,6 +98,7 @@ export type SavedCredentialScope = {
   credentialGeneration: number;
   credentialRevision: number;
   credentialStatus: "ready" | "reauth-required";
+  provenance?: WorkspaceCredentialProvenance;
 };
 
 export const connection = sqliteTable(
@@ -110,6 +126,14 @@ export const connection = sqliteTable(
     credentialStatus: text("credential_status").notNull().default("ready"),
     headerName: text("header_name"),
     encryptedCredential: text("encrypted_credential"),
+    workspaceCredentialProvenance: text("workspace_credential_provenance", {
+      mode: "json",
+    }).$type<WorkspaceCredentialProvenance>(),
+    workspaceCredentialPaused: integer("workspace_credential_paused", {
+      mode: "boolean",
+    })
+      .notNull()
+      .default(false),
     credentialGeneration: integer("credential_generation").notNull().default(1),
     credentialRevision: integer("credential_revision").notNull().default(1),
     oauthRefreshPending: integer("oauth_refresh_pending", { mode: "boolean" })
@@ -392,6 +416,7 @@ export const upstreamOAuthAttempt = sqliteTable("upstream_oauth_attempt", {
     .notNull()
     .references(() => connection.id, { onDelete: "cascade" }),
   connectionRevision: integer("connection_revision").notNull(),
+  credentialGeneration: integer("credential_generation"),
   setupGeneration: integer("setup_generation").notNull(),
   issuer: text().notNull(),
   appId: text("app_id").notNull(),

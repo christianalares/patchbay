@@ -7,6 +7,7 @@ import type { BackupFence } from "./backup-fence.js";
 import type { createConsumerCoordinator } from "./consumer-coordinator.js";
 import { restoreConnectionGate } from "./restore-repairs.js";
 import { connection } from "./schema.js";
+import { assertWorkspaceConnectionActive } from "./shared-connection-credentials.js";
 import {
   assertUpstreamOAuthOrigin,
   checkedGrant,
@@ -56,6 +57,7 @@ export function createUpstreamOAuthCredentials(
     ) {
       throw upstreamReconnect();
     }
+    assertWorkspaceConnectionActive(db, saved);
     return saved;
   }
   function binding(saved: SavedConnection) {
@@ -107,6 +109,7 @@ export function createUpstreamOAuthCredentials(
         eq(connection.id, saved.id),
         eq(connection.credentialType, "oauth"),
         eq(connection.credentialStatus, "ready"),
+        eq(connection.workspaceCredentialPaused, false),
         eq(connection.oauthBinding, oauthBinding),
         eq(connection.encryptedCredential, encryptedCredential),
         eq(connection.credentialGeneration, saved.credentialGeneration),

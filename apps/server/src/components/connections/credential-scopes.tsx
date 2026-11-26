@@ -7,7 +7,13 @@ import { credentialInventory, toolTitle } from "./credential-inventory";
 
 type Connection = QueryOutput["connections"]["inspect"];
 
-export function CredentialScopes({ connection }: { connection: Connection }) {
+export function CredentialScopes({
+  connection,
+  workspaceId,
+}: {
+  connection: Connection;
+  workspaceId?: string;
+}) {
   const credentials = credentialInventory(connection);
   return (
     <section className="space-y-5" aria-label="Credential scopes">
@@ -19,18 +25,22 @@ export function CredentialScopes({ connection }: { connection: Connection }) {
             the credential shown below when calling a tool.
           </p>
         </div>
-        <Link
-          to="/connections/$connectionId/credentials/new"
-          params={{ connectionId: connection.id }}
-          className={buttonVariants({ variant: "outline" })}
-        >
-          <Icon name="plus" /> Add credential
-        </Link>
+        {!workspaceId && (
+          <Link
+            to="/connections/$connectionId/credentials/new"
+            params={{ connectionId: connection.id }}
+            className={buttonVariants({ variant: "outline" })}
+          >
+            <Icon name="plus" /> Add credential
+          </Link>
+        )}
       </div>
-      {connection.sourceIdentity && (
+      {(connection.sourceIdentity || workspaceId) && (
         <p className="rounded-lg bg-muted/50 px-4 py-3 text-sm">
           <span className="text-muted-foreground">Shared source</span>{" "}
-          <span className="font-medium">{connection.sourceIdentity}</span>
+          <span className="font-medium break-all">
+            {connection.sourceIdentity || connection.endpoint}
+          </span>
         </p>
       )}
       <div className="grid items-start gap-4 lg:grid-cols-2">
@@ -107,7 +117,32 @@ export function CredentialScopes({ connection }: { connection: Connection }) {
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-2 border-t bg-muted/20 px-5 py-3">
-                {primary ? (
+                {workspaceId && primary ? (
+                  <a
+                    className={buttonVariants({
+                      variant: "outline",
+                      size: "sm",
+                    })}
+                    href="#connection-editor"
+                  >
+                    Update token
+                  </a>
+                ) : workspaceId ? (
+                  <Link
+                    className={buttonVariants({
+                      variant: "outline",
+                      size: "sm",
+                    })}
+                    to="/workspaces/$workspaceId/connections/$connectionId/credentials/$scopeId"
+                    params={{
+                      workspaceId,
+                      connectionId: connection.id,
+                      scopeId: credential.id,
+                    }}
+                  >
+                    Replace {credential.label} token
+                  </Link>
+                ) : primary ? (
                   <Link
                     className={buttonVariants({
                       variant: "outline",
@@ -159,16 +194,20 @@ export function CredentialScopes({ connection }: { connection: Connection }) {
         These are the routes from the last tool discovery, not limits on what
         the tokens can access at the provider. When credentials expose the same
         tool, Patchbay prefers the default token, then the first added
-        credential. Access Groups separately control which tools consumers can
-        use.
+        credential.{" "}
+        {workspaceId
+          ? "Connection Grants control which tools consumers can use."
+          : "Access Groups separately control which tools consumers can use."}
       </div>
-      <Link
-        to="/connections/$connectionId/credentials/consolidate"
-        params={{ connectionId: connection.id }}
-        className="inline-block text-sm text-muted-foreground underline-offset-4 hover:underline"
-      >
-        Consolidate a saved Connection
-      </Link>
+      {!workspaceId && (
+        <Link
+          to="/connections/$connectionId/credentials/consolidate"
+          params={{ connectionId: connection.id }}
+          className="inline-block text-sm text-muted-foreground underline-offset-4 hover:underline"
+        >
+          Consolidate a saved Connection
+        </Link>
+      )}
     </section>
   );
 }

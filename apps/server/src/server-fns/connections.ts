@@ -132,12 +132,11 @@ export const removeScope = createServerFn({ method: "POST" })
     });
   });
 export const replaceScope = createServerFn({ method: "POST" })
-  .validator(connectionScopeReplaceSchema)
-  .handler(({ context, data }) => {
+  .validator(scopedInput(connectionScopeReplaceSchema))
+  .handler(({ context, data: { scope, input } }) => {
     return result(async () => {
-      context.ownerAuth.assertBrowserMutation(getRequest().headers);
-      const authority = await context.ownerAuth.authorize(getRequest().headers);
-      return context.installation.connections.replaceScope(authority, data);
+      const authority = await connectionAuthority(context, scope, true);
+      return context.installation.connections.replaceScope(authority, input);
     });
   });
 export const consolidate = createServerFn({ method: "POST" })

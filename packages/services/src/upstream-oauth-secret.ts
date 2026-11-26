@@ -87,6 +87,6 @@ export function upstreamOAuthSecretStore(key: Buffer, installationId: string) {
 export function upstreamReconnect() {
   return new OperationError(
     "CONNECTION_REAUTH_REQUIRED",
-    "Reconnect this Connection in the Owner dashboard. Its upstream authorization is unavailable; no automatic authorization or retry was attempted.",
+    "Reconnect this Connection from its Authentication page. Its upstream authorization is unavailable.",
   );
 }

@@ -1,12 +1,16 @@
-import { canAutomaticallyConfigureOAuth } from "@patchbay/contracts";
+import {
+  canAutomaticallyConfigureOAuth,
+  teamCredentialControlInput,
+} from "@patchbay/contracts";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { workspaceAccessDenied } from "../../lib/connection-workspace";
 import { mutationOptions } from "../../mutations";
 import { type QueryOutput, queryOptions } from "../../queries";
 import {
   ConnectionDestination,
+  ConnectionWorkspaceContext,
   useConnectionRoutes,
   useConnectionWorkspace,
 } from "../connections/connection-workspace";
@@ -32,6 +36,7 @@ export function CatalogCreate({
 }) {
   const navigate = useNavigate();
   const scope = useConnectionWorkspace();
+  const shared = useContext(ConnectionWorkspaceContext)?.kind === "shared";
   const routes = useConnectionRoutes();
   const preview = useMutation(mutationOptions.catalog.createPreview(scope));
   const create = useMutation(mutationOptions.catalog.create(scope));
@@ -203,6 +208,7 @@ export function CatalogCreate({
           id="catalog-create"
           simple={simple}
           allowInternal={!scope}
+          allowTeamCredential={shared}
           providerName={provider.name}
           authentication={authentication}
           endpoint={setup?.endpoint}
@@ -210,7 +216,8 @@ export function CatalogCreate({
           bundled={provider.origin === "bundled"}
           pending={pending}
           error={preview.error?.message ?? create.error?.message}
-          onSubmit={({ secret, ...input }) => {
+          onSubmit={({ secret, teamResource, ...input }) => {
+            const team = teamCredentialControlInput(teamResource);
             const registration = slackWebApi
               ? (slackAppQuery.data ?? null)
               : null;
@@ -218,6 +225,10 @@ export function CatalogCreate({
               {
                 ...input,
                 ...(secret ? { secret } : {}),
+                ...team,
+                ...(team.teamControl
+                  ? { resource: team.teamControl.resource }
+                  : {}),
                 origin: provider.origin,
                 providerId: provider.providerId,
                 revision: provider.revision,
@@ -237,6 +248,12 @@ export function CatalogCreate({
         <section className="space-y-2 rounded border p-3 text-sm">
           <h3 className="font-medium">Ready to connect {provider.name}</h3>
           <p>{preview.variables?.name}</p>
+          {preview.data.selection.teamControl && (
+            <p>
+              Team-controlled resource:{" "}
+              {preview.data.selection.teamControl.resource}
+            </p>
+          )}
           <p className="break-all text-muted-foreground">
             {preview.data.resolved.endpoint}
           </p>

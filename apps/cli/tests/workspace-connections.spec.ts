@@ -116,9 +116,16 @@ test("provider Connections retain their Personal and Shared Workspace and author
 
     await otherTab.getByRole("link", { name: "Personal Workspace" }).click();
     await expect(otherTab).toHaveURL(`${url}${personal}`);
-    await otherTab
-      .getByRole("link", { name: "Connections", exact: true })
-      .click();
+    const personalConnections = otherTab.getByRole("link", {
+      name: "Connections",
+      exact: true,
+    });
+    await expect(personalConnections).toHaveAttribute(
+      "href",
+      `${personal}/connections`,
+    );
+    await personalConnections.click();
+    await expect(otherTab).toHaveURL(`${url}${personal}/connections`);
     await expect(
       otherTab.getByText("No Connections in this Workspace yet."),
     ).toBeVisible();

@@ -36,7 +36,7 @@ export function readUpstreamResponse(
           new OperationError(
             "CONNECTION_REAUTH_REQUIRED",
             status === 403
-              ? "The upstream denied access (403). Review this Connection's capabilities and resource access, then explicitly reconnect or replace the saved credential. Calls remain blocked until Owner repair."
+              ? "The upstream denied access (403). Review this Connection's capabilities and resource access, then explicitly reconnect or replace the saved credential. Calls remain blocked until the credential is repaired."
               : "The upstream rejected this Connection's credentials. Replace the saved credential and probe again.",
           ),
         );

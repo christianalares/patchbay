@@ -194,13 +194,13 @@ export function removeScope() {
   });
 }
 
-export function replaceScope() {
+export function replaceScope(scope?: ConnectionWorkspace) {
   return mutationOptions({
-    ...connectionMutationDefaults,
+    ...connectionMutations(scope),
     mutationFn: (input: typeof connectionScopeReplaceSchema._input) => {
       return connectionResult(() =>
         serverFns.connections.replaceScope({
-          data: input,
+          data: { scope, input },
           headers: requestHeaders,
         }),
       );

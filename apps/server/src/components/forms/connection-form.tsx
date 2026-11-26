@@ -19,6 +19,7 @@ import {
   SelectValue,
 } from "../ui/select";
 import { OwnerInput } from "./owner-input";
+import { TeamCredentialResource } from "./team-credential-resource";
 
 type FormInput = typeof inputValidators.connections.form._input;
 export function ConnectionForm({
@@ -26,6 +27,7 @@ export function ConnectionForm({
   defaults,
   simple = false,
   allowInternal = true,
+  allowTeamCredential = false,
   pending,
   error,
   onSubmit,
@@ -34,6 +36,7 @@ export function ConnectionForm({
   defaults: FormInput;
   simple?: boolean;
   allowInternal?: boolean;
+  allowTeamCredential?: boolean;
   pending: boolean;
   error: string | undefined;
   onSubmit: (input: FormInput) => void;
@@ -414,6 +417,24 @@ export function ConnectionForm({
                         Saved secrets cannot be read back. Leave blank to retain
                         an unchanged binding, or enter a replacement.
                       </p>
+                      {allowTeamCredential &&
+                        (credentialType === "bearer" ||
+                          credentialType === "header") && (
+                          <form.Field name="teamResource">
+                            {(field) => {
+                              return (
+                                <TeamCredentialResource
+                                  id={id}
+                                  pending={pending}
+                                  value={field.state.value}
+                                  onChange={field.handleChange}
+                                  onBlur={field.handleBlur}
+                                  errors={field.state.meta.errors}
+                                />
+                              );
+                            }}
+                          </form.Field>
+                        )}
                       <form.Subscribe
                         selector={(state) => {
                           return (

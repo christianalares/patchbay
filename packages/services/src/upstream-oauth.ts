@@ -51,6 +51,10 @@ import {
   upstreamOAuthAttempt,
   upstreamOAuthSetup,
 } from "./schema.js";
+import {
+  workspaceConnectionIsPaused,
+  workspaceCredentialProvenance,
+} from "./shared-connection-credentials.js";
 import { createUpstreamOAuthCredentials } from "./upstream-oauth-credentials.js";
 import {
   assertUpstreamOAuthOrigin,
@@ -258,6 +262,12 @@ export function createUpstreamOAuthService(
       throw callbackFailed();
     }
     const current = attemptConnection(authority, saved);
+    if (
+      saved.workspaceId &&
+      current.credentialGeneration !== saved.credentialGeneration
+    ) {
+      throw callbackFailed();
+    }
     assertWorkspaceConnectionNetwork(current.workspaceId, current);
     return saved;
   }
@@ -679,6 +689,10 @@ export function createUpstreamOAuthService(
         throw callbackFailed();
       }
       const browser = browserBinding(authority);
+      const credentialGeneration =
+        "workspaceId" in authority
+          ? selected(authority, id, revision).credentialGeneration
+          : null;
       db.transaction(() => {
         db.delete(upstreamOAuthAttempt)
           .where(lt(upstreamOAuthAttempt.expiresAt, Date.now()))
@@ -698,6 +712,7 @@ export function createUpstreamOAuthService(
             catalogUpdateId: catalogUpdateId ?? null,
             connectionId: id,
             connectionRevision: revision,
+            credentialGeneration,
             setupGeneration: row.generation,
             issuer: row.issuer,
             appId: row.appId,
@@ -1338,6 +1353,7 @@ export function createUpstreamOAuthService(
           throw callbackFailed();
         }
         const [error, grant] = await tryCatch(async () => {
+          let providerIdentity: typeof grantSchema._output.providerIdentity;
           const tokens = await exchangeAuthorization(attempt.issuer, {
             metadata: prepared.metadata,
             clientInformation: prepared.client,
@@ -1347,11 +1363,22 @@ export function createUpstreamOAuthService(
             redirectUri: prepared.callback,
             ...(prepared.resource ? { resource: prepared.resource } : {}),
             addClientAuthentication: exactClientAuthentication(prepared),
-            fetchFn: oauthTokenFetch(prepared, dev, budget(), () => {
-              currentAttempt(authority, row.id, flowBindings, "consumed");
-            }),
+            fetchFn: oauthTokenFetch(
+              prepared,
+              dev,
+              budget(),
+              () => {
+                currentAttempt(authority, row.id, flowBindings, "consumed");
+              },
+              (identity) => {
+                providerIdentity = identity;
+              },
+            ),
           });
-          return checkedGrant(prepared, { ...tokens, issuer: attempt.issuer });
+          return {
+            ...checkedGrant(prepared, { ...tokens, issuer: attempt.issuer }),
+            providerIdentity,
+          };
         });
         if (error) {
           throw callbackFailed();
@@ -1449,12 +1476,29 @@ export function createUpstreamOAuthService(
             },
             grant,
           );
+          const providerResource =
+            grant.providerIdentity?.resource ?? attempt.resource;
+          const subject = grant.providerIdentity?.subject;
+          const provenance = workspaceCredentialProvenance(
+            db,
+            authority,
+            saved,
+            null,
+            generation,
+            {
+              issuer: attempt.issuer,
+              ...(providerResource ? { resource: providerResource } : {}),
+              ...(subject ? { subject } : {}),
+            },
+          );
           db.transaction(() => {
             restoredConnectionVerified(db, id, "consent");
             db.update(connection)
               .set({
                 encryptedCredential: encrypted,
                 credentialStatus: "ready",
+                workspaceCredentialProvenance: provenance,
+                workspaceCredentialPaused: false,
                 oauthBinding: {
                   issuer: attempt.issuer,
                   appId: attempt.appId,
@@ -1519,6 +1563,8 @@ export function createUpstreamOAuthService(
           db.update(connection)
             .set({
               encryptedCredential: null,
+              workspaceCredentialProvenance: null,
+              workspaceCredentialPaused: workspaceConnectionIsPaused(db, saved),
               oauthBinding: null,
               oauthRefreshPending: false,
               credentialStatus: "reauth-required",

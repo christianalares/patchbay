@@ -45,7 +45,12 @@ test("retained collaborative long names upgrade without losing Connections or gr
     await app.claim(page);
     const personal = new URL(page.url()).pathname;
     const shared = await createWorkspace(page, origin, "Retained");
-    const original: { connectionId: string; name: string }[] = [];
+    const original: {
+      connectionId: string;
+      name: string;
+      url: string;
+      shared: boolean;
+    }[] = [];
     for (const workspace of [personal, shared]) {
       for (const name of [
         `${"a".repeat(55)}x`,
@@ -65,13 +70,43 @@ test("retained collaborative long names upgrade without losing Connections or gr
             operator.email,
           );
         }
-        original.push({ connectionId: saved.connectionId, name });
+        original.push({
+          connectionId: saved.connectionId,
+          name,
+          url: saved.url,
+          shared: workspace === shared,
+        });
       }
     }
     const { access_token: token } = await delegate(page, client, resource);
     await app.restart();
     const harness = workspaceShortcutClient(resource, token);
     const protocol = await harness.bootstrap(syncPrompt);
+    const pausedCatalog = await protocol.catalog();
+    expect(
+      pausedCatalog.entries.map(({ connectionId }) => connectionId).sort(),
+    ).toEqual(
+      original
+        .filter((entry) => !entry.shared)
+        .map(({ connectionId }) => connectionId)
+        .sort(),
+    );
+    for (const entry of original.filter(({ shared }) => shared)) {
+      const details = await page.request.get(entry.url);
+      const saved = await details.json();
+      expect(saved).toMatchObject({ id: entry.connectionId, paused: true });
+      const repair = await page.request.patch(entry.url, {
+        headers: { Origin: origin, "X-Patchbay-Request": "1" },
+        data: {
+          ...workspaceConnectionSettings(
+            entry.name,
+            "retained-shortcut-fixture",
+          ),
+          revision: saved.revision,
+        },
+      });
+      expect(repair.status(), await repair.text()).toBe(200);
+    }
     const catalog = await protocol.catalog();
     expect(
       catalog.entries.map(({ connectionId, connectionName }) => ({

@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { isReservedUpstreamHeader } from "./connections.js";
+import {
+  isReservedUpstreamHeader,
+  teamCredentialControlSchema,
+  teamCredentialResourceFormSchema,
+} from "./connections.js";
 import {
   oauthGuidanceContentsSchema,
   oauthGuidanceLinkSchema,
@@ -158,6 +162,7 @@ export const catalogCreateSchema = catalogSelectionSchema.extend({
   account: catalogTextSchema.min(1),
   resource: catalogTextSchema.min(1),
   secret: z.string().min(1).max(4096).optional(),
+  teamControl: teamCredentialControlSchema.optional(),
 });
 export const catalogCreateWriteSchema = catalogCreateSchema.extend({
   confirmation: catalogDigestSchema,
@@ -232,13 +237,18 @@ export const catalogCreateFormSchema = catalogCreateSchema
     account: true,
     resource: true,
   })
-  .extend({ secret: z.string().max(4096) });
+  .extend({
+    secret: z.string().max(4096),
+    ...teamCredentialResourceFormSchema.shape,
+  });
 
-export const catalogUpdatePreviewSchema = catalogCreateSchema.extend({
-  replaceCredential: z.boolean().default(false),
-  id: z.uuid(),
-  connectionRevision: catalogRevisionSchema,
-});
+export const catalogUpdatePreviewSchema = catalogCreateSchema
+  .omit({ teamControl: true })
+  .extend({
+    replaceCredential: z.boolean().default(false),
+    id: z.uuid(),
+    connectionRevision: catalogRevisionSchema,
+  });
 export const catalogUpdatePrepareSchema = catalogUpdatePreviewSchema.extend({
   oauthSetup: upstreamOAuthSetupSchema.optional(),
   confirmation: catalogDigestSchema,
@@ -286,6 +296,7 @@ export const catalogUpdateApplyReceiptSchema = z.object({
   revision: catalogRevisionSchema,
 });
 export const catalogUpdateFormSchema = catalogCreateFormSchema
+  .omit({ teamResource: true })
   .extend({
     candidate: z.string().min(1),
     oauthSetupJson: z.string().max(14000),

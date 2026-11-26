@@ -1,24 +1,31 @@
 import { randomUUID } from "node:crypto";
 import {
+  assignableInvitationRoles,
   personalShortcutPrefix,
   personalWorkspaceName,
   suggestShortcutPrefix,
   workspaceCreateSchema,
   workspaceIdSchema,
+  workspaceMemberRemovalSchema,
   workspaceRenameSchema,
   workspaceShortcutPrefixEditSchema,
 } from "@patchbay/contracts";
 import { OperationError } from "@patchbay/utils";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import type { createCollaborativeAuthDatabase } from "./collaborative-auth-database.js";
 import {
   collaborativeAccount,
+  collaborativeInvitation,
   collaborativeMember,
   collaborativeOrganization,
+  collaborativeUser,
   workspace,
+  workspaceInvitationConsent,
 } from "./collaborative-schema.js";
 import { renameWorkspaceShortcuts } from "./connection-shortcut-name.js";
+import { upstreamOAuthAttempt } from "./schema.js";
+import { pauseConnectionsWithoutCredentialAuthority } from "./shared-connection-credentials.js";
 
 export function githubPersonalWorkspace(
   db: BetterSQLite3Database,
@@ -66,6 +73,7 @@ function sharedWorkspaces(db: BetterSQLite3Database, userId: string) {
         shortcutPrefix: workspace.shortcutPrefix,
       },
       organizationId: collaborativeOrganization.id,
+      memberId: collaborativeMember.id,
     })
     .from(workspace)
     .innerJoin(
@@ -116,10 +124,10 @@ export function requireWorkspaceAccess(
     throw workspaceUnavailable();
   }
   if (findPersonalWorkspace(db, userId)?.id === id) {
-    return;
+    return null;
   }
 
-  const { summary } = requireSharedWorkspace(db, id, userId);
+  const { summary, memberId } = requireSharedWorkspace(db, id, userId);
   if (
     access === "manage" &&
     summary.role !== "owner" &&
@@ -130,6 +138,7 @@ export function requireWorkspaceAccess(
       "Only Workspace Owners and Admins can manage this Workspace's resources.",
     );
   }
+  return memberId;
 }
 
 export function createCollaborativeWorkspaces(
@@ -144,7 +153,136 @@ export function createCollaborativeWorkspaces(
     ) => Promise<{ name: string } | null>;
   },
 ) {
+  function manageMembership(id: string, userId: string) {
+    const shared = requireSharedWorkspace(db, id, userId);
+    if (shared.summary.role === "member") {
+      throw new OperationError(
+        "FORBIDDEN",
+        "Only Workspace Owners and Admins can manage members.",
+      );
+    }
+    return { organizationId: shared.organizationId, role: shared.summary.role };
+  }
+
+  function canRemove(
+    actor: "owner" | "admin",
+    target: typeof collaborativeMember.$inferSelect.role,
+  ) {
+    return (
+      target !== "owner" && assignableInvitationRoles(actor).includes(target)
+    );
+  }
+
   return {
+    async members(id: string, expectedPersonalId?: string) {
+      if (!workspaceIdSchema.safeParse({ id }).success) {
+        throw workspaceUnavailable();
+      }
+      const userId = await identity.requireUser();
+      return persistence.serialize(() => {
+        if (
+          expectedPersonalId !== undefined &&
+          findPersonalWorkspace(db, userId)?.id !== expectedPersonalId
+        ) {
+          throw workspaceUnavailable();
+        }
+        const { organizationId, role } = manageMembership(id, userId);
+        const members = db
+          .select({
+            id: collaborativeMember.id,
+            name: collaborativeUser.name,
+            role: collaborativeMember.role,
+            userId: collaborativeMember.userId,
+          })
+          .from(collaborativeMember)
+          .innerJoin(
+            collaborativeUser,
+            eq(collaborativeUser.id, collaborativeMember.userId),
+          )
+          .where(eq(collaborativeMember.organizationId, organizationId))
+          .orderBy(asc(collaborativeUser.name), asc(collaborativeMember.id))
+          .all();
+        return {
+          members: members.map(({ userId: memberUserId, ...member }) => ({
+            ...member,
+            canRemove: memberUserId !== userId && canRemove(role, member.role),
+          })),
+        };
+      });
+    },
+    removeMember(input: unknown, expectedPersonalId?: string) {
+      const parsed = workspaceMemberRemovalSchema.safeParse(input);
+      if (!parsed.success) {
+        throw workspaceUnavailable();
+      }
+      const { id, memberId } = parsed.data;
+      return persistence.transaction(async () => {
+        const userId = await identity.requireUser();
+        if (
+          expectedPersonalId !== undefined &&
+          findPersonalWorkspace(db, userId)?.id !== expectedPersonalId
+        ) {
+          throw workspaceUnavailable();
+        }
+        const { organizationId, role } = manageMembership(id, userId);
+        const member = db
+          .select()
+          .from(collaborativeMember)
+          .where(
+            and(
+              eq(collaborativeMember.id, memberId),
+              eq(collaborativeMember.organizationId, organizationId),
+            ),
+          )
+          .get();
+        if (!member) {
+          throw new OperationError(
+            "WORKSPACE_MEMBER_UNAVAILABLE",
+            "Refresh the Workspace to see its current members.",
+          );
+        }
+        if (member.userId === userId || !canRemove(role, member.role)) {
+          throw new OperationError(
+            "FORBIDDEN",
+            "You cannot remove this Workspace Member.",
+          );
+        }
+
+        const pending = and(
+          eq(collaborativeInvitation.organizationId, organizationId),
+          eq(collaborativeInvitation.inviterId, member.userId),
+          eq(collaborativeInvitation.status, "pending"),
+        );
+        db.delete(workspaceInvitationConsent)
+          .where(
+            inArray(
+              workspaceInvitationConsent.invitationId,
+              db
+                .select({ id: collaborativeInvitation.id })
+                .from(collaborativeInvitation)
+                .where(pending),
+            ),
+          )
+          .run();
+        db.update(collaborativeInvitation)
+          .set({ status: "canceled" })
+          .where(pending)
+          .run();
+        db.delete(upstreamOAuthAttempt)
+          .where(
+            and(
+              eq(upstreamOAuthAttempt.workspaceId, id),
+              eq(upstreamOAuthAttempt.ownerId, member.userId),
+            ),
+          )
+          .run();
+        db.delete(collaborativeMember)
+          .where(eq(collaborativeMember.id, member.id))
+          .run();
+        pauseConnectionsWithoutCredentialAuthority(db, id, organizationId);
+        return { removed: true as const, memberId };
+      });
+    },
     async list() {
       const userId = await identity.requireUser();
       return persistence.serialize(() => {

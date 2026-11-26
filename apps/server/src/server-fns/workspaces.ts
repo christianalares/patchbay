@@ -1,6 +1,8 @@
 import {
   workspaceCreateSchema,
   workspaceIdSchema,
+  workspaceMemberRemovalRequestSchema,
+  workspaceMembersRequestSchema,
   workspaceRenameSchema,
   workspaceShortcutPrefixEditSchema,
 } from "@patchbay/contracts";
@@ -72,5 +74,31 @@ export const editShortcutPrefix = createServerFn({ method: "POST" })
       const { headers } = getRequest();
       assertCollaborativeMutation(headers, context.origin);
       return operations.editShortcutPrefix(data, headers);
+    });
+  });
+
+export const members = createServerFn({ method: "GET" })
+  .validator(workspaceMembersRequestSchema)
+  .handler(({ context, data }) => {
+    return result(async () => {
+      return workspaces(context.collaborativeAuth).members(
+        data.id,
+        getRequest().headers,
+        data.personalId,
+      );
+    });
+  });
+
+export const removeMember = createServerFn({ method: "POST" })
+  .validator(workspaceMemberRemovalRequestSchema)
+  .handler(({ context, data }) => {
+    return result(async () => {
+      const { headers } = getRequest();
+      assertCollaborativeMutation(headers, context.origin);
+      return workspaces(context.collaborativeAuth).removeMember(
+        data,
+        headers,
+        data.personalId,
+      );
     });
   });

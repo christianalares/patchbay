@@ -52,6 +52,7 @@ import {
   connectionTool,
   toolCallOutcome,
 } from "./schema.js";
+import { workspaceConnectionIsPaused } from "./shared-connection-credentials.js";
 import { invokeSlackTool } from "./slack-session.js";
 import { createToolExecution } from "./tool-execution.js";
 import { invokeRemoteTool } from "./tool-invocation.js";
@@ -212,6 +213,7 @@ export function createConsumerToolService(
     // The selection can only narrow current Personal ownership or a Shared grant.
     if (
       !saved ||
+      workspaceConnectionIsPaused(db, saved) ||
       (userAuthorization &&
         !userClientSelectsWorkspace(db, userAuthorization, saved.workspaceId))
     ) {

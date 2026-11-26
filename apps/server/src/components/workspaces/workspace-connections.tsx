@@ -15,6 +15,7 @@ import {
   useConnectionRoutes,
   useConnectionWorkspace,
 } from "../connections/connection-workspace";
+import { CredentialScopes } from "../connections/credential-scopes";
 import { UpstreamOAuthManager } from "../connections/upstream-oauth-manager";
 import { QueryError } from "../dashboard/query-state";
 import { PageContent, PageHeader, PageTitle } from "../page";
@@ -71,7 +72,7 @@ export function WorkspaceConnections() {
                   >
                     <span className="font-medium">{connection.name}</span>
                     <span className="text-sm text-muted-foreground">
-                      {connection.providerName}
+                      {connection.paused ? "Paused" : connection.providerName}
                     </span>
                   </Link>
                 </li>
@@ -166,6 +167,26 @@ export function WorkspaceConnectionLayout({ id }: { id: string }) {
               )}
             </nav>
           </div>
+          {connection.paused && (
+            <p
+              role="status"
+              className="rounded-md border bg-muted/30 p-3 text-sm"
+            >
+              This Connection is paused. A Workspace Owner or Admin must replace
+              its provider credential.
+              {destination?.manage && (
+                <>
+                  {" "}
+                  <Link
+                    {...routes.authentication(id)}
+                    className="font-medium underline"
+                  >
+                    Reconnect
+                  </Link>
+                </>
+              )}
+            </p>
+          )}
           {query.error && (
             <p role="alert">
               Refresh failed: {query.error.message} Your draft is retained.
@@ -271,6 +292,7 @@ function WorkspaceAuthenticationDraft({
   startFailed: boolean;
 }) {
   const [connection] = useState(initial);
+  const destination = useContext(ConnectionWorkspaceContext);
   if (connection.credential.type === "oauth") {
     return (
       <UpstreamOAuthManager
@@ -291,7 +313,17 @@ function WorkspaceAuthenticationDraft({
       </p>
     );
   }
-  return <ConnectionEditor connection={connection} tokenOnly />;
+  return (
+    <>
+      {destination?.kind === "shared" && (
+        <CredentialScopes
+          connection={initial}
+          workspaceId={destination.workspaceId}
+        />
+      )}
+      <ConnectionEditor connection={connection} tokenOnly />
+    </>
+  );
 }
 
 export function WorkspaceConnectionSettings({ id }: { id: string }) {

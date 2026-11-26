@@ -11,6 +11,8 @@ import {
   SelectValue,
 } from "../ui/select";
 
+import { TeamCredentialResource } from "./team-credential-resource";
+
 const schema = inputValidators.catalog.createForm;
 type InputValue = typeof schema._input;
 export function CatalogCreateForm({
@@ -20,6 +22,7 @@ export function CatalogCreateForm({
   onSubmit,
   simple = false,
   allowInternal = true,
+  allowTeamCredential = false,
   providerName = "",
   authentication,
   endpoint,
@@ -28,6 +31,7 @@ export function CatalogCreateForm({
 }: {
   simple?: boolean;
   allowInternal?: boolean;
+  allowTeamCredential?: boolean;
   providerName?: string;
   authentication?: string | undefined;
   endpoint?: string | undefined;
@@ -53,6 +57,7 @@ export function CatalogCreateForm({
       allowPlaintextCredentials: false,
       acknowledgeStale: false,
       secret: "",
+      teamResource: "",
     } as InputValue,
     validators: { onSubmit: schema },
     onSubmit: ({ value }) => onSubmit(value),
@@ -141,6 +146,22 @@ export function CatalogCreateForm({
             </form.Field>
           );
         })}
+        {allowTeamCredential && tokenRequired && (
+          <form.Field name="teamResource">
+            {(field) => {
+              return (
+                <TeamCredentialResource
+                  id={id}
+                  pending={pending}
+                  value={field.state.value}
+                  onChange={field.handleChange}
+                  onBlur={field.handleBlur}
+                  errors={field.state.meta.errors}
+                />
+              );
+            }}
+          </form.Field>
+        )}
         {(allowInternal || stale || !simple) && (
           <details open={simple ? undefined : true} className="space-y-4">
             <summary className="cursor-pointer text-sm text-muted-foreground">

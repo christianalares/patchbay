@@ -20,18 +20,26 @@ const workspaceHeaders = (origin: string) => ({
 export async function botInstallation(
   installation: Awaited<ReturnType<typeof createInstallation>>,
   notionOAuth?: Awaited<ReturnType<typeof upstreamOAuthFixture>>,
+  retainedLauncher?: string,
+  notionRestOrigin?: string,
 ) {
   const { url: origin } = installation;
   const codeFile = join(installation.directory, "bot-test-setup");
   const setup = await installation
-    .launch([
-      "operator",
-      "setup",
-      "--data-dir",
-      installation.dataDir,
-      "--output",
-      codeFile,
-    ])
+    .launch(
+      [
+        "operator",
+        "setup",
+        "--data-dir",
+        installation.dataDir,
+        "--output",
+        codeFile,
+      ],
+      false,
+      undefined,
+      {},
+      retainedLauncher,
+    )
     .result();
   expect(setup.code, setup.stderr).toBe(0);
   await installation.advanceClock(0);
@@ -45,7 +53,7 @@ export async function botInstallation(
   );
   const dispatchGate = join(installation.directory, "bot-final-dispatch");
   const releaseDispatch = () => rm(dispatchGate, { force: true });
-  const serve = (flags: string[] = [], preload?: string) => {
+  const serve = (flags: string[] = [], preload?: string, launcher?: string) => {
     return installation.launch(
       [
         "serve",
@@ -65,11 +73,14 @@ export async function botInstallation(
         NODE_OPTIONS: `${github.environment.NODE_OPTIONS} --import ${transport} --import ${dispatcher}${preload ? ` --import ${preload}` : ""}`,
         PATCHBAY_TEST_NOTION_ORIGIN:
           notionOAuth?.transportOrigin ?? new URL(upstream.endpoint).origin,
+        PATCHBAY_TEST_NOTION_REST_ORIGIN: notionRestOrigin ?? "",
+        PATCHBAY_TEST_TEAM_ORIGIN: new URL(upstream.endpoint).origin,
         PATCHBAY_TEST_BOT_DNS_GATE: dispatchGate,
       },
+      launcher,
     );
   };
-  let server = serve();
+  let server = serve([], undefined, retainedLauncher);
   try {
     await server.ready();
   } catch (error) {
@@ -139,7 +150,12 @@ export async function botInstallation(
       ).toBeVisible();
       return new URL(page.url()).pathname;
     },
-    async connect(page: Page, workspace: string, name: string) {
+    async connect(
+      page: Page,
+      workspace: string,
+      name: string,
+      endpoint = "https://mcp.notion.com/mcp",
+    ) {
       const response = await page.request.post(
         `${origin}/api${workspace}/connections`,
         {
@@ -147,7 +163,7 @@ export async function botInstallation(
           data: {
             name,
             providerName: name,
-            endpoint: "https://mcp.notion.com/mcp",
+            endpoint,
             network: "public",
             allowPlaintextCredentials: false,
             protocolVersion: "2026-07-28",

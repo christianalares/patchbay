@@ -62,3 +62,14 @@ export const workspaceCreateSchema = workspaceNameSchema.extend({
 export const workspaceRenameSchema = workspaceNameSchema.extend(
   workspaceIdSchema.shape,
 );
+
+export const workspaceMemberRemovalSchema = workspaceIdSchema.extend({
+  memberId: z.string().min(1).max(128),
+});
+
+export const workspaceMembersRequestSchema = workspaceIdSchema.extend({
+  personalId: workspaceIdSchema.shape.id,
+});
+
+export const workspaceMemberRemovalRequestSchema =
+  workspaceMemberRemovalSchema.extend(workspaceMembersRequestSchema.shape);

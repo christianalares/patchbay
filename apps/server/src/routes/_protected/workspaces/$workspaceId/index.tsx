@@ -15,6 +15,7 @@ import {
   CardHeader,
   CardTitle,
 } from "../../../../components/ui/card";
+import { WorkspaceMembers } from "../../../../components/workspaces/workspace-members";
 import { RequestResultError } from "../../../../lib/request-result";
 import { mutationOptions } from "../../../../mutations";
 import type { QueryOutput } from "../../../../queries";
@@ -173,6 +174,9 @@ function SharedWorkspace({
             </Button>
           </CardContent>
         </Card>
+      )}
+      {workspace.role !== "member" && (
+        <WorkspaceMembers scope={{ personalId, workspaceId: workspace.id }} />
       )}
     </>
   );

@@ -59,7 +59,7 @@ export function ConnectionCheck({
       )}
       <div className="flex flex-wrap gap-3">
         <Button
-          disabled={probe.isPending}
+          disabled={probe.isPending || connection.paused}
           onClick={() => {
             const revision = connection.revision;
             probe.mutate(

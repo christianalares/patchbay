@@ -27,5 +27,8 @@ export function clearDeniedWorkspaceQueries(
   queryClient.removeQueries(
     queryOptions.workspaces.inspect(personalId, workspaceId),
   );
+  queryClient.removeQueries(
+    queryOptions.workspaces.members(personalId, workspaceId),
+  );
   void queryClient.resetQueries(queryOptions.workspaces.list(personalId));
 }

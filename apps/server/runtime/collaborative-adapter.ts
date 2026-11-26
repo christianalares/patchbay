@@ -230,6 +230,24 @@ export function createCollaborativeAdapter(
     );
     return c.json(workspace);
   });
+  app.get("/api/workspaces/:workspaceId/members", async (c) => {
+    const members = await identity.workspaces.members(
+      c.req.param("workspaceId"),
+      c.req.raw.headers,
+    );
+    return c.json(members);
+  });
+  app.delete("/api/workspaces/:workspaceId/members/:memberId", async (c) => {
+    assertMutation(c.req.raw.headers);
+    const removed = await identity.workspaces.removeMember(
+      {
+        id: c.req.param("workspaceId"),
+        memberId: c.req.param("memberId"),
+      },
+      c.req.raw.headers,
+    );
+    return c.json(removed);
+  });
   app.patch("/api/workspaces/:workspaceId", async (c) => {
     const input = await mutationInput(c.req.raw);
     const workspace = await identity.workspaces.rename(

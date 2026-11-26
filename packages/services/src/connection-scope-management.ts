@@ -11,7 +11,13 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import type { z } from "zod";
 import type { BackupFence } from "./backup-fence.js";
-import { connectionWorkspaceFilter } from "./connection-authority.js";
+import {
+  assertConnectionAuthority,
+  type ConnectionAuthority,
+  connectionWorkspaceFilter,
+  connectionWorkspaceId,
+  requireSharedConnectionManager,
+} from "./connection-authority.js";
 import type { connectionSecretStore } from "./connection-secret.js";
 import { consolidateConnectionPolicy } from "./consolidation-policy.js";
 import type { createConsumerCoordinator } from "./consumer-coordinator.js";
@@ -19,16 +25,27 @@ import {
   discoverCredentialScopeInventories,
   mergeCredentialInventories,
   scopeBinding,
+  scopedSettings,
 } from "./credential-scopes.js";
 import type { OwnerAuthority } from "./owner.js";
+import { discoverRemoteTools } from "./remote-mcp.js";
 import { restoreConnectionGate } from "./restore-repairs.js";
 import {
   accessGroupGrant,
+  botConnectionGrant,
   connection,
   connectionCatalog,
   connectionTool,
+  memberConnectionGrant,
   type SavedCredentialScope,
 } from "./schema.js";
+import {
+  assertWorkspaceConnectionActive,
+  hasUnownedWorkspaceCredential,
+  workspaceConnectionIsPaused,
+  workspaceConnectionPaused,
+  workspaceCredentialProvenance,
+} from "./shared-connection-credentials.js";
 import { prepareTools } from "./tool-preparation.js";
 
 type Saved = typeof connection.$inferSelect;
@@ -62,11 +79,21 @@ export function createConnectionScopeManagement<T>(
     }
     return parsed.data;
   }
-  function selected(id: string, revision: number) {
+  function selected(
+    authority: ConnectionAuthority,
+    id: string,
+    revision: number,
+  ) {
+    const workspaceId = connectionWorkspaceId(authority);
+    if (workspaceId) {
+      requireSharedConnectionManager(db, authority, id);
+    } else {
+      assertConnectionAuthority(authority);
+    }
     const saved = db
       .select()
       .from(connection)
-      .where(and(eq(connection.id, id), connectionWorkspaceFilter(null)))
+      .where(and(eq(connection.id, id), connectionWorkspaceFilter(workspaceId)))
       .get();
     if (!saved || saved.revision !== revision) {
       throw new OperationError(
@@ -105,15 +132,25 @@ export function createConnectionScopeManagement<T>(
         "Use one declared source account and at most eight credential scopes per Connection.",
       );
     }
-    if (
-      !consolidating &&
-      db
-        .select()
-        .from(accessGroupGrant)
-        .where(eq(accessGroupGrant.connectionId, saved.id))
-        .all()
-        .some((grant) => grant.mode !== "selected")
-    ) {
+    const grants = saved.workspaceId
+      ? [
+          ...db
+            .select({ mode: memberConnectionGrant.mode })
+            .from(memberConnectionGrant)
+            .where(eq(memberConnectionGrant.connectionId, saved.id))
+            .all(),
+          ...db
+            .select({ mode: botConnectionGrant.mode })
+            .from(botConnectionGrant)
+            .where(eq(botConnectionGrant.connectionId, saved.id))
+            .all(),
+        ]
+      : db
+          .select({ mode: accessGroupGrant.mode })
+          .from(accessGroupGrant)
+          .where(eq(accessGroupGrant.connectionId, saved.id))
+          .all();
+    if (!consolidating && grants.some((grant) => grant.mode !== "selected")) {
       throw new OperationError(
         "CONNECTION_GRANTED",
         "Change existing grants to Selected tools before adding authority. Existing clients must not gain new scope silently.",
@@ -121,14 +158,14 @@ export function createConnectionScopeManagement<T>(
     }
   }
   function scope(
+    authority: ConnectionAuthority,
     saved: Saved,
     label: string,
     credential: z.infer<typeof connectionScopeAddSchema>["credential"],
     existing?: SavedCredentialScope,
   ): SavedCredentialScope {
     if (
-      !["bearer", "header"].includes(credential.type) ||
-      !("secret" in credential) ||
+      (credential.type !== "bearer" && credential.type !== "header") ||
       !credential.secret ||
       (credential.type === "header" &&
         isReservedUpstreamHeader(credential.headerName))
@@ -148,6 +185,18 @@ export function createConnectionScopeManagement<T>(
       credentialRevision: (existing?.credentialRevision ?? 0) + 1,
       credentialStatus: "ready",
     };
+    const provenance = workspaceCredentialProvenance(
+      db,
+      authority,
+      saved,
+      record.id,
+      record.credentialGeneration,
+      { issuer: saved.endpoint },
+      credential.teamControl,
+    );
+    if (provenance) {
+      record.provenance = provenance;
+    }
     record.encryptedCredential = secrets.encrypt(
       scopeBinding(saved, record),
       credential.secret,
@@ -169,11 +218,21 @@ export function createConnectionScopeManagement<T>(
         });
       })
       .map((scope) => scope.id);
+    const updated = {
+      ...saved,
+      credentialScopes: scopes,
+      sourceIdentity,
+      revision: saved.revision + 1,
+    };
+    updated.workspaceCredentialPaused =
+      saved.workspaceCredentialPaused &&
+      hasUnownedWorkspaceCredential(db, updated);
     db.update(connection)
       .set({
         credentialScopes: scopes,
         sourceIdentity,
-        revision: saved.revision + 1,
+        revision: updated.revision,
+        workspaceCredentialPaused: updated.workspaceCredentialPaused,
       })
       .where(eq(connection.id, saved.id))
       .run();
@@ -196,27 +255,22 @@ export function createConnectionScopeManagement<T>(
         )
         .run();
     }
-    return summary({
-      ...saved,
-      credentialScopes: scopes,
-      sourceIdentity,
-      revision: saved.revision + 1,
-    });
+    return summary(updated);
   }
   return {
-    addScope(authority: OwnerAuthority, input: unknown) {
+    addScope(authority: ConnectionAuthority, input: unknown) {
       return work.run(async () => {
         return coordinator.run(() => {
-          authority.assert();
           const data = parse(connectionScopeAddSchema, input);
-          const saved = selected(data.id, data.revision);
+          const saved = selected(authority, data.id, data.revision);
+          assertWorkspaceConnectionActive(db, saved);
           permitAddition(saved, data.sourceIdentity);
           return db.transaction(() => {
             return publish(
               saved,
               [
                 ...saved.credentialScopes,
-                scope(saved, data.label, data.credential),
+                scope(authority, saved, data.label, data.credential),
               ],
               data.sourceIdentity,
             );
@@ -224,28 +278,77 @@ export function createConnectionScopeManagement<T>(
         });
       });
     },
-    replaceScope(authority: OwnerAuthority, input: unknown) {
+    replaceScope(authority: ConnectionAuthority, input: unknown) {
       return work.run(async () => {
-        return coordinator.run(() => {
-          authority.assert();
-          const data = parse(connectionScopeReplaceSchema, input);
-          const saved = selected(data.id, data.revision);
-          const old = saved.credentialScopes.find(
-            (scope) => scope.id === data.scopeId,
+        const data = parse(connectionScopeReplaceSchema, input);
+        const saved = selected(authority, data.id, data.revision);
+        const old = saved.credentialScopes.find(
+          (item) => item.id === data.scopeId,
+        );
+        if (!old) {
+          throw new OperationError(
+            "INPUT_INVALID",
+            "Credential scope is unavailable.",
           );
-          if (!old) {
+        }
+        const replacement = scope(
+          authority,
+          saved,
+          old.label,
+          data.credential,
+          old,
+        );
+        const assertCurrent = () => {
+          const current = selected(authority, saved.id, saved.revision);
+          const currentScope = current.credentialScopes.find(
+            (item) => item.id === old.id,
+          );
+          if (
+            current.targetRevision !== saved.targetRevision ||
+            currentScope?.credentialGeneration !== old.credentialGeneration ||
+            currentScope.credentialRevision !== old.credentialRevision
+          ) {
             throw new OperationError(
-              "INPUT_INVALID",
-              "Credential scope is unavailable.",
+              "CONNECTION_CHANGED",
+              "The credential scope changed. Refresh and try again.",
             );
           }
+          return current;
+        };
+
+        if (workspaceConnectionIsPaused(db, saved)) {
+          if (
+            replacement.credentialType !== old.credentialType ||
+            replacement.headerName !== old.headerName
+          ) {
+            throw workspaceConnectionPaused();
+          }
+          const discovery = beginDiscovery();
+          try {
+            const binding = scopeBinding(saved, replacement);
+            const secret = await secrets.decrypt(
+              binding,
+              replacement.encryptedCredential,
+            );
+            assertCurrent();
+            await discoverRemoteTools(
+              scopedSettings(binding),
+              secret,
+              saved.targetRevision,
+              discovery.controller.signal,
+              assertCurrent,
+            );
+          } finally {
+            discovery.finish();
+          }
+        }
+        return coordinator.run(() => {
+          const current = assertCurrent();
           return db.transaction(() => {
             return publish(
-              saved,
-              saved.credentialScopes.map((item) => {
-                return item.id === old.id
-                  ? scope(saved, old.label, data.credential, old)
-                  : item;
+              current,
+              current.credentialScopes.map((item) => {
+                return item.id === old.id ? replacement : item;
               }),
             );
           });
@@ -257,7 +360,7 @@ export function createConnectionScopeManagement<T>(
         return coordinator.run(() => {
           authority.assert();
           const data = parse(connectionScopeRemoveSchema, input);
-          const saved = selected(data.id, data.revision);
+          const saved = selected(authority, data.id, data.revision);
           if (
             !saved.credentialScopes.some((scope) => scope.id === data.scopeId)
           ) {
@@ -279,8 +382,8 @@ export function createConnectionScopeManagement<T>(
       return work.run(async () => {
         authority.assert();
         const data = parse(connectionConsolidateSchema, input);
-        const saved = selected(data.id, data.revision);
-        const source = selected(data.sourceId, data.sourceRevision);
+        const saved = selected(authority, data.id, data.revision);
+        const source = selected(authority, data.sourceId, data.sourceRevision);
         permitAddition(saved, data.sourceIdentity, true);
         if (
           saved.id === source.id ||
@@ -311,7 +414,7 @@ export function createConnectionScopeManagement<T>(
                   secret,
                 }
               : { type: "bearer" as const, secret };
-          const added = scope(saved, data.label, credential);
+          const added = scope(authority, saved, data.label, credential);
           const candidate = {
             ...saved,
             credentialScopes: [...saved.credentialScopes, added],
@@ -320,8 +423,12 @@ export function createConnectionScopeManagement<T>(
           const assertCurrent = () => {
             authority.assert();
             signal.throwIfAborted();
-            const current = selected(data.id, data.revision);
-            const currentSource = selected(data.sourceId, data.sourceRevision);
+            const current = selected(authority, data.id, data.revision);
+            const currentSource = selected(
+              authority,
+              data.sourceId,
+              data.sourceRevision,
+            );
             if (
               current.credentialStatus !== "ready" ||
               currentSource.credentialStatus !== "ready" ||

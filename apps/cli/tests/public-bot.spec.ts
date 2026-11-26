@@ -14,12 +14,14 @@ import {
   issueHumanToken,
   setBotGrant,
 } from "./bot-installation.js";
+import { friend } from "./github-fixture.js";
 import { httpRequest, rawHttpRequest, readHttpResponse } from "./http.js";
 import {
   createInstallation,
   expect,
   test as installationTest,
 } from "./installation.js";
+import { workspaceConnectionSettings } from "./personal-mcp-fixture.js";
 import { createTlsProxy } from "./tls-proxy.js";
 
 type Proxy = Awaited<ReturnType<typeof createTlsProxy>>;
@@ -181,6 +183,117 @@ test("one configured Bot discovers and calls its granted tool over public HTTPS"
       }),
     ]);
   } finally {
+    await app.close();
+  }
+});
+
+test("configured public Bot observes Shared Connection pause and authorized repair", async ({
+  browser,
+  installation,
+  page,
+  publicEndpoint: { port, proxy },
+}) => {
+  test.setTimeout(60_000);
+  const app = await botInstallation(installation);
+  const memberContext = await browser.newContext();
+  try {
+    await app.claim(page);
+    const workspace = await createSharedWorkspace(page, "Pilot Studio");
+    const member = await memberContext.newPage();
+    await app.invite(page, member, workspace, friend, "Workspace Admin");
+    const name = "Member provider";
+    const connectionId = await app.connect(member, workspace, name);
+    const [observed] = await app.probe(member, workspace, connectionId);
+    if (!observed) {
+      throw new Error("Expected a provider tool.");
+    }
+
+    await member.goto(installation.url + workspace);
+    await createBot(member, "Pilot Studio Bot");
+    const botId = botIdFromUrl(member.url());
+    const token = await issueBotToken(member, "Pilot connector", "Never");
+    await member.goto(
+      `${installation.url}${workspace}/connections/${connectionId}/access`,
+    );
+    await setBotGrant(member, "Pilot Studio Bot", "All tools");
+    await app.restart(publicFlags(proxy.origin, port, botId));
+
+    async function search() {
+      const result = await rpc(proxy, token, "tools/call", {
+        name: "patchbay.search",
+        arguments: {},
+      });
+      return readRpc(result);
+    }
+    async function call(tool: ObservedTool) {
+      const result = await rpc(
+        proxy,
+        token,
+        "tools/call",
+        toolCall(tool, "public offboarding"),
+      );
+      return readRpc(result);
+    }
+    expect(await search()).toMatchObject({
+      result: { structuredContent: { items: [{ connectionId }] } },
+    });
+    expect(await call(observed)).toMatchObject({
+      result: { content: [{ type: "text" }] },
+    });
+
+    const root = `${installation.url}/api${workspace}`;
+    const headers = { Origin: installation.url, "X-Patchbay-Request": "1" };
+    const roster = await page.request.get(`${root}/members`);
+    const { members } = await roster.json();
+    const departing = members.find(
+      (entry: { name: string }) => entry.name === friend.login,
+    );
+    const removal = await page.request.delete(
+      `${root}/members/${departing.id}`,
+      { headers, data: {} },
+    );
+    expect(removal.status(), await removal.text()).toBe(200);
+    app.upstream.calls.length = 0;
+    expect(await search()).toMatchObject({
+      result: { structuredContent: { items: [] } },
+    });
+    expect(await call(observed)).toMatchObject({
+      error: { data: { code: "TOOL_UNAVAILABLE" } },
+    });
+    expect(app.upstream.calls).toEqual([]);
+
+    const target = `${root}/connections/${connectionId}`;
+    const details = await page.request.get(target);
+    const saved = await details.json();
+    expect(saved).toMatchObject({ id: connectionId, paused: true });
+    const repair = await page.request.patch(target, {
+      headers,
+      data: {
+        ...workspaceConnectionSettings(name, "public-replacement-token"),
+        revision: saved.revision,
+      },
+    });
+    expect(repair.status(), await repair.text()).toBe(200);
+    const [current] = await app.probe(page, workspace, connectionId);
+    if (!current) {
+      throw new Error("Expected the repaired provider tool.");
+    }
+    expect(current.toolId).toBe(observed.toolId);
+    expect(await search()).toMatchObject({
+      result: { structuredContent: { items: [{ connectionId }] } },
+    });
+    expect(await call(current)).toMatchObject({
+      result: { content: [{ type: "text" }] },
+    });
+    expect(
+      app.upstream.calls.filter(({ method }) => method === "tools/call"),
+    ).toEqual([
+      expect.objectContaining({
+        authorization: "Bearer public-replacement-token",
+      }),
+    ]);
+  } finally {
+    await memberContext.close();
     await app.close();
   }
 });

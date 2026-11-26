@@ -343,6 +343,9 @@ export function createCollaborativeAuthentication(
     const workspaceId = parsed.data.id;
     const userId = proof.user.id;
     const sessionId = proof.session.id;
+    const memberId = await persistence.serialize(() => {
+      return requireWorkspaceAccess(db, workspaceId, userId, "read");
+    });
     return {
       workspaceId,
       userId,
@@ -359,7 +362,18 @@ export function createCollaborativeAuthentication(
             "Workspace not found.",
           );
         }
-        requireWorkspaceAccess(db, workspaceId, userId, access);
+        const currentMemberId = requireWorkspaceAccess(
+          db,
+          workspaceId,
+          userId,
+          access,
+        );
+        if (currentMemberId !== memberId) {
+          throw new OperationError(
+            "WORKSPACE_UNAVAILABLE",
+            "Your Workspace membership changed. Reopen the Workspace and try again.",
+          );
+        }
       },
     };
   }
@@ -387,6 +401,19 @@ export function createCollaborativeAuthentication(
   }
 
   const workspaces = {
+    members(id: string, headers: Headers, expectedPersonalId?: string) {
+      return workspaceOperations(headers).members(id, expectedPersonalId);
+    },
+    removeMember(
+      input: unknown,
+      headers: Headers,
+      expectedPersonalId?: string,
+    ) {
+      return workspaceOperations(headers).removeMember(
+        input,
+        expectedPersonalId,
+      );
+    },
     list(headers: Headers) {
       return workspaceOperations(headers).list();
     },

@@ -87,6 +87,7 @@ export type QueryInput = {
   workspaces: {
     list: Parameters<typeof workspaces.list>;
     inspect: Parameters<typeof workspaces.inspect>;
+    members: Parameters<typeof workspaces.members>;
   };
   owner: { current: Parameters<typeof current> };
 };
@@ -196,6 +197,9 @@ export type QueryOutput = {
   };
   workspaces: {
     list: ReturnType<typeof workspaces.list>["queryKey"][typeof dataTagSymbol];
+    members: ReturnType<
+      typeof workspaces.members
+    >["queryKey"][typeof dataTagSymbol];
     inspect: ReturnType<
       typeof workspaces.inspect
     >["queryKey"][typeof dataTagSymbol];

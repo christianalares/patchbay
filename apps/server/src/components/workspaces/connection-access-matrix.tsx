@@ -242,7 +242,17 @@ function ConnectionAccessMatrix({
                         ? accessModeLabels[subject.grant.mode]
                         : "No grant"}
                     </TableCell>
-                    <TableCell>{subject.grant?.allowedCount ?? 0}</TableCell>
+                    <TableCell>
+                      {subject.grant?.allowedCount ?? 0}
+                      {subject.grant?.reviewRequired && (
+                        <p className="text-xs text-muted-foreground">
+                          Review required. Refresh tools, then{" "}
+                          {subject.grant.mode === "selected"
+                            ? "approve the current tool definitions."
+                            : "review the current tool effects."}
+                        </p>
+                      )}
+                    </TableCell>
                     <TableCell>
                       <Button
                         type="button"

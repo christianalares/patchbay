@@ -96,6 +96,33 @@ export function createWorkspaceConnectionAdapter(
     return c.json(removed);
   });
 
+  app.post(`${detail}/scopes`, async (c) => {
+    const input = await mutationInput(c.req.raw);
+    const authority = await identity.connectionAuthority(
+      c.req.param("workspaceId"),
+      c.req.raw.headers,
+    );
+    const saved = await connections.addScope(authority, {
+      ...input,
+      id: c.req.param("id"),
+    });
+    return c.json(saved);
+  });
+
+  app.patch(`${detail}/scopes/:scopeId`, async (c) => {
+    const input = await mutationInput(c.req.raw);
+    const authority = await identity.connectionAuthority(
+      c.req.param("workspaceId"),
+      c.req.raw.headers,
+    );
+    const saved = await connections.replaceScope(authority, {
+      ...input,
+      id: c.req.param("id"),
+      scopeId: c.req.param("scopeId"),
+    });
+    return c.json(saved);
+  });
+
   app.post(`${detail}/probe`, async (c) => {
     assertCollaborativeMutation(c.req.raw.headers, origin);
     const authority = await identity.connectionAuthority(

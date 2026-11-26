@@ -253,6 +253,13 @@
       "when": 1795722607799,
       "tag": "0035_workspace-shortcut-prefix",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "6",
+      "when": 1795724234278,
+      "tag": "0036_workspace-credential-provenance",
+      "breakpoints": true
     }
   ]
 }

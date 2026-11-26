@@ -228,6 +228,10 @@ function restoreConnectionRow(value: unknown) {
       saved.allowPlaintextCredentials,
     ),
     oauthRefreshPending: sqliteBoolean.parse(saved.oauthRefreshPending),
+    workspaceCredentialPaused:
+      saved.workspaceCredentialPaused === undefined
+        ? undefined
+        : sqliteBoolean.parse(saved.workspaceCredentialPaused),
     securitySelections: json(saved.securitySelections),
     oauthBinding: saved.oauthBinding === null ? null : json(saved.oauthBinding),
     credentialScopes:

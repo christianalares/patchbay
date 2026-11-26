@@ -1,4 +1,4 @@
-import { randomInt, randomUUID } from "node:crypto";
+import { createHmac, randomInt, randomUUID } from "node:crypto";
 import {
   catalogCreateSchema,
   catalogCreateWriteSchema,
@@ -46,6 +46,7 @@ import {
   updateRestoreReport,
 } from "./restore-repairs.js";
 import { catalogState, connectionCatalog } from "./schema.js";
+import { sharedWorkspaceOrganizationId } from "./shared-connection-credentials.js";
 import { runBoundedPreparation } from "./tool-preparation.js";
 import { assertWorkspaceConnectionNetwork } from "./workspace-connection-network.js";
 
@@ -544,7 +545,7 @@ export function createCatalogService(
         "Choose an exact catalog revision/setup, Connection name, network permission and account/resource decisions.",
       );
     }
-    const { secret: _secret, ...selection } = parsed.data;
+    const { secret, ...selection } = parsed.data;
     const { provider, stale } = select(selection, selection.acknowledgeStale);
     const definition = provider.definition;
     const setup = definition?.setups.find(
@@ -557,6 +558,21 @@ export function createCatalogService(
       );
     }
     const auth = setup.authentication;
+    const teamControl = selection.teamControl;
+    const workspaceId = connectionWorkspaceId(authority);
+    if (
+      teamControl &&
+      (!workspaceId ||
+        !sharedWorkspaceOrganizationId(db, workspaceId) ||
+        (auth.type !== "bearer" && auth.type !== "header-key") ||
+        teamControl.resource !== selection.resource ||
+        !secret)
+    ) {
+      throw failure(
+        "INPUT_INVALID",
+        "Confirm team control for the selected resource and supply its static credential.",
+      );
+    }
     const resolved = {
       name: selection.name,
       providerName: definition.name,
@@ -601,12 +617,19 @@ export function createCatalogService(
       confirmation: digest(
         canonical([
           "patchbay.catalog-create.v1",
-          ...(connectionWorkspaceId(authority)
-            ? [connectionWorkspaceId(authority)]
-            : []),
+          ...(workspaceId ? [workspaceId] : []),
           selection,
           resolved,
           state.revision,
+          ...(teamControl && secret
+            ? [
+                createHmac("sha256", key)
+                  .update(
+                    canonical(["patchbay.catalog-team-credential.v1", secret]),
+                  )
+                  .digest("hex"),
+              ]
+            : []),
         ]),
       ),
     };
@@ -1132,7 +1155,13 @@ export function createCatalogService(
           resolved.credential.type === "none" ||
           resolved.credential.type === "oauth"
             ? resolved.credential
-            : { ...resolved.credential, secret: settings.secret };
+            : {
+                ...resolved.credential,
+                secret: settings.secret,
+                ...(settings.teamControl
+                  ? { teamControl: settings.teamControl }
+                  : {}),
+              };
         const snapshot = {
           origin: settings.origin,
           providerId: settings.providerId,
