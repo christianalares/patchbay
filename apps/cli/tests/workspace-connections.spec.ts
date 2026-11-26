@@ -447,6 +447,159 @@ test("Connection Settings and OAuth keep drafts through refetch and reject stale
   await expect(oauthDraft).toHaveValue(draftJson);
 });
 
+test("Shared Workspace Admins manage Connections and ordinary Members have read access", async ({
+  installation,
+  browser,
+  page,
+}) => {
+  test.setTimeout(60_000);
+  const { url } = installation;
+  const github = await githubFixture(url);
+  const adminContext = await browser.newContext();
+  const memberContext = await browser.newContext();
+  const memberAccount = {
+    id: 789,
+    login: "member",
+    email: "member@example.test",
+  };
+  try {
+    const code = await prepareCollaborativeInstallation(installation, false);
+    await claimPersonalWorkspace(installation, page, github, code);
+    await page.getByRole("link", { name: "Create Shared Workspace" }).click();
+    await page.getByLabel("Workspace name").fill("Role Test Studio");
+    await page.getByRole("button", { name: "Create Shared Workspace" }).click();
+    await expect(
+      page.getByRole("heading", { name: "Role Test Studio", exact: true }),
+    ).toBeVisible();
+    const workspace = page.url();
+
+    const admin = await adminContext.newPage();
+    const member = await memberContext.newPage();
+    await github.intercept(adminContext);
+    await github.intercept(memberContext);
+    await invite(page, admin, friend, "Workspace Admin");
+    await invite(admin, member, memberAccount, "Workspace Member");
+
+    const collection = `${url}/api${new URL(workspace).pathname}/connections`;
+    const headers = browserHeaders(url);
+    const settings = connectionInput(
+      "https://provider.example.test/mcp",
+      "public",
+    );
+    await admin.goto(workspace);
+    await admin.getByRole("link", { name: "Connections", exact: true }).click();
+    await expect(
+      admin.getByRole("link", { name: "Add Connection", exact: true }),
+    ).toBeVisible();
+    const created = await admin.request.post(collection, {
+      headers,
+      data: settings,
+    });
+    expect(created.status()).toBe(201);
+    const { id } = await created.json();
+
+    const details = `${workspace}/connections/${id}`;
+    await admin.goto(`${details}/settings`);
+    await admin
+      .getByLabel("Connection name", { exact: true })
+      .fill("Admin-managed Connection");
+    await admin.getByRole("button", { name: "Save Connection" }).click();
+    await expect(
+      admin.getByRole("heading", {
+        name: "Admin-managed Connection",
+        exact: true,
+      }),
+    ).toBeVisible();
+
+    await member
+      .getByRole("link", { name: "Connections", exact: true })
+      .click();
+    await expect(
+      member.getByRole("link", { name: "Add Connection", exact: true }),
+    ).toHaveCount(0);
+    await member
+      .getByRole("link", { name: /Admin-managed Connection/ })
+      .click();
+    await expect(
+      member.getByRole("heading", {
+        name: "Admin-managed Connection",
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(
+      member.getByRole("link", { name: "Settings", exact: true }),
+    ).toHaveCount(0);
+    await expect(
+      member.getByRole("link", { name: "Authentication", exact: true }),
+    ).toHaveCount(0);
+    await expect(
+      member.getByRole("button", { name: "Refresh tools" }),
+    ).toHaveCount(0);
+
+    const endpoint = `${collection}/${id}`;
+    const observed = await member.request.get(endpoint);
+    expect(observed.status()).toBe(200);
+    const { revision } = await observed.json();
+    for (const request of [
+      member.request.post(collection, {
+        headers,
+        data: { ...settings, name: "Member Connection" },
+      }),
+      member.request.patch(endpoint, {
+        headers,
+        data: { ...settings, revision },
+      }),
+      member.request.delete(endpoint, { headers, data: { revision } }),
+      member.request.post(`${endpoint}/probe`, { headers }),
+      member.request.get(`${endpoint}/oauth`),
+      member.request.post(`${endpoint}/oauth/start`, {
+        headers,
+        data: { revision },
+      }),
+    ]) {
+      const denied = await request;
+      expect(denied.status()).toBe(403);
+      expect(await denied.json()).toMatchObject({
+        error: { code: "FORBIDDEN" },
+      });
+    }
+
+    const stillSaved = await admin.request.get(endpoint);
+    expect(await stillSaved.json()).toMatchObject({
+      name: "Admin-managed Connection",
+      revision,
+    });
+  } finally {
+    await adminContext.close();
+    await memberContext.close();
+    await github.close();
+  }
+
+  async function invite(
+    inviter: Page,
+    invitee: Page,
+    account: typeof friend,
+    role: "Workspace Admin" | "Workspace Member",
+  ) {
+    const workspace = inviter.url();
+    await inviter.getByRole("link", { name: "Invite member" }).click();
+    await inviter.getByLabel("Recipient email").fill(account.email);
+    await inviter.getByRole("radio", { name: role, exact: true }).check();
+    await inviter.getByRole("button", { name: "Create invitation" }).click();
+    const link = inviter.getByRole("textbox", { name: "Invitation link" });
+    await expect(link).toHaveValue(/\/invitations\/[0-9a-f-]{36}$/);
+    github.select(account);
+    await invitee.goto(await link.inputValue());
+    await invitee.getByRole("button", { name: "Continue with GitHub" }).click();
+    await expect(
+      invitee.getByText(`@${account.login}`, { exact: true }),
+    ).toBeVisible();
+    await invitee.getByRole("button", { name: "Accept invitation" }).click();
+    await expect(invitee).toHaveURL(workspace);
+    await expect(invitee.getByText(role, { exact: true })).toBeVisible();
+  }
+});
+
 function browserHeaders(origin: string) {
   return {
     Origin: origin,
@@ -482,40 +635,51 @@ async function openPersonalWorkspace(
   const code = await prepareCollaborativeInstallation(installation);
   const github = await githubFixture(installation.url);
   try {
-    await github.intercept(page.context());
-    const server = installation.launch(
-      [
-        "serve",
-        "--data-dir",
-        installation.dataDir,
-        "--port",
-        String(installation.port),
-        "--origin",
-        installation.url,
-        ...options,
-      ],
-      false,
-      undefined,
-      github.environment,
-    );
-    await server.ready();
-    await page.goto(`${installation.url}/setup`);
-    await page.getByLabel("Setup code").fill(code);
-    await page.getByRole("button", { name: "Continue with GitHub" }).click();
-    await page.waitForURL("**/setup/confirm", { waitUntil: "load" });
-    await page
-      .getByRole("button", { name: "Confirm Installation Operator" })
-      .click();
-    await expect(
-      page.getByRole("heading", { name: "Personal Workspace" }),
-    ).toBeVisible();
+    await claimPersonalWorkspace(installation, page, github, code, options);
   } finally {
     await github.close();
   }
 }
 
+async function claimPersonalWorkspace(
+  installation: Awaited<ReturnType<typeof createInstallation>>,
+  page: Page,
+  github: Awaited<ReturnType<typeof githubFixture>>,
+  code: string,
+  options: string[] = [],
+) {
+  await github.intercept(page.context());
+  const server = installation.launch(
+    [
+      "serve",
+      "--data-dir",
+      installation.dataDir,
+      "--port",
+      String(installation.port),
+      "--origin",
+      installation.url,
+      ...options,
+    ],
+    false,
+    undefined,
+    github.environment,
+  );
+  await server.ready();
+  await page.goto(`${installation.url}/setup`);
+  await page.getByLabel("Setup code").fill(code);
+  await page.getByRole("button", { name: "Continue with GitHub" }).click();
+  await page.waitForURL("**/setup/confirm", { waitUntil: "load" });
+  await page
+    .getByRole("button", { name: "Confirm Installation Operator" })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "Personal Workspace" }),
+  ).toBeVisible();
+}
+
 async function prepareCollaborativeInstallation(
   installation: Awaited<ReturnType<typeof createInstallation>>,
+  enableSignup = true,
 ) {
   const output = join(installation.directory, "setup-code");
   const issued = await installation
@@ -530,18 +694,20 @@ async function prepareCollaborativeInstallation(
     ])
     .result();
   expect(issued.code, issued.stderr).toBe(0);
-  const signup = await installation
-    .launch([
-      "operator",
-      "signup",
-      "--data-dir",
-      installation.dataDir,
-      "--public-signup",
-      "on",
-      "--json",
-    ])
-    .result();
-  expect(signup.code, signup.stderr).toBe(0);
+  if (enableSignup) {
+    const signup = await installation
+      .launch([
+        "operator",
+        "signup",
+        "--data-dir",
+        installation.dataDir,
+        "--public-signup",
+        "on",
+        "--json",
+      ])
+      .result();
+    expect(signup.code, signup.stderr).toBe(0);
+  }
   const code = await readFile(output, "utf8");
   return code.trim();
 }
