@@ -150,11 +150,12 @@ export function createMemberConnectionGrants(
         .where(eq(collaborativeMember.organizationId, organizationId))
         .orderBy(asc(collaborativeUser.email), asc(collaborativeMember.id))
         .all();
-      const tools = connectionGrantInventory(db, connectionId);
+      const { tools, paused } = connectionGrantInventory(db, connectionId);
       return {
+        paused,
         members: rows.map(({ grant, ...member }) => ({
           ...member,
-          grant: summarizeGrant(grant, tools),
+          grant: summarizeGrant(grant, tools, paused),
         })),
         tools: tools.map(summarizeGrantTool),
       };

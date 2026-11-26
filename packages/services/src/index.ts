@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { installationStatusSchema } from "@patchbay/contracts";
 import { OperationError, tryCatch } from "@patchbay/utils";
 import Database from "better-sqlite3";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import { createAccessGroupService } from "./access-groups.js";
 import { createActivityService } from "./activity.js";
@@ -104,7 +104,14 @@ export async function openInstallation(
     if (existing) {
       const [error] = await tryCatch(async () => {
         verifyMigrationHistory(db, migrationsFolder);
-        const saved = db.select().from(installation).get();
+        const saved = db
+          .select({
+            installationId: installation.installationId,
+            createdAt: installation.createdAt,
+            keyVerifier: installation.keyVerifier,
+          })
+          .from(installation)
+          .get();
         verifyInstallationKey(
           key,
           saved?.installationId ?? "",
@@ -116,6 +123,17 @@ export async function openInstallation(
 
       if (error) {
         throw error instanceof OperationError ? error : incompatibleState();
+      }
+      if (options.collaborative) {
+        const modeTable = db.get(
+          sql`SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'collaborative_mode'`,
+        );
+        if (!modeTable || !db.select().from(collaborativeMode).get()) {
+          throw new OperationError(
+            "INSTALLATION_MODE",
+            "This data directory belongs to an Owner installation. Choose a fresh data directory for collaborative setup.",
+          );
+        }
       }
     }
 
@@ -169,12 +187,6 @@ export async function openInstallation(
     const database = sqlite;
     const durableDb = drizzle(database);
     const isCollaborative = !!durableDb.select().from(collaborativeMode).get();
-    if (options.collaborative && !isCollaborative) {
-      throw new OperationError(
-        "INSTALLATION_MODE",
-        "This data directory belongs to an Owner installation. Choose a fresh data directory for collaborative setup.",
-      );
-    }
     const savedEpoch = durableDb
       .select()
       .from(installation)

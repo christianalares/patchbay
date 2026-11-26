@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import {
   authorizeNotionConnection,
   botInstallation,
@@ -19,6 +21,121 @@ import {
   workToken,
 } from "./notion.js";
 import { upstreamOAuthFixture } from "./upstream-oauth.js";
+
+test("rejecting an Owner directory leaves its retained launcher usable", async ({
+  installation,
+}) => {
+  const launcher = process.env.PATCHBAY_PILOT_OWNER_LAUNCHER;
+  test.skip(!launcher, "Requires the retained Owner launcher.");
+  const args = [
+    "serve",
+    "--data-dir",
+    installation.dataDir,
+    "--port",
+    String(installation.port),
+  ];
+  const original = installation.launch(args, false, undefined, {}, launcher);
+  await original.ready();
+  const before = await installation.status();
+  await original.stop();
+  const publication = join(installation.dataDir, "installation-state.json");
+  const marker = await readFile(publication);
+  const rejected = await installation
+    .launch([
+      "operator",
+      "setup",
+      "--data-dir",
+      installation.dataDir,
+      "--output",
+      join(installation.directory, "unexpected-proof"),
+    ])
+    .result();
+  expect(rejected.code).not.toBe(0);
+  expect(rejected.stderr).toContain("Owner installation");
+  expect(await readFile(publication)).toEqual(marker);
+  const reopened = installation.launch(args, false, undefined, {}, launcher);
+  await reopened.ready();
+  expect(await installation.status()).toEqual(before);
+  await reopened.stop();
+  const upgraded = installation.serve();
+  await upgraded.ready();
+  expect(await installation.status()).toEqual(before);
+});
+
+test("a stale Shared OAuth screen cannot reconnect or disconnect after an account switch", async ({
+  browser,
+  context,
+  page,
+  installation,
+}) => {
+  const delegated = await upstreamOAuthFixture(true, "https://mcp.notion.com");
+  delegated.controls.scope = "default";
+  delegated.controls.resource = `${delegated.origin}/mcp`;
+  const app = await botInstallation(installation, delegated);
+  const friendContext = await browser.newContext();
+  try {
+    await app.claim(page);
+    const studio = await createSharedWorkspace(page, "Studio");
+    const member = await friendContext.newPage();
+    await app.invite(page, member, studio, friend, "Workspace Admin");
+    await page.goto(installation.url + studio);
+    const id = await authorizeNotionConnection(page, studio, delegated);
+    const detail = `${installation.url}${studio}/connections/${id}`;
+    const oauth = `${detail}/authentication`;
+    const staleDisconnect = await context.newPage();
+    await page.goto(oauth);
+    await staleDisconnect.goto(oauth);
+    const authorize = page.getByRole("button", { name: "Sign in to Notion" });
+    const disconnect = staleDisconnect.getByRole("button", {
+      name: "Disconnect locally",
+    });
+    await expect(authorize).toBeEnabled();
+    await expect(disconnect).toBeEnabled();
+    const api = `${installation.url}/api${studio}/connections/${id}`;
+    const before = await (await member.request.get(api)).json();
+    const flowCookies = async () =>
+      (await context.cookies()).filter(({ name }) =>
+        name.startsWith("patchbay-upstream-"),
+      );
+    await context.clearCookies();
+    const newLogin = await context.newPage();
+    app.github.select(friend);
+    await newLogin.goto(`${installation.url}/login`);
+    await newLogin.getByRole("button", { name: "Sign in with GitHub" }).click();
+    await expect(
+      newLogin.getByText(friend.email, { exact: true }),
+    ).toBeVisible();
+    await newLogin.goto(oauth);
+    await expect(
+      newLogin.getByRole("button", { name: "Disconnect locally" }),
+    ).toBeEnabled();
+    const cookies = await flowCookies();
+    const providerTraffic = delegated.traffic.length;
+    const startResponse = page.waitForResponse(
+      (response) => response.url() === `${api}/oauth/start`,
+    );
+    await authorize.click();
+    const start = await startResponse;
+    const disconnectResponse = staleDisconnect.waitForResponse(
+      (response) => response.url() === `${api}/oauth/disconnect`,
+    );
+    await disconnect.click();
+    const disconnected = await disconnectResponse;
+    expect([start.ok(), disconnected.ok()]).toEqual([false, false]);
+    for (const response of [start, disconnected]) {
+      expect(await response.json()).toMatchObject({
+        error: { code: "WORKSPACE_UNAVAILABLE" },
+      });
+    }
+    expect(await flowCookies()).toEqual(cookies);
+    expect(delegated.traffic.length).toBe(providerTraffic);
+    expect(await (await newLogin.request.get(api)).json()).toEqual(before);
+  } finally {
+    await friendContext.close();
+    await app.close();
+    await delegated.close();
+  }
+});
 
 test("removing a member immediately withdraws their Shared Workspace access", async ({
   browser,
@@ -170,6 +287,27 @@ test("offboarding pauses supplied static credentials and preserves attested team
     const { members } = await (
       await page.request.get(`${root}/members`)
     ).json();
+    await page.goto(installation.url + workspace);
+    await createBot(page, "Studio Bot");
+    const access = `${installation.url}${workspace}/connections/${ambiguous}/access`;
+    await page.goto(access);
+    const ownerGrant = page
+      .getByRole("table", { name: "Member Connection Grants" })
+      .getByRole("row", { name: /octocat/ });
+    const botGrant = page
+      .getByRole("table", { name: "Bot Connection Grants" })
+      .getByRole("row", { name: /Studio Bot/ });
+    await ownerGrant.getByRole("button", { name: "Edit grant" }).click();
+    await page.getByRole("radio", { name: "All tools", exact: true }).check();
+    await page.getByRole("button", { name: "Save grant" }).click();
+    await expect(ownerGrant).toContainText("All tools");
+    await setBotGrant(page, "Studio Bot", "All tools");
+    const counts = [ownerGrant, botGrant].map((row) =>
+      row.getByRole("cell").nth(2),
+    );
+    for (const count of counts) {
+      await expect(count).toHaveText(/^[1-9]\d*$/);
+    }
     const departing = members.find(
       (entry: { name: string }) => entry.name === friend.login,
     );
@@ -192,6 +330,37 @@ test("offboarding pauses supplied static credentials and preserves attested team
       error: { code: "WORKSPACE_CONNECTION_PAUSED" },
     });
     expect(app.upstream.calls).toEqual([]);
+    await page.goto(access);
+    for (const row of [ownerGrant, botGrant]) {
+      await expect(row).toContainText("All tools");
+      await expect(row.getByRole("cell").nth(2)).toHaveText("0");
+      await expect(
+        row.getByRole("button", { name: "Edit grant" }),
+      ).toBeEnabled();
+    }
+    await expect(
+      page.getByText("Connection paused. Saved grants remain editable."),
+    ).toHaveCount(2);
+    const paused = await (
+      await page.request.get(`${root}/connections/${ambiguous}`)
+    ).json();
+    const repaired = await page.request.patch(
+      `${root}/connections/${ambiguous}`,
+      {
+        ...request,
+        data: {
+          ...rebind,
+          revision: paused.revision,
+          credential: { type: "bearer", secret: "replacement-token" },
+        },
+      },
+    );
+    expect(repaired.status(), await repaired.text()).toBe(200);
+    await app.probe(page, workspace, ambiguous);
+    await page.goto(access);
+    for (const count of counts) {
+      await expect(count).toHaveText(/^[1-9]\d*$/);
+    }
     await app.probe(page, workspace, teamId);
     expect(
       app.upstream.calls.some(

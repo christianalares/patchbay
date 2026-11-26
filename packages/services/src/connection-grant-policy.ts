@@ -3,7 +3,12 @@ import type { connectionGrantPolicySchema } from "@patchbay/contracts";
 import { OperationError } from "@patchbay/utils";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
-import { connectionTool, type memberConnectionGrant } from "./schema.js";
+import {
+  connection,
+  connectionTool,
+  type memberConnectionGrant,
+} from "./schema.js";
+import { workspaceConnectionIsPaused } from "./shared-connection-credentials.js";
 import {
   effectiveClassification,
   effectiveToolPolicy,
@@ -88,12 +93,24 @@ export function connectionGrantInventory(
   db: BetterSQLite3Database,
   connectionId: string,
 ) {
-  return db
+  const saved = db
+    .select()
+    .from(connection)
+    .where(eq(connection.id, connectionId))
+    .get();
+  if (!saved) {
+    throw new OperationError(
+      "CONNECTION_UNAVAILABLE",
+      "Connection not found in this Workspace.",
+    );
+  }
+  const tools = db
     .select()
     .from(connectionTool)
     .where(eq(connectionTool.connectionId, connectionId))
     .orderBy(asc(connectionTool.name))
     .all();
+  return { tools, paused: workspaceConnectionIsPaused(db, saved) };
 }
 
 export function summarizeGrantTool(tool: ObservedTool) {
@@ -104,14 +121,17 @@ export function summarizeGrantTool(tool: ObservedTool) {
 export function summarizeGrant(
   grant: GrantPolicy | null,
   tools: ObservedTool[],
+  paused: boolean,
 ) {
   if (!grant) {
     return null;
   }
-  const allowed = tools.filter((tool) => {
-    return effectiveToolPolicy(grant.mode, tool, grant.selections[tool.id])
-      .allowed;
-  });
+  const allowedCount = paused
+    ? 0
+    : tools.filter((tool) => {
+        return effectiveToolPolicy(grant.mode, tool, grant.selections[tool.id])
+          .allowed;
+      }).length;
   const selections = tools.flatMap((tool) => {
     const selection = grant.selections[tool.id];
     return selection
@@ -121,7 +141,7 @@ export function summarizeGrant(
   return {
     mode: grant.mode,
     revision: grant.revision,
-    allowedCount: allowed.length,
+    allowedCount,
     reviewRequired:
       grant.mode === "selected"
         ? selections.some((selection) => !selection.current)

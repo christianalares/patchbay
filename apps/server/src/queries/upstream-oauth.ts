@@ -28,7 +28,7 @@ export function preview(
         `/attempts/${encodeURIComponent(attemptId)}`,
         upstreamOAuthPreviewSchema,
         undefined,
-        scope?.workspaceId,
+        scope,
       );
     },
   });
@@ -51,7 +51,7 @@ export function guidance(id = "", scope?: ConnectionWorkspace) {
         "/guidance",
         upstreamOAuthGuidanceStatusSchema,
         undefined,
-        scope?.workspaceId,
+        scope,
       );
     },
   });

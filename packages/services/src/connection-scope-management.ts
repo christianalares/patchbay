@@ -47,6 +47,7 @@ import {
   workspaceCredentialProvenance,
 } from "./shared-connection-credentials.js";
 import { prepareTools } from "./tool-preparation.js";
+import { assertWorkspaceConnectionNetwork } from "./workspace-connection-network.js";
 
 type Saved = typeof connection.$inferSelect;
 export function createConnectionScopeManagement<T>(
@@ -317,6 +318,7 @@ export function createConnectionScopeManagement<T>(
         };
 
         if (workspaceConnectionIsPaused(db, saved)) {
+          assertWorkspaceConnectionNetwork(saved.workspaceId, saved, true);
           if (
             replacement.credentialType !== old.credentialType ||
             replacement.headerName !== old.headerName

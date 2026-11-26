@@ -105,11 +105,12 @@ export function createBotConnectionGrants(
         .where(eq(bot.workspaceId, workspaceId))
         .orderBy(asc(bot.name), asc(bot.id))
         .all();
-      const tools = connectionGrantInventory(db, connectionId);
+      const { tools, paused } = connectionGrantInventory(db, connectionId);
       return {
+        paused,
         bots: rows.map(({ grant, ...bot }) => ({
           ...bot,
-          grant: summarizeGrant(grant, tools),
+          grant: summarizeGrant(grant, tools, paused),
         })),
         tools: tools.map(summarizeGrantTool),
       };

@@ -34,7 +34,11 @@ type Subject = {
   details?: string;
   grant: Grant;
 };
-type Matrix = { subjects: Subject[]; tools: MemberMatrix["tools"] };
+type Matrix = {
+  subjects: Subject[];
+  tools: MemberMatrix["tools"];
+  paused: boolean;
+};
 type MatrixQuery = Pick<
   UseQueryResult<Matrix>,
   "data" | "isPending" | "error" | "refetch"
@@ -57,12 +61,13 @@ export function MemberConnectionAccess({
 }) {
   const matrixQuery = useQuery({
     ...queryOptions.memberConnectionGrants.matrix(connectionId, scope),
-    select: ({ members, tools }): Matrix => ({
+    select: ({ members, tools, paused }): Matrix => ({
       subjects: members.map(({ role, ...member }) => ({
         ...member,
         details: `${member.email} · ${workspaceRoleLabels[role]}`,
       })),
       tools,
+      paused,
     }),
   });
   const saveGrantMutation = useMutation(
@@ -103,7 +108,11 @@ export function BotConnectionAccess({
 }) {
   const matrixQuery = useQuery({
     ...queryOptions.botConnectionGrants.matrix(connectionId, scope),
-    select: ({ bots, tools }): Matrix => ({ subjects: bots, tools }),
+    select: ({ bots, tools, paused }): Matrix => ({
+      subjects: bots,
+      tools,
+      paused,
+    }),
   });
   const saveGrantMutation = useMutation(
     mutationOptions.botConnectionGrants.save(scope),
@@ -188,7 +197,7 @@ function ConnectionAccessMatrix({
       />
     );
   }
-  const { subjects, tools } = query.data;
+  const { subjects, tools, paused } = query.data;
   const formId = `${subjectType.toLowerCase()}-connection-grant`;
   const target = draft && {
     connectionId,
@@ -198,6 +207,11 @@ function ConnectionAccessMatrix({
   return (
     <section aria-label={`${subjectType} access`} className="space-y-4">
       <h2 className="font-semibold">{subjectType} access</h2>
+      {paused && (
+        <p className="text-sm text-muted-foreground">
+          Connection paused. Saved grants remain editable.
+        </p>
+      )}
       {query.error && <p role="alert">{query.error.message}</p>}
       {subjectType === "Bot" && !subjects.length ? (
         <p className="text-sm text-muted-foreground">

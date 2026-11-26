@@ -26,7 +26,7 @@ export function start(scope?: ConnectionWorkspace) {
         "/start",
         upstreamOAuthStartReceiptSchema,
         input,
-        scope?.workspaceId,
+        scope,
       );
     },
   });
@@ -43,7 +43,7 @@ export function confirm(scope?: ConnectionWorkspace) {
         "/confirm",
         upstreamOAuthConfirmReceiptSchema,
         input,
-        scope?.workspaceId,
+        scope,
       );
     },
   });
@@ -58,7 +58,7 @@ export function cancel(scope?: ConnectionWorkspace) {
         upstreamOAuthCancelReceiptSchema,
 
         input,
-        scope?.workspaceId,
+        scope,
       );
     },
   });
@@ -72,7 +72,7 @@ export function disconnect(scope?: ConnectionWorkspace) {
         "/disconnect",
         upstreamOAuthDisconnectReceiptSchema,
         input,
-        scope?.workspaceId,
+        scope,
       );
     },
   });
@@ -91,7 +91,7 @@ export function guidance(scope?: ConnectionWorkspace) {
         "/guidance",
         upstreamOAuthGuidanceReceiptSchema,
         input,
-        scope?.workspaceId,
+        scope,
       );
     },
   });

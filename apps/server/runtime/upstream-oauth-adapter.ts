@@ -29,6 +29,7 @@ export function createUpstreamOAuthAdapter(
     headers: Headers,
     workspaceId: string | undefined,
     mutation: boolean,
+    expectedPersonalId?: string,
   ) {
     if ("owner" in access) {
       return access.owner.authorizeUpstream(headers, mutation);
@@ -36,7 +37,11 @@ export function createUpstreamOAuthAdapter(
     if (mutation) {
       assertCollaborativeMutation(headers, access.origin);
     }
-    return access.identity.connectionAuthority(workspaceId ?? "", headers);
+    return access.identity.connectionAuthority(
+      workspaceId ?? "",
+      headers,
+      expectedPersonalId,
+    );
   }
 
   async function authorizeManagement(
@@ -51,7 +56,12 @@ export function createUpstreamOAuthAdapter(
       );
       return authority;
     }
-    return authorize(headers, workspaceId, mutation);
+    return authorize(
+      headers,
+      workspaceId,
+      mutation,
+      personalWorkspace(headers),
+    );
   }
 
   function requestOrigin(headers: Headers) {
@@ -126,6 +136,7 @@ export function createUpstreamOAuthAdapter(
       c.req.raw.headers,
       c.req.param("workspaceId"),
       false,
+      personalWorkspace(c.req.raw.headers),
     );
     return c.json(
       lifecycle.preview(
@@ -165,6 +176,7 @@ export function createUpstreamOAuthAdapter(
         c.req.raw.headers,
         c.req.param("workspaceId"),
         true,
+        personalWorkspace(c.req.raw.headers),
       );
       if (operation === "start") {
         const result = await lifecycle.start(authority, origin, dev, data);
@@ -214,6 +226,11 @@ export function createUpstreamOAuthAdapter(
   });
   return app;
 }
+
+function personalWorkspace(headers: Headers) {
+  return headers.get("X-Patchbay-Personal-Workspace") ?? undefined;
+}
+
 async function jsonInput(request: Request) {
   const [error, input] = await tryCatch((): Promise<unknown> => {
     return request.json();

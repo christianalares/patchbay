@@ -1,6 +1,7 @@
 import { failureSchema } from "@patchbay/contracts";
 import { tryCatch } from "@patchbay/utils";
 import type { z } from "zod";
+import type { ConnectionWorkspace } from "./connection-workspace";
 import { OwnerRequestError } from "./owner-client";
 
 export async function upstreamOAuthRequest<T>(
@@ -8,10 +9,10 @@ export async function upstreamOAuthRequest<T>(
   path: string,
   schema: z.ZodType<T>,
   input?: unknown,
-  workspaceId?: string,
+  scope?: ConnectionWorkspace,
 ) {
-  const api = workspaceId
-    ? `/api/workspaces/${encodeURIComponent(workspaceId)}`
+  const api = scope
+    ? `/api/workspaces/${encodeURIComponent(scope.workspaceId)}`
     : "/api/management/v1";
   const response = await fetch(
     `${api}/connections/${encodeURIComponent(id)}/oauth${path}`,
@@ -20,6 +21,7 @@ export async function upstreamOAuthRequest<T>(
       headers: {
         "Content-Type": "application/json",
         "X-Patchbay-Request": "1",
+        ...(scope && { "X-Patchbay-Personal-Workspace": scope.personalId }),
       },
       ...(input === undefined ? {} : { body: JSON.stringify(input) }),
     },
