@@ -2,10 +2,12 @@ import {
   type oauthClientIdSchema,
   oauthClientReceiptSchema,
   type oauthClientRegistrationSchema,
+  type personalClientRevokeSchema,
 } from "@patchbay/contracts";
 import { tryCatch } from "@patchbay/utils";
 import { mutationOptions } from "@tanstack/react-query";
 import { unwrapOwnerResult } from "../lib/owner-client";
+import { unwrapRequestResult } from "../lib/request-result";
 import { queryOptions } from "../queries";
 import { serverFns } from "../server-fns";
 export function register() {
@@ -55,6 +57,23 @@ export function removeRegistration() {
     onSuccess: async (_data, _input, _result, context) => {
       await context.client.invalidateQueries(
         queryOptions.consumer.registrations(),
+      );
+    },
+  });
+}
+
+export function revokePersonalAuthorization(personalId: string) {
+  return mutationOptions({
+    mutationFn: async (input: typeof personalClientRevokeSchema._input) => {
+      const result = await serverFns.consumer.revokePersonalAuthorization({
+        data: input,
+        headers: { "X-Patchbay-Request": "1" },
+      });
+      return unwrapRequestResult(result);
+    },
+    onSuccess: (_data, _input, _result, context) => {
+      return context.client.invalidateQueries(
+        queryOptions.consumer.personalAuthorizations(personalId),
       );
     },
   });

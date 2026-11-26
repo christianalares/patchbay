@@ -1,6 +1,8 @@
 import type { HttpBindings } from "@hono/node-server";
 import { getConnInfo } from "@hono/node-server/conninfo";
 import {
+  consumerInteractionIdSchema,
+  consumerInteractionPath,
   githubAuthorizationSchema,
   type OperatorProofPurpose,
   workspaceInvitationIdSchema,
@@ -131,6 +133,22 @@ export function createCollaborativeAdapter(
         ? new URL(location, origin)
         : null;
     const headers = cookies(response);
+    if (
+      destination?.origin === origin.origin &&
+      destination.pathname.startsWith("/oauth/interaction/")
+    ) {
+      const interaction = consumerInteractionIdSchema.safeParse(
+        destination.pathname.slice("/oauth/interaction/".length),
+      );
+      if (interaction.success) {
+        const path = consumerInteractionPath(interaction.data);
+        headers.set(
+          "Location",
+          destination.search ? `${path}?github=failed` : path,
+        );
+        return new Response(null, { status: 303, headers });
+      }
+    }
     if (
       destination?.origin === origin.origin &&
       destination.pathname.startsWith("/invitations/")

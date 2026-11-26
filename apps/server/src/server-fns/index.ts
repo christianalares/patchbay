@@ -45,6 +45,7 @@ import {
   operatorSetupSchema,
   ownerChangeSchema,
   ownerLoginSchema,
+  personalClientRevokeSchema,
   restoreReviewFormSchema,
   restoreReviewSchema,
   slackCliSelectionSchema,
@@ -58,6 +59,7 @@ import {
   upstreamOAuthConfigureSchema,
   upstreamOAuthFormSchema,
   workspaceCreateSchema,
+  workspaceIdSchema,
   workspaceInvitationAcceptSchema,
   workspaceInvitationCreateSchema,
   workspaceInvitationFormSchema,
@@ -142,6 +144,8 @@ export const inputValidators = {
   consumer: {
     register: oauthClientRegistrationSchema,
     removeRegistration: oauthClientIdSchema,
+    personalAuthorizations: workspaceIdSchema,
+    revokePersonalAuthorization: personalClientRevokeSchema,
   },
   accessGroups: {
     revokeAuthorization: clientAuthorizationRevokeSchema,

@@ -6,7 +6,7 @@ import type {
   DBAdapter,
   DBTransactionAdapter,
 } from "better-auth";
-import { sql } from "drizzle-orm";
+import { and, eq, gt, sql } from "drizzle-orm";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import {
   collaborativeAccount,
@@ -106,16 +106,38 @@ export function createCollaborativeAuthDatabase(db: BetterSQLite3Database) {
     };
   }
 
+  function assertOutsideOtherTransaction() {
+    // Synchronous provider handoff checks must see committed Workspace state.
+    if (pendingTransaction && !transactionScope.getStore()?.active) {
+      throw new OperationError(
+        "SERVER_BUSY",
+        "Workspace access is changing. Retry shortly.",
+      );
+    }
+  }
+
   return {
     adapter,
     serialize,
     transaction,
-    assertOutsideOtherTransaction() {
-      // Synchronous provider handoff checks must see committed Workspace state.
-      if (pendingTransaction && !transactionScope.getStore()?.active) {
+    assertOutsideOtherTransaction,
+    assertActiveSession(userId: string, sessionId: string) {
+      assertOutsideOtherTransaction();
+      const current = db
+        .select({ id: collaborativeSession.id })
+        .from(collaborativeSession)
+        .where(
+          and(
+            eq(collaborativeSession.id, sessionId),
+            eq(collaborativeSession.userId, userId),
+            gt(collaborativeSession.expiresAt, new Date()),
+          ),
+        )
+        .get();
+      if (!current) {
         throw new OperationError(
-          "SERVER_BUSY",
-          "Workspace access is changing. Retry shortly.",
+          "UNAUTHORIZED",
+          "Sign in with GitHub to continue.",
         );
       }
     },

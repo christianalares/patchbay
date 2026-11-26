@@ -47,3 +47,13 @@ export const consumerToolDefinitions = [
     inputSchema: z.toJSONSchema(toolSearchSchema),
   },
 ];
+
+export const personalToolDefinitions = consumerToolDefinitions.map((tool) => {
+  return tool.name === "patchbay.search"
+    ? {
+        ...tool,
+        description:
+          "Search current Personal Workspace tools without loading their schemas. Empty query browses the permitted inventory. Cursors bind this search and authorization.",
+      }
+    : tool;
+});

@@ -32,10 +32,10 @@ export function readCollaborativeConfiguration(
       "Configure the dashboard origin with --origin or PATCHBAY_ORIGIN. Use HTTPS or a loopback HTTP development address.",
     );
   }
-  if (config.publicIngress || config.devConsumerOAuth) {
+  if (config.publicIngress) {
     throw new OperationError(
       "CONFIG_INVALID",
-      "The collaborative installation has no consumer listener.",
+      "The restricted Access Group ingress requires an Owner installation.",
     );
   }
 

@@ -14,7 +14,7 @@ import {
   toolTargetSchema as targetSchema,
 } from "@patchbay/contracts";
 import { isOperationError, OperationError, tryCatch } from "@patchbay/utils";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import { z } from "zod";
 import { pruneActivity } from "./activity.js";
@@ -52,6 +52,8 @@ import {
   savedToolPolicy,
 } from "./tool-policy.js";
 import { prepareOpenapi, validateToolValue } from "./tool-preparation.js";
+import type { createUserClientAuthorizations } from "./user-client-authorizations.js";
+import { assertWorkspaceConnectionNetwork } from "./workspace-connection-network.js";
 
 export type ConsumerToolAuthority = {
   authorizationId: string;
@@ -88,6 +90,7 @@ export function createConsumerToolService(
   key: Buffer,
   installationId: string,
   consumer: ReturnType<typeof createConsumerService>,
+  userClients: ReturnType<typeof createUserClientAuthorizations> | null,
   upstreamOAuth: ReturnType<
     typeof import("./upstream-oauth.js").createUpstreamOAuthService
   >,
@@ -98,13 +101,23 @@ export function createConsumerToolService(
   const secrets = connectionSecretStore(key, installationId);
   const shortcuts = createConnectionShortcuts(db, key, installationId);
   function authority(context: ConsumerToolAuthority) {
-    const saved = consumer.binding(context.authorizationId);
+    const saved = userClients
+      ? userClients.binding(context.authorizationId)
+      : consumer.binding(context.authorizationId);
     if (
       !saved ||
       saved.clientId !== context.clientId ||
       saved.resource !== context.resource ||
+      !Number.isFinite(context.expiresAt) ||
       context.expiresAt * 1000 <= Date.now()
     ) {
+      throw toolUnavailable();
+    }
+    return saved;
+  }
+  function groupAuthority(context: ConsumerToolAuthority) {
+    const saved = authority(context);
+    if (!("groupId" in saved)) {
       throw toolUnavailable();
     }
     return saved;
@@ -116,21 +129,36 @@ export function createConsumerToolService(
     requireDefinition = true,
   ) {
     const authorization = authority(context);
-    const grant = db
-      .select()
-      .from(accessGroupGrant)
-      .where(
-        and(
-          eq(accessGroupGrant.groupId, authorization.groupId),
-          eq(accessGroupGrant.connectionId, connectionId),
-        ),
-      )
-      .get();
+    const groupId = "groupId" in authorization ? authorization.groupId : null;
+    const workspaceId =
+      "workspaceId" in authorization ? authorization.workspaceId : null;
+    const grant = groupId
+      ? db
+          .select()
+          .from(accessGroupGrant)
+          .where(
+            and(
+              eq(accessGroupGrant.groupId, groupId),
+              eq(accessGroupGrant.connectionId, connectionId),
+            ),
+          )
+          .get()
+      : undefined;
     const saved = db
       .select()
       .from(connection)
-      .where(eq(connection.id, connectionId))
+      .where(
+        and(
+          eq(connection.id, connectionId),
+          workspaceId === null
+            ? isNull(connection.workspaceId)
+            : eq(connection.workspaceId, workspaceId),
+        ),
+      )
       .get();
+    if (!saved || (groupId && !grant)) {
+      throw toolUnavailable();
+    }
     const tool = toolId
       ? db
           .select()
@@ -143,23 +171,20 @@ export function createConsumerToolService(
           )
           .get()
       : undefined;
+    const mode = grant?.mode ?? "all";
+    const policy =
+      groupId && tool ? savedToolPolicy(db, groupId, tool.id) : undefined;
     if (
-      !grant ||
-      (tool &&
-        (savedToolPolicy(db, authorization.groupId, tool.id)?.blocked ||
-          ((requireDefinition || grant.mode !== "all") &&
-            !effectiveToolPolicy(
-              grant.mode,
-              tool,
-              savedToolPolicy(db, authorization.groupId, tool.id),
-            ).allowed))) ||
-      !saved ||
-      (toolId &&
-        (!tool || (requireDefinition && (!tool.available || !tool.definition))))
+      toolId &&
+      (!tool ||
+        policy?.blocked ||
+        ((requireDefinition || mode !== "all") &&
+          !effectiveToolPolicy(mode, tool, policy).allowed))
     ) {
       throw toolUnavailable();
     }
     restoreConnectionGate(db, connectionId);
+    assertWorkspaceConnectionNetwork(workspaceId, saved);
     if (saved.credentialStatus !== "ready") {
       throw new OperationError(
         "CONNECTION_REAUTH_REQUIRED",
@@ -169,8 +194,10 @@ export function createConsumerToolService(
     return {
       saved,
       tool,
-      grant,
-      policyRevision: consumer.currentGroup(authorization.groupId)?.revision,
+      mode,
+      policyRevision: groupId
+        ? consumer.currentGroup(groupId)?.revision
+        : undefined,
     };
   }
   async function persistCredentialRejection(
@@ -313,35 +340,44 @@ export function createConsumerToolService(
       }
       const args = parsed.data;
       const auth = authority(context);
+      const groupId = "groupId" in auth ? auth.groupId : null;
       const bootstrap =
+        !!groupId &&
         !args.connectionId &&
         args.query?.trim().toLowerCase() ===
           shortcutBootstrapQuery.toLowerCase();
       const builtInOnly =
-        bootstrap || args.connectionId === builtInPatchbayConnection.id;
-      const grants = builtInOnly
+        !!groupId &&
+        (bootstrap || args.connectionId === builtInPatchbayConnection.id);
+      const connections = builtInOnly
         ? []
-        : db
-            .select()
-            .from(accessGroupGrant)
-            .where(eq(accessGroupGrant.groupId, auth.groupId))
-            .all();
+        : "workspaceId" in auth
+          ? db
+              .select({ id: connection.id })
+              .from(connection)
+              .where(eq(connection.workspaceId, auth.workspaceId))
+              .all()
+          : db
+              .select({ id: accessGroupGrant.connectionId })
+              .from(accessGroupGrant)
+              .where(eq(accessGroupGrant.groupId, auth.groupId))
+              .all();
       if (
         !builtInOnly &&
         args.connectionId &&
-        !grants.some((grant) => grant.connectionId === args.connectionId)
+        !connections.some(({ id }) => id === args.connectionId)
       ) {
         throw toolUnavailable();
       }
-      const discoveredGrants: typeof grants = [];
+      const discoveredIds: string[] = [];
       let rejectedCredential: Error | undefined;
-      for (const grant of grants) {
-        if (args.connectionId && args.connectionId !== grant.connectionId) {
+      for (const { id } of connections) {
+        if (args.connectionId && args.connectionId !== id) {
           continue;
         }
 
         const [error] = await tryCatch(() => {
-          return refresh(context, grant.connectionId, signal);
+          return refresh(context, id, signal);
         });
         if (error) {
           if (
@@ -354,14 +390,14 @@ export function createConsumerToolService(
           rejectedCredential ??= error;
           continue;
         }
-        discoveredGrants.push(grant);
+        discoveredIds.push(id);
       }
-      if (discoveredGrants.length === 0 && rejectedCredential) {
+      if (discoveredIds.length === 0 && rejectedCredential) {
         throw rejectedCredential;
       }
       authority(context);
       const builtInItems =
-        args.connectionId && !builtInOnly
+        !groupId || (args.connectionId && !builtInOnly)
           ? []
           : shortcutTools.map(
               ({
@@ -379,11 +415,8 @@ export function createConsumerToolService(
                 };
               },
             );
-      const externalItems = discoveredGrants.flatMap((grant) => {
-        const { saved, grant: currentGrant } = permitted(
-          context,
-          grant.connectionId,
-        );
+      const externalItems = discoveredIds.flatMap((id) => {
+        const { saved, mode } = permitted(context, id);
         return db
           .select()
           .from(connectionTool)
@@ -391,9 +424,9 @@ export function createConsumerToolService(
           .all()
           .filter((tool) => {
             return effectiveToolPolicy(
-              currentGrant.mode,
+              mode,
               tool,
-              savedToolPolicy(db, auth.groupId, tool.id),
+              groupId ? savedToolPolicy(db, groupId, tool.id) : undefined,
             ).allowed;
           })
           .map((tool) => {
@@ -437,7 +470,7 @@ export function createConsumerToolService(
             a.toolId.localeCompare(b.toolId)
           );
         });
-      const group = consumer.currentGroup(auth.groupId);
+      const group = groupId ? consumer.currentGroup(groupId) : undefined;
       const binding = JSON.stringify([
         context.authorizationId,
         context.resource,
@@ -445,8 +478,8 @@ export function createConsumerToolService(
         args.query ?? "",
         args.connectionId ?? null,
         args.limit,
-        discoveredGrants.map((grant) => {
-          const saved = permitted(context, grant.connectionId).saved;
+        discoveredIds.map((id) => {
+          const saved = permitted(context, id).saved;
           return [
             saved.id,
             saved.revision,
@@ -527,7 +560,7 @@ export function createConsumerToolService(
       }
       const { connectionId, toolId } = parsed.data;
       if (connectionId === builtInPatchbayConnection.id) {
-        authority(context);
+        groupAuthority(context);
         const tool = shortcutTools.find((item) => item.toolId === toolId);
         if (!tool) {
           throw toolUnavailable();
@@ -583,7 +616,7 @@ export function createConsumerToolService(
       const args = parsed.data;
       if (args.connectionId === builtInPatchbayConnection.id) {
         const value = await consumer.coordinator.run(() => {
-          const authorization = authority(context);
+          const authorization = groupAuthority(context);
           assertLive();
           const tool = shortcutTools.find(
             (item) => item.toolId === args.toolId,
@@ -748,6 +781,22 @@ export function createConsumerToolService(
       return { kind: "upstream" as const, value: result };
     },
   };
+  function runCall(
+    context: ConsumerToolAuthority,
+    input: unknown,
+    signal: AbortSignal,
+  ) {
+    return execution.run(context.authorizationId, signal, (live) => {
+      return operations.call(
+        context,
+        input,
+        live.signal,
+        live.deadline,
+        live.assertCurrent,
+        live.markDispatched,
+      );
+    });
+  }
   return {
     assertAuthority: authority,
     closeAdmission: execution.closeAdmission,
@@ -778,9 +827,13 @@ export function createConsumerToolService(
       signal: AbortSignal,
       clientMetadata: z.input<typeof activityClientMetadataSchema> = {},
     ) {
+      if (userClients) {
+        authority(context);
+        return runCall(context, input, signal);
+      }
       const releaseCompletion = work.reserveCompletion();
       try {
-        const authorization = authority(context);
+        const authorization = groupAuthority(context);
         const client = activityClientMetadataSchema.parse(clientMetadata);
         const target = z
           .object({ connectionId: z.uuid(), toolId: z.uuid() })
@@ -802,16 +855,7 @@ export function createConsumerToolService(
           consumer.currentGroup(authorization.groupId)?.name ?? null;
         const startedAt = Date.now();
         const [error, result] = await tryCatch(() => {
-          return execution.run(context.authorizationId, signal, (live) => {
-            return operations.call(
-              context,
-              input,
-              live.signal,
-              live.deadline,
-              live.assertCurrent,
-              live.markDispatched,
-            );
-          });
+          return runCall(context, input, signal);
         });
         const code =
           error && isOperationError(error)

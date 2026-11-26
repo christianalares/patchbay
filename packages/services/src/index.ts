@@ -14,6 +14,7 @@ import { backupOrigin, createBackupService } from "./backup.js";
 import { createBackupFence } from "./backup-fence.js";
 import { createCatalogService } from "./catalog.js";
 import { createCollaborativeAuthentication } from "./collaborative-auth.js";
+import { createCollaborativeAuthDatabase } from "./collaborative-auth-database.js";
 import { collaborativeMode } from "./collaborative-schema.js";
 import { createConnectionService } from "./connections.js";
 import { createConsumerService } from "./consumer.js";
@@ -50,6 +51,7 @@ import { createSlackLoginService } from "./slack-login.js";
 import { prepareStorage } from "./storage.js";
 import { createToolPolicyService } from "./tool-policies.js";
 import { createUpstreamOAuthService } from "./upstream-oauth.js";
+import { createUserClientAuthorizations } from "./user-client-authorizations.js";
 
 export async function openInstallation(
   directory: string,
@@ -195,6 +197,9 @@ export async function openInstallation(
           ownerService.reserveAttempt,
         )
       : null;
+    const collaborativeDatabase = isCollaborative
+      ? createCollaborativeAuthDatabase(durableDb)
+      : null;
     const backup = createBackupService(database, dataDir, {
       pause: work.pause,
       owner: ownerService,
@@ -206,7 +211,19 @@ export async function openInstallation(
       status.installationId,
       ownerService,
       work,
+      collaborativeDatabase?.assertOutsideOtherTransaction,
     );
+    const userClients = collaborativeDatabase
+      ? createUserClientAuthorizations(
+          durableDb,
+          key,
+          status.installationId,
+          authorityEpoch,
+          consumer,
+          work,
+          collaborativeDatabase,
+        )
+      : null;
     const upstreamOAuth = createUpstreamOAuthService(
       durableDb,
       key,
@@ -248,7 +265,7 @@ export async function openInstallation(
         clientId: string;
         clientSecret: string;
       }) {
-        if (!operatorSetup) {
+        if (!operatorSetup || !collaborativeDatabase) {
           throw new OperationError(
             "INSTALLATION_MODE",
             "Select collaborative mode with local operator setup.",
@@ -260,6 +277,7 @@ export async function openInstallation(
           status.installationId,
           authorityEpoch,
           operatorSetup,
+          collaborativeDatabase,
           config,
         );
       },
@@ -293,12 +311,14 @@ export async function openInstallation(
         consumer.coordinator,
       ),
       consumer,
+      userClients,
       toolPolicies: createToolPolicyService(durableDb, consumer.coordinator),
       tools: createConsumerToolService(
         durableDb,
         key,
         status.installationId,
         consumer,
+        userClients,
         upstreamOAuth,
         work,
         options.catalogDevelopment ?? false,

@@ -231,3 +231,21 @@ export const workspaceInvitationConsent = sqliteTable(
     expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
   },
 );
+
+export const userClientAuthorization = sqliteTable(
+  "user_client_authorization",
+  {
+    id: text().primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => collaborativeUser.id, { onDelete: "cascade" }),
+    clientId: text("client_id").notNull(),
+    resource: text().notNull(),
+    epoch: text().notNull(),
+    label: text().notNull(),
+    createdAt: integer("created_at").notNull(),
+    expiresAt: integer("expires_at").notNull(),
+    revokedAt: integer("revoked_at"),
+  },
+  (table) => [index("user_client_authorization_user").on(table.userId)],
+);

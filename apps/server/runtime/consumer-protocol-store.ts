@@ -1,8 +1,10 @@
 import { generateKeyPairSync, randomBytes } from "node:crypto";
 import { type Adapter, type AdapterPayload, errors } from "oidc-provider";
 import { z } from "zod";
-import type { ConsumerService } from "./consumer-profile.js";
-import { consumerResourceGroup } from "./consumer-resource.js";
+import type {
+  ConsumerProtocolProfile,
+  ConsumerProtocolService,
+} from "./consumer-profile.js";
 
 const payloadSchema = z.record(z.string(), z.unknown());
 const keySchema = z.object({
@@ -10,8 +12,9 @@ const keySchema = z.object({
   cookies: z.array(z.string()),
 });
 export function consumerProtocolStore(
-  service: ConsumerService,
+  service: ConsumerProtocolService,
   issuer: string,
+  profile: ConsumerProtocolProfile,
 ) {
   const records = service.records;
   const storedKeys = records.get("Keys", issuer);
@@ -55,8 +58,9 @@ export function consumerProtocolStore(
     }
     if (
       model === "Interaction" &&
+      profile.kind === "group" &&
       (typeof value.patchbayAccountId !== "string" ||
-        !service.groupForAccount(value.patchbayAccountId))
+        !profile.accountAvailable(value.patchbayAccountId))
     ) {
       return undefined;
     }
@@ -70,7 +74,7 @@ export function consumerProtocolStore(
     ) {
       return undefined;
     }
-    if (value.accountId && !service.groupForAccount(value.accountId)) {
+    if (value.accountId && !profile.accountAvailable(value.accountId)) {
       return undefined;
     }
     return value;
@@ -86,18 +90,14 @@ export function consumerProtocolStore(
         ) {
           throw new errors.InvalidGrant("Authorization is no longer available");
         }
-        if (model === "Interaction") {
+        if (model === "Interaction" && profile.kind === "group") {
           const params = z
             .object({ resource: z.string() })
             .safeParse(payload.params);
-          const group = consumerResourceGroup(
-            service,
-            new URL(issuer).origin,
+          const accountId = profile.groupAccountForResource(
             params.success ? params.data.resource : undefined,
           );
           const existing = records.get(model, id);
-          const accountId =
-            group && service.account(group.id, group.generation);
           if (
             !accountId ||
             (existing && existing.patchbayAccountId !== accountId)

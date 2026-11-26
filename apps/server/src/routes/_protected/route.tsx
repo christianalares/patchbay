@@ -43,6 +43,9 @@ export const Route = createFileRoute("/_protected")({
         context.queryClient.removeQueries(
           queryOptions.workspaces.scope(previousWorkspace.id),
         );
+        context.queryClient.removeQueries(
+          queryOptions.consumer.personalAuthorizations(previousWorkspace.id),
+        );
       }
       return { personalWorkspace: workspace };
     }

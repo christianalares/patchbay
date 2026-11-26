@@ -1,6 +1,7 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { ClientAuthorizationsTable } from "../../../components/access-groups/client-authorizations-table";
+import { PersonalClients } from "../../../components/consumer/personal-clients";
 import { PageHeading } from "../../../components/dashboard/page-heading";
 import {
   EmptyState,
@@ -14,6 +15,15 @@ export const Route = createFileRoute("/_protected/clients/")({
 });
 
 function Clients() {
+  const { personalWorkspace } = Route.useRouteContext();
+  return personalWorkspace ? (
+    <PersonalClients personalId={personalWorkspace.id} />
+  ) : (
+    <GroupClients />
+  );
+}
+
+function GroupClients() {
   const groups = useQuery(queryOptions.accessGroups.list());
   const authorizations = useQueries({
     queries: (groups.data ?? []).map((group) => {

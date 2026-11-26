@@ -16,6 +16,7 @@ declare module "@tanstack/react-router" {
           | "currentWorkspace"
           | "invitations"
           | "readConfirmation"
+          | "requireClientSession"
           | "workspaces"
         > | null;
         ownerAuth: OwnerAdapter;

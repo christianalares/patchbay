@@ -9,7 +9,10 @@ import {
   requireBearerAuth,
   specTypeSchemas,
 } from "@modelcontextprotocol/server";
-import { consumerToolDefinitions } from "@patchbay/contracts";
+import {
+  consumerToolDefinitions,
+  personalToolDefinitions,
+} from "@patchbay/contracts";
 import type { Installation } from "@patchbay/services";
 import { exceedsJsonDepth, isOperationError, tryCatch } from "@patchbay/utils";
 import type Provider from "oidc-provider";
@@ -20,7 +23,10 @@ import {
   registeredOrigins,
   validBrowserOrigin,
 } from "./consumer-cors.js";
-import type { ConsumerService } from "./consumer-profile.js";
+import type {
+  ConsumerProtocolService,
+  ConsumerService,
+} from "./consumer-profile.js";
 import {
   consumerAuthMethods as authMethods,
   consumerScopes as scopes,
@@ -56,11 +62,13 @@ export function consumerResourceGroup(
     : undefined;
 }
 export function createConsumerResource(
-  service: ConsumerService,
+  service: ConsumerProtocolService,
   tools: Installation["tools"],
   config: Awaited<ReturnType<typeof readConfiguration>>,
   provider: Provider,
   ownerAuth: ReturnType<typeof createOwnerAdapter>,
+  personal: boolean,
+  resolveResourcePath: (path: string) => string | undefined,
 ) {
   const issuer = `${config.origin}/oauth`;
   const enabled = config.origin.startsWith("https:") || config.devConsumerOAuth;
@@ -85,7 +93,7 @@ export function createConsumerResource(
         const validated = await specTypeSchemas.ListToolsResult[
           "~standard"
         ].validate({
-          tools: consumerToolDefinitions,
+          tools: personal ? personalToolDefinitions : consumerToolDefinitions,
           ttlMs: 0,
           cacheScope: "private",
         });
@@ -170,15 +178,22 @@ export function createConsumerResource(
     request: Request,
     rawHeaders?: readonly string[],
     remoteAddress?: string,
+    rawPath?: string,
   ) => {
     const path = new URL(request.url).pathname;
-    const match =
-      /^\/(?:mcp\/|\.well-known\/oauth-protected-resource\/mcp\/)([a-f0-9-]{36})$/.exec(
-        path,
-      );
+    const metadata = path.startsWith("/.well-known/oauth-protected-resource/");
+    const resourcePath = metadata
+      ? path.slice("/.well-known/oauth-protected-resource".length)
+      : path;
     const issuerMetadata = isConsumerIssuerMetadata(path);
-    if (!match && !issuerMetadata) {
+    const matched = personal
+      ? resourcePath === "/mcp"
+      : /^\/mcp\/[a-f0-9-]{36}$/.test(resourcePath);
+    if (!matched && !issuerMetadata) {
       return undefined;
+    }
+    if (personal && rawPath !== path) {
+      return Response.json({ error: "not_found" }, { status: 404 });
     }
     ownerAuth.assertCanonicalHost(request.headers, rawHeaders);
     if (!enabled) {
@@ -228,13 +243,12 @@ export function createConsumerResource(
         { headers: cors },
       );
     }
-    const id = match?.[1] ?? "";
-    if (!service.currentGroup(id)) {
+    const resource = resolveResourcePath(resourcePath);
+    if (!resource) {
       return Response.json({ error: "not_found" }, { status: 404 });
     }
-    const resource = `${config.origin}/mcp/${id}`;
-    const resourceMetadataUrl = `${config.origin}/.well-known/oauth-protected-resource/mcp/${id}`;
-    if (path.startsWith("/.well-known/")) {
+    const resourceMetadataUrl = `${config.origin}/.well-known/oauth-protected-resource${resourcePath}`;
+    if (metadata) {
       return Response.json(
         {
           resource,

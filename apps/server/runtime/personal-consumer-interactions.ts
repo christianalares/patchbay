@@ -1,0 +1,241 @@
+import { randomBytes } from "node:crypto";
+import { githubAuthorizationSchema } from "@patchbay/contracts";
+import type { CollaborativeAuthentication } from "@patchbay/services";
+import { OperationError, tryCatch } from "@patchbay/utils";
+import type Provider from "oidc-provider";
+import { z } from "zod";
+import { assertCollaborativeMutation } from "./collaborative-request.js";
+import { consumerInteractionDocument } from "./consumer-interaction-view.js";
+import type { UserClients } from "./consumer-profile.js";
+
+const nonceInput = z.strictObject({ nonce: z.string() });
+const interactionState = nonceInput.extend({
+  userId: z.string().optional(),
+  sessionId: z.string().optional(),
+  done: z.boolean(),
+});
+
+export function personalConsumerInteractions(
+  provider: Provider,
+  service: UserClients,
+  identity: CollaborativeAuthentication,
+  origin: string,
+  body: (request: import("node:http").IncomingMessage) => unknown,
+): Parameters<Provider["use"]>[0] {
+  return async (ctx, next) => {
+    const match =
+      /^\/interaction\/([A-Za-z0-9_-]{16,128})(?:\/(sign-in|approve|cancel))?$/.exec(
+        ctx.path,
+      );
+    if (!match) {
+      await next();
+      return;
+    }
+    const [, id = "", action] = match;
+    const details = await provider.interactionDetails(ctx.req, ctx.res);
+    const {
+      client_id: clientId,
+      redirect_uri: redirect,
+      resource,
+    } = details.params;
+    if (
+      details.uid !== id ||
+      resource !== `${origin}/mcp` ||
+      typeof clientId !== "string" ||
+      typeof redirect !== "string"
+    ) {
+      throw unavailable();
+    }
+    const headers = new Headers();
+    for (const [name, value] of Object.entries(ctx.req.headers)) {
+      if (typeof value === "string") {
+        headers.set(name, value);
+      }
+    }
+    const user = await identity.clientSession(headers);
+    const accountId = user && service.account(user.userId);
+    const stored = service.records.get("PersonalInteraction", id);
+    const state = stored && interactionState.parse(stored);
+    if (
+      state?.done ||
+      (user &&
+        state?.sessionId &&
+        (state.sessionId !== user.sessionId || state.userId !== user.userId))
+    ) {
+      throw unavailable();
+    }
+    if (!action && ctx.method === "GET") {
+      if (accountId && details.prompt.name === "login") {
+        await provider.interactionFinished(
+          ctx.req,
+          ctx.res,
+          {
+            login: { accountId, remember: false },
+          },
+          { mergeWithLastSubmission: false },
+        );
+        ctx.respond = false;
+        return;
+      }
+      if (
+        user &&
+        (details.prompt.name !== "consent" ||
+          details.session?.accountId !== accountId)
+      ) {
+        throw unavailable();
+      }
+      const client = await provider.Client.find(clientId);
+      if (!client) {
+        throw unavailable();
+      }
+      const consent = {
+        nonce: state?.nonce ?? randomBytes(32).toString("base64url"),
+        userId: user?.userId ?? state?.userId,
+        sessionId: user?.sessionId ?? state?.sessionId,
+        done: false,
+      };
+      const seconds = Math.max(
+        0,
+        (details.exp ?? 0) - Math.floor(Date.now() / 1000),
+      );
+      service.records.set("PersonalInteraction", id, consent, seconds);
+      ctx.type = "html";
+      ctx.body = consumerInteractionDocument({
+        uid: id,
+        nonce: consent.nonce,
+        stage: user ? "personal-consent" : "sign-in",
+        githubLogin: user?.githubLogin ?? null,
+        signInError: ctx.query.github === "failed",
+        clientName: client.clientName ?? clientId,
+        redirectHost: redirect,
+        loopback: ["127.0.0.1", "localhost", "[::1]"].includes(
+          new URL(redirect).hostname,
+        ),
+        resource,
+        refresh: client.grantTypeAllowed("refresh_token"),
+      });
+      return;
+    }
+    if (ctx.method !== "POST" || !action) {
+      throw unavailable();
+    }
+    const [boundaryError] = await tryCatch(() =>
+      assertCollaborativeMutation(headers, origin),
+    );
+    const input = nonceInput.safeParse(body(ctx.req));
+    if (
+      boundaryError ||
+      !state ||
+      !input.success ||
+      input.data.nonce !== state.nonce
+    ) {
+      ctx.status = 403;
+      ctx.body = {
+        error: {
+          code: "FORBIDDEN",
+          message: "Use this browser's same-origin authorization page.",
+        },
+      };
+      return;
+    }
+    if (action === "sign-in") {
+      if (state.sessionId || user) {
+        throw unavailable();
+      }
+      const response = await identity.startConsumerSignIn(headers, id);
+      if (!response.ok) {
+        throw unavailable();
+      }
+      const payload: unknown = await response.json();
+      ctx.set("Set-Cookie", response.headers.getSetCookie());
+      ctx.body = githubAuthorizationSchema.parse(payload);
+      return;
+    }
+    if (action === "cancel") {
+      service.records.set(
+        "PersonalInteraction",
+        id,
+        { ...state, done: true },
+        600,
+      );
+      const location = await provider.interactionResult(
+        ctx.req,
+        ctx.res,
+        {
+          error: "access_denied",
+          error_description: "Authorization was cancelled.",
+        },
+        { mergeWithLastSubmission: false },
+      );
+      ctx.body = { location };
+      return;
+    }
+    if (
+      !user ||
+      !accountId ||
+      state.sessionId !== user.sessionId ||
+      state.userId !== user.userId ||
+      details.prompt.name !== "consent" ||
+      details.session?.accountId !== accountId
+    ) {
+      ctx.status = 403;
+      ctx.body = {
+        error: {
+          code: "FORBIDDEN",
+          message: "Sign in with GitHub and start authorization again.",
+        },
+      };
+      return;
+    }
+    const client = await provider.Client.find(clientId);
+    if (!client) {
+      throw unavailable();
+    }
+    service.records.set(
+      "PersonalInteraction",
+      id,
+      { ...state, done: true },
+      600,
+    );
+    const grant = new provider.Grant({ clientId, accountId });
+    grant.addResourceScope(resource, "mcp");
+    grant.addOIDCScope("mcp");
+    if (
+      typeof details.params.scope === "string" &&
+      details.params.scope.split(" ").includes("offline_access")
+    ) {
+      grant.addOIDCScope("offline_access");
+    }
+    const grantId = await grant.save();
+    const [error, location] = await tryCatch(() => {
+      service.createAuthorization({
+        id: grantId,
+        userId: user.userId,
+        sessionId: user.sessionId,
+        clientId,
+        resource,
+        label: client.clientName ?? clientId,
+      });
+      return provider.interactionResult(
+        ctx.req,
+        ctx.res,
+        {
+          consent: { grantId },
+        },
+        { mergeWithLastSubmission: true },
+      );
+    });
+    if (error) {
+      service.revoke(grantId);
+      throw error;
+    }
+    ctx.body = { location };
+  };
+}
+
+function unavailable() {
+  return new OperationError(
+    "INVALID_ENROLLMENT",
+    "Start client authorization again.",
+  );
+}

@@ -1,20 +1,38 @@
 import { z } from "zod";
 import { accessModeSchema } from "./access-groups.js";
 
-export const consumerInteractionSchema = z.object({
+const interactionDetails = z.object({
   uid: z.string(),
   nonce: z.string(),
-  stage: z.enum(["enroll", "consent"]),
   clientName: z.string(),
   redirectHost: z.string(),
   loopback: z.boolean(),
   resource: z.string(),
-  groupName: z.string().nullable(),
   refresh: z.boolean(),
+});
+const groupInteraction = interactionDetails.extend({
+  groupName: z.string().nullable(),
   connections: z.array(
     z.object({ id: z.string(), name: z.string(), mode: accessModeSchema }),
   ),
 });
+const personalInteraction = interactionDetails.extend({
+  githubLogin: z.string().nullable(),
+  signInError: z.boolean(),
+});
+export const consumerInteractionSchema = z.discriminatedUnion("stage", [
+  groupInteraction.extend({ stage: z.literal("enroll") }),
+  groupInteraction.extend({ stage: z.literal("consent") }),
+  personalInteraction.extend({ stage: z.literal("sign-in") }),
+  personalInteraction.extend({ stage: z.literal("personal-consent") }),
+]);
+export const consumerInteractionIdSchema = z
+  .string()
+  .regex(/^[A-Za-z0-9_-]{16,128}$/);
+
+export function consumerInteractionPath(id: string) {
+  return `/oauth/interaction/${consumerInteractionIdSchema.parse(id)}`;
+}
 export const enrollmentRevealSchema = z.strictObject({
   id: z.uuid(),
   currentPassword: z.string().min(1).max(128),
@@ -138,10 +156,13 @@ export const oauthClientReceiptSchema = z.object({
 export const oauthClientIdSchema = z.strictObject({
   id: z.string().min(1).max(256),
 });
-export const clientAuthorizationRevokeSchema = z.strictObject({
-  id: z.uuid(),
+export const personalClientRevokeSchema = z.strictObject({
   authorizationId: z.string().regex(/^[A-Za-z0-9_-]{1,256}$/),
 });
+export const clientAuthorizationRevokeSchema =
+  personalClientRevokeSchema.extend({
+    id: z.uuid(),
+  });
 export const consumerEnrollmentInputSchema = z.strictObject({
   password: z.string().min(1).max(128),
 });

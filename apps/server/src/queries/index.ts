@@ -47,7 +47,10 @@ export type QueryInput = {
   };
   activity: { list: Parameters<typeof activity.list> };
   toolPolicies: { inventory: Parameters<typeof toolPolicies.inventory> };
-  consumer: { registrations: Parameters<typeof consumer.registrations> };
+  consumer: {
+    registrations: Parameters<typeof consumer.registrations>;
+    personalAuthorizations: Parameters<typeof consumer.personalAuthorizations>;
+  };
   accessGroups: {
     list: Parameters<typeof accessGroups.list>;
     inspect: Parameters<typeof accessGroups.inspect>;
@@ -113,6 +116,9 @@ export type QueryOutput = {
   consumer: {
     registrations: ReturnType<
       typeof consumer.registrations
+    >["queryKey"][typeof dataTagSymbol];
+    personalAuthorizations: ReturnType<
+      typeof consumer.personalAuthorizations
     >["queryKey"][typeof dataTagSymbol];
   };
   accessGroups: {

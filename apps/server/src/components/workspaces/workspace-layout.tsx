@@ -128,6 +128,22 @@ function WorkspaceSidebar({ personalId }: { personalId: string }) {
             </SidebarGroupContent>
           </SidebarGroup>
         </nav>
+        <SidebarGroup>
+          <SidebarGroupContent>
+            <SidebarMenu>
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  render={
+                    <Link to="/clients" onClick={() => setOpenMobile(false)} />
+                  }
+                >
+                  <Icon name="terminal" />
+                  <span>Clients</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
       </SidebarContent>
       <SidebarFooter className="gap-3 p-4">
         {logoutMutation.error && (

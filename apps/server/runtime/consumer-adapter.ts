@@ -1,6 +1,9 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { oauthClientRegistrationSchema } from "@patchbay/contracts";
-import type { Installation } from "@patchbay/services";
+import type {
+  CollaborativeAuthentication,
+  Installation,
+} from "@patchbay/services";
 import { isOperationError, tryCatch } from "@patchbay/utils";
 import { errors } from "oidc-provider";
 import { z } from "zod";
@@ -9,9 +12,11 @@ import { consumerBody } from "./consumer-body.js";
 import { validBrowserOrigin } from "./consumer-cors.js";
 import { consumerInteractions } from "./consumer-interactions.js";
 import {
+  type ConsumerProtocolProfile,
   type ConsumerService,
   consumerContentSecurityPolicy,
   consumerScopes as scopes,
+  type UserClients,
 } from "./consumer-profile.js";
 import { createConsumerProvider } from "./consumer-provider.js";
 import {
@@ -21,6 +26,7 @@ import {
 } from "./consumer-resource.js";
 import type { createOwnerAdapter } from "./owner-adapter.js";
 import { ownerFailure, ownerFailureStatus } from "./owner-failure.js";
+import { personalConsumerInteractions } from "./personal-consumer-interactions.js";
 
 const object = z.record(z.string(), z.unknown());
 
@@ -28,10 +34,20 @@ export function createConsumerAdapter(
   installation: Installation,
   config: Awaited<ReturnType<typeof readConfiguration>>,
   ownerAuth: ReturnType<typeof createOwnerAdapter>,
-  protocol?: { service: ConsumerService; cookieSuffix: string },
+  protocol?:
+    | { service: ConsumerService; cookieSuffix: string; identity?: never }
+    | {
+        service: UserClients;
+        cookieSuffix: string;
+        identity: CollaborativeAuthentication;
+      },
 ) {
-  const service = protocol?.service ?? installation.consumer;
+  const personal = protocol?.identity ? protocol : undefined;
+  const groups =
+    protocol && !protocol.identity ? protocol.service : installation.consumer;
+  const service = personal?.service ?? groups;
   const issuer = `${config.origin}/oauth`;
+  const browserHostname = new URL(config.origin).hostname.replace(/\.$/, "");
   service.configure(issuer);
   const development =
     config.devConsumerOAuth && new URL(config.origin).protocol === "http:";
@@ -52,11 +68,27 @@ export function createConsumerAdapter(
     }
   }
   const resourceGroup = (resource: unknown) => {
-    return consumerResourceGroup(service, config.origin, resource);
+    return consumerResourceGroup(groups, config.origin, resource);
   };
+  const profile: ConsumerProtocolProfile = personal
+    ? {
+        kind: "personal",
+        acceptsResource: (resource) => resource === `${config.origin}/mcp`,
+        accountAvailable: personal.service.availableAccount,
+      }
+    : {
+        kind: "group",
+        acceptsResource: (resource) => !!resourceGroup(resource),
+        accountAvailable: (id) => !!groups.groupForAccount(id),
+        groupAccountForResource(resource) {
+          const group = resourceGroup(resource);
+          return group && groups.account(group.id, group.generation);
+        },
+      };
   const provider = createConsumerProvider(
     service,
     config,
+    profile,
     protocol?.cookieSuffix,
   );
   // Installed in this order: bounded read, mutation queue, validated profile, provider router.
@@ -165,15 +197,23 @@ export function createConsumerAdapter(
     await service.coordinator.run(next);
   });
   provider.use(
-    consumerInteractions(
-      provider,
-      service,
-      config.origin,
-      protocol?.cookieSuffix ?? "",
-      development,
-      (request) => bodies.get(request),
-      (request) => peers.get(request) ?? "unknown",
-    ),
+    personal
+      ? personalConsumerInteractions(
+          provider,
+          personal.service,
+          personal.identity,
+          config.origin,
+          (request) => bodies.get(request),
+        )
+      : consumerInteractions(
+          provider,
+          groups,
+          config.origin,
+          protocol?.cookieSuffix ?? "",
+          development,
+          (request) => bodies.get(request),
+          (request) => peers.get(request) ?? "unknown",
+        ),
   );
   provider.use(async (ctx, next) => {
     const peer = peers.get(ctx.req) ?? "unknown";
@@ -192,7 +232,7 @@ export function createConsumerAdapter(
       const scope = params.get("scope")?.split(" ") ?? [];
       if (
         params.getAll("resource").length !== 1 ||
-        !resourceGroup(params.get("resource")) ||
+        !profile.acceptsResource(params.get("resource")) ||
         !scope.includes("mcp") ||
         scope.some((item) => !scopes.includes(item)) ||
         params.get("response_type") !== "code" ||
@@ -231,7 +271,7 @@ export function createConsumerAdapter(
         ctx.path === "/token" &&
         ((body.resource !== undefined &&
           (typeof body.resource !== "string" ||
-            !resourceGroup(body.resource))) ||
+            !profile.acceptsResource(body.resource))) ||
           (body.scope !== undefined &&
             (typeof body.scope !== "string" ||
               body.scope.split(" ").some((item) => !scopes.includes(item)))))
@@ -239,12 +279,33 @@ export function createConsumerAdapter(
         ctx.status = 400;
         ctx.body = {
           error: "invalid_target",
-          error_description: "Supply exactly one original group MCP resource.",
+          error_description: personal
+            ? "Supply exactly the original MCP resource."
+            : "Supply exactly one original group MCP resource.",
         };
         return;
       }
       if (ctx.path === "/register") {
         const metadata = validateRegistration(body);
+        if (
+          personal &&
+          metadata.redirect_uris.some((uri) => {
+            const callback = new URL(uri);
+            return (
+              ["http:", "https:"].includes(callback.protocol) &&
+              callback.hostname.replace(/\.$/, "") === browserHostname
+            );
+          })
+        ) {
+          // A host-only browser cookie is sent across ports on the same hostname.
+          ctx.status = 400;
+          ctx.body = {
+            error: "invalid_client_metadata",
+            error_description:
+              "Use a callback hostname different from the Patchbay dashboard hostname.",
+          };
+          return;
+        }
         saveBody(ctx.req, ctx.request, metadata);
       }
     }
@@ -283,6 +344,7 @@ export function createConsumerAdapter(
     async node(request: IncomingMessage, response: ServerResponse) {
       const path = request.url?.split("?")[0] ?? "";
       const preregistration =
+        !personal &&
         path === "/api/management/v1/oauth-clients" &&
         request.method === "POST";
       if (
@@ -383,6 +445,11 @@ export function createConsumerAdapter(
       config,
       provider,
       ownerAuth,
+      profile.kind === "personal",
+      (path) => {
+        const resource = config.origin + path;
+        return profile.acceptsResource(resource) ? resource : undefined;
+      },
     ),
   };
 }

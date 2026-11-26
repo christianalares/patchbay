@@ -10,3 +10,35 @@ export const consumerContentSecurityPolicy =
 import type { Installation } from "@patchbay/services";
 
 export type ConsumerService = Omit<Installation["consumer"], "protocol">;
+export type UserClients = NonNullable<Installation["userClients"]>;
+export type ConsumerProtocolService = Pick<
+  ConsumerService,
+  | "configure"
+  | "records"
+  | "cookieKey"
+  | "revoke"
+  | "activeClientIds"
+  | "pruneRegistrations"
+  | "coordinator"
+  | "reserve"
+> & {
+  binding: (
+    id: string,
+  ) =>
+    | Pick<
+        NonNullable<ReturnType<ConsumerService["binding"]>>,
+        "id" | "clientId" | "resource" | "expiresAt"
+      >
+    | undefined;
+};
+
+export type ConsumerProtocolProfile = {
+  acceptsResource: (resource: unknown) => boolean;
+  accountAvailable: (id: string) => boolean;
+} & (
+  | { kind: "personal" }
+  | {
+      kind: "group";
+      groupAccountForResource: (resource: unknown) => string | undefined;
+    }
+);

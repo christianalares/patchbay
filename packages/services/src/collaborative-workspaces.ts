@@ -9,10 +9,28 @@ import { and, asc, eq } from "drizzle-orm";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import type { createCollaborativeAuthDatabase } from "./collaborative-auth-database.js";
 import {
+  collaborativeAccount,
   collaborativeMember,
   collaborativeOrganization,
   workspace,
 } from "./collaborative-schema.js";
+
+export function githubPersonalWorkspace(
+  db: BetterSQLite3Database,
+  userId: string,
+) {
+  const github = db
+    .select({ id: collaborativeAccount.id })
+    .from(collaborativeAccount)
+    .where(
+      and(
+        eq(collaborativeAccount.userId, userId),
+        eq(collaborativeAccount.providerId, "github"),
+      ),
+    )
+    .get();
+  return github && findPersonalWorkspace(db, userId);
+}
 
 export function findPersonalWorkspace(
   db: BetterSQLite3Database,

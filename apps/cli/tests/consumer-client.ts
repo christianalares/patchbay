@@ -11,10 +11,13 @@ export async function controlledClient(
   refresh = true,
   scope = "mcp",
   send: typeof fetch = fetch,
+  callbackHostname = "127.0.0.1",
 ) {
   const callbacks: URL[] = [];
+  const callbackCookies: (string | undefined)[] = [];
   const listener = createServer((request, response) => {
     callbacks.push(new URL(request.url ?? "/", "http://127.0.0.1"));
+    callbackCookies.push(request.headers.cookie);
     response
       .writeHead(200, { "Content-Type": "text/html" })
       .end("<!doctype html><h1>Client callback received</h1>");
@@ -25,7 +28,7 @@ export async function controlledClient(
   if (!address || typeof address === "string") {
     throw new Error("No callback listener");
   }
-  const redirect = `http://127.0.0.1:${address.port}/callback`;
+  const redirect = `http://${callbackHostname}:${address.port}/callback`;
   const registration = await send(`${origin}/oauth/register`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -52,6 +55,7 @@ export async function controlledClient(
     secret: metadata.client_secret,
     redirect,
     callbacks,
+    callbackCookies,
     authorization(resource: string, overrides: Record<string, string> = {}) {
       const verifier = randomBytes(32).toString("base64url");
       const state = randomBytes(32).toString("base64url");

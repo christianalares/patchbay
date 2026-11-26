@@ -8,7 +8,7 @@ import { serveStatic } from "@hono/node-server/serve-static";
 import { accessGroupResetSchema } from "@patchbay/contracts";
 import { openInstallation } from "@patchbay/services";
 import { isOperationError, OperationError, tryCatch } from "@patchbay/utils";
-import { type Context, Hono } from "hono";
+import { type Context, Hono, type Next } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import type {} from "../src/request-context.js";
 import { createBackupAdapter } from "./backup-adapter.js";
@@ -67,9 +67,18 @@ async function start() {
     const collaborativeAuth = collaborativeConfig
       ? installation.authenticateCollaborative(collaborativeConfig)
       : null;
-    const consumer = collaborativeAuth
-      ? null
-      : createConsumerAdapter(installation, config, ownerAuth);
+    const consumer = createConsumerAdapter(
+      installation,
+      config,
+      ownerAuth,
+      collaborativeAuth && installation.userClients
+        ? {
+            service: installation.userClients,
+            identity: collaborativeAuth,
+            cookieSuffix: "_personal",
+          }
+        : undefined,
+    );
     const publicConsumer = collaborativeAuth
       ? null
       : createPublicConsumer(installation, config);
@@ -109,6 +118,22 @@ async function start() {
         },
       });
     }
+    async function consumerResource(
+      c: Context<{ Bindings: HttpBindings }>,
+      next: Next,
+    ) {
+      const request = c.env.incoming;
+      const response = await consumer.fetch(
+        c.req.raw,
+        request.rawHeaders,
+        request.socket.remoteAddress,
+        request.url?.split("?")[0],
+      );
+      if (response) {
+        return response;
+      }
+      await next();
+    }
     const publicDashboard = new Hono<{ Bindings: HttpBindings }>();
     publicDashboard.get("/health/ready", (c) => c.json({ ready: true }));
     publicDashboard.get("/api/installation/status", (c) => {
@@ -130,10 +155,14 @@ async function start() {
         );
         await next();
         if (!c.req.path.startsWith("/assets/")) {
-          c.header("Cache-Control", "no-store");
+          c.header(
+            "Cache-Control",
+            c.req.path === "/mcp" ? "private, no-store" : "no-store",
+          );
           c.header("Referrer-Policy", "no-referrer");
         }
       });
+      app.use(consumerResource);
       app.use(bodyLimit({ maxSize: 16_384 }));
       app.route(
         "/",
@@ -169,6 +198,7 @@ async function start() {
               "/recovery",
               "/recovery/confirm",
               "/workspaces",
+              "/clients",
             ].includes(path) ||
               /^\/workspaces\/[^/]+(?:\/invite|\/connections(?:\/.*)?)?$/.test(
                 path,
@@ -228,17 +258,7 @@ async function start() {
         c.header("Referrer-Policy", "no-referrer");
       }
     });
-    app.use(async (c, next) => {
-      const response = await consumer?.fetch(
-        c.req.raw,
-        c.env.incoming.rawHeaders,
-        c.env.incoming.socket.remoteAddress,
-      );
-      if (response) {
-        return response;
-      }
-      await next();
-    });
+    app.use(consumerResource);
     app.post(
       "/api/management/v1/catalog/local/import",
       bodyLimit({ maxSize: 8 * 1024 * 1024 }),
@@ -1090,9 +1110,6 @@ async function start() {
 
     const honoListener = getRequestListener(app.fetch);
     const server = createServer((request, response) => {
-      if (!consumer) {
-        return honoListener(request, response);
-      }
       void consumer.node(request, response).then((handled) => {
         if (!handled) {
           return honoListener(request, response);

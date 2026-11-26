@@ -6,6 +6,7 @@ import {
 import { OperationError, tryCatch } from "@patchbay/utils";
 import type Provider from "oidc-provider";
 import { z } from "zod";
+import { consumerInteractionDocument } from "./consumer-interaction-view.js";
 import type { ConsumerService } from "./consumer-profile.js";
 
 import { consumerContentSecurityPolicy } from "./consumer-profile.js";
@@ -172,7 +173,8 @@ export function consumerInteractions(
       }
       const client = await provider.Client.find(state.clientId);
       const redirect = new URL(state.redirect);
-      const boot = {
+      ctx.type = "html";
+      ctx.body = consumerInteractionDocument({
         uid,
         nonce: state.nonce,
         stage:
@@ -189,9 +191,7 @@ export function consumerInteractions(
         groupName: proven ? group.name : null,
         refresh: client?.grantTypeAllowed("refresh_token") ?? false,
         connections: proven ? service.preview(group.id) : [],
-      };
-      ctx.type = "html";
-      ctx.body = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Authorize a client · Patchbay</title><link rel="stylesheet" href="/assets/consumer.css"></head><body><div id="consumer-root"></div><script type="application/json" id="consumer-data">${JSON.stringify(boot).replace(/</g, "\\u003c")}</script><script type="module" src="/assets/consumer.js"></script></body></html>`;
+      });
       return;
     }
     if (
