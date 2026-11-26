@@ -234,9 +234,7 @@ export async function openInstallation(
       work,
       ownerService,
     );
-    if (!operatorSetup) {
-      await catalog.initialize();
-    }
+    await catalog.initialize();
     const slackLogin = createSlackLoginService(
       connections,
       work,
@@ -385,6 +383,7 @@ export {
   maxBackupBytes,
 } from "./backup.js";
 export type { CollaborativeAuthentication } from "./collaborative-auth.js";
+export type { ConnectionAuthority } from "./connection-authority.js";
 export { invalidCredentials, OwnerFailure } from "./owner.js";
 export type { OwnerAuthentication } from "./owner-auth.js";
 export { restoreInstallation } from "./restore.js";

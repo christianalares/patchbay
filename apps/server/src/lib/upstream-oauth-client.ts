@@ -8,9 +8,13 @@ export async function upstreamOAuthRequest<T>(
   path: string,
   schema: z.ZodType<T>,
   input?: unknown,
+  workspaceId?: string,
 ) {
+  const api = workspaceId
+    ? `/api/workspaces/${encodeURIComponent(workspaceId)}`
+    : "/api/management/v1";
   const response = await fetch(
-    `/api/management/v1/connections/${encodeURIComponent(id)}/oauth${path}`,
+    `${api}/connections/${encodeURIComponent(id)}/oauth${path}`,
     {
       method: input === undefined ? "GET" : "POST",
       headers: {

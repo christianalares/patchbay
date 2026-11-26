@@ -8,11 +8,13 @@ export function upstreamOAuthCallback(
   origin: string,
   issuer: string,
   appId: string,
+  workspaceId?: string | null,
 ) {
   const id = createHash("sha256")
     .update(JSON.stringify([issuer, appId]))
     .digest("hex");
-  return `${origin}/api/upstream/oauth/callback/${id}`;
+  const workspacePath = workspaceId ? `/workspaces/${workspaceId}` : "";
+  return `${origin}/api${workspacePath}/upstream/oauth/callback/${id}`;
 }
 
 export function compileOAuthGuidance(
@@ -22,12 +24,18 @@ export function compileOAuthGuidance(
   > & {
     setup: UpstreamOAuthPublicSetup;
     connectionId: string;
+    workspaceId?: string | null;
     registeredCallback?: string;
     provenance?: UpstreamOAuthGuidance["provenance"];
   },
 ) {
   const { setup, origin } = input;
-  const callback = upstreamOAuthCallback(origin, setup.issuer, setup.appId);
+  const callback = upstreamOAuthCallback(
+    origin,
+    setup.issuer,
+    setup.appId,
+    input.workspaceId,
+  );
   const values = {
     origin,
     callback,

@@ -12,7 +12,11 @@ declare module "@tanstack/react-router" {
         installation: Installation;
         collaborativeAuth: Pick<
           CollaborativeAuthentication,
-          "currentWorkspace" | "invitations" | "readConfirmation" | "workspaces"
+          | "connectionAuthority"
+          | "currentWorkspace"
+          | "invitations"
+          | "readConfirmation"
+          | "workspaces"
         > | null;
         ownerAuth: OwnerAdapter;
         peer: string;

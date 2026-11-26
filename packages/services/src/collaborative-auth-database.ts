@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { drizzleAdapter } from "@better-auth/drizzle-adapter";
+import { OperationError } from "@patchbay/utils";
 import type {
   BetterAuthOptions,
   DBAdapter,
@@ -31,6 +32,7 @@ export function createCollaborativeAuthDatabase(db: BetterSQLite3Database) {
     },
   });
   let settled = Promise.resolve();
+  let pendingTransaction = false;
   const transactionScope = new AsyncLocalStorage<{ active: boolean }>();
 
   function serialize<T>(operation: () => T | Promise<T>) {
@@ -53,6 +55,7 @@ export function createCollaborativeAuthDatabase(db: BetterSQLite3Database) {
     // Keep those calls and Patchbay writes in one SQLite transaction.
     return serialize(async () => {
       db.run(sql`BEGIN IMMEDIATE`);
+      pendingTransaction = true;
       const scope = { active: true };
       try {
         const result = await transactionScope.run(scope, operation);
@@ -63,6 +66,7 @@ export function createCollaborativeAuthDatabase(db: BetterSQLite3Database) {
         throw error;
       } finally {
         scope.active = false;
+        pendingTransaction = false;
       }
     });
   }
@@ -102,5 +106,17 @@ export function createCollaborativeAuthDatabase(db: BetterSQLite3Database) {
     };
   }
 
-  return { adapter, serialize, transaction };
+  return {
+    adapter,
+    serialize,
+    transaction,
+    assertOutsidePendingTransaction() {
+      if (pendingTransaction && !transactionScope.getStore()?.active) {
+        throw new OperationError(
+          "SERVER_BUSY",
+          "Workspace access is changing. Retry shortly.",
+        );
+      }
+    },
+  };
 }

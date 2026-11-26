@@ -5,7 +5,10 @@ import type { createInstallation } from "./installation.js";
 import { expect } from "./installation.js";
 import { upstreamFixture } from "./upstream.js";
 
-export async function upstreamOAuthFixture(sameOriginResource = false) {
+export async function upstreamOAuthFixture(
+  sameOriginResource = false,
+  publicOrigin?: string,
+) {
   const resource = await upstreamFixture();
   const resourceEndpoint = resource.endpoint;
   const codes = new Map<string, URLSearchParams>();
@@ -303,7 +306,8 @@ export async function upstreamOAuthFixture(sameOriginResource = false) {
   if (!address || typeof address === "string") {
     throw new Error("Expected listener");
   }
-  origin = `http://127.0.0.1:${address.port}`;
+  const transportOrigin = `http://127.0.0.1:${address.port}`;
+  origin = publicOrigin ?? transportOrigin;
   if (sameOriginResource) {
     resource.endpoint = `${origin}/mcp`;
   }
@@ -317,6 +321,7 @@ export async function upstreamOAuthFixture(sameOriginResource = false) {
   return {
     resource,
     origin,
+    transportOrigin,
     traffic,
     accessTokens,
     controls,
@@ -354,7 +359,15 @@ export async function upstreamOAuthFixture(sameOriginResource = false) {
       };
     },
     async callback(authorizationUrl: string) {
-      const response = await fetch(authorizationUrl, { redirect: "manual" });
+      const requested = new URL(authorizationUrl);
+      if (requested.origin !== origin) {
+        throw new Error("Expected the fixture authorization origin.");
+      }
+      const target = new URL(
+        requested.pathname + requested.search,
+        transportOrigin,
+      );
+      const response = await fetch(target, { redirect: "manual" });
       return new URL(response.headers.get("location") ?? "");
     },
     async close() {

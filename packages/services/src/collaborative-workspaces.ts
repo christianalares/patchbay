@@ -32,6 +32,71 @@ export function findPersonalWorkspace(
   );
 }
 
+function sharedWorkspaces(db: BetterSQLite3Database, userId: string) {
+  return db
+    .select({
+      summary: {
+        id: workspace.id,
+        name: collaborativeOrganization.name,
+        role: collaborativeMember.role,
+      },
+      organizationId: collaborativeOrganization.id,
+    })
+    .from(workspace)
+    .innerJoin(
+      collaborativeOrganization,
+      eq(workspace.organizationId, collaborativeOrganization.id),
+    )
+    .innerJoin(
+      collaborativeMember,
+      and(
+        eq(collaborativeMember.organizationId, collaborativeOrganization.id),
+        eq(collaborativeMember.userId, userId),
+      ),
+    );
+}
+
+function requireSharedWorkspace(
+  db: BetterSQLite3Database,
+  id: string,
+  userId: string,
+) {
+  const shared = sharedWorkspaces(db, userId).where(eq(workspace.id, id)).get();
+  if (!shared) {
+    throw workspaceUnavailable();
+  }
+  return {
+    ...shared,
+    summary: { ...shared.summary, kind: "shared" as const },
+  };
+}
+
+export function requireWorkspaceAccess(
+  db: BetterSQLite3Database,
+  id: string,
+  userId: string,
+  access: "read" | "manage",
+) {
+  if (!workspaceIdSchema.safeParse({ id }).success) {
+    throw workspaceUnavailable();
+  }
+  if (findPersonalWorkspace(db, userId)?.id === id) {
+    return;
+  }
+
+  const { summary } = requireSharedWorkspace(db, id, userId);
+  if (
+    access === "manage" &&
+    summary.role !== "owner" &&
+    summary.role !== "admin"
+  ) {
+    throw new OperationError(
+      "FORBIDDEN",
+      "Only Workspace Owners and Admins can manage Shared Connections.",
+    );
+  }
+}
+
 export function createCollaborativeWorkspaces(
   db: BetterSQLite3Database,
   persistence: ReturnType<typeof createCollaborativeAuthDatabase>,
@@ -44,41 +109,6 @@ export function createCollaborativeWorkspaces(
     ) => Promise<{ name: string } | null>;
   },
 ) {
-  function sharedWorkspaces(userId: string) {
-    return db
-      .select({
-        summary: {
-          id: workspace.id,
-          name: collaborativeOrganization.name,
-          role: collaborativeMember.role,
-        },
-        organizationId: collaborativeOrganization.id,
-      })
-      .from(workspace)
-      .innerJoin(
-        collaborativeOrganization,
-        eq(workspace.organizationId, collaborativeOrganization.id),
-      )
-      .innerJoin(
-        collaborativeMember,
-        and(
-          eq(collaborativeMember.organizationId, collaborativeOrganization.id),
-          eq(collaborativeMember.userId, userId),
-        ),
-      );
-  }
-
-  function requireSharedWorkspace(id: string, userId: string) {
-    const shared = sharedWorkspaces(userId).where(eq(workspace.id, id)).get();
-    if (!shared) {
-      throw workspaceUnavailable();
-    }
-    return {
-      ...shared,
-      summary: { ...shared.summary, kind: "shared" as const },
-    };
-  }
-
   return {
     async list() {
       const userId = await identity.requireUser();
@@ -87,7 +117,7 @@ export function createCollaborativeWorkspaces(
         if (!personal) {
           throw workspaceUnavailable();
         }
-        const rows = sharedWorkspaces(userId)
+        const rows = sharedWorkspaces(db, userId)
           .orderBy(asc(collaborativeOrganization.name), asc(workspace.id))
           .all();
         const shared = rows.map(({ summary }) => summary);
@@ -110,7 +140,7 @@ export function createCollaborativeWorkspaces(
         }
         return personal?.id === parsed.data.id
           ? personal
-          : requireSharedWorkspace(parsed.data.id, userId).summary;
+          : requireSharedWorkspace(db, parsed.data.id, userId).summary;
       });
     },
     async create(input: unknown) {
@@ -122,7 +152,7 @@ export function createCollaborativeWorkspaces(
         db.insert(workspace)
           .values({ id, organizationId: organization.id })
           .run();
-        return requireSharedWorkspace(id, userId).summary;
+        return requireSharedWorkspace(db, id, userId).summary;
       });
     },
     async rename(id: string, input: unknown) {
@@ -131,7 +161,7 @@ export function createCollaborativeWorkspaces(
         if (!workspaceIdSchema.safeParse({ id }).success) {
           throw workspaceUnavailable();
         }
-        const shared = requireSharedWorkspace(id, userId);
+        const shared = requireSharedWorkspace(db, id, userId);
         if (shared.summary.role === "member") {
           throw new OperationError(
             "FORBIDDEN",

@@ -34,7 +34,6 @@ import {
   managementCredential,
   ownerBootstrap,
   restoreHistory,
-  upstreamOAuthAttempt,
   upstreamOAuthSetup,
 } from "./schema.js";
 import { validateSlackWorkspace } from "./slack-session.js";
@@ -390,7 +389,9 @@ export function validateRestoreCredentials(
       }
     }
     for (const input of [
-      ...db.select().from(upstreamOAuthAttempt).all(),
+      ...db
+        .all<unknown>("SELECT * FROM upstream_oauth_attempt")
+        .map(camelRestoreRecord),
       ...archived("upstream_oauth_attempt"),
     ]) {
       const saved = restoredAttemptSchema.parse(input);

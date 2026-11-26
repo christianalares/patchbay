@@ -204,6 +204,13 @@
       "when": 1795715352487,
       "tag": "0028_workspace-invitation-consent",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "6",
+      "when": 1795716646851,
+      "tag": "0029_workspace-connections",
+      "breakpoints": true
     }
   ]
 }

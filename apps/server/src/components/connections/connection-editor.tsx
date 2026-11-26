@@ -1,5 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { mutationOptions } from "../../mutations";
 import type { QueryOutput } from "../../queries";
 import { inputValidators } from "../../server-fns";
@@ -13,6 +13,11 @@ import {
   PageTitle,
 } from "../page";
 import { Button } from "../ui/button";
+import {
+  ConnectionDestination,
+  useConnectionRoutes,
+  useConnectionWorkspace,
+} from "./connection-workspace";
 
 export function ConnectionEditor({
   connection,
@@ -24,11 +29,13 @@ export function ConnectionEditor({
   connection: QueryOutput["connections"]["list"][number] | undefined;
 }) {
   const navigate = useNavigate();
+  const scope = useConnectionWorkspace();
+  const routes = useConnectionRoutes();
   const createConnectionMutation = useMutation(
-    mutationOptions.connections.create(),
+    mutationOptions.connections.create(scope),
   );
   const editConnectionMutation = useMutation(
-    mutationOptions.connections.edit(),
+    mutationOptions.connections.edit(scope),
   );
   const defaults: typeof inputValidators.connections.form._input = connection
     ? {
@@ -66,6 +73,7 @@ export function ConnectionEditor({
   return (
     <PageContent>
       <PageHeader>
+        <ConnectionDestination />
         <PageTitle>
           {tokenOnly
             ? "Update token"
@@ -105,20 +113,14 @@ export function ConnectionEditor({
               },
               {
                 onSuccess: () => {
-                  return navigate({
-                    to: "/connections/$connectionId",
-                    params: { connectionId: connection.id },
-                  });
+                  return navigate(routes.details(connection.id));
                 },
               },
             );
           } else {
             createConnectionMutation.mutate(settings, {
               onSuccess: (created) => {
-                return navigate({
-                  to: "/connections/$connectionId",
-                  params: { connectionId: created.id },
-                });
+                return navigate(routes.details(created.id));
               },
             });
           }
@@ -131,11 +133,8 @@ export function ConnectionEditor({
           disabled={pending}
           onClick={() => {
             return connection
-              ? navigate({
-                  to: "/connections/$connectionId",
-                  params: { connectionId: connection.id },
-                })
-              : navigate({ to: "/connections/new" });
+              ? navigate(routes.details(connection.id))
+              : navigate(routes.add());
           }}
         >
           Cancel
@@ -145,5 +144,28 @@ export function ConnectionEditor({
         </Button>
       </PageFooter>
     </PageContent>
+  );
+}
+
+export function ConnectionMcpSetup({
+  advanced = false,
+}: {
+  advanced?: boolean;
+}) {
+  const routes = useConnectionRoutes();
+  return (
+    <main className="space-y-6">
+      <Link
+        {...routes.add()}
+        className="text-sm text-muted-foreground hover:underline"
+      >
+        ← Choose an app
+      </Link>
+      <ConnectionEditor
+        key={String(advanced)}
+        connection={undefined}
+        simple={!advanced}
+      />
+    </main>
   );
 }

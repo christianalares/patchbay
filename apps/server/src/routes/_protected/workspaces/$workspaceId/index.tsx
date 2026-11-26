@@ -35,6 +35,13 @@ function Workspace() {
       >
         {selectedWorkspace.name}
       </h1>
+      <Link
+        to="/workspaces/$workspaceId/connections"
+        params={{ workspaceId: selectedWorkspace.id }}
+        className="mt-4 inline-block text-sm font-medium underline"
+      >
+        Connections
+      </Link>
       {selectedWorkspace.kind === "shared" && (
         <SharedWorkspace
           key={selectedWorkspace.id}

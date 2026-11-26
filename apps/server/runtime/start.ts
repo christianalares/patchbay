@@ -25,6 +25,7 @@ import {
   createUpstreamOAuthAdapter,
   flowBindings,
 } from "./upstream-oauth-adapter.js";
+import { createWorkspaceConnectionAdapter } from "./workspace-connection-adapter.js";
 
 async function start() {
   const config = await readConfiguration(process.argv.slice(2), process.env);
@@ -138,6 +139,22 @@ async function start() {
         "/",
         createCollaborativeAdapter(collaborativeAuth, config.origin),
       );
+      app.route(
+        "/",
+        createWorkspaceConnectionAdapter(
+          installation,
+          collaborativeAuth,
+          config.origin,
+        ),
+      );
+      app.route(
+        "/",
+        createUpstreamOAuthAdapter(
+          installation,
+          { identity: collaborativeAuth, origin: config.origin },
+          config.devUpstreamOAuth,
+        ),
+      );
       app.route("/", publicDashboard);
       app.all("*", (c) => {
         const path = c.req.path.replace(/\/$/, "") || "/";
@@ -153,7 +170,9 @@ async function start() {
               "/recovery/confirm",
               "/workspaces",
             ].includes(path) ||
-              /^\/workspaces\/[^/]+(?:\/invite)?$/.test(path) ||
+              /^\/workspaces\/[^/]+(?:\/invite|\/connections(?:\/.*)?)?$/.test(
+                path,
+              ) ||
               /^\/invitations\/[^/]+$/.test(path)))
         ) {
           return dashboard(c);
@@ -348,7 +367,7 @@ async function start() {
       "/",
       createUpstreamOAuthAdapter(
         installation,
-        ownerAuth,
+        { owner: ownerAuth },
         config.devUpstreamOAuth,
       ),
     );

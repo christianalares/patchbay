@@ -7,6 +7,11 @@ import { PageContent, PageDescription, PageHeader, PageTitle } from "../page";
 import { ProviderLogo } from "../provider-logo";
 import { Button, buttonVariants } from "../ui/button";
 import { Input } from "../ui/input";
+import {
+  ConnectionDestination,
+  useConnectionRoutes,
+  useConnectionWorkspace,
+} from "./connection-workspace";
 import { UpcomingApps } from "./upcoming-apps";
 
 const choiceClassName =
@@ -20,7 +25,9 @@ const summaries = new Map([
 ]);
 
 export function AddConnection() {
-  const catalogQuery = useQuery(queryOptions.catalog.browse());
+  const scope = useConnectionWorkspace();
+  const routes = useConnectionRoutes();
+  const catalogQuery = useQuery(queryOptions.catalog.providerOptions(scope));
   const [search, setSearch] = useState("");
   const providers =
     catalogQuery.data?.providers.filter((provider) => {
@@ -35,6 +42,7 @@ export function AddConnection() {
   return (
     <PageContent>
       <PageHeader>
+        <ConnectionDestination />
         <PageTitle>Add connection</PageTitle>
         <PageDescription>
           Choose an app and connect an account. You can add several accounts for
@@ -80,12 +88,11 @@ export function AddConnection() {
                 key={`${provider.origin}:${provider.providerId}:${setup.id}`}
                 aria-label={`${provider.name}${provider.origin === "bundled" ? "" : " (custom app)"}${setups.length > 1 ? ` · ${setup.id}` : ""}`}
                 className={choiceClassName}
-                to="/connections/new/app"
-                search={{
+                {...routes.app({
                   origin: provider.origin,
                   provider: provider.providerId,
                   setup: setup.id,
-                }}
+                })}
               >
                 <span className="flex w-full items-center justify-between">
                   <ProviderLogo
@@ -139,7 +146,7 @@ export function AddConnection() {
           </p>
         )}
       <Link
-        to="/connections/new/mcp"
+        {...routes.mcp()}
         className="group flex flex-wrap items-center gap-4 rounded-xl border border-dashed bg-card/50 p-5 transition-colors hover:border-primary/40"
       >
         <ProviderLogo />
@@ -157,8 +164,7 @@ export function AddConnection() {
           Advanced
         </summary>
         <Link
-          to="/connections/new/mcp"
-          search={{ advanced: true }}
+          {...routes.mcp(true)}
           className={buttonVariants({ variant: "outline", className: "mt-3" })}
         >
           Advanced connection setup

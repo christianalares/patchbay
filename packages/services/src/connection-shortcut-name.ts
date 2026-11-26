@@ -19,7 +19,10 @@ export function isConnectionShortcutNameConstraint(error: unknown) {
     error instanceof Error &&
     "code" in error &&
     error.code === "SQLITE_CONSTRAINT_UNIQUE" &&
-    error.message === "UNIQUE constraint failed: connection.shortcut_name"
+    [
+      "UNIQUE constraint failed: connection.shortcut_name",
+      "UNIQUE constraint failed: connection.workspace_id, connection.shortcut_name",
+    ].includes(error.message)
   );
 }
 

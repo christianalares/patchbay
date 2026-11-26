@@ -11,6 +11,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import type { z } from "zod";
 import type { BackupFence } from "./backup-fence.js";
+import { connectionWorkspaceFilter } from "./connection-authority.js";
 import type { connectionSecretStore } from "./connection-secret.js";
 import { consolidateConnectionPolicy } from "./consolidation-policy.js";
 import type { createConsumerCoordinator } from "./consumer-coordinator.js";
@@ -65,7 +66,7 @@ export function createConnectionScopeManagement<T>(
     const saved = db
       .select()
       .from(connection)
-      .where(eq(connection.id, id))
+      .where(and(eq(connection.id, id), connectionWorkspaceFilter(null)))
       .get();
     if (!saved || saved.revision !== revision) {
       throw new OperationError(

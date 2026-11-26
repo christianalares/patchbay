@@ -1,5 +1,6 @@
 import { useMutation } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
+import type { ConnectionWorkspace } from "../../lib/connection-workspace";
 import { mutationOptions } from "../../mutations";
 import { alerts } from "../../overlays";
 import type { QueryOutput } from "../../queries";
@@ -13,23 +14,29 @@ import {
   AlertDialogTitle,
 } from "../ui/alert-dialog";
 
+import { useConnectionRoutes } from "./connection-workspace";
+
 export function RemoveConnection({
   connection,
+  scope,
 }: {
+  scope?: ConnectionWorkspace;
   connection: QueryOutput["connections"]["list"][number];
 }) {
   const navigate = useNavigate();
+  const routes = useConnectionRoutes(scope?.workspaceId);
   const removeConnectionMutation = useMutation(
-    mutationOptions.connections.remove(),
+    mutationOptions.connections.remove(scope),
   );
   return (
     <AlertDialogContent>
       <AlertDialogHeader>
         <AlertDialogTitle>Remove {connection.name}?</AlertDialogTitle>
         <AlertDialogDescription>
-          This erases the local Connection, its credentials, and its grants in
-          every Access Group. Local deletion does not revoke access at the
-          upstream provider.
+          {scope
+            ? "This erases the Connection and its saved credentials from this Workspace."
+            : "This erases the local Connection, its credentials, and its grants in every Access Group."}{" "}
+          Local deletion does not revoke access at the upstream provider.
         </AlertDialogDescription>
       </AlertDialogHeader>
       {removeConnectionMutation.error && (
@@ -51,7 +58,7 @@ export function RemoveConnection({
               {
                 onSuccess: () => {
                   alerts.popModal();
-                  void navigate({ to: "/connections" });
+                  void navigate(routes.list());
                 },
               },
             );

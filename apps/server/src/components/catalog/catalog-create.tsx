@@ -4,6 +4,11 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { mutationOptions } from "../../mutations";
 import { type QueryOutput, queryOptions } from "../../queries";
+import {
+  ConnectionDestination,
+  useConnectionRoutes,
+  useConnectionWorkspace,
+} from "../connections/connection-workspace";
 import { CatalogCreateForm } from "../forms/catalog-create-form";
 import {
   PageContent,
@@ -25,12 +30,15 @@ export function CatalogCreate({
   simple?: boolean;
 }) {
   const navigate = useNavigate();
-  const preview = useMutation(mutationOptions.catalog.createPreview());
-  const create = useMutation(mutationOptions.catalog.create());
-  const start = useMutation(mutationOptions.upstreamOAuth.start());
+  const scope = useConnectionWorkspace();
+  const routes = useConnectionRoutes();
+  const preview = useMutation(mutationOptions.catalog.createPreview(scope));
+  const create = useMutation(mutationOptions.catalog.create(scope));
+  const start = useMutation(mutationOptions.upstreamOAuth.start(scope));
   const setup = provider.setups.find((setup) => setup.id === setupId);
   const authentication = setup?.authentication;
   const slackWebApi =
+    !scope &&
     provider.origin === "bundled" &&
     provider.providerId === "slack" &&
     setupId === "web-api";
@@ -64,6 +72,7 @@ export function CatalogCreate({
           }
           className="mb-4 size-14"
         />
+        <ConnectionDestination />
         <PageTitle>
           {simple ? "Connect" : "Create from"} {provider.name}
         </PageTitle>
@@ -131,28 +140,28 @@ export function CatalogCreate({
             <summary className="cursor-pointer">
               Other Slack setup methods
             </summary>
-            <Link
-              className="block underline"
-              to="/connections/new/app"
-              search={{
-                origin: "bundled",
-                provider: "slack",
-                setup: "web-api",
-                method: "browser",
-              }}
-            >
-              Use an existing browser session
-            </Link>
+            {!scope && (
+              <Link
+                className="block underline"
+                {...routes.app({
+                  origin: "bundled",
+                  provider: "slack",
+                  setup: "web-api",
+                  method: "browser",
+                })}
+              >
+                Use an existing browser session
+              </Link>
+            )}
             {setupId !== "hosted-mcp" && (
               <Link
                 className="block underline"
-                to="/connections/new/app"
-                search={{
+                {...routes.app({
                   origin: "bundled",
                   provider: "slack",
                   setup: "hosted-mcp",
                   method: "oauth",
-                }}
+                })}
               >
                 Use Slack hosted MCP
               </Link>
@@ -269,7 +278,7 @@ export function CatalogCreate({
       <PageFooter>
         <Button
           variant="outline"
-          onClick={() => navigate({ to: "/connections/new" })}
+          onClick={() => navigate(routes.add())}
           disabled={pending}
         >
           Cancel
@@ -312,23 +321,21 @@ export function CatalogCreate({
                               window.location.assign(attempt.authorizationUrl);
                             },
                             onError: () => {
-                              void navigate({
-                                to: "/connections/$connectionId/authentication",
-                                params: { connectionId: connection.id },
-                                search: { startFailed: true },
-                              });
+                              void navigate(
+                                routes.authentication(connection.id, {
+                                  startFailed: true,
+                                }),
+                              );
                             },
                           },
                         );
                         return;
                       }
-                      void navigate({
-                        to:
-                          authentication === "oauth-code"
-                            ? "/connections/$connectionId/authentication"
-                            : "/connections/$connectionId",
-                        params: { connectionId: connection.id },
-                      });
+                      void navigate(
+                        authentication === "oauth-code"
+                          ? routes.authentication(connection.id)
+                          : routes.details(connection.id),
+                      );
                     },
                   },
                 );

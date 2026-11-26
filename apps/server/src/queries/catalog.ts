@@ -1,6 +1,24 @@
 import { queryOptions } from "@tanstack/react-query";
+import {
+  type ConnectionWorkspace,
+  connectionQueryKey,
+} from "../lib/connection-workspace";
 import { unwrapOwnerResult } from "../lib/owner-client";
 import { serverFns } from "../server-fns";
+export function providerOptions(scope?: ConnectionWorkspace) {
+  return queryOptions({
+    queryKey: scope
+      ? [...connectionQueryKey(scope), "catalog"]
+      : ["catalog", "providers"],
+    meta: { protected: true },
+    retry: false,
+    queryFn: async () => {
+      const response = await serverFns.catalog.providerOptions({ data: scope });
+      return unwrapOwnerResult(response);
+    },
+  });
+}
+
 export function browse() {
   return queryOptions({
     queryKey: ["catalog"],

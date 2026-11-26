@@ -13,14 +13,18 @@ import {
 } from "@patchbay/contracts";
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
+import { connectionWorkspaceSchema } from "../lib/connection-workspace";
+import { connectionAuthority, scopedInput } from "./connection-authority";
 import { result } from "./result";
 
-export const list = createServerFn({ method: "GET" }).handler(({ context }) => {
-  return result(async () => {
-    const authority = await context.ownerAuth.authorize(getRequest().headers);
-    return context.installation.connections.list(authority);
+export const list = createServerFn({ method: "GET" })
+  .validator(connectionWorkspaceSchema.optional())
+  .handler(({ context, data }) => {
+    return result(async () => {
+      const authority = await connectionAuthority(context, data);
+      return context.installation.connections.list(authority);
+    });
   });
-});
 export const slackCliProfiles = createServerFn({ method: "GET" }).handler(
   ({ context }) => {
     return result(async () => {
@@ -39,77 +43,72 @@ export const connectSlack = createServerFn({ method: "POST" })
     });
   });
 export const inspect = createServerFn({ method: "GET" })
-  .validator(connectionIdSchema)
-  .handler(({ context, data }) => {
+  .validator(scopedInput(connectionIdSchema))
+  .handler(({ context, data: { scope, input } }) => {
     return result(async () => {
-      const authority = await context.ownerAuth.authorize(getRequest().headers);
-      return context.installation.connections.inspect(authority, data.id);
+      const authority = await connectionAuthority(context, scope);
+      return context.installation.connections.inspect(authority, input.id);
     });
   });
 export const create = createServerFn({ method: "POST" })
-  .validator(connectionSettingsSchema)
-  .handler(({ context, data }) => {
+  .validator(scopedInput(connectionSettingsSchema))
+  .handler(({ context, data: { scope, input } }) => {
     return result(async () => {
-      context.ownerAuth.assertBrowserMutation(getRequest().headers);
-      const authority = await context.ownerAuth.authorize(getRequest().headers);
-      return context.installation.connections.create(authority, data);
+      const authority = await connectionAuthority(context, scope, true);
+      return context.installation.connections.create(authority, input);
     });
   });
 export const edit = createServerFn({ method: "POST" })
-  .validator(connectionEditSchema)
-  .handler(({ context, data }) => {
+  .validator(scopedInput(connectionEditSchema))
+  .handler(({ context, data: { scope, input } }) => {
     return result(async () => {
-      context.ownerAuth.assertBrowserMutation(getRequest().headers);
-      const authority = await context.ownerAuth.authorize(getRequest().headers);
-      return context.installation.connections.edit(authority, data);
+      const authority = await connectionAuthority(context, scope, true);
+      return context.installation.connections.edit(authority, input);
     });
   });
 export const probe = createServerFn({ method: "POST" })
-  .validator(connectionIdSchema)
-  .handler(({ context, data }) => {
+  .validator(scopedInput(connectionIdSchema))
+  .handler(({ context, data: { scope, input } }) => {
     return result(async () => {
-      context.ownerAuth.assertBrowserMutation(getRequest().headers);
-      const authority = await context.ownerAuth.authorize(getRequest().headers);
-      return context.installation.connections.probe(authority, data.id);
+      const authority = await connectionAuthority(context, scope, true);
+      return context.installation.connections.probe(authority, input.id);
     });
   });
 export const remove = createServerFn({ method: "POST" })
-  .validator(connectionRemoveSchema)
-  .handler(({ context, data }) => {
+  .validator(scopedInput(connectionRemoveSchema))
+  .handler(({ context, data: { scope, input } }) => {
     return result(async () => {
-      context.ownerAuth.assertBrowserMutation(getRequest().headers);
-      const authority = await context.ownerAuth.authorize(getRequest().headers);
+      const authority = await connectionAuthority(context, scope, true);
       return context.installation.connections.remove(
         authority,
-        data.id,
-        data.revision,
+        input.id,
+        input.revision,
       );
     });
   });
 
 export const oauthStatus = createServerFn({ method: "GET" })
-  .validator(connectionIdSchema)
-  .handler(({ context, data }) => {
+  .validator(scopedInput(connectionIdSchema))
+  .handler(({ context, data: { scope, input } }) => {
     return result(async () => {
-      const authority = await context.ownerAuth.authorize(getRequest().headers);
+      const authority = await connectionAuthority(context, scope);
       return context.installation.upstreamOAuth.status(
         authority,
-        data.id,
+        input.id,
         context.origin,
       );
     });
   });
 export const configureOAuth = createServerFn({ method: "POST" })
-  .validator(upstreamOAuthConfigureSchema)
-  .handler(({ context, data }) => {
+  .validator(scopedInput(upstreamOAuthConfigureSchema))
+  .handler(({ context, data: { scope, input } }) => {
     return result(async () => {
-      context.ownerAuth.assertBrowserMutation(getRequest().headers);
-      const authority = await context.ownerAuth.authorize(getRequest().headers);
+      const authority = await connectionAuthority(context, scope, true);
       return context.installation.upstreamOAuth.configure(
         authority,
         context.origin,
         context.upstreamOAuthDevelopment,
-        data,
+        input,
       );
     });
   });

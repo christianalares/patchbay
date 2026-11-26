@@ -18,6 +18,10 @@ import {
   PageTitle,
 } from "../page";
 import { Button } from "../ui/button";
+import {
+  useConnectionRoutes,
+  useConnectionWorkspace,
+} from "./connection-workspace";
 import { GoogleAppHelp } from "./google-app-help";
 import { OAuthGuidance } from "./oauth-guidance";
 import { SlackAppHelp } from "./slack-app-help";
@@ -43,6 +47,8 @@ export function UpstreamOAuthManager({
   authorizationError?: string;
 }) {
   const navigate = useNavigate();
+  const scope = useConnectionWorkspace();
+  const routes = useConnectionRoutes();
   const [formVersion, setFormVersion] = useState(0);
   const installationAppMode = useRef<boolean | null>(null);
   const configurationDraft = useRef<{
@@ -50,16 +56,18 @@ export function UpstreamOAuthManager({
     setupJson: string;
     clientId: string;
   } | null>(null);
-  const guidanceQuery = useQuery(queryOptions.upstreamOAuth.guidance(id));
+  const guidanceQuery = useQuery(
+    queryOptions.upstreamOAuth.guidance(id, scope),
+  );
   const guidanceMutation = useMutation(
-    mutationOptions.upstreamOAuth.guidance(),
+    mutationOptions.upstreamOAuth.guidance(scope),
   );
-  const connectionQuery = useQuery(queryOptions.connections.inspect(id));
-  const setupQuery = useQuery(queryOptions.connections.oauthStatus(id));
+  const connectionQuery = useQuery(queryOptions.connections.inspect(id, scope));
+  const setupQuery = useQuery(queryOptions.connections.oauthStatus(id, scope));
   const previewQuery = useQuery(
-    queryOptions.upstreamOAuth.preview(id, attemptId),
+    queryOptions.upstreamOAuth.preview(id, attemptId, scope),
   );
-  const configureOptions = mutationOptions.connections.configureOAuth();
+  const configureOptions = mutationOptions.connections.configureOAuth(scope);
   const configureMutation = useMutation({
     ...configureOptions,
     onSuccess: async (saved, ...args) => {
@@ -77,11 +85,15 @@ export function UpstreamOAuthManager({
       setFormVersion((version) => version + 1);
     },
   });
-  const startMutation = useMutation(mutationOptions.upstreamOAuth.start());
-  const confirmMutation = useMutation(mutationOptions.upstreamOAuth.confirm());
-  const cancelMutation = useMutation(mutationOptions.upstreamOAuth.cancel());
+  const startMutation = useMutation(mutationOptions.upstreamOAuth.start(scope));
+  const confirmMutation = useMutation(
+    mutationOptions.upstreamOAuth.confirm(scope),
+  );
+  const cancelMutation = useMutation(
+    mutationOptions.upstreamOAuth.cancel(scope),
+  );
   const disconnectMutation = useMutation(
-    mutationOptions.upstreamOAuth.disconnect(),
+    mutationOptions.upstreamOAuth.disconnect(scope),
   );
   const connection = connectionQuery.data;
   const setup = setupQuery.data;
@@ -435,10 +447,7 @@ export function UpstreamOAuthManager({
                   { id, attemptId },
                   {
                     onSuccess: () => {
-                      return navigate({
-                        to: "/connections/$connectionId",
-                        params: { connectionId: id },
-                      });
+                      return navigate(routes.details(id));
                     },
                   },
                 );
@@ -459,10 +468,7 @@ export function UpstreamOAuthManager({
                     },
                     {
                       onSuccess: () => {
-                        return navigate({
-                          to: "/connections/$connectionId",
-                          params: { connectionId: id },
-                        });
+                        return navigate(routes.details(id));
                       },
                     },
                   );
@@ -478,10 +484,7 @@ export function UpstreamOAuthManager({
               variant="outline"
               disabled={pending}
               onClick={() => {
-                return navigate({
-                  to: "/connections/$connectionId",
-                  params: { connectionId: id },
-                });
+                return navigate(routes.details(id));
               }}
             >
               Back
@@ -495,10 +498,7 @@ export function UpstreamOAuthManager({
                     { id, revision: connection.revision },
                     {
                       onSuccess: () => {
-                        return navigate({
-                          to: "/connections/$connectionId",
-                          params: { connectionId: id },
-                        });
+                        return navigate(routes.details(id));
                       },
                     },
                   );

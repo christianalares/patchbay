@@ -42,6 +42,7 @@ export const restoredConnectionSchema = z.preprocess(
     id: z.uuid(),
     name: z.string().min(1).max(100),
     shortcutName: z.string().min(1).max(64).optional(),
+    workspaceId: z.null().optional(),
     providerName: z.string().min(1).max(120),
     endpoint: z.url().max(2048),
     network: z.enum(["public", "internal"]),
@@ -93,6 +94,7 @@ export const restoredUpdateSchema = z.strictObject({
   encrypted: z.string().max(16 * 1024 * 1024),
 });
 export const restoredAttemptSchema = z.strictObject({
+  workspaceId: z.null().optional(),
   catalogUpdateId: z.uuid().nullable(),
   id: z.uuid(),
   connectionId: z.uuid(),

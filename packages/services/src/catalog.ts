@@ -34,6 +34,11 @@ import {
   type ValidatedDefinition,
   type VerifiedCatalog,
 } from "./catalog-validation.js";
+import {
+  assertConnectionAuthority,
+  type ConnectionAuthority,
+  connectionWorkspaceId,
+} from "./connection-authority.js";
 import type { createOwnerService, OwnerAuthority } from "./owner.js";
 import {
   restoreCatalogPending,
@@ -529,8 +534,8 @@ export function createCatalogService(
     }
     return { provider, stale: isStale };
   }
-  function createPreview(authority: OwnerAuthority, input: unknown) {
-    authority.assert();
+  function createPreview(authority: ConnectionAuthority, input: unknown) {
+    assertConnectionAuthority(authority);
     const parsed = catalogCreateSchema.safeParse(input);
     if (!parsed.success) {
       throw failure(
@@ -591,6 +596,9 @@ export function createCatalogService(
       confirmation: digest(
         canonical([
           "patchbay.catalog-create.v1",
+          ...(connectionWorkspaceId(authority)
+            ? [connectionWorkspaceId(authority)]
+            : []),
           selection,
           resolved,
           state.revision,
@@ -598,6 +606,42 @@ export function createCatalogService(
       ),
     };
   }
+  function availableProviders() {
+    return [
+      ...Object.values(state.bundled).map((provider) => {
+        return {
+          ...publicProvider(provider),
+          origin: "bundled",
+          available: provider.status === "compatible",
+          stale: false,
+        };
+      }),
+      ...Object.values(state.local).map((provider) => {
+        return {
+          ...publicProvider(provider),
+          origin: "local",
+          available: provider.status === "compatible",
+          stale: false,
+        };
+      }),
+      ...Object.entries(state.histories).flatMap(([catalogId, catalog]) => {
+        return Object.values(catalog.providers).map((provider) => {
+          return {
+            ...publicProvider(provider),
+            origin: catalog.origin,
+            catalogId,
+            stale: stale(catalog),
+            available:
+              state.source?.catalogId === catalogId &&
+              state.source.enabled &&
+              catalog.trusted &&
+              !catalog.restoredUnverifiedCurrent,
+          };
+        });
+      }),
+    ];
+  }
+
   const updates = createCatalogUpdateService(
     db,
     key,
@@ -829,6 +873,10 @@ export function createCatalogService(
         write(checked);
       }
     },
+    providerOptions(authority: ConnectionAuthority) {
+      assertConnectionAuthority(authority, "read");
+      return { providers: availableProviders() };
+    },
     browse(authority: OwnerAuthority) {
       authority.assert();
       const current = history();
@@ -857,39 +905,7 @@ export function createCatalogService(
           trusted: current?.trusted ?? false,
           running: running !== null,
         },
-        providers: [
-          ...Object.values(state.bundled).map((provider) => {
-            return {
-              ...publicProvider(provider),
-              origin: "bundled",
-              available: provider.status === "compatible",
-              stale: false,
-            };
-          }),
-          ...Object.values(state.local).map((provider) => {
-            return {
-              ...publicProvider(provider),
-              origin: "local",
-              available: provider.status === "compatible",
-              stale: false,
-            };
-          }),
-          ...Object.entries(state.histories).flatMap(([catalogId, catalog]) => {
-            return Object.values(catalog.providers).map((provider) => {
-              return {
-                ...publicProvider(provider),
-                origin: catalog.origin,
-                catalogId,
-                stale: stale(catalog),
-                available:
-                  state.source?.catalogId === catalogId &&
-                  state.source.enabled &&
-                  catalog.trusted &&
-                  !catalog.restoredUnverifiedCurrent,
-              };
-            });
-          }),
-        ],
+        providers: availableProviders(),
       };
     },
     async importLocal(authority: OwnerAuthority, input: unknown) {
@@ -1022,8 +1038,8 @@ export function createCatalogService(
       };
     },
     sourcePreview,
-    guidance(authority: OwnerAuthority, origin: string, input: unknown) {
-      authority.assert();
+    guidance(authority: ConnectionAuthority, origin: string, input: unknown) {
+      assertConnectionAuthority(authority);
       const parsed = catalogGuidanceSchema.safeParse(input);
       if (!parsed.success) {
         throw failure(
@@ -1074,7 +1090,7 @@ export function createCatalogService(
       });
     },
     createPreview,
-    async create(authority: OwnerAuthority, input: unknown) {
+    async create(authority: ConnectionAuthority, input: unknown) {
       return work.run(async () => {
         const parsed = catalogCreateWriteSchema.safeParse(input);
         if (!parsed.success) {

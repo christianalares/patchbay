@@ -4,6 +4,7 @@ import {
   type OperatorProofPurpose,
   operatorConfirmationSchema,
   personalWorkspaceSchema,
+  workspaceIdSchema,
   workspaceInvitationPath,
 } from "@patchbay/contracts";
 import { OperationError } from "@patchbay/utils";
@@ -21,18 +22,21 @@ import {
 import { parseCookies } from "better-auth/cookies";
 import { organization } from "better-auth/plugins/organization";
 import { github } from "better-auth/social-providers";
-import { and, eq } from "drizzle-orm";
+import { and, eq, gt } from "drizzle-orm";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import { createCollaborativeAuthDatabase } from "./collaborative-auth-database.js";
 import {
   collaborativeAccount,
+  collaborativeSession,
   collaborativeUser,
   workspace,
 } from "./collaborative-schema.js";
 import {
   createCollaborativeWorkspaces,
   findPersonalWorkspace,
+  requireWorkspaceAccess,
 } from "./collaborative-workspaces.js";
+import type { WorkspaceConnectionAuthority } from "./connection-authority.js";
 import { readGitHubIdentity } from "./github-identity.js";
 import type { OperatorSetup } from "./operator-setup.js";
 import { createWorkspaceInvitations } from "./workspace-invitations.js";
@@ -293,16 +297,72 @@ export function createCollaborativeAuthentication(
     return headers.has("authorization") ? null : session(headers);
   }
 
-  function workspaceOperations(headers: Headers) {
-    return createCollaborativeWorkspaces(db, persistence, {
-      async requireUser() {
-        const proof = await browserSession(headers);
-        if (!proof) {
+  async function requireSession(headers: Headers) {
+    const proof = await browserSession(headers);
+    if (!proof) {
+      throw new OperationError(
+        "UNAUTHORIZED",
+        "Sign in with GitHub to continue.",
+      );
+    }
+    return proof;
+  }
+
+  async function connectionAuthority(
+    id: string,
+    headers: Headers,
+    expectedPersonalId?: string,
+  ): Promise<WorkspaceConnectionAuthority> {
+    const proof = await requireSession(headers);
+    const parsed = workspaceIdSchema.safeParse({ id });
+    if (!parsed.success) {
+      throw new OperationError("WORKSPACE_UNAVAILABLE", "Workspace not found.");
+    }
+    const workspaceId = parsed.data.id;
+    const userId = proof.user.id;
+    const sessionId = proof.session.id;
+    return {
+      workspaceId,
+      userId,
+      sessionId,
+      epoch: authorityEpoch,
+      assertWorkspace(access) {
+        persistence.assertOutsidePendingTransaction();
+        const current = db
+          .select({ id: collaborativeSession.id })
+          .from(collaborativeSession)
+          .where(
+            and(
+              eq(collaborativeSession.id, sessionId),
+              eq(collaborativeSession.userId, userId),
+              gt(collaborativeSession.expiresAt, new Date()),
+            ),
+          )
+          .get();
+        if (!current) {
           throw new OperationError(
             "UNAUTHORIZED",
             "Sign in with GitHub to continue.",
           );
         }
+        if (
+          expectedPersonalId !== undefined &&
+          findPersonalWorkspace(db, userId)?.id !== expectedPersonalId
+        ) {
+          throw new OperationError(
+            "WORKSPACE_UNAVAILABLE",
+            "Workspace not found.",
+          );
+        }
+        requireWorkspaceAccess(db, workspaceId, userId, access);
+      },
+    };
+  }
+
+  function workspaceOperations(headers: Headers) {
+    return createCollaborativeWorkspaces(db, persistence, {
+      async requireUser() {
+        const proof = await requireSession(headers);
         return proof.user.id;
       },
       createOrganization(name, slug) {
@@ -385,6 +445,7 @@ export function createCollaborativeAuthentication(
     setupCookieName,
     currentWorkspace,
     workspaces,
+    connectionAuthority,
     invitations: {
       issue(input: unknown, headers: Headers) {
         return invitations.issue(input, () => browserSession(headers));

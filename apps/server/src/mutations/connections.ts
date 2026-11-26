@@ -18,10 +18,14 @@ import {
 } from "@patchbay/contracts";
 import { tryCatch } from "@patchbay/utils";
 import { mutationOptions } from "@tanstack/react-query";
+import type { ConnectionWorkspace } from "../lib/connection-workspace";
 import { OwnerRequestError, unwrapOwnerResult } from "../lib/owner-client";
 import { queryOptions } from "../queries";
 import { serverFns } from "../server-fns";
-import { connectionMutationDefaults } from "./connection-lifecycle";
+import {
+  connectionMutationDefaults,
+  connectionMutations,
+} from "./connection-lifecycle";
 
 const requestHeaders = {
   "X-Patchbay-Request": "1",
@@ -47,13 +51,13 @@ async function connectionResult<T>(
   return unwrapOwnerResult(result);
 }
 
-export function create() {
+export function create(scope?: ConnectionWorkspace) {
   return mutationOptions({
-    ...connectionMutationDefaults,
+    ...connectionMutations(scope),
     mutationFn: (input: typeof connectionSettingsSchema._input) => {
       return connectionResult(() => {
         return serverFns.connections.create({
-          data: input,
+          data: { scope, input },
           headers: requestHeaders,
         });
       });
@@ -61,13 +65,13 @@ export function create() {
   });
 }
 
-export function edit() {
+export function edit(scope?: ConnectionWorkspace) {
   return mutationOptions({
-    ...connectionMutationDefaults,
+    ...connectionMutations(scope),
     mutationFn: (input: typeof connectionEditSchema._input) => {
       return connectionResult(() => {
         return serverFns.connections.edit({
-          data: input,
+          data: { scope, input },
           headers: requestHeaders,
         });
       });
@@ -75,13 +79,13 @@ export function edit() {
   });
 }
 
-export function probe() {
+export function probe(scope?: ConnectionWorkspace) {
   return mutationOptions({
-    ...connectionMutationDefaults,
+    ...connectionMutations(scope),
     mutationFn: (input: typeof connectionIdSchema._input) => {
       return connectionResult(() => {
         return serverFns.connections.probe({
-          data: input,
+          data: { scope, input },
           headers: requestHeaders,
         });
       });
@@ -89,17 +93,21 @@ export function probe() {
   });
 }
 
-export function remove() {
+export function remove(scope?: ConnectionWorkspace) {
   return mutationOptions({
-    ...connectionMutationDefaults,
+    ...connectionMutations(scope),
     onSuccess: async (data, input, result, context) => {
-      await connectionMutationDefaults.onSuccess(data, input, result, context);
-      await context.client.invalidateQueries(queryOptions.accessGroups.list());
+      await connectionMutations(scope).onSuccess(data, input, result, context);
+      if (!scope) {
+        await context.client.invalidateQueries(
+          queryOptions.accessGroups.list(),
+        );
+      }
     },
     mutationFn: (input: typeof connectionRemoveSchema._input) => {
       return connectionResult(() => {
         return serverFns.connections.remove({
-          data: input,
+          data: { scope, input },
           headers: requestHeaders,
         });
       });
@@ -144,13 +152,13 @@ export function importOpenapi() {
   });
 }
 
-export function configureOAuth() {
+export function configureOAuth(scope?: ConnectionWorkspace) {
   return mutationOptions({
-    ...connectionMutationDefaults,
+    ...connectionMutations(scope),
     mutationFn: (input: typeof upstreamOAuthConfigureSchema._input) => {
       return connectionResult(() => {
         return serverFns.connections.configureOAuth({
-          data: input,
+          data: { scope, input },
           headers: requestHeaders,
         });
       });

@@ -2,6 +2,7 @@ import { tryCatch } from "@patchbay/utils";
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { type MutationInput, mutationOptions } from "../../mutations";
+import { useConnectionWorkspace } from "../connections/connection-workspace";
 import { Button } from "../ui/button";
 import { Label } from "../ui/label";
 import { Textarea } from "../ui/textarea";
@@ -11,7 +12,8 @@ export function CatalogGuidance({
 }: {
   input: MutationInput["catalog"]["guidance"];
 }) {
-  const guidanceMutation = useMutation(mutationOptions.catalog.guidance());
+  const scope = useConnectionWorkspace();
+  const guidanceMutation = useMutation(mutationOptions.catalog.guidance(scope));
   const [copyStatus, setCopyStatus] = useState("");
   const guide = guidanceMutation.data;
   return (

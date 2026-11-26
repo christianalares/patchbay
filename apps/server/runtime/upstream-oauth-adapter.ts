@@ -1,30 +1,98 @@
-import type { Installation } from "@patchbay/services";
+import { workspaceIdSchema } from "@patchbay/contracts";
+import type {
+  CollaborativeAuthentication,
+  Installation,
+} from "@patchbay/services";
 import { OperationError, tryCatch } from "@patchbay/utils";
 import { Hono } from "hono";
+import { assertCollaborativeMutation } from "./collaborative-request.js";
 import type { OwnerAdapter } from "./owner-adapter.js";
 
 export function createUpstreamOAuthAdapter(
   installation: Installation,
-  owner: OwnerAdapter,
+  access:
+    | { owner: OwnerAdapter }
+    | { identity: CollaborativeAuthentication; origin: string },
   dev: boolean,
 ) {
   const app = new Hono();
   const lifecycle = installation.upstreamOAuth;
-  app.get("/api/management/v1/upstream/oauth/apps/slack", async (c) => {
-    const { authority } = await owner.authorizeManagement(c.req.raw.headers);
-    return c.json(lifecycle.appRegistration(authority));
-  });
-  app.put("/api/management/v1/upstream/oauth/apps/slack", async (c) => {
-    const { authority } = await owner.authorizeManagement(
-      c.req.raw.headers,
-      true,
-    );
-    const input = await jsonInput(c.req.raw);
-    const registration = await lifecycle.saveAppRegistration(authority, input);
-    return c.json(registration);
-  });
-  app.get("/api/upstream/oauth/callback/:binding", (c) => {
-    owner.assertRequestHost(c.req.raw.headers);
+  const collaborative = "identity" in access;
+  const api = collaborative
+    ? "/api/workspaces/:workspaceId"
+    : "/api/management/v1";
+  const callback =
+    `${collaborative ? api : "/api"}/upstream/oauth/callback/:binding` as const;
+  const connection = `${api}/connections/:id/oauth` as const;
+
+  async function authorize(
+    headers: Headers,
+    workspaceId: string | undefined,
+    mutation: boolean,
+  ) {
+    if ("owner" in access) {
+      return access.owner.authorizeUpstream(headers, mutation);
+    }
+    if (mutation) {
+      assertCollaborativeMutation(headers, access.origin);
+    }
+    return access.identity.connectionAuthority(workspaceId ?? "", headers);
+  }
+
+  async function authorizeManagement(
+    headers: Headers,
+    workspaceId: string | undefined,
+    mutation = false,
+  ) {
+    if ("owner" in access) {
+      const { authority } = await access.owner.authorizeManagement(
+        headers,
+        mutation,
+      );
+      return authority;
+    }
+    return authorize(headers, workspaceId, mutation);
+  }
+
+  function requestOrigin(headers: Headers) {
+    return "owner" in access
+      ? access.owner.requestOrigin(headers)
+      : access.origin;
+  }
+
+  if ("owner" in access) {
+    const { owner } = access;
+    app.get(`${api}/upstream/oauth/apps/slack`, async (c) => {
+      const { authority } = await owner.authorizeManagement(c.req.raw.headers);
+      return c.json(lifecycle.appRegistration(authority));
+    });
+    app.put(`${api}/upstream/oauth/apps/slack`, async (c) => {
+      const { authority } = await owner.authorizeManagement(
+        c.req.raw.headers,
+        true,
+      );
+      const input = await jsonInput(c.req.raw);
+      const registration = await lifecycle.saveAppRegistration(
+        authority,
+        input,
+      );
+      return c.json(registration);
+    });
+  }
+
+  app.get(callback, (c) => {
+    if ("owner" in access) {
+      access.owner.assertRequestHost(c.req.raw.headers);
+    }
+    const workspace = workspaceIdSchema.safeParse({
+      id: c.req.param("workspaceId"),
+    });
+    if (collaborative && !workspace.success) {
+      return c.notFound();
+    }
+    const returnPath = workspace.success
+      ? `/workspaces/${workspace.data.id}/connections`
+      : "/connections";
     c.header(
       "Content-Security-Policy",
       "default-src 'none'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
@@ -32,12 +100,16 @@ export function createUpstreamOAuthAdapter(
     c.header("Cache-Control", "no-store");
     c.header("Referrer-Policy", "no-referrer");
     return c.html(
-      `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Complete upstream authorization</title><body><h1>Upstream authorization</h1><p id="status">Completing authorization…</p><a href="/connections">Return to Connections</a><script>const query=location.search;history.replaceState(null,'',location.pathname);const status=document.getElementById('status');if(query.length>8192){status.textContent='Authorization failed. Start again from Connections.';}else{fetch(location.pathname+'/complete',{method:'POST',headers:{'Content-Type':'application/json','X-Patchbay-Request':'1'},body:JSON.stringify({query})}).then(async r=>{if(!r.ok)throw new Error();const p=await r.json();location.replace('/connections?upstreamAttempt='+encodeURIComponent(p.attemptId)+'&connection='+encodeURIComponent(p.connectionId)+(p.catalogUpdateId?'&catalogUpdate='+encodeURIComponent(p.catalogUpdateId):''));}).catch(()=>{status.textContent='Authorization could not be completed. Return to Connections and start again. Previous working credentials remain in place.';});}</script></body></html>`,
+      `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Complete upstream authorization</title><body><h1>Upstream authorization</h1><p id="status">Completing authorization…</p><a href="${returnPath}">Return to Connections</a><script>const query=location.search;history.replaceState(null,'',location.pathname);const status=document.getElementById('status');if(query.length>8192){status.textContent='Authorization failed. Start again from Connections.';}else{fetch(location.pathname+'/complete',{method:'POST',headers:{'Content-Type':'application/json','X-Patchbay-Request':'1'},body:JSON.stringify({query})}).then(async r=>{if(!r.ok)throw new Error();const p=await r.json();location.replace(p.workspaceId?'/workspaces/'+encodeURIComponent(p.workspaceId)+'/connections/'+encodeURIComponent(p.connectionId)+'/authentication?upstreamAttempt='+encodeURIComponent(p.attemptId):'/connections?upstreamAttempt='+encodeURIComponent(p.attemptId)+'&connection='+encodeURIComponent(p.connectionId)+(p.catalogUpdateId?'&catalogUpdate='+encodeURIComponent(p.catalogUpdateId):''));}).catch(()=>{status.textContent='Authorization could not be completed. Return to Connections and start again. Previous working credentials remain in place.';});}</script></body></html>`,
     );
   });
-  app.post("/api/upstream/oauth/callback/:binding/complete", async (c) => {
-    const authority = await owner.authorizeUpstream(c.req.raw.headers);
-    const origin = owner.requestOrigin(c.req.raw.headers);
+  app.post(`${callback}/complete`, async (c) => {
+    const authority = await authorize(
+      c.req.raw.headers,
+      c.req.param("workspaceId"),
+      true,
+    );
+    const origin = requestOrigin(c.req.raw.headers);
     const input = await jsonInput(c.req.raw);
     const result = await lifecycle.complete(
       authority,
@@ -49,32 +121,39 @@ export function createUpstreamOAuthAdapter(
     );
     return c.json(result);
   });
-  app.get(
-    "/api/management/v1/connections/:id/oauth/attempts/:attemptId",
-    async (c) => {
-      const authority = await owner.authorizeUpstream(c.req.raw.headers, false);
-      return c.json(
-        lifecycle.preview(
-          authority,
-          c.req.param("id"),
-          c.req.param("attemptId"),
-          flowBindings(c.req.header("cookie") ?? ""),
-        ),
-      );
-    },
-  );
-  app.get("/api/management/v1/connections/:id/oauth/guidance", async (c) => {
-    const { authority } = await owner.authorizeManagement(c.req.raw.headers);
-    const origin = owner.requestOrigin(c.req.raw.headers);
+  app.get(`${connection}/attempts/:attemptId`, async (c) => {
+    const authority = await authorize(
+      c.req.raw.headers,
+      c.req.param("workspaceId"),
+      false,
+    );
+    return c.json(
+      lifecycle.preview(
+        authority,
+        c.req.param("id"),
+        c.req.param("attemptId"),
+        flowBindings(c.req.header("cookie") ?? ""),
+      ),
+    );
+  });
+  app.get(`${connection}/guidance`, async (c) => {
+    const authority = await authorizeManagement(
+      c.req.raw.headers,
+      c.req.param("workspaceId"),
+    );
+    const origin = requestOrigin(c.req.raw.headers);
     return c.json(lifecycle.guidance(authority, c.req.param("id"), origin));
   });
-  app.get("/api/management/v1/connections/:id/oauth", async (c) => {
-    const { authority } = await owner.authorizeManagement(c.req.raw.headers);
-    const origin = owner.requestOrigin(c.req.raw.headers);
+  app.get(connection, async (c) => {
+    const authority = await authorizeManagement(
+      c.req.raw.headers,
+      c.req.param("workspaceId"),
+    );
+    const origin = requestOrigin(c.req.raw.headers);
     return c.json(lifecycle.status(authority, c.req.param("id"), origin));
   });
-  app.post("/api/management/v1/connections/:id/oauth/:operation", async (c) => {
-    const origin = owner.requestOrigin(c.req.raw.headers);
+  app.post(`${connection}/:operation`, async (c) => {
+    const origin = requestOrigin(c.req.raw.headers);
     const input = await jsonInput(c.req.raw);
     const data = {
       ...(typeof input === "object" && input !== null ? input : {}),
@@ -82,7 +161,11 @@ export function createUpstreamOAuthAdapter(
     };
     const operation = c.req.param("operation");
     if (["start", "confirm"].includes(operation)) {
-      const authority = await owner.authorizeUpstream(c.req.raw.headers);
+      const authority = await authorize(
+        c.req.raw.headers,
+        c.req.param("workspaceId"),
+        true,
+      );
       if (operation === "start") {
         const result = await lifecycle.start(authority, origin, dev, data);
         c.header(
@@ -98,8 +181,9 @@ export function createUpstreamOAuthAdapter(
       );
       return c.json(result);
     }
-    const { authority } = await owner.authorizeManagement(
+    const authority = await authorizeManagement(
       c.req.raw.headers,
+      c.req.param("workspaceId"),
       true,
     );
     if (operation === "guidance") {

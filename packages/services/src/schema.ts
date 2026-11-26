@@ -8,6 +8,7 @@ import {
   text,
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
+import { workspace } from "./collaborative-schema.js";
 
 export const installation = sqliteTable(
   "installation",
@@ -95,6 +96,7 @@ export const connection = sqliteTable(
       .default({}),
     openapiDocument: text("openapi_document"),
     id: text().primaryKey(),
+    workspaceId: text("workspace_id").references(() => workspace.id),
     name: text().notNull(),
     shortcutName: text("shortcut_name").notNull(),
     providerName: text("provider_name").notNull(),
@@ -128,7 +130,12 @@ export const connection = sqliteTable(
   },
   (table) => {
     return [
-      uniqueIndex("connection_shortcut_name_unique").on(table.shortcutName),
+      uniqueIndex("connection_shortcut_name_unique")
+        .on(table.shortcutName)
+        .where(sql`${table.workspaceId} is null`),
+      uniqueIndex("workspace_connection_shortcut_name_unique")
+        .on(table.workspaceId, table.shortcutName)
+        .where(sql`${table.workspaceId} is not null`),
     ];
   },
 );
@@ -300,6 +307,7 @@ export const upstreamOAuthAttempt = sqliteTable("upstream_oauth_attempt", {
   issuer: text().notNull(),
   appId: text("app_id").notNull(),
   resource: text().notNull(),
+  workspaceId: text("workspace_id").references(() => workspace.id),
   ownerId: text("owner_id").notNull(),
   ownerGeneration: integer("owner_generation").notNull(),
   sessionId: text("session_id").notNull(),

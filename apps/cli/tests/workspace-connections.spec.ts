@@ -1,0 +1,328 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import type { APIRequestContext, Page } from "@playwright/test";
+import { friend, githubFixture } from "./github-fixture.js";
+import { type createInstallation, expect, test } from "./installation.js";
+import { upstreamOAuthFixture } from "./upstream-oauth.js";
+
+const notionOrigin = "https://mcp.notion.com";
+
+test("provider Connections retain their Personal and Shared Workspace and authorization through restart", async ({
+  installation,
+  browser,
+  context,
+  page,
+}) => {
+  test.setTimeout(60_000);
+  const code = await prepareCollaborativeInstallation(installation);
+  const github = await githubFixture(installation.url);
+  const upstream = await upstreamOAuthFixture(true, notionOrigin);
+  const outsiderContext = await browser.newContext();
+
+  const { url } = installation;
+  const notionTransport = fileURLToPath(
+    new URL("./fixtures/notion-transport.mjs", import.meta.url),
+  );
+  const serve = () => {
+    return installation.launch(
+      [
+        "serve",
+        "--data-dir",
+        installation.dataDir,
+        "--port",
+        String(installation.port),
+        "--origin",
+        url,
+      ],
+      false,
+      undefined,
+      {
+        ...github.environment,
+        NODE_OPTIONS: `${github.environment.NODE_OPTIONS} --import ${notionTransport}`,
+        PATCHBAY_TEST_NOTION_ORIGIN: upstream.transportOrigin,
+      },
+    );
+  };
+  const tokenExchanges = () => {
+    return upstream.traffic.filter(({ path }) => path === "/token").length;
+  };
+  const headers = {
+    Origin: url,
+    "Content-Type": "application/json",
+    "X-Patchbay-Request": "1",
+  };
+  let callback: URL | undefined;
+
+  try {
+    await github.intercept(context);
+    await github.intercept(outsiderContext);
+    upstream.controls.scope = "default";
+    upstream.controls.resource = `${notionOrigin}/mcp`;
+    upstream.controls.uniqueTokens = true;
+    await context.route(`${notionOrigin}/**`, async (route) => {
+      const requested = new URL(route.request().url());
+      expect(requested.pathname).toBe("/authorize");
+      callback = await upstream.callback(requested.href);
+      await route.fulfill({
+        contentType: "text/html",
+        body: `<a href="${callback.href.replaceAll("&", "&amp;")}">Approve fixture access</a>`,
+      });
+    });
+
+    const server = serve();
+    await server.ready();
+    await page.goto(`${url}/setup`);
+    await page.getByLabel("Setup code", { exact: true }).fill(code);
+    await page.getByRole("button", { name: "Continue with GitHub" }).click();
+    await page.waitForURL("**/setup/confirm", { waitUntil: "load" });
+    await page
+      .getByRole("button", { name: "Confirm Installation Operator" })
+      .click();
+    await expect(
+      page.getByRole("heading", { name: "Personal Workspace" }),
+    ).toBeVisible();
+    const personal = new URL(page.url()).pathname;
+
+    await page.getByRole("link", { name: "Create Shared Workspace" }).click();
+    await page.getByLabel("Workspace name").fill("Fixture Studio");
+    await page.getByRole("button", { name: "Create Shared Workspace" }).click();
+    await expect(
+      page.getByRole("heading", { name: "Fixture Studio" }),
+    ).toBeVisible();
+    const shared = new URL(page.url()).pathname;
+
+    github.select(friend);
+    const outsider = await outsiderContext.newPage();
+    await outsider.goto(`${url}/login`, { waitUntil: "load" });
+    await outsider.getByRole("button", { name: "Sign in with GitHub" }).click();
+    await expect(
+      outsider.getByText(friend.email, { exact: true }),
+    ).toBeVisible();
+    const otherPersonal = new URL(outsider.url()).pathname;
+
+    const otherTab = await context.newPage();
+    await otherTab.goto(`${url}${shared}`);
+    upstream.controls.account = "studio";
+    await beginNotion(page, "Fixture Studio (Shared Workspace)");
+    const studioCallback = requireCallback(callback);
+    expect(studioCallback.pathname).toMatch(
+      new RegExp(`^/api${shared}/upstream/oauth/callback/`),
+    );
+
+    await otherTab.getByRole("link", { name: "Personal Workspace" }).click();
+    await expect(otherTab).toHaveURL(`${url}${personal}`);
+    await otherTab
+      .getByRole("link", { name: "Connections", exact: true })
+      .click();
+    await expect(
+      otherTab.getByText("No Connections in this Workspace yet."),
+    ).toBeVisible();
+
+    // Both submissions use a valid OAuth response. One comes from the same
+    // browser under a different Workspace URL, and one from another User.
+    const wrongWorkspace = studioCallback.pathname.replace(shared, personal);
+    const wrongScope = await complete(
+      otherTab.request,
+      wrongWorkspace,
+      studioCallback.search,
+    );
+    expect(wrongScope.ok()).toBe(false);
+    expect(await wrongScope.json()).toMatchObject({
+      error: { code: "UPSTREAM_OAUTH_CALLBACK_FAILED" },
+    });
+    const outside = await complete(
+      outsider.request,
+      studioCallback.pathname,
+      studioCallback.search,
+    );
+    expect(outside.status()).toBe(404);
+    expect(tokenExchanges()).toBe(0);
+
+    await approveNotion(page, shared);
+    const studioConnection = page.url();
+    const studioId = new URL(studioConnection).pathname
+      .split("/")
+      .filter(Boolean)
+      .at(-1);
+    expect(studioId).toBeTruthy();
+
+    const studioEndpoint = `${url}/api${shared}/connections/${studioId}`;
+    const wrongEndpoint = `${url}/api${personal}/connections/${studioId}`;
+    const outsiderEndpoint = `${url}/api${otherPersonal}/connections/${studioId}`;
+    for (const [request, endpoint, status] of [
+      [otherTab.request, wrongEndpoint, 409],
+      [outsider.request, studioEndpoint, 404],
+      [outsider.request, outsiderEndpoint, 409],
+    ] as const) {
+      expect((await request.get(endpoint)).status()).toBe(status);
+      expect(
+        (
+          await request.delete(endpoint, { headers, data: { revision: 3 } })
+        ).status(),
+      ).toBe(status);
+    }
+    await outsider.goto(studioConnection);
+    await expect(
+      outsider.getByRole("heading", { name: "Workspace not found" }),
+    ).toBeVisible();
+
+    await otherTab.goto(`${url}${personal}`);
+    upstream.controls.account = "personal";
+    callback = undefined;
+    await beginNotion(otherTab, "Personal Workspace");
+    await approveNotion(otherTab, personal);
+    const personalConnection = otherTab.url();
+    expect(tokenExchanges()).toBe(2);
+
+    await checkTools(page, "studio");
+    await checkTools(otherTab, "personal");
+    await server.stop();
+    const restarted = serve();
+    await restarted.ready();
+
+    await page.goto(studioConnection);
+    await otherTab.goto(personalConnection);
+    await checkTools(page, "studio");
+    await checkTools(otherTab, "personal");
+    expect(tokenExchanges()).toBe(2);
+    expect((await outsider.request.get(studioEndpoint)).status()).toBe(404);
+    expect((await otherTab.request.get(wrongEndpoint)).status()).toBe(409);
+    expect(
+      (await page.request.get(`${url}/api/management/v1/connections`)).status(),
+    ).toBe(404);
+
+    await page.getByRole("link", { name: "Settings", exact: true }).click();
+    await page
+      .getByLabel("Connection name", { exact: true })
+      .fill("Studio Notion");
+    await page.getByRole("button", { name: "Save Connection" }).click();
+    await expect(
+      page.getByRole("heading", { name: "Studio Notion", exact: true }),
+    ).toBeVisible();
+    await expect(
+      otherTab.getByRole("heading", { name: "Notion", exact: true }),
+    ).toBeVisible();
+
+    await page.getByRole("link", { name: "Settings", exact: true }).click();
+    await page.getByRole("button", { name: "Remove Connection" }).click();
+    await page.getByRole("button", { name: "Confirm removal" }).click();
+    await expect(
+      page.getByText("No Connections in this Workspace yet."),
+    ).toBeVisible();
+    await checkTools(otherTab, "personal");
+  } finally {
+    await outsiderContext.close();
+    await upstream.close();
+    await github.close();
+  }
+
+  function complete(request: APIRequestContext, path: string, query: string) {
+    return request.post(`${url}${path}/complete`, { headers, data: { query } });
+  }
+
+  async function checkTools(target: Page, account: string) {
+    const first = upstream.resource.calls.length;
+    await target
+      .getByRole("button", { name: "Refresh tools", exact: true })
+      .click();
+    await expect(
+      target.getByRole("heading", { name: "Tool discovery completed" }),
+    ).toBeVisible();
+    await expect
+      .poll(() => {
+        return upstream.resource.calls
+          .slice(first)
+          .filter(({ method }) => method === "tools/list")
+          .map(({ authorization }) => {
+            return upstream.accessTokens.get(
+              authorization?.replace(/^Bearer /, "") ?? "",
+            );
+          });
+      })
+      .toEqual([account]);
+  }
+});
+
+async function prepareCollaborativeInstallation(
+  installation: Awaited<ReturnType<typeof createInstallation>>,
+) {
+  const output = join(installation.directory, "setup-code");
+  const issued = await installation
+    .launch([
+      "operator",
+      "setup",
+      "--data-dir",
+      installation.dataDir,
+      "--output",
+      output,
+      "--json",
+    ])
+    .result();
+  expect(issued.code, issued.stderr).toBe(0);
+  const signup = await installation
+    .launch([
+      "operator",
+      "signup",
+      "--data-dir",
+      installation.dataDir,
+      "--public-signup",
+      "on",
+      "--json",
+    ])
+    .result();
+  expect(signup.code, signup.stderr).toBe(0);
+  const code = await readFile(output, "utf8");
+  return code.trim();
+}
+
+function requireCallback(url: URL | undefined) {
+  if (!url) {
+    throw new Error("The fixture provider did not receive authorization.");
+  }
+  return url;
+}
+
+async function beginNotion(page: Page, destination: string) {
+  await page.getByRole("link", { name: "Connections", exact: true }).click();
+  await page.getByRole("link", { name: "Add Connection", exact: true }).click();
+  const notion = page.getByRole("link", { name: "Notion", exact: true });
+  await expect(notion).toBeVisible();
+  await notion.click();
+  await expect(
+    page.getByRole("heading", { name: "Connect Notion" }),
+  ).toBeVisible();
+  await expect(
+    page.getByText(`Destination: ${destination}`, { exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await expect(
+    page.getByText(`Destination: ${destination}`, { exact: true }),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: "Continue to Notion", exact: true })
+    .click();
+  await expect(
+    page.getByRole("link", { name: "Approve fixture access" }),
+  ).toBeVisible();
+}
+
+async function approveNotion(page: Page, workspace: string) {
+  await page.getByRole("link", { name: "Approve fixture access" }).click();
+  await expect(page).toHaveURL((target) => {
+    return (
+      target.pathname.startsWith(`${workspace}/connections/`) &&
+      target.pathname.endsWith("/authentication") &&
+      target.searchParams.has("upstreamAttempt")
+    );
+  });
+  await page
+    .getByRole("button", { name: "Confirm and use this account" })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "Notion", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Refresh tools" }),
+  ).toBeVisible();
+}

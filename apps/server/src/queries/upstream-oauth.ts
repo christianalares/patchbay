@@ -3,10 +3,20 @@ import {
   upstreamOAuthPreviewSchema,
 } from "@patchbay/contracts";
 import { queryOptions } from "@tanstack/react-query";
+import {
+  type ConnectionWorkspace,
+  connectionQueryKey,
+} from "../lib/connection-workspace";
 import { upstreamOAuthRequest } from "../lib/upstream-oauth-client";
-export function preview(id: string, attemptId: string) {
+export function preview(
+  id: string,
+  attemptId: string,
+  scope?: ConnectionWorkspace,
+) {
   return queryOptions({
-    queryKey: ["upstream-oauth", id, attemptId],
+    queryKey: scope
+      ? [...connectionQueryKey(scope), id, "attempt", attemptId]
+      : ["upstream-oauth", id, attemptId],
     meta: { protected: true },
     retry: false,
     gcTime: 0,
@@ -16,16 +26,20 @@ export function preview(id: string, attemptId: string) {
         id,
         `/attempts/${encodeURIComponent(attemptId)}`,
         upstreamOAuthPreviewSchema,
+        undefined,
+        scope?.workspaceId,
       );
     },
   });
 }
 
-export function guidance(id = "") {
+export function guidance(id = "", scope?: ConnectionWorkspace) {
   return queryOptions({
-    queryKey: id
-      ? ["upstream-oauth-guidance", id]
-      : ["upstream-oauth-guidance"],
+    queryKey: scope
+      ? [...connectionQueryKey(scope), id, "guidance"]
+      : id
+        ? ["upstream-oauth-guidance", id]
+        : ["upstream-oauth-guidance"],
     meta: { protected: true },
     retry: false,
     gcTime: 0,
@@ -35,6 +49,8 @@ export function guidance(id = "") {
         id,
         "/guidance",
         upstreamOAuthGuidanceStatusSchema,
+        undefined,
+        scope?.workspaceId,
       );
     },
   });
