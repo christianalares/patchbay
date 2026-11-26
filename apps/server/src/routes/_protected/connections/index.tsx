@@ -46,20 +46,21 @@ export const Route = createFileRoute("/_protected/connections/")({
 function Connections() {
   const connections = useQuery(queryOptions.connections.list());
   const [filters, setFilters] = useState({ query: "", attentionOnly: false });
-  const all = connections.data ?? [];
-  const attentionCount = all.filter(needsAttention).length;
+  const all = connections.data;
   const query = filters.query.trim().toLowerCase();
   const showBuiltIn =
-    !filters.attentionOnly &&
-    builtInPatchbayConnection.name.toLowerCase().includes(query);
-  const visible = all.filter((connection) => {
-    return (
-      (!filters.attentionOnly || needsAttention(connection)) &&
-      `${connection.name} ${connection.providerName} ${connection.sourceIdentity ?? ""} ${connection.credentialScopes.map((scope) => scope.label).join(" ")}`
-        .toLowerCase()
-        .includes(query)
-    );
-  });
+    !all ||
+    (!filters.attentionOnly &&
+      builtInPatchbayConnection.name.toLowerCase().includes(query));
+  const visible =
+    all?.filter((connection) => {
+      return (
+        (!filters.attentionOnly || needsAttention(connection)) &&
+        `${connection.name} ${connection.providerName} ${connection.sourceIdentity ?? ""} ${connection.credentialScopes.map((scope) => scope.label).join(" ")}`
+          .toLowerCase()
+          .includes(query)
+      );
+    }) ?? [];
   const groups = new Map<string, typeof visible>();
   for (const connection of visible) {
     const name = connection.catalog ? connection.providerName : "MCP servers";
@@ -94,11 +95,13 @@ function Connections() {
           </Button>
         </div>
       )}
-      <ConnectionSearchForm
-        total={all.length + 1}
-        attentionCount={attentionCount}
-        onChange={setFilters}
-      />
+      {all && (
+        <ConnectionSearchForm
+          total={all.length + 1}
+          attentionCount={all.filter(needsAttention).length}
+          onChange={setFilters}
+        />
+      )}
       {showBuiltIn && (
         <section className="space-y-3" aria-label="Built-in Connections">
           <h2 className="text-sm font-semibold">Built-in</h2>
@@ -143,7 +146,7 @@ function Connections() {
           </section>
         );
       })}
-      {connections.data && !showBuiltIn && visible.length === 0 && (
+      {all && !showBuiltIn && visible.length === 0 && (
         <p className="rounded-xl border border-dashed p-10 text-center text-sm text-muted-foreground">
           No connections match these filters.
         </p>

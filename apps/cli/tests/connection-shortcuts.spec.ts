@@ -16,7 +16,8 @@ function ownerApi(app: Awaited<ReturnType<typeof consumerInstallation>>) {
       headers: app.headers,
       ...(input === undefined ? {} : { body: JSON.stringify(input) }),
     });
-    return { status: response.status, body: await response.json() };
+    const body = await response.json();
+    return { status: response.status, body };
   };
 }
 
@@ -98,8 +99,9 @@ test("enrolled clients discover Patchbay operations while an upstream fails", as
     const external = created.body;
     await changeGrant(owner, group.id, external.id, "all");
     const tokens = await client.enroll(page, group.resource, group.password);
-    const invoke = (name: string, args = {}) =>
-      rpc(group.resource, tokens.access_token, name, args);
+    const invoke = (name: string, args = {}) => {
+      return rpc(group.resource, tokens.access_token, name, args);
+    };
     const listed = await invoke("tools/list");
     expect(
       listed.body.result.tools.map((tool: { name: string }) => tool.name),
@@ -223,6 +225,75 @@ test("Owners see the installed Patchbay Connection and external management rejec
   await expect(builtIn.getByText("Installed", { exact: true })).toBeVisible();
 });
 
+test("the installed Patchbay Connection remains visible while inventory totals are unavailable", async ({
+  installation,
+  page,
+}) => {
+  const app = await consumerInstallation(installation);
+  const owner = ownerApi(app);
+  const name = "External inventory fixture";
+  const created = await owner(
+    "connections",
+    "POST",
+    connectionSettings(name, "https://example.test/mcp"),
+  );
+  expect(created.status).toBe(200);
+
+  await page.goto(`${installation.url}/login`);
+  await page.getByLabel("Email", { exact: true }).fill(identifier);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  const inventory = page.waitForResponse(async (response) => {
+    if (
+      response.request().method() !== "GET" ||
+      !new URL(response.url()).pathname.startsWith("/_serverFn/")
+    ) {
+      return false;
+    }
+    const body = await response.text();
+    return body.includes(name);
+  });
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  const loaded = await inventory;
+  const external = page.getByRole("link", {
+    name: `Inspect ${name}`,
+    exact: true,
+  });
+  await expect(external).toBeVisible();
+
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(loaded.url(), async (route) => {
+    await held;
+    await route.abort("failed");
+  });
+  const builtIn = page.getByRole("region", { name: "Built-in Connections" });
+  const all = page.getByRole("button", { name: /^All/ });
+  const needsAttention = page.getByRole("button", { name: /^Needs attention/ });
+  try {
+    await page.reload();
+    await expect(page.getByRole("status")).toContainText("Loading Connections");
+    await expect(builtIn.getByText("Installed", { exact: true })).toBeVisible();
+    await expect(all).toHaveCount(0);
+    await expect(needsAttention).toHaveCount(0);
+  } finally {
+    release();
+  }
+
+  const retry = page.getByRole("button", { name: "Retry", exact: true });
+  await expect(retry).toBeVisible();
+  await expect(builtIn.getByText("Installed", { exact: true })).toBeVisible();
+  await expect(all).toHaveCount(0);
+  await expect(needsAttention).toHaveCount(0);
+
+  await page.unroute(loaded.url());
+  await retry.click();
+  await expect(external).toBeVisible();
+  await expect(all).toHaveAccessibleName(/^All\s*2$/);
+  await expect(needsAttention).toHaveAccessibleName(/^Needs attention\s*0$/);
+});
+
 async function shortcutCalls(resource: string, token: string, toolId: string) {
   const target = { connectionId: patchbayId, toolId };
   const described = await rpc(resource, token, "patchbay.describe", target);
@@ -231,12 +302,13 @@ async function shortcutCalls(resource: string, token: string, toolId: string) {
   expect(definitionFingerprint, JSON.stringify(described.body)).toMatch(
     /^sha256:[a-f0-9]{64}$/,
   );
-  return (args = {}, fingerprint = definitionFingerprint) =>
-    rpc(resource, token, "patchbay.call", {
+  return (args = {}, fingerprint = definitionFingerprint) => {
+    return rpc(resource, token, "patchbay.call", {
       ...target,
       definitionFingerprint: fingerprint,
       arguments: args,
     });
+  };
 }
 
 test("the live catalog pages all grants and requires restart when its snapshot changes", async ({
@@ -337,14 +409,16 @@ test("the live catalog pages all grants and requires restart when its snapshot c
       groupName: "Work shortcuts",
     };
     const expected = [selected.body, rejected.body]
-      .map((connection) => ({
-        kind: "connection-shortcut",
-        connectionId: connection.id,
-        connectionName: connection.name,
-        name:
-          connection.name === "Patchbay" ? "pbc-patchbay" : "pbc-notion-work",
-        revision: expect.stringMatching(/^sha256:[a-f0-9]{64}$/),
-      }))
+      .map((connection) => {
+        return {
+          kind: "connection-shortcut",
+          connectionId: connection.id,
+          connectionName: connection.name,
+          name:
+            connection.name === "Patchbay" ? "pbc-patchbay" : "pbc-notion-work",
+          revision: expect.stringMatching(/^sha256:[a-f0-9]{64}$/),
+        };
+      })
       .sort((a, b) => a.connectionId.localeCompare(b.connectionId));
     const first = await list({ limit: 1 });
     const firstPage = first.body.result.structuredContent;
@@ -470,10 +544,11 @@ test("bundle bytes match the advertised revision and live authority controls old
     const request = { connectionId, revision };
     const loaded = await get(request);
     const bundle = loaded.body.result?.structuredContent;
+    const { installationId } = await installation.status();
     expect(bundle, JSON.stringify(loaded.body)).toMatchObject({
       ...entry,
       version: 1,
-      installationId: (await installation.status()).installationId,
+      installationId,
       name: "pbc-client-audit-private",
       files: [
         { path: "SKILL.md", encoding: "utf-8", content: expect.any(String) },
@@ -535,16 +610,21 @@ test("bundle bytes match the advertised revision and live authority controls old
     expect(current).toMatchObject({ connectionId, name: "pbc-client-archive" });
     expect(current.revision).not.toBe(revision);
     const currentRequest = { connectionId, revision: current.revision };
-    expect(
-      (await get(currentRequest)).body.result.structuredContent.revision,
-    ).toBe(current.revision);
+    const currentBundle = await get(currentRequest);
+    expect(currentBundle.body.result.structuredContent.revision).toBe(
+      current.revision,
+    );
     await changeGrant(owner, group.id, connectionId);
     const removed = await get(currentRequest);
     expect(removed.body.error?.data.code).toBe("TOOL_UNAVAILABLE");
-    expect((await list()).body.result.structuredContent.entries).toEqual([]);
-    expect(
-      (await otherGet(currentRequest)).body.result.structuredContent.revision,
-    ).toBe(current.revision);
+    const catalogAfterRemoval = await list();
+    expect(catalogAfterRemoval.body.result.structuredContent.entries).toEqual(
+      [],
+    );
+    const otherBundleAfterRemoval = await otherGet(currentRequest);
+    expect(otherBundleAfterRemoval.body.result.structuredContent.revision).toBe(
+      current.revision,
+    );
 
     await changeGrant(owner, group.id, connectionId, "selected");
     const [authorization] = await app.authorizations(group.id);
@@ -554,9 +634,12 @@ test("bundle bytes match the advertised revision and live authority controls old
       "DELETE",
     );
     expect(revoked.status).toBe(200);
-    expect((await list()).status).toBe(401);
-    expect((await get(currentRequest)).status).toBe(401);
-    expect((await otherGet(currentRequest)).status).toBe(200);
+    const revokedCatalog = await list();
+    expect(revokedCatalog.status).toBe(401);
+    const revokedBundle = await get(currentRequest);
+    expect(revokedBundle.status).toBe(401);
+    const otherBundleAfterRevocation = await otherGet(currentRequest);
+    expect(otherBundleAfterRevocation.status).toBe(200);
     expect(upstream.calls).toHaveLength(0);
 
     const activity = await owner("activity");

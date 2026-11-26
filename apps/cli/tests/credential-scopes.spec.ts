@@ -104,11 +104,15 @@ test("MCP patterns and property names retain restrictions through consumer dispa
       ).status,
     ).toBe(200);
     const tokens = await client.enroll(page, group.resource, group.password);
-    const item = (
-      await rpc(group.resource, tokens.access_token, "patchbay.search", {
+    const found = await rpc(
+      group.resource,
+      tokens.access_token,
+      "patchbay.search",
+      {
         connectionId: connection.id,
-      })
-    ).result.structuredContent.items[0];
+      },
+    );
+    const item = found.result.structuredContent.items[0];
     for (const args of [
       { query: "abc" },
       { query: "ABC", metadata: { "bad-key": "x" } },
@@ -154,11 +158,15 @@ test("MCP patterns and property names retain restrictions through consumer dispa
         },
       },
     ];
-    const expensive = (
-      await rpc(group.resource, tokens.access_token, "patchbay.search", {
+    const refreshed = await rpc(
+      group.resource,
+      tokens.access_token,
+      "patchbay.search",
+      {
         connectionId: connection.id,
-      })
-    ).result.structuredContent.items[0];
+      },
+    );
+    const expensive = refreshed.result.structuredContent.items[0];
     const call = rpc(group.resource, tokens.access_token, "patchbay.call", {
       connectionId: connection.id,
       toolId: expensive.toolId,

@@ -880,13 +880,16 @@ export function createConsumerToolService(
           });
         });
         if (outcomeError) {
-          throw Object.assign(
-            new OperationError(
-              "INTERNAL_ERROR",
-              "Call metadata could not be saved. Inspect provider state before retrying.",
-            ),
-            { correlationId, mayHaveExecuted: uncertain || error === null },
-          );
+          const firstParty =
+            target.success &&
+            target.data.connectionId === builtInPatchbayConnection.id;
+          const message = firstParty
+            ? "Call metadata could not be saved."
+            : "Call metadata could not be saved. Inspect provider state before retrying.";
+          throw Object.assign(new OperationError("INTERNAL_ERROR", message), {
+            correlationId,
+            mayHaveExecuted: !firstParty && (uncertain || error === null),
+          });
         }
         if (error) {
           throw Object.assign(error, { correlationId });

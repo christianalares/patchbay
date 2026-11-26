@@ -4,6 +4,7 @@ import {
   Client,
   StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
+import { builtInPatchbayConnection } from "@patchbay/contracts";
 import type { Page } from "@playwright/test";
 import Database from "better-sqlite3";
 import { controlledClient } from "./consumer-client.js";
@@ -106,6 +107,7 @@ async function activityHarness(
     tokens,
     item,
     request,
+    rpc,
     call(
       overrides: Record<string, unknown> = {},
       signal?: AbortSignal,
@@ -160,6 +162,71 @@ test("Owner history exposes safe metadata for a successful actual OAuth tool cal
     expect(history.items[0].durationMs).toBeGreaterThanOrEqual(0);
     expect(h.upstream.sideEffects()).toBe(1);
     expect(JSON.stringify(history)).not.toContain("secret-canary");
+  } finally {
+    await h.close();
+  }
+});
+
+test("Activity write failure reports dispatch uncertainty only for the upstream call", async ({
+  installation,
+  page,
+}) => {
+  const h = await activityHarness(installation, page);
+  try {
+    const target = {
+      connectionId: builtInPatchbayConnection.id,
+      toolId: builtInPatchbayConnection.shortcutList.id,
+    };
+    const described = await h.rpc("patchbay.describe", target);
+    const list = () => {
+      return h.rpc("patchbay.call", {
+        ...target,
+        definitionFingerprint:
+          described.result.structuredContent.definitionFingerprint,
+        arguments: {},
+      });
+    };
+    const initialCatalog = await list();
+    expect(initialCatalog.result.structuredContent.complete).toBe(true);
+
+    const database = new Database(
+      join(installation.dataDir, "patchbay.sqlite"),
+      {
+        fileMustExist: true,
+      },
+    );
+    try {
+      database.exec(`
+        CREATE TRIGGER fail_activity_insert BEFORE INSERT ON tool_call_outcome
+        BEGIN SELECT RAISE(ABORT, 'activity-write-fault-fixture'); END
+      `);
+    } finally {
+      database.close();
+    }
+
+    const local = await list();
+    expect(local.error.data).not.toHaveProperty("mayHaveExecuted");
+    expect(local.error).toMatchObject({
+      code: -32603,
+      message: "Call metadata could not be saved.",
+      data: { code: "INTERNAL_ERROR", correlationId: expect.any(String) },
+    });
+    expect(local).not.toHaveProperty("result");
+    expect(h.upstream.sideEffects()).toBe(0);
+
+    const upstream = await h.call();
+    expect(upstream.error).toMatchObject({
+      code: -32603,
+      message:
+        "Call metadata could not be saved. Inspect provider state before retrying.",
+      data: {
+        code: "INTERNAL_ERROR",
+        correlationId: expect.any(String),
+        mayHaveExecuted: true,
+      },
+    });
+    expect(upstream).not.toHaveProperty("result");
+    expect(h.upstream.sideEffects()).toBe(1);
   } finally {
     await h.close();
   }
