@@ -40,12 +40,8 @@ export const Route = createFileRoute("/_protected")({
         throw redirect({ to: "/login" });
       }
       if (previousWorkspace && previousWorkspace.id !== workspace.id) {
-        context.queryClient.removeQueries(
-          queryOptions.workspaces.scope(previousWorkspace.id),
-        );
-        context.queryClient.removeQueries(
-          queryOptions.consumer.personalAuthorizations(previousWorkspace.id),
-        );
+        clearProtectedQueries(context.queryClient);
+        context.queryClient.setQueryData(identityQuery.queryKey, workspace);
       }
       return { personalWorkspace: workspace };
     }

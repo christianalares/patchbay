@@ -44,7 +44,8 @@ export const personalAuthorizations = createServerFn({ method: "GET" })
   .handler(({ context, data }) => {
     return result(async () => {
       const { clients, identity } = userClients(context);
-      return clients.authorizations(identity, getRequest().headers, data);
+      const authority = await identity.clientAuthority(getRequest().headers);
+      return clients.authorizations(authority, data);
     });
   });
 
@@ -55,6 +56,7 @@ export const revokePersonalAuthorization = createServerFn({ method: "POST" })
       const { headers } = getRequest();
       assertCollaborativeMutation(headers, context.origin);
       const { clients, identity } = userClients(context);
-      return clients.revokeAuthorization(identity, headers, data);
+      const authority = await identity.clientAuthority(headers);
+      return clients.revokeAuthorization(authority, data);
     });
   });

@@ -6,7 +6,6 @@ import { OperationError } from "@patchbay/utils";
 import { and, eq, isNull } from "drizzle-orm";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import type { BackupFence } from "./backup-fence.js";
-import type { CollaborativeAuthentication } from "./collaborative-auth.js";
 import type { createCollaborativeAuthDatabase } from "./collaborative-auth-database.js";
 import { userClientAuthorization } from "./collaborative-schema.js";
 import { githubPersonalWorkspace } from "./collaborative-workspaces.js";
@@ -17,7 +16,11 @@ import {
 } from "./consumer-records.js";
 import { consumerSecrets } from "./consumer-secrets.js";
 
-type ClientIdentity = Pick<CollaborativeAuthentication, "requireClientSession">;
+export type UserClientAuthority = {
+  userId: string;
+  personalId: string;
+  assert(): void;
+};
 type ClientConsent = Pick<
   typeof userClientAuthorization.$inferInsert,
   "id" | "userId" | "clientId" | "resource" | "label"
@@ -174,14 +177,9 @@ export function createUserClientAuthorizations(
         })
         .run();
     },
-    async authorizations(
-      identity: ClientIdentity,
-      headers: Headers,
-      input: unknown,
-    ) {
-      const { userId, personalId, sessionId } =
-        await identity.requireClientSession(headers);
-      persistence.assertActiveSession(userId, sessionId);
+    authorizations(authority: UserClientAuthority, input: unknown) {
+      authority.assert();
+      const { userId, personalId } = authority;
       const { id } = workspaceIdSchema.parse(input);
       if (id !== personalId) {
         throw new OperationError(
@@ -218,17 +216,11 @@ export function createUserClientAuthorizations(
           })),
       };
     },
-    revokeAuthorization(
-      identity: ClientIdentity,
-      headers: Headers,
-      input: unknown,
-    ) {
-      return consumer.coordinator.run(async () => {
-        const { userId, sessionId } =
-          await identity.requireClientSession(headers);
-        persistence.assertActiveSession(userId, sessionId);
+    revokeAuthorization(authority: UserClientAuthority, input: unknown) {
+      return consumer.coordinator.run(() => {
+        authority.assert();
         const { authorizationId } = personalClientRevokeSchema.parse(input);
-        if (lookup(authorizationId)?.userId !== userId) {
+        if (lookup(authorizationId)?.userId !== authority.userId) {
           throw new OperationError(
             "CLIENT_AUTHORIZATION_UNAVAILABLE",
             "This Client Authorization is unavailable.",

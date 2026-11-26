@@ -84,7 +84,9 @@ function ConsumerPage() {
           ? "Enter your Enrollment Password"
           : interaction.stage === "sign-in"
             ? "Sign in to authorize this client"
-            : `Authorize ${interaction.clientName}`}
+            : interaction.stage === "restart"
+              ? "Restart client authorization"
+              : `Authorize ${interaction.clientName}`}
       </h1>
       <p className="break-all text-sm text-muted-foreground">
         {interaction.resource}
@@ -133,6 +135,14 @@ function ConsumerPage() {
             Sign in with GitHub
           </Button>
         </>
+      ) : interaction.stage === "restart" ? (
+        <>
+          <p>
+            Your GitHub session changed or ended. Start authorization again from
+            your MCP client.
+          </p>
+          {error && <p role="alert">{error}</p>}
+        </>
       ) : interaction.stage === "personal-consent" ? (
         <>
           <p>Signed in as {interaction.githubLogin}</p>
@@ -140,6 +150,11 @@ function ConsumerPage() {
             This client can discover and call current and future tools in your
             Personal Workspace. It can act on your behalf using the provider
             accounts you connect there.
+          </p>
+          <p>
+            Shared Workspace access is coming later. Once enabled, this same
+            authorization will follow your current grants in eligible Shared
+            Workspaces. By default, that includes Workspaces you join later.
           </p>
           <p className="text-sm">
             {interaction.refresh

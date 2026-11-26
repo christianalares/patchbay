@@ -1,13 +1,14 @@
 import { randomUUID } from "node:crypto";
 import {
+  bearerAuthChallengeResponse,
   createMcpHandler,
   McpServer,
   OAuthError,
   OAuthErrorCode,
   ProtocolError,
   readRequestBody,
-  requireBearerAuth,
   specTypeSchemas,
+  verifyBearerToken,
 } from "@modelcontextprotocol/server";
 import {
   consumerToolDefinitions,
@@ -282,9 +283,9 @@ export function createConsumerResource(
       }
       return new Response(null, { status: 204, headers: mcpCors(origin) });
     }
-    const gate = requireBearerAuth({
+    const bearerOptions = {
       verifier: {
-        async verifyAccessToken(token) {
+        async verifyAccessToken(token: string) {
           const value = await provider.AccessToken.find(token);
           const authorization =
             value?.grantId && service.binding(value.grantId);
@@ -316,8 +317,28 @@ export function createConsumerResource(
       requiredScopes: ["mcp"],
       expectedResource: new URL(resource),
       resourceMetadataUrl,
+    };
+    const [authorization] = (request.headers.get("authorization") ?? "").split(
+      ",",
+    );
+    const [verificationError, verified] = await tryCatch(() => {
+      return verifyBearerToken(authorization || undefined, bearerOptions);
     });
-    const authInfo = await gate(request);
+    const authorityBusy =
+      personal &&
+      isOperationError(verificationError) &&
+      verificationError.code === "SERVER_BUSY";
+    const authInfo = verificationError
+      ? authorityBusy
+        ? Response.json(
+            { error: "temporarily_unavailable" },
+            {
+              status: 503,
+              headers: { "Retry-After": "1" },
+            },
+          )
+        : bearerAuthChallengeResponse(verificationError, bearerOptions)
+      : verified;
     if (authInfo instanceof Response) {
       if (
         origin &&
@@ -326,6 +347,12 @@ export function createConsumerResource(
       ) {
         for (const [name, value] of Object.entries(mcpCors(origin))) {
           authInfo.headers.set(name, value);
+        }
+        if (authorityBusy) {
+          authInfo.headers.append(
+            "Access-Control-Expose-Headers",
+            "Retry-After",
+          );
         }
       }
       return authInfo;

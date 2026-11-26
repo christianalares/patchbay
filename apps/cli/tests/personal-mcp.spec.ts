@@ -11,6 +11,7 @@ import { controlledClient } from "./consumer-client.js";
 import { initialize } from "./consumer-installation.js";
 import { friend, githubFixture } from "./github-fixture.js";
 import { type createInstallation, expect, test } from "./installation.js";
+import { createTlsProxy } from "./tls-proxy.js";
 import { upstreamFixture } from "./upstream.js";
 
 test("a GitHub User delegates access at the canonical MCP resource", async ({
@@ -122,6 +123,14 @@ test("a GitHub User delegates access at the canonical MCP resource", async ({
       await expect(
         page.getByText(/current and future tools in your Personal Workspace/),
       ).toBeVisible();
+      await expect(
+        page.getByText(/Shared Workspace access is coming later/),
+      ).toBeVisible();
+      await expect(
+        page.getByText(
+          /current grants in eligible Shared Workspaces.*By default, that includes Workspaces you join later/,
+        ),
+      ).toBeVisible();
       const boot = await page.locator("#consumer-data").textContent();
       const { nonce } = JSON.parse(boot ?? "{}");
       const approve = `${page.url()}/approve`;
@@ -178,7 +187,6 @@ test("a GitHub User delegates access at the canonical MCP resource", async ({
       expect((await initialize(resource, tokens.access_token)).status).toBe(
         200,
       );
-
       await page.goto(client.authorization(resource).url);
       await expect(
         page.getByRole("button", { name: "Authorize client", exact: true }),
@@ -196,6 +204,21 @@ test("a GitHub User delegates access at the canonical MCP resource", async ({
       });
       expect(denied.status()).toBe(403);
       expect(client.callbacks).toHaveLength(1);
+      await page.reload();
+      await expect(
+        page.getByRole("heading", { name: "Restart client authorization" }),
+      ).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: "Sign in with GitHub" }),
+      ).toHaveCount(0);
+      await page.getByRole("button", { name: "Cancel authorization" }).click();
+      await expect(
+        page.getByRole("heading", { name: "Client callback received" }),
+      ).toBeVisible();
+      expect(client.callbacks.at(-1)?.searchParams.get("error")).toBe(
+        "access_denied",
+      );
+      expect(client.callbacks.at(-1)?.searchParams.has("code")).toBe(false);
       expect((await initialize(resource, tokens.access_token)).status).toBe(
         200,
       );
@@ -400,6 +423,9 @@ test("Clients revokes one authorization and the other refreshes after restart", 
       await expect(
         page.getByRole("heading", { name: "Clients", exact: true }),
       ).toBeVisible();
+      await expect(
+        page.getByRole("table", { name: "Client authorizations" }),
+      ).toBeVisible();
       const laptopRow = page
         .getByRole("row")
         .filter({ hasText: "Fixture Laptop" });
@@ -407,10 +433,10 @@ test("Clients revokes one authorization and the other refreshes after restart", 
         .getByRole("row")
         .filter({ hasText: "Fixture Tablet" });
       await expect(
-        laptopRow.getByText("Active", { exact: true }),
+        laptopRow.getByText("Authorized", { exact: true }),
       ).toBeVisible();
       await expect(
-        tabletRow.getByText("Active", { exact: true }),
+        tabletRow.getByText("Authorized", { exact: true }),
       ).toBeVisible();
       await expect(page.getByText(resource, { exact: true })).toBeVisible();
 
@@ -428,7 +454,7 @@ test("Clients revokes one authorization and the other refreshes after restart", 
         .getByRole("link", { name: "Clients", exact: true })
         .click();
       await expect(
-        outsider.getByText("No clients connected yet"),
+        outsider.getByText("No client authorizations yet"),
       ).toBeVisible();
       await expect(outsider.getByText("Fixture Laptop")).toHaveCount(0);
 
@@ -489,7 +515,7 @@ test("Clients revokes one authorization and the other refreshes after restart", 
       expect(unauthorizedRevocation).toBe(409);
       expect(bearerRevocation).toBe(403);
       await expect(
-        tabletRow.getByText("Active", { exact: true }),
+        tabletRow.getByText("Authorized", { exact: true }),
       ).toBeVisible();
       app.upstream.controls.holdList = false;
       app.upstream.release();
@@ -543,7 +569,7 @@ test("Clients revokes one authorization and the other refreshes after restart", 
         laptopRow.getByText("Inactive", { exact: true }),
       ).toBeVisible();
       await expect(
-        tabletRow.getByText("Active", { exact: true }),
+        tabletRow.getByText("Authorized", { exact: true }),
       ).toBeVisible();
     } finally {
       await mcp.close();
@@ -556,10 +582,178 @@ test("Clients revokes one authorization and the other refreshes after restart", 
   }
 });
 
+test("a sibling sign-in clears the previous User's open Client authorization alert", async ({
+  installation,
+  page,
+  context,
+}) => {
+  const { url: origin } = installation;
+  const resource = `${origin}/mcp`;
+  const app = await personalInstallation(installation);
+  const previous = await personalClient(origin, "Previous User Client");
+  const current = await personalClient(origin, "Current User Client");
+  try {
+    await app.claim(page);
+    const previousWorkspace = new URL(page.url()).pathname;
+    const previousTokens = await delegate(page, previous, resource);
+    await page.goto(origin + previousWorkspace);
+    await page.getByRole("link", { name: "Clients", exact: true }).click();
+    await page.getByRole("button", { name: "Revoke authorization" }).click();
+    const alert = page.getByRole("alertdialog");
+    await expect(
+      alert.getByText(/Previous User Client will need/),
+    ).toBeVisible();
+
+    const signedOut = await context.request.post(
+      `${origin}/api/identity/logout`,
+      {
+        headers: app.headers,
+        data: {},
+      },
+    );
+    expect(signedOut.status()).toBe(200);
+    app.github.select(friend);
+    const sibling = await context.newPage();
+    const currentTokens = await delegate(sibling, current, resource, true);
+    await sibling.goto(`${origin}/workspaces`);
+    await expect(
+      sibling.getByText(friend.email, { exact: true }),
+    ).toBeVisible();
+    const currentWorkspace = new URL(sibling.url()).pathname;
+
+    await page.goBack();
+    await expect(alert).toHaveCount(0);
+    await expect(
+      page.getByRole("heading", { name: "Workspace not found" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "Personal Workspace (Personal)" }),
+    ).toHaveAttribute("href", currentWorkspace);
+    await page.getByRole("link", { name: "Clients", exact: true }).click();
+    await expect(
+      page.getByText("Current User Client", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByText("Previous User Client", { exact: true }),
+    ).toHaveCount(0);
+    expect(
+      (await initialize(resource, currentTokens.access_token)).status,
+    ).toBe(200);
+    expect(
+      (await initialize(resource, previousTokens.access_token)).status,
+    ).toBe(200);
+  } finally {
+    await previous.close();
+    await current.close();
+    await app.close();
+  }
+});
+
+test("collaborative HTTPS proxy keeps the GitHub browser cookie away from the client callback", async ({
+  installation,
+  browser,
+}) => {
+  const proxy = await createTlsProxy(
+    installation.directory,
+    installation.url,
+    "127.0.0.1",
+  );
+  const context = await browser.newContext({ ignoreHTTPSErrors: true });
+  try {
+    const app = await personalInstallation(installation, proxy);
+    try {
+      const { origin } = proxy;
+      const resource = `${origin}/mcp`;
+      const challenge = await proxy.request("/mcp");
+      expect(challenge.status).toBe(401);
+      expect(challenge.headers.get("www-authenticate")).toContain(
+        `${origin}/.well-known/oauth-protected-resource/mcp`,
+      );
+      const metadata = await proxy.request(
+        "/.well-known/oauth-protected-resource/mcp",
+      );
+      expect(await metadata.json()).toMatchObject({
+        resource,
+        authorization_servers: [`${origin}/oauth`],
+      });
+      const send: typeof fetch = async (input, init) => {
+        const request = new Request(input, init);
+        const url = new URL(request.url);
+        expect(url.origin).toBe(origin);
+        const body = request.body ? await request.text() : undefined;
+        return proxy.request(url.pathname + url.search, {
+          method: request.method,
+          headers: Object.fromEntries(request.headers),
+          ...(body === undefined ? {} : { body }),
+        });
+      };
+      const client = await controlledClient(
+        origin,
+        "HTTPS fixture client",
+        "none",
+        true,
+        "mcp",
+        send,
+        "localhost",
+      );
+      try {
+        const page = await context.newPage();
+        await app.claim(page);
+        const signedOut = await context.request.post(
+          `${origin}/api/identity/logout`,
+          { headers: app.headers, data: {} },
+        );
+        expect(signedOut.status()).toBe(200);
+        const exchangesBefore = app.github.tokenExchanges;
+        const tokens = await delegate(page, client, resource, true);
+        expect(app.github.tokenExchanges).toBe(exchangesBefore + 1);
+        const cookies = await context.cookies(origin);
+        expect(cookies).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              name: expect.stringContaining("patchbay-identity"),
+              secure: true,
+              httpOnly: true,
+            }),
+          ]),
+        );
+        expect(client.callbackCookies).toEqual([undefined]);
+        const response = await proxy.request("/mcp", {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${tokens.access_token}`,
+            "Content-Type": "application/json",
+            Accept: "application/json, text/event-stream",
+          },
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id: 1,
+            method: "initialize",
+            params: {
+              protocolVersion: "2025-06-18",
+              capabilities: {},
+              clientInfo: { name: "HTTPS fixture client", version: "1" },
+            },
+          }),
+        });
+        expect(response.status).toBe(200);
+      } finally {
+        await client.close();
+      }
+    } finally {
+      await app.close();
+    }
+  } finally {
+    await context.close();
+    await proxy.close();
+  }
+});
+
 async function personalInstallation(
   installation: Awaited<ReturnType<typeof createInstallation>>,
+  proxy?: Awaited<ReturnType<typeof createTlsProxy>>,
 ) {
-  const origin = installation.url;
+  const origin = proxy?.origin ?? installation.url;
   const output = join(installation.directory, "setup-code");
   const setup = await installation
     .launch([
@@ -598,7 +792,7 @@ async function personalInstallation(
         String(installation.port),
         "--origin",
         origin,
-        "--dev-consumer-oauth",
+        ...(proxy ? [] : ["--dev-consumer-oauth"]),
       ],
       false,
       undefined,
@@ -610,7 +804,19 @@ async function personalInstallation(
     );
   };
   let server = serve();
-  await server.ready();
+  async function ready() {
+    if (!proxy) {
+      await server.ready();
+      return;
+    }
+    await expect
+      .poll(async () => {
+        const response = await proxy.request("/health/ready");
+        return response.status;
+      })
+      .toBe(200);
+  }
+  await ready();
   const headers = {
     Origin: origin,
     "Content-Type": "application/json",
@@ -660,7 +866,7 @@ async function personalInstallation(
     async restart() {
       await server.stop();
       server = serve();
-      await server.ready();
+      await ready();
     },
     async close() {
       await github.close();

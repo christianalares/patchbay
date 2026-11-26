@@ -25,6 +25,7 @@ export const consumerInteractionSchema = z.discriminatedUnion("stage", [
   groupInteraction.extend({ stage: z.literal("consent") }),
   personalInteraction.extend({ stage: z.literal("sign-in") }),
   personalInteraction.extend({ stage: z.literal("personal-consent") }),
+  personalInteraction.extend({ stage: z.literal("restart") }),
 ]);
 export const consumerInteractionIdSchema = z
   .string()

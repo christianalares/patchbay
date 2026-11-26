@@ -56,16 +56,14 @@ export function personalConsumerInteractions(
     const accountId = user && service.account(user.userId);
     const stored = service.records.get("PersonalInteraction", id);
     const state = stored && interactionState.parse(stored);
-    if (
-      state?.done ||
-      (user &&
-        state?.sessionId &&
-        (state.sessionId !== user.sessionId || state.userId !== user.userId))
-    ) {
+    if (state?.done) {
       throw unavailable();
     }
+    const sessionChanged =
+      state?.sessionId &&
+      (state.sessionId !== user?.sessionId || state.userId !== user?.userId);
     if (!action && ctx.method === "GET") {
-      if (accountId && details.prompt.name === "login") {
+      if (!sessionChanged && accountId && details.prompt.name === "login") {
         await provider.interactionFinished(
           ctx.req,
           ctx.res,
@@ -78,6 +76,7 @@ export function personalConsumerInteractions(
         return;
       }
       if (
+        !sessionChanged &&
         user &&
         (details.prompt.name !== "consent" ||
           details.session?.accountId !== accountId)
@@ -88,23 +87,31 @@ export function personalConsumerInteractions(
       if (!client) {
         throw unavailable();
       }
-      const consent = {
-        nonce: state?.nonce ?? randomBytes(32).toString("base64url"),
-        userId: user?.userId ?? state?.userId,
-        sessionId: user?.sessionId ?? state?.sessionId,
-        done: false,
-      };
-      const seconds = Math.max(
-        0,
-        (details.exp ?? 0) - Math.floor(Date.now() / 1000),
-      );
-      service.records.set("PersonalInteraction", id, consent, seconds);
+      const consent = state?.sessionId
+        ? state
+        : {
+            nonce: state?.nonce ?? randomBytes(32).toString("base64url"),
+            userId: user?.userId,
+            sessionId: user?.sessionId,
+            done: false,
+          };
+      if (!state || (!state.sessionId && user)) {
+        const seconds = Math.max(
+          0,
+          (details.exp ?? 0) - Math.floor(Date.now() / 1000),
+        );
+        service.records.set("PersonalInteraction", id, consent, seconds);
+      }
       ctx.type = "html";
       ctx.body = consumerInteractionDocument({
         uid: id,
         nonce: consent.nonce,
-        stage: user ? "personal-consent" : "sign-in",
-        githubLogin: user?.githubLogin ?? null,
+        stage: sessionChanged
+          ? "restart"
+          : user
+            ? "personal-consent"
+            : "sign-in",
+        githubLogin: sessionChanged ? null : (user?.githubLogin ?? null),
         signInError: ctx.query.github === "failed",
         clientName: client.clientName ?? clientId,
         redirectHost: redirect,

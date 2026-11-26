@@ -40,6 +40,7 @@ import {
 import type { WorkspaceConnectionAuthority } from "./connection-authority.js";
 import { readGitHubIdentity } from "./github-identity.js";
 import type { OperatorSetup } from "./operator-setup.js";
+import type { UserClientAuthority } from "./user-client-authorizations.js";
 import { createWorkspaceInvitations } from "./workspace-invitations.js";
 
 type GitHubSignIn =
@@ -451,7 +452,7 @@ export function createCollaborativeAuthentication(
   return {
     setupCookieName,
     clientSession,
-    async requireClientSession(headers: Headers) {
+    async clientAuthority(headers: Headers): Promise<UserClientAuthority> {
       const user = await clientSession(headers);
       if (!user) {
         throw new OperationError(
@@ -459,7 +460,20 @@ export function createCollaborativeAuthentication(
           "Sign in with GitHub to continue.",
         );
       }
-      return user;
+      const { userId, personalId, sessionId } = user;
+      return {
+        userId,
+        personalId,
+        assert() {
+          persistence.assertActiveSession(userId, sessionId);
+          if (githubPersonalWorkspace(db, userId)?.id !== personalId) {
+            throw new OperationError(
+              "UNAUTHORIZED",
+              "Sign in with GitHub to continue.",
+            );
+          }
+        },
+      };
     },
     currentWorkspace,
     workspaces,

@@ -24,7 +24,7 @@ export function PersonalClients({ personalId }: { personalId: string }) {
     <main className="min-w-0 space-y-5">
       <PageHeading
         title="Clients"
-        description="MCP clients you have authorized to act on your behalf in your Personal Workspace. Client names are supplied by the client."
+        description="MCP clients you have authorized to act on your behalf. Names are supplied by the client."
       />
       {clients.isPending && <LoadingRows label="Loading Clients…" />}
       {clients.error && (
@@ -46,18 +46,18 @@ export function PersonalClients({ personalId }: { personalId: string }) {
           </section>
           {data.items.length === 0 ? (
             <EmptyState
-              title="No clients connected yet"
+              title="No client authorizations yet"
               description="Add the MCP URL to your client and approve its request in your browser."
               icon="terminal"
             />
           ) : (
             <div className="rounded-xl border bg-card">
-              <Table aria-label="Connected clients">
+              <Table aria-label="Client authorizations">
                 <TableHeader>
                   <TableRow>
                     <TableHead>Client</TableHead>
                     <TableHead>Status</TableHead>
-                    <TableHead>Authorized</TableHead>
+                    <TableHead>Authorized on</TableHead>
                     <TableHead>
                       <span className="sr-only">Actions</span>
                     </TableHead>
@@ -65,15 +65,15 @@ export function PersonalClients({ personalId }: { personalId: string }) {
                 </TableHeader>
                 <TableBody>
                   {data.items.map((item) => {
-                    const active = item.status === "active";
+                    const authorized = item.status === "active";
                     return (
                       <TableRow key={item.id}>
                         <TableCell>
                           <ClientLabel label={item.label} />
                         </TableCell>
                         <TableCell>
-                          <StatusBadge tone={active ? "success" : "muted"}>
-                            {active ? "Active" : "Inactive"}
+                          <StatusBadge tone={authorized ? "success" : "muted"}>
+                            {authorized ? "Authorized" : "Inactive"}
                           </StatusBadge>
                         </TableCell>
                         <TableCell className="text-muted-foreground">
@@ -82,7 +82,7 @@ export function PersonalClients({ personalId }: { personalId: string }) {
                           </time>
                         </TableCell>
                         <TableCell className="text-right">
-                          {active && (
+                          {authorized && (
                             <Button
                               variant="outline"
                               onClick={() => {
