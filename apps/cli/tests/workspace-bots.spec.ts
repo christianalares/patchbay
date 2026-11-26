@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
+  authorizeNotionConnection,
   botInstallation,
   connectBot,
   connectHumanClient,
@@ -11,6 +12,7 @@ import {
 } from "./bot-installation.js";
 import { friend } from "./github-fixture.js";
 import { expect, test } from "./installation.js";
+import { upstreamOAuthFixture } from "./upstream-oauth.js";
 
 test("a Personal owner creates a Bot that starts without tool grants", async ({
   page,
@@ -35,6 +37,95 @@ test("a Personal owner creates a Bot that starts without tool grants", async ({
       await mcp.close();
     }
   } finally {
+    await app.close();
+  }
+});
+
+test("a token response held while the Bot page is hidden can be revealed once on return", async ({
+  page,
+  installation,
+}) => {
+  test.setTimeout(60_000);
+  const app = await botInstallation(installation);
+  let markCaptured = () => {};
+  const captured = new Promise<void>((resolve) => {
+    markCaptured = resolve;
+  });
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  try {
+    await app.claim(page);
+    await createBot(page, "Background Bot");
+    await issueBotToken(page, "Existing token");
+    await page.getByRole("button", { name: "Hide token" }).click();
+
+    await page.route("**/_serverFn/**", async (route) => {
+      if (!route.request().postData()?.includes("Background token")) {
+        await route.continue();
+        return;
+      }
+      const response = await route.fetch();
+      expect(response.ok()).toBe(true);
+      expect(response.headers()["cache-control"]).toContain("no-store");
+      markCaptured();
+      await held;
+      await route.fulfill({ response });
+    });
+    // Chromium's fixture pages do not reliably background other tabs in headless mode.
+    async function visibility(state: "hidden" | "visible") {
+      await page.evaluate((state) => {
+        Object.defineProperty(document, "visibilityState", {
+          configurable: true,
+          value: state,
+        });
+        document.dispatchEvent(new Event("visibilitychange"));
+      }, state);
+    }
+    await page.getByLabel("Token name").fill("Background token");
+    await page.getByRole("button", { name: "Create token" }).click();
+    await captured;
+    await visibility("hidden");
+    release();
+    const entry = (name: string) =>
+      page.getByRole("listitem").filter({
+        has: page.getByText(name, { exact: true }),
+      });
+    await expect(entry("Background token")).toBeVisible();
+    const secret = page.getByRole("textbox", {
+      name: "Bot token",
+      exact: true,
+    });
+    await expect(secret).toHaveCount(0);
+    await visibility("visible");
+    await expect(secret).toHaveValue(/^pb_bot_[A-Za-z0-9_-]{43}$/);
+
+    await page.getByLabel("Token name").fill("Unsaved token");
+    await page.getByRole("radio", { name: "7 days" }).check();
+    await entry("Existing token")
+      .getByRole("button", { name: "Rotate token" })
+      .click();
+    await page
+      .getByRole("region", { name: "Rotate Existing token" })
+      .getByRole("button", { name: "Cancel" })
+      .click();
+    await expect(page.getByLabel("Token name")).toHaveValue("Unsaved token");
+    await expect(page.getByRole("radio", { name: "7 days" })).toBeChecked();
+    await entry("Existing token")
+      .getByRole("button", { name: "Revoke token" })
+      .click();
+    await page
+      .getByRole("alertdialog")
+      .getByRole("button", { name: "Cancel" })
+      .click();
+    await expect(secret).toBeVisible();
+
+    await visibility("hidden");
+    await visibility("visible");
+    await expect(secret).toHaveCount(0);
+  } finally {
+    release();
     await app.close();
   }
 });
@@ -238,6 +329,127 @@ async function expectBearerStatus(
   });
   expect(response.status).toBe(status);
   expect((await response.text()).includes(token)).toBe(false);
+}
+
+for (const phase of [
+  "before provider handoff",
+  "after provider handoff",
+] as const) {
+  test(`Bot revocation ${phase} preserves the shared OAuth credential`, async ({
+    page,
+    installation,
+  }) => {
+    test.setTimeout(60_000);
+    await installation.freezeClock(Date.now());
+    const upstream = await upstreamOAuthFixture(true, "https://mcp.notion.com");
+    upstream.controls.scope = "default";
+    upstream.controls.resource = `${upstream.origin}/mcp`;
+    upstream.controls.expiresIn = 120;
+    upstream.controls.uniqueTokens = true;
+    const app = await botInstallation(installation, upstream);
+    const clients: Awaited<ReturnType<typeof connectBot>>[] = [];
+    try {
+      const personal = await app.claim(page);
+      const connectionId = await authorizeNotionConnection(
+        page,
+        personal,
+        upstream,
+      );
+      const [observed] = await app.probe(page, personal, connectionId);
+      if (!observed) {
+        throw new Error("The fixture Connection must expose a tool.");
+      }
+      await page.goto(installation.url + personal);
+      await createBot(page, "OAuth Bot");
+      const botUrl = page.url();
+      const withdrawn = await connectBot(
+        app.resource,
+        await issueBotToken(page, "Revoke this token"),
+      );
+      clients.push(withdrawn);
+      await page.getByRole("button", { name: "Hide token" }).click();
+      const other = await connectBot(
+        app.resource,
+        await issueBotToken(page, "Keep this token"),
+      );
+      clients.push(other);
+      await page.goto(
+        `${installation.url}${personal}/connections/${connectionId}/access`,
+      );
+      await setBotGrant(page, "OAuth Bot", "All tools");
+      await page.goto(botUrl);
+      const revoke = page
+        .getByRole("listitem")
+        .filter({ has: page.getByText("Revoke this token", { exact: true }) })
+        .getByRole("button", { name: "Revoke token" });
+      await expect(revoke).toBeEnabled();
+
+      const { name: _name, ...target } = observed;
+      const invoke = (client: typeof other) =>
+        client.callTool({
+          name: "patchbay.call",
+          arguments: { ...target, arguments: { query: "shared grant" } },
+        });
+      const refreshes = () =>
+        upstream.traffic.filter(
+          ({ path, body }) =>
+            path === "/token" && body.get("grant_type") === "refresh_token",
+        );
+      const calls = () =>
+        upstream.resource.calls.filter(({ method }) => method === "tools/call");
+      await expect(invoke(withdrawn)).resolves.toMatchObject({
+        content: [{ type: "text" }],
+      });
+      await expect(invoke(other)).resolves.toMatchObject({
+        content: [{ type: "text" }],
+      });
+      upstream.traffic.length = 0;
+      upstream.resource.calls.length = 0;
+      await installation.advanceClock(61_000);
+
+      const beforeHandoff = phase === "before provider handoff";
+      const gate = beforeHandoff ? await app.holdFinalDispatch(1) : undefined;
+      upstream.controls.holdToken = !beforeHandoff;
+      const denied = invoke(withdrawn).catch((error: unknown) => ({ error }));
+      try {
+        if (gate) {
+          await gate.reached();
+          expect(upstream.traffic).toEqual([]);
+        } else {
+          await expect.poll(() => upstream.held.length).toBe(1);
+          expect(refreshes()).toHaveLength(1);
+        }
+        await revoke.click();
+        await page.getByRole("button", { name: "Confirm revocation" }).click();
+        await expect(page.getByRole("alertdialog")).toHaveCount(0);
+      } finally {
+        await gate?.release();
+        upstream.controls.holdToken = false;
+        upstream.release();
+      }
+      expect(await denied).toMatchObject({
+        error: { data: { code: "TOOL_UNAVAILABLE" } },
+      });
+      expect(refreshes()).toHaveLength(beforeHandoff ? 0 : 1);
+      expect(calls()).toEqual([]);
+      if (beforeHandoff) {
+        expect(upstream.traffic).toEqual([]);
+      }
+      await app.restart();
+      await expect(invoke(other)).resolves.toMatchObject({
+        content: [{ type: "text" }],
+      });
+      expect(refreshes()).toHaveLength(1);
+      expect(calls()).toMatchObject([
+        { authorization: expect.stringContaining("rotated-") },
+      ]);
+    } finally {
+      upstream.release();
+      await Promise.all(clients.map((client) => client.close()));
+      await app.close();
+      await upstream.close();
+    }
+  });
 }
 
 test("a Personal Bot follows live tool grants and cannot reach another Workspace", async ({

@@ -9,10 +9,12 @@ const counter = `${gate}.count`;
 
 dns.lookup = async (hostname, options) => {
   if (hostname === "mcp.notion.com" && existsSync(gate)) {
+    const heldLookup = Number(readFileSync(gate, "utf8"));
     const count = Number(readFileSync(counter, "utf8")) + 1;
     writeFileSync(counter, String(count));
-    // Remote MCP v2 resolves discovery/list, invocation discovery, then the call.
-    while (count === 4 && existsSync(gate)) {
+    // An expiring OAuth grant resolves the token endpoint first. An MCP call
+    // with a fresh credential resolves discovery/list, invocation discovery, then the call.
+    while (count === heldLookup && existsSync(gate)) {
       await setTimeout(10);
     }
   }

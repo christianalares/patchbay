@@ -11,6 +11,11 @@ import { queryOptions } from "../queries";
 import { type inputValidators, serverFns } from "../server-fns";
 
 const headers = { "X-Patchbay-Request": "1" };
+export type BotTokenDelivery = Extract<
+  Awaited<ReturnType<typeof serverFns.bots.issue>>,
+  { ok: true }
+>["data"];
+type BeginDelivery = () => (delivery: BotTokenDelivery) => void;
 
 function refreshTokenList(scope: ConnectionWorkspace) {
   return (
@@ -40,19 +45,21 @@ export function create(scope: ConnectionWorkspace) {
 
 export function issue(
   scope: ConnectionWorkspace,
-  reveal: (secret: string) => void,
+  beginDelivery: BeginDelivery,
 ) {
   return mutationOptions({
     gcTime: 0,
     retry: false,
+    networkMode: "always",
     meta: workspaceConnectionMeta(scope),
     mutationFn: async (input: typeof inputValidators.bots.issue._input) => {
+      const deliver = beginDelivery();
       const response = await serverFns.bots.issue({
         data: { scope, input },
         headers,
       });
       // Deliver the secret to the mounted page without caching it as mutation data.
-      reveal(unwrapRequestResult(response).secret);
+      deliver(unwrapRequestResult(response));
     },
     onSuccess: refreshTokenList(scope),
   });
@@ -60,18 +67,20 @@ export function issue(
 
 export function rotate(
   scope: ConnectionWorkspace,
-  reveal: (secret: string) => void,
+  beginDelivery: BeginDelivery,
 ) {
   return mutationOptions({
     gcTime: 0,
     retry: false,
+    networkMode: "always",
     meta: workspaceConnectionMeta(scope),
     mutationFn: async (input: typeof inputValidators.bots.rotate._input) => {
+      const deliver = beginDelivery();
       const response = await serverFns.bots.rotate({
         data: { scope, input },
         headers,
       });
-      reveal(unwrapRequestResult(response).secret);
+      deliver(unwrapRequestResult(response));
     },
     onSuccess: refreshTokenList(scope),
   });

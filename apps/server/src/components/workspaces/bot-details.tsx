@@ -1,11 +1,11 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { flushSync } from "react-dom";
 import {
   type ConnectionWorkspace,
   workspaceAccessDenied,
 } from "../../lib/connection-workspace";
+import { RequestResultError } from "../../lib/request-result";
 import { mutationOptions } from "../../mutations";
 import { alerts } from "../../overlays";
 import { type QueryOutput, queryOptions } from "../../queries";
@@ -14,6 +14,7 @@ import { BotTokenForm } from "../forms/bot-token-form";
 import { Button } from "../ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "../ui/card";
 import { Input } from "../ui/input";
+import { useBotTokenDelivery } from "./bot-token-delivery";
 
 type BotToken = QueryOutput["bots"]["inspect"]["tokens"][number];
 
@@ -25,46 +26,45 @@ export function BotDetails({
   scope: ConnectionWorkspace;
 }) {
   const botQuery = useQuery(queryOptions.bots.inspect(botId, scope));
-  const [secret, setSecret] = useState<string>();
   const [formVersion, setFormVersion] = useState(0);
   const [rotation, setRotation] = useState<BotToken>();
-  function reveal(secret: string) {
-    if (document.visibilityState === "visible") {
-      setSecret(secret);
-    }
-  }
-  const issueMutation = useMutation(mutationOptions.bots.issue(scope, reveal));
-  const rotateMutation = useMutation(
-    mutationOptions.bots.rotate(scope, reveal),
+  const {
+    beginDelivery,
+    revealed,
+    awaitingReveal,
+    showPending,
+    abandon,
+    dismiss,
+  } = useBotTokenDelivery(botQuery.refetch);
+  const issueMutation = useMutation(
+    mutationOptions.bots.issue(scope, beginDelivery),
   );
-
+  const rotateMutation = useMutation(
+    mutationOptions.bots.rotate(scope, beginDelivery),
+  );
+  const mutationError = issueMutation.error ?? rotateMutation.error;
+  const unavailable = [botQuery.error, mutationError].some(
+    (error) =>
+      workspaceAccessDenied(error) ||
+      (error instanceof RequestResultError && error.code === "BOT_UNAVAILABLE"),
+  );
+  const revoked =
+    revealed &&
+    botQuery.data?.tokens.some(
+      (token) => token.id === revealed.tokenId && token.revokedAt !== null,
+    );
   useEffect(() => {
-    function clearSecret() {
-      // Remove the secret before the browser can freeze a history entry.
-      flushSync(() => setSecret(undefined));
+    if (unavailable) {
+      abandon();
+    } else if (revoked) {
+      dismiss();
     }
-    function hideSecret() {
-      if (document.visibilityState === "hidden") {
-        clearSecret();
-      }
-    }
-    window.addEventListener("pagehide", clearSecret);
-    document.addEventListener("visibilitychange", hideSecret);
-    return () => {
-      window.removeEventListener("pagehide", clearSecret);
-      document.removeEventListener("visibilitychange", hideSecret);
-    };
-  }, []);
+  }, [unavailable, revoked, abandon, dismiss]);
 
   if (botQuery.isPending) {
     return <p role="status">Loading Bot…</p>;
   }
-  const mutationError = issueMutation.error ?? rotateMutation.error;
-  if (
-    !botQuery.data ||
-    workspaceAccessDenied(botQuery.error) ||
-    workspaceAccessDenied(mutationError)
-  ) {
+  if (!botQuery.data || unavailable) {
     return (
       <QueryError
         title="Bot unavailable"
@@ -108,7 +108,21 @@ export function BotDetails({
           <CardTitle>Tokens</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
-          {secret && (
+          {awaitingReveal && (
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => void showPending()}
+              >
+                Show new token
+              </Button>
+              <Button type="button" variant="ghost" onClick={abandon}>
+                Discard reveal
+              </Button>
+            </div>
+          )}
+          {revealed && !revoked && (
             <section
               aria-label="New Bot token"
               className="space-y-3 rounded-md border p-3"
@@ -119,13 +133,9 @@ export function BotDetails({
                 readOnly
                 autoComplete="off"
                 spellCheck={false}
-                value={secret}
+                value={revealed.secret}
               />
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setSecret(undefined)}
-              >
+              <Button type="button" variant="outline" onClick={dismiss}>
                 Hide token
               </Button>
             </section>
@@ -146,7 +156,9 @@ export function BotDetails({
                           variant="outline"
                           size="sm"
                           disabled={
-                            issueMutation.isPending || rotation !== undefined
+                            issueMutation.isPending ||
+                            rotation !== undefined ||
+                            awaitingReveal
                           }
                           onClick={() => {
                             rotateMutation.reset();
@@ -162,7 +174,6 @@ export function BotDetails({
                             issueMutation.isPending || rotation !== undefined
                           }
                           onClick={() => {
-                            setSecret(undefined);
                             alerts.pushModal("revokeBotToken", {
                               scope,
                               botId,
@@ -181,7 +192,7 @@ export function BotDetails({
           ) : (
             <p className="text-sm text-muted-foreground">No tokens yet.</p>
           )}
-          {rotation ? (
+          {rotation && (
             <section
               aria-labelledby="rotate-bot-token-heading"
               className="space-y-4 rounded-md border p-4"
@@ -198,7 +209,6 @@ export function BotDetails({
                 pending={rotateMutation.isPending}
                 error={rotateMutation.error?.message}
                 onSubmit={({ lifetime }) => {
-                  setSecret(undefined);
                   rotateMutation.mutate(
                     { botId, tokenId: rotation.id, lifetime },
                     {
@@ -225,32 +235,30 @@ export function BotDetails({
                 </Button>
               </div>
             </section>
-          ) : (
-            <>
-              <BotTokenForm
-                key={formVersion}
-                id="new-bot-token"
-                pending={issueMutation.isPending}
-                error={issueMutation.error?.message}
-                onSubmit={(input) => {
-                  setSecret(undefined);
-                  issueMutation.mutate(
-                    { ...input, botId },
-                    {
-                      onSuccess: () => setFormVersion((version) => version + 1),
-                    },
-                  );
-                }}
-              />
-              <Button
-                type="submit"
-                form="new-bot-token"
-                disabled={issueMutation.isPending}
-              >
-                {issueMutation.isPending ? "Creating…" : "Create token"}
-              </Button>
-            </>
           )}
+          <div hidden={rotation !== undefined} className="space-y-4">
+            <BotTokenForm
+              key={formVersion}
+              id="new-bot-token"
+              pending={issueMutation.isPending || awaitingReveal}
+              error={issueMutation.error?.message}
+              onSubmit={(input) => {
+                issueMutation.mutate(
+                  { ...input, botId },
+                  {
+                    onSuccess: () => setFormVersion((version) => version + 1),
+                  },
+                );
+              }}
+            />
+            <Button
+              type="submit"
+              form="new-bot-token"
+              disabled={issueMutation.isPending || awaitingReveal}
+            >
+              {issueMutation.isPending ? "Creating…" : "Create token"}
+            </Button>
+          </div>
         </CardContent>
       </Card>
     </main>

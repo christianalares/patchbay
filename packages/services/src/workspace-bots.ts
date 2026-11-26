@@ -85,9 +85,10 @@ export function createWorkspaceBots(
   ) {
     const secret = botTokenPrefix + randomBytes(32).toString("base64url");
     const now = Date.now();
+    const tokenId = randomUUID();
     db.insert(botToken)
       .values({
-        id: randomUUID(),
+        id: tokenId,
         botId,
         authorityEpoch,
         name,
@@ -96,7 +97,7 @@ export function createWorkspaceBots(
         expiresAt: lifetime === "never" ? null : now + Number(lifetime) * dayMs,
       })
       .run();
-    return { secret };
+    return { tokenId, secret };
   }
   function revokeToken(botId: string, tokenId: string) {
     const token = db

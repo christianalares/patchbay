@@ -10,6 +10,7 @@ import { controlledClient } from "./consumer-client.js";
 import { githubFixture } from "./github-fixture.js";
 import { type createInstallation, expect } from "./installation.js";
 import { upstreamFixture } from "./upstream.js";
+import type { upstreamOAuthFixture } from "./upstream-oauth.js";
 
 const workspaceHeaders = (origin: string) => ({
   Origin: origin,
@@ -18,6 +19,7 @@ const workspaceHeaders = (origin: string) => ({
 
 export async function botInstallation(
   installation: Awaited<ReturnType<typeof createInstallation>>,
+  notionOAuth?: Awaited<ReturnType<typeof upstreamOAuthFixture>>,
 ) {
   const { url: origin } = installation;
   const codeFile = join(installation.directory, "bot-test-setup");
@@ -60,7 +62,8 @@ export async function botInstallation(
       {
         ...github.environment,
         NODE_OPTIONS: `${github.environment.NODE_OPTIONS} --import ${transport} --import ${dispatcher}`,
-        PATCHBAY_TEST_NOTION_ORIGIN: new URL(upstream.endpoint).origin,
+        PATCHBAY_TEST_NOTION_ORIGIN:
+          notionOAuth?.transportOrigin ?? new URL(upstream.endpoint).origin,
         PATCHBAY_TEST_BOT_DNS_GATE: dispatchGate,
       },
     );
@@ -103,16 +106,16 @@ export async function botInstallation(
       await invitee.getByRole("button", { name: "Accept invitation" }).click();
       await expect(invitee).toHaveURL(origin + workspace);
     },
-    async holdFinalDispatch() {
+    async holdFinalDispatch(lookup = 4) {
       await writeFile(`${dispatchGate}.count`, "0");
-      await writeFile(dispatchGate, "Hold final dispatch");
+      await writeFile(dispatchGate, String(lookup));
       return {
         reached: async () => {
           await expect
             .poll(async () =>
               Number(await readFile(`${dispatchGate}.count`, "utf8")),
             )
-            .toBe(4);
+            .toBe(lookup);
         },
         release: releaseDispatch,
       };
@@ -190,6 +193,47 @@ export async function connectBot(resource: string, token: string) {
     }),
   );
   return mcp;
+}
+
+export async function authorizeNotionConnection(
+  page: Page,
+  workspace: string,
+  upstream: Awaited<ReturnType<typeof upstreamOAuthFixture>>,
+) {
+  await page.context().route(`${upstream.origin}/**`, async (route) => {
+    const requested = new URL(route.request().url());
+    expect(requested.pathname).toBe("/authorize");
+    const callback = await upstream.callback(requested.href);
+    await route.fulfill({
+      contentType: "text/html",
+      body: `<a href="${callback.href.replaceAll("&", "&amp;")}">Approve fixture access</a>`,
+    });
+  });
+  await page.getByRole("link", { name: "Connections", exact: true }).click();
+  await page.getByRole("link", { name: "Add Connection", exact: true }).click();
+  await page.getByRole("link", { name: "Notion", exact: true }).click();
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Continue to Notion", exact: true })
+    .click();
+  await page.getByRole("link", { name: "Approve fixture access" }).click();
+  await expect(page).toHaveURL(
+    (url) =>
+      url.pathname.startsWith(`${workspace}/connections/`) &&
+      url.pathname.endsWith("/authentication") &&
+      url.searchParams.has("upstreamAttempt"),
+  );
+  const id = new URL(page.url()).pathname.split("/").filter(Boolean).at(-2);
+  if (!id) {
+    throw new Error("The fixture did not configure a Notion Connection.");
+  }
+  await page
+    .getByRole("button", { name: "Confirm and use this account" })
+    .click();
+  await expect(
+    page.getByRole("button", { name: "Refresh tools" }),
+  ).toBeVisible();
+  return id;
 }
 
 export async function connectHumanClient(page: Page, resource: string) {
