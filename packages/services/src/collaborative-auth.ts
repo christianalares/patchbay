@@ -340,6 +340,26 @@ export function createCollaborativeAuthentication(
     setupCookieName,
     currentWorkspace,
     workspaces,
+    configurePublicSignup(input: unknown, headers: Headers) {
+      return persistence.transaction(async () => {
+        const proof = headers.has("authorization")
+          ? null
+          : await session(headers);
+        if (!proof) {
+          throw new OperationError(
+            "UNAUTHORIZED",
+            "Sign in with GitHub to continue.",
+          );
+        }
+        if (setup.currentOperator()?.userId !== proof.user.id) {
+          throw new OperationError(
+            "FORBIDDEN",
+            "Only the Installation Operator can change public signup.",
+          );
+        }
+        return setup.configurePublicSignup(input);
+      });
+    },
     async readConfirmation(purpose: OperatorProofPurpose, headers: Headers) {
       const proof = await session(headers);
       if (!proof) {

@@ -41,6 +41,7 @@ import {
   oauthClientRegistrationSchema,
   openapiImportSchema,
   openapiSecurityChoiceSchema,
+  operatorProofPurposeSchema,
   operatorSetupSchema,
   ownerChangeSchema,
   ownerLoginSchema,
@@ -91,7 +92,10 @@ export const serverFns = {
 };
 
 export const inputValidators = {
-  identity: { setup: operatorSetupSchema },
+  identity: {
+    setup: operatorSetupSchema,
+    operatorConfirmation: operatorProofPurposeSchema,
+  },
   workspaces: { create: workspaceCreateSchema },
   slackLogin: {
     approve: slackLoginApproveSchema,

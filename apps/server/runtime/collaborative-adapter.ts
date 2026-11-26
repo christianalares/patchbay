@@ -99,6 +99,15 @@ export function createCollaborativeAdapter(
   registerOperatorProofRoutes("setup", "/api/identity/confirm-operator");
   registerOperatorProofRoutes("recovery", "/api/identity/confirm-recovery");
 
+  app.patch("/api/installation/public-signup", async (c) => {
+    const input = await mutationInput(c.req.raw);
+    const settings = await identity.configurePublicSignup(
+      input,
+      c.req.raw.headers,
+    );
+    return c.json(settings);
+  });
+
   app.post("/api/identity/login", async (c) => {
     assertMutation(c.req.raw.headers);
     const response = await identity.startLogin(c.req.raw.headers);

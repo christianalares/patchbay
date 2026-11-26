@@ -8,6 +8,7 @@ import {
   type OperatorProofPurpose,
   operatorConfirmationInputSchema,
   operatorSetupSchema,
+  publicSignupSettingsSchema,
 } from "@patchbay/contracts";
 import { OperationError } from "@patchbay/utils";
 import { and, eq } from "drizzle-orm";
@@ -155,12 +156,19 @@ export function createOperatorSetup(
     allowsPublicSignup() {
       return db.select().from(collaborativeMode).get()?.publicSignup === true;
     },
-    configurePublicSignup(publicSignup: boolean) {
+    configurePublicSignup(input: unknown) {
+      const settings = publicSignupSettingsSchema.safeParse(input);
+      if (!settings.success) {
+        throw new OperationError(
+          "INPUT_INVALID",
+          "Submit only the publicSignup setting as a boolean.",
+        );
+      }
       db.update(collaborativeMode)
-        .set({ publicSignup })
+        .set(settings.data)
         .where(eq(collaborativeMode.singleton, 1))
         .run();
-      return { publicSignup };
+      return settings.data;
     },
     validContinuation,
     async issue(

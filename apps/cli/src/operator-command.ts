@@ -58,9 +58,9 @@ export async function operatorCommand(args: string[]) {
     }
 
     if (operation === "signup") {
-      const settings = installation.operatorSetup.configurePublicSignup(
-        publicSignup === "on",
-      );
+      const settings = installation.operatorSetup.configurePublicSignup({
+        publicSignup: publicSignup === "on",
+      });
       process.stdout.write(
         values.json
           ? `${JSON.stringify(settings)}\n`

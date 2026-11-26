@@ -9,6 +9,7 @@ import { tryCatch } from "@patchbay/utils";
 import { mutationOptions } from "@tanstack/react-query";
 import { z } from "zod";
 import { clearProtectedQueries } from "../lib/protected-cache";
+import { RequestResultError } from "../lib/request-result";
 import { queryOptions } from "../queries";
 
 async function post(
@@ -33,7 +34,8 @@ async function post(
     if (!parseError) {
       const failure = failureSchema.safeParse(body);
       if (failure.success) {
-        throw new Error(failure.data.error.message);
+        const { code, message } = failure.data.error;
+        throw new RequestResultError(code, message);
       }
     }
 

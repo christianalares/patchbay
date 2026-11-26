@@ -188,9 +188,11 @@ test("private stopped-server recovery rotates installation authority and leaves 
   const setup = await deliverProof(installation, "setup", "setup-proof");
   const github = await githubFixture(url);
   const replacementContext = await browser.newContext();
+  const ordinaryContext = await browser.newContext();
   try {
     await github.intercept(context);
     await github.intercept(replacementContext);
+    await github.intercept(ordinaryContext);
     const server = serve(installation, github);
     await server.ready();
     await startProofPage(page, url, "setup", setup);
@@ -201,6 +203,67 @@ test("private stopped-server recovery rotates installation authority and leaves 
     const saved = await formerWorkspaces.json();
     const { kind: _kind, ...summary } = shared;
     expect(saved.shared).toEqual([summary]);
+
+    const signup = `${url}/api/installation/public-signup`;
+    const headers = browserHeaders(url);
+    const enabled = await page.request.patch(signup, {
+      headers,
+      data: { publicSignup: true },
+    });
+    expect(enabled.status()).toBe(200);
+    expect(await enabled.json()).toEqual({ publicSignup: true });
+
+    const anonymous = await ordinaryContext.request.patch(signup, {
+      headers,
+      data: { publicSignup: false },
+    });
+    expect(anonymous.status()).toBe(401);
+    const crossOrigin = await page.request.patch(signup, {
+      headers: browserHeaders("https://elsewhere.example"),
+      data: { publicSignup: false },
+    });
+    expect(crossOrigin.status()).toBe(403);
+    const missingMarker = await page.request.patch(signup, {
+      headers: { Origin: url },
+      data: { publicSignup: false },
+    });
+    expect(missingMarker.status()).toBe(403);
+    for (const data of [
+      { publicSignup: "off" },
+      { publicSignup: false, userId: operator.id },
+    ]) {
+      const invalid = await page.request.patch(signup, { headers, data });
+      expect(invalid.status()).toBe(400);
+    }
+
+    const ordinary = await ordinaryContext.newPage();
+    const workspaceOwner = {
+      id: 789,
+      login: "studio-owner",
+      email: "studio-owner@example.test",
+    };
+    github.select(workspaceOwner);
+    await ordinary.goto(`${url}/login`);
+    await ordinary.getByRole("button", { name: "Sign in with GitHub" }).click();
+    await expect(
+      ordinary.getByText(workspaceOwner.email, { exact: true }),
+    ).toBeVisible();
+    const ordinaryShared = await createWorkspace(
+      ordinary,
+      url,
+      "Another Studio",
+    );
+    const ordinaryDenied = await ordinary.request.patch(signup, {
+      headers,
+      data: { publicSignup: false },
+    });
+    expect(ordinaryDenied.status()).toBe(403);
+    const disabled = await page.request.patch(signup, {
+      headers,
+      data: { publicSignup: false },
+    });
+    expect(disabled.status()).toBe(200);
+    expect(await disabled.json()).toEqual({ publicSignup: false });
 
     const runningPath = join(installation.directory, "running-proof");
     const running = await issueProof(
@@ -246,6 +309,24 @@ test("private stopped-server recovery rotates installation authority and leaves 
     ).toBeVisible();
     const replacementPersonal = await confirmInBrowser(replacement);
     expect(replacementPersonal).not.toBe(formerPersonal);
+    const formerDenied = await page.request.patch(signup, {
+      headers,
+      data: { publicSignup: true },
+    });
+    expect(formerDenied.status()).toBe(403);
+    expect((await formerDenied.json()).error.code).toBe("FORBIDDEN");
+    const replacementEnabled = await replacement.request.patch(signup, {
+      headers,
+      data: { publicSignup: true },
+    });
+    expect(replacementEnabled.status()).toBe(200);
+    expect(await replacementEnabled.json()).toEqual({ publicSignup: true });
+    const stillOrdinary = await ordinary.request.patch(signup, {
+      headers,
+      data: { publicSignup: false },
+    });
+    expect(stillOrdinary.status()).toBe(403);
+
     await page.reload();
     await expect(page).toHaveURL(formerPersonal);
     await expect(page.getByText(operator.email, { exact: true })).toBeVisible();
@@ -256,6 +337,11 @@ test("private stopped-server recovery rotates installation authority and leaves 
     const retained = await page.request.get(`${url}/api/workspaces`);
     expect(retained.status()).toBe(200);
     expect(await retained.json()).toEqual(saved);
+    const ordinaryRetained = await ordinary.request.get(
+      `${url}/api/workspaces/${ordinaryShared.id}`,
+    );
+    expect(ordinaryRetained.status()).toBe(200);
+    expect(await ordinaryRetained.json()).toEqual(ordinaryShared);
     const endpoint = `${url}/api/workspaces/${shared.id}`;
     const owned = await page.request.patch(endpoint, {
       headers: browserHeaders(url),
@@ -294,6 +380,17 @@ test("private stopped-server recovery rotates installation authority and leaves 
     await expect(
       replacement.getByText("Installation Operator", { exact: true }),
     ).toBeVisible();
+    const signupProbe = {
+      id: 890,
+      login: "new-user",
+      email: "new-user@example.test",
+    };
+    github.select(signupProbe);
+    await ordinary.getByRole("button", { name: "Sign out" }).click();
+    await ordinary.getByRole("button", { name: "Sign in with GitHub" }).click();
+    await expect(
+      ordinary.getByText(signupProbe.email, { exact: true }),
+    ).toBeVisible();
     github.select(operator);
     await page.getByRole("button", { name: "Sign out" }).click();
     await page.getByRole("button", { name: "Sign in with GitHub" }).click();
@@ -307,7 +404,71 @@ test("private stopped-server recovery rotates installation authority and leaves 
       recovery,
     );
   } finally {
+    await ordinaryContext.close();
     await replacementContext.close();
+    await github.close();
+  }
+});
+
+test("a revoked recovery confirmation session returns to sign-in", async ({
+  installation,
+  browser,
+  context,
+  page,
+}) => {
+  const { url } = installation;
+  const setup = await deliverProof(installation, "setup", "setup-proof");
+  const github = await githubFixture(url);
+  try {
+    await github.intercept(context);
+    const original = serve(installation, github);
+    await original.ready();
+    await startProofPage(page, url, "setup", setup);
+    await confirmInBrowser(page);
+    await original.stop();
+
+    const recovery = await deliverProof(
+      installation,
+      "recover",
+      "revoked-session",
+    );
+    const restarted = serve(installation, github);
+    await restarted.ready();
+    github.select(friend);
+    await startProofPage(page, url, "recovery", recovery);
+    const accountEmail = page.getByText(friend.email, { exact: true });
+    await expect(accountEmail).toBeVisible();
+
+    // Revoke the session without changing the cookies in the open confirmation tab.
+    const signOutContext = await browser.newContext({
+      storageState: await context.storageState(),
+    });
+    try {
+      const signedOut = await signOutContext.request.post(
+        `${url}/api/identity/logout`,
+        {
+          headers: browserHeaders(url),
+          data: {},
+        },
+      );
+      expect(signedOut.status()).toBe(200);
+    } finally {
+      await signOutContext.close();
+    }
+
+    const confirmation = page.waitForResponse(
+      `${url}/api/identity/confirm-recovery`,
+    );
+    await page
+      .getByRole("button", { name: "Confirm Installation Operator" })
+      .click();
+    expect((await confirmation).status()).toBe(401);
+    await expect(page).toHaveURL(`${url}/login`);
+    await expect(
+      page.getByRole("heading", { name: "Sign in to Patchbay" }),
+    ).toBeVisible();
+    await expect(accountEmail).toHaveCount(0);
+  } finally {
     await github.close();
   }
 });

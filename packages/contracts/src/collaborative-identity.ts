@@ -3,6 +3,10 @@ import { z } from "zod";
 export const operatorProofPurposeSchema = z.enum(["setup", "recovery"]);
 export type OperatorProofPurpose = z.infer<typeof operatorProofPurposeSchema>;
 
+export const publicSignupSettingsSchema = z.strictObject({
+  publicSignup: z.boolean(),
+});
+
 export const operatorSetupSchema = z.object({
   code: z.string().trim().min(1, "Enter the private code.").max(100),
 });
