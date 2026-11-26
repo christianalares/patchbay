@@ -50,7 +50,7 @@ function includedByDefault(
   );
 }
 
-export function userClientIncludesWorkspace(
+export function userClientSelectsWorkspace(
   db: BetterSQLite3Database,
   authorization: Pick<SavedAuthorization, "id"> & WorkspaceAccessDefaults,
   workspaceId: string | null,
@@ -159,7 +159,7 @@ export function createUserClientAuthorizations(
   }
 
   function workspaceAccess(
-    active: SavedAuthorization & { workspaceId: string },
+    active: Pick<SavedAuthorization, "id"> & WorkspaceAccessDefaults,
     workspaces: { id: string; name: string }[],
   ) {
     const selections = db
@@ -175,12 +175,11 @@ export function createUserClientAuthorizations(
     );
     return {
       autoIncludeSharedWorkspaces: active.autoIncludeSharedWorkspaces,
-      workspaces: workspaces.map((workspace) => {
+      workspaces: workspaces.map(({ id, name }) => {
         return {
-          ...workspace,
-          enabled:
-            selected.get(workspace.id) ??
-            includedByDefault(active, workspace.id),
+          id,
+          name,
+          enabled: selected.get(id) ?? includedByDefault(active, id),
         };
       }),
     };

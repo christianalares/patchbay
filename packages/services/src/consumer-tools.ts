@@ -59,7 +59,7 @@ import {
 import { prepareOpenapi, validateToolValue } from "./tool-preparation.js";
 import {
   type createUserClientAuthorizations,
-  userClientIncludesWorkspace,
+  userClientSelectsWorkspace,
 } from "./user-client-authorizations.js";
 import { assertWorkspaceConnectionNetwork } from "./workspace-connection-network.js";
 
@@ -169,10 +169,11 @@ export function createConsumerToolService(
         ),
       )
       .get();
+    // The selection can only narrow current Personal ownership or a Shared grant.
     if (
       !saved ||
       ("workspaceId" in authorization &&
-        !userClientIncludesWorkspace(db, authorization, saved.workspaceId))
+        !userClientSelectsWorkspace(db, authorization, saved.workspaceId))
     ) {
       throw toolUnavailable();
     }

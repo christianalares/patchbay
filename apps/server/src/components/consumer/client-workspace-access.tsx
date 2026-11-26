@@ -38,12 +38,10 @@ export function ClientWorkspaceAccess({
       <CollapsibleTrigger render={<Button variant="outline" size="sm" />}>
         Workspace access
       </CollapsibleTrigger>
-      <CollapsibleContent
-        className="max-w-xs space-y-3 py-3"
-        aria-busy={isPending}
-      >
+      <CollapsibleContent className="max-w-xs space-y-3 py-3">
         <p className="text-xs text-muted-foreground">
-          Shared tools follow your current Connection Grants.
+          Changes apply immediately. Shared tools follow your current Connection
+          Grants.
         </p>
         <div className="space-y-2 border-b pb-3">
           <div className="flex items-center gap-2">
@@ -98,7 +96,12 @@ export function ClientWorkspaceAccess({
             );
           })}
         </ul>
-        <div role="status">{isPending && "Saving Workspace access…"}</div>
+        <div
+          role="status"
+          className={isPending ? "text-xs text-muted-foreground" : "sr-only"}
+        >
+          {isPending && "Saving Workspace access…"}
+        </div>
         {error && (
           <QueryError
             title="Workspace access could not be saved"

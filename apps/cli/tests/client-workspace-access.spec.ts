@@ -71,6 +71,16 @@ function invokeSearch(
   });
 }
 
+async function expectSearchResult(
+  client: Client,
+  target: Awaited<ReturnType<typeof findTool>>,
+) {
+  const result = await invokeSearch(client, target);
+  expect(result.content).toEqual([
+    { type: "text", text: "Selected account result" },
+  ]);
+}
+
 test("a User can exclude and re-enable Personal for one of two authorized clients", async ({
   installation,
   page,
@@ -115,9 +125,7 @@ test("a User can exclude and re-enable Personal for one of two authorized client
       expect(app.upstream.calls).toEqual([]);
 
       await findOnlyTool(second, own);
-      expect((await invokeSearch(second, target)).content).toEqual([
-        { type: "text", text: "Selected account result" },
-      ]);
+      await expectSearchResult(second, target);
 
       await app.restart();
       await page.reload();
@@ -127,9 +135,7 @@ test("a User can exclude and re-enable Personal for one of two authorized client
       await assertToolDenied(first, target);
       await savedPersonal.click();
       await expect(savedPersonal).toBeChecked();
-      expect((await invokeSearch(first, target)).content).toEqual([
-        { type: "text", text: "Selected account result" },
-      ]);
+      await expectSearchResult(first, target);
       expect(laptop.callbacks).toHaveLength(1);
       expect(tablet.callbacks).toHaveLength(1);
     } finally {
@@ -206,7 +212,7 @@ test("per-client automatic inclusion follows new memberships and live grants", a
       await expect(personal).not.toBeChecked();
       await expect(currentStudio).toBeChecked();
       await expect(futureStudio).toHaveCount(0);
-      expect((await invokeSearch(second, initialTool)).isError).toBeFalsy();
+      await expectSearchResult(second, initialTool);
 
       app.upstream.calls.length = 0;
       await expect(
@@ -242,8 +248,15 @@ test("per-client automatic inclusion follows new memberships and live grants", a
 
       await setFriendGrant(page, addedAccess, true);
       const addedTool = await findTool(first, added.connectionId, "search");
-      expect((await invokeSearch(first, addedTool)).isError).toBeFalsy();
+      await expectSearchResult(first, addedTool);
+      app.upstream.calls.length = 0;
       await findOnlyTool(second, initial);
+      expect(app.upstream.calls.length).toBeGreaterThan(0);
+      expect(
+        app.upstream.calls.every(
+          ({ authorization }) => authorization === "Bearer current-canary",
+        ),
+      ).toBe(true);
       app.upstream.calls.length = 0;
       await assertToolDenied(second, addedTool);
       await expect(
@@ -265,7 +278,7 @@ test("per-client automatic inclusion follows new memberships and live grants", a
       await expect(currentStudio).toBeChecked();
       await futureStudio.click();
       await expect(futureStudio).toBeChecked();
-      expect((await invokeSearch(second, addedTool)).isError).toBeFalsy();
+      await expectSearchResult(second, addedTool);
 
       await setFriendGrant(page, addedAccess, false);
       app.upstream.calls.length = 0;
@@ -312,7 +325,7 @@ test("per-client automatic inclusion follows new memberships and live grants", a
       app.upstream.calls.length = 0;
       await assertToolDenied(first, addedTool);
       expect(app.upstream.calls).toEqual([]);
-      expect((await invokeSearch(second, addedTool)).isError).toBeFalsy();
+      await expectSearchResult(second, addedTool);
 
       await page.goto(origin + later);
       await page.getByLabel("Workspace name").fill("Renamed Studio");
@@ -330,7 +343,7 @@ test("per-client automatic inclusion follows new memberships and live grants", a
       await assertToolDenied(first, addedTool);
       await renamedStudio.click();
       await expect(renamedStudio).toBeChecked();
-      expect((await invokeSearch(first, addedTool)).isError).toBeFalsy();
+      await expectSearchResult(first, addedTool);
       expect(laptop.callbacks).toHaveLength(1);
       expect(tablet.callbacks).toHaveLength(1);
     } finally {
@@ -420,8 +433,8 @@ test("a retained human authorization upgrades with existing access and request-b
         workspaceCheckbox(access, "Personal Workspace"),
       ).toBeChecked();
       await expect(sharedStudio).toBeChecked();
-      expect((await invokeSearch(mcp, personalTool)).isError).toBeFalsy();
-      expect((await invokeSearch(mcp, sharedTool)).isError).toBeFalsy();
+      await expectSearchResult(mcp, personalTool);
+      await expectSearchResult(mcp, sharedTool);
 
       const mutation = member.waitForRequest((request) => {
         return (
@@ -463,7 +476,7 @@ test("a retained human authorization upgrades with existing access and request-b
         data: payload.replace(sharedId, operatorPersonalId),
       });
       expect(wrongWorkspace.status()).toBe(404);
-      expect((await invokeSearch(mcp, sharedTool)).isError).toBeFalsy();
+      await expectSearchResult(mcp, sharedTool);
       expect(registration.callbacks).toHaveLength(1);
     } finally {
       await mcp.close();
