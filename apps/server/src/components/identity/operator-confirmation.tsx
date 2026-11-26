@@ -1,7 +1,7 @@
 import type { OperatorProofPurpose } from "@patchbay/contracts";
 import { tryCatch } from "@patchbay/utils";
 import { type QueryClient, useMutation } from "@tanstack/react-query";
-import { redirect } from "@tanstack/react-router";
+import { redirect, useHydrated } from "@tanstack/react-router";
 import { mutationOptions } from "../../mutations";
 import { type QueryOutput, queryOptions } from "../../queries";
 import { Button } from "../ui/button";
@@ -37,6 +37,7 @@ export function OperatorConfirmation({
   purpose: OperatorProofPurpose;
   account: NonNullable<QueryOutput["identity"]["operatorConfirmation"]>;
 }) {
+  const hydrated = useHydrated();
   const confirmMutation = useMutation(
     mutationOptions.identity.confirmOperator(purpose),
   );
@@ -71,7 +72,7 @@ export function OperatorConfirmation({
           <Button
             type="button"
             className="w-full"
-            disabled={confirmMutation.isPending}
+            disabled={!hydrated || confirmMutation.isPending}
             onClick={() => {
               confirmMutation.mutate(
                 { githubAccountId: account.githubAccountId },

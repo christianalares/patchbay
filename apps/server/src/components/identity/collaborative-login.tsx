@@ -1,5 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useHydrated } from "@tanstack/react-router";
 import { mutationOptions } from "../../mutations";
 import { Icon } from "../icon";
 import { Button } from "../ui/button";
@@ -13,6 +13,7 @@ export function CollaborativeLogin({
   setupRequired: boolean;
   error?: "failed" | "signup-closed" | undefined;
 }) {
+  const hydrated = useHydrated();
   const loginMutation = useMutation(mutationOptions.identity.login());
   const errorMessage =
     loginMutation.error?.message ??
@@ -37,7 +38,7 @@ export function CollaborativeLogin({
           <Button
             type="button"
             className="w-full"
-            disabled={loginMutation.isPending}
+            disabled={!hydrated || loginMutation.isPending}
             onClick={() => {
               loginMutation.mutate(undefined, {
                 onSuccess: ({ url }) => window.location.assign(url),
