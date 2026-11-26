@@ -8,6 +8,7 @@ import { controlledClient } from "./consumer-client.js";
 import { consumerInstallation } from "./consumer-installation.js";
 import { expect } from "./installation.js";
 import { updateRpc } from "./provider-updates.js";
+import { externalSearchItems } from "./search-inventory.js";
 import type { upstreamOAuthFixture } from "./upstream-oauth.js";
 
 const itemsSchema = z.array(
@@ -235,7 +236,9 @@ export async function oauthProviderHarness<
     async function items() {
       const result = await rpc("patchbay.search");
       expect(result.result, JSON.stringify(result)).toBeDefined();
-      return itemsSchema.parse(result.result.structuredContent.items);
+      return externalSearchItems(
+        itemsSchema.parse(result.result.structuredContent.items),
+      );
     }
     async function item(id: string, path: string) {
       const inventory = await items();

@@ -4,6 +4,7 @@ import { controlledClient } from "./consumer-client.js";
 import { consumerInstallation } from "./consumer-installation.js";
 import { expect, test } from "./installation.js";
 import { updateRpc } from "./provider-updates.js";
+import { externalSearchItems } from "./search-inventory.js";
 import { upstreamFixture } from "./upstream.js";
 
 const savedSchema = z.object({ id: z.string(), revision: z.number() });
@@ -145,7 +146,9 @@ test("bundled native GitHub and Supabase MCP recipes keep discovery and invocati
       tokens.access_token,
       "patchbay.search",
     );
-    const items = inventorySchema.parse(search.result?.structuredContent.items);
+    const items = externalSearchItems(
+      inventorySchema.parse(search.result?.structuredContent.items),
+    );
     expect(items).toHaveLength(2);
     for (const entry of cases) {
       const item = items.find((tool) => tool.connectionId === entry.id);

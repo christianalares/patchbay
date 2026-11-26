@@ -1,10 +1,10 @@
-import { createHash } from "node:crypto";
 import { parentPort, workerData } from "node:worker_threads";
 import { isReservedUpstreamHeader } from "@patchbay/contracts/upstream-headers";
 import { tryCatch } from "@patchbay/utils";
 import { Ajv } from "ajv";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import { compileOpenapi } from "./openapi-definition.js";
+import { toolDefinitionFingerprint } from "./tool-fingerprint.js";
 
 const schemaKeys = new Set([
   "$schema",
@@ -61,23 +61,6 @@ const draft7 = new Ajv(validationOptions);
 
 function object(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function canonical(value: unknown): string {
-  if (Array.isArray(value)) {
-    return `[${value.map(canonical).join(",")}]`;
-  }
-
-  if (object(value)) {
-    return `{${Object.keys(value)
-      .sort()
-      .map((key) => {
-        return `${JSON.stringify(key)}:${canonical(value[key])}`;
-      })
-      .join(",")}}`;
-  }
-
-  return JSON.stringify(value);
 }
 
 function prepareSchema(root: unknown, credentialHeader: string | null) {
@@ -364,13 +347,7 @@ const results = await Promise.all(
           }
         }
       }
-      const manifest = {
-        version: 1,
-        adapter,
-        tool,
-        targetRevision: input.targetRevision,
-      };
-      return `sha256:${createHash("sha256").update(canonical(manifest)).digest("hex")}`;
+      return toolDefinitionFingerprint(adapter, tool, input.targetRevision);
     });
 
     if (error) {

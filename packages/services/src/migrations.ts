@@ -1,7 +1,28 @@
-import { OperationError } from "@patchbay/utils";
-import { sql } from "drizzle-orm";
+import { OperationError, tryCatch } from "@patchbay/utils";
+import { DrizzleError, sql } from "drizzle-orm";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
+import { migrate } from "drizzle-orm/better-sqlite3/migrator";
 import { readMigrationFiles } from "drizzle-orm/migrator";
+import {
+  isConnectionShortcutNameConstraint,
+  retainedConnectionShortcutNameConflict,
+} from "./connection-shortcut-name.js";
+
+export async function migrateInstallation(
+  db: BetterSQLite3Database,
+  migrationsFolder: string,
+) {
+  const [error] = await tryCatch(() => migrate(db, { migrationsFolder }));
+  if (error) {
+    if (
+      error instanceof DrizzleError &&
+      isConnectionShortcutNameConstraint(error.cause)
+    ) {
+      throw retainedConnectionShortcutNameConflict();
+    }
+    throw error;
+  }
+}
 
 export function verifyMigrationHistory(
   db: BetterSQLite3Database,

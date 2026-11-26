@@ -16,6 +16,10 @@ import { fileURLToPath } from "node:url";
 import { restoreReportSchema } from "@patchbay/contracts";
 import { OperationError, tryCatch } from "@patchbay/utils";
 import { backupOrigin, deriveKey, maxBackupBytes } from "./backup.js";
+import {
+  connectionShortcutNameConflictCode,
+  retainedConnectionShortcutNameConflict,
+} from "./connection-shortcut-name.js";
 import { acquireInstallationLock } from "./installation-lock.js";
 import {
   assertRestoreVersion,
@@ -126,6 +130,9 @@ async function validateChild(
           code,
           "Supply a valid new Owner password that differs from the archived password. The original installation is unchanged.",
         );
+      }
+      if (code === connectionShortcutNameConflictCode) {
+        throw retainedConnectionShortcutNameConflict();
       }
       throw restoreFailure(code === "BACKUP_INCOMPATIBLE" ? code : undefined);
     }

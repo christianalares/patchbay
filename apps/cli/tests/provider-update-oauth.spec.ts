@@ -439,6 +439,7 @@ test("changed OAuth issuer/app/scopes apply to Work only and unchanged-binding r
       group.resource,
       tokens.access_token,
       "patchbay.search",
+      { connectionId: work.id },
     );
     const staticTool = staticSearch.result.structuredContent.items[0];
     const staticCall = await updateRpc(

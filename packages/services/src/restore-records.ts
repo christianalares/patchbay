@@ -41,6 +41,7 @@ export const restoredConnectionSchema = z.preprocess(
       .nullable(),
     id: z.uuid(),
     name: z.string().min(1).max(100),
+    shortcutName: z.string().min(1).max(64).optional(),
     providerName: z.string().min(1).max(120),
     endpoint: z.url().max(2048),
     network: z.enum(["public", "internal"]),

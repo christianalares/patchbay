@@ -6,9 +6,11 @@ import {
 } from "node:crypto";
 import {
   activityClientMetadataSchema,
+  builtInPatchbayConnection,
   toolCallSchema as callSchema,
   connectionSettingsSchema,
   toolSearchSchema as searchSchema,
+  shortcutBootstrapQuery,
   toolTargetSchema as targetSchema,
 } from "@patchbay/contracts";
 import { isOperationError, OperationError, tryCatch } from "@patchbay/utils";
@@ -19,6 +21,12 @@ import { pruneActivity } from "./activity.js";
 import type { BackupFence } from "./backup-fence.js";
 import { discoverConnectionTools } from "./connection-discovery.js";
 import { connectionSecretStore } from "./connection-secret.js";
+import {
+  shortcutGetInput,
+  shortcutListInput,
+  shortcutTools,
+} from "./connection-shortcut-tools.js";
+import { createConnectionShortcuts } from "./connection-shortcuts.js";
 import type { createConsumerService } from "./consumer.js";
 import {
   credentialRoute,
@@ -88,6 +96,7 @@ export function createConsumerToolService(
 ) {
   const execution = createToolExecution(db, consumer.coordinator, work);
   const secrets = connectionSecretStore(key, installationId);
+  const shortcuts = createConnectionShortcuts(db, key, installationId);
   function authority(context: ConsumerToolAuthority) {
     const saved = consumer.binding(context.authorizationId);
     if (
@@ -304,12 +313,21 @@ export function createConsumerToolService(
       }
       const args = parsed.data;
       const auth = authority(context);
-      const grants = db
-        .select()
-        .from(accessGroupGrant)
-        .where(eq(accessGroupGrant.groupId, auth.groupId))
-        .all();
+      const bootstrap =
+        !args.connectionId &&
+        args.query?.trim().toLowerCase() ===
+          shortcutBootstrapQuery.toLowerCase();
+      const builtInOnly =
+        bootstrap || args.connectionId === builtInPatchbayConnection.id;
+      const grants = builtInOnly
+        ? []
+        : db
+            .select()
+            .from(accessGroupGrant)
+            .where(eq(accessGroupGrant.groupId, auth.groupId))
+            .all();
       if (
+        !builtInOnly &&
         args.connectionId &&
         !grants.some((grant) => grant.connectionId === args.connectionId)
       ) {
@@ -342,53 +360,75 @@ export function createConsumerToolService(
         throw rejectedCredential;
       }
       authority(context);
-      const items = discoveredGrants
-        .flatMap((grant) => {
-          const { saved, grant: currentGrant } = permitted(
-            context,
-            grant.connectionId,
-          );
-          return db
-            .select()
-            .from(connectionTool)
-            .where(eq(connectionTool.connectionId, saved.id))
-            .all()
-            .filter((tool) => {
-              return effectiveToolPolicy(
-                currentGrant.mode,
-                tool,
-                savedToolPolicy(db, auth.groupId, tool.id),
-              ).allowed;
-            })
-            .map((tool) => {
-              const definition = definitionSchema.parse(
-                JSON.parse(tool.definition ?? "null"),
-              );
-              return {
-                connectionId: saved.id,
-                connectionName: saved.name,
-                providerName: saved.providerName,
-                toolId: tool.id,
-                toolName: tool.name,
-                description: (definition.description ?? "").slice(0, 300),
-                searchText: definition.description ?? "",
-                definitionFingerprint: tool.fingerprint,
-                title: definition.title,
-              };
-            });
-        })
-        .filter((item) => {
-          return [
-            item.connectionName,
-            item.providerName,
-            item.toolName,
-            item.title ?? "",
-            item.searchText,
-          ].some((text) => {
-            return text
-              .toLowerCase()
-              .includes((args.query ?? "").toLowerCase());
+      const builtInItems =
+        args.connectionId && !builtInOnly
+          ? []
+          : shortcutTools.map(
+              ({
+                inputSchema: _input,
+                outputSchema: _output,
+                description: _description,
+                summary,
+                ...item
+              }) => {
+                return {
+                  ...item,
+                  title: undefined,
+                  description: summary.slice(0, 300),
+                  searchText: summary,
+                };
+              },
+            );
+      const externalItems = discoveredGrants.flatMap((grant) => {
+        const { saved, grant: currentGrant } = permitted(
+          context,
+          grant.connectionId,
+        );
+        return db
+          .select()
+          .from(connectionTool)
+          .where(eq(connectionTool.connectionId, saved.id))
+          .all()
+          .filter((tool) => {
+            return effectiveToolPolicy(
+              currentGrant.mode,
+              tool,
+              savedToolPolicy(db, auth.groupId, tool.id),
+            ).allowed;
+          })
+          .map((tool) => {
+            const definition = definitionSchema.parse(
+              JSON.parse(tool.definition ?? "null"),
+            );
+            return {
+              connectionId: saved.id,
+              connectionName: saved.name,
+              providerName: saved.providerName,
+              toolId: tool.id,
+              toolName: tool.name,
+              description: (definition.description ?? "").slice(0, 300),
+              searchText: definition.description ?? "",
+              definitionFingerprint: tool.fingerprint,
+              title: definition.title,
+            };
           });
+      });
+      const items = [...builtInItems, ...externalItems]
+        .filter((item) => {
+          return (
+            bootstrap ||
+            [
+              item.connectionName,
+              item.providerName,
+              item.toolName,
+              item.title ?? "",
+              item.searchText,
+            ].some((text) => {
+              return text
+                .toLowerCase()
+                .includes((args.query ?? "").toLowerCase());
+            })
+          );
         })
         .map(({ searchText: _searchText, title: _title, ...item }) => item)
         .sort((a, b) => {
@@ -486,6 +526,19 @@ export function createConsumerToolService(
         throw invalid();
       }
       const { connectionId, toolId } = parsed.data;
+      if (connectionId === builtInPatchbayConnection.id) {
+        authority(context);
+        const tool = shortcutTools.find((item) => item.toolId === toolId);
+        if (!tool) {
+          throw toolUnavailable();
+        }
+        const { summary: _summary, ...definition } = tool;
+        return {
+          ...definition,
+          classification: { value: "read-only", provenance: "release" },
+          untrusted: false,
+        };
+      }
       permitted(context, connectionId, toolId, false);
       await refresh(context, connectionId, signal);
       const { saved, tool } = permitted(context, connectionId, toolId);
@@ -528,6 +581,53 @@ export function createConsumerToolService(
         throw invalid();
       }
       const args = parsed.data;
+      if (args.connectionId === builtInPatchbayConnection.id) {
+        const value = await consumer.coordinator.run(() => {
+          const authorization = authority(context);
+          assertLive();
+          const tool = shortcutTools.find(
+            (item) => item.toolId === args.toolId,
+          );
+          if (!tool) {
+            throw toolUnavailable();
+          }
+          if (tool.definitionFingerprint !== args.definitionFingerprint) {
+            throw changed();
+          }
+          if (tool.toolId === builtInPatchbayConnection.shortcutGet.id) {
+            const input = shortcutGetInput.safeParse(args.arguments);
+            if (!input.success) {
+              throw invalid();
+            }
+            const bundle = shortcuts.get(authorization.groupId, input.data);
+            if (!bundle) {
+              throw toolUnavailable();
+            }
+            return bundle;
+          }
+          if (tool.toolId !== builtInPatchbayConnection.shortcutList.id) {
+            throw toolUnavailable();
+          }
+          const input = shortcutListInput.safeParse(args.arguments);
+          if (!input.success) {
+            throw invalid();
+          }
+          const group = consumer.currentGroup(authorization.groupId);
+          if (!group) {
+            throw toolUnavailable();
+          }
+          return shortcuts.list(
+            {
+              authorizationId: authorization.id,
+              resource: authorization.resource,
+              groupId: group.id,
+              groupName: group.name,
+            },
+            input.data,
+          );
+        });
+        return { kind: "first-party" as const, value };
+      }
       permitted(context, args.connectionId, args.toolId, false);
       const discoveryDeadline = Date.now() + 10_000;
       const prepared = await refresh(context, args.connectionId, signal);
@@ -645,7 +745,7 @@ export function createConsumerToolService(
         );
         throw error;
       }
-      return result;
+      return { kind: "upstream" as const, value: result };
     },
   };
   return {
@@ -688,9 +788,15 @@ export function createConsumerToolService(
         // Resolve display metadata only through the same verified permission check.
         // Guessed/unavailable IDs never trigger a broader catalog lookup.
         const [targetError, savedTarget] = await tryCatch(() => {
-          return target.success
-            ? permitted(context, target.data.connectionId, target.data.toolId)
-            : null;
+          if (!target.success) {
+            return null;
+          }
+          const { connectionId, toolId } = target.data;
+          if (connectionId === builtInPatchbayConnection.id) {
+            return shortcutTools.find((item) => item.toolId === toolId);
+          }
+          const { saved, tool } = permitted(context, connectionId, toolId);
+          return { connectionName: saved.name, toolName: tool?.name };
         });
         const groupName =
           consumer.currentGroup(authorization.groupId)?.name ?? null;
@@ -741,9 +847,9 @@ export function createConsumerToolService(
                   connectionId: target.success
                     ? target.data.connectionId
                     : null,
-                  connectionName: resolvedTarget?.saved.name ?? null,
+                  connectionName: resolvedTarget?.connectionName ?? null,
                   toolId: target.success ? target.data.toolId : null,
-                  toolName: resolvedTarget?.tool?.name ?? null,
+                  toolName: resolvedTarget?.toolName ?? null,
                   code,
                   durationMs: Math.max(0, Date.now() - startedAt),
                   mayHaveExecuted: uncertain,
@@ -758,6 +864,8 @@ export function createConsumerToolService(
                               "TOOL_UNAVAILABLE",
                               "INPUT_INVALID",
                               "TOOL_DEFINITION_CHANGED",
+                              "SKILL_CATALOG_CHANGED",
+                              "SKILL_REVISION_CHANGED",
                               "SERVER_BUSY",
                               "SERVER_STOPPING",
                               "BACKUP_BUSY",
@@ -765,7 +873,7 @@ export function createConsumerToolService(
                           ? "denied"
                           : error
                             ? "provider-error"
-                            : result.isError
+                            : result.kind === "upstream" && result.value.isError
                               ? "tool-error"
                               : "success",
                 })
@@ -774,13 +882,16 @@ export function createConsumerToolService(
           });
         });
         if (outcomeError) {
-          throw Object.assign(
-            new OperationError(
-              "INTERNAL_ERROR",
-              "Call metadata could not be saved. Inspect provider state before retrying.",
-            ),
-            { correlationId, mayHaveExecuted: uncertain || error === null },
-          );
+          const firstParty =
+            target.success &&
+            target.data.connectionId === builtInPatchbayConnection.id;
+          const message = firstParty
+            ? "Call metadata could not be saved."
+            : "Call metadata could not be saved. Inspect provider state before retrying.";
+          throw Object.assign(new OperationError("INTERNAL_ERROR", message), {
+            correlationId,
+            mayHaveExecuted: !firstParty && (uncertain || error === null),
+          });
         }
         if (error) {
           throw Object.assign(error, { correlationId });

@@ -202,6 +202,59 @@ async function localAttempt(
   };
 }
 
+test("Owner Slack handoff reports shortcut name conflicts at selection and completion", async ({
+  installation,
+}) => {
+  const h = await slackHarness(installation);
+  try {
+    const existing = await h.connect("Slack.Work");
+    const attempt = await localAttempt(h, installation.url);
+    const sourceRevision = "c".repeat(64);
+    const profile = {
+      profile: "work",
+      name: "Controlled Work",
+      workspaceUrl: h.upstream.origin,
+      teamId: h.upstream.session.teamId,
+      userId: h.upstream.session.userId,
+    };
+    const profiles = await attempt.client({
+      action: "profiles",
+      sourceRevision,
+      profiles: [profile],
+    });
+    expect(profiles.status).toBe(200);
+    const select = (name: string) => {
+      return h.request("slack-login/select", {
+        attemptId: attempt.attemptId,
+        profile: profile.profile,
+        sourceRevision,
+        name,
+      });
+    };
+    const occupied = await select("SLACK--Work");
+    expect(occupied.status).toBe(409);
+    expect(occupied.body.error.code).toBe("CONNECTION_SHORTCUT_NAME_CONFLICT");
+    const pending = await attempt.client({ action: "poll" });
+    expect(pending.body.state).toBe("select-workspace");
+
+    const selected = await select("Slack Personal");
+    expect(selected.status).toBe(200);
+    await h.connect("Slack.Personal");
+    const completed = await attempt.client({
+      action: "complete",
+      session: h.upstream.session,
+    });
+    expect(completed.status).toBe(409);
+    expect(completed.body.error.code).toBe("CONNECTION_SHORTCUT_NAME_CONFLICT");
+    const connections = await h.request("connections");
+    expect(connections.body).toHaveLength(2);
+    expect(connections.body).toContainEqual(existing);
+    expect(h.upstream.calls).toHaveLength(2);
+  } finally {
+    await h.close();
+  }
+});
+
 test("a Slack handoff expiring during identity verification cannot save credentials", async ({
   installation,
 }) => {

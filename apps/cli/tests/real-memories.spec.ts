@@ -5,6 +5,7 @@ import { z } from "zod";
 import { connectionSecretStore } from "../../../packages/services/dist/connection-secret.js";
 import { expect, test } from "./installation.js";
 import { memoriesConsumer, memoriesJson, memoryPayload } from "./memories.js";
+import { externalSearchItems } from "./search-inventory.js";
 
 const endpoint = "https://memories-production-6bae.up.railway.app/mcp";
 const bindingSchema = z.object({
@@ -94,11 +95,22 @@ test("real Memories write credential permits explicitly Selected reads and live 
     );
     const discovery = await consumer.rpc("patchbay.search", {});
     const visible = z
-      .object({ items: z.array(z.object({ toolName: z.string() })) })
+      .object({
+        items: z.array(
+          z.object({
+            connectionId: z.string(),
+            toolId: z.string(),
+            toolName: z.string(),
+            definitionFingerprint: z.string(),
+          }),
+        ),
+      })
       .parse(discovery.result?.structuredContent);
-    expect(visible.items.map((tool) => tool.toolName).sort()).toEqual(
-      [...reads].sort(),
-    );
+    expect(
+      externalSearchItems(visible.items)
+        .map((tool) => tool.toolName)
+        .sort(),
+    ).toEqual([...reads].sort());
     const list = await consumer.call("memories_list", { limit: 1 });
     const listedPayload = await memoryPayload(list);
     const records = z

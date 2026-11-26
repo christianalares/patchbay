@@ -12,6 +12,7 @@ import type Database from "better-sqlite3";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import { z } from "zod";
 import { canonical, digest, pinnedKeys } from "./catalog-validation.js";
+import { deriveConnectionShortcutName } from "./connection-shortcut-name.js";
 import { scopeFingerprint } from "./credential-scopes.js";
 import { restoreFailure, restoreJson } from "./restore-format.js";
 import {
@@ -291,6 +292,9 @@ export async function validateRestoreDomain(database: Database.Database) {
   for (const saved of connections) {
     z.uuid().parse(saved.id);
     const settings = validateRestoreConnectionSettings(saved);
+    if (saved.shortcutName !== deriveConnectionShortcutName(saved.name)) {
+      throw restoreFailure();
+    }
     z.enum(["ready", "reauth-required"]).parse(saved.credentialStatus);
     if (saved.credentialType === "none" && saved.encryptedCredential !== null) {
       throw restoreFailure();

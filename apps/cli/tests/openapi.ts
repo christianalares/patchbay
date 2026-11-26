@@ -213,7 +213,7 @@ export async function openapiHarness(
     upload,
     work: () => work,
     async item() {
-      const result = await rpc("patchbay.search");
+      const result = await rpc("patchbay.search", { connectionId: work.id });
       expect(result.result, JSON.stringify(result)).toBeDefined();
       return result.result.structuredContent.items[0];
     },

@@ -6,6 +6,7 @@ import { controlledClient } from "./consumer-client.js";
 import { consumerInstallation } from "./consumer-installation.js";
 import { expect, test } from "./installation.js";
 import { updateRpc } from "./provider-updates.js";
+import { externalSearchItems } from "./search-inventory.js";
 
 const accessToken = "vercel-team-token-fixture-canary";
 const otherAccessToken = "vercel-other-team-token-fixture-canary";
@@ -175,7 +176,9 @@ test("Vercel catalog tools preserve team requests and enforce live group permiss
       return updateRpc(group.resource, tokens.access_token, name, args);
     };
     const inventory = await rpc("patchbay.search");
-    const tools = searchItems.parse(inventory.result.structuredContent.items);
+    const tools = externalSearchItems(
+      searchItems.parse(inventory.result.structuredContent.items),
+    );
     expect(tools).toHaveLength(6);
     function call(method: string, path: string, args: unknown) {
       const tool = tools.find(

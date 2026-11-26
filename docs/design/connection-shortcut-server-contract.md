@@ -1,0 +1,50 @@
+# Connection Shortcut server contract
+
+Resolved for [#56](https://github.com/christianalares/patchbay/issues/56) within the [approved sync design](connection-shortcut-sync-spec.md). [#58](https://github.com/christianalares/patchbay/issues/58) implements naming and migration. [#59](https://github.com/christianalares/patchbay/issues/59) implements discovery, catalog and bundle delivery.
+
+## Built-in Patchbay Connection
+
+Project the installed `Patchbay` Connection from release-owned definitions. It has no row in the external Connection table, no upstream endpoint or credentials, and no Owner grant to create. Show it on the installed Connections page with read-only information and no edit or remove action. External Connection management and Access Group grant paths must reject its ID through their normal missing-Connection handling. An external Connection labeled Patchbay is still identified by its own UUID and is eligible for a shortcut.
+
+| Definition | Stable UUID |
+| --- | --- |
+| Connection | `11d25d87-0dc3-4086-9f0a-79e4e1e48a49` |
+| `skills.list` | `d27a9c50-545b-48b9-8818-df33620eac27` |
+| `skills.get` | `a8cd2250-c7ea-4a62-9399-c2e950dbd3bb` |
+
+The UUIDs are the same across releases and installations and are reserved for these definitions. The operations are read-only consumer capabilities for every currently valid Client Authorization, including existing authorizations and groups with no grants. Their responses are scoped to that authorization's Access Group. Description and call use the same definition fingerprint conventions as other tools. Represent the built-in definitions as first-party in describe, with release-owned read-only classification, while treating labels in the result as display data. Future built-in operations need their own authorization decision. [Discovery ADR](../adr/0027-discover-first-party-tools-through-patchbay-connection.md)
+
+## Discovery and authorization
+
+Keep the three existing names in `tools/list`. Unscoped search normally includes the built-in results in its existing filtering and paging. A search scoped to the built-in UUID, or the exact unscoped query `Patchbay skills` (case insensitive after trimming), searches only that Connection and never refreshes an upstream. The latter is a reserved bootstrap query that an agent can use with the cached top-level tools. With an explicit Connection ID, apply normal search for that Connection. Describe and call for the built-in IDs also stay in process. Other unscoped queries retain the existing upstream failure behavior. Advertise the bootstrap query in the current top-level search description and in the sync instructions.
+
+Use the verified Client Authorization at every boundary. Resolve its current Access Group and validate generation, revocation, resource and expiry. Serialize the final catalog or bundle read and its authorization check with the same coordinator that applies live group changes. Read external Connection rows and live grants directly. A grant contributes its Connection irrespective of tool mode, selections, explicit blocks, upstream availability or reauthentication. The bundle read checks its exact Connection grant again before returning bytes. An absent or denied Connection returns the existing `TOOL_UNAVAILABLE` error without disclosing which condition applies. Invalid or revoked Client Authorizations continue to follow the existing transport and live-check behavior. Log metadata only. [Tool policy](tool-policy-contract.md)
+
+## Operation schemas
+
+Inputs are strict JSON objects with the keys below. Output uses MCP structured content and the existing JSON text projection. UUIDs are lowercase canonical strings. Revisions are `sha256:` plus 64 lowercase hexadecimal digits.
+
+| Operation | Arguments under `patchbay.call.arguments` | Structured result |
+| --- | --- | --- |
+| `skills.list` | Optional `cursor` (opaque string, max 4096 characters), optional `limit` (integer 1–50, default 20) | `version: 1`, `installationId`, `groupId`, `groupName` (display label), `entries` and `complete`. Each entry has `kind: "connection-shortcut"`, `connectionId`, `connectionName` (display label), `name` and `revision`. A non-final page also has `nextCursor`. |
+| `skills.get` | Required `connectionId` and `revision` from a catalog entry | The same entry fields, `version: 1`, `installationId`, and `files`. Each file has `path`, `encoding: "utf-8"` and `content` (the exact text). Version 1 has exactly one regular file, `SKILL.md`, with no links or executable payload. |
+
+The catalog orders entries by Connection UUID. Bind continuation to the current authorization, resource, page size and a fingerprint of the ordered results and catalog identity (including group name). Authenticate the cursor using the installation's existing cursor-signing pattern with a separate purpose. Do the same eligibility and snapshot checks on every request. A client may use a catalog as authoritative only after accumulating every page, with matching installation and group identity, through a final `complete: true` with no cursor. A complete empty catalog has `entries: []`, `complete: true` and no cursor. An intermediate page has `complete: false` and a cursor, even if the caller could apply some entries individually.
+
+A stale or invalid continuation returns `SKILL_CATALOG_CHANGED`. Discard the accumulated pages and restart from the first page. A granted Connection whose bundle has changed since listing returns `SKILL_REVISION_CHANGED` and the client can relist. Return those error codes in the existing MCP error data with JSON-RPC `-32602`. Admission, transport, timeout and internal failures use the existing errors. These errors, an interrupted listing, unauthenticated endpoints and unrecognized results provide no successful replacement catalog. [Client reconciliation contract](connection-shortcut-client-contract.md)
+
+The stable skill identity is the pair of source installation UUID and external Connection UUID. A same-installation alias or restored copy with the retained installation UUID represents that same lineage. The bundle revision is the SHA-256 digest of the exact UTF-8 `SKILL.md` bytes, prefixed with `sha256:`. Generate identical bytes for a Connection across its Access Groups. Use the derived name for frontmatter and include trusted routing IDs in the instructions. Keep raw Connection and group labels out of executable instructions and local path selection. Upstream tool state and credentials are never rendered. [Agent Skills specification](https://agentskills.io/specification)
+
+## Names and retained state
+
+Use the saved Connection label, whose outer whitespace is trimmed by Owner input validation. Convert ASCII A–Z to a–z. Replace each run outside ASCII letters and digits with one hyphen. Strip edge hyphens, keep at most 60 characters, and strip a trailing hyphen after truncation. Use `connection` for an empty result and prepend `pbc-`. Thus `Notion.Work` and ` NOTION--Work ` both yield `pbc-notion-work`. Punctuation-only and wholly non-ASCII labels may derive `pbc-connection`. The result follows the portable 64-character limit and does not change UUIDs. [Name uniqueness ADR](../adr/0028-unique-connection-shortcut-names.md)
+
+Store the derived name on the external Connection and enforce uniqueness with SQLite's binary comparison under a unique index. Use one derivation rule across all create/rename paths and backfill. Check ordinary collisions through the shared Owner service and translate the final database constraint violation to the same field-oriented conflict, `CONNECTION_SHORTCUT_NAME_CONFLICT` (HTTP 409). A failed update preserves the saved Connection, revision and grants. A rename whose new label derives the same name may keep its own reservation. A new label that derives a free name changes the stored shortcut name and retains the Connection UUID and grant rows.
+
+Append the migration through the ordinary Drizzle history. On upgrade and staged restore, backfill all existing rows before enforcing uniqueness. An unexpected collision fails the migration atomically with an actionable name-conflict error. Startup leaves the prior database readable by its matching release and restore leaves the target unpublished. Keep all original names, UUIDs and grants. Preserve the existing backup/restore validation and publication boundaries. [Restore contract](backup-restore-contract.md)
+
+## Public examples for verification
+
+1. With an existing authorization on `/mcp/<groupId>`, call `patchbay.search` with `{"query":"Patchbay skills"}` while an external upstream fails discovery. Search returns both built-in IDs. Describe `skills.list` using the built-in Connection and tool IDs, then call it with its current fingerprint and `arguments: {}`. An existing grant in Selected mode with no allowed tools appears in a complete catalog. A Connection in a different group does not appear.
+2. Describe and call `skills.get` with `arguments: {"connectionId":"<granted UUID>","revision":"<advertised digest>"}`. Verify the digest over the returned `SKILL.md` bytes. Repeat after removing the Connection's grant through Owner management. The same authorization gets `TOOL_UNAVAILABLE` using the old catalog data. Revoke the authorization separately and verify the old client cannot read any catalog or bundle. Force an interrupted or changed paged list and verify it cannot replace a prior complete catalog.
+3. Through the authenticated Owner `POST /api/management/v1/connections` with valid settings, create `Notion.Work`. A second POST with `name: "NOTION--Work"` returns 409. Create a differently named Connection and grant it to a group. Attempt `PATCH /api/management/v1/connections/<its UUID>` with its current revision, applicable settings and `name: "Notion Work"`. Verify the previous label, revision and grant survive. Rename it to a free label and verify that UUID and grant are unchanged and the derived name becomes available in the catalog. Start and restore a retained pre-migration installation with distinct names, then repeat with a legacy collision and confirm original names and grants remain recoverable.

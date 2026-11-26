@@ -1,3 +1,5 @@
 # Discover tools compactly and authorize each dispatch against current policy
 
 Expose fixed search, describe, and call MCP tools over immutable Connection/tool identifiers, with definition fingerprints preventing accidental invocation from stale descriptions. The Owner establishes Read-only classifications and fingerprint-bound selections; explicit blocks win, and upstream annotations cannot grant authority. Serialize the last policy check and provider handoff with policy/revocation commits, while allowing already dispatched work to finish: this provides a precise live-access boundary without claiming to reverse external effects or adding interactive approvals. The [D4 contract](../design/tool-policy-contract.md) records identities, precedence, forwarding, limits, and public verification examples; it is a decision rather than implemented behavior.
+
+[ADR 0027](0027-discover-first-party-tools-through-patchbay-connection.md) records how the built-in Patchbay Connection uses this discovery surface for the planned skill sync release.

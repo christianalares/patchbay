@@ -8,7 +8,6 @@ import { OperationError, tryCatch } from "@patchbay/utils";
 import Database from "better-sqlite3";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/better-sqlite3";
-import { migrate } from "drizzle-orm/better-sqlite3/migrator";
 import { createAccessGroupService } from "./access-groups.js";
 import { createActivityService } from "./activity.js";
 import { backupOrigin, createBackupService } from "./backup.js";
@@ -34,7 +33,11 @@ import {
   writePublication,
 } from "./installation-publication.js";
 import { createManagementService } from "./management.js";
-import { incompatibleState, verifyMigrationHistory } from "./migrations.js";
+import {
+  incompatibleState,
+  migrateInstallation,
+  verifyMigrationHistory,
+} from "./migrations.js";
 import { createOwnerService } from "./owner.js";
 import { createOwnerAuthentication } from "./owner-auth.js";
 import { createRestoreRepairService } from "./restore-repairs.js";
@@ -100,7 +103,7 @@ export async function openInstallation(
     }
 
     configureDurability(sqlite);
-    migrate(db, { migrationsFolder });
+    await migrateInstallation(db, migrationsFolder);
 
     if (!existing) {
       if (!publication) {

@@ -6,6 +6,8 @@ Status: resolved for [#5](https://github.com/christianalares/patchbay/issues/5),
 
 At the group's protected `/mcp/G` resource, `tools/list` exposes exactly three stable tools in deterministic name order. Do not register the entire upstream catalog or add tools to this list as a side effect of search. Each operation resolves the group from the verified Client Authorization, checks its current validity/generation, and filters using current policy. No operation accepts a group override or uses Owner credentials as consumer authority.
 
+The skill sync release uses these same three tools to discover and invoke the built-in Patchbay Connection’s operations. The [server contract](connection-shortcut-server-contract.md#discovery-and-authorization) defines its reserved bootstrap search and authorization. [ADR 0027](../adr/0027-discover-first-party-tools-through-patchbay-connection.md)
+
 | MCP tool | Arguments and result |
 | --- | --- |
 | `patchbay.search` | Optional `query` (literal case-insensitive text, at most 200 characters), `connectionId`, `cursor`, and `limit` (1–50, default 20). Searches permitted Connection names, provider labels, tool names, titles, and descriptions. Returns compact items with `connectionId`, `connectionName`, `providerName`, `toolId`, `toolName`, a description excerpt of at most 300 characters, and `definitionFingerprint`; no schemas. Empty query browses the same filtered inventory. |
@@ -20,7 +22,7 @@ The public transport uses the selected `@modelcontextprotocol/server@2.3.1` `cre
 
 ## Identity and definition changes
 
-Assign random immutable UUIDs to Connections and tools; persist them across restart. Connection names and provider/server names are display text, never routing keys. Two Notion Connections can both expose `search`; the pair `(connectionId, toolId)` disambiguates them. Never silently choose the first Connection by provider or name. Creating another Connection with the same label creates a new ID and no inherited grants.
+Assign random immutable UUIDs to Connections and tools and persist them across restart. Connection names and provider/server names are display labels, and routing uses the IDs. Two Notion Connections can both expose `search`, and the pair `(connectionId, toolId)` disambiguates them. Never silently choose the first Connection by provider or name. Each new Connection receives its own ID and starts with no inherited grants. The original release allows duplicate Connection labels. [ADR 0028](../adr/0028-unique-connection-shortcut-names.md) governs name uniqueness when Connection Shortcuts ship.
 
 Within a Connection, a tool ID binds one case-sensitive upstream key: the advertised MCP tool name, or the deterministic OpenAPI operation key supplied by its adapter. D5 must specify that mapping without collapsing duplicate operations. Reject/quarantine ambiguous duplicate keys rather than choosing a definition. A missing tool retains its ID and explicit block tombstone. Reappearance of the same key reuses the ID but requires fresh selection/classification approval; a renamed upstream key receives a new ID. An explicit block persists through disappearance and definition changes for its ID. It cannot recognize an equivalent operation published under a new key; All tools intentionally admits such new tools.
 

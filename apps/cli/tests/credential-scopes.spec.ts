@@ -4,6 +4,7 @@ import { controlledClient } from "./consumer-client.js";
 import { consumerInstallation } from "./consumer-installation.js";
 import { expect, test } from "./installation.js";
 import { password } from "./management.js";
+import { externalSearchItems } from "./search-inventory.js";
 import { upstreamFixture } from "./upstream.js";
 
 async function rpc(
@@ -103,9 +104,15 @@ test("MCP patterns and property names retain restrictions through consumer dispa
       ).status,
     ).toBe(200);
     const tokens = await client.enroll(page, group.resource, group.password);
-    const item = (
-      await rpc(group.resource, tokens.access_token, "patchbay.search", {})
-    ).result.structuredContent.items[0];
+    const found = await rpc(
+      group.resource,
+      tokens.access_token,
+      "patchbay.search",
+      {
+        connectionId: connection.id,
+      },
+    );
+    const item = found.result.structuredContent.items[0];
     for (const args of [
       { query: "abc" },
       { query: "ABC", metadata: { "bad-key": "x" } },
@@ -151,9 +158,15 @@ test("MCP patterns and property names retain restrictions through consumer dispa
         },
       },
     ];
-    const expensive = (
-      await rpc(group.resource, tokens.access_token, "patchbay.search", {})
-    ).result.structuredContent.items[0];
+    const refreshed = await rpc(
+      group.resource,
+      tokens.access_token,
+      "patchbay.search",
+      {
+        connectionId: connection.id,
+      },
+    );
+    const expensive = refreshed.result.structuredContent.items[0];
     const call = rpc(group.resource, tokens.access_token, "patchbay.call", {
       connectionId: connection.id,
       toolId: expensive.toolId,
@@ -310,7 +323,9 @@ test("one Connection routes complementary scopes, overlaps safely and never retr
       "patchbay.search",
       {},
     );
-    expect(recovered.result.structuredContent.items).toHaveLength(3);
+    expect(
+      externalSearchItems(recovered.result.structuredContent.items),
+    ).toHaveLength(3);
   } finally {
     await client.close();
     await upstream.close();
@@ -562,7 +577,7 @@ test("supported consolidation preserves encrypted scopes across restart and refu
       {},
     );
     expect(
-      restricted.result.structuredContent.items.map(
+      externalSearchItems(restricted.result.structuredContent.items).map(
         (item: { toolName: string }) => item.toolName,
       ),
     ).toEqual(["bank"]);

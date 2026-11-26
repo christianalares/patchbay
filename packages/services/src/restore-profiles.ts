@@ -95,7 +95,7 @@ export function validateRestorePin(input: unknown) {
 }
 
 export function validateRestoreConnectionSettings(
-  saved: typeof connection.$inferSelect,
+  saved: Omit<typeof connection.$inferSelect, "shortcutName">,
 ) {
   assertRestoreConnectionProfile(saved);
   const settings = connectionSettingsSchema.parse({

@@ -1,8 +1,10 @@
+import { builtInPatchbayConnection } from "@patchbay/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 import { useState } from "react";
 import { z } from "zod";
 import {
+  BuiltInConnectionCard,
   ConnectionCard,
   needsAttention,
 } from "../../../components/connections/connection-card";
@@ -10,7 +12,6 @@ import { PageHeading } from "../../../components/dashboard/page-heading";
 import { ConnectionSearchForm } from "../../../components/forms/connection-search-form";
 import { Icon } from "../../../components/icon";
 import { Button, buttonVariants } from "../../../components/ui/button";
-import { Card, CardContent } from "../../../components/ui/card";
 import { queryOptions } from "../../../queries";
 
 export const Route = createFileRoute("/_protected/connections/")({
@@ -45,16 +46,21 @@ export const Route = createFileRoute("/_protected/connections/")({
 function Connections() {
   const connections = useQuery(queryOptions.connections.list());
   const [filters, setFilters] = useState({ query: "", attentionOnly: false });
-  const all = connections.data ?? [];
-  const attentionCount = all.filter(needsAttention).length;
-  const visible = all.filter((connection) => {
-    return (
-      (!filters.attentionOnly || needsAttention(connection)) &&
-      `${connection.name} ${connection.providerName} ${connection.sourceIdentity ?? ""} ${connection.credentialScopes.map((scope) => scope.label).join(" ")}`
-        .toLowerCase()
-        .includes(filters.query.trim().toLowerCase())
-    );
-  });
+  const all = connections.data;
+  const query = filters.query.trim().toLowerCase();
+  const showBuiltIn =
+    !all ||
+    (!filters.attentionOnly &&
+      builtInPatchbayConnection.name.toLowerCase().includes(query));
+  const visible =
+    all?.filter((connection) => {
+      return (
+        (!filters.attentionOnly || needsAttention(connection)) &&
+        `${connection.name} ${connection.providerName} ${connection.sourceIdentity ?? ""} ${connection.credentialScopes.map((scope) => scope.label).join(" ")}`
+          .toLowerCase()
+          .includes(query)
+      );
+    }) ?? [];
   const groups = new Map<string, typeof visible>();
   for (const connection of visible) {
     const name = connection.catalog ? connection.providerName : "MCP servers";
@@ -89,22 +95,20 @@ function Connections() {
           </Button>
         </div>
       )}
-      {all.length > 0 && (
+      {all && (
         <ConnectionSearchForm
-          total={all.length}
-          attentionCount={attentionCount}
+          total={all.length + 1}
+          attentionCount={all.filter(needsAttention).length}
           onChange={setFilters}
         />
       )}
-      {connections.data && all.length === 0 && (
-        <Card>
-          <CardContent>
-            <h2 className="font-medium">No Connections yet</h2>
-            <p className="mt-2 text-sm text-muted-foreground">
-              Connect an app or add your own MCP server.
-            </p>
-          </CardContent>
-        </Card>
+      {showBuiltIn && (
+        <section className="space-y-3" aria-label="Built-in Connections">
+          <h2 className="text-sm font-semibold">Built-in</h2>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <BuiltInConnectionCard />
+          </div>
+        </section>
       )}
       {[...groups].map(([provider, items]) => {
         return (
@@ -142,7 +146,7 @@ function Connections() {
           </section>
         );
       })}
-      {all.length > 0 && visible.length === 0 && (
+      {all && !showBuiltIn && visible.length === 0 && (
         <p className="rounded-xl border border-dashed p-10 text-center text-sm text-muted-foreground">
           No connections match these filters.
         </p>

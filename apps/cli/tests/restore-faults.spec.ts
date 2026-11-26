@@ -25,7 +25,25 @@ test("restore rejects malformed framing and authenticated hostile contents witho
   installation,
 }) => {
   test.setTimeout(120_000);
-  const fixture = await restoreFixture(installation);
+  const fixture = await restoreFixture(installation, async (headers) => {
+    const response = await fetch(
+      `${installation.url}/api/management/v1/connections`,
+      {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          name: "Retained Notes",
+          providerName: "Notes",
+          endpoint: "https://notes.example/mcp",
+          network: "public",
+          allowPlaintextCredentials: false,
+          protocolVersion: "2026-07-28",
+          credential: { type: "none" },
+        }),
+      },
+    );
+    expect(response.status).toBe(200);
+  });
   const bytes = await readFile(fixture.archive);
   const cases: [string, Buffer, string][] = [];
   const magic = Buffer.from(bytes);
@@ -146,6 +164,17 @@ test("restore rejects malformed framing and authenticated hostile contents witho
         );
       },
       "BACKUP_INCOMPATIBLE",
+    ],
+    [
+      "inconsistent-shortcut-name",
+      async (value) => {
+        await damageSnapshot(
+          value.components,
+          join(installation.directory, "inconsistent-shortcut-name.sqlite"),
+          "UPDATE connection SET shortcut_name = 'pbc-another-connection'",
+        );
+      },
+      "BACKUP_INVALID",
     ],
   ] satisfies [string, Parameters<typeof transformArtifact>[3], string][]) {
     const input = join(installation.directory, `${name}.pby`);

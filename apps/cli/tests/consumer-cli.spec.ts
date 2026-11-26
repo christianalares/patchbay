@@ -344,7 +344,14 @@ test("a 401 after dispatch never replays a CLI invocation and reports possible e
   try {
     const consumer = await enroll(installation, page, harness.group);
     const search = await installation
-      .launch(["consumer", "search", ...consumer.flags, "--json"])
+      .launch([
+        "consumer",
+        "search",
+        ...consumer.flags,
+        "--connection-id",
+        harness.connection.id,
+        "--json",
+      ])
       .result();
     expect(search.code, search.stderr).toBe(0);
     const item = JSON.parse(search.stdout).structuredContent.items[0];
@@ -394,7 +401,14 @@ for (const failure of [403, "lost", "header"] as const) {
     try {
       const consumer = await enroll(installation, page, harness.group);
       const search = await installation
-        .launch(["consumer", "search", ...consumer.flags, "--json"])
+        .launch([
+          "consumer",
+          "search",
+          ...consumer.flags,
+          "--connection-id",
+          harness.connection.id,
+          "--json",
+        ])
         .result();
       expect(search.code, search.stderr).toBe(0);
       const item = JSON.parse(search.stdout).structuredContent.items[0];

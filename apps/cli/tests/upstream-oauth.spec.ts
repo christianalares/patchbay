@@ -1466,6 +1466,7 @@ dns.lookup = async (hostname, options) => {
       group.resource,
       tokens.access_token,
       "patchbay.search",
+      { connectionId: one.id },
     );
     const item = search.result.structuredContent.items[0];
     await installation.advanceClock(65_000);
@@ -1565,6 +1566,7 @@ for (const rejection of [
         group.resource,
         tokens.access_token,
         "patchbay.search",
+        { connectionId: one.id },
       );
       const item = search.result.structuredContent.items[0];
       upstream.resource.controls.callMode = rejection;
@@ -1668,6 +1670,7 @@ for (const staleRequest of ["invocation", "probe"] as const) {
         group.resource,
         tokens.access_token,
         "patchbay.search",
+        { connectionId: one.id },
       );
       const item = search.result.structuredContent.items[0];
       const probe = (id: string) => {

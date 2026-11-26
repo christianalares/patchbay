@@ -12,6 +12,7 @@ import {
   workToken,
 } from "./notion.js";
 import { updateRpc } from "./provider-updates.js";
+import { externalSearchItems } from "./search-inventory.js";
 
 test("Notion read descriptions do not classify tools or bypass live Owner group policy", async ({
   installation,
@@ -363,9 +364,10 @@ test("two Notion integrations keep local group grants separate from provider pag
       tokens.access_token,
       "patchbay.search",
     );
-    expect(search.result.structuredContent.items).toHaveLength(3);
+    const external = externalSearchItems(search.result.structuredContent.items);
+    expect(external).toHaveLength(3);
     expect(
-      search.result.structuredContent.items.every(
+      external.every(
         (item: { connectionId: string }) => item.connectionId === h.work.id,
       ),
     ).toBe(true);

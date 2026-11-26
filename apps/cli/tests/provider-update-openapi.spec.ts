@@ -65,6 +65,7 @@ test("an OpenAPI operation/schema update changes the applied manifest only after
       group.resource,
       tokens.access_token,
       "patchbay.search",
+      { connectionId: work.id },
     );
     const item = found.result.structuredContent.items[0];
     const call = (tool = item) => {
@@ -192,6 +193,7 @@ test("an OpenAPI operation/schema update changes the applied manifest only after
       group.resource,
       tokens.access_token,
       "patchbay.search",
+      { connectionId: work.id },
     );
     const current = updated.result.structuredContent.items[0];
     expect(current.toolId).toBe(item.toolId);

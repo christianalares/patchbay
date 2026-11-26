@@ -491,6 +491,11 @@ export function createCatalogUpdateService(
             setup?.authentication.type === "oauth-code"
           ) {
             assertCatalogOAuthSetup(setup.authentication.setup, oauthSetup);
+            connections.checkShortcutName(
+              authority,
+              resolved.name,
+              expected.id,
+            );
             oauthSetup.guidance = {
               ...setup.guidance,
               alternativeId: setup.id,
