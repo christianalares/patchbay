@@ -1,8 +1,7 @@
-import { inputValidators } from "../../server-fns";
+import { accessModeSchema as modeSchema } from "@patchbay/contracts";
 import { Field, FieldLabel } from "../ui/field";
 import { RadioGroup, RadioGroupItem } from "../ui/radio-group";
 
-const modeSchema = inputValidators.accessGroups.grant.shape.mode;
 export const accessModeLabels = {
   all: "All tools",
   selected: "Selected tools",

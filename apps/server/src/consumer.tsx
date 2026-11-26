@@ -152,8 +152,7 @@ function ConsumerPage() {
             accounts you connect there.
           </p>
           <p>
-            Shared Workspace access is coming later. Once enabled, this same
-            authorization will follow your current grants in eligible Shared
+            This authorization follows your current grants in eligible Shared
             Workspaces. By default, that includes Workspaces you join later.
           </p>
           <p className="text-sm">

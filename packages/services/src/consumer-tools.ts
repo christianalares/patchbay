@@ -14,11 +14,12 @@ import {
   toolTargetSchema as targetSchema,
 } from "@patchbay/contracts";
 import { isOperationError, OperationError, tryCatch } from "@patchbay/utils";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import { z } from "zod";
 import { pruneActivity } from "./activity.js";
 import type { BackupFence } from "./backup-fence.js";
+import { connectionWorkspaceFilter } from "./connection-authority.js";
 import { discoverConnectionTools } from "./connection-discovery.js";
 import { connectionSecretStore } from "./connection-secret.js";
 import {
@@ -34,6 +35,10 @@ import {
   rejectCredentialScope,
   scopedSettings,
 } from "./credential-scopes.js";
+import {
+  currentMemberConnectionGrant,
+  memberGrantedConnections,
+} from "./member-connection-grants.js";
 import { invokeOpenapiTool } from "./openapi-invocation.js";
 import { restoreConnectionGate } from "./restore-repairs.js";
 import {
@@ -130,7 +135,7 @@ export function createConsumerToolService(
   ) {
     const authorization = authority(context);
     const groupId = "groupId" in authorization ? authorization.groupId : null;
-    const workspaceId =
+    const personalId =
       "workspaceId" in authorization ? authorization.workspaceId : null;
     const grant = groupId
       ? db
@@ -144,19 +149,24 @@ export function createConsumerToolService(
           )
           .get()
       : undefined;
+    if (groupId && !grant) {
+      throw toolUnavailable();
+    }
+    const memberGrant =
+      "workspaceId" in authorization
+        ? currentMemberConnectionGrant(db, authorization.userId, connectionId)
+        : undefined;
     const saved = db
       .select()
       .from(connection)
       .where(
         and(
           eq(connection.id, connectionId),
-          workspaceId === null
-            ? isNull(connection.workspaceId)
-            : eq(connection.workspaceId, workspaceId),
+          memberGrant ? undefined : connectionWorkspaceFilter(personalId),
         ),
       )
       .get();
-    if (!saved || (groupId && !grant)) {
+    if (!saved) {
       throw toolUnavailable();
     }
     const tool = toolId
@@ -171,20 +181,26 @@ export function createConsumerToolService(
           )
           .get()
       : undefined;
-    const mode = grant?.mode ?? "all";
-    const policy =
-      groupId && tool ? savedToolPolicy(db, groupId, tool.id) : undefined;
+    const mode = grant?.mode ?? memberGrant?.mode ?? "all";
+    const policyFor = (
+      id: string,
+    ): Parameters<typeof effectiveToolPolicy>[2] => {
+      return groupId
+        ? savedToolPolicy(db, groupId, id)
+        : memberGrant?.selections[id];
+    };
+    const policy = tool ? policyFor(tool.id) : undefined;
     if (
       toolId &&
       (!tool ||
         policy?.blocked ||
-        ((requireDefinition || mode !== "all") &&
+        ((requireDefinition || memberGrant || mode !== "all") &&
           !effectiveToolPolicy(mode, tool, policy).allowed))
     ) {
       throw toolUnavailable();
     }
     restoreConnectionGate(db, connectionId);
-    assertWorkspaceConnectionNetwork(workspaceId, saved);
+    assertWorkspaceConnectionNetwork(saved.workspaceId, saved);
     if (saved.credentialStatus !== "ready") {
       throw new OperationError(
         "CONNECTION_REAUTH_REQUIRED",
@@ -195,11 +211,37 @@ export function createConsumerToolService(
       saved,
       tool,
       mode,
+      policyFor,
+      hasMemberGrant: !!memberGrant,
       policyRevision: groupId
         ? consumer.currentGroup(groupId)?.revision
-        : undefined,
+        : memberGrant?.revision,
     };
   }
+
+  function observedTools(connectionId: string) {
+    return db
+      .select()
+      .from(connectionTool)
+      .where(eq(connectionTool.connectionId, connectionId))
+      .all();
+  }
+
+  function canDiscoverTools({
+    saved,
+    hasMemberGrant,
+    mode,
+    policyFor,
+  }: ReturnType<typeof permitted>) {
+    if (!hasMemberGrant || mode === "all") {
+      return true;
+    }
+    // A restricted grant can discover only from an existing valid approval.
+    return observedTools(saved.id).some(
+      (tool) => effectiveToolPolicy(mode, tool, policyFor(tool.id)).allowed,
+    );
+  }
+
   async function persistCredentialRejection(
     error: Error,
     saved: Pick<
@@ -237,12 +279,26 @@ export function createConsumerToolService(
     context: ConsumerToolAuthority,
     id: string,
     signal: AbortSignal,
+    toolId?: string,
   ) {
-    let { saved } = permitted(context, id);
+    // Keep targeted preparation bound to the requested tool as policy changes.
+    const check = () => {
+      const access = permitted(
+        context,
+        id,
+        userClients ? toolId : undefined,
+        false,
+      );
+      if (!toolId && !canDiscoverTools(access)) {
+        throw toolUnavailable();
+      }
+      return access;
+    };
+    let { saved } = check();
     const oauthSnapshot =
       saved.credentialType === "oauth"
         ? await upstreamOAuth.acquire(saved, signal, () => {
-            permitted(context, id);
+            check();
           })
         : null;
     saved = oauthSnapshot?.saved ?? saved;
@@ -271,7 +327,7 @@ export function createConsumerToolService(
       AbortSignal.timeout(10_000),
     ]);
     const assertCurrent = () => {
-      const current = permitted(context, id).saved;
+      const current = check().saved;
       if (
         current.revision !== saved.revision ||
         current.targetRevision !== saved.targetRevision ||
@@ -341,6 +397,14 @@ export function createConsumerToolService(
       const args = parsed.data;
       const auth = authority(context);
       const groupId = "groupId" in auth ? auth.groupId : null;
+      const maySkipUnavailable = (error: Error) => {
+        return (
+          !args.connectionId &&
+          !!userClients &&
+          isOperationError(error) &&
+          error.code === "TOOL_UNAVAILABLE"
+        );
+      };
       const bootstrap =
         !!groupId &&
         !args.connectionId &&
@@ -352,11 +416,14 @@ export function createConsumerToolService(
       const connections = builtInOnly
         ? []
         : "workspaceId" in auth
-          ? db
-              .select({ id: connection.id })
-              .from(connection)
-              .where(eq(connection.workspaceId, auth.workspaceId))
-              .all()
+          ? [
+              ...db
+                .select({ id: connection.id })
+                .from(connection)
+                .where(eq(connection.workspaceId, auth.workspaceId))
+                .all(),
+              ...memberGrantedConnections(db, auth.userId),
+            ]
           : db
               .select({ id: accessGroupGrant.connectionId })
               .from(accessGroupGrant)
@@ -376,10 +443,17 @@ export function createConsumerToolService(
           continue;
         }
 
-        const [error] = await tryCatch(() => {
-          return refresh(context, id, signal);
+        const [error, refreshed] = await tryCatch(async () => {
+          if (userClients && !canDiscoverTools(permitted(context, id))) {
+            return false;
+          }
+          await refresh(context, id, signal);
+          return true;
         });
         if (error) {
+          if (maySkipUnavailable(error)) {
+            continue;
+          }
           if (
             args.connectionId ||
             !isOperationError(error) ||
@@ -390,7 +464,9 @@ export function createConsumerToolService(
           rejectedCredential ??= error;
           continue;
         }
-        discoveredIds.push(id);
+        if (refreshed) {
+          discoveredIds.push(id);
+        }
       }
       if (discoveredIds.length === 0 && rejectedCredential) {
         throw rejectedCredential;
@@ -415,19 +491,23 @@ export function createConsumerToolService(
                 };
               },
             );
-      const externalItems = discoveredIds.flatMap((id) => {
-        const { saved, mode } = permitted(context, id);
-        return db
-          .select()
-          .from(connectionTool)
-          .where(eq(connectionTool.connectionId, saved.id))
-          .all()
+      const discovered = [];
+      for (const id of discoveredIds) {
+        const [error, scope] = await tryCatch(() => permitted(context, id));
+        if (error) {
+          if (maySkipUnavailable(error)) {
+            continue;
+          }
+          throw error;
+        }
+        discovered.push(scope);
+      }
+      // A search can await multiple upstreams. Publish only after all live checks,
+      // without yielding between the checks and the response projection.
+      const externalItems = discovered.flatMap(({ saved, mode, policyFor }) => {
+        return observedTools(saved.id)
           .filter((tool) => {
-            return effectiveToolPolicy(
-              mode,
-              tool,
-              groupId ? savedToolPolicy(db, groupId, tool.id) : undefined,
-            ).allowed;
+            return effectiveToolPolicy(mode, tool, policyFor(tool.id)).allowed;
           })
           .map((tool) => {
             const definition = definitionSchema.parse(
@@ -478,8 +558,7 @@ export function createConsumerToolService(
         args.query ?? "",
         args.connectionId ?? null,
         args.limit,
-        discoveredIds.map((id) => {
-          const saved = permitted(context, id).saved;
+        discovered.map(({ saved, policyRevision }) => {
           return [
             saved.id,
             saved.revision,
@@ -494,6 +573,7 @@ export function createConsumerToolService(
               .where(eq(connectionTool.connectionId, saved.id))
               .orderBy(connectionTool.id)
               .all(),
+            ...(typeof policyRevision === "string" ? [policyRevision] : []),
           ];
         }),
         items,
@@ -573,7 +653,7 @@ export function createConsumerToolService(
         };
       }
       permitted(context, connectionId, toolId, false);
-      await refresh(context, connectionId, signal);
+      await refresh(context, connectionId, signal, toolId);
       const { saved, tool } = permitted(context, connectionId, toolId);
       const definition = definitionSchema.parse(
         JSON.parse(tool?.definition ?? "null"),
@@ -596,7 +676,10 @@ export function createConsumerToolService(
           : { outputSchema: definition.outputSchema }),
         ...(responseSchemas === undefined ? {} : { responseSchemas }),
         classification: tool
-          ? effectiveClassification(tool)
+          ? effectiveClassification(
+              tool,
+              saved.workspaceId ? "workspace-review" : "owner",
+            )
           : { value: "unknown", provenance: "unreviewed" },
         untrusted: true,
       };
@@ -663,7 +746,12 @@ export function createConsumerToolService(
       }
       permitted(context, args.connectionId, args.toolId, false);
       const discoveryDeadline = Date.now() + 10_000;
-      const prepared = await refresh(context, args.connectionId, signal);
+      const prepared = await refresh(
+        context,
+        args.connectionId,
+        signal,
+        args.toolId,
+      );
       const { tool, policyRevision } = permitted(
         context,
         args.connectionId,

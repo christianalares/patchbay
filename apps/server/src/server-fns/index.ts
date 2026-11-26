@@ -22,6 +22,7 @@ import {
   catalogSourceWriteSchema,
   catalogUpdateFormSchema,
   clientAuthorizationRevokeSchema,
+  connectionAccessMatrixSchema,
   connectionConsolidateFormSchema,
   connectionConsolidateSchema,
   connectionEditSchema,
@@ -37,6 +38,8 @@ import {
   enrollmentRevealSchema,
   managementCredentialCreateSchema,
   managementCredentialIdSchema,
+  memberConnectionGrantSaveSchema,
+  memberConnectionGrantTargetSchema,
   oauthClientIdSchema,
   oauthClientRegistrationSchema,
   openapiImportSchema,
@@ -75,6 +78,7 @@ import * as identity from "./identity";
 import { status } from "./installation";
 import * as invitations from "./invitations";
 import * as management from "./management";
+import * as memberConnectionGrants from "./member-connection-grants";
 import { current, setup } from "./owner";
 import * as restore from "./restore";
 import * as slackLogin from "./slack-login";
@@ -94,12 +98,18 @@ export const serverFns = {
   toolPolicies,
   accessGroups,
   connections,
+  memberConnectionGrants,
   management,
   installation: { status },
   owner: { current, setup },
 };
 
 export const inputValidators = {
+  memberConnectionGrants: {
+    matrix: connectionAccessMatrixSchema,
+    save: memberConnectionGrantSaveSchema,
+    remove: memberConnectionGrantTargetSchema,
+  },
   identity: {
     setup: operatorSetupSchema,
     operatorConfirmation: operatorProofPurposeSchema,

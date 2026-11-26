@@ -76,7 +76,9 @@ function validateSchema(database: Database.Database, head: number) {
   const migrations = readMigrationFiles({ migrationsFolder: folder });
   // Keep supported release histories explicit alongside the current profile.
   if (
-    ![21, 22, 23, 24, 25, 26, 27, 28, 29, 30, migrations.length].includes(head)
+    ![21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, migrations.length].includes(
+      head,
+    )
   ) {
     throw restoreFailure("BACKUP_INCOMPATIBLE");
   }

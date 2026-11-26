@@ -5,6 +5,7 @@ import * as consumer from "./consumer";
 import * as identity from "./identity";
 import * as invitations from "./invitations";
 import * as management from "./management";
+import * as memberConnectionGrants from "./member-connection-grants";
 import { login, logout, setup } from "./owner";
 import * as restore from "./restore";
 import * as slackLogin from "./slack-login";
@@ -25,9 +26,15 @@ export const mutationOptions = {
   accessGroups,
   management,
   connections,
+  memberConnectionGrants,
   owner: { login, logout, setup },
 };
 export type MutationInput = {
+  memberConnectionGrants: {
+    [K in keyof typeof memberConnectionGrants]: Parameters<
+      NonNullable<ReturnType<(typeof memberConnectionGrants)[K]>["mutationFn"]>
+    >[0];
+  };
   invitations: {
     [K in keyof typeof invitations]: Parameters<
       NonNullable<ReturnType<(typeof invitations)[K]>["mutationFn"]>
@@ -95,6 +102,15 @@ export type MutationInput = {
   };
 };
 export type MutationOutput = {
+  memberConnectionGrants: {
+    [K in keyof typeof memberConnectionGrants]: Awaited<
+      ReturnType<
+        NonNullable<
+          ReturnType<(typeof memberConnectionGrants)[K]>["mutationFn"]
+        >
+      >
+    >;
+  };
   invitations: {
     [K in keyof typeof invitations]: Awaited<
       ReturnType<NonNullable<ReturnType<(typeof invitations)[K]>["mutationFn"]>>

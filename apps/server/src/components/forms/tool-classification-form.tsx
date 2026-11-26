@@ -19,6 +19,7 @@ export function ToolClassificationForm({
   pending,
   error,
   onSubmit,
+  workspace = false,
 }: {
   id: string;
   defaults: typeof validator._input;
@@ -26,6 +27,7 @@ export function ToolClassificationForm({
   pending: boolean;
   error: string | undefined;
   onSubmit: (input: typeof validator._input) => void;
+  workspace?: boolean;
 }) {
   const [initialDefaults] = useState(defaults);
   const form = useForm({
@@ -87,8 +89,10 @@ export function ToolClassificationForm({
               <p id={`${id}-help`} className="text-sm text-muted-foreground">
                 Review the full definition, arguments, provider and account
                 scope. This classification applies to this Connection/tool
-                across all groups. Upstream hints and names do not establish
-                trust.
+                {workspace
+                  ? " across its Member grants."
+                  : " across all groups."}{" "}
+                Upstream hints and names do not establish trust.
               </p>
               <FieldError id={`${id}-error`} errors={field.state.meta.errors} />
             </Field>

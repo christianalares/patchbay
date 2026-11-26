@@ -36,6 +36,7 @@ import {
   writePublication,
 } from "./installation-publication.js";
 import { createManagementService } from "./management.js";
+import { createMemberConnectionGrants } from "./member-connection-grants.js";
 import {
   incompatibleState,
   migrateInstallation,
@@ -312,6 +313,10 @@ export async function openInstallation(
       ),
       consumer,
       userClients,
+      memberConnectionGrants: createMemberConnectionGrants(
+        durableDb,
+        consumer.coordinator,
+      ),
       toolPolicies: createToolPolicyService(durableDb, consumer.coordinator),
       tools: createConsumerToolService(
         durableDb,

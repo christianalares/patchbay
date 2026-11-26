@@ -7,6 +7,13 @@ import {
 import { OperationError } from "@patchbay/utils";
 import { and, eq } from "drizzle-orm";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
+import {
+  assertConnectionAuthority,
+  type ConnectionAuthority,
+  connectionWorkspaceFilter,
+  connectionWorkspaceId,
+  requireSharedConnectionManager,
+} from "./connection-authority.js";
 import type { OwnerAuthority } from "./owner.js";
 import {
   accessGroup,
@@ -182,28 +189,35 @@ export function createToolPolicyService(
   }
   return {
     inventory,
-    classify(authority: OwnerAuthority, input: unknown) {
-      authority.assert();
+    classify(authority: ConnectionAuthority, input: unknown) {
+      assertConnectionAuthority(authority);
       const parsed = toolClassificationWriteSchema.safeParse(input);
       if (!parsed.success) {
         throw invalid();
       }
       const args = parsed.data;
       return coordinator.run(() => {
-        authority.assert();
-        const tool = db
-          .select()
+        if ("workspaceId" in authority) {
+          requireSharedConnectionManager(db, authority, args.connectionId);
+        } else {
+          authority.assert();
+        }
+        const workspaceId = connectionWorkspaceId(authority);
+        const observed = db
+          .select({ tool: connectionTool })
           .from(connectionTool)
+          .innerJoin(connection, eq(connection.id, connectionTool.connectionId))
           .where(
             and(
               eq(connectionTool.id, args.toolId),
               eq(connectionTool.connectionId, args.connectionId),
+              connectionWorkspaceFilter(workspaceId),
             ),
           )
           .get();
+        const tool = observed?.tool;
         if (
-          !tool ||
-          !tool.available ||
+          !tool?.available ||
           !tool.definition ||
           tool.fingerprint !== args.definitionFingerprint ||
           tool.observationRevision !== args.observationRevision ||

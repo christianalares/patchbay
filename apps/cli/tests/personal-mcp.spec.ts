@@ -9,7 +9,7 @@ import {
 import type { Page } from "@playwright/test";
 import { controlledClient } from "./consumer-client.js";
 import { initialize } from "./consumer-installation.js";
-import { friend, githubFixture } from "./github-fixture.js";
+import { friend, githubFixture, operator } from "./github-fixture.js";
 import { type createInstallation, expect, test } from "./installation.js";
 import { createTlsProxy } from "./tls-proxy.js";
 import { upstreamFixture } from "./upstream.js";
@@ -122,9 +122,6 @@ test("a GitHub User delegates access at the canonical MCP resource", async ({
       await page.goto(request.url);
       await expect(
         page.getByText(/current and future tools in your Personal Workspace/),
-      ).toBeVisible();
-      await expect(
-        page.getByText(/Shared Workspace access is coming later/),
       ).toBeVisible();
       await expect(
         page.getByText(
@@ -389,6 +386,471 @@ test("a delegated client only discovers and calls the current User's Personal to
     await first.close();
     await second.close();
     await outsiderContext.close();
+    await app.close();
+  }
+});
+
+test("a current member gains Shared tools on the same MCP authorization", async ({
+  installation,
+  page,
+  browser,
+}) => {
+  test.setTimeout(90_000);
+  const { url: origin } = installation;
+  const resource = `${origin}/mcp`;
+  const app = await personalInstallation(installation);
+  const friendContext = await browser.newContext();
+  const ordinaryContext = await browser.newContext();
+  const ordinaryAccount = {
+    id: 789,
+    login: "ordinary",
+    email: "ordinary@example.test",
+  };
+  const client = await personalClient(origin);
+  const ordinaryClient = await personalClient(origin, "Ordinary Member client");
+  try {
+    await app.claim(page);
+    const operatorPersonal = new URL(page.url()).pathname;
+    const foreign = await app.connect(
+      page,
+      operatorPersonal,
+      "Operator only",
+      "private-canary",
+    );
+    const studio = await createGrantStudio(page);
+    const shared = await app.connect(
+      page,
+      studio,
+      "Shared MCP",
+      "studio-canary",
+    );
+    const details = `${origin}${studio}/connections/${shared.connectionId}`;
+    app.upstream.controls.scopedTools = {
+      "Bearer studio-canary": [
+        {
+          name: "search",
+          inputSchema: {
+            type: "object",
+            properties: { query: { type: "string" } },
+            required: ["query"],
+          },
+        },
+        { name: "send", inputSchema: { type: "object" } },
+      ],
+    };
+
+    const member = await friendContext.newPage();
+    app.github.select(friend);
+    await app.github.intercept(friendContext);
+    const tokens = await delegate(member, client, resource, true);
+    await member.goto(`${origin}/workspaces`);
+    await expect(
+      member.getByRole("heading", { name: "Personal Workspace" }),
+    ).toBeVisible();
+    const own = await app.connect(
+      member,
+      new URL(member.url()).pathname,
+      "Friend MCP",
+      "friend-canary",
+    );
+    let mcp = await connectMcp(resource, tokens.access_token);
+    try {
+      await findOnlyTool(mcp, own);
+      app.upstream.calls.length = 0;
+      await expect(
+        mcp.callTool({
+          name: "patchbay.search",
+          arguments: { connectionId: shared.connectionId },
+        }),
+      ).rejects.toMatchObject({ data: { code: "TOOL_UNAVAILABLE" } });
+      expect(app.upstream.calls).toEqual([]);
+      await joinGrantStudio(
+        page,
+        member,
+        app.github,
+        friend,
+        "Workspace Admin",
+        `${origin}${studio}`,
+      );
+      await findOnlyTool(mcp, own);
+
+      const ordinary = await ordinaryContext.newPage();
+      await app.github.intercept(ordinaryContext);
+      await joinGrantStudio(
+        member,
+        ordinary,
+        app.github,
+        ordinaryAccount,
+        "Workspace Member",
+        `${origin}${studio}`,
+      );
+      await ordinary.goto(details);
+      await expect(
+        ordinary.getByRole("heading", { name: "Shared MCP" }),
+      ).toBeVisible();
+      await expect(
+        ordinary.getByRole("link", { name: "Access", exact: true }),
+      ).toHaveCount(0);
+      await ordinary.goto(`${details}/access`);
+      await expect(ordinary.getByRole("alert")).toContainText(
+        "Workspace Owners and Admins",
+      );
+      await expect(
+        ordinary.getByRole("table", { name: "Member Connection Grants" }),
+      ).toHaveCount(0);
+      const ordinaryPersonal = await ordinary
+        .getByRole("link", { name: "Personal Workspace (Personal)" })
+        .getAttribute("href");
+      expect(ordinaryPersonal).toMatch(/^\/workspaces\/[0-9a-f-]{36}$/);
+
+      await page.goto(details);
+      const access = page.getByRole("link", { name: "Access", exact: true });
+      await expect(access).toBeVisible();
+      await access.click();
+      const row = page.getByRole("row").filter({ hasText: friend.email });
+      await expect(row).toBeVisible();
+      await expect(
+        page.getByRole("row").filter({ hasText: operator.email }),
+      ).toContainText("No grant");
+      await row.getByRole("button", { name: "Edit grant" }).click();
+      await page.getByRole("radio", { name: "All tools", exact: true }).check();
+      const saveRequest = page.waitForRequest(
+        (request) =>
+          request.method() === "POST" && request.url().includes("/_serverFn/"),
+      );
+      await page.getByRole("button", { name: "Save grant" }).click();
+      await expect(row.getByText("All tools", { exact: true })).toBeVisible();
+      const saved = await saveRequest;
+      const savedBody = saved.postData() ?? "";
+      expect(savedBody).toContain(shared.connectionId);
+      const operatorPersonalId = operatorPersonal.split("/").at(-1) ?? "";
+      const ordinaryPersonalId = ordinaryPersonal?.split("/").at(-1) ?? "";
+      expect(savedBody).toContain(operatorPersonalId);
+      const headers = { ...app.headers, "X-TSR-ServerFn": "true" };
+      const forbidden = await ordinary.request.post(saved.url(), {
+        headers,
+        data: savedBody.replace(operatorPersonalId, ordinaryPersonalId),
+      });
+      expect(forbidden.status()).toBe(403);
+      expect(await forbidden.text()).toContain("FORBIDDEN");
+      const foreignWrite = await page.request.post(saved.url(), {
+        headers,
+        data: savedBody.replace(shared.connectionId, foreign.connectionId),
+      });
+      expect(foreignWrite.status()).toBe(409);
+
+      app.upstream.calls.length = 0;
+      const found = await mcp.callTool({
+        name: "patchbay.search",
+        arguments: {},
+      });
+      expect(found.structuredContent).toMatchObject({
+        items: expect.arrayContaining([
+          expect.objectContaining({
+            connectionId: own.connectionId,
+            toolName: "search",
+          }),
+          expect.objectContaining({
+            connectionId: shared.connectionId,
+            toolName: "search",
+          }),
+        ]),
+      });
+      const target = await findTool(mcp, shared.connectionId, "search");
+      const result = await mcp.callTool({
+        name: "patchbay.call",
+        arguments: { ...target, arguments: { query: "shared" } },
+      });
+      expect(result.content).toEqual([
+        { type: "text", text: "Selected account result" },
+      ]);
+      expect(
+        app.upstream.calls.filter(({ method }) => method === "tools/call"),
+      ).toMatchObject([
+        {
+          authorization: "Bearer studio-canary",
+          arguments: { query: "shared" },
+        },
+      ]);
+
+      const write = await findTool(mcp, shared.connectionId, "send");
+      const { definitionFingerprint: _fingerprint, ...lookup } = target;
+      const description = await mcp.callTool({
+        name: "patchbay.describe",
+        arguments: lookup,
+      });
+      expect(description.structuredContent).toMatchObject({
+        inputSchema: { required: ["query"] },
+      });
+
+      await member.goto(`${details}/access`);
+      const ownRow = member.getByRole("row").filter({ hasText: friend.email });
+      await expect(
+        ownRow.getByText("All tools", { exact: true }),
+      ).toBeVisible();
+      await ownRow.getByRole("button", { name: "Edit grant" }).click();
+      await member
+        .getByRole("radio", { name: "Selected tools", exact: true })
+        .check();
+      await member.getByRole("checkbox", { name: "send", exact: true }).check();
+      await member.getByRole("button", { name: "Save grant" }).click();
+      await expect(
+        ownRow.getByText("Selected tools", { exact: true }),
+      ).toBeVisible();
+
+      app.upstream.calls.length = 0;
+      await assertToolDenied(mcp, target);
+      await assertToolDenied(mcp, { ...write, toolId: randomUUID() });
+      await assertToolDenied(mcp, {
+        ...write,
+        connectionId: foreign.connectionId,
+      });
+      expect(app.upstream.calls).toEqual([]);
+      expect(await findTool(mcp, shared.connectionId, "send")).toEqual(write);
+      const selected = await mcp.callTool({
+        name: "patchbay.search",
+        arguments: { connectionId: shared.connectionId },
+      });
+      expect(selected.structuredContent).toMatchObject({
+        items: [{ toolName: "send" }],
+      });
+      const selectedCall = await mcp.callTool({
+        name: "patchbay.call",
+        arguments: { ...write, arguments: {} },
+      });
+      expect(selectedCall.content).toEqual([
+        { type: "text", text: "Selected account result" },
+      ]);
+      expect(
+        app.upstream.calls.filter(({ method }) => method === "tools/call"),
+      ).toMatchObject([
+        { authorization: "Bearer studio-canary", toolName: "send" },
+      ]);
+
+      await mcp.close();
+      await app.restart();
+      mcp = await connectMcp(resource, tokens.access_token);
+      expect(await findTool(mcp, shared.connectionId, "send")).toEqual(write);
+      await member.reload();
+      await expect(
+        ownRow.getByText("Selected tools", { exact: true }),
+      ).toBeVisible();
+      await ownRow.getByRole("button", { name: "Edit grant" }).click();
+      const removeGrant = member.getByRole("button", { name: "Remove grant" });
+      await expect(removeGrant).toBeEnabled();
+      app.upstream.calls.length = 0;
+      // Stop adapter preparation after policy and arguments have been checked.
+      app.upstream.controls.holdDiscoverNumber = 2;
+      const pending = mcp
+        .callTool({
+          name: "patchbay.call",
+          arguments: { ...write, arguments: {} },
+        })
+        .then(
+          (result) => ({ result }),
+          (error: unknown) => ({ error }),
+        );
+      await expect
+        .poll(
+          () =>
+            app.upstream.calls.filter(
+              ({ method }) => method === "server/discover",
+            ).length,
+        )
+        .toBe(2);
+      await removeGrant.click();
+      await expect(ownRow.getByText("No grant", { exact: true })).toBeVisible();
+      app.upstream.release();
+      delete app.upstream.controls.holdDiscoverNumber;
+      expect(await pending).toMatchObject({
+        error: { data: { code: "TOOL_UNAVAILABLE" } },
+      });
+      expect(
+        app.upstream.calls.filter(({ method }) => method === "tools/call"),
+      ).toEqual([]);
+      app.upstream.calls.length = 0;
+      await assertToolDenied(mcp, write);
+      await expect(
+        mcp.callTool({
+          name: "patchbay.search",
+          arguments: { connectionId: shared.connectionId },
+        }),
+      ).rejects.toMatchObject({ data: { code: "TOOL_UNAVAILABLE" } });
+      expect(app.upstream.calls).toEqual([]);
+      await findOnlyTool(mcp, own);
+
+      const ordinaryRow = member
+        .getByRole("row")
+        .filter({ hasText: ordinaryAccount.email });
+      await ordinaryRow.getByRole("button", { name: "Edit grant" }).click();
+      await member
+        .getByRole("radio", { name: "All tools", exact: true })
+        .check();
+      await member.getByRole("button", { name: "Save grant" }).click();
+      await expect(
+        ordinaryRow.getByText("All tools", { exact: true }),
+      ).toBeVisible();
+      const ordinaryTokens = await delegate(ordinary, ordinaryClient, resource);
+      const ordinaryMcp = await connectMcp(
+        resource,
+        ordinaryTokens.access_token,
+      );
+      try {
+        expect(
+          await findTool(ordinaryMcp, shared.connectionId, "send"),
+        ).toEqual(write);
+        await page.reload();
+        const ownerRow = page
+          .getByRole("row")
+          .filter({ hasText: ordinaryAccount.email });
+        await expect(
+          ownerRow.getByText("All tools", { exact: true }),
+        ).toBeVisible();
+        await ownerRow.getByRole("button", { name: "Edit grant" }).click();
+        const ownerRemove = page.getByRole("button", { name: "Remove grant" });
+        await expect(ownerRemove).toBeEnabled();
+        app.upstream.calls.length = 0;
+        app.upstream.controls.holdList = true;
+        const discovering = ordinaryMcp
+          .callTool({
+            name: "patchbay.search",
+            arguments: { connectionId: shared.connectionId },
+          })
+          .then(
+            (result) => ({ result }),
+            (error: unknown) => ({ error }),
+          );
+        await expect
+          .poll(() =>
+            app.upstream.calls.some(({ method }) => method === "tools/list"),
+          )
+          .toBe(true);
+        await ownerRemove.click();
+        await expect(
+          ownerRow.getByText("No grant", { exact: true }),
+        ).toBeVisible();
+        app.upstream.controls.holdList = false;
+        app.upstream.release();
+        expect(await discovering).toMatchObject({
+          error: { data: { code: "TOOL_UNAVAILABLE" } },
+        });
+      } finally {
+        app.upstream.controls.holdList = false;
+        app.upstream.release();
+        await ordinaryMcp.close();
+      }
+    } finally {
+      app.upstream.release();
+      await mcp.close();
+    }
+  } finally {
+    await client.close();
+    await ordinaryClient.close();
+    await friendContext.close();
+    await ordinaryContext.close();
+    await app.close();
+  }
+});
+
+test("Read-only Shared grants follow the reviewed tool definition", async ({
+  installation,
+  page,
+}) => {
+  test.setTimeout(60_000);
+  const { url: origin } = installation;
+  const resource = `${origin}/mcp`;
+  const app = await personalInstallation(installation);
+  const client = await personalClient(origin);
+  try {
+    await app.claim(page);
+    const studio = await createGrantStudio(page);
+    const connection = await app.connect(
+      page,
+      studio,
+      "Read-only MCP",
+      "reader-canary",
+    );
+    const details = `${origin}${studio}/connections/${connection.connectionId}`;
+    const tokens = await delegate(page, client, resource);
+    const mcp = await connectMcp(resource, tokens.access_token);
+    try {
+      await page.goto(details);
+      await page.getByRole("button", { name: "Refresh tools" }).click();
+      await expect(page.getByRole("status")).toContainText("Tools refreshed");
+      await page.getByRole("link", { name: "Access", exact: true }).click();
+      const row = page.getByRole("row").filter({ hasText: operator.email });
+      await row.getByRole("button", { name: "Edit grant" }).click();
+      await page.getByRole("radio", { name: "Read-only", exact: true }).check();
+      await page.getByRole("button", { name: "Save grant" }).click();
+      await expect(row.getByText("Read-only", { exact: true })).toBeVisible();
+      app.upstream.calls.length = 0;
+      const empty = await mcp.callTool({
+        name: "patchbay.search",
+        arguments: { connectionId: connection.connectionId },
+      });
+      expect(empty.structuredContent).toEqual({ items: [] });
+      expect(app.upstream.calls).toEqual([]);
+
+      await page.getByRole("link", { name: "Tools", exact: true }).click();
+      const review = page.getByRole("link", { name: "Review search" });
+      await expect(review).toBeVisible();
+      await review.click();
+      await page.getByRole("combobox", { name: "Reviewed effect" }).click();
+      await page
+        .getByRole("option", { name: "Read-only", exact: true })
+        .click();
+      await page.getByRole("button", { name: "Save classification" }).click();
+      await expect(
+        page
+          .locator("[data-slot=badge]")
+          .getByText("Read-only", { exact: true }),
+      ).toBeVisible();
+      const target = await findOnlyTool(mcp, connection);
+      const reviewed = await mcp.callTool({
+        name: "patchbay.describe",
+        arguments: { connectionId: target.connectionId, toolId: target.toolId },
+      });
+      expect(reviewed.structuredContent).toMatchObject({
+        classification: { value: "read-only", provenance: "workspace-review" },
+      });
+      const allowed = await mcp.callTool({
+        name: "patchbay.call",
+        arguments: { ...target, arguments: { query: "reviewed" } },
+      });
+      expect(allowed.content).toEqual([
+        { type: "text", text: "Selected account result" },
+      ]);
+
+      app.upstream.calls.length = 0;
+      app.upstream.controls.tools = [
+        {
+          name: "search",
+          description: "Changed definition",
+          inputSchema: { type: "object" },
+        },
+      ];
+      await expect(
+        mcp.callTool({
+          name: "patchbay.call",
+          arguments: { ...target, arguments: {} },
+        }),
+      ).rejects.toMatchObject({ data: { code: "TOOL_UNAVAILABLE" } });
+      expect(
+        app.upstream.calls.filter(({ method }) => method === "tools/call"),
+      ).toEqual([]);
+      app.upstream.calls.length = 0;
+      await expect(
+        mcp.callTool({
+          name: "patchbay.call",
+          arguments: { ...target, arguments: {} },
+        }),
+      ).rejects.toMatchObject({ data: { code: "TOOL_UNAVAILABLE" } });
+      expect(app.upstream.calls).toEqual([]);
+    } finally {
+      await mcp.close();
+    }
+  } finally {
+    await client.close();
     await app.close();
   }
 });
@@ -749,6 +1211,59 @@ test("collaborative HTTPS proxy keeps the GitHub browser cookie away from the cl
   }
 });
 
+async function createGrantStudio(page: Page) {
+  await page.getByRole("link", { name: "Create Shared Workspace" }).click();
+  await page.getByLabel("Workspace name").fill("Grant Studio");
+  await page.getByRole("button", { name: "Create Shared Workspace" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Grant Studio" }),
+  ).toBeVisible();
+  return new URL(page.url()).pathname;
+}
+
+async function joinGrantStudio(
+  inviter: Page,
+  invitee: Page,
+  github: Awaited<ReturnType<typeof githubFixture>>,
+  account: typeof friend,
+  role: "Workspace Admin" | "Workspace Member",
+  studio: string,
+) {
+  await inviter.getByRole("link", { name: "Invite member" }).click();
+  await inviter.getByLabel("Recipient email").fill(account.email);
+  await inviter.getByRole("radio", { name: role, exact: true }).check();
+  await inviter.getByRole("button", { name: "Create invitation" }).click();
+  const link = inviter.getByRole("textbox", { name: "Invitation link" });
+  await expect(link).toHaveValue(/\/invitations\/[0-9a-f-]{36}$/);
+  github.select(account);
+  await invitee.goto(await link.inputValue());
+  await invitee.getByRole("button", { name: "Continue with GitHub" }).click();
+  await expect(
+    invitee.getByText(`@${account.login}`, { exact: true }),
+  ).toBeVisible();
+  await invitee.getByRole("button", { name: "Accept invitation" }).click();
+  await expect(invitee).toHaveURL(studio);
+}
+
+async function assertToolDenied(
+  mcp: Client,
+  target: Awaited<ReturnType<typeof findTool>>,
+) {
+  const { connectionId, toolId } = target;
+  await expect(
+    mcp.callTool({
+      name: "patchbay.describe",
+      arguments: { connectionId, toolId },
+    }),
+  ).rejects.toMatchObject({ data: { code: "TOOL_UNAVAILABLE" } });
+  await expect(
+    mcp.callTool({
+      name: "patchbay.call",
+      arguments: { ...target, arguments: {} },
+    }),
+  ).rejects.toMatchObject({ data: { code: "TOOL_UNAVAILABLE" } });
+}
+
 async function personalInstallation(
   installation: Awaited<ReturnType<typeof createInstallation>>,
   proxy?: Awaited<ReturnType<typeof createTlsProxy>>,
@@ -959,4 +1474,33 @@ async function findOnlyTool(
   }
   const { connectionId, toolId, definitionFingerprint } = item;
   return { connectionId, toolId, definitionFingerprint };
+}
+
+async function findTool(
+  client: Client,
+  connectionId: string,
+  toolName: string,
+) {
+  const result = await client.callTool({
+    name: "patchbay.search",
+    arguments: { connectionId },
+  });
+  const item = (
+    result.structuredContent as {
+      items: Array<{
+        connectionId: string;
+        toolId: string;
+        toolName: string;
+        definitionFingerprint: string;
+      }>;
+    }
+  ).items.find((tool) => tool.toolName === toolName);
+  if (!item) {
+    throw new Error(`Expected permitted tool ${toolName}.`);
+  }
+  return {
+    connectionId: item.connectionId,
+    toolId: item.toolId,
+    definitionFingerprint: item.definitionFingerprint,
+  };
 }

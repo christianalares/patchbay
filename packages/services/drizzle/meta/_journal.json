@@ -218,6 +218,13 @@
       "when": 1795717863187,
       "tag": "0030_user-client-authorizations",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "6",
+      "when": 1795718873313,
+      "tag": "0031_member-connection-grants",
+      "breakpoints": true
     }
   ]
 }

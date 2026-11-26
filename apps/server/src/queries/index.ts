@@ -9,6 +9,7 @@ import * as identity from "./identity";
 import { status } from "./installation";
 import * as invitations from "./invitations";
 import * as management from "./management";
+import * as memberConnectionGrants from "./member-connection-grants";
 import { current } from "./owner";
 import * as slackLogin from "./slack-login";
 import * as toolPolicies from "./tool-policies";
@@ -29,10 +30,14 @@ export const queryOptions = {
   invitations,
   workspaces,
   management,
+  memberConnectionGrants,
   installation: { status },
   owner: { current },
 };
 export type QueryInput = {
+  memberConnectionGrants: {
+    matrix: Parameters<typeof memberConnectionGrants.matrix>;
+  };
   invitations: { inspect: Parameters<typeof invitations.inspect> };
   slackLogin: { status: Parameters<typeof slackLogin.status> };
   backup: { status: Parameters<typeof backup.status> };
@@ -75,6 +80,11 @@ export type QueryInput = {
   owner: { current: Parameters<typeof current> };
 };
 export type QueryOutput = {
+  memberConnectionGrants: {
+    matrix: ReturnType<
+      typeof memberConnectionGrants.matrix
+    >["queryKey"][typeof dataTagSymbol];
+  };
   invitations: {
     inspect: ReturnType<
       typeof invitations.inspect

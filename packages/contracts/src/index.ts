@@ -19,6 +19,7 @@ export * from "./activity.js";
 export * from "./backup.js";
 export * from "./catalog.js";
 export * from "./collaborative-identity.js";
+export * from "./connection-grants.js";
 export * from "./connections.js";
 export * from "./consumer.js";
 export * from "./management.js";

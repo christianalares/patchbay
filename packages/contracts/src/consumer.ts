@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { accessModeSchema } from "./access-groups.js";
+import { accessModeSchema } from "./connection-grants.js";
 
 const interactionDetails = z.object({
   uid: z.string(),

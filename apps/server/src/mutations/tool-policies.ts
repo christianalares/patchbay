@@ -7,9 +7,11 @@ import {
   type MutationFunctionContext,
   mutationOptions,
 } from "@tanstack/react-query";
+import type { ConnectionWorkspace } from "../lib/connection-workspace";
 import { unwrapOwnerResult } from "../lib/owner-client";
 import { queryOptions } from "../queries";
 import { serverFns } from "../server-fns";
+import { connectionMutations } from "./connection-lifecycle";
 
 const defaults = {
   gcTime: 0,
@@ -38,14 +40,17 @@ export function write() {
     },
   });
 }
-export function classify() {
+export function classify(scope?: ConnectionWorkspace) {
   return mutationOptions({
-    ...defaults,
+    ...(scope ? connectionMutations(scope) : defaults),
     mutationFn: async (input: typeof toolClassificationWriteSchema._input) => {
-      const result = await serverFns.toolPolicies.classify({
-        data: input,
-        headers: { "X-Patchbay-Request": "1" },
-      });
+      const headers = { "X-Patchbay-Request": "1" };
+      const result = scope
+        ? await serverFns.toolPolicies.classifyWorkspace({
+            data: { scope, input },
+            headers,
+          })
+        : await serverFns.toolPolicies.classify({ data: input, headers });
       return unwrapOwnerResult(result);
     },
   });

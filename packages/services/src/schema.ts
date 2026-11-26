@@ -8,7 +8,7 @@ import {
   text,
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
-import { workspace } from "./collaborative-schema.js";
+import { collaborativeMember, workspace } from "./collaborative-schema.js";
 
 export const installation = sqliteTable(
   "installation",
@@ -165,6 +165,36 @@ export const connectionTool = sqliteTable("connection_tool", {
     .notNull()
     .default(1),
 });
+
+export const memberConnectionGrant = sqliteTable(
+  "member_connection_grant",
+  {
+    memberId: text("member_id")
+      .notNull()
+      .references(() => collaborativeMember.id, { onDelete: "cascade" }),
+    connectionId: text("connection_id")
+      .notNull()
+      .references(() => connection.id, { onDelete: "cascade" }),
+    mode: text({ enum: ["all", "selected", "read-only"] }).notNull(),
+    revision: text().notNull(),
+    selections: text({ mode: "json" })
+      .$type<
+        Record<
+          string,
+          { selectedFingerprint: string; selectedRevision: number }
+        >
+      >()
+      .notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.memberId, table.connectionId] }),
+    index("member_connection_grant_connection").on(table.connectionId),
+    check(
+      "member_connection_grant_mode",
+      sql`${table.mode} IN ('all', 'selected', 'read-only')`,
+    ),
+  ],
+);
 
 export const accessGroup = sqliteTable("access_group", {
   id: text().primaryKey(),

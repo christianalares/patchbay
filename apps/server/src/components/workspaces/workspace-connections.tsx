@@ -136,6 +136,18 @@ export function WorkspaceConnectionLayout({ id }: { id: string }) {
               )}
               {destination?.manage && (
                 <>
+                  {destination.kind === "shared" && (
+                    <Link
+                      to="/workspaces/$workspaceId/connections/$connectionId/access"
+                      params={{
+                        workspaceId: destination.workspaceId,
+                        connectionId: id,
+                      }}
+                      activeProps={{ className: "font-semibold" }}
+                    >
+                      Access
+                    </Link>
+                  )}
                   <Link
                     {...routes.authentication(id)}
                     activeProps={{ className: "font-semibold" }}
@@ -180,6 +192,7 @@ export function WorkspaceConnectionOverview({ id }: { id: string }) {
 }
 
 export function WorkspaceConnectionTools({ id }: { id: string }) {
+  const destination = useContext(ConnectionWorkspaceContext);
   const scope = useConnectionWorkspace();
   const query = useQuery(queryOptions.connections.inspect(id, scope));
   if (query.error || !query.data) {
@@ -197,8 +210,22 @@ export function WorkspaceConnectionTools({ id }: { id: string }) {
         <ul className="divide-y rounded-lg border bg-card">
           {tools.map((tool) => {
             return (
-              <li className="space-y-1 px-4 py-2 text-sm" key={tool.name}>
+              <li className="space-y-1 px-4 py-2 text-sm" key={tool.id}>
                 <p className="font-medium">{tool.name}</p>
+                {destination?.kind === "shared" && destination.manage && (
+                  <Link
+                    to="/workspaces/$workspaceId/connections/$connectionId/tools/$toolId"
+                    params={{
+                      workspaceId: destination.workspaceId,
+                      connectionId: id,
+                      toolId: tool.id,
+                    }}
+                    className="text-muted-foreground underline"
+                    aria-label={`Review ${tool.name}`}
+                  >
+                    Review effect
+                  </Link>
+                )}
                 {!tool.available && (
                   <p className="text-muted-foreground">
                     {tool.reason || "Unavailable"}
