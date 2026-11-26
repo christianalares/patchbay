@@ -23,8 +23,8 @@ import { discoverConnectionTools } from "./connection-discovery.js";
 import { createConnectionScopeManagement } from "./connection-scope-management.js";
 import { connectionSecretStore } from "./connection-secret.js";
 import {
+  availableConnectionShortcutName,
   connectionShortcutNameConflict,
-  deriveConnectionShortcutName,
   isConnectionShortcutNameConstraint,
 } from "./connection-shortcut-name.js";
 import { discoverCredentialScopes, scopeBinding } from "./credential-scopes.js";
@@ -130,33 +130,17 @@ export function createConnectionService(
       },
     });
   }
-  function availableShortcutName(
-    name: string,
-    id?: string,
-    workspaceId: string | null = null,
-  ) {
-    const shortcutName = deriveConnectionShortcutName(name);
-    const reserved = db
-      .select({ id: connection.id })
-      .from(connection)
-      .where(
-        and(
-          eq(connection.shortcutName, shortcutName),
-          connectionWorkspaceFilter(workspaceId),
-        ),
-      )
-      .get();
-    if (reserved && reserved.id !== id) {
-      throw connectionShortcutNameConflict();
-    }
-    return shortcutName;
-  }
   function saveNamedConnection(
     saved: typeof connection.$inferSelect,
     mode: "insert" | "update",
   ) {
-    // A prepared catalog update may have been saved before the backfill.
-    const shortcutName = deriveConnectionShortcutName(saved.name);
+    // Re-derive on publication because a Workspace prefix may have changed.
+    const shortcutName = availableConnectionShortcutName(
+      db,
+      saved.name,
+      saved.id,
+      saved.workspaceId,
+    );
     const values = { ...saved, shortcutName };
     // Throw synchronously so the enclosing SQLite transaction rolls back.
     try {
@@ -170,7 +154,9 @@ export function createConnectionService(
       }
     } catch (error) {
       if (isConnectionShortcutNameConstraint(error)) {
-        throw connectionShortcutNameConflict();
+        throw connectionShortcutNameConflict(
+          saved.workspaceId ? shortcutName : undefined,
+        );
       }
       throw error;
     }
@@ -268,9 +254,10 @@ export function createConnectionService(
       JSON.stringify(existing?.securitySelections ?? {}) !==
         JSON.stringify(settings.securitySelections);
     const id = existing?.id ?? randomUUID();
-    const shortcutName = availableShortcutName(
+    const shortcutName = availableConnectionShortcutName(
+      db,
       settings.name,
-      existing?.id,
+      id,
       workspaceId,
     );
     const saved = {
@@ -810,7 +797,7 @@ export function createConnectionService(
     ),
     checkShortcutName(authority: OwnerAuthority, name: string, id?: string) {
       authority.assert();
-      availableShortcutName(name, id);
+      availableConnectionShortcutName(db, name, id, null);
     },
     updateState(authority: OwnerAuthority, id: string, revision: number) {
       authority.assert();

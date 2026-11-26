@@ -2,6 +2,7 @@ import {
   workspaceCreateSchema,
   workspaceIdSchema,
   workspaceRenameSchema,
+  workspaceShortcutPrefixEditSchema,
 } from "@patchbay/contracts";
 import type { CollaborativeAuthentication } from "@patchbay/services";
 import { OperationError } from "@patchbay/utils";
@@ -60,5 +61,16 @@ export const rename = createServerFn({ method: "POST" })
       const { headers } = getRequest();
       assertCollaborativeMutation(headers, context.origin);
       return operations.rename(data.id, data, headers);
+    });
+  });
+
+export const editShortcutPrefix = createServerFn({ method: "POST" })
+  .validator(workspaceShortcutPrefixEditSchema)
+  .handler(({ context, data }) => {
+    return result(async () => {
+      const operations = workspaces(context.collaborativeAuth);
+      const { headers } = getRequest();
+      assertCollaborativeMutation(headers, context.origin);
+      return operations.editShortcutPrefix(data, headers);
     });
   });

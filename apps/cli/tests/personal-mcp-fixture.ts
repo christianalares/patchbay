@@ -12,6 +12,18 @@ import { type createInstallation, expect } from "./installation.js";
 import type { createTlsProxy } from "./tls-proxy.js";
 import { upstreamFixture } from "./upstream.js";
 
+export function workspaceConnectionSettings(name: string, secret: string) {
+  return {
+    name,
+    providerName: name,
+    endpoint: "https://mcp.notion.com/mcp",
+    network: "public",
+    allowPlaintextCredentials: false,
+    protocolVersion: "2026-07-28",
+    credential: { type: "bearer", secret },
+  };
+}
+
 export async function createGrantStudio(page: Page, name = "Grant Studio") {
   await page.getByRole("link", { name: "Create Shared Workspace" }).click();
   await page.getByLabel("Workspace name").fill(name);
@@ -68,9 +80,11 @@ export async function personalInstallation(
   {
     proxy,
     launcher,
+    preload,
   }: {
     proxy?: Awaited<ReturnType<typeof createTlsProxy>>;
     launcher?: string;
+    preload?: string;
   } = {},
 ) {
   const origin = proxy?.origin ?? installation.url;
@@ -130,7 +144,7 @@ export async function personalInstallation(
       undefined,
       {
         ...github.environment,
-        NODE_OPTIONS: `${github.environment.NODE_OPTIONS} --import ${notionTransport}`,
+        NODE_OPTIONS: `${github.environment.NODE_OPTIONS} --import ${notionTransport}${preload ? ` --import ${preload}` : ""}`,
         PATCHBAY_TEST_NOTION_ORIGIN: new URL(upstream.endpoint).origin,
       },
       launcher,
@@ -177,15 +191,7 @@ export async function personalInstallation(
         `${origin}/api${workspace}/connections`,
         {
           headers,
-          data: {
-            name,
-            providerName: name,
-            endpoint: "https://mcp.notion.com/mcp",
-            network: "public",
-            allowPlaintextCredentials: false,
-            protocolVersion: "2026-07-28",
-            credential: { type: "bearer", secret },
-          },
+          data: workspaceConnectionSettings(name, secret),
         },
       );
       expect(response.status(), await response.text()).toBe(201);
@@ -243,6 +249,7 @@ export async function delegate(
   return (await response.json()) as {
     access_token: string;
     refresh_token: string;
+    expires_in: number;
   };
 }
 

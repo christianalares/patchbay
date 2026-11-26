@@ -2,9 +2,10 @@ import { createHash } from "node:crypto";
 import { tryCatch } from "@patchbay/utils";
 import { z } from "zod";
 import {
+  catalogMatchesResource,
   collectCatalogs,
-  groupResource,
   isHarnessEndpoint,
+  shortcutResource,
   shortcutUuid as uuid,
 } from "./connection-shortcut-endpoints.js";
 import { rpc } from "./connection-shortcut-fixture.js";
@@ -25,17 +26,37 @@ export const entrySchema = z.strictObject({
 const catalogFields = {
   version: z.literal(1),
   installationId: uuid,
+};
+const groupFields = {
+  ...catalogFields,
   groupId: uuid,
   groupName: z.string(),
   entries: z.array(entrySchema),
 };
-export const catalogSchema = z.strictObject(catalogFields);
-const catalogPage = z.discriminatedUnion("complete", [
-  z.strictObject({ ...catalogFields, complete: z.literal(true) }),
+const humanFields = {
+  ...catalogFields,
+  scope: z.literal("human-client"),
+  scopeId: z
+    .string()
+    .length(43)
+    .regex(/^[A-Za-z0-9_-]+$/),
+  entries: z.array(entrySchema),
+};
+export const catalogSchema = z.union([
+  z.strictObject(groupFields),
+  z.strictObject(humanFields),
+]);
+const continuation = {
+  complete: z.literal(false),
+  nextCursor: z.string().min(1),
+};
+const catalogPage = z.union([
+  z.strictObject({ ...groupFields, complete: z.literal(true) }),
+  z.strictObject({ ...groupFields, ...continuation }),
+  z.strictObject({ ...humanFields, complete: z.literal(true) }),
   z.strictObject({
-    ...catalogFields,
-    complete: z.literal(false),
-    nextCursor: z.string().min(1),
+    ...humanFields,
+    ...continuation,
   }),
 ]);
 const bundleSchema = entrySchema.extend({
@@ -88,6 +109,7 @@ type Selection = {
 };
 type InvocationEndpoint = {
   endpoint: string;
+  humanSource: string | undefined;
   bootstrap(prompt: string): Promise<{ catalog(): Promise<Catalog> }>;
   prepare(
     connectionId: string,
@@ -111,13 +133,22 @@ export function shortcutClient(
     server?: { key: string; resourceVerified: boolean };
   },
 ) {
-  const { url, groupId } = groupResource(resource);
+  const configured = shortcutResource(resource);
+  const { url } = configured;
   const server = options?.server;
   const alias = server ? `harness:${server.key}` : undefined;
   if (alias && !isHarnessEndpoint(alias)) {
     throw new Error("Expected a stable harness server key");
   }
-  const endpoint = server?.resourceVerified === false && alias ? alias : url;
+  const human = configured.groupId === null;
+  if (human && !alias) {
+    throw new Error(
+      "Expected a stable configured source for the human authorization",
+    );
+  }
+  const humanSource = human ? alias : undefined;
+  const endpoint =
+    humanSource ?? (server?.resourceVerified === false && alias ? alias : url);
   const transport = options?.transport ?? rpc;
 
   async function request(name: string, args = {}) {
@@ -239,13 +270,14 @@ export function shortcutClient(
           ...(cursor ? { cursor } : {}),
         });
         const page = catalogPage.parse(result.structuredContent);
-        const pageIdentity = JSON.stringify([
-          page.installationId,
-          page.groupId,
-          page.groupName,
-        ]);
+        const scope =
+          "groupId" in page
+            ? { groupId: page.groupId, groupName: page.groupName }
+            : { scope: page.scope, scopeId: page.scopeId };
+        const pageIdentity = JSON.stringify([page.installationId, scope]);
         if (
-          (endpoint === url && page.groupId !== groupId) ||
+          ((human || endpoint === url) &&
+            !catalogMatchesResource(page, configured)) ||
           (identity && identity !== pageIdentity)
         ) {
           throw new Error("Catalog identity changed during listing");
@@ -257,8 +289,7 @@ export function shortcutClient(
           return {
             version: page.version,
             installationId: page.installationId,
-            groupId: page.groupId,
-            groupName: page.groupName,
+            ...scope,
             entries,
           };
         }
@@ -327,7 +358,8 @@ export function shortcutClient(
 
   return {
     endpoint,
-    verifiedAlias: server?.resourceVerified ? alias : undefined,
+    humanSource,
+    verifiedAlias: !human && server?.resourceVerified ? alias : undefined,
     bootstrap,
     prepare,
     use(
@@ -336,7 +368,7 @@ export function shortcutClient(
       others: readonly InvocationEndpoint[] = [],
     ) {
       return invokeShortcut(
-        [{ endpoint, bootstrap, prepare }, ...others],
+        [{ endpoint, humanSource, bootstrap, prepare }, ...others],
         content,
         selection,
       );
@@ -382,16 +414,21 @@ async function invokeShortcut(
   let groupId = selection.group;
   if (groupId !== undefined && !uuid.safeParse(groupId).success) {
     const matches = new Set(
-      confirmed
-        .filter(({ catalog }) => catalog.groupName === selection.group)
-        .map(({ catalog }) => catalog.groupId),
+      confirmed.flatMap(({ catalog }) => {
+        return "groupId" in catalog && catalog.groupName === selection.group
+          ? [catalog.groupId]
+          : [];
+      }),
     );
     if (matches.size > 1) {
       throw new Error(
         "Multiple Access Groups have that label. Select a group by ID.",
       );
     }
-    if (unavailable.length > 0) {
+    const humanSources = new Set(
+      endpoints.map(({ humanSource }) => humanSource),
+    );
+    if (unavailable.some(({ endpoint }) => !humanSources.has(endpoint))) {
       throw new Error(
         "An unavailable endpoint leaves this Access Group label ambiguous. Select a group by ID.",
       );
@@ -403,7 +440,8 @@ async function invokeShortcut(
   }
   const candidates = confirmed.filter(({ catalog }) => {
     return (
-      (groupId === undefined || catalog.groupId === groupId) &&
+      (groupId === undefined ||
+        ("groupId" in catalog && catalog.groupId === groupId)) &&
       catalog.entries.some((entry) => entry.connectionId === connectionId)
     );
   });

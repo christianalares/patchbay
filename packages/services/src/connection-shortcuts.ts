@@ -13,9 +13,21 @@ import { accessGroupGrant, connection } from "./schema.js";
 type CatalogAuthority = {
   authorizationId: string;
   resource: string;
-  groupId: string;
-  groupName: string;
 };
+
+type ShortcutConnection = {
+  connectionId: string;
+  connectionName: string;
+  name: string;
+};
+
+type CatalogScope =
+  | { groupId: string; groupName: string }
+  | {
+      scope: "human-client";
+      list: () => ShortcutConnection[];
+      get: (id: string) => ShortcutConnection | undefined;
+    };
 
 export function createConnectionShortcuts(
   db: BetterSQLite3Database,
@@ -24,6 +36,9 @@ export function createConnectionShortcuts(
 ) {
   const cursorKey = createHmac("sha256", key)
     .update(`patchbay-skill-catalog-v1:${installationId}`)
+    .digest();
+  const scopeKey = createHmac("sha256", key)
+    .update(`patchbay-human-skill-scope-v1:${installationId}`)
     .digest();
 
   function grantedConnections(groupId: string, connectionId?: string) {
@@ -45,13 +60,12 @@ export function createConnectionShortcuts(
       );
   }
 
-  function render(
-    saved: ReturnType<ReturnType<typeof grantedConnections>["all"]>[number],
-  ) {
+  function render(saved: ShortcutConnection, scope: CatalogScope) {
     const content = renderConnectionShortcut(
       saved.name,
       installationId,
       saved.connectionId,
+      "scope" in scope,
     );
     const revision = `sha256:${createHash("sha256").update(content, "utf8").digest("hex")}`;
     return {
@@ -63,19 +77,30 @@ export function createConnectionShortcuts(
   return {
     list(
       authority: CatalogAuthority,
+      scope: CatalogScope,
       args: z.output<typeof shortcutListInput>,
     ) {
-      const { groupId, groupName } = authority;
       const identity = {
         version: 1 as const,
         installationId,
-        groupId,
-        groupName,
+        ...("scope" in scope
+          ? {
+              scope: scope.scope,
+              scopeId: createHmac("sha256", scopeKey)
+                .update(authority.authorizationId)
+                .digest("base64url"),
+            }
+          : { groupId: scope.groupId, groupName: scope.groupName }),
       };
-      const entries = grantedConnections(groupId)
-        .orderBy(connection.id)
-        .all()
-        .map((saved) => render(saved).entry);
+      const saved =
+        "scope" in scope
+          ? scope
+              .list()
+              .sort((a, b) => a.connectionId.localeCompare(b.connectionId))
+          : grantedConnections(scope.groupId).orderBy(connection.id).all();
+      const entries = saved.map(
+        (connection) => render(connection, scope).entry,
+      );
       const snapshot = createHash("sha256")
         .update(
           JSON.stringify([
@@ -107,12 +132,15 @@ export function createConnectionShortcuts(
           }
         : { ...page, complete: true as const };
     },
-    get(groupId: string, args: z.output<typeof shortcutGetInput>) {
-      const saved = grantedConnections(groupId, args.connectionId).get();
+    get(scope: CatalogScope, args: z.output<typeof shortcutGetInput>) {
+      const saved =
+        "scope" in scope
+          ? scope.get(args.connectionId)
+          : grantedConnections(scope.groupId, args.connectionId).get();
       if (!saved) {
         return undefined;
       }
-      const { entry, content } = render(saved);
+      const { entry, content } = render(saved, scope);
       if (entry.revision !== args.revision) {
         throw new OperationError(
           "SKILL_REVISION_CHANGED",

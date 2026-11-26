@@ -1,6 +1,7 @@
 import type {
   workspaceCreateSchema,
   workspaceRenameSchema,
+  workspaceShortcutPrefixEditSchema,
 } from "@patchbay/contracts";
 import { mutationOptions } from "@tanstack/react-query";
 import type { z } from "zod";
@@ -41,6 +42,38 @@ export function rename(personalId: string) {
       return context.client.invalidateQueries(
         queryOptions.workspaces.list(personalId),
       );
+    },
+    onError: (error, input, _result, context) => {
+      if (
+        error instanceof RequestResultError &&
+        error.code === "WORKSPACE_UNAVAILABLE"
+      ) {
+        clearDeniedWorkspaceQueries(context.client, personalId, input.id);
+      }
+    },
+  });
+}
+
+export function editShortcutPrefix(personalId: string) {
+  return mutationOptions({
+    mutationFn: async (
+      input: z.input<typeof workspaceShortcutPrefixEditSchema>,
+    ) => {
+      const result = await serverFns.workspaces.editShortcutPrefix({
+        data: input,
+        headers,
+      });
+      return unwrapRequestResult(result);
+    },
+    onSuccess: (_workspace, input, _result, context) => {
+      return Promise.all([
+        context.client.invalidateQueries(
+          queryOptions.workspaces.list(personalId),
+        ),
+        context.client.invalidateQueries(
+          queryOptions.workspaces.inspect(personalId, input.id),
+        ),
+      ]);
     },
     onError: (error, input, _result, context) => {
       if (

@@ -75,6 +75,7 @@ import {
   workspaceInvitationCreateSchema,
   workspaceInvitationFormSchema,
   workspaceInvitationIdSchema,
+  workspaceShortcutPrefixEditSchema,
 } from "@patchbay/contracts";
 import * as accessGroups from "./access-groups";
 import * as activity from "./activity";
@@ -138,7 +139,10 @@ export const inputValidators = {
     setup: operatorSetupSchema,
     operatorConfirmation: operatorProofPurposeSchema,
   },
-  workspaces: { create: workspaceCreateSchema },
+  workspaces: {
+    create: workspaceCreateSchema,
+    editShortcutPrefix: workspaceShortcutPrefixEditSchema,
+  },
   invitations: {
     inspect: workspaceInvitationIdSchema,
     issue: workspaceInvitationCreateSchema,

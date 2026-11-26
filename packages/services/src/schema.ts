@@ -136,6 +136,11 @@ export const connection = sqliteTable(
       uniqueIndex("workspace_connection_shortcut_name_unique")
         .on(table.workspaceId, table.shortcutName)
         .where(sql`${table.workspaceId} is not null`),
+      uniqueIndex("shared_connection_shortcut_name_unique")
+        .on(table.shortcutName)
+        .where(
+          sql`${table.workspaceId} is not null and ${table.shortcutName} not glob 'pbc-personal-*'`,
+        ),
     ];
   },
 );

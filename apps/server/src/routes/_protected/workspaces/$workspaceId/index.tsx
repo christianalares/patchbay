@@ -1,10 +1,12 @@
 import {
   assignableInvitationRoles,
+  personalShortcutPrefix,
   workspaceRoleLabels,
 } from "@patchbay/contracts";
 import { useMutation } from "@tanstack/react-query";
 import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
 import { WorkspaceNameForm } from "../../../../components/forms/workspace-name-form";
+import { WorkspaceShortcutPrefixForm } from "../../../../components/forms/workspace-shortcut-prefix-form";
 import { Badge } from "../../../../components/ui/badge";
 import { Button } from "../../../../components/ui/button";
 import {
@@ -80,6 +82,9 @@ function SharedWorkspace({
   const renameWorkspaceMutation = useMutation(
     mutationOptions.workspaces.rename(personalId),
   );
+  const editShortcutPrefixMutation = useMutation(
+    mutationOptions.workspaces.editShortcutPrefix(personalId),
+  );
   return (
     <>
       <Badge className="mt-3" variant="secondary">
@@ -132,6 +137,40 @@ function SharedWorkspace({
                 ? "Saving…"
                 : "Save Workspace name"}
             </Button>
+            <WorkspaceShortcutPrefixForm
+              id="edit-shortcut-prefix"
+              prefix={workspace.shortcutPrefix ?? ""}
+              pending={editShortcutPrefixMutation.isPending}
+              error={editShortcutPrefixMutation.error?.message}
+              onSubmit={(input, onSaved) => {
+                editShortcutPrefixMutation.mutate(
+                  { ...input, id: workspace.id },
+                  {
+                    onSuccess: (saved) => {
+                      onSaved(saved.shortcutPrefix);
+                      return router.invalidate();
+                    },
+                    onError: (error) => {
+                      if (
+                        error instanceof RequestResultError &&
+                        error.code === "WORKSPACE_UNAVAILABLE"
+                      ) {
+                        void router.invalidate();
+                      }
+                    },
+                  },
+                );
+              }}
+            />
+            <Button
+              type="submit"
+              form="edit-shortcut-prefix"
+              disabled={editShortcutPrefixMutation.isPending}
+            >
+              {editShortcutPrefixMutation.isPending
+                ? "Saving…"
+                : "Save Shortcut Prefix"}
+            </Button>
           </CardContent>
         </Card>
       )}
@@ -155,6 +194,10 @@ function PersonalWorkspace({
           <div>
             <dt className="text-sm text-muted-foreground">Email</dt>
             <dd>{workspace.email}</dd>
+          </div>
+          <div>
+            <dt className="text-sm text-muted-foreground">Shortcut Prefix</dt>
+            <dd>{personalShortcutPrefix}</dd>
           </div>
         </dl>
         {workspace.installationOperator && (

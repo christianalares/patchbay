@@ -208,6 +208,7 @@ export const workspace = sqliteTable(
     organizationId: text("organization_id")
       .unique()
       .references(() => collaborativeOrganization.id),
+    shortcutPrefix: text("shortcut_prefix"),
   },
   (table) => [
     check(

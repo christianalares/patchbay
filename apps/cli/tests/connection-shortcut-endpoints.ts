@@ -8,19 +8,24 @@ import type {
 
 export const shortcutUuid = z.uuid().regex(/^[0-9a-f-]+$/);
 
-export function groupResource(resource: string) {
-  const path = resource.match(/^https?:\/\/[^/?#\\@\s]+\/mcp\/([^/?#]+)$/i);
+export function shortcutResource(resource: string) {
+  const path = resource.match(
+    /^https?:\/\/[^/?#\\@\s]+\/mcp(?:\/([^/?#]+))?$/i,
+  );
   const endpoint = new URL(resource);
-  const groupId = shortcutUuid.parse(path?.[1]);
-  if (
-    endpoint.username ||
-    endpoint.password ||
-    endpoint.pathname !== `/mcp/${groupId}` ||
-    endpoint.href !== `${endpoint.origin}/mcp/${groupId}`
-  ) {
-    throw new Error("Expected a configured Patchbay group resource URL");
+  const groupId = path?.[1] ? shortcutUuid.parse(path[1]) : null;
+  const canonical = `${endpoint.origin}/mcp${groupId ? `/${groupId}` : ""}`;
+  if (!path || endpoint.href !== canonical) {
+    throw new Error("Expected a configured Patchbay MCP resource URL");
   }
   return { url: endpoint.href, groupId };
+}
+
+export function catalogMatchesResource(
+  catalog: Catalog,
+  resource: ReturnType<typeof shortcutResource>,
+) {
+  return resource.groupId === ("groupId" in catalog ? catalog.groupId : null);
 }
 
 export function isHarnessEndpoint(endpoint: string) {
@@ -72,13 +77,23 @@ type Protocol = Awaited<ReturnType<Client["bootstrap"]>>;
 type FreshCatalog = { catalog: Catalog; protocol: Protocol };
 export type EndpointSetup = {
   clients: readonly Client[];
-  inventory: { complete: boolean; urls: readonly string[] };
+  inventory: {
+    complete: boolean;
+    urls: readonly string[];
+    sources?: readonly string[];
+  };
 };
 export type Contribution = {
   entry: CatalogEntry;
   names: Set<string>;
   sources: FreshCatalog[];
 };
+
+function humanScope(catalog: Catalog) {
+  return "scopeId" in catalog
+    ? `${catalog.installationId}/${catalog.scopeId}`
+    : undefined;
+}
 
 export async function readShortcutInventory(
   input: Client | EndpointSetup,
@@ -88,9 +103,27 @@ export async function readShortcutInventory(
     "inventory" in input
       ? input
       : { clients: [input], inventory: { complete: false, urls: [] } };
-  const urls = new Set(inventory.urls.map((url) => groupResource(url).url));
+  const urls = new Set(
+    inventory.urls
+      .map(shortcutResource)
+      .filter(({ groupId }) => groupId !== null)
+      .map(({ url }) => url),
+  );
+  const humanSources = new Set(
+    inventory.sources?.map((key) => `harness:${key}`),
+  );
+  if ([...humanSources].some((source) => !isHarnessEndpoint(source))) {
+    throw new Error("Expected stable configured human sources");
+  }
+  const callableHumanSources = clients.flatMap(({ humanSource }) =>
+    humanSource ? [humanSource] : [],
+  );
+  if (new Set(callableHumanSources).size !== callableHumanSources.length) {
+    throw new Error("Configured human sources must have distinct keys");
+  }
   const configured = new Set([
     ...urls,
+    ...humanSources,
     ...clients.map(({ endpoint }) => endpoint),
   ]);
   const aliases = new Map<string, string>();
@@ -101,7 +134,14 @@ export async function readShortcutInventory(
   }
   // An unbound configured server could account for an omitted saved URL.
   const complete =
-    inventory.complete && clients.every(({ endpoint }) => urls.has(endpoint));
+    inventory.complete &&
+    clients.every(
+      ({ endpoint, humanSource }) => humanSource || urls.has(endpoint),
+    );
+  const completeHuman =
+    inventory.complete &&
+    inventory.sources !== undefined &&
+    callableHumanSources.every((source) => humanSources.has(source));
   const { fresh, unavailable } = await collectCatalogs(
     clients,
     async (client) => {
@@ -109,16 +149,45 @@ export async function readShortcutInventory(
       const catalog = await protocol.catalog();
       return { protocol, catalog };
     },
-    urls,
+    [...urls, ...humanSources],
   );
 
   function reconcile(saved: Record<string, Catalog>) {
     const retained = new Map<string, Catalog>();
     const unverifiedRemovals: string[] = [];
+    const freshScopes = new Map<string, Catalog | undefined>();
+    for (const { catalog } of fresh.values()) {
+      const scope = humanScope(catalog);
+      if (!scope) {
+        continue;
+      }
+      if (!freshScopes.has(scope)) {
+        freshScopes.set(scope, catalog);
+      } else if (
+        JSON.stringify(freshScopes.get(scope)) !== JSON.stringify(catalog)
+      ) {
+        freshScopes.set(scope, undefined);
+      }
+    }
     for (const [endpoint, catalog] of Object.entries(saved)) {
+      const scope = humanScope(catalog);
+      if (scope) {
+        if (!fresh.has(endpoint)) {
+          // Publish known updates under unavailable aliases too, so a later run
+          // cannot resurrect an old contribution when all aliases are offline.
+          const current = freshScopes.get(scope) ?? catalog;
+          if (configured.has(endpoint)) {
+            retained.set(endpoint, current);
+          } else if (!completeHuman) {
+            retained.set(endpoint, current);
+            unverifiedRemovals.push(endpoint);
+          }
+        }
+        continue;
+      }
       const mapped = aliases.get(endpoint);
       const key =
-        mapped && groupResource(mapped).groupId === catalog.groupId
+        mapped && catalogMatchesResource(catalog, shortcutResource(mapped))
           ? mapped
           : endpoint;
       if (fresh.has(key)) {

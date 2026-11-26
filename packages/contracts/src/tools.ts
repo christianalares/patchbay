@@ -48,15 +48,7 @@ export const consumerToolDefinitions = [
   },
 ];
 
-export const personalToolDefinitions = consumerToolDefinitions.map((tool) => {
-  return tool.name === "patchbay.search"
-    ? {
-        ...tool,
-        description:
-          "Search current Personal Workspace tools without loading their schemas. Empty query browses the permitted inventory. Cursors bind this search and authorization.",
-      }
-    : tool;
-});
+export const personalToolDefinitions = consumerToolDefinitions;
 
 export const botToolDefinitions = consumerToolDefinitions.map((tool) => {
   return tool.name === "patchbay.search"

@@ -1,8 +1,12 @@
 import { randomUUID } from "node:crypto";
 import {
+  personalShortcutPrefix,
   personalWorkspaceName,
+  suggestShortcutPrefix,
   workspaceCreateSchema,
   workspaceIdSchema,
+  workspaceRenameSchema,
+  workspaceShortcutPrefixEditSchema,
 } from "@patchbay/contracts";
 import { OperationError } from "@patchbay/utils";
 import { and, asc, eq } from "drizzle-orm";
@@ -14,6 +18,7 @@ import {
   collaborativeOrganization,
   workspace,
 } from "./collaborative-schema.js";
+import { renameWorkspaceShortcuts } from "./connection-shortcut-name.js";
 
 export function githubPersonalWorkspace(
   db: BetterSQLite3Database,
@@ -46,6 +51,7 @@ export function findPersonalWorkspace(
       ...personal,
       kind: "personal" as const,
       name: personalWorkspaceName,
+      shortcutPrefix: personalShortcutPrefix,
     }
   );
 }
@@ -57,6 +63,7 @@ function sharedWorkspaces(db: BetterSQLite3Database, userId: string) {
         id: workspace.id,
         name: collaborativeOrganization.name,
         role: collaborativeMember.role,
+        shortcutPrefix: workspace.shortcutPrefix,
       },
       organizationId: collaborativeOrganization.id,
     })
@@ -171,11 +178,22 @@ export function createCollaborativeWorkspaces(
     async create(input: unknown) {
       return persistence.transaction(async () => {
         const userId = await identity.requireUser();
-        const name = workspaceName(input);
+        const parsed = workspaceCreateSchema.safeParse(input);
+        if (!parsed.success) {
+          throw new OperationError(
+            "INPUT_INVALID",
+            parsed.error.issues[0]?.message ?? "Enter Workspace settings.",
+          );
+        }
+        const { name, prefix } = parsed.data;
         const id = randomUUID();
         const organization = await identity.createOrganization(name, id);
         db.insert(workspace)
-          .values({ id, organizationId: organization.id })
+          .values({
+            id,
+            organizationId: organization.id,
+            shortcutPrefix: prefix || suggestShortcutPrefix(name),
+          })
           .run();
         return requireSharedWorkspace(db, id, userId).summary;
       });
@@ -208,11 +226,41 @@ export function createCollaborativeWorkspaces(
         };
       });
     },
+    async editShortcutPrefix(input: unknown) {
+      const parsed = workspaceShortcutPrefixEditSchema.safeParse(input);
+      if (!parsed.success) {
+        throw new OperationError(
+          "INPUT_INVALID",
+          parsed.error.issues[0]?.message ?? "Enter a Shortcut Prefix.",
+        );
+      }
+      const { id, prefix, observedPrefix } = parsed.data;
+      return persistence.transaction(async () => {
+        const userId = await identity.requireUser();
+        const { summary } = requireSharedWorkspace(db, id, userId);
+        if (summary.role !== "owner" && summary.role !== "admin") {
+          throw new OperationError(
+            "FORBIDDEN",
+            "Only Workspace Owners and Admins can change the Shortcut Prefix.",
+          );
+        }
+        if (summary.shortcutPrefix !== observedPrefix) {
+          throw new OperationError(
+            "WORKSPACE_SHORTCUT_PREFIX_CHANGED",
+            "The saved Shortcut Prefix changed. Reload the Workspace to review the current prefix before saving again.",
+          );
+        }
+        if (summary.shortcutPrefix !== prefix) {
+          renameWorkspaceShortcuts(db, id, prefix);
+        }
+        return { ...summary, shortcutPrefix: prefix };
+      });
+    },
   };
 }
 
 function workspaceName(input: unknown) {
-  const parsed = workspaceCreateSchema.safeParse(input);
+  const parsed = workspaceRenameSchema.omit({ id: true }).safeParse(input);
   if (!parsed.success) {
     throw new OperationError(
       "INPUT_INVALID",

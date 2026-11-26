@@ -40,6 +40,7 @@ function CreateWorkspace() {
         <WorkspaceNameForm
           id="create-workspace"
           name=""
+          showShortcutSuggestion
           pending={createWorkspaceMutation.isPending}
           error={createWorkspaceMutation.error?.message}
           onSubmit={(input) => {

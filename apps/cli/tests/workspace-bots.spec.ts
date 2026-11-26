@@ -1,6 +1,10 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
+  builtInPatchbayConnection,
+  shortcutBootstrapQuery,
+} from "@patchbay/contracts";
+import {
   authorizeNotionConnection,
   botInstallation,
   connectBot,
@@ -32,6 +36,31 @@ test("a Personal owner creates a Bot that starts without tool grants", async ({
         arguments: {},
       });
       expect(search.structuredContent).toMatchObject({ items: [] });
+      const shortcuts = await mcp.callTool({
+        name: "patchbay.search",
+        arguments: { query: shortcutBootstrapQuery },
+      });
+      expect(shortcuts.structuredContent).toEqual({ items: [] });
+      const target = {
+        connectionId: builtInPatchbayConnection.id,
+        toolId: builtInPatchbayConnection.shortcutList.id,
+      };
+      await expect(
+        mcp.callTool({
+          name: "patchbay.describe",
+          arguments: target,
+        }),
+      ).rejects.toMatchObject({ data: { code: "TOOL_UNAVAILABLE" } });
+      await expect(
+        mcp.callTool({
+          name: "patchbay.call",
+          arguments: {
+            ...target,
+            definitionFingerprint: `sha256:${"a".repeat(64)}`,
+            arguments: {},
+          },
+        }),
+      ).rejects.toMatchObject({ data: { code: "TOOL_UNAVAILABLE" } });
       expect(app.upstream.calls).toEqual([]);
     } finally {
       await mcp.close();

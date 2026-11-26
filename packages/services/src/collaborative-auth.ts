@@ -399,6 +399,9 @@ export function createCollaborativeAuthentication(
     rename(id: string, input: unknown, headers: Headers) {
       return workspaceOperations(headers).rename(id, input);
     },
+    editShortcutPrefix(input: unknown, headers: Headers) {
+      return workspaceOperations(headers).editShortcutPrefix(input);
+    },
   };
 
   async function currentWorkspace(headers: Headers) {

@@ -27,6 +27,7 @@ import { connectionWorkspaceFilter } from "./connection-authority.js";
 import { discoverConnectionTools } from "./connection-discovery.js";
 import { connectionSecretStore } from "./connection-secret.js";
 import {
+  humanShortcutTools,
   shortcutGetInput,
   shortcutListInput,
   shortcutTools,
@@ -150,13 +151,19 @@ export function createConsumerToolService(
     }
     return saved;
   }
-  function connectionAccess(
-    context: ConsumerToolAuthority,
+
+  function shortcutAuthority(context: ConsumerToolAuthority) {
+    const saved = authority(context);
+    if ("botId" in saved) {
+      throw toolUnavailable();
+    }
+    return saved;
+  }
+
+  function eligibleConnection(
+    authorization: ReturnType<typeof authority>,
     connectionId: string,
-    toolId?: string,
-    requireDefinition = true,
   ) {
-    const authorization = authority(context);
     const isBot = "botId" in authorization;
     const userAuthorization =
       !isBot && "workspaceId" in authorization ? authorization : undefined;
@@ -176,7 +183,7 @@ export function createConsumerToolService(
           .get()
       : undefined;
     if (groupId && !grant) {
-      throw toolUnavailable();
+      return undefined;
     }
     const directGrant = isBot
       ? currentBotConnectionGrant(db, authorization, connectionId)
@@ -188,7 +195,7 @@ export function createConsumerToolService(
           )
         : undefined;
     if (isBot && !directGrant) {
-      throw toolUnavailable();
+      return undefined;
     }
     const saved = db
       .select()
@@ -208,8 +215,22 @@ export function createConsumerToolService(
       (userAuthorization &&
         !userClientSelectsWorkspace(db, userAuthorization, saved.workspaceId))
     ) {
+      return undefined;
+    }
+    return { saved, groupId, grant, directGrant };
+  }
+
+  function connectionAccess(
+    context: ConsumerToolAuthority,
+    connectionId: string,
+    toolId?: string,
+    requireDefinition = true,
+  ) {
+    const eligible = eligibleConnection(authority(context), connectionId);
+    if (!eligible) {
       throw toolUnavailable();
     }
+    const { saved, groupId, grant, directGrant } = eligible;
     const tool = toolId
       ? db
           .select()
@@ -249,6 +270,45 @@ export function createConsumerToolService(
       policyRevision: groupId
         ? consumer.currentGroup(groupId)?.revision
         : directGrant?.revision,
+    };
+  }
+
+  function shortcutCatalogScope(
+    context: ConsumerToolAuthority,
+    authorization: ReturnType<typeof shortcutAuthority>,
+  ) {
+    if ("groupId" in authorization) {
+      const group = consumer.currentGroup(authorization.groupId);
+      if (!group) {
+        throw toolUnavailable();
+      }
+      return { groupId: group.id, groupName: group.name };
+    }
+
+    function get(id: string) {
+      // Authorization failure aborts the snapshot. Connection exclusion
+      // omits only this entry, including when grants change between requests.
+      const eligible = eligibleConnection(shortcutAuthority(context), id);
+      if (!eligible) {
+        return undefined;
+      }
+      const { saved } = eligible;
+      return {
+        connectionId: saved.id,
+        connectionName: saved.name,
+        name: saved.shortcutName,
+      };
+    }
+
+    return {
+      scope: "human-client" as const,
+      list() {
+        return grantedConnections(authorization).flatMap(({ id }) => {
+          const entry = get(id);
+          return entry ? [entry] : [];
+        });
+      },
+      get,
     };
   }
 
@@ -478,6 +538,7 @@ export function createConsumerToolService(
       const args = parsed.data;
       const auth = authority(context);
       const groupId = "groupId" in auth ? auth.groupId : null;
+      const supportsShortcuts = !("botId" in auth);
       const maySkipUnavailable = (error: unknown) => {
         return (
           !args.connectionId &&
@@ -487,12 +548,12 @@ export function createConsumerToolService(
         );
       };
       const bootstrap =
-        !!groupId &&
+        supportsShortcuts &&
         !args.connectionId &&
         args.query?.trim().toLowerCase() ===
           shortcutBootstrapQuery.toLowerCase();
       const builtInOnly =
-        !!groupId &&
+        supportsShortcuts &&
         (bootstrap || args.connectionId === builtInPatchbayConnection.id);
       const connections = builtInOnly ? [] : grantedConnections(auth);
       if (
@@ -548,9 +609,9 @@ export function createConsumerToolService(
         }
       }
       const builtInItems =
-        !groupId || (args.connectionId && !builtInOnly)
+        !supportsShortcuts || (!builtInOnly && (!groupId || args.connectionId))
           ? []
-          : shortcutTools.map(
+          : (groupId ? shortcutTools : humanShortcutTools).map(
               ({
                 inputSchema: _input,
                 outputSchema: _output,
@@ -716,8 +777,10 @@ export function createConsumerToolService(
       }
       const { connectionId, toolId } = parsed.data;
       if (connectionId === builtInPatchbayConnection.id) {
-        groupAuthority(context);
-        const tool = shortcutTools.find((item) => item.toolId === toolId);
+        const authorization = shortcutAuthority(context);
+        const definitions =
+          "groupId" in authorization ? shortcutTools : humanShortcutTools;
+        const tool = definitions.find((item) => item.toolId === toolId);
         if (!tool) {
           throw toolUnavailable();
         }
@@ -775,26 +838,29 @@ export function createConsumerToolService(
       const args = parsed.data;
       if (args.connectionId === builtInPatchbayConnection.id) {
         const value = await consumer.coordinator.run(() => {
-          const authorization = groupAuthority(context);
+          const authorization = shortcutAuthority(context);
           assertLive();
-          const tool = shortcutTools.find(
-            (item) => item.toolId === args.toolId,
-          );
+          const definitions =
+            "groupId" in authorization ? shortcutTools : humanShortcutTools;
+          const tool = definitions.find((item) => item.toolId === args.toolId);
           if (!tool) {
             throw toolUnavailable();
           }
           if (tool.definitionFingerprint !== args.definitionFingerprint) {
             throw changed();
           }
+          const scope = shortcutCatalogScope(context, authorization);
           if (tool.toolId === builtInPatchbayConnection.shortcutGet.id) {
             const input = shortcutGetInput.safeParse(args.arguments);
             if (!input.success) {
               throw invalid();
             }
-            const bundle = shortcuts.get(authorization.groupId, input.data);
+            const bundle = shortcuts.get(scope, input.data);
             if (!bundle) {
               throw toolUnavailable();
             }
+            shortcutAuthority(context);
+            assertLive();
             return bundle;
           }
           if (tool.toolId !== builtInPatchbayConnection.shortcutList.id) {
@@ -804,19 +870,17 @@ export function createConsumerToolService(
           if (!input.success) {
             throw invalid();
           }
-          const group = consumer.currentGroup(authorization.groupId);
-          if (!group) {
-            throw toolUnavailable();
-          }
-          return shortcuts.list(
+          const page = shortcuts.list(
             {
               authorizationId: authorization.id,
               resource: authorization.resource,
-              groupId: group.id,
-              groupName: group.name,
             },
+            scope,
             input.data,
           );
+          shortcutAuthority(context);
+          assertLive();
+          return page;
         });
         return { kind: "first-party" as const, value };
       }

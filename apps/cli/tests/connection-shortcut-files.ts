@@ -34,12 +34,13 @@ import {
 } from "./connection-shortcut-client.js";
 import {
   type Contribution,
+  catalogMatchesResource,
   type EndpointSetup,
-  groupResource,
   isHarnessEndpoint,
   isStaleRevision,
   readBundle,
   readShortcutInventory,
+  shortcutResource,
 } from "./connection-shortcut-endpoints.js";
 
 const preferencesSchema = z.strictObject({
@@ -571,8 +572,12 @@ function validateManifest(manifest: Manifest, preferences: Preferences) {
     if (isHarnessEndpoint(endpoint)) {
       continue;
     }
-    const resource = groupResource(endpoint);
-    if (resource.url !== endpoint || resource.groupId !== catalog.groupId) {
+    const resource = shortcutResource(endpoint);
+    if (
+      "scopeId" in catalog ||
+      resource.url !== endpoint ||
+      !catalogMatchesResource(catalog, resource)
+    ) {
       throw new Error(`Invalid endpoint ownership record for ${endpoint}`);
     }
   }
