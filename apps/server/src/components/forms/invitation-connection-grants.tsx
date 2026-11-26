@@ -7,13 +7,7 @@ import { type QueryOutput, queryOptions } from "../../queries";
 import type { inputValidators } from "../../server-fns";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
-import {
-  Field,
-  FieldError,
-  FieldLabel,
-  FieldLegend,
-  FieldSet,
-} from "../ui/field";
+import { Field, FieldError, FieldLabel, FieldSet } from "../ui/field";
 import {
   ConnectionGrantMode,
   ConnectionGrantToolSelections,
@@ -31,7 +25,6 @@ export function InvitationConnectionGrants({
   scope,
   grants,
   pending,
-  error,
   onChange,
 }: {
   id: string;
@@ -39,7 +32,6 @@ export function InvitationConnectionGrants({
   scope: ConnectionWorkspace;
   grants: Draft[];
   pending: boolean;
-  error: string | undefined;
   onChange: (grants: Draft[]) => void;
 }) {
   const configured = new Map(
@@ -50,8 +42,7 @@ export function InvitationConnectionGrants({
     ({ connectionId }) => !availableIds.has(connectionId),
   );
   return (
-    <FieldSet aria-describedby={error ? `${id}-error` : undefined}>
-      <FieldLegend>Initial Connection Grants</FieldLegend>
+    <>
       {connections.length === 0 && (
         <p className="text-sm text-muted-foreground">
           This Workspace has no Connections to grant.
@@ -128,8 +119,7 @@ export function InvitationConnectionGrants({
           </Button>
         </Field>
       )}
-      {error && <FieldError id={`${id}-error`}>{error}</FieldError>}
-    </FieldSet>
+    </>
   );
 }
 

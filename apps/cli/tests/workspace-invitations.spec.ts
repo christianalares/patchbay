@@ -124,7 +124,7 @@ function browserHeaders(origin: string) {
   };
 }
 
-function invitationAcceptanceResponse(page: Page) {
+function invitationWriteResponse(page: Page) {
   return page.waitForResponse((response) => {
     return (
       response.url().includes("/_serverFn/") &&
@@ -219,7 +219,7 @@ test("a lost recipient session keeps the open invitation available for confirmat
       headers: browserHeaders(url),
     });
     expect(logout.ok()).toBe(true);
-    const rejectedAccept = invitationAcceptanceResponse(recipient);
+    const rejectedAccept = invitationWriteResponse(recipient);
     await recipient.getByRole("button", { name: "Accept invitation" }).click();
     await expect(recipient.getByRole("alert")).toContainText(
       "Confirm your GitHub account for this invitation again",
@@ -367,11 +367,28 @@ test("current Workspace roles control who can issue invitations and what role th
     await expect(
       signInTab.getByText(`@${friend.login}`, { exact: true }),
     ).toBeVisible();
+    const staleWrite = invitationWriteResponse(page);
     await page.getByRole("button", { name: "Create invitation" }).click();
-    await expect(page.getByRole("alert")).toContainText(
+    const staleResponse = await staleWrite;
+    expect(staleResponse.status()).toBe(409);
+    expect(await staleResponse.text()).toContain("WORKSPACE_SESSION_CHANGED");
+    const previousPersonalId =
+      new URL(personal).pathname.split("/").at(-1) ?? "";
+    const currentPersonalId =
+      new URL(signInTab.url()).pathname.split("/").at(-1) ?? "";
+    const staleBody = staleResponse.request().postData() ?? "";
+    expect(previousPersonalId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(currentPersonalId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(staleBody).toContain(previousPersonalId);
+
+    const forbidden = await admin.request.post(staleResponse.url(), {
+      headers: { ...browserHeaders(url), "X-TSR-ServerFn": "true" },
+      data: staleBody.replace(previousPersonalId, currentPersonalId),
+    });
+    expect(forbidden.status()).toBe(403);
+    expect(await forbidden.text()).toContain(
       "You cannot invite someone to this Workspace role.",
     );
-    await expect(page.getByLabel("Recipient email")).toHaveValue(coOwner.email);
 
     const memberInvite = await createInvitation(
       admin,
@@ -415,7 +432,7 @@ test("current Workspace roles control who can issue invitations and what role th
     );
     github.select(friend);
     await confirmWithGitHub(admin, duplicate, friend.login);
-    const rejectedAccept = invitationAcceptanceResponse(admin);
+    const rejectedAccept = invitationWriteResponse(admin);
     await admin.getByRole("button", { name: "Accept invitation" }).click();
     await expect(admin.getByRole("alert")).toContainText(
       "You are already a member of this Shared Workspace.",

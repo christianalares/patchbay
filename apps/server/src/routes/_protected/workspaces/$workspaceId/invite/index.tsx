@@ -19,7 +19,6 @@ import {
 import { Input } from "../../../../../components/ui/input";
 import type { ConnectionWorkspace } from "../../../../../lib/connection-workspace";
 import { mutationOptions } from "../../../../../mutations";
-import { queryOptions } from "../../../../../queries";
 
 export const Route = createFileRoute(
   "/_protected/workspaces/$workspaceId/invite/",
@@ -36,11 +35,6 @@ export const Route = createFileRoute(
     const scope = { personalId, workspaceId: selectedWorkspace.id };
     return { inviterWorkspace: selectedWorkspace, roles, scope };
   },
-  loader: async ({ context }) => {
-    await context.queryClient.fetchQuery(
-      queryOptions.connections.list(context.scope),
-    );
-  },
   component: InviteMember,
 });
 
@@ -48,7 +42,7 @@ function InviteMember() {
   const { inviterWorkspace, roles, scope } = Route.useRouteContext();
   return (
     <InvitationEditor
-      key={inviterWorkspace.id}
+      key={`${scope.personalId}:${scope.workspaceId}`}
       workspace={inviterWorkspace}
       roles={roles}
       scope={scope}
@@ -85,12 +79,7 @@ function InvitationEditor({
             scope={scope}
             pending={issueInvitationMutation.isPending}
             error={issueInvitationMutation.error?.message}
-            onSubmit={(input) => {
-              issueInvitationMutation.mutate({
-                ...input,
-                workspaceId: workspace.id,
-              });
-            }}
+            onSubmit={(input) => issueInvitationMutation.mutate(input)}
           />
         )}
         <PageFooter>

@@ -18,6 +18,7 @@ import {
   workspace,
   workspaceInvitationConsent,
 } from "./collaborative-schema.js";
+import { findPersonalWorkspace } from "./collaborative-workspaces.js";
 import { resolveConnectionGrantSelections } from "./member-connection-grants.js";
 import { connection, memberConnectionGrant } from "./schema.js";
 
@@ -179,13 +180,19 @@ export function createWorkspaceInvitations(
           "Check the recipient email, Workspace role, and initial grants.",
         );
       }
-      const { workspaceId, email, role, grants } = parsed.data;
+      const { workspaceId, personalId, email, role, grants } = parsed.data;
       return persistence.transaction(async () => {
         const proof = await readSession();
         if (!proof) {
           throw new OperationError(
             "UNAUTHORIZED",
             "Sign in with GitHub to continue.",
+          );
+        }
+        if (findPersonalWorkspace(db, proof.user.id)?.id !== personalId) {
+          throw new OperationError(
+            "WORKSPACE_SESSION_CHANGED",
+            "Your GitHub session changed. Reopen the invitation form.",
           );
         }
         const actor = db

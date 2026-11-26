@@ -88,6 +88,20 @@ async function start() {
       );
     }
     const app = new Hono<{ Bindings: HttpBindings }>();
+    const limitDashboardBody = bodyLimit({
+      maxSize: 16_384,
+      onError: (c) => {
+        return c.json(
+          {
+            error: {
+              code: "INPUT_TOO_LARGE",
+              message: "Use a request under 16 KiB.",
+            },
+          },
+          413,
+        );
+      },
+    });
     app.onError((error, c) => {
       const failure = ownerFailure(error);
       const status = ownerFailureStatus(failure.code);
@@ -163,7 +177,7 @@ async function start() {
         }
       });
       app.use(consumerResource);
-      app.use(bodyLimit({ maxSize: 16_384 }));
+      app.use(limitDashboardBody);
       app.route(
         "/",
         createCollaborativeAdapter(collaborativeAuth, config.origin),
@@ -366,22 +380,7 @@ async function start() {
         return c.json(saved);
       },
     );
-    app.use(
-      bodyLimit({
-        maxSize: 16_384,
-        onError: (c) => {
-          return c.json(
-            {
-              error: {
-                code: "INPUT_TOO_LARGE",
-                message: "Use a request under 16 KiB.",
-              },
-            },
-            413,
-          );
-        },
-      }),
-    );
+    app.use(limitDashboardBody);
     app.route("/", createBackupAdapter(installation, ownerAuth, config.origin));
     app.route(
       "/",

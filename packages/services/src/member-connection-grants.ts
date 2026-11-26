@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   connectionAccessMatrixSchema,
+  type connectionGrantPolicySchema,
   memberConnectionGrantSaveSchema,
   memberConnectionGrantTargetSchema,
 } from "@patchbay/contracts";
@@ -74,10 +75,7 @@ export function memberGrantedConnections(
 
 export function resolveConnectionGrantSelections(
   db: BetterSQLite3Database,
-  args: Pick<
-    typeof memberConnectionGrantSaveSchema._output,
-    "connectionId" | "mode" | "changes"
-  >,
+  args: typeof connectionGrantPolicySchema._output,
   current?: Grant,
 ) {
   const selections: Grant["selections"] = { ...current?.selections };

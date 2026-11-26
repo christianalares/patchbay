@@ -1,10 +1,14 @@
 import { workspaceRoleLabels } from "@patchbay/contracts";
 import { useForm } from "@tanstack/react-form";
-import { useSuspenseQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { ClientOnly } from "@tanstack/react-router";
-import type { ConnectionWorkspace } from "../../lib/connection-workspace";
+import {
+  type ConnectionWorkspace,
+  workspaceAccessDenied,
+} from "../../lib/connection-workspace";
 import { queryOptions } from "../../queries";
 import { inputValidators } from "../../server-fns";
+import { Button } from "../ui/button";
 import {
   FieldError,
   FieldGroup,
@@ -40,15 +44,17 @@ export function WorkspaceInvitationForm({
   error: string | undefined;
   onSubmit: (input: FormInput) => void;
 }) {
-  const connectionsQuery = useSuspenseQuery(
-    queryOptions.connections.list(scope),
-  );
+  const connectionsQuery = useQuery(queryOptions.connections.list(scope));
   const defaults: FormInput = { email: "", role: "member", grants: [] };
   const form = useForm({
     defaultValues: defaults,
     onSubmit: ({ value }) =>
       onSubmit({ ...value, grants: submittedGrants(value.grants) }),
   });
+
+  if (workspaceAccessDenied(connectionsQuery.error)) {
+    return <FieldError>{connectionsQuery.error?.message}</FieldError>;
+  }
 
   return (
     <ClientOnly fallback={<p role="status">Loading invitation form…</p>}>
@@ -123,6 +129,9 @@ export function WorkspaceInvitationForm({
             name="grants"
             validators={{
               onSubmit: ({ value }) => {
+                if (value.length > 0 && !connectionsQuery.data) {
+                  return "Retry loading Connections to review your configured grants.";
+                }
                 const parsed = validator.shape.grants.safeParse(
                   submittedGrants(value),
                 );
@@ -133,16 +142,54 @@ export function WorkspaceInvitationForm({
             }}
           >
             {(field) => {
+              const grantsError = field.state.meta.errors[0];
+              const grantsId = `${id}-grants`;
               return (
-                <InvitationConnectionGrants
-                  id={`${id}-grants`}
-                  connections={connectionsQuery.data}
-                  scope={scope}
-                  grants={field.state.value}
-                  pending={pending}
-                  error={field.state.meta.errors[0]}
-                  onChange={field.handleChange}
-                />
+                <FieldSet
+                  aria-describedby={
+                    grantsError ? `${grantsId}-error` : undefined
+                  }
+                >
+                  <FieldLegend>Initial Connection Grants</FieldLegend>
+                  {connectionsQuery.isPending && (
+                    <p role="status" className="text-sm text-muted-foreground">
+                      Loading Connections…
+                    </p>
+                  )}
+                  {connectionsQuery.isError && (
+                    <div className="space-y-2">
+                      <FieldError>
+                        Could not load Connections.
+                        {field.state.value.length > 0
+                          ? " Your grant selections are still in the draft."
+                          : " You can still create an invitation without grants."}
+                      </FieldError>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={pending || connectionsQuery.isFetching}
+                        onClick={() => void connectionsQuery.refetch()}
+                      >
+                        Retry loading Connections
+                      </Button>
+                    </div>
+                  )}
+                  {connectionsQuery.data && (
+                    <InvitationConnectionGrants
+                      id={grantsId}
+                      connections={connectionsQuery.data}
+                      scope={scope}
+                      grants={field.state.value}
+                      pending={pending}
+                      onChange={field.handleChange}
+                    />
+                  )}
+                  {grantsError && (
+                    <FieldError id={`${grantsId}-error`}>
+                      {grantsError}
+                    </FieldError>
+                  )}
+                </FieldSet>
               );
             }}
           </form.Field>

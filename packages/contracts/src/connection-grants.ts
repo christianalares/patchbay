@@ -13,24 +13,27 @@ export const memberConnectionGrantTargetSchema =
     revision: z.uuid().nullable(),
   });
 
+export const connectionGrantPolicySchema = connectionAccessMatrixSchema.extend({
+  mode: accessModeSchema,
+  changes: z
+    .array(
+      z.strictObject({
+        toolId: z.uuid(),
+        definitionFingerprint:
+          toolCallSchema.shape.definitionFingerprint.nullable(),
+        observationRevision: z.int().positive(),
+        selected: z.boolean(),
+      }),
+    )
+    .refine(
+      (changes) =>
+        new Set(changes.map((change) => change.toolId)).size === changes.length,
+      "Each tool may appear only once.",
+    ),
+});
+
 export const memberConnectionGrantSaveSchema =
   memberConnectionGrantTargetSchema.extend({
-    mode: accessModeSchema,
-    changes: z
-      .array(
-        z.strictObject({
-          toolId: z.uuid(),
-          definitionFingerprint:
-            toolCallSchema.shape.definitionFingerprint.nullable(),
-          observationRevision: z.int().positive(),
-          selected: z.boolean(),
-        }),
-      )
-      .max(50)
-      .refine(
-        (changes) =>
-          new Set(changes.map((change) => change.toolId)).size ===
-          changes.length,
-        "Each tool may appear only once.",
-      ),
+    ...connectionGrantPolicySchema.shape,
+    changes: connectionGrantPolicySchema.shape.changes.max(50),
   });

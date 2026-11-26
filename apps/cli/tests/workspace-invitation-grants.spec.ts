@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import type { Page } from "@playwright/test";
+import type { Page, Route } from "@playwright/test";
 import Database from "better-sqlite3";
 import { friend } from "./github-fixture.js";
 import { type createInstallation, expect, test } from "./installation.js";
@@ -93,6 +93,233 @@ async function expectNoInitialGrant(
   await expect(row).toContainText("Workspace Member");
   await expect(row).toContainText("No grant");
 }
+
+test("a sibling sign-in cannot issue an invitation from the previous User's draft", async ({
+  installation,
+  page,
+  context,
+}) => {
+  test.setTimeout(60_000);
+  const { url: origin } = installation;
+  const app = await personalInstallation(installation);
+  try {
+    await app.claim(page);
+    const studio = await createGrantStudio(page);
+    const workspace = origin + studio;
+    await app.connect(page, studio, "Studio MCP", "studio");
+    await openInvitation(page, friend.email, "Workspace Admin");
+    const adminInvite = await issueInvitation(page);
+
+    await page.goto(workspace);
+    await openInvitation(
+      page,
+      "previous-control@example.test",
+      "Workspace Member",
+    );
+    await chooseGrant(page, "Studio MCP", "All tools");
+    await issueInvitation(page);
+
+    await page.goto(workspace);
+    await openInvitation(
+      page,
+      "previous-draft@example.test",
+      "Workspace Member",
+    );
+    await chooseGrant(page, "Studio MCP", "All tools");
+    const draft = page.getByLabel("Recipient email");
+    const signedOut = await context.request.post(
+      `${origin}/api/identity/logout`,
+      {
+        headers: app.headers,
+        data: {},
+      },
+    );
+    expect(signedOut.status()).toBe(200);
+
+    const sibling = await context.newPage();
+    app.github.select(friend);
+    await confirmInvitation(sibling, adminInvite, friend.login);
+    await sibling.getByRole("button", { name: "Accept invitation" }).click();
+    await expect(sibling).toHaveURL(workspace);
+    await expect(
+      sibling.getByText("Workspace Admin", { exact: true }),
+    ).toBeVisible();
+    await openInvitation(
+      sibling,
+      "current-draft@example.test",
+      "Workspace Member",
+    );
+    await chooseGrant(sibling, "Studio MCP", "All tools");
+    await issueInvitation(sibling);
+
+    await expect(draft).toHaveValue("previous-draft@example.test");
+    const response = invitationWrite(page);
+    await page.getByRole("button", { name: "Create invitation" }).click();
+    const rejected = await response;
+    expect(rejected.status()).toBe(409);
+    expect(await rejected.text()).toContain("WORKSPACE_SESSION_CHANGED");
+    await expect(
+      page.getByRole("textbox", { name: "Invitation link" }),
+    ).toHaveCount(0);
+  } finally {
+    await app.close();
+  }
+});
+
+test("an invitation can grant 51 observed tools in one submission", async ({
+  installation,
+  page,
+  browser,
+}) => {
+  test.setTimeout(90_000);
+  const { url: origin } = installation;
+  const app = await personalInstallation(installation);
+  const recipientContext = await browser.newContext();
+  try {
+    await app.claim(page);
+    const studio = await createGrantStudio(page);
+    const workspace = origin + studio;
+    const shared = await app.connect(page, studio, "Studio MCP", "studio");
+    const other = await app.connect(page, studio, "Other MCP", "other");
+    const details = `${workspace}/connections/${shared.connectionId}`;
+    const names = Array.from(
+      { length: 51 },
+      (_, index) => `studio-tool-${index + 1}`,
+    );
+    app.upstream.controls.tools = names.map((name) => ({
+      name,
+      inputSchema: { type: "object" },
+    }));
+    await refreshTools(page, details);
+    await refreshTools(page, `${workspace}/connections/${other.connectionId}`);
+    await page.goto(workspace);
+    await openInvitation(page, friend.email, "Workspace Member");
+    const grant = await chooseGrant(page, "Studio MCP", "Selected tools");
+    for (const name of names) {
+      await grant.getByRole("checkbox", { name, exact: true }).check();
+    }
+
+    const otherGrant = await chooseGrant(page, "Other MCP", "Selected tools");
+    for (const name of names) {
+      await otherGrant.getByRole("checkbox", { name, exact: true }).check();
+    }
+    const oversized = invitationWrite(page);
+    await page.getByRole("button", { name: "Create invitation" }).click();
+    const rejected = await oversized;
+    expect(rejected.status()).toBe(413);
+    await expect(page.getByRole("alert")).toContainText(
+      "Select fewer tools or Connections and try again.",
+    );
+    await expect(page.getByLabel("Recipient email")).toHaveValue(friend.email);
+    await expect(grant.getByRole("checkbox", { checked: true })).toHaveCount(
+      51,
+    );
+    await expect(
+      otherGrant.getByRole("checkbox", { checked: true }),
+    ).toHaveCount(51);
+    await page
+      .getByRole("checkbox", { name: "Other MCP", exact: true })
+      .uncheck();
+    const creation = invitationWrite(page);
+    const invitation = await issueInvitation(page);
+    expect((await creation).status()).toBe(200);
+
+    const recipient = await recipientContext.newPage();
+    await app.github.intercept(recipientContext);
+    app.github.select(friend);
+    await confirmInvitation(recipient, invitation, friend.login);
+    await recipient.getByRole("button", { name: "Accept invitation" }).click();
+    await expect(recipient).toHaveURL(workspace);
+    await page.goto(`${details}/access`);
+    const row = page.getByRole("row").filter({ hasText: friend.email });
+    await expect(row).toContainText("Selected tools");
+    await expect(
+      row.getByRole("cell", { name: "51", exact: true }),
+    ).toBeVisible();
+  } finally {
+    await recipientContext.close();
+    await app.close();
+  }
+});
+
+test("a grantless invitation stays usable when the Connection picker cannot load", async ({
+  installation,
+  page,
+}) => {
+  test.setTimeout(60_000);
+  const { url: origin } = installation;
+  const app = await personalInstallation(installation);
+  try {
+    await app.claim(page);
+    const studio = await createGrantStudio(page);
+    const shared = await app.connect(
+      page,
+      studio,
+      "Picker fixture MCP",
+      "picker",
+    );
+    const workspace = origin + studio;
+
+    const loadConnections = page.waitForResponse(async (response) => {
+      return (
+        response.request().method() === "GET" &&
+        response.url().includes("/_serverFn/") &&
+        (await response.text()).includes("Picker fixture MCP")
+      );
+    });
+    await page.getByRole("link", { name: "Connections", exact: true }).click();
+    const listPath = new URL((await loadConnections).url()).pathname;
+    await page.goto(workspace);
+    let failures = 0;
+    const failConnections = (route: Route) => {
+      const request = route.request();
+      if (
+        request.method() === "GET" &&
+        new URL(request.url()).pathname === listPath
+      ) {
+        failures++;
+        return route.abort("failed");
+      }
+      return route.continue();
+    };
+    await page.route("**/_serverFn/**", failConnections);
+    await page.getByRole("link", { name: "Invite member" }).click();
+    const retry = page.getByRole("button", {
+      name: "Retry loading Connections",
+    });
+    await expect(retry).toBeVisible();
+    expect(failures).toBeGreaterThan(0);
+    const drafts = page.getByLabel("Recipient email");
+    await drafts.fill(friend.email);
+    const beforeRetry = failures;
+    await retry.click();
+    await expect.poll(() => failures).toBeGreaterThan(beforeRetry);
+    await expect(drafts).toHaveValue(friend.email);
+    await expect(retry).toBeVisible();
+    await issueInvitation(page);
+
+    await page.unroute("**/_serverFn/**", failConnections);
+    await page.goto(workspace);
+    await openInvitation(page, "with-grants@example.test", "Workspace Member");
+    await chooseGrant(page, "Picker fixture MCP", "All tools");
+    await page.route("**/_serverFn/**", failConnections);
+    await page.evaluate(() =>
+      window.dispatchEvent(new Event("visibilitychange")),
+    );
+    await expect(retry).toBeVisible();
+    await expect(drafts).toHaveValue("with-grants@example.test");
+    await expect(
+      page.getByRole("checkbox", { name: "Picker fixture MCP" }),
+    ).toBeChecked();
+    const creation = invitationWrite(page);
+    await issueInvitation(page);
+    expect((await creation).request().postData()).toContain(
+      shared.connectionId,
+    );
+  } finally {
+    await app.close();
+  }
+});
 
 test("acceptance applies initial Connection Grants to an existing human client", async ({
   installation,

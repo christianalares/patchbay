@@ -1,10 +1,11 @@
 import {
   githubAuthorizationSchema,
   type workspaceInvitationAcceptSchema,
-  type workspaceInvitationCreateSchema,
+  type workspaceInvitationFormSchema,
   type workspaceInvitationIdSchema,
 } from "@patchbay/contracts";
 import { mutationOptions } from "@tanstack/react-query";
+import type { CustomFetch } from "@tanstack/react-start";
 import type { z } from "zod";
 import {
   type ConnectionWorkspace,
@@ -17,13 +18,28 @@ import { serverFns } from "../server-fns";
 
 const headers = { "X-Patchbay-Request": "1" };
 
+const fetchInvitation: CustomFetch = async (url, init) => {
+  const response = await fetch(url, init);
+  if (response.status === 413) {
+    throw new RequestResultError(
+      "INVITATION_TOO_LARGE",
+      "This invitation is too large. Select fewer tools or Connections and try again.",
+    );
+  }
+  return response;
+};
+
 export function issue(scope: ConnectionWorkspace) {
   return mutationOptions({
     meta: workspaceConnectionMeta(scope),
     mutationFn: async (
-      data: z.input<typeof workspaceInvitationCreateSchema>,
+      input: z.input<typeof workspaceInvitationFormSchema>,
     ) => {
-      const result = await serverFns.invitations.issue({ data, headers });
+      const result = await serverFns.invitations.issue({
+        data: { ...input, ...scope },
+        headers,
+        fetch: fetchInvitation,
+      });
       return unwrapRequestResult(result);
     },
     onError(error, _input, _result, { client }) {
