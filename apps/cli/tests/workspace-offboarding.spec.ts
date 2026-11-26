@@ -651,6 +651,11 @@ test("a departed OAuth supplier cannot complete consent and existing clients kee
       .getByRole("button", { name: "Remove member" })
       .click();
     await expect(row).toHaveCount(0);
+    const committed = await page.request.get(`${root}/members`);
+    expect(committed.status(), await committed.text()).toBe(200);
+    expect((await committed.json()).members).not.toContainEqual(
+      expect.objectContaining({ name: friend.login }),
+    );
     delegated.controls.holdToken = false;
     delegated.release();
     expect((await completing).ok()).toBe(false);
