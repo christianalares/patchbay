@@ -3,6 +3,7 @@ import {
   assignableInvitationRoles,
   workspaceInvitationAcceptSchema,
   workspaceInvitationCreateSchema,
+  workspaceInvitationGrantsSchema,
   workspaceInvitationIdSchema,
 } from "@patchbay/contracts";
 import { OperationError } from "@patchbay/utils";
@@ -17,6 +18,8 @@ import {
   workspace,
   workspaceInvitationConsent,
 } from "./collaborative-schema.js";
+import { resolveConnectionGrantSelections } from "./member-connection-grants.js";
+import { connection, memberConnectionGrant } from "./schema.js";
 
 const invitationLifetime = 7 * 24 * 60 * 60 * 1000;
 const consentLifetime = 10 * 60 * 1000;
@@ -36,6 +39,39 @@ export function createWorkspaceInvitations(
   db: BetterSQLite3Database,
   persistence: ReturnType<typeof createCollaborativeAuthDatabase>,
 ) {
+  function currentGrants(
+    workspaceId: string,
+    grants: typeof workspaceInvitationGrantsSchema._output,
+  ) {
+    const policies = [];
+    for (const grant of grants) {
+      const target = db
+        .select({ id: connection.id })
+        .from(connection)
+        .where(
+          and(
+            eq(connection.id, grant.connectionId),
+            eq(connection.workspaceId, workspaceId),
+          ),
+        )
+        .get();
+      if (!target) {
+        return null;
+      }
+
+      const selections = resolveConnectionGrantSelections(db, grant);
+      if (!selections) {
+        return null;
+      }
+      policies.push({
+        connectionId: grant.connectionId,
+        mode: grant.mode,
+        selections,
+      });
+    }
+    return policies;
+  }
+
   function eligibleInvitation(id: string) {
     const pending = db
       .select({
@@ -80,7 +116,16 @@ export function createWorkspaceInvitations(
     const role = assignableInvitationRoles(pending.inviterRole).find(
       (role) => role === pending.invitation.role,
     );
-    return role ? { ...pending, role } : null;
+    if (!role) {
+      return null;
+    }
+    const grants = workspaceInvitationGrantsSchema.safeParse(
+      pending.invitation.initialGrants,
+    );
+    const policies = grants.success
+      ? currentGrants(pending.workspaceId, grants.data)
+      : null;
+    return policies ? { ...pending, role, policies } : null;
   }
 
   function matchesPending(
@@ -131,10 +176,10 @@ export function createWorkspaceInvitations(
       if (!parsed.success) {
         throw new OperationError(
           "INPUT_INVALID",
-          "Enter a recipient email and select a Workspace role.",
+          "Check the recipient email, Workspace role, and initial grants.",
         );
       }
-      const { workspaceId, email, role } = parsed.data;
+      const { workspaceId, email, role, grants } = parsed.data;
       return persistence.transaction(async () => {
         const proof = await readSession();
         if (!proof) {
@@ -170,6 +215,12 @@ export function createWorkspaceInvitations(
             "You cannot invite someone to this Workspace role.",
           );
         }
+        if (!currentGrants(workspaceId, grants)) {
+          throw new OperationError(
+            "TOOL_POLICY_CHANGED",
+            "A Connection or tool selection changed. Review the initial grants before trying again.",
+          );
+        }
 
         const id = randomUUID();
         const createdAt = new Date();
@@ -183,6 +234,7 @@ export function createWorkspaceInvitations(
             createdAt,
             expiresAt: new Date(createdAt.getTime() + invitationLifetime),
             inviterId: proof.user.id,
+            initialGrants: grants,
           })
           .run();
         return { invitationId: id };
@@ -308,15 +360,21 @@ export function createWorkspaceInvitations(
           );
         }
 
+        const memberId = randomUUID();
         db.insert(collaborativeMember)
           .values({
-            id: randomUUID(),
+            id: memberId,
             organizationId,
             userId: proof.user.id,
             role: pending.role,
             createdAt: new Date(),
           })
           .run();
+        for (const policy of pending.policies) {
+          db.insert(memberConnectionGrant)
+            .values({ ...policy, memberId, revision: randomUUID() })
+            .run();
+        }
         db.update(collaborativeInvitation)
           .set({ status: "accepted" })
           .where(eq(collaborativeInvitation.id, invitationId))

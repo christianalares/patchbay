@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { memberConnectionGrantSaveSchema } from "./connection-grants.js";
 import { workspaceIdSchema } from "./workspaces.js";
 
 const workspaceRoleSchema = z.enum(["member", "admin", "owner"]);
@@ -23,7 +24,26 @@ export function assignableInvitationRoles(
   }
 }
 
-export const workspaceInvitationFormSchema = z.object({
+const initialGrantDraftSchema = memberConnectionGrantSaveSchema.omit({
+  memberId: true,
+  revision: true,
+});
+
+export const workspaceInvitationGrantsSchema = z
+  .array(initialGrantDraftSchema)
+  .refine(
+    (grants) =>
+      new Set(grants.map(({ connectionId }) => connectionId)).size ===
+      grants.length,
+    "Each Connection can receive one initial grant.",
+  )
+  .refine((grants) => {
+    return grants.every(({ mode, changes }) => {
+      return changes.every(({ selected }) => mode === "selected" && selected);
+    });
+  }, "Choose individual tools only in Selected tools mode.");
+
+const invitationRecipientSchema = z.object({
   email: z
     .string()
     .trim()
@@ -32,10 +52,16 @@ export const workspaceInvitationFormSchema = z.object({
   role: workspaceRoleSchema,
 });
 
-export const workspaceInvitationCreateSchema =
-  workspaceInvitationFormSchema.extend({
+export const workspaceInvitationFormSchema = invitationRecipientSchema.extend({
+  grants: z.array(initialGrantDraftSchema),
+});
+
+export const workspaceInvitationCreateSchema = invitationRecipientSchema.extend(
+  {
     workspaceId: workspaceIdSchema.shape.id,
-  });
+    grants: workspaceInvitationGrantsSchema.default([]),
+  },
+);
 
 export const workspaceInvitationIdSchema = z.object({ invitationId: z.uuid() });
 

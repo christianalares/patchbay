@@ -196,8 +196,9 @@ export async function personalInstallation(
         url: `${origin}/api${workspace}/connections/${id}`,
       };
     },
-    async restart() {
+    async restart(beforeStart?: () => void) {
       await server.stop();
+      beforeStart?.();
       server = serve();
       await ready();
     },

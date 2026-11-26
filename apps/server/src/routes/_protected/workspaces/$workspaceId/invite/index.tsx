@@ -17,13 +17,15 @@ import {
   FieldLabel,
 } from "../../../../../components/ui/field";
 import { Input } from "../../../../../components/ui/input";
+import type { ConnectionWorkspace } from "../../../../../lib/connection-workspace";
 import { mutationOptions } from "../../../../../mutations";
+import { queryOptions } from "../../../../../queries";
 
 export const Route = createFileRoute(
   "/_protected/workspaces/$workspaceId/invite/",
 )({
   beforeLoad: ({ context }) => {
-    const { selectedWorkspace } = context;
+    const { selectedWorkspace, personalId } = context;
     const roles =
       selectedWorkspace.kind === "shared"
         ? assignableInvitationRoles(selectedWorkspace.role)
@@ -31,18 +33,25 @@ export const Route = createFileRoute(
     if (roles.length === 0) {
       throw notFound();
     }
-    return { inviterWorkspace: selectedWorkspace, roles };
+    const scope = { personalId, workspaceId: selectedWorkspace.id };
+    return { inviterWorkspace: selectedWorkspace, roles, scope };
+  },
+  loader: async ({ context }) => {
+    await context.queryClient.fetchQuery(
+      queryOptions.connections.list(context.scope),
+    );
   },
   component: InviteMember,
 });
 
 function InviteMember() {
-  const { inviterWorkspace, roles } = Route.useRouteContext();
+  const { inviterWorkspace, roles, scope } = Route.useRouteContext();
   return (
     <InvitationEditor
       key={inviterWorkspace.id}
       workspace={inviterWorkspace}
       roles={roles}
+      scope={scope}
     />
   );
 }
@@ -50,12 +59,14 @@ function InviteMember() {
 function InvitationEditor({
   workspace,
   roles,
+  scope,
 }: {
   workspace: ReturnType<typeof Route.useRouteContext>["inviterWorkspace"];
   roles: ReturnType<typeof Route.useRouteContext>["roles"];
+  scope: ConnectionWorkspace;
 }) {
   const issueInvitationMutation = useMutation(
-    mutationOptions.invitations.issue(),
+    mutationOptions.invitations.issue(scope),
   );
   const issued = issueInvitationMutation.data;
   return (
@@ -71,6 +82,7 @@ function InvitationEditor({
           <WorkspaceInvitationForm
             id="workspace-invitation"
             roles={roles}
+            scope={scope}
             pending={issueInvitationMutation.isPending}
             error={issueInvitationMutation.error?.message}
             onSubmit={(input) => {

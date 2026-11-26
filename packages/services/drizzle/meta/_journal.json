@@ -232,6 +232,13 @@
       "when": 1795720533187,
       "tag": "0032_user-client-workspace-access",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "6",
+      "when": 1795721719200,
+      "tag": "0033_workspace-invitation-grants",
+      "breakpoints": true
     }
   ]
 }

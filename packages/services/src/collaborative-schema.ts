@@ -1,3 +1,4 @@
+import type { workspaceInvitationGrantsSchema } from "@patchbay/contracts";
 import { sql } from "drizzle-orm";
 import {
   check,
@@ -186,6 +187,10 @@ export const collaborativeInvitation = sqliteTable(
     inviterId: text("inviter_id")
       .notNull()
       .references(() => collaborativeUser.id, { onDelete: "cascade" }),
+    initialGrants: text("initial_grants", { mode: "json" })
+      .$type<typeof workspaceInvitationGrantsSchema._output>()
+      .notNull()
+      .default([]),
   },
   (table) => [
     index("collaborative_invitation_organization").on(table.organizationId),
