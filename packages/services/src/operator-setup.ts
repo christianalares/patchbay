@@ -5,6 +5,7 @@ import {
   timingSafeEqual,
 } from "node:crypto";
 import {
+  type OperatorProofPurpose,
   operatorConfirmationInputSchema,
   operatorSetupSchema,
 } from "@patchbay/contracts";
@@ -21,10 +22,10 @@ import {
 } from "./collaborative-schema.js";
 import type { createOwnerService } from "./owner.js";
 
-export function invalidOperatorSetup() {
+function invalidProof(purpose: OperatorProofPurpose) {
   return new OperationError(
     "INVALID_SETUP_CODE",
-    "The setup code is invalid or expired. Issue a new code locally with Patchbay stopped.",
+    `The ${purpose} code is invalid or expired. Issue a new code locally with Patchbay stopped.`,
   );
 }
 
@@ -33,7 +34,10 @@ export function createOperatorSetup(
   installationId: string,
   reserveAttempt: ReturnType<typeof createOwnerService>["reserveAttempt"],
 ) {
-  function digest(purpose: "code" | "browser", value: string) {
+  function digest(
+    purpose: "code" | "recovery-code" | "browser",
+    value: string,
+  ) {
     return createHash("sha256")
       .update(
         `patchbay-operator-setup-v1\0${installationId}\0${purpose}\0${value}`,
@@ -45,22 +49,45 @@ export function createOperatorSetup(
     return db.select().from(installationOperator).get();
   }
 
-  function assertSetupRequired() {
-    if (currentOperator()) {
+  function requireOperatorState(purpose: OperatorProofPurpose) {
+    const current = currentOperator();
+    if (purpose === "setup" && current) {
       throw new OperationError(
         "SETUP_COMPLETE",
         "An Installation Operator is already linked.",
       );
     }
+    if (purpose === "recovery" && !current) {
+      throw new OperationError(
+        "SETUP_REQUIRED",
+        "Claim the installation before recovering Installation Operator access.",
+      );
+    }
+    return current;
   }
 
-  function validContinuation(browser: string | undefined, id: string) {
-    if (!browser || !/^[A-Za-z0-9_-]{43}$/.test(browser) || currentOperator()) {
+  function activeProof(generation: number) {
+    const proof = db.select().from(operatorSetupProof).get();
+    return proof &&
+      proof.generation === generation &&
+      proof.expiresAt > Date.now()
+      ? proof
+      : null;
+  }
+
+  function validContinuation(
+    browser: string | undefined,
+    id: string,
+    expectedPurpose?: OperatorProofPurpose,
+  ) {
+    if (!browser || !/^[A-Za-z0-9_-]{43}$/.test(browser)) {
       return null;
     }
-
-    const proof = db.select().from(operatorSetupProof).get();
-    if (!proof || proof.expiresAt <= Date.now() || proof.generation !== 0) {
+    const current = currentOperator();
+    // Generation zero is reserved for the initial installation claim.
+    const purpose = current ? "recovery" : "setup";
+    const proof = activeProof(current?.generation ?? 0);
+    if (!proof || (expectedPurpose && purpose !== expectedPurpose)) {
       return null;
     }
 
@@ -84,6 +111,7 @@ export function createOperatorSetup(
   }
 
   function pendingAccount(
+    purpose: OperatorProofPurpose,
     browser: string | undefined,
     sessionId: string,
     userId: string,
@@ -109,7 +137,7 @@ export function createOperatorSetup(
       !session?.continuationId ||
       session.userId !== userId ||
       session.expiresAt.getTime() <= Date.now() ||
-      !validContinuation(browser, session.continuationId)
+      !validContinuation(browser, session.continuationId, purpose)
     ) {
       return null;
     }
@@ -130,16 +158,23 @@ export function createOperatorSetup(
       return { publicSignup };
     },
     validContinuation,
-    async issue(deliver: (code: string) => Promise<void>) {
-      assertSetupRequired();
-      const code = `pb_operator_setup_${randomBytes(32).toString("base64url")}`;
+    async issue(
+      purpose: OperatorProofPurpose,
+      deliver: (code: string) => Promise<void>,
+    ) {
+      const current = requireOperatorState(purpose);
+      const command = purpose === "setup" ? "setup" : "recover";
+      const code = `pb_operator_${command}_${randomBytes(32).toString("base64url")}`;
       // The stopped CLI holds the installation lock through delivery and commit.
       await deliver(code);
 
       const expiresAt = Date.now() + 15 * 60 * 1000;
-      const proof = { digest: digest("code", code), expiresAt, generation: 0 };
+      const proof = {
+        digest: digest(purpose === "setup" ? "code" : "recovery-code", code),
+        expiresAt,
+        generation: current?.generation ?? 0,
+      };
       db.transaction((tx) => {
-        assertSetupRequired();
         tx.delete(operatorSetupContinuation).run();
         tx.insert(operatorSetupProof)
           .values(proof)
@@ -151,21 +186,26 @@ export function createOperatorSetup(
       });
       return { expiresAt: new Date(expiresAt).toISOString() };
     },
-    begin(input: unknown, peer: string) {
-      assertSetupRequired();
+    begin(purpose: OperatorProofPurpose, input: unknown, peer: string) {
+      const current = requireOperatorState(purpose);
       reserveAttempt("setup", peer);
       const parsed = operatorSetupSchema.safeParse(input);
-      const proof = db.select().from(operatorSetupProof).get();
+      const proof = activeProof(current?.generation ?? 0);
       if (
         !parsed.success ||
         !proof ||
-        proof.expiresAt <= Date.now() ||
         !timingSafeEqual(
           Buffer.from(proof.digest, "hex"),
-          Buffer.from(digest("code", parsed.data.code), "hex"),
+          Buffer.from(
+            digest(
+              purpose === "setup" ? "code" : "recovery-code",
+              parsed.data.code,
+            ),
+            "hex",
+          ),
         )
       ) {
-        throw invalidOperatorSetup();
+        throw invalidProof(purpose);
       }
 
       const browser = randomBytes(32).toString("base64url");
@@ -181,6 +221,7 @@ export function createOperatorSetup(
       return { browser, id };
     },
     confirm(
+      purpose: OperatorProofPurpose,
       input: unknown,
       browser: string | undefined,
       sessionId: string,
@@ -190,15 +231,20 @@ export function createOperatorSetup(
       if (!requested.success) {
         throw new OperationError(
           "INPUT_INVALID",
-          "Confirm the GitHub account shown on the setup page.",
+          "Confirm the GitHub account shown on the confirmation page.",
         );
       }
 
       db.transaction((tx) => {
-        assertSetupRequired();
-        const githubAccountId = pendingAccount(browser, sessionId, userId);
+        const current = requireOperatorState(purpose);
+        const githubAccountId = pendingAccount(
+          purpose,
+          browser,
+          sessionId,
+          userId,
+        );
         if (!githubAccountId) {
-          throw invalidOperatorSetup();
+          throw invalidProof(purpose);
         }
         if (githubAccountId !== requested.data.githubAccountId) {
           throw new OperationError(
@@ -207,7 +253,21 @@ export function createOperatorSetup(
           );
         }
 
-        tx.insert(installationOperator).values({ userId, generation: 1 }).run();
+        if (current?.userId === userId) {
+          throw new OperationError(
+            "OPERATOR_ACCOUNT_UNCHANGED",
+            "This GitHub account is already the Installation Operator. Continue recovery with a different account.",
+          );
+        }
+
+        const binding = { userId, generation: (current?.generation ?? 0) + 1 };
+        tx.insert(installationOperator)
+          .values(binding)
+          .onConflictDoUpdate({
+            target: installationOperator.singleton,
+            set: binding,
+          })
+          .run();
         tx.delete(operatorSetupProof).run();
         tx.delete(operatorSetupContinuation).run();
       });

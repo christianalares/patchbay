@@ -1,6 +1,9 @@
 import type { HttpBindings } from "@hono/node-server";
 import { getConnInfo } from "@hono/node-server/conninfo";
-import { githubAuthorizationSchema } from "@patchbay/contracts";
+import {
+  githubAuthorizationSchema,
+  type OperatorProofPurpose,
+} from "@patchbay/contracts";
 import type { CollaborativeAuthentication } from "@patchbay/services";
 import { OperationError, tryCatch } from "@patchbay/utils";
 import { Hono } from "hono";
@@ -68,12 +71,34 @@ export function createCollaborativeAdapter(
     return input;
   }
 
-  app.post("/api/identity/setup", async (c) => {
-    const input = await mutationInput(c.req.raw);
-    const peer = getConnInfo(c).remote.address ?? "unknown";
-    const started = await identity.startSetup(input, c.req.raw.headers, peer);
-    return authorization(started.response, started.browser);
-  });
+  function operatorProofRoutes(
+    purpose: OperatorProofPurpose,
+    confirmPath: string,
+  ) {
+    app.post(`/api/identity/${purpose}`, async (c) => {
+      const input = await mutationInput(c.req.raw);
+      const peer = getConnInfo(c).remote.address ?? "unknown";
+      const started = await identity.startOperatorProof(
+        purpose,
+        input,
+        c.req.raw.headers,
+        peer,
+      );
+      return authorization(started.response, started.browser);
+    });
+    app.post(confirmPath, async (c) => {
+      const input = await mutationInput(c.req.raw);
+      await identity.confirm(purpose, input, c.req.raw.headers);
+      c.header(
+        "Set-Cookie",
+        serialize(setupCookieName, "", { ...cookieOptions, maxAge: 0 }),
+      );
+      return c.json({ success: true });
+    });
+  }
+  operatorProofRoutes("setup", "/api/identity/confirm-operator");
+  operatorProofRoutes("recovery", "/api/identity/confirm-recovery");
+
   app.post("/api/identity/login", async (c) => {
     assertMutation(c.req.raw.headers);
     const response = await identity.startLogin(c.req.raw.headers);
@@ -89,34 +114,31 @@ export function createCollaborativeAdapter(
     const headers = cookies(response);
     const successful =
       destination?.origin === origin.origin &&
-      ["/setup/confirm", "/workspaces"].includes(destination.pathname) &&
+      ["/setup/confirm", "/recovery/confirm", "/workspaces"].includes(
+        destination.pathname,
+      ) &&
       !destination.search &&
       !destination.hash;
     if (successful && destination) {
       headers.set("Location", destination.pathname);
     } else {
-      const setupError =
+      const proofErrorPath =
         destination?.origin === origin.origin &&
-        destination.pathname === "/setup";
+        ["/setup", "/recovery"].includes(destination.pathname)
+          ? destination.pathname
+          : null;
       const error =
         destination?.searchParams.get("error") === "SIGNUP_CLOSED"
           ? "signup-closed"
           : "failed";
       headers.set(
         "Location",
-        `${setupError ? "/setup" : "/login"}?github=${error}`,
+        proofErrorPath
+          ? `${proofErrorPath}?github=failed`
+          : `/login?github=${error}`,
       );
     }
     return new Response(null, { status: 303, headers });
-  });
-  app.post("/api/identity/confirm-operator", async (c) => {
-    const input = await mutationInput(c.req.raw);
-    await identity.confirm(input, c.req.raw.headers);
-    c.header(
-      "Set-Cookie",
-      serialize(setupCookieName, "", { ...cookieOptions, maxAge: 0 }),
-    );
-    return c.json({ success: true });
   });
   app.post("/api/identity/logout", async (c) => {
     assertMutation(c.req.raw.headers);

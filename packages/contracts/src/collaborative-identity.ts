@@ -1,7 +1,10 @@
 import { z } from "zod";
 
+export const operatorProofPurposeSchema = z.enum(["setup", "recovery"]);
+export type OperatorProofPurpose = z.infer<typeof operatorProofPurposeSchema>;
+
 export const operatorSetupSchema = z.object({
-  code: z.string().trim().min(1, "Enter the private setup code.").max(100),
+  code: z.string().trim().min(1, "Enter the private code.").max(100),
 });
 
 export const githubAuthorizationSchema = z.object({

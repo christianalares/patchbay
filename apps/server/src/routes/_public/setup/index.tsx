@@ -2,7 +2,7 @@ import { useMutation, useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { OwnerSetupForm } from "../../../components/forms/owner-setup-form";
 import { Icon } from "../../../components/icon";
-import { CollaborativeSetup } from "../../../components/identity/collaborative-setup";
+import { OperatorProofPage } from "../../../components/identity/collaborative-setup";
 import { Button } from "../../../components/ui/button";
 import { Card, CardContent } from "../../../components/ui/card";
 import { mutationOptions } from "../../../mutations";
@@ -19,9 +19,10 @@ function Setup() {
   const { github } = Route.useSearch();
   if (status.mode === "collaborative") {
     return (
-      <CollaborativeSetup
+      <OperatorProofPage
         complete={status.setup === "complete"}
         failed={github === "failed"}
+        purpose="setup"
       />
     );
   }

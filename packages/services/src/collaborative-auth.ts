@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { hkdfSync, randomUUID } from "node:crypto";
 import {
+  type OperatorProofPurpose,
   operatorConfirmationSchema,
   personalWorkspaceSchema,
 } from "@patchbay/contracts";
@@ -315,10 +316,13 @@ export function createCollaborativeAuthentication(
     });
   }
 
-  function startGithub(headers: Headers, continuation?: string) {
-    const callback = continuation ? "/setup/confirm" : "/workspaces";
-    const error = continuation ? "/setup" : "/login";
-    return flow.run({ startContinuation: continuation }, () => {
+  function startGithub(
+    headers: Headers,
+    proof?: { id: string; purpose: OperatorProofPurpose },
+  ) {
+    const callback = proof ? `/${proof.purpose}/confirm` : "/workspaces";
+    const error = proof ? `/${proof.purpose}` : "/login";
+    return flow.run({ startContinuation: proof?.id }, () => {
       return auth.api.signInSocial({
         headers: authHeaders(headers),
         body: {
@@ -336,12 +340,13 @@ export function createCollaborativeAuthentication(
     setupCookieName,
     currentWorkspace,
     workspaces,
-    async readConfirmation(headers: Headers) {
+    async readConfirmation(purpose: OperatorProofPurpose, headers: Headers) {
       const proof = await session(headers);
       if (!proof) {
         return null;
       }
       const githubAccountId = setup.pendingAccount(
+        purpose,
         setupBrowser(headers),
         proof.session.id,
         proof.user.id,
@@ -354,7 +359,11 @@ export function createCollaborativeAuthentication(
           })
         : null;
     },
-    async confirm(input: unknown, headers: Headers) {
+    async confirm(
+      purpose: OperatorProofPurpose,
+      input: unknown,
+      headers: Headers,
+    ) {
       const proof = await session(headers);
       if (!proof) {
         throw new OperationError(
@@ -364,6 +373,7 @@ export function createCollaborativeAuthentication(
       }
       await persistence.serialize(() => {
         return setup.confirm(
+          purpose,
           input,
           setupBrowser(headers),
           proof.session.id,
@@ -371,11 +381,19 @@ export function createCollaborativeAuthentication(
         );
       });
     },
-    async startSetup(input: unknown, headers: Headers, peer: string) {
+    async startOperatorProof(
+      purpose: OperatorProofPurpose,
+      input: unknown,
+      headers: Headers,
+      peer: string,
+    ) {
       const continuation = await persistence.serialize(() => {
-        return setup.begin(input, peer);
+        return setup.begin(purpose, input, peer);
       });
-      const response = await startGithub(headers, continuation.id);
+      const response = await startGithub(headers, {
+        id: continuation.id,
+        purpose,
+      });
       return { response, browser: continuation.browser };
     },
     startLogin(headers: Headers) {

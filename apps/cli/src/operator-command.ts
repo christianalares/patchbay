@@ -22,25 +22,27 @@ export async function operatorCommand(args: string[]) {
   const publicSignup = values["public-signup"];
   if (
     !directory?.trim() ||
-    (operation !== "setup" && operation !== "signup") ||
-    (operation === "setup" && publicSignup !== undefined) ||
+    (operation !== "setup" &&
+      operation !== "recover" &&
+      operation !== "signup") ||
+    (operation !== "signup" && publicSignup !== undefined) ||
     (operation === "signup" &&
       (values.output !== undefined ||
         (publicSignup !== "on" && publicSignup !== "off")))
   ) {
     throw new OperationError(
       "COMMAND_INVALID",
-      "Stop Patchbay and use operator setup --data-dir PATH [--output PRIVATE_FILE] or operator signup --data-dir PATH --public-signup on|off.",
+      "Stop Patchbay and use operator setup or operator recover with --data-dir PATH [--output PRIVATE_FILE], or operator signup --data-dir PATH --public-signup on|off.",
     );
   }
   if (
-    operation === "setup" &&
+    operation !== "signup" &&
     !values.output &&
     (!process.stdout.isTTY || values.json)
   ) {
     throw new OperationError(
       "SECRET_OUTPUT_REQUIRED",
-      "Choose a new private --output PATH file for the setup code. Ordinary JSON never includes secrets.",
+      "Choose a new private --output PATH file for the code. Ordinary JSON never includes secrets.",
     );
   }
 
@@ -67,36 +69,42 @@ export async function operatorCommand(args: string[]) {
       return;
     }
 
-    const result = await installation.operatorSetup.issue(async (code) => {
-      const [error] = await tryCatch(async () => {
-        const file = await openPrivateOutput(values.output);
-        try {
-          if (file) {
-            await writePrivateFile(file, code);
-          } else {
-            await writeOutput(`Private setup code (shown once): ${code}\n`);
+    const purpose = operation === "setup" ? "setup" : "recovery";
+    const result = await installation.operatorSetup.issue(
+      purpose,
+      async (code) => {
+        const [error] = await tryCatch(async () => {
+          const file = await openPrivateOutput(values.output);
+          try {
+            if (file) {
+              await writePrivateFile(file, code);
+            } else {
+              await writeOutput(
+                `Private ${purpose} code (shown once): ${code}\n`,
+              );
+            }
+          } finally {
+            await file?.close();
           }
-        } finally {
-          await file?.close();
+        });
+        if (error) {
+          throw new OperationError(
+            "SETUP_OUTPUT_FAILED",
+            `The private ${purpose} code could not be delivered. The previous ${purpose} proof was preserved. Retry with a new private output file.`,
+          );
         }
-      });
-      if (error) {
-        throw new OperationError(
-          "SETUP_OUTPUT_FAILED",
-          "The private setup code could not be delivered. The previous setup proof was preserved. Retry with a new private output file.",
-        );
-      }
-    });
+      },
+    );
 
     const metadata = {
       mode: "collaborative",
-      setup: "required",
+      setup: purpose === "setup" ? "required" : "complete",
       expiresAt: result.expiresAt,
     };
     process.stdout.write(
       values.json
         ? `${JSON.stringify(metadata)}\n`
-        : `Start Patchbay, then open /setup on its configured origin. The private code expires at ${result.expiresAt}.\n`,
+        : `Start Patchbay, then open /${purpose} on its configured origin. The private code expires at ${result.expiresAt}.\n`,
     );
   } finally {
     await installation.close();

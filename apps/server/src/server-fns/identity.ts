@@ -1,3 +1,4 @@
+import { operatorProofPurposeSchema } from "@patchbay/contracts";
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
 import type {} from "../request-context";
@@ -12,11 +13,13 @@ export const workspace = createServerFn({ method: "GET" }).handler(
   },
 );
 
-export const operatorConfirmation = createServerFn({ method: "GET" }).handler(
-  ({ context }) => {
+export const operatorConfirmation = createServerFn({ method: "GET" })
+  .validator(operatorProofPurposeSchema)
+  .handler(({ context, data: purpose }) => {
     return result(async () => {
       const { headers } = getRequest();
-      return context.collaborativeAuth?.readConfirmation(headers) ?? null;
+      return (
+        context.collaborativeAuth?.readConfirmation(purpose, headers) ?? null
+      );
     });
-  },
-);
+  });

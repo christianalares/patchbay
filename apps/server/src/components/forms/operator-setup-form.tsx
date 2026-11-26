@@ -7,11 +7,13 @@ import { Input } from "../ui/input";
 
 export function OperatorSetupForm({
   id,
+  label,
   pending,
   error,
   onSubmit,
 }: {
   id: string;
+  label: string;
   pending: boolean;
   error?: string | undefined;
   onSubmit: (input: MutationInput["identity"]["setup"]) => void;
@@ -23,7 +25,7 @@ export function OperatorSetupForm({
   });
 
   return (
-    <ClientOnly fallback={<p role="status">Loading setup form…</p>}>
+    <ClientOnly fallback={<p role="status">Loading form…</p>}>
       <form
         id={id}
         onSubmit={(event) => {
@@ -42,7 +44,7 @@ export function OperatorSetupForm({
               const inputId = `${id}-code`;
               return (
                 <Field data-invalid={invalid}>
-                  <FieldLabel htmlFor={inputId}>Setup code</FieldLabel>
+                  <FieldLabel htmlFor={inputId}>{label}</FieldLabel>
                   <Input
                     id={inputId}
                     name={field.name}

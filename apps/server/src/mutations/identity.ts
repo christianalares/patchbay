@@ -1,6 +1,7 @@
 import {
   failureSchema,
   githubAuthorizationSchema,
+  type OperatorProofPurpose,
   type operatorConfirmationInputSchema,
   type operatorSetupSchema,
 } from "@patchbay/contracts";
@@ -11,7 +12,12 @@ import { clearProtectedQueries } from "../lib/protected-cache";
 import { queryOptions } from "../queries";
 
 async function post(
-  operation: "setup" | "login" | "confirm-operator" | "logout",
+  operation:
+    | OperatorProofPurpose
+    | "login"
+    | "confirm-operator"
+    | "confirm-recovery"
+    | "logout",
   input: unknown = {},
 ) {
   const response = await fetch(`/api/identity/${operation}`, {
@@ -42,10 +48,10 @@ async function post(
   return body;
 }
 
-export function setup() {
+export function setup(purpose: OperatorProofPurpose) {
   return mutationOptions({
     mutationFn: async (input: z.input<typeof operatorSetupSchema>) => {
-      const body = await post("setup", input);
+      const body = await post(purpose, input);
       return githubAuthorizationSchema.parse(body);
     },
   });
@@ -61,17 +67,20 @@ export function login() {
 }
 
 const completed = z.object({ success: z.literal(true) });
-export function confirmOperator() {
+export function confirmOperator(purpose: OperatorProofPurpose) {
   return mutationOptions({
     mutationFn: async (
       input: z.input<typeof operatorConfirmationInputSchema>,
     ) => {
-      const body = await post("confirm-operator", input);
+      const body = await post(
+        purpose === "setup" ? "confirm-operator" : "confirm-recovery",
+        input,
+      );
       return completed.parse(body);
     },
     onSuccess: (_data, _input, _result, context) => {
       context.client.removeQueries(
-        queryOptions.identity.operatorConfirmation(),
+        queryOptions.identity.operatorConfirmation(purpose),
       );
     },
   });

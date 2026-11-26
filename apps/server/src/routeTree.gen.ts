@@ -35,6 +35,7 @@ import { Route as ProtectedConnectionsSlackAppIndexRouteImport } from './routes/
 import { Route as ProtectedConnectionsSlackLoginIndexRouteImport } from './routes/_protected/connections/slack-login/index'
 import { Route as ProtectedWorkspacesWorkspaceIdIndexRouteImport } from './routes/_protected/workspaces/$workspaceId/index'
 import { Route as ProtectedWorkspacesNewIndexRouteImport } from './routes/_protected/workspaces/new/index'
+import { Route as PublicRecoveryConfirmIndexRouteImport } from './routes/_public/recovery/confirm/index'
 import { Route as PublicSetupConfirmIndexRouteImport } from './routes/_public/setup/confirm/index'
 import { Route as ProtectedAccessGroupsGroupIdRenameIndexRouteImport } from './routes/_protected/access-groups/$groupId/rename/index'
 import { Route as ProtectedConnectionsConnectionIdAuthenticationIndexRouteImport } from './routes/_protected/connections/$connectionId/authentication/index'
@@ -195,6 +196,12 @@ const ProtectedWorkspacesNewIndexRoute =
     path: '/workspaces/new/',
     getParentRoute: () => ProtectedRouteRoute,
   } as any)
+const PublicRecoveryConfirmIndexRoute =
+  PublicRecoveryConfirmIndexRouteImport.update({
+    id: '/recovery/confirm/',
+    path: '/recovery/confirm/',
+    getParentRoute: () => PublicRouteRoute,
+  } as any)
 const PublicSetupConfirmIndexRoute = PublicSetupConfirmIndexRouteImport.update({
   id: '/setup/confirm/',
   path: '/setup/confirm/',
@@ -318,6 +325,7 @@ export interface FileRoutesByFullPath {
   '/connections/slack-login/': typeof ProtectedConnectionsSlackLoginIndexRoute
   '/workspaces/$workspaceId/': typeof ProtectedWorkspacesWorkspaceIdIndexRoute
   '/workspaces/new/': typeof ProtectedWorkspacesNewIndexRoute
+  '/recovery/confirm/': typeof PublicRecoveryConfirmIndexRoute
   '/setup/confirm/': typeof PublicSetupConfirmIndexRoute
   '/connections/$connectionId/tools/$toolId': typeof ProtectedConnectionsConnectionIdToolsToolIdRoute
   '/access-groups/$groupId/rename/': typeof ProtectedAccessGroupsGroupIdRenameIndexRoute
@@ -356,6 +364,7 @@ export interface FileRoutesByTo {
   '/connections/slack-login': typeof ProtectedConnectionsSlackLoginIndexRoute
   '/workspaces/$workspaceId': typeof ProtectedWorkspacesWorkspaceIdIndexRoute
   '/workspaces/new': typeof ProtectedWorkspacesNewIndexRoute
+  '/recovery/confirm': typeof PublicRecoveryConfirmIndexRoute
   '/setup/confirm': typeof PublicSetupConfirmIndexRoute
   '/connections/$connectionId/tools/$toolId': typeof ProtectedConnectionsConnectionIdToolsToolIdRoute
   '/access-groups/$groupId/rename': typeof ProtectedAccessGroupsGroupIdRenameIndexRoute
@@ -401,6 +410,7 @@ export interface FileRoutesById {
   '/_protected/connections/slack-login/': typeof ProtectedConnectionsSlackLoginIndexRoute
   '/_protected/workspaces/$workspaceId/': typeof ProtectedWorkspacesWorkspaceIdIndexRoute
   '/_protected/workspaces/new/': typeof ProtectedWorkspacesNewIndexRoute
+  '/_public/recovery/confirm/': typeof PublicRecoveryConfirmIndexRoute
   '/_public/setup/confirm/': typeof PublicSetupConfirmIndexRoute
   '/_protected/connections/$connectionId/tools/$toolId': typeof ProtectedConnectionsConnectionIdToolsToolIdRoute
   '/_protected/access-groups/$groupId/rename/': typeof ProtectedAccessGroupsGroupIdRenameIndexRoute
@@ -445,6 +455,7 @@ export interface FileRouteTypes {
     | '/connections/slack-login/'
     | '/workspaces/$workspaceId/'
     | '/workspaces/new/'
+    | '/recovery/confirm/'
     | '/setup/confirm/'
     | '/connections/$connectionId/tools/$toolId'
     | '/access-groups/$groupId/rename/'
@@ -483,6 +494,7 @@ export interface FileRouteTypes {
     | '/connections/slack-login'
     | '/workspaces/$workspaceId'
     | '/workspaces/new'
+    | '/recovery/confirm'
     | '/setup/confirm'
     | '/connections/$connectionId/tools/$toolId'
     | '/access-groups/$groupId/rename'
@@ -527,6 +539,7 @@ export interface FileRouteTypes {
     | '/_protected/connections/slack-login/'
     | '/_protected/workspaces/$workspaceId/'
     | '/_protected/workspaces/new/'
+    | '/_public/recovery/confirm/'
     | '/_public/setup/confirm/'
     | '/_protected/connections/$connectionId/tools/$toolId'
     | '/_protected/access-groups/$groupId/rename/'
@@ -734,6 +747,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/workspaces/new/'
       preLoaderRoute: typeof ProtectedWorkspacesNewIndexRouteImport
       parentRoute: typeof ProtectedRouteRoute
+    }
+    '/_public/recovery/confirm/': {
+      id: '/_public/recovery/confirm/'
+      path: '/recovery/confirm'
+      fullPath: '/recovery/confirm/'
+      preLoaderRoute: typeof PublicRecoveryConfirmIndexRouteImport
+      parentRoute: typeof PublicRouteRoute
     }
     '/_public/setup/confirm/': {
       id: '/_public/setup/confirm/'
@@ -1003,6 +1023,7 @@ interface PublicRouteRouteChildren {
   PublicLoginIndexRoute: typeof PublicLoginIndexRoute
   PublicRecoveryIndexRoute: typeof PublicRecoveryIndexRoute
   PublicSetupIndexRoute: typeof PublicSetupIndexRoute
+  PublicRecoveryConfirmIndexRoute: typeof PublicRecoveryConfirmIndexRoute
   PublicSetupConfirmIndexRoute: typeof PublicSetupConfirmIndexRoute
 }
 
@@ -1011,6 +1032,7 @@ const PublicRouteRouteChildren: PublicRouteRouteChildren = {
   PublicLoginIndexRoute: PublicLoginIndexRoute,
   PublicRecoveryIndexRoute: PublicRecoveryIndexRoute,
   PublicSetupIndexRoute: PublicSetupIndexRoute,
+  PublicRecoveryConfirmIndexRoute: PublicRecoveryConfirmIndexRoute,
   PublicSetupConfirmIndexRoute: PublicSetupConfirmIndexRoute,
 }
 

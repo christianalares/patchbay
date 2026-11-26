@@ -61,6 +61,7 @@ async function main() {
   patchbay credential create|list|revoke --profile NAME [--input-stdin] [--id ID] [--output NEW_PRIVATE_FILE] [--json]
   patchbay owner change|logout-all --profile NAME [--input-stdin] [--json]
   patchbay operator setup --data-dir PATH [--output PRIVATE_FILE] [--json]
+  patchbay operator recover --data-dir PATH [--output PRIVATE_FILE] [--json]
   patchbay operator signup --data-dir PATH --public-signup on|off [--json]
   patchbay owner setup [--data-dir PATH] [--identifier EMAIL] [--password-stdin] [--json]
   patchbay owner bootstrap [--data-dir PATH] [--output NEW_PRIVATE_FILE] [--json]
@@ -84,6 +85,9 @@ data directory. Start serve with --origin and set PATCHBAY_GITHUB_CLIENT_ID and
 PATCHBAY_GITHUB_CLIENT_SECRET on the host. Register /api/auth/callback/github
 on that origin in your GitHub OAuth App. Public signup defaults to off. Use
 operator signup with the server stopped to change the setting.
+To replace a linked Installation Operator, stop Patchbay, run operator recover
+against the private data directory, and restart. Open /recovery on the configured
+origin and confirm the replacement GitHub account. Workspace roles are preserved.
 Activity uses the socket IP by default. --activity-trusted-proxies IP,IP (or
 PATCHBAY_ACTIVITY_TRUSTED_PROXIES) trusts X-Forwarded-For only through those
 proxy addresses, for Activity metadata only. Configure proxies to replace or

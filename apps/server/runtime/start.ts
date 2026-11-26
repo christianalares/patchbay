@@ -149,6 +149,8 @@ async function start() {
               "/login",
               "/setup",
               "/setup/confirm",
+              "/recovery",
+              "/recovery/confirm",
               "/workspaces",
             ].includes(path) ||
               /^\/workspaces\/[^/]+$/.test(path)))

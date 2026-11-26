@@ -48,9 +48,13 @@ export function CollaborativeLogin({
               ? "Opening GitHub…"
               : "Sign in with GitHub"}
           </Button>
-          {setupRequired && (
+          {setupRequired ? (
             <Link to="/setup" className="block text-sm underline">
               Claim this installation
+            </Link>
+          ) : (
+            <Link to="/recovery" className="block text-sm underline">
+              Recover Installation Operator access
             </Link>
           )}
         </CardContent>
