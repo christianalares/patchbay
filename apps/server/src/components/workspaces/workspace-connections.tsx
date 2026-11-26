@@ -1,6 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, Outlet } from "@tanstack/react-router";
-import { useContext } from "react";
+import { useContext, useState } from "react";
+import {
+  type ConnectionWorkspace,
+  connectionAccessDenied,
+} from "../../lib/connection-workspace";
 import { alerts } from "../../overlays";
 import { type QueryOutput, queryOptions } from "../../queries";
 import { ConnectionCheck } from "../connections/connection-check";
@@ -85,6 +89,9 @@ export function WorkspaceConnectionLayout({ id }: { id: string }) {
   const scope = useConnectionWorkspace();
   const routes = useConnectionRoutes();
   const query = useQuery(queryOptions.connections.inspect(id, scope));
+  const connection = connectionAccessDenied(query.error)
+    ? undefined
+    : query.data;
 
   return (
     <main className="space-y-6">
@@ -94,19 +101,19 @@ export function WorkspaceConnectionLayout({ id }: { id: string }) {
       >
         ← Connections
       </Link>
-      {query.error ? (
+      {!connection && query.error ? (
         <QueryError
           title="Connection unavailable"
           message={query.error.message}
           onRetry={() => void query.refetch()}
         />
-      ) : query.isPending ? (
+      ) : !connection ? (
         <p role="status">Loading Connection…</p>
       ) : (
         <>
           <div className="space-y-2">
             <ConnectionDestination />
-            <h1 className="text-2xl font-semibold">{query.data.name}</h1>
+            <h1 className="text-2xl font-semibold">{connection.name}</h1>
             <nav
               aria-label="Connection"
               className="flex flex-wrap gap-4 border-b pb-2 text-sm"
@@ -149,6 +156,11 @@ export function WorkspaceConnectionLayout({ id }: { id: string }) {
               )}
             </nav>
           </div>
+          {query.error && (
+            <p role="alert">
+              Refresh failed: {query.error.message} Your draft is retained.
+            </p>
+          )}
           <Outlet />
         </>
       )}
@@ -212,15 +224,33 @@ export function WorkspaceConnectionAuthentication({
 }) {
   const scope = useConnectionWorkspace();
   const query = useQuery(queryOptions.connections.inspect(id, scope));
-  if (query.error || !query.data) {
+  if (connectionAccessDenied(query.error) || !query.data) {
     return null;
   }
-  const connection = query.data;
+  return (
+    <WorkspaceAuthenticationDraft
+      initial={query.data}
+      attemptId={attemptId ?? ""}
+      startFailed={startFailed ?? false}
+    />
+  );
+}
+
+function WorkspaceAuthenticationDraft({
+  initial,
+  attemptId,
+  startFailed,
+}: {
+  initial: QueryOutput["connections"]["inspect"];
+  attemptId: string;
+  startFailed: boolean;
+}) {
+  const [connection] = useState(initial);
   if (connection.credential.type === "oauth") {
     return (
       <UpstreamOAuthManager
-        id={id}
-        attemptId={attemptId ?? ""}
+        id={connection.id}
+        attemptId={attemptId}
         authorizationError={
           startFailed
             ? "Connection saved. Sign-in could not start. Try signing in again."
@@ -236,29 +266,33 @@ export function WorkspaceConnectionAuthentication({
       </p>
     );
   }
-  return (
-    <ConnectionEditor
-      key={connection.revision}
-      connection={connection}
-      tokenOnly
-    />
-  );
+  return <ConnectionEditor connection={connection} tokenOnly />;
 }
 
 export function WorkspaceConnectionSettings({ id }: { id: string }) {
   const scope = useConnectionWorkspace();
   const query = useQuery(queryOptions.connections.inspect(id, scope));
-  if (query.error || !query.data || !scope) {
+  if (connectionAccessDenied(query.error) || !query.data || !scope) {
     return null;
   }
-  const connection = query.data;
+  return <WorkspaceSettingsDraft latest={query.data} scope={scope} />;
+}
+
+function WorkspaceSettingsDraft({
+  latest,
+  scope,
+}: {
+  latest: QueryOutput["connections"]["inspect"];
+  scope: ConnectionWorkspace;
+}) {
+  const [connection] = useState(latest);
   return (
     <div className="space-y-6">
-      <ConnectionEditor key={connection.revision} connection={connection} />
+      <ConnectionEditor connection={connection} />
       <Button
         variant="destructive"
         onClick={() =>
-          alerts.pushModal("removeConnection", { connection, scope })
+          alerts.pushModal("removeConnection", { connection: latest, scope })
         }
       >
         Remove Connection

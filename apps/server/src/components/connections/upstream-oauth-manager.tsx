@@ -5,9 +5,9 @@ import {
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useRef, useState } from "react";
-import { RequestResultError } from "../../lib/request-result";
+import { connectionAccessDenied } from "../../lib/connection-workspace";
 import { mutationOptions } from "../../mutations";
-import { queryOptions } from "../../queries";
+import { type QueryOutput, queryOptions } from "../../queries";
 import { inputValidators } from "../../server-fns";
 import { OAuthAppForm } from "../forms/oauth-app-form";
 import { UpstreamOAuthForm } from "../forms/upstream-oauth-form";
@@ -52,6 +52,10 @@ export function UpstreamOAuthManager({
   const routes = useConnectionRoutes();
   const [formVersion, setFormVersion] = useState(0);
   const installationAppMode = useRef<boolean | null>(null);
+  const draftView = useRef<{
+    connection: QueryOutput["connections"]["inspect"];
+    setup: QueryOutput["connections"]["oauthStatus"];
+  } | null>(null);
   const configurationDraft = useRef<{
     revision: number;
     setupJson: string;
@@ -74,6 +78,7 @@ export function UpstreamOAuthManager({
     onSuccess: async (saved, ...args) => {
       await configureOptions.onSuccess?.(saved, ...args);
       installationAppMode.current = !!saved.appRegistration;
+      draftView.current = null;
       configurationDraft.current = {
         revision: saved.revision,
         setupJson: JSON.stringify(
@@ -98,31 +103,38 @@ export function UpstreamOAuthManager({
   );
   const connection = connectionQuery.data;
   const setup = setupQuery.data;
+  if (!draftView.current && connection && setup) {
+    draftView.current = { connection, setup };
+  }
+  const formConnection = draftView.current?.connection;
+  const formSetup = draftView.current?.setup;
   const callback =
     setup?.callback ??
     guidanceQuery.data?.saved?.callback ??
     guidanceQuery.data?.applied?.callback;
-  const oauthSetup = setup?.configured ? setup.setup : setup?.suggestedSetup;
+  const oauthSetup = formSetup?.configured
+    ? formSetup.setup
+    : formSetup?.suggestedSetup;
   const automaticOAuth =
-    !!connection?.catalog &&
-    canAutomaticallyConfigureOAuth(connection?.adapter, oauthSetup);
+    !!formConnection?.catalog &&
+    canAutomaticallyConfigureOAuth(formConnection?.adapter, oauthSetup);
   const googleApp =
-    connection?.catalog?.applied.origin === "bundled" &&
-    ["gmail", "calendar"].includes(connection.catalog.applied.providerId);
+    formConnection?.catalog?.applied.origin === "bundled" &&
+    ["gmail", "calendar"].includes(formConnection.catalog.applied.providerId);
   const slackApp =
-    !!connection?.catalog &&
+    !!formConnection?.catalog &&
     (oauthSetup?.tokenResponseProfile === "slack-user" ||
       oauthSetup?.tokenResponseProfile === "slack-user-rfc");
   const simpleApp = googleApp || slackApp;
-  const slackWebApi = slackApp && connection?.adapter === "openapi";
+  const slackWebApi = slackApp && formConnection?.adapter === "openapi";
   const appName = slackApp ? "Slack" : "Google";
   if (installationAppMode.current === null && setup) {
     installationAppMode.current = !!setup.appRegistration;
   }
   // A background default change must not unmount an unfinished app form.
   const installationSlackApp =
-    installationAppMode.current && setup?.installationAppSupported
-      ? setup.appRegistration
+    installationAppMode.current && formSetup?.installationAppSupported
+      ? formSetup.appRegistration
       : null;
   const preview = previewQuery.data;
   const pending =
@@ -150,26 +162,19 @@ export function UpstreamOAuthManager({
       setupQuery.error,
       previewQuery.error,
       error,
-    ].find((failure) => {
-      return (
-        failure instanceof RequestResultError &&
-        [
-          "UNAUTHORIZED",
-          "FORBIDDEN",
-          "WORKSPACE_UNAVAILABLE",
-          "CONNECTION_CHANGED",
-        ].includes(failure.code)
-      );
-    });
+    ].find(connectionAccessDenied);
   if (denied) {
+    draftView.current = null;
+    configurationDraft.current = null;
+    installationAppMode.current = null;
     return <p role="alert">{denied.message}</p>;
   }
 
   const defaults = {
     setupJson: JSON.stringify(
-      setup?.configured
-        ? setup.setup
-        : (setup?.suggestedSetup ?? {
+      formSetup?.configured
+        ? formSetup.setup
+        : (formSetup?.suggestedSetup ?? {
             appId: "my-app",
             issuer: "https://issuer.example",
             metadataEndpoint: {
@@ -199,11 +204,11 @@ export function UpstreamOAuthManager({
       2,
     ),
   };
-  if (!configurationDraft.current && connection && setup) {
+  if (!configurationDraft.current && formSetup) {
     configurationDraft.current = {
-      revision: connection.revision,
+      revision: formSetup.revision,
       setupJson: defaults.setupJson,
-      clientId: setup.configured ? (setup.clientId ?? "") : "",
+      clientId: formSetup.configured ? (formSetup.clientId ?? "") : "",
     };
   }
   return (
@@ -224,6 +229,12 @@ export function UpstreamOAuthManager({
                 : "Configure the upstream app, then authorize this Connection in your Owner browser session."}
         </PageDescription>
       </PageHeader>
+      {scope && !attemptId && (
+        <p className="text-sm text-muted-foreground">
+          OAuth endpoints for Workspace Connections must use public HTTPS
+          destinations.
+        </p>
+      )}
       {!connection || !setup ? (
         <p role="status">Loading OAuth setup…</p>
       ) : attemptId ? (

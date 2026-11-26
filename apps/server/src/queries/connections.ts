@@ -2,6 +2,7 @@ import { queryOptions } from "@tanstack/react-query";
 import {
   type ConnectionWorkspace,
   connectionQueryKey,
+  workspaceConnectionMeta,
 } from "../lib/connection-workspace";
 import { unwrapOwnerResult } from "../lib/owner-client";
 import { serverFns } from "../server-fns";
@@ -22,7 +23,7 @@ export function slackCliProfiles() {
 export function list(scope?: ConnectionWorkspace) {
   return queryOptions({
     queryKey: connectionQueryKey(scope),
-    meta: { protected: true },
+    meta: { protected: true, ...workspaceConnectionMeta(scope) },
     retry: false,
     queryFn: async () => {
       const result = await serverFns.connections.list({ data: scope });
@@ -33,7 +34,7 @@ export function list(scope?: ConnectionWorkspace) {
 export function inspect(id: string, scope?: ConnectionWorkspace) {
   return queryOptions({
     queryKey: [...connectionQueryKey(scope), id],
-    meta: { protected: true },
+    meta: { protected: true, ...workspaceConnectionMeta(scope) },
     retry: false,
     queryFn: async () => {
       const result = await serverFns.connections.inspect({
@@ -47,7 +48,7 @@ export function inspect(id: string, scope?: ConnectionWorkspace) {
 export function oauthStatus(id: string, scope?: ConnectionWorkspace) {
   return queryOptions({
     queryKey: [...connectionQueryKey(scope), id, "oauth"],
-    meta: { protected: true },
+    meta: { protected: true, ...workspaceConnectionMeta(scope) },
     retry: false,
     queryFn: async () => {
       const result = await serverFns.connections.oauthStatus({

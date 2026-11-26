@@ -20,6 +20,10 @@ import {
 } from "./upstream-oauth-secret.js";
 
 import { oauthTokenFetch } from "./upstream-oauth-token.js";
+import {
+  assertWorkspaceConnectionNetwork,
+  assertWorkspaceOAuthNetwork,
+} from "./workspace-connection-network.js";
 
 type SavedConnection = typeof connection.$inferSelect;
 export function createUpstreamOAuthCredentials(
@@ -95,6 +99,8 @@ export function createUpstreamOAuthCredentials(
     return work.run(async () => {
       const [error] = await tryCatch(async () => {
         const prior = grant(saved);
+        assertWorkspaceConnectionNetwork(saved.workspaceId, saved);
+        assertWorkspaceOAuthNetwork(saved.workspaceId, prior.prepared.setup);
         if (saved.oauthRefreshPending || !prior.tokens.refresh_token) {
           throw upstreamReconnect();
         }
@@ -248,6 +254,8 @@ export function createUpstreamOAuthCredentials(
       let pending = refreshing.get(lock);
       if (!pending) {
         const prior = grant(saved);
+        assertWorkspaceConnectionNetwork(saved.workspaceId, saved);
+        assertWorkspaceOAuthNetwork(saved.workspaceId, prior.prepared.setup);
         assertUpstreamOAuthOrigin(prior.prepared.origin);
         endpointSettings(prior.prepared.setup.tokenEndpoint, development);
         if (

@@ -10,7 +10,10 @@ import {
   type upstreamOAuthStartSchema,
 } from "@patchbay/contracts";
 import { mutationOptions } from "@tanstack/react-query";
-import type { ConnectionWorkspace } from "../lib/connection-workspace";
+import {
+  type ConnectionWorkspace,
+  workspaceConnectionMeta,
+} from "../lib/connection-workspace";
 import { upstreamOAuthRequest } from "../lib/upstream-oauth-client";
 import { connectionMutations } from "./connection-lifecycle";
 
@@ -77,6 +80,7 @@ export function disconnect(scope?: ConnectionWorkspace) {
 
 export function guidance(scope?: ConnectionWorkspace) {
   return mutationOptions({
+    meta: workspaceConnectionMeta(scope),
     gcTime: 0,
     mutationFn: ({
       id,

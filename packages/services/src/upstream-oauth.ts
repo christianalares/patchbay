@@ -71,6 +71,10 @@ import {
 } from "./upstream-oauth-secret.js";
 
 import { oauthTokenFetch } from "./upstream-oauth-token.js";
+import {
+  assertWorkspaceConnectionNetwork,
+  assertWorkspaceOAuthNetwork,
+} from "./workspace-connection-network.js";
 
 export type UpstreamOwnerAuthority = OwnerAuthority & {
   browser: {
@@ -253,7 +257,8 @@ export function createUpstreamOAuthService(
     ) {
       throw callbackFailed();
     }
-    attemptConnection(authority, saved);
+    const current = attemptConnection(authority, saved);
+    assertWorkspaceConnectionNetwork(current.workspaceId, current);
     return saved;
   }
   function preview(
@@ -398,6 +403,8 @@ export function createUpstreamOAuthService(
     catalogUpdate = false,
   ) {
     assertUpstreamOAuthOrigin(origin);
+    assertWorkspaceConnectionNetwork(saved.workspaceId, saved);
+    assertWorkspaceOAuthNetwork(saved.workspaceId, setup);
     restoreConnectionGate(db, saved.id, "consent");
     const id = saved.id;
     const catalogPin = db
@@ -643,6 +650,10 @@ export function createUpstreamOAuthService(
     assertCurrent: () => void,
     catalogUpdateId?: string,
   ) {
+    assertWorkspaceOAuthNetwork(
+      connectionWorkspaceId(authority),
+      prepared.setup,
+    );
     await validateOAuthEndpoints(prepared.setup, dev, budget());
     const state = randomBytes(32).toString("base64url");
     const flow = randomBytes(32).toString("base64url");
@@ -1038,6 +1049,8 @@ export function createUpstreamOAuthService(
         const saved = selected(authority, id, revision);
         restoreConnectionGate(db, id, "consent");
         const complete = upstreamOAuthSetupSchema.parse(setup);
+        assertWorkspaceConnectionNetwork(saved.workspaceId, saved);
+        assertWorkspaceOAuthNetwork(saved.workspaceId, complete);
         await validateOAuthEndpoints(complete, dev, budget());
         assertConnectionAuthority(authority);
         selected(authority, id, revision);
@@ -1106,6 +1119,10 @@ export function createUpstreamOAuthService(
         const { id } = parsed.data;
         let revision = parsed.data.revision;
         let selectedConnection = selected(authority, id, revision);
+        assertWorkspaceConnectionNetwork(
+          selectedConnection.workspaceId,
+          selectedConnection,
+        );
         restoreConnectionGate(db, id, "consent");
         const pin = db
           .select()
@@ -1262,6 +1279,7 @@ export function createUpstreamOAuthService(
           ),
         );
         const { prepared, codeVerifier } = payload;
+        assertWorkspaceOAuthNetwork(attempt.workspaceId, prepared.setup);
         assertUpstreamOAuthOrigin(origin);
         if (prepared.origin !== origin) {
           throw callbackFailed();
@@ -1408,6 +1426,10 @@ export function createUpstreamOAuthService(
               attemptBinding(attempt),
               attempt.encrypted,
             ),
+          );
+          assertWorkspaceOAuthNetwork(
+            attempt.workspaceId,
+            grant.prepared.setup,
           );
           if (preview(attempt, grant).requiredScopesMissing) {
             throw new OperationError(

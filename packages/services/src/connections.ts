@@ -47,6 +47,7 @@ import { installToolObservation } from "./tool-observations.js";
 import { observedTool } from "./tool-policy.js";
 import { prepareOpenapi } from "./tool-preparation.js";
 import { assertTargetResolvable, validateTarget } from "./upstream-target.js";
+import { assertWorkspaceConnectionNetwork } from "./workspace-connection-network.js";
 
 export function createConnectionService(
   db: BetterSQLite3Database,
@@ -186,6 +187,7 @@ export function createConnectionService(
     }
 
     const settings = parsed.data;
+    assertWorkspaceConnectionNetwork(workspaceId, settings);
     const credential = settings.credential;
     if (
       (settings.adapter === "slack-browser") !==
@@ -663,8 +665,9 @@ export function createConnectionService(
       return work.run(async () => {
         assertConnectionAuthority(authority);
         const workspaceId = connectionWorkspaceId(authority);
-        restoreConnectionGate(db, id, "test");
         let saved = selected(id, workspaceId);
+        assertWorkspaceConnectionNetwork(workspaceId, saved);
+        restoreConnectionGate(db, id, "test");
         if (saved.credentialStatus !== "ready") {
           throw reauthRequired();
         }

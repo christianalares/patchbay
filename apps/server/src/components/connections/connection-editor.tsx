@@ -1,5 +1,6 @@
 import { useMutation } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
+import { connectionAccessDenied } from "../../lib/connection-workspace";
 import { mutationOptions } from "../../mutations";
 import type { QueryOutput } from "../../queries";
 import { inputValidators } from "../../server-fns";
@@ -45,8 +46,10 @@ export function ConnectionEditor({
         name: connection.name,
         providerName: connection.providerName,
         endpoint: connection.endpoint,
-        network: connection.network,
-        allowPlaintextCredentials: connection.allowPlaintextCredentials,
+        network: scope ? "public" : connection.network,
+        allowPlaintextCredentials: scope
+          ? false
+          : connection.allowPlaintextCredentials,
         protocolVersion: connection.protocolVersion,
         credentialType: connection.credential.type,
         headerName: connection.credential.headerName ?? "",
@@ -69,6 +72,9 @@ export function ConnectionEditor({
   const pending =
     createConnectionMutation.isPending || editConnectionMutation.isPending;
   const error = createConnectionMutation.error ?? editConnectionMutation.error;
+  if (scope && error && connectionAccessDenied(error)) {
+    return <p role="alert">{error.message}</p>;
+  }
   const Form = tokenOnly ? ConnectionTokenForm : ConnectionForm;
   return (
     <PageContent>
@@ -99,6 +105,7 @@ export function ConnectionEditor({
         id="connection-editor"
         defaults={defaults}
         simple={simple}
+        allowInternal={!scope}
         pending={pending}
         error={error?.message}
         onSubmit={(input) => {

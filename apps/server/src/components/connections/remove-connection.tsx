@@ -1,9 +1,13 @@
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import type { ConnectionWorkspace } from "../../lib/connection-workspace";
+import { useEffect } from "react";
+import {
+  type ConnectionWorkspace,
+  connectionAccessDenied,
+} from "../../lib/connection-workspace";
 import { mutationOptions } from "../../mutations";
 import { alerts } from "../../overlays";
-import type { QueryOutput } from "../../queries";
+import { type QueryOutput, queryOptions } from "../../queries";
 import {
   AlertDialogAction,
   AlertDialogCancel,
@@ -24,6 +28,37 @@ export function RemoveConnection({
   connection: QueryOutput["connections"]["list"][number];
 }) {
   const navigate = useNavigate();
+  const cache = useQueryClient().getQueryCache();
+  const personalId = scope?.personalId;
+  const workspaceId = scope?.workspaceId;
+  const connectionId = connection.id;
+  useEffect(() => {
+    if (!personalId || !workspaceId) {
+      return;
+    }
+    const inspection = cache.find({
+      ...queryOptions.connections.inspect(connectionId, {
+        personalId,
+        workspaceId,
+      }),
+      exact: true,
+    });
+    if (!inspection || connectionAccessDenied(inspection.state.error)) {
+      alerts.popModal("removeConnection");
+      return;
+    }
+    const unsubscribe = cache.subscribe((event) => {
+      if (
+        event.query === inspection &&
+        (event.type === "removed" ||
+          connectionAccessDenied(event.query.state.error))
+      ) {
+        unsubscribe();
+        alerts.popModal("removeConnection");
+      }
+    });
+    return unsubscribe;
+  }, [cache, connectionId, personalId, workspaceId]);
   const routes = useConnectionRoutes(scope?.workspaceId);
   const removeConnectionMutation = useMutation(
     mutationOptions.connections.remove(scope),

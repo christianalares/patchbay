@@ -2,6 +2,7 @@ import { canAutomaticallyConfigureOAuth } from "@patchbay/contracts";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
+import { workspaceAccessDenied } from "../../lib/connection-workspace";
 import { mutationOptions } from "../../mutations";
 import { type QueryOutput, queryOptions } from "../../queries";
 import {
@@ -63,6 +64,12 @@ export function CatalogCreate({
     create.isPending ||
     start.isPending ||
     (slackWebApi && slackAppQuery.data === undefined);
+  const denied =
+    scope &&
+    [preview.error, create.error, start.error].find(workspaceAccessDenied);
+  if (denied) {
+    return <p role="alert">{denied.message}</p>;
+  }
   return (
     <PageContent>
       <PageHeader>
@@ -195,6 +202,7 @@ export function CatalogCreate({
         <CatalogCreateForm
           id="catalog-create"
           simple={simple}
+          allowInternal={!scope}
           providerName={provider.name}
           authentication={authentication}
           endpoint={setup?.endpoint}

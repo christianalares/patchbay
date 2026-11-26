@@ -1,5 +1,6 @@
 import { workspaceIdSchema } from "@patchbay/contracts";
 import { z } from "zod";
+import { RequestResultError } from "./request-result";
 
 export const connectionWorkspaceSchema = z.strictObject({
   workspaceId: workspaceIdSchema.shape.id,
@@ -17,4 +18,28 @@ export function connectionQueryKey(scope?: ConnectionWorkspace) {
         scope.workspaceId,
       ] as const)
     : (["connections"] as const);
+}
+
+export function workspaceAccessDenied(error: unknown) {
+  return (
+    error instanceof RequestResultError &&
+    [
+      "UNAUTHORIZED",
+      "FORBIDDEN",
+      "WORKSPACE_UNAVAILABLE",
+      "WORKSPACE_SESSION_CHANGED",
+    ].includes(error.code)
+  );
+}
+
+export function connectionAccessDenied(error: unknown) {
+  return (
+    workspaceAccessDenied(error) ||
+    (error instanceof RequestResultError &&
+      error.code === "CONNECTION_UNAVAILABLE")
+  );
+}
+
+export function workspaceConnectionMeta(scope?: ConnectionWorkspace) {
+  return scope ? { workspaceConnection: scope } : {};
 }

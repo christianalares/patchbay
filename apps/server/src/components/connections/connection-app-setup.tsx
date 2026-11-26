@@ -1,7 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { useRef } from "react";
 import type { z } from "zod";
+import { workspaceAccessDenied } from "../../lib/connection-workspace";
 import { type QueryOutput, queryOptions } from "../../queries";
 import { CatalogCreate } from "../catalog/catalog-create";
 import {
@@ -17,8 +18,6 @@ export function ConnectionAppSetup({
   search: z.infer<typeof connectionAppSearch>;
 }) {
   const scope = useConnectionWorkspace();
-  const routes = useConnectionRoutes();
-  const catalog = useQuery(queryOptions.catalog.providerOptions(scope));
   if (
     !scope &&
     search.origin === "bundled" &&
@@ -31,9 +30,36 @@ export function ConnectionAppSetup({
       </main>
     );
   }
-  const provider = catalog.data?.providers.find((item) => {
-    return item.origin === search.origin && item.providerId === search.provider;
-  });
+  return (
+    <AppCreation
+      key={`${search.origin}:${search.provider}:${search.setup}`}
+      search={search}
+    />
+  );
+}
+
+function AppCreation({
+  search,
+}: {
+  search: z.infer<typeof connectionAppSearch>;
+}) {
+  const scope = useConnectionWorkspace();
+  const routes = useConnectionRoutes();
+  const catalog = useQuery(queryOptions.catalog.providerOptions(scope));
+  const draftProvider = useRef<
+    QueryOutput["catalog"]["providerOptions"]["providers"][number] | undefined
+  >(undefined);
+  if (scope && workspaceAccessDenied(catalog.error)) {
+    draftProvider.current = undefined;
+  } else if (!draftProvider.current) {
+    draftProvider.current = catalog.data?.providers.find((item) => {
+      return (
+        item.origin === search.origin && item.providerId === search.provider
+      );
+    });
+  }
+
+  const provider = draftProvider.current;
   return (
     <main className="space-y-6">
       <Link
@@ -42,29 +68,22 @@ export function ConnectionAppSetup({
       >
         ← Choose an app
       </Link>
-      {catalog.error ? (
+      {provider ? (
+        <>
+          {catalog.error && (
+            <p role="alert">
+              Refresh failed: {catalog.error.message} Your draft is retained.
+            </p>
+          )}
+          <CatalogCreate provider={provider} setupId={search.setup} simple />
+        </>
+      ) : catalog.error ? (
         <p role="alert">{catalog.error.message}</p>
       ) : catalog.isPending ? (
         <p role="status">Loading app…</p>
-      ) : provider ? (
-        <Creation
-          key={`${search.origin}:${search.provider}:${search.setup}`}
-          provider={provider}
-          setupId={search.setup}
-        />
       ) : (
         <p role="alert">This app is unavailable. Choose another app.</p>
       )}
     </main>
   );
-}
-function Creation({
-  provider: initial,
-  setupId,
-}: {
-  provider: QueryOutput["catalog"]["providerOptions"]["providers"][number];
-  setupId: string;
-}) {
-  const [provider] = useState(initial);
-  return <CatalogCreate provider={provider} setupId={setupId} simple />;
 }

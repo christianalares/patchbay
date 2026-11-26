@@ -47,6 +47,7 @@ import {
 } from "./restore-repairs.js";
 import { catalogState, connectionCatalog } from "./schema.js";
 import { runBoundedPreparation } from "./tool-preparation.js";
+import { assertWorkspaceConnectionNetwork } from "./workspace-connection-network.js";
 
 function failure(
   code = "CATALOG_UNTRUSTED",
@@ -586,6 +587,10 @@ export function createCatalogService(
       account: selection.account,
       resource: selection.resource,
     };
+    assertWorkspaceConnectionNetwork(
+      connectionWorkspaceId(authority),
+      resolved,
+    );
     return {
       selection,
       resolved,

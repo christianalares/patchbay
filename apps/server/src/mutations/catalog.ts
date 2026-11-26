@@ -18,7 +18,10 @@ import {
 import { tryCatch } from "@patchbay/utils";
 import { mutationOptions } from "@tanstack/react-query";
 import { z } from "zod";
-import type { ConnectionWorkspace } from "../lib/connection-workspace";
+import {
+  type ConnectionWorkspace,
+  workspaceConnectionMeta,
+} from "../lib/connection-workspace";
 import {
   authError,
   OwnerRequestError,
@@ -91,6 +94,7 @@ export function createPreview(scope?: ConnectionWorkspace) {
 }
 export function guidance(scope?: ConnectionWorkspace) {
   return mutationOptions({
+    meta: workspaceConnectionMeta(scope),
     mutationFn: async (input: typeof catalogGuidanceSchema._input) => {
       const result = await serverFns.catalog.guidance({
         headers,

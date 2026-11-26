@@ -25,6 +25,7 @@ export function ConnectionForm({
   id,
   defaults,
   simple = false,
+  allowInternal = true,
   pending,
   error,
   onSubmit,
@@ -32,6 +33,7 @@ export function ConnectionForm({
   id: string;
   defaults: FormInput;
   simple?: boolean;
+  allowInternal?: boolean;
   pending: boolean;
   error: string | undefined;
   onSubmit: (input: FormInput) => void;
@@ -237,53 +239,57 @@ export function ConnectionForm({
                     );
                   }}
                 </form.Field>
-                <form.Field name="network">
-                  {(field) => {
-                    return (
-                      <Field data-invalid={field.state.meta.errors.length > 0}>
-                        <FieldLabel htmlFor={`${id}-network`}>
-                          Network access
-                        </FieldLabel>
-                        <Select
-                          value={field.state.value}
-                          onValueChange={(value) => {
-                            if (value) {
-                              field.handleChange(value);
-                            }
-                          }}
-                          disabled={pending}
+                {allowInternal && (
+                  <form.Field name="network">
+                    {(field) => {
+                      return (
+                        <Field
+                          data-invalid={field.state.meta.errors.length > 0}
                         >
-                          <SelectTrigger
-                            id={`${id}-network`}
-                            className="w-full"
-                            onBlur={field.handleBlur}
-                            aria-invalid={field.state.meta.errors.length > 0}
-                            aria-describedby={`${id}-network-description${field.state.meta.errors.length > 0 ? ` ${id}-network-error` : ""}`}
+                          <FieldLabel htmlFor={`${id}-network`}>
+                            Network access
+                          </FieldLabel>
+                          <Select
+                            value={field.state.value}
+                            onValueChange={(value) => {
+                              if (value) {
+                                field.handleChange(value);
+                              }
+                            }}
+                            disabled={pending}
                           >
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="public">
-                              Public target
-                            </SelectItem>
-                            <SelectItem value="internal">
-                              Internal target
-                            </SelectItem>
-                          </SelectContent>
-                        </Select>
-                        <FieldError
-                          id={`${id}-network-error`}
-                          errors={field.state.meta.errors}
-                        />
-                        <FieldDescription id={`${id}-network-description`}>
-                          Internal access permits this endpoint to reach private
-                          and loopback addresses. Metadata and link-local
-                          destinations remain blocked.
-                        </FieldDescription>
-                      </Field>
-                    );
-                  }}
-                </form.Field>
+                            <SelectTrigger
+                              id={`${id}-network`}
+                              className="w-full"
+                              onBlur={field.handleBlur}
+                              aria-invalid={field.state.meta.errors.length > 0}
+                              aria-describedby={`${id}-network-description${field.state.meta.errors.length > 0 ? ` ${id}-network-error` : ""}`}
+                            >
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="public">
+                                Public target
+                              </SelectItem>
+                              <SelectItem value="internal">
+                                Internal target
+                              </SelectItem>
+                            </SelectContent>
+                          </Select>
+                          <FieldError
+                            id={`${id}-network-error`}
+                            errors={field.state.meta.errors}
+                          />
+                          <FieldDescription id={`${id}-network-description`}>
+                            Internal access permits this endpoint to reach
+                            private and loopback addresses. Metadata and
+                            link-local destinations remain blocked.
+                          </FieldDescription>
+                        </Field>
+                      );
+                    }}
+                  </form.Field>
+                )}
               </details>
               <form.Field name="credentialType">
                 {(field) => {
@@ -411,6 +417,7 @@ export function ConnectionForm({
                       <form.Subscribe
                         selector={(state) => {
                           return (
+                            allowInternal &&
                             state.values.network === "internal" &&
                             state.values.endpoint.startsWith("http:")
                           );

@@ -1,5 +1,8 @@
 import type { MutationFunctionContext } from "@tanstack/react-query";
-import type { ConnectionWorkspace } from "../lib/connection-workspace";
+import {
+  type ConnectionWorkspace,
+  workspaceConnectionMeta,
+} from "../lib/connection-workspace";
 import { queryOptions } from "../queries";
 
 export const connectionMutationDefaults = {
@@ -27,6 +30,7 @@ export function connectionMutations(scope?: ConnectionWorkspace) {
   }
   return {
     gcTime: 0,
+    meta: workspaceConnectionMeta(scope),
     onSuccess: async (
       _data: unknown,
       _input: unknown,

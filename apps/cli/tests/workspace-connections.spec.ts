@@ -1,6 +1,10 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  publicOAuthSetup,
+  upstreamOAuthSetupSchema,
+} from "@patchbay/contracts";
 import type { APIRequestContext, Page } from "@playwright/test";
 import { friend, githubFixture } from "./github-fixture.js";
 import { type createInstallation, expect, test } from "./installation.js";
@@ -217,6 +221,32 @@ test("provider Connections retain their Personal and Shared Workspace and author
       otherTab.getByRole("heading", { name: "Notion", exact: true }),
     ).toBeVisible();
 
+    const staleContext = await browser.newContext({
+      storageState: await context.storageState(),
+    });
+    try {
+      const stale = await staleContext.newPage();
+      await stale.goto(studioConnection);
+      await stale.getByRole("link", { name: "Settings", exact: true }).click();
+      await stale.getByRole("button", { name: "Remove Connection" }).click();
+      await expect(
+        stale.getByRole("alertdialog").getByText("Remove Studio Notion?"),
+      ).toBeVisible();
+      await staleContext.clearCookies();
+      await staleContext.addCookies(await outsiderContext.cookies(url));
+      await stale.getByRole("button", { name: "Confirm removal" }).click();
+      await expect(stale.getByRole("alertdialog")).toHaveCount(0);
+      await expect(
+        stale.getByRole("heading", { name: "Workspace not found" }),
+      ).toBeVisible();
+      await expect(
+        stale.getByText("Studio Notion", { exact: true }),
+      ).toHaveCount(0);
+      expect((await context.request.get(studioEndpoint)).ok()).toBe(true);
+    } finally {
+      await staleContext.close();
+    }
+
     await page.getByRole("link", { name: "Settings", exact: true }).click();
     await page.getByRole("button", { name: "Remove Connection" }).click();
     await page.getByRole("button", { name: "Confirm removal" }).click();
@@ -256,6 +286,233 @@ test("provider Connections retain their Personal and Shared Workspace and author
       .toEqual([account]);
   }
 });
+
+test("Workspace managers cannot approve private Connection or OAuth destinations", async ({
+  installation,
+  context,
+  page,
+}) => {
+  const upstream = await upstreamOAuthFixture(true);
+  try {
+    await openPersonalWorkspace(installation, page, ["--dev-upstream-oauth"]);
+    const workspace = new URL(page.url()).pathname;
+    const endpoint = `${installation.url}/api${workspace}/connections`;
+    const headers = browserHeaders(installation.url);
+    const rejected = await context.request.post(endpoint, {
+      headers,
+      data: connectionInput(upstream.resource.endpoint, "internal"),
+    });
+    expect(rejected.status()).toBe(403);
+    const literalDenied = await context.request.post(endpoint, {
+      headers,
+      data: connectionInput(upstream.resource.endpoint, "public"),
+    });
+    expect(literalDenied.status()).toBe(400);
+
+    const created = await context.request.post(endpoint, {
+      headers,
+      data: connectionInput("https://provider.example.test/mcp", "public"),
+    });
+    expect(created.status()).toBe(201);
+    const { id, revision } = await created.json();
+    const detail = `${endpoint}/${id}`;
+    const edited = await context.request.patch(detail, {
+      headers,
+      data: {
+        ...connectionInput(upstream.resource.endpoint, "internal"),
+        revision,
+      },
+    });
+    expect(edited.status()).toBe(403);
+    const setup = upstreamOAuthSetupSchema.parse(upstream.setup());
+    const publicSetup = publicOAuthSetup(setup);
+    for (const [operation, input] of [
+      ["guidance", publicSetup],
+      ["setup", setup],
+    ] as const) {
+      const denied = await context.request.post(
+        `${detail}/oauth/${operation}`,
+        {
+          headers,
+          data: { revision, setup: input },
+        },
+      );
+      const failure = await denied.json();
+      expect(denied.status(), JSON.stringify(failure)).toBe(403);
+      expect(failure).toMatchObject({
+        error: { code: "WORKSPACE_NETWORK_FORBIDDEN" },
+      });
+    }
+    expect(upstream.traffic).toEqual([]);
+    expect(upstream.resource.calls).toEqual([]);
+
+    await page.goto(
+      `${installation.url}${workspace}/connections/${id}/settings`,
+    );
+    await expect(page.getByLabel("Connection name")).toBeVisible();
+    await expect(page.getByLabel("Network access")).toHaveCount(0);
+  } finally {
+    await upstream.close();
+  }
+});
+
+test("Connection Settings and OAuth keep drafts through refetch and reject stale revisions", async ({
+  installation,
+  context,
+  page,
+}) => {
+  await openPersonalWorkspace(installation, page);
+  const workspace = new URL(page.url()).pathname;
+  const endpoint = `${installation.url}/api${workspace}/connections`;
+  const created = await context.request.post(endpoint, {
+    headers: browserHeaders(installation.url),
+    data: connectionInput("https://provider.example.test/mcp", "public"),
+  });
+  expect(created.status()).toBe(201);
+  const { id } = await created.json();
+  const settingsUrl = `${installation.url}${workspace}/connections/${id}/settings`;
+  const second = await context.newPage();
+  await second.goto(settingsUrl);
+  await expect(second.getByLabel("Connection name")).toBeVisible();
+  await page.goto(settingsUrl);
+  const draft = page.getByLabel("Connection name");
+  await draft.fill("Unfinished draft");
+
+  await second.getByLabel("Connection name").fill("Saved in second tab");
+  await second.getByRole("button", { name: "Save Connection" }).click();
+  await expect(
+    second.getByRole("heading", { name: "Saved in second tab" }),
+  ).toBeVisible();
+
+  const inspectRequest = (url: URL) =>
+    url.pathname.startsWith("/_serverFn/") &&
+    decodeURIComponent(url.search).includes(id);
+  await page.route(inspectRequest, (route) => route.abort());
+  await refreshVisibleQueries(page);
+  await expect(
+    page.getByRole("alert").filter({ hasText: "Your draft is retained" }),
+  ).toBeVisible();
+  await expect(draft).toHaveValue("Unfinished draft");
+
+  await page.unroute(inspectRequest);
+  await expect(async () => {
+    await refreshVisibleQueries(page);
+    await expect(
+      page.getByRole("heading", { name: "Saved in second tab" }),
+    ).toBeVisible({ timeout: 1_000 });
+  }).toPass({ timeout: 5_000 });
+  await expect(draft).toHaveValue("Unfinished draft");
+
+  await page.getByRole("button", { name: "Save Connection" }).click();
+  await expect(
+    page.getByRole("alert").filter({ hasText: "The Connection changed" }),
+  ).toBeVisible();
+  await expect(draft).toHaveValue("Unfinished draft");
+  const live = await context.request.get(`${endpoint}/${id}`);
+  expect(await live.json()).toMatchObject({ name: "Saved in second tab" });
+
+  await page.getByRole("link", { name: "Authentication", exact: true }).click();
+  const oauthDraft = page.getByLabel("OAuth app setup JSON");
+  await expect(oauthDraft).toBeVisible();
+  const original = await oauthDraft.inputValue();
+  const draftJson = JSON.stringify({
+    ...JSON.parse(original),
+    appId: "unfinished-draft-app",
+    issuer: "https://127.0.0.1",
+  });
+  await oauthDraft.fill(draftJson);
+
+  await second.getByRole("link", { name: "Settings", exact: true }).click();
+  await second.getByLabel("Connection name").fill("Updated again");
+  await second.getByRole("button", { name: "Save Connection" }).click();
+  await expect(
+    second.getByRole("heading", { name: "Updated again" }),
+  ).toBeVisible();
+  await expect(async () => {
+    await refreshVisibleQueries(page);
+    await expect(
+      page.getByRole("heading", { name: "Updated again", exact: true }),
+    ).toBeVisible({ timeout: 1_000 });
+  }).toPass({ timeout: 5_000 });
+
+  await page
+    .getByRole("button", { name: "Save app setup", exact: true })
+    .click();
+  await expect(
+    page
+      .getByRole("alert")
+      .filter({ hasText: "Refresh this OAuth Connection" })
+      .first(),
+  ).toBeVisible();
+  await expect(oauthDraft).toHaveValue(draftJson);
+});
+
+function browserHeaders(origin: string) {
+  return {
+    Origin: origin,
+    "Content-Type": "application/json",
+    "X-Patchbay-Request": "1",
+  };
+}
+
+function connectionInput(endpoint: string, network: "public" | "internal") {
+  return {
+    name: "Fixture Connection",
+    providerName: "Fixture",
+    endpoint,
+    network,
+    allowPlaintextCredentials: network === "internal",
+    protocolVersion: "2025-03-26",
+    credential: { type: "oauth" },
+  };
+}
+
+async function refreshVisibleQueries(page: Page) {
+  await page.bringToFront();
+  await page.evaluate(() =>
+    window.dispatchEvent(new Event("visibilitychange")),
+  );
+}
+
+async function openPersonalWorkspace(
+  installation: Awaited<ReturnType<typeof createInstallation>>,
+  page: Page,
+  options: string[] = [],
+) {
+  const code = await prepareCollaborativeInstallation(installation);
+  const github = await githubFixture(installation.url);
+  try {
+    await github.intercept(page.context());
+    const server = installation.launch(
+      [
+        "serve",
+        "--data-dir",
+        installation.dataDir,
+        "--port",
+        String(installation.port),
+        "--origin",
+        installation.url,
+        ...options,
+      ],
+      false,
+      undefined,
+      github.environment,
+    );
+    await server.ready();
+    await page.goto(`${installation.url}/setup`);
+    await page.getByLabel("Setup code").fill(code);
+    await page.getByRole("button", { name: "Continue with GitHub" }).click();
+    await page.waitForURL("**/setup/confirm", { waitUntil: "load" });
+    await page
+      .getByRole("button", { name: "Confirm Installation Operator" })
+      .click();
+    await expect(
+      page.getByRole("heading", { name: "Personal Workspace" }),
+    ).toBeVisible();
+  } finally {
+    await github.close();
+  }
+}
 
 async function prepareCollaborativeInstallation(
   installation: Awaited<ReturnType<typeof createInstallation>>,
