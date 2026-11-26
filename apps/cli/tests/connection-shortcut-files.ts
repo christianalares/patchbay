@@ -37,6 +37,7 @@ import {
   type EndpointSetup,
   groupResource,
   isHarnessEndpoint,
+  isStaleRevision,
   readBundle,
   readShortcutInventory,
 } from "./connection-shortcut-endpoints.js";
@@ -97,8 +98,11 @@ type Action = z.infer<typeof actionSchema>;
 type FileAction = Extract<Action, { kind: "file" }>;
 type Journal = z.infer<typeof journalSchema>;
 type Client = ReturnType<typeof shortcutClient>;
+type Inventory = Awaited<ReturnType<typeof readShortcutInventory>>;
+type StaleBundle = { identity: string; name: string; error: Error };
 const activeRoots = new Set<string>();
 const unexpected = Symbol("non-managed path");
+const settingsLocation = "~/.config/patchbay/settings.md";
 type Transition =
   | "directory-claimed"
   | "file-staged"
@@ -214,21 +218,62 @@ function json(value: unknown) {
   return `${JSON.stringify(value, null, 2)}\n`;
 }
 
-function settingsDocument(skills: Preferences) {
-  return `---\nskills: ${JSON.stringify(skills)}\n---\n`;
+function settingsFrontmatter(document: string) {
+  const opening = /^(?:\uFEFF)?---(\r?\n)/.exec(document);
+  if (!opening) {
+    return undefined;
+  }
+  const rest = document.slice(opening[0].length);
+  const closing = /^---(?:\r?\n|$)/m.exec(rest);
+  if (!closing) {
+    return undefined;
+  }
+  return {
+    body: rest.slice(0, closing.index),
+    closingOffset: opening[0].length + closing.index,
+    lineEnding: opening[1],
+  };
+}
+
+function settingsDocument(skills: Preferences, existing: string) {
+  const frontmatter = settingsFrontmatter(existing);
+  const mapping = `skills: ${JSON.stringify(skills)}`;
+  if (frontmatter) {
+    const { closingOffset, lineEnding } = frontmatter;
+    return (
+      existing.slice(0, closingOffset) +
+      mapping +
+      lineEnding +
+      existing.slice(closingOffset)
+    );
+  }
+  const start = existing.startsWith("\uFEFF") ? 1 : 0;
+  return `${existing.slice(0, start)}---\n${mapping}\n---\n${existing.slice(start)}`;
 }
 
 // The fixture accepts the published block mapping and its own YAML flow form.
 // It reads only the skills mapping and leaves the document bytes in place.
-function readPreferences(document: string): Preferences {
-  const frontmatter = document.match(/^---\n([\s\S]*?)\n---(?:\n|$)/)?.[1];
-  const flow = frontmatter?.match(/^skills: (\{.*\})$/m)?.[1];
-  if (flow) {
-    return preferencesSchema.parse(JSON.parse(flow));
+function readPreferences(document: string): Preferences | undefined {
+  const frontmatter = settingsFrontmatter(document)?.body.replaceAll(
+    "\r\n",
+    "\n",
+  );
+  const mapping = /^(?:skills|"skills"|'skills')[ \t]*:[ \t]*(.*)$/m.exec(
+    frontmatter ?? "",
+  );
+  if (!mapping) {
+    return undefined;
   }
-  const block = frontmatter?.match(
-    /^skills:[ \t]*\n((?: {2}[^\n]*(?:\n|$))+)/m,
-  )?.[1];
+  const value = mapping[1];
+  if (value?.startsWith("{")) {
+    return preferencesSchema.parse(JSON.parse(value));
+  }
+  const block =
+    value === ""
+      ? frontmatter
+          ?.slice(mapping.index + mapping[0].length)
+          .match(/^\n((?: {2}[^\n]*\n)+)/)?.[1]
+      : undefined;
   if (!block) {
     throw new Error("Fixture settings require a version 1 skills mapping");
   }
@@ -542,7 +587,7 @@ function validateManifest(manifest: Manifest, preferences: Preferences) {
   }
 }
 
-function verifyJournal(
+async function verifyJournal(
   journal: Journal,
   stored: Manifest | null,
   preferences: Preferences,
@@ -559,12 +604,34 @@ function verifyJournal(
     throw new Error("The manifest changed while an update was pending");
   }
 
-  const before = paths(previousManifest?.installed[identity]);
-  const after = paths(nextManifest.installed[identity]);
+  const previous = previousManifest?.installed ?? {};
+  const next = nextManifest.installed;
+  const otherIdentities = new Set([
+    ...Object.keys(previous),
+    ...Object.keys(next),
+  ]);
+  otherIdentities.delete(identity);
+  const occupied = new Set<string>();
+  for (const other of otherIdentities) {
+    if (!unchanged(previous[other], next[other])) {
+      throw new Error(
+        `Pending update changes unrelated ownership for ${other}`,
+      );
+    }
+    for (const path of paths(previous[other]).keys()) {
+      occupied.add(path);
+    }
+  }
+
+  const before = paths(previous[identity]);
+  const after = paths(next[identity]);
+  const journaled = new Set<string>();
   for (const action of actions) {
     const prior = before.get(action.path);
     const next = after.get(action.path);
     if (
+      journaled.has(action.path) ||
+      occupied.has(action.path) ||
       action.kind !== (prior?.kind ?? next?.kind) ||
       (action.before !== null && action.before !== prior?.state) ||
       action.after !== (next?.state ?? null)
@@ -583,6 +650,29 @@ function verifyJournal(
             ))))
     ) {
       throw new Error(`Invalid pending ownership for ${action.path}`);
+    }
+    journaled.add(action.path);
+  }
+
+  for (const path of new Set([...before.keys(), ...after.keys()])) {
+    if (journaled.has(path)) {
+      continue;
+    }
+    const prior = before.get(path);
+    const next = after.get(path);
+    if (occupied.has(path) || (next && !unchanged(prior, next))) {
+      throw new Error(`Missing pending ownership action for ${path}`);
+    }
+    const expected = next?.state ?? null;
+    if ((prior?.kind ?? next?.kind) === "link") {
+      if ((await inspectLink(path)) !== expected) {
+        throw pathChanged(path);
+      }
+    } else {
+      const observed = await inspectBundle(path);
+      if (observed === unexpected || (observed?.digest ?? null) !== expected) {
+        throw pathChanged(path);
+      }
     }
   }
 }
@@ -627,17 +717,13 @@ export function filesystemShortcutClient(
   choices: Pick<Preferences, "setup" | "directory" | "symlinkDirectories">,
 ) {
   return async function sync(prompt: string, observe?: ObserveTransition) {
-    const { protocols, unavailable, reconcile } = await readShortcutInventory(
-      setup,
-      prompt,
-    );
     const report = {
       installed: [] as string[],
       updated: [] as string[],
       removed: [] as string[],
       conflicts: [] as string[],
       bundleFailures: [] as string[],
-      unavailable,
+      unavailable: [] as { endpoint: string; detail: string }[],
       unverifiedRemovals: [] as string[],
     };
     function reportChange(
@@ -651,31 +737,19 @@ export function filesystemShortcutClient(
       }
     }
 
-    const [protocol] = protocols;
-    if (!protocol) {
-      return report;
-    }
     const home = await realpath(homePath);
-    const settingsPath = containedPath(home, protocol.settingsPath);
-    if (
-      protocols.some((protocol) => {
-        return (
-          protocol.settingsPath !== "~/.config/patchbay/settings.md" ||
-          protocol.manifestName !== ".patchbay-shortcuts.json" ||
-          protocol.journalName !== ".patchbay-shortcuts.pending.json"
-        );
-      })
-    ) {
-      throw new Error("Unexpected advertised local state paths");
-    }
+    const settingsPath = containedPath(home, settingsLocation);
     const settingsDirectory = await containedDirectory(
       home,
       dirname(settingsPath),
     );
     const settingsBytes = await readRegular(settingsPath);
-    const saved = settingsBytes
-      ? readPreferences(settingsBytes.toString())
-      : undefined;
+    const settings = settingsBytes
+      ? new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
+          settingsBytes,
+        )
+      : "";
+    const saved = readPreferences(settings);
     if (saved && saved.setup !== choices.setup) {
       throw new Error("The destination belongs to another setup");
     }
@@ -697,7 +771,31 @@ export function filesystemShortcutClient(
       throw new Error("This destination already has a sync in progress");
     }
     activeRoots.add(directory);
-    try {
+    async function reconcileInventory(
+      { protocols, unavailable, reconcile }: Inventory,
+      retry?: { retained: Manifest["endpoints"]; stale: StaleBundle },
+    ): Promise<typeof report> {
+      report.unavailable = unavailable;
+      const [protocol] = protocols;
+      if (!protocol) {
+        if (retry) {
+          report.bundleFailures.push(
+            `${retry.stale.name}: ${retry.stale.error.message}`,
+          );
+        }
+        return report;
+      }
+      if (
+        protocols.some((protocol) => {
+          return (
+            protocol.settingsPath !== settingsLocation ||
+            protocol.manifestName !== ".patchbay-shortcuts.json" ||
+            protocol.journalName !== ".patchbay-shortcuts.pending.json"
+          );
+        })
+      ) {
+        throw new Error("Unexpected advertised local state paths");
+      }
       const manifestPath = join(directory, protocol.manifestName);
       const journalPath = join(directory, protocol.journalName);
       const manifestBytes = await readRegular(manifestPath);
@@ -707,17 +805,19 @@ export function filesystemShortcutClient(
       if (stored) {
         validateManifest(stored, preferences);
       }
-      for (const root of [directory, ...symlinkDirectories]) {
-        await mkdir(root, { recursive: true });
-      }
-      if (!settingsBytes) {
-        await mkdir(settingsDirectory, { recursive: true });
-        await publish(settingsPath, settingsDocument(preferences), false);
-      }
 
       const { latest, desired, catalogConflicts, unverifiedRemovals } =
-        reconcile(stored?.endpoints ?? {});
+        reconcile(retry?.retained ?? stored?.endpoints ?? {});
       report.unverifiedRemovals = unverifiedRemovals;
+      async function relist(stale: StaleBundle) {
+        const refreshed = await readShortcutInventory(setup, prompt);
+        return reconcileInventory(refreshed, { retained: latest, stale });
+      }
+      if (retry && desired.get(retry.stale.identity)?.sources.length === 0) {
+        report.bundleFailures.push(
+          `${retry.stale.name}: ${retry.stale.error.message}`,
+        );
+      }
 
       async function commit(nextManifest: Manifest) {
         if (!unchanged(stored, nextManifest)) {
@@ -781,38 +881,111 @@ export function filesystemShortcutClient(
       }
 
       const pending = await readRegular(journalPath);
-      if (pending) {
-        let recorded = pending.toString();
-        const [recoveryError, recovery] = await tryCatch(async () => {
-          const journal = journalSchema.parse(JSON.parse(recorded));
-          verifyJournal(journal, stored, preferences);
-          const actions = await incompleteActions(journal.actions);
-          const alreadyPublished =
-            unchanged(stored, journal.nextManifest) && actions.length === 0;
-          if (alreadyPublished) {
-            return { journal, actions, alreadyPublished, content: undefined };
-          }
+      let recorded = pending?.toString();
+      const [recoveryError, recovery] = await tryCatch(async () => {
+        if (recorded === undefined) {
+          return undefined;
+        }
+        const journal = journalSchema.parse(JSON.parse(recorded));
+        await verifyJournal(journal, stored, preferences);
+        const actions = await incompleteActions(journal.actions);
+        const alreadyPublished =
+          unchanged(stored, journal.nextManifest) && actions.length === 0;
+        if (alreadyPublished) {
+          return {
+            journal,
+            actions,
+            alreadyPublished,
+            contribution: undefined,
+          };
+        }
+        if (!unchanged(stored, journal.previousManifest)) {
+          throw new Error(
+            "The published manifest does not match the pending path after-states",
+          );
+        }
 
-          const contribution = desired.get(journal.identity);
-          const expected = journal.nextManifest.installed[journal.identity];
-          if (
-            catalogConflicts.has(journal.identity) ||
-            (contribution && contribution.sources.length === 0) ||
-            expected?.name !== contribution?.entry.name ||
-            expected?.revision !== contribution?.entry.revision
-          ) {
-            throw new Error(
-              "A fresh catalog does not support the pending update",
-            );
+        const contribution = desired.get(journal.identity);
+        const expected = journal.nextManifest.installed[journal.identity];
+        if (
+          catalogConflicts.has(journal.identity) ||
+          (contribution && contribution.sources.length === 0) ||
+          expected?.name !== contribution?.entry.name ||
+          expected?.revision !== contribution?.entry.revision
+        ) {
+          throw new Error(
+            "A fresh catalog does not support the pending update",
+          );
+        }
+        return { journal, actions, alreadyPublished, contribution };
+      });
+      if (recoveryError) {
+        report.conflicts.push(`${journalPath}: ${recoveryError.message}`);
+        return report;
+      }
+
+      // Verify bundle revisions while the snapshot can still be discarded
+      // without applying any local changes.
+      let recoveryContent: string | undefined;
+      if (recovery?.contribution) {
+        const { contribution, journal } = recovery;
+        const [error, content] = await tryCatch(() => readBundle(contribution));
+        if (error) {
+          const { name } = contribution.entry;
+          if (!retry && isStaleRevision(error)) {
+            return relist({ identity: journal.identity, name, error });
           }
-          const content = await bundleForActions(actions, contribution);
-          return { journal, actions, alreadyPublished, content };
-        });
-        if (recoveryError) {
-          report.conflicts.push(`${journalPath}: ${recoveryError.message}`);
+          report.bundleFailures.push(`${name}: ${error.message}`);
+          report.conflicts.push(`${journalPath}: ${error.message}`);
           return report;
         }
-        const { journal, actions, content, alreadyPublished } = recovery;
+        recoveryContent = content;
+      }
+      const planned = recovery?.journal.nextManifest ?? stored;
+      const bundles = new Map<
+        string,
+        Awaited<ReturnType<typeof readCandidateBundle>>
+      >();
+      for (const [identity, contribution] of desired) {
+        if (
+          catalogConflicts.has(identity) ||
+          contribution.sources.length === 0 ||
+          (recovery?.contribution && identity === recovery.journal.identity)
+        ) {
+          continue;
+        }
+        const previous = planned?.installed[identity];
+        const bundle = await readCandidateBundle(previous, contribution);
+        const [error] = bundle;
+        if (error && !retry && isStaleRevision(error)) {
+          return relist({ identity, name: contribution.entry.name, error });
+        }
+        bundles.set(identity, bundle);
+      }
+
+      if (!saved) {
+        await mkdir(settingsDirectory, { recursive: true });
+        await publish(
+          settingsPath,
+          settingsDocument(preferences, settings),
+          settingsBytes !== undefined,
+          async () => {
+            const current = await readRegular(settingsPath);
+            const matches = settingsBytes
+              ? current?.equals(settingsBytes)
+              : current === undefined;
+            if (!matches) {
+              throw new Error("The settings changed before publication");
+            }
+          },
+        );
+      }
+      for (const root of [directory, ...symlinkDirectories]) {
+        await mkdir(root, { recursive: true });
+      }
+
+      if (recovery && recorded !== undefined) {
+        const { journal, actions, alreadyPublished } = recovery;
         if (!alreadyPublished) {
           if (
             unchanged(stored, journal.previousManifest) &&
@@ -824,7 +997,7 @@ export function filesystemShortcutClient(
             await replaceJournal(recorded, refreshed);
             recorded = refreshed;
           }
-          await applyActions(journal, actions, content, recorded);
+          await applyActions(journal, actions, recoveryContent, recorded);
           await commit(journal.nextManifest);
         }
         await unlink(journalPath);
@@ -882,11 +1055,16 @@ export function filesystemShortcutClient(
           continue;
         }
 
-        const [bundleError, content] = await tryCatch(() => {
-          return bundleForActions(actions, contribution);
-        });
-        if (bundleError) {
-          report.bundleFailures.push(`${entry?.name}: ${bundleError.message}`);
+        const [bundleError, content] = bundles.get(identity) ?? [];
+        if (
+          actions.some(
+            (action) => action.kind === "file" && action.after !== null,
+          ) &&
+          !content
+        ) {
+          report.bundleFailures.push(
+            `${entry?.name}: ${bundleError?.message ?? "The file changed after bundle verification"}`,
+          );
           continue;
         }
 
@@ -899,7 +1077,7 @@ export function filesystemShortcutClient(
         };
         const recorded = json(journal);
         await publish(journalPath, recorded, false);
-        await applyActions(journal, actions, content, recorded);
+        await applyActions(journal, actions, content ?? undefined, recorded);
         await commit(nextManifest);
         const lastAction = actions.at(-1);
         if (lastAction) {
@@ -910,6 +1088,12 @@ export function filesystemShortcutClient(
       }
       await commit({ ...(stored ?? initial), endpoints: latest });
       return report;
+    }
+
+    try {
+      return await reconcileInventory(
+        await readShortcutInventory(setup, prompt),
+      );
     } finally {
       activeRoots.delete(directory);
     }
@@ -927,14 +1111,16 @@ async function incompleteActions(actions: Action[]) {
   return incomplete;
 }
 
-async function bundleForActions(
-  actions: Action[],
-  contribution: Contribution | undefined,
+async function readCandidateBundle(
+  previous: Installed | undefined,
+  contribution: Contribution,
 ) {
-  if (
-    contribution &&
-    actions.some((action) => action.kind === "file" && action.after !== null)
-  ) {
-    return readBundle(contribution);
+  const { name, revision } = contribution.entry;
+  if (previous?.name === name && previous.revision === revision) {
+    // An existing owned file is either unchanged or a local conflict.
+    if ((await inspectBundle(previous.path)) !== null) {
+      return [null, undefined] as const;
+    }
   }
+  return tryCatch(() => readBundle(contribution));
 }

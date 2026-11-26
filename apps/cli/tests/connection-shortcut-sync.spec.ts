@@ -619,6 +619,86 @@ test("partial inventory, offline and unbound endpoints preserve contributions wh
   ).toEqual(["pbc-cloudflare-acme"]);
 });
 
+test("newly bound aliases retain all saved catalogs until their URL supplies a complete catalog", async ({
+  installation,
+  journey,
+  page,
+}) => {
+  const { app, client, group, owner } = journey;
+  const personal = await app.group("Personal");
+  const token = await client.enroll(page, group.resource, group.password);
+  const personalToken = await client.enroll(
+    page,
+    personal.resource,
+    personal.password,
+  );
+  const personalClient = shortcutClient(
+    personal.resource,
+    personalToken.access_token,
+  );
+  const canonical = shortcutClient(group.resource, token.access_token);
+  const alias = (key: string, resourceVerified: boolean) =>
+    shortcutClient(
+      group.resource,
+      resourceVerified ? "signed-out" : token.access_token,
+      { server: { key, resourceVerified } },
+    );
+  const first = alias("first-work-alias", false);
+  const second = alias("second-work-alias", false);
+  const local = await clientHome(installation);
+  const urls = [group.resource, personal.resource];
+  const sync = (clients: (typeof canonical)[]) =>
+    filesystemShortcutClient(
+      local.home,
+      {
+        clients: [...clients, personalClient],
+        inventory: { complete: true, urls },
+      },
+      {
+        setup,
+        directory: local.directory,
+        symlinkDirectories: [local.links],
+      },
+    )(syncPrompt);
+
+  const original = await connection(journey, "Original Work");
+  expect((await sync([canonical])).installed).toEqual(["pbc-original-work"]);
+  await changeGrant(owner, group.id, original.id);
+  const firstOnly = await connection(journey, "First Alias Work");
+  expect((await sync([first])).installed).toEqual(["pbc-first-alias-work"]);
+  await changeGrant(owner, group.id, firstOnly.id);
+  await connection(journey, "Second Alias Work");
+  expect((await sync([second])).installed).toEqual(["pbc-second-alias-work"]);
+  const before = await snapshot(local.home);
+
+  const unavailable = await sync([
+    alias("first-work-alias", true),
+    alias("second-work-alias", true),
+  ]);
+  expect(unavailable).toMatchObject({
+    removed: [],
+    unavailable: [{ endpoint: group.resource }],
+  });
+  expect(await snapshot(local.home)).toEqual(before);
+
+  const refreshed = await sync([
+    canonical,
+    alias("first-work-alias", true),
+    alias("second-work-alias", true),
+  ]);
+  expect(refreshed.removed.sort()).toEqual([
+    "pbc-first-alias-work",
+    "pbc-original-work",
+  ]);
+  const manifest = JSON.parse(
+    await readFile(join(local.directory, ".patchbay-shortcuts.json"), "utf8"),
+  );
+  expect(Object.keys(manifest.endpoints).sort()).toEqual(urls.toSorted());
+  expect(await readlink(join(local.links, "pbc-second-alias-work"))).toBe(
+    join(local.directory, "pbc-second-alias-work"),
+  );
+});
+
 test("a working configured alias supplies the catalog and routing when the first alias needs sign-in", async ({
   installation,
   journey,
@@ -839,6 +919,129 @@ test("an unavailable group with the same label requires an explicit group UUID",
   expect(upstream.sideEffects()).toBe(1);
 });
 
+for (const [kind, existing] of [
+  [
+    "Markdown guidance",
+    "# Personal guidance\n\nLeave my other skills alone.\n",
+  ],
+  [
+    "unrelated frontmatter",
+    "---\r\neditor: personal\r\n---\r\n\r\n# Personal guidance\r\n",
+  ],
+] as const) {
+  test(`first successful sync adds skills preferences to existing ${kind}`, async ({
+    installation,
+    journey,
+    page,
+  }) => {
+    const { client, group } = journey;
+    const token = await client.enroll(page, group.resource, group.password);
+    await connection(journey, "Notion Work");
+    const local = await clientHome(installation);
+    await mkdir(dirname(local.settings), { recursive: true });
+    await writeFile(local.settings, existing);
+    const choices = {
+      setup,
+      directory: local.directory,
+      symlinkDirectories: [],
+    };
+    const unavailable = shortcutClient(group.resource, "signed-out");
+    const untouched = await snapshot(local.home);
+    await filesystemShortcutClient(
+      local.home,
+      unavailable,
+      choices,
+    )(syncPrompt);
+    expect(await snapshot(local.home)).toEqual(untouched);
+
+    const harness = shortcutClient(group.resource, token.access_token);
+    const sync = filesystemShortcutClient(local.home, harness, choices);
+    expect((await sync(syncPrompt)).installed).toEqual(["pbc-notion-work"]);
+    const settings = await readFile(local.settings, "utf8");
+    const skills = settings.match(/^skills: (\{.*\})\r?$/m)?.[1];
+    expect(JSON.parse(skills ?? "{}")).toEqual({
+      version: 1,
+      ...choices,
+    });
+    if (existing.startsWith("---")) {
+      expect(settings.replace(/^skills: .*\r?\n/m, "")).toBe(existing);
+    } else {
+      expect(settings.replace(/^---\nskills: .*\n---\n/, "")).toBe(existing);
+    }
+    const installed = await snapshot(local.home);
+    expect((await sync(syncPrompt)).installed).toEqual([]);
+    expect(await snapshot(local.home)).toEqual(installed);
+  });
+}
+
+test("a concurrent sync cannot read a newer catalog while an older sync holds the destination", async ({
+  installation,
+  journey,
+  page,
+}) => {
+  const { client, group } = journey;
+  const token = await client.enroll(page, group.resource, group.password);
+  const local = await clientHome(installation);
+  const choices = { setup, directory: local.directory, symlinkDirectories: [] };
+  let markCaptured = () => {};
+  const captured = new Promise<void>((resolve) => {
+    markCaptured = resolve;
+  });
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const older = shortcutClient(group.resource, token.access_token, {
+    afterCatalogPage: async (complete) => {
+      if (complete) {
+        markCaptured();
+        await held;
+      }
+    },
+  });
+  const current = shortcutClient(group.resource, token.access_token);
+  const sync = filesystemShortcutClient(local.home, current, choices);
+  expect((await sync(syncPrompt)).installed).toEqual([]);
+
+  const first = filesystemShortcutClient(
+    local.home,
+    older,
+    choices,
+  )(syncPrompt);
+  const firstResult = Promise.allSettled([first]);
+  let overlap: PromiseSettledResult<Awaited<ReturnType<typeof sync>>>[];
+  try {
+    await Promise.race([captured, first]);
+    await connection(journey, "Notion Work");
+    overlap = await Promise.allSettled([sync(syncPrompt)]);
+  } finally {
+    release();
+    await firstResult;
+  }
+
+  expect(overlap).toEqual([
+    {
+      status: "rejected",
+      reason: expect.objectContaining({
+        message: "This destination already has a sync in progress",
+      }),
+    },
+  ]);
+  expect(await firstResult).toEqual([
+    {
+      status: "fulfilled",
+      value: expect.objectContaining({ installed: [], removed: [] }),
+    },
+  ]);
+  expect((await sync(syncPrompt)).installed).toEqual(["pbc-notion-work"]);
+  expect(
+    await readFile(
+      join(local.directory, "pbc-notion-work", "SKILL.md"),
+      "utf8",
+    ),
+  ).toContain("name: pbc-notion-work");
+});
+
 test("direct install and even a partially received failed catalog leave the local state intact", async ({
   installation,
   journey,
@@ -916,6 +1119,150 @@ test("direct install and even a partially received failed catalog leave the loca
   )(syncPrompt);
   expect(failedFirst.unavailable[0]?.endpoint).toBe(group.resource);
   expect(await snapshot(fresh)).toEqual(untouched);
+});
+
+test("a stale bundle revision relists a real catalog and applies only the current rename", async ({
+  installation,
+  journey,
+  page,
+}) => {
+  const { client, group, owner } = journey;
+  const token = await client.enroll(page, group.resource, group.password);
+  const work = await connection(journey, "Notion Work");
+  const local = await clientHome(installation);
+  const choices = { setup, directory: local.directory, symlinkDirectories: [] };
+  const stable = shortcutClient(group.resource, token.access_token);
+  expect(
+    (await filesystemShortcutClient(local.home, stable, choices)(syncPrompt))
+      .installed,
+  ).toEqual(["pbc-notion-work"]);
+  let revision = work.revision;
+  async function renameWork(name: string) {
+    const renamed = await owner(`connections/${work.id}`, "PATCH", {
+      ...work.settings,
+      name,
+      revision,
+    });
+    const updated = readOwnerConnection(renamed);
+    expect(updated.id).toBe(work.id);
+    revision = updated.revision;
+  }
+  await renameWork("Notion Draft");
+
+  const renamesDuringListing = ["Notion Team"];
+  const racing = shortcutClient(group.resource, token.access_token, {
+    afterCatalogPage: async (complete) => {
+      const name = complete ? renamesDuringListing.shift() : undefined;
+      if (name) {
+        await renameWork(name);
+      }
+    },
+  });
+  const appliedPaths = new Set<string>();
+  const sync = filesystemShortcutClient(local.home, racing, choices);
+  const report = await sync(syncPrompt, (action) =>
+    appliedPaths.add(action.path),
+  );
+  expect(report).toMatchObject({
+    updated: ["pbc-notion-team"],
+    conflicts: [],
+    bundleFailures: [],
+  });
+  const skill = (name: string) => join(local.directory, name, "SKILL.md");
+  expect(appliedPaths).toEqual(
+    new Set([skill("pbc-notion-team"), skill("pbc-notion-work")]),
+  );
+  await expect(lstat(skill("pbc-notion-work"))).rejects.toMatchObject({
+    code: "ENOENT",
+  });
+  await expect(lstat(skill("pbc-notion-draft"))).rejects.toMatchObject({
+    code: "ENOENT",
+  });
+  const protocol = await stable.bootstrap(syncPrompt);
+  const catalog = await protocol.catalog();
+  const [entry] = catalog.entries;
+  if (!entry) {
+    throw new Error("Expected the renamed catalog entry");
+  }
+  const bytes = await protocol.bundle(catalog, entry);
+  expect(await readFile(skill("pbc-notion-team"), "utf8")).toBe(bytes);
+
+  await renameWork("Notion Candidate");
+  renamesDuringListing.push("Notion Next", "Notion Latest", "Notion Too Late");
+  appliedPaths.clear();
+  const failed = await sync(syncPrompt, (action) =>
+    appliedPaths.add(action.path),
+  );
+  expect(failed).toMatchObject({
+    updated: [],
+    bundleFailures: ["pbc-notion-next: SKILL_REVISION_CHANGED"],
+  });
+  expect(renamesDuringListing).toEqual(["Notion Too Late"]);
+  expect(appliedPaths.size).toBe(0);
+  expect(await readFile(skill("pbc-notion-team"), "utf8")).toBe(bytes);
+});
+
+test("a rename discovered during recovery leaves a now-stale pending journal untouched", async ({
+  installation,
+  journey,
+  page,
+}) => {
+  const { client, group, owner } = journey;
+  const token = await client.enroll(page, group.resource, group.password);
+  const work = await connection(journey, "Notion Work");
+  const local = await clientHome(installation);
+  const choices = { setup, directory: local.directory, symlinkDirectories: [] };
+  const stable = shortcutClient(group.resource, token.access_token);
+  const sync = filesystemShortcutClient(local.home, stable, choices);
+  await sync(syncPrompt);
+  const draft = readOwnerConnection(
+    await owner(`connections/${work.id}`, "PATCH", {
+      ...work.settings,
+      name: "Notion Draft",
+      revision: work.revision,
+    }),
+  );
+  const draftSkill = join(local.directory, "pbc-notion-draft", "SKILL.md");
+  await expect(
+    sync(syncPrompt, (action, phase) => {
+      if (phase === "action-applied" && action.path === draftSkill) {
+        throw new Error("Interrupted after publishing the draft skill");
+      }
+    }),
+  ).rejects.toThrow("Interrupted after publishing the draft skill");
+  const before = await snapshot(local.home);
+
+  let renamed = false;
+  const racing = shortcutClient(group.resource, token.access_token, {
+    afterCatalogPage: async (complete) => {
+      if (complete && !renamed) {
+        renamed = true;
+        expect(
+          readOwnerConnection(
+            await owner(`connections/${work.id}`, "PATCH", {
+              ...work.settings,
+              name: "Notion Team",
+              revision: draft.revision,
+            }),
+          ).id,
+        ).toBe(work.id);
+      }
+    },
+  });
+  const report = await filesystemShortcutClient(
+    local.home,
+    racing,
+    choices,
+  )(syncPrompt);
+  expect(report).toMatchObject({
+    updated: [],
+    conflicts: [
+      expect.stringContaining(
+        "A fresh catalog does not support the pending update",
+      ),
+    ],
+  });
+  expect(await snapshot(local.home)).toEqual(before);
 });
 
 test("a journal resumes a rename and a later grant revocation removes only managed paths", async ({
@@ -1037,6 +1384,7 @@ test("a journal resumes a rename and a later grant revocation removes only manag
   const reserved = join(local.directory, "handwritten");
   await mkdir(reserved);
   await writeFile(join(reserved, "SKILL.md"), "Owner's local skill");
+  await unlink(join(local.links, "pbc-cloudflare-acme"));
   await changeGrant(owner, group.id, acme.id);
   const acmeDirectory = join(local.directory, "pbc-cloudflare-acme");
   await expect(
@@ -1062,6 +1410,107 @@ test("a journal resumes a rename and a later grant revocation removes only manag
     "Owner's local skill",
   );
   expect(await readlink(nextLink)).toBe(next);
+});
+
+test("an edited pending journal cannot adopt or remove a handwritten skill", async ({
+  installation,
+  journey,
+  page,
+}) => {
+  const { client, group, owner } = journey;
+  const token = await client.enroll(page, group.resource, group.password);
+  const local = await clientHome(installation);
+  const harness = shortcutClient(group.resource, token.access_token);
+  const sync = filesystemShortcutClient(local.home, harness, {
+    setup,
+    directory: local.directory,
+    symlinkDirectories: [],
+  });
+  const managed = await connection(journey, "Notion Work");
+  expect((await sync(syncPrompt)).installed).toEqual(["pbc-notion-work"]);
+
+  const handwritten = await connection(journey, "Local Notes");
+  const protocol = await harness.bootstrap(syncPrompt);
+  const catalog = await protocol.catalog();
+  const entry = catalog.entries.find(
+    ({ connectionId }) => connectionId === handwritten.id,
+  );
+  if (!entry) {
+    throw new Error("Expected the Local Notes catalog entry");
+  }
+  const path = join(local.directory, entry.name, "SKILL.md");
+  const bytes = await protocol.bundle(catalog, entry);
+  await mkdir(dirname(path));
+  await writeFile(path, bytes);
+  const handwrittenIdentity = `${catalog.installationId}/${handwritten.id}`;
+  const managedIdentity = `${catalog.installationId}/${managed.id}`;
+  const claim = {
+    name: entry.name,
+    path,
+    revision: entry.revision,
+    fileSha256: entry.revision.slice(7),
+    links: [],
+  };
+
+  await connection(journey, "Cloudflare Acme");
+  await expect(
+    sync(syncPrompt, (_action, phase) => {
+      if (phase === "directory-claimed") {
+        throw new Error("Interrupted after publishing the pending journal");
+      }
+    }),
+  ).rejects.toThrow("Interrupted after publishing the pending journal");
+  const journalPath = join(local.directory, protocol.journalName);
+  const authentic = JSON.parse(await readFile(journalPath, "utf8"));
+  const foreignOwnership = structuredClone(authentic);
+  foreignOwnership.nextManifest.installed[handwrittenIdentity] = claim;
+  delete foreignOwnership.nextManifest.installed[managedIdentity];
+  const omittedInstallAction = {
+    ...authentic,
+    identity: handwrittenIdentity,
+    actions: [],
+    nextManifest: {
+      ...authentic.previousManifest,
+      installed: {
+        ...authentic.previousManifest.installed,
+        [handwrittenIdentity]: claim,
+      },
+    },
+  };
+
+  for (const edited of [foreignOwnership, omittedInstallAction]) {
+    await writeFile(journalPath, JSON.stringify(edited));
+    const before = await snapshot(local.home);
+    expect((await sync(syncPrompt)).conflicts).toEqual([
+      expect.stringContaining(journalPath),
+    ]);
+    expect(await snapshot(local.home)).toEqual(before);
+  }
+
+  await changeGrant(owner, group.id, handwritten.id);
+  const directory = await lstat(dirname(path), { bigint: true });
+  const fabricatedRemoval = {
+    ...authentic,
+    identity: handwrittenIdentity,
+    previousManifest: omittedInstallAction.nextManifest,
+    nextManifest: authentic.previousManifest,
+    actions: [
+      {
+        kind: "file",
+        path,
+        before: claim.fileSha256,
+        after: null,
+        directoryIdentity: `${directory.dev}:${directory.ino}:${directory.birthtimeNs}`,
+      },
+    ],
+  };
+  await writeFile(journalPath, JSON.stringify(fabricatedRemoval));
+  const before = await snapshot(local.home);
+  expect((await sync(syncPrompt)).conflicts).toEqual([
+    expect.stringContaining(journalPath),
+  ]);
+  expect(await snapshot(local.home)).toEqual(before);
+  expect(await readFile(path, "utf8")).toBe(bytes);
 });
 
 test("a published journal is verified and cleared while its endpoint is signed out", async ({

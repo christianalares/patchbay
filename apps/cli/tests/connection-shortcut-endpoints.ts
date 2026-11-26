@@ -121,13 +121,15 @@ export async function readShortcutInventory(
         mapped && groupResource(mapped).groupId === catalog.groupId
           ? mapped
           : endpoint;
+      if (fresh.has(key)) {
+        continue;
+      }
       if (configured.has(key)) {
-        if (key === endpoint || !Object.hasOwn(saved, key)) {
-          retained.set(key, catalog);
-        }
+        // Keep the saved keys distinct until the URL supplies a replacement.
+        retained.set(endpoint, catalog);
       } else if (!complete || isHarnessEndpoint(key)) {
-        retained.set(key, catalog);
-        unverifiedRemovals.push(key);
+        retained.set(endpoint, catalog);
+        unverifiedRemovals.push(endpoint);
       }
     }
     for (const [endpoint, { catalog }] of fresh) {
@@ -190,6 +192,7 @@ function contributions(
 
 export async function readBundle({ entry, sources }: Contribution) {
   let failure = new Error("No fresh catalog for this bundle");
+  let stale: Error | undefined;
   for (const { protocol, catalog } of sources) {
     const [error, content] = await tryCatch(() => {
       return protocol.bundle(catalog, entry);
@@ -198,6 +201,13 @@ export async function readBundle({ entry, sources }: Contribution) {
       return content;
     }
     failure = error;
+    if (isStaleRevision(error)) {
+      stale = error;
+    }
   }
-  throw failure;
+  throw stale ?? failure;
+}
+
+export function isStaleRevision(error: Error) {
+  return "code" in error && error.code === "SKILL_REVISION_CHANGED";
 }
