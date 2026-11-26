@@ -58,6 +58,25 @@ export function WorkspaceConnectionRestoreReview({
               </>
             )}
           </dl>
+          {review.providerBindings.map((binding) => (
+            <dl
+              key={binding.scopeId ?? "primary"}
+              className="break-all text-sm"
+            >
+              <dt className="font-medium">{binding.label} provider identity</dt>
+              {binding.issuer && <dd>Issuer {binding.issuer}</dd>}
+              {binding.resource && <dd>Resource {binding.resource}</dd>}
+              {binding.attestedResource && (
+                <dd>Attested resource {binding.attestedResource}</dd>
+              )}
+              <dd>
+                {binding.subject
+                  ? `Subject ${binding.subject}`
+                  : "Provider subject unavailable"}
+              </dd>
+            </dl>
+          ))}
+          <p className="text-sm">{review.coupling}</p>
           {review.oauthSetup && (
             <details className="text-sm">
               <summary>Archived OAuth app settings</summary>
@@ -66,11 +85,17 @@ export function WorkspaceConnectionRestoreReview({
               </pre>
             </details>
           )}
-          {review.botGrants.length > 0 && (
+          {review.personalBotGrants === null && (
+            <p className="text-sm">
+              This recovery report predates archived Personal Bot grant
+              evidence.
+            </p>
+          )}
+          {!!review.personalBotGrants?.length && (
             <details className="text-sm">
               <summary>Archived Personal Bot grants</summary>
               <pre className="whitespace-pre-wrap break-all">
-                {JSON.stringify(review.botGrants, null, 2)}
+                {JSON.stringify(review.personalBotGrants, null, 2)}
               </pre>
             </details>
           )}

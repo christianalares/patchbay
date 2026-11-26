@@ -18,7 +18,11 @@ import {
   collaborativeResetTables,
   validateRestoreCollaborative,
 } from "./restore-collaborative.js";
-import { restoreFailure, restoreJson } from "./restore-format.js";
+import {
+  maxRestoreReportBytes,
+  restoreFailure,
+  restoreJson,
+} from "./restore-format.js";
 import {
   restoreProvenanceSchema,
   validateRestoreConnectionSettings,
@@ -131,15 +135,17 @@ export function boundRestoreRows(database: Database.Database) {
         )
         .get() as { maximum: number; total: number };
       const maximum =
-        name === "catalog_state"
-          ? 20 * 1024 * 1024
-          : ["connection_update", "restore_history"].includes(name)
-            ? 16 * 1024 * 1024
-            : name === "connection" && column.name === "openapi_document"
-              ? 4 * 1024 * 1024
-              : name === "connection_tool" && column.name === "definition"
+        name === "restore_state" && column.name === "value"
+          ? maxRestoreReportBytes
+          : name === "catalog_state"
+            ? 20 * 1024 * 1024
+            : ["connection_update", "restore_history"].includes(name)
+              ? 16 * 1024 * 1024
+              : name === "connection" && column.name === "openapi_document"
                 ? 4 * 1024 * 1024
-                : 512 * 1024;
+                : name === "connection_tool" && column.name === "definition"
+                  ? 4 * 1024 * 1024
+                  : 512 * 1024;
       total += size.total;
       if (size.maximum > maximum || total > 256 * 1024 * 1024) {
         throw restoreFailure();

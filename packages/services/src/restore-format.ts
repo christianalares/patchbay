@@ -1,6 +1,18 @@
+import type { RestoreReport } from "@patchbay/contracts";
 import { OperationError } from "@patchbay/utils";
 import { z } from "zod";
 import { parseStrictJson } from "./strict-json.js";
+
+// Policy evidence aggregates many bounded roster, grant and observation rows.
+export const maxRestoreReportBytes = 16 * 1024 * 1024;
+
+export function serializeRestoreReport(report: RestoreReport) {
+  const text = JSON.stringify(report);
+  if (Buffer.byteLength(text) > maxRestoreReportBytes) {
+    throw restoreFailure();
+  }
+  return text;
+}
 
 export const restoreComponentSchema = z.strictObject({
   length: z

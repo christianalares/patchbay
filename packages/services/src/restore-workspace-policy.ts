@@ -3,7 +3,7 @@ import { OperationError } from "@patchbay/utils";
 import { asc, eq } from "drizzle-orm";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import { canonical, digest } from "./catalog-validation.js";
-import { restoreReport, updateRestoreReport } from "./restore-repairs.js";
+import { restoreReport } from "./restore-repairs.js";
 import {
   bot,
   botConnectionGrant,
@@ -89,7 +89,18 @@ export function archivedWorkspacePolicies(db: BetterSQLite3Database) {
     }
   }
   for (const tool of db
-    .select()
+    .select({
+      connectionId: connectionTool.connectionId,
+      id: connectionTool.id,
+      name: connectionTool.name,
+      available: connectionTool.available,
+      fingerprint: connectionTool.fingerprint,
+      observationRevision: connectionTool.observationRevision,
+      ownerClassification: connectionTool.ownerClassification,
+      classificationFingerprint: connectionTool.classificationFingerprint,
+      classificationObservationRevision:
+        connectionTool.classificationObservationRevision,
+    })
     .from(connectionTool)
     .orderBy(asc(connectionTool.id))
     .all()) {
@@ -124,15 +135,15 @@ export function archivedWorkspacePolicies(db: BetterSQLite3Database) {
   return [...policies.values()];
 }
 
-export function reviewRestoredWorkspace(
+export function inspectRestoredWorkspacePolicy(
   db: BetterSQLite3Database,
   id: string,
   acknowledgment?: string,
 ) {
   const report = restoreReport(db);
-  const policy = report?.collaborative?.workspaces.find(
-    (saved) => saved.id === id,
-  );
+  const policies = report?.collaborative?.workspaces ?? [];
+  const index = policies.findIndex((saved) => saved.id === id);
+  const policy = policies[index];
   if (!report || !policy) {
     throw new OperationError(
       "WORKSPACE_UNAVAILABLE",
@@ -144,36 +155,38 @@ export function reviewRestoredWorkspace(
     canonical([installationId, exportTime, restoredAt, policy]),
   );
   if (acknowledgment !== undefined) {
-    const current = archivedWorkspacePolicies(db).find(
-      (saved) => saved.id === id,
-    );
     if (
       policy.state !== "review-required" ||
-      acknowledgmentDigest !== acknowledgment ||
-      canonical(current ?? null) !== canonical(policy)
+      acknowledgmentDigest !== acknowledgment
     ) {
       throw new OperationError(
         "RESTORE_REVIEW_REQUIRED",
         "Inspect the pending archived Workspace policy and acknowledge its current digest.",
       );
     }
-    updateRestoreReport(db, (report) => {
-      const entry = report.collaborative?.workspaces.find(
-        (saved) => saved.id === id,
+    const current = archivedWorkspacePolicies(db).find(
+      (saved) => saved.id === id,
+    );
+    if (canonical(current ?? null) !== canonical(policy)) {
+      throw new OperationError(
+        "RESTORE_REVIEW_REQUIRED",
+        "The saved Workspace differs from its archived policy. Review a matching restored copy before enabling access.",
       );
-      if (entry) {
-        entry.state = "reviewed";
-      }
-    });
+    }
   }
   return {
-    installationId,
-    exportTime,
-    restoredAt,
-    policy:
-      acknowledgment === undefined ? policy : { ...policy, state: "reviewed" },
-    ...(policy.state === "review-required" && acknowledgment === undefined
-      ? { acknowledgmentDigest }
-      : {}),
+    index,
+    receipt: {
+      installationId,
+      exportTime,
+      restoredAt,
+      policy:
+        acknowledgment === undefined
+          ? policy
+          : { ...policy, state: "reviewed" as const },
+      ...(policy.state === "review-required" && acknowledgment === undefined
+        ? { acknowledgmentDigest }
+        : {}),
+    },
   };
 }

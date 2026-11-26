@@ -20,6 +20,10 @@ export const restoreWorkspaceConnectionReviewSchema = z.strictObject({
   revision: z.int().positive(),
   bindingDigest: catalogDigestSchema,
 });
+export const restoreStoppedWorkspaceReviewSchema = z.strictObject({
+  workspaceId: z.uuid(),
+  acknowledgment: catalogDigestSchema.optional(),
+});
 
 export const restoredGrantSelectionsSchema = z.record(
   z.uuid(),
@@ -35,6 +39,25 @@ const restoredWorkspaceGrantSchema = z.strictObject({
   mode: z.enum(["all", "selected", "read-only"]),
   selections: restoredGrantSelectionsSchema,
 });
+const archivedPersonalBotGrantSchema = restoredWorkspaceGrantSchema
+  .pick({ mode: true, selections: true })
+  .extend({ id: z.uuid(), name: z.string().min(1).max(100) });
+const archivedProviderBindingSchema = z.strictObject({
+  scopeId: z.uuid().nullable(),
+  label: z.string().min(1).max(100),
+  issuer: z.string().min(1).max(2048).optional(),
+  resource: z.string().min(1).max(2048).optional(),
+  subject: z.string().min(1).max(2048).optional(),
+  attestedResource: z.string().min(1).max(2048).optional(),
+});
+const archivedWorkspaceConnectionEvidenceSchema = z.strictObject({
+  workspaceId: z.uuid(),
+  providerBindings: z.array(archivedProviderBindingSchema).max(8),
+  personalBotGrants: z.array(archivedPersonalBotGrantSchema).optional(),
+});
+export type ArchivedWorkspaceConnectionEvidence = z.infer<
+  typeof archivedWorkspaceConnectionEvidenceSchema
+>;
 export const restoredWorkspacePolicySchema = z.strictObject({
   id: z.uuid(),
   name: z.string().min(1).max(100),
@@ -166,6 +189,7 @@ export const restoreReportSchema = z.strictObject({
       newCallback: z.string().nullable(),
       coupling: z.string(),
       oauthSetup: upstreamOAuthPublicSetupSchema.nullable(),
+      workspaceEvidence: archivedWorkspaceConnectionEvidenceSchema.optional(),
     }),
   ),
   catalog: z.strictObject({

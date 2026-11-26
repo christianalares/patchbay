@@ -14,14 +14,8 @@ import { canonical, digest } from "./catalog-validation.js";
 import type { WorkspaceConnectionAuthority } from "./connection-authority.js";
 import { requireWorkspaceConnection } from "./connection-authority.js";
 import type { createOwnerService, OwnerAuthority } from "./owner.js";
-import {
-  accessGroup,
-  bot,
-  botConnectionGrant,
-  connection,
-  restoreState,
-  workspace,
-} from "./schema.js";
+import { serializeRestoreReport } from "./restore-format.js";
+import { accessGroup, connection, restoreState, workspace } from "./schema.js";
 
 export function restoreReport(db: BetterSQLite3Database) {
   const saved = db.select().from(restoreState).get();
@@ -98,7 +92,7 @@ export function updateRestoreReport(
   if (report) {
     change(report);
     db.update(restoreState)
-      .set({ value: report })
+      .set({ value: sql`${serializeRestoreReport(report)}` })
       .where(eq(restoreState.singleton, 1))
       .run();
   }
@@ -158,29 +152,32 @@ export function createRestoreRepairService(
         .from(workspace)
         .where(eq(workspace.id, authority.workspaceId))
         .get()?.owner === authority.userId;
-    const botGrants = personal
-      ? db
-          .select({
-            id: bot.id,
-            name: bot.name,
-            mode: botConnectionGrant.mode,
-            selections: botConnectionGrant.selections,
-          })
-          .from(botConnectionGrant)
-          .innerJoin(bot, eq(bot.id, botConnectionGrant.botId))
-          .where(eq(botConnectionGrant.connectionId, id))
-          .orderBy(bot.id)
-          .all()
-      : [];
+    const evidence = repair.workspaceEvidence;
+    if (evidence && evidence.workspaceId !== authority.workspaceId) {
+      throw restoreReviewRequired();
+    }
     const binding = {
-      ...repair,
+      id: repair.id,
+      category: repair.category,
       endpoint: saved.endpoint,
       network: saved.network,
+      account: repair.account,
+      resource: repair.resource,
+      newCallback: repair.newCallback,
+      oauthSetup: repair.oauthSetup,
+      providerBindings: evidence?.providerBindings ?? [],
+      coupling:
+        "Shared provider apps or accounts may couple grants. Review and repair each Connection independently.",
       revision: saved.revision,
       exportTime: report.exportTime,
-      botGrants,
+      ...(personal
+        ? { personalBotGrants: evidence?.personalBotGrants ?? null }
+        : {}),
     };
-    return { ...binding, bindingDigest: digest(canonical(binding)) };
+    return {
+      ...binding,
+      bindingDigest: digest(canonical([authority.workspaceId, binding])),
+    };
   }
 
   return {

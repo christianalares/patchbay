@@ -10,7 +10,7 @@ import {
 import { OperationError } from "@patchbay/utils";
 import { hashPassword, verifyPassword } from "better-auth/crypto";
 import Database from "better-sqlite3";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { z } from "zod";
@@ -33,7 +33,9 @@ import {
   restoreFailure,
   restoreJson,
   restoreManifestSchema,
+  serializeRestoreReport,
 } from "./restore-format.js";
+import { archiveWorkspaceConnectionEvidence } from "./restore-workspace-evidence.js";
 import { archivedWorkspacePolicies } from "./restore-workspace-policy.js";
 import {
   accessGroup,
@@ -304,6 +306,9 @@ async function validate(input: unknown) {
     const currentFloors = catalog?.value.source
       ? retainedFloors[catalog.value.source.catalogId]
       : undefined;
+    const workspaceEvidence = collaborative
+      ? archiveWorkspaceConnectionEvidence(db, key, identity.installationId)
+      : undefined;
     const report = restoreReportSchema.parse({
       version: 1,
       installationId: identity.installationId,
@@ -410,6 +415,7 @@ async function validate(input: unknown) {
               ? upstreamOAuthCallback(origin, issuer, appId, saved.workspaceId)
               : null,
           coupling: `Account labels are unverified. Known same issuer/app Connections: ${shared.join(", ") || "none recorded"}. Shared provider apps/accounts may couple grants; each Connection requires independent repair.`,
+          workspaceEvidence: workspaceEvidence?.(saved),
           oauthSetup: setup
             ? publicOAuthSetup(
                 preparedSetupSchema.parse(
@@ -540,11 +546,12 @@ async function validate(input: unknown) {
         .prepare("DELETE FROM tool_call_outcome WHERE started_at < ?")
         .run(restoredAt - 30 * 86400_000);
       report.resetCounts = resetCounts;
+      const reportJson = sql`${serializeRestoreReport(report)}`;
       db.insert(restoreState)
-        .values({ value: report })
+        .values({ value: reportJson })
         .onConflictDoUpdate({
           target: restoreState.singleton,
-          set: { value: report },
+          set: { value: reportJson },
         })
         .run();
       if (collaborative) {
@@ -578,7 +585,7 @@ async function validate(input: unknown) {
     validateRestoreCredentials(db, key, identity.installationId);
     writeFileSync(
       join(stage, "restore-report.json"),
-      `${JSON.stringify(report)}\n`,
+      `${serializeRestoreReport(report)}\n`,
       { flag: "wx", mode: 0o600, flush: true },
     );
     database.pragma("wal_checkpoint(TRUNCATE)");

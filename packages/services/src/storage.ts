@@ -10,8 +10,10 @@ import {
   stagedPublicationName,
 } from "./installation-publication.js";
 
-export function prepareStorage(dataDir: string) {
-  mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+export function prepareStorage(dataDir: string, { create = true } = {}) {
+  if (create) {
+    mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+  }
   const directory = lstatSync(dataDir);
 
   if (

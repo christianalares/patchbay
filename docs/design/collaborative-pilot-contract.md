@@ -30,7 +30,11 @@ Keep installation, User, Workspace, membership, Connection and Bot identities an
 
 Review each Shared Workspace separately. On the stopped restored directory run `backup review-workspace --data-dir PATH --workspace UUID` to inspect the timestamp, archived membership and roles, and Member and Bot grants. Run the same command with `--acknowledge DIGEST` using the displayed digest to acknowledge that exact snapshot. Until that review, dashboard operations, invitations and MCP discovery and calls cannot use that Shared Workspace. Approval releases only that Workspace's archived access policy. Personal ownership is available after fresh GitHub sign-in.
 
+Policy inspection and rejected acknowledgments leave the installation's durable state unchanged. A valid acknowledgment updates the selected Workspace's review gate under the stopped installation lock. The private report has a 16 MiB limit within D7's existing storage, row count, and JSON validation bounds.
+
 Each Connection requires its own review and provider repair. The Personal owner or an existing Shared Workspace Owner or Admin reviews the archived provider binding in the Connection dashboard. Personal owners also review that Connection's archived Personal Bot grants. OAuth requires fresh consent before checking the tool definitions. Static credentials require a bounded provider check of the reviewed binding or its replacement. An OpenAPI setup without a supported check stays unavailable. Archived OAuth access and refresh tokens are never used to establish continuity. Create fresh human Client Authorizations and Bot tokens. The one-off transition from the Owner pilot and real deployment checks remain in [#82](https://github.com/christianalares/patchbay/issues/82), [#68](https://github.com/christianalares/patchbay/issues/68) and [#81](https://github.com/christianalares/patchbay/issues/81).
+
+The Connection review shows provider evidence for its own Credential Scopes, including recorded subjects and resources when available. Archived Personal Bot grant evidence comes from the backup and stays fixed as live grants change. Reports created before this evidence was recorded remain readable and identify the missing evidence. Installation-wide OAuth coupling details stay in the private report.
 
 ## Human MCP client callbacks
 

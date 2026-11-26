@@ -23,6 +23,7 @@ import {
 import { acquireInstallationLock } from "./installation-lock.js";
 import {
   assertRestoreVersion,
+  maxRestoreReportBytes,
   restoreFailure,
   restoreJson,
   restoreManifestSchema,
@@ -326,6 +327,9 @@ export async function restoreInstallation(options: {
     const reportFile = await open(join(stage, "restore-report.json"), "r");
     let report: typeof restoreReportSchema._output;
     try {
+      if ((await reportFile.stat()).size > maxRestoreReportBytes + 1) {
+        throw restoreFailure();
+      }
       const reportBytes = await reportFile.readFile();
       report = restoreReportSchema.parse(restoreJson(reportBytes));
     } finally {

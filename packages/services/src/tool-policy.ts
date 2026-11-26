@@ -23,7 +23,15 @@ export function savedToolPolicy(
 }
 
 export function effectiveClassification(
-  tool: typeof connectionTool.$inferSelect,
+  tool: Pick<
+    typeof connectionTool.$inferSelect,
+    | "available"
+    | "fingerprint"
+    | "observationRevision"
+    | "ownerClassification"
+    | "classificationFingerprint"
+    | "classificationObservationRevision"
+  >,
   reviewer: "owner" | "workspace-review" = "owner",
 ) {
   const current =

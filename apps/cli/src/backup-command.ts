@@ -3,13 +3,12 @@ import { constants } from "node:fs";
 import { link, lstat, open, realpath, unlink } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { catalogDigestSchema, workspaceIdSchema } from "@patchbay/contracts";
 import {
   backupSecretBytes,
   exportStoppedInstallation,
   maxBackupBytes,
-  openInstallation,
   restoreInstallation,
+  reviewStoppedWorkspace,
 } from "@patchbay/services";
 import { OperationError, tryCatch } from "@patchbay/utils";
 import { managementClient } from "./management-client.js";
@@ -270,33 +269,19 @@ export async function backupCommand(args: string[]) {
       json,
       ...other
     } = values;
-    const selected = workspaceIdSchema.safeParse({ id: workspace });
-    if (
-      !dataDir ||
-      !selected.success ||
-      (acknowledge !== undefined &&
-        !catalogDigestSchema.safeParse(acknowledge).success) ||
-      Object.values(other).some((value) => value !== undefined)
-    ) {
+    if (!dataDir || Object.values(other).some((value) => value !== undefined)) {
       throw new OperationError(
         "INPUT_INVALID",
         "Stop Patchbay and use backup review-workspace --data-dir PATH --workspace ID [--acknowledge DIGEST]. Inspect the archived policy before acknowledging its digest.",
       );
     }
-    const installation = await openInstallation(dataDir, {
-      collaborative: "existing",
+    const receipt = await reviewStoppedWorkspace(dataDir, {
+      workspaceId: workspace,
+      acknowledgment: acknowledge,
     });
-    try {
-      const receipt = installation.reviewRestoredWorkspace(
-        selected.data.id,
-        acknowledge,
-      );
-      process.stdout.write(
-        `${JSON.stringify(receipt, null, json ? undefined : 2)}\n`,
-      );
-    } finally {
-      await installation.close();
-    }
+    process.stdout.write(
+      `${JSON.stringify(receipt, null, json ? undefined : 2)}\n`,
+    );
     return;
   }
   if (values.workspace !== undefined || values.acknowledge !== undefined) {

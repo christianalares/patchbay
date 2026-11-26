@@ -52,6 +52,18 @@ test("rejecting an Owner directory leaves its retained launcher usable", async (
     .result();
   expect(rejected.code).not.toBe(0);
   expect(rejected.stderr).toContain("Owner installation");
+  const workspaceReview = await installation
+    .launch([
+      "backup",
+      "review-workspace",
+      "--data-dir",
+      installation.dataDir,
+      "--workspace",
+      "11111111-1111-4111-8111-111111111111",
+    ])
+    .result();
+  expect(workspaceReview.code).not.toBe(0);
+  expect(workspaceReview.stderr).toContain("Owner installation");
   expect(await readFile(publication)).toEqual(marker);
   const reopened = installation.launch(args, false, undefined, {}, launcher);
   await reopened.ready();
