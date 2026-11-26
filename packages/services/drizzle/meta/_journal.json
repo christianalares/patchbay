@@ -176,6 +176,13 @@
       "when": 1794609022874,
       "tag": "0024_open_quentin_quire",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "6",
+      "when": 1795651826291,
+      "tag": "0025_connection_shortcut_name",
+      "breakpoints": true
     }
   ]
 }

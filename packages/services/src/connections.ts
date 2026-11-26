@@ -16,6 +16,11 @@ import type { CatalogPin } from "./catalog-state.js";
 import { discoverConnectionTools } from "./connection-discovery.js";
 import { createConnectionScopeManagement } from "./connection-scope-management.js";
 import { connectionSecretStore } from "./connection-secret.js";
+import {
+  connectionShortcutNameConflict,
+  deriveConnectionShortcutName,
+  isConnectionShortcutNameConstraint,
+} from "./connection-shortcut-name.js";
 import { discoverCredentialScopes, scopeBinding } from "./credential-scopes.js";
 import type { OwnerAuthority } from "./owner.js";
 import {
@@ -118,6 +123,42 @@ export function createConnectionService(
       },
     });
   }
+  function availableShortcutName(name: string, id?: string) {
+    const shortcutName = deriveConnectionShortcutName(name);
+    const reserved = db
+      .select({ id: connection.id })
+      .from(connection)
+      .where(eq(connection.shortcutName, shortcutName))
+      .get();
+    if (reserved && reserved.id !== id) {
+      throw connectionShortcutNameConflict();
+    }
+    return shortcutName;
+  }
+  function saveNamedConnection(
+    saved: typeof connection.$inferSelect,
+    replacing = false,
+  ) {
+    // A prepared catalog update may have been saved before the backfill.
+    const shortcutName = deriveConnectionShortcutName(saved.name);
+    const values = { ...saved, shortcutName };
+    // Keep the write synchronous so callers can atomically publish related rows.
+    try {
+      if (replacing) {
+        db.update(connection)
+          .set(values)
+          .where(eq(connection.id, saved.id))
+          .run();
+      } else {
+        db.insert(connection).values(values).run();
+      }
+    } catch (error) {
+      if (isConnectionShortcutNameConstraint(error)) {
+        throw connectionShortcutNameConflict();
+      }
+      throw error;
+    }
+  }
   function configured(
     input: unknown,
     existing?: typeof connection.$inferSelect,
@@ -208,8 +249,10 @@ export function createConnectionService(
       credentialChanged ||
       JSON.stringify(existing?.securitySelections ?? {}) !==
         JSON.stringify(settings.securitySelections);
+    const id = existing?.id ?? randomUUID();
+    const shortcutName = availableShortcutName(settings.name, existing?.id);
     const saved = {
-      id: existing?.id ?? randomUUID(),
+      id,
       sourceIdentity: existing?.sourceIdentity ?? null,
       credentialScopes: existing?.credentialScopes ?? [],
       openapiDocument:
@@ -220,6 +263,7 @@ export function createConnectionService(
       securityScheme: settings.securityScheme,
       securitySelections: settings.securitySelections,
       name: settings.name,
+      shortcutName,
       providerName: settings.providerName,
       endpoint: settings.endpoint,
       network: settings.network,
@@ -334,7 +378,7 @@ export function createConnectionService(
         authority.assert();
         const { saved } = configured(input);
         authority.assert();
-        db.insert(connection).values(saved).run();
+        saveNamedConnection(saved);
         return summary(saved);
       });
     },
@@ -407,14 +451,7 @@ export function createConnectionService(
           return await coordinator.run(() => {
             assertCurrent();
             db.transaction(() => {
-              if (existing) {
-                db.update(connection)
-                  .set(saved)
-                  .where(eq(connection.id, existing.id))
-                  .run();
-              } else {
-                db.insert(connection).values(saved).run();
-              }
+              saveNamedConnection(saved, !!existing);
               installToolObservation(db, saved.id, tools);
               restoredConnectionVerified(db, saved.id, "test");
             });
@@ -498,12 +535,12 @@ export function createConnectionService(
             }),
           );
         }
-        db.transaction((tx) => {
+        db.transaction(() => {
           authority.assert();
           assertRevision(id, revision);
-          tx.update(connection).set(saved).where(eq(connection.id, id)).run();
+          saveNamedConnection(saved, true);
           if (targetChanged) {
-            tx.update(connectionTool)
+            db.update(connectionTool)
               .set({
                 available: false,
                 fingerprint: null,
@@ -731,6 +768,10 @@ export function createConnectionService(
       summary,
       beginDiscovery,
     ),
+    checkShortcutName(authority: OwnerAuthority, name: string, id?: string) {
+      authority.assert();
+      availableShortcutName(name, id);
+    },
     updateState(authority: OwnerAuthority, id: string, revision: number) {
       authority.assert();
       return assertRevision(id, revision);
@@ -896,10 +937,7 @@ export function createConnectionService(
           saved.oauthRefreshPending = false;
         }
         db.transaction(() => {
-          db.update(connection)
-            .set(saved)
-            .where(eq(connection.id, current.id))
-            .run();
+          saveNamedConnection(saved, true);
           db.insert(connectionCatalog)
             .values({ connectionId: current.id, snapshot })
             .onConflictDoUpdate({
@@ -950,9 +988,7 @@ export function createConnectionService(
           assertCurrent();
           const { saved } = configured(input);
           db.transaction(() => {
-            db.insert(connection)
-              .values({ ...saved, openapiDocument: document })
-              .run();
+            saveNamedConnection({ ...saved, openapiDocument: document });
             db.insert(connectionCatalog)
               .values({ connectionId: saved.id, snapshot })
               .run();

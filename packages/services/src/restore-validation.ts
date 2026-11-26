@@ -12,7 +12,6 @@ import { hashPassword, verifyPassword } from "better-auth/crypto";
 import Database from "better-sqlite3";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/better-sqlite3";
-import { migrate } from "drizzle-orm/better-sqlite3/migrator";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { z } from "zod";
 import { createBackupFence } from "./backup-fence.js";
@@ -20,6 +19,10 @@ import { pinnedKeys } from "./catalog-validation.js";
 import { createConsumerService } from "./consumer.js";
 import { verifyInstallationKey } from "./installation-key.js";
 import { readPublication } from "./installation-publication.js";
+import {
+  migrateInstallation,
+  registerMigrationFunctions,
+} from "./migrations.js";
 import { upstreamOAuthCallback } from "./oauth-guidance.js";
 import { createOwnerService } from "./owner.js";
 import {
@@ -73,13 +76,13 @@ function schemaObjects(database: Database.Database) {
 }
 function validateSchema(database: Database.Database, head: number) {
   const migrations = readMigrationFiles({ migrationsFolder: folder });
-  // Version-1 export shipped at T22's 0020; restore then added 0021.
-  // Keep both released histories explicit alongside the current profile.
-  if (![21, 22, 23, 24, migrations.length].includes(head)) {
+  // Keep supported release histories explicit alongside the current profile.
+  if (![21, 22, 23, 24, 25, migrations.length].includes(head)) {
     throw restoreFailure("BACKUP_INCOMPATIBLE");
   }
   const expected = new Database(":memory:");
   try {
+    registerMigrationFunctions(expected);
     expected.exec(
       'CREATE TABLE "__drizzle_migrations" (\n\t\t\t\tid SERIAL PRIMARY KEY,\n\t\t\t\thash text NOT NULL,\n\t\t\t\tcreated_at numeric\n\t\t\t)',
     );
@@ -220,7 +223,7 @@ async function validate(input: unknown) {
     ) {
       throw restoreFailure();
     }
-    migrate(db, { migrationsFolder: folder });
+    await migrateInstallation(db, folder);
     validateSchema(database, migrations.length);
     validateRows(database);
     await validateRestoreDomain(database);

@@ -6,8 +6,9 @@ import {
   slackLoginSelectSchema,
   type slackLoginStatusSchema,
 } from "@patchbay/contracts";
-import { OperationError, tryCatch } from "@patchbay/utils";
+import { isOperationError, OperationError, tryCatch } from "@patchbay/utils";
 import type { BackupFence } from "./backup-fence.js";
+import { connectionShortcutNameConflictCode } from "./connection-shortcut-name.js";
 import type { createConnectionService } from "./connections.js";
 import type { OwnerAuthority } from "./owner.js";
 import { slackWorkspaceOrigin } from "./slack-session.js";
@@ -174,6 +175,7 @@ export function createSlackLoginService(
         throw changed();
       }
       const { attemptId: _attemptId, ...selection } = parsed.data;
+      connections.checkShortcutName(authority, selection.name, selection.id);
       status.selection = selection;
       status.state = "selected";
       return status;
@@ -294,6 +296,12 @@ export function createSlackLoginService(
         status.state = "failed";
         status.profiles = [];
         delete status.selection;
+        if (
+          isOperationError(error) &&
+          error.code === connectionShortcutNameConflictCode
+        ) {
+          throw error;
+        }
         throw new OperationError(
           "SLACK_LOGIN_FAILED",
           "Slack could not be connected. Sign in again and check the selected workspace and user.",

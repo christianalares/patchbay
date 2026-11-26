@@ -6,6 +6,7 @@ import {
   primaryKey,
   sqliteTable,
   text,
+  uniqueIndex,
 } from "drizzle-orm/sqlite-core";
 
 export const installation = sqliteTable(
@@ -82,45 +83,52 @@ export type SavedCredentialScope = {
   credentialStatus: "ready" | "reauth-required";
 };
 
-export const connection = sqliteTable("connection", {
-  adapter: text().notNull().default("remote-mcp"),
-  securityScheme: text("security_scheme").notNull().default(""),
-  securitySelections: text("security_selections", { mode: "json" })
-    .$type<Record<string, string>>()
-    .notNull()
-    .default({}),
-  openapiDocument: text("openapi_document"),
-  id: text().primaryKey(),
-  name: text().notNull(),
-  providerName: text("provider_name").notNull(),
-  endpoint: text().notNull(),
-  network: text().notNull(),
-  allowPlaintextCredentials: integer("allow_plaintext_credentials", {
-    mode: "boolean",
-  }).notNull(),
-  protocolVersion: text("protocol_version").notNull(),
-  credentialType: text("credential_type").notNull(),
-  credentialStatus: text("credential_status").notNull().default("ready"),
-  headerName: text("header_name"),
-  encryptedCredential: text("encrypted_credential"),
-  credentialGeneration: integer("credential_generation").notNull().default(1),
-  credentialRevision: integer("credential_revision").notNull().default(1),
-  oauthRefreshPending: integer("oauth_refresh_pending", { mode: "boolean" })
-    .notNull()
-    .default(false),
-  oauthBinding: text("oauth_binding", { mode: "json" }).$type<{
-    issuer: string;
-    appId: string;
-    resource: string;
-  }>(),
-  revision: integer().notNull().default(1),
-  targetRevision: integer("target_revision").notNull().default(1),
-  sourceIdentity: text("source_identity"),
-  credentialScopes: text("credential_scopes", { mode: "json" })
-    .$type<SavedCredentialScope[]>()
-    .notNull()
-    .default([]),
-});
+export const connection = sqliteTable(
+  "connection",
+  {
+    adapter: text().notNull().default("remote-mcp"),
+    securityScheme: text("security_scheme").notNull().default(""),
+    securitySelections: text("security_selections", { mode: "json" })
+      .$type<Record<string, string>>()
+      .notNull()
+      .default({}),
+    openapiDocument: text("openapi_document"),
+    id: text().primaryKey(),
+    name: text().notNull(),
+    shortcutName: text("shortcut_name").notNull(),
+    providerName: text("provider_name").notNull(),
+    endpoint: text().notNull(),
+    network: text().notNull(),
+    allowPlaintextCredentials: integer("allow_plaintext_credentials", {
+      mode: "boolean",
+    }).notNull(),
+    protocolVersion: text("protocol_version").notNull(),
+    credentialType: text("credential_type").notNull(),
+    credentialStatus: text("credential_status").notNull().default("ready"),
+    headerName: text("header_name"),
+    encryptedCredential: text("encrypted_credential"),
+    credentialGeneration: integer("credential_generation").notNull().default(1),
+    credentialRevision: integer("credential_revision").notNull().default(1),
+    oauthRefreshPending: integer("oauth_refresh_pending", { mode: "boolean" })
+      .notNull()
+      .default(false),
+    oauthBinding: text("oauth_binding", { mode: "json" }).$type<{
+      issuer: string;
+      appId: string;
+      resource: string;
+    }>(),
+    revision: integer().notNull().default(1),
+    targetRevision: integer("target_revision").notNull().default(1),
+    sourceIdentity: text("source_identity"),
+    credentialScopes: text("credential_scopes", { mode: "json" })
+      .$type<SavedCredentialScope[]>()
+      .notNull()
+      .default([]),
+  },
+  (table) => [
+    uniqueIndex("connection_shortcut_name_unique").on(table.shortcutName),
+  ],
+);
 
 export const connectionTool = sqliteTable("connection_tool", {
   credentialId: text("credential_id"),
