@@ -89,7 +89,9 @@ export async function operatorCommand(args: string[]) {
         });
         if (error) {
           throw new OperationError(
-            "SETUP_OUTPUT_FAILED",
+            purpose === "setup"
+              ? "SETUP_OUTPUT_FAILED"
+              : "RECOVERY_OUTPUT_FAILED",
             `The private ${purpose} code could not be delivered. The previous ${purpose} proof was preserved. Retry with a new private output file.`,
           );
         }

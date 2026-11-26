@@ -24,7 +24,7 @@ import type { createOwnerService } from "./owner.js";
 
 function invalidProof(purpose: OperatorProofPurpose) {
   return new OperationError(
-    "INVALID_SETUP_CODE",
+    purpose === "setup" ? "INVALID_SETUP_CODE" : "INVALID_RECOVERY_CODE",
     `The ${purpose} code is invalid or expired. Issue a new code locally with Patchbay stopped.`,
   );
 }
@@ -43,6 +43,11 @@ export function createOperatorSetup(
         `patchbay-operator-setup-v1\0${installationId}\0${purpose}\0${value}`,
       )
       .digest("hex");
+  }
+
+  function codeDigest(purpose: OperatorProofPurpose, code: string) {
+    // Retain the setup digest domain so already issued claim codes still work.
+    return digest(purpose === "setup" ? "code" : "recovery-code", code);
   }
 
   function currentOperator() {
@@ -170,7 +175,7 @@ export function createOperatorSetup(
 
       const expiresAt = Date.now() + 15 * 60 * 1000;
       const proof = {
-        digest: digest(purpose === "setup" ? "code" : "recovery-code", code),
+        digest: codeDigest(purpose, code),
         expiresAt,
         generation: current?.generation ?? 0,
       };
@@ -196,13 +201,7 @@ export function createOperatorSetup(
         !proof ||
         !timingSafeEqual(
           Buffer.from(proof.digest, "hex"),
-          Buffer.from(
-            digest(
-              purpose === "setup" ? "code" : "recovery-code",
-              parsed.data.code,
-            ),
-            "hex",
-          ),
+          Buffer.from(codeDigest(purpose, parsed.data.code), "hex"),
         )
       ) {
         throw invalidProof(purpose);
@@ -248,7 +247,9 @@ export function createOperatorSetup(
         }
         if (githubAccountId !== requested.data.githubAccountId) {
           throw new OperationError(
-            "SETUP_ACCOUNT_CHANGED",
+            purpose === "setup"
+              ? "SETUP_ACCOUNT_CHANGED"
+              : "RECOVERY_ACCOUNT_CHANGED",
             "The GitHub account has changed. Reload the confirmation page and review the account.",
           );
         }

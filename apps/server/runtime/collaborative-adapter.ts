@@ -71,7 +71,7 @@ export function createCollaborativeAdapter(
     return input;
   }
 
-  function operatorProofRoutes(
+  function registerOperatorProofRoutes(
     purpose: OperatorProofPurpose,
     confirmPath: string,
   ) {
@@ -96,8 +96,8 @@ export function createCollaborativeAdapter(
       return c.json({ success: true });
     });
   }
-  operatorProofRoutes("setup", "/api/identity/confirm-operator");
-  operatorProofRoutes("recovery", "/api/identity/confirm-recovery");
+  registerOperatorProofRoutes("setup", "/api/identity/confirm-operator");
+  registerOperatorProofRoutes("recovery", "/api/identity/confirm-recovery");
 
   app.post("/api/identity/login", async (c) => {
     assertMutation(c.req.raw.headers);

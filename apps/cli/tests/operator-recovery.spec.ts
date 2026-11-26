@@ -1,12 +1,18 @@
 import { readFile, rename, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   githubAuthorizationSchema,
   workspaceIdSchema,
 } from "@patchbay/contracts";
 import type { APIRequestContext, Page } from "@playwright/test";
 import { friend, githubFixture, operator } from "./github-fixture.js";
-import { type createInstallation, expect, test } from "./installation.js";
+import {
+  type createInstallation,
+  expect,
+  installationCliPath,
+  test,
+} from "./installation.js";
 
 type Installation = Awaited<ReturnType<typeof createInstallation>>;
 type GitHubFixture = Awaited<ReturnType<typeof githubFixture>>;
@@ -167,7 +173,8 @@ async function createWorkspace(page: Page, origin: string, name: string) {
     data: { name },
   });
   expect(response.status()).toBe(201);
-  const { id } = workspaceIdSchema.parse(await response.json());
+  const created: unknown = await response.json();
+  const { id } = workspaceIdSchema.parse(created);
   return { id, kind: "shared", name, role: "owner" };
 }
 
@@ -382,14 +389,16 @@ test("only a browser and its bound GitHub account can complete recovery, and two
 
     github.select(friend);
     await startProofPage(second, url, "recovery", recovery);
-    await startProofPage(page, url, "recovery", recovery);
-    const staleAccount = await confirmRecovery(page.request, url, operator.id);
-    expect(staleAccount.status()).toBe(409);
-    expect((await staleAccount.json()).error.code).toBe(
-      "SETUP_ACCOUNT_CHANGED",
+    const sameBrowserTab = await context.newPage();
+    await startProofPage(sameBrowserTab, url, "recovery", recovery);
+    await page
+      .getByRole("button", { name: "Confirm Installation Operator" })
+      .click();
+    await expect(page.getByRole("alert")).toContainText(
+      "The GitHub account has changed",
     );
     const [left, right] = await Promise.all([
-      confirmRecovery(page.request, url, friend.id),
+      confirmRecovery(sameBrowserTab.request, url, friend.id),
       confirmRecovery(second.request, url, friend.id),
     ]);
     expect([left.status(), right.status()].sort()).toEqual([200, 400]);
@@ -501,7 +510,7 @@ test("recovery checks private installation data, purpose, delivery, replacement 
     );
     expect(outputExists.code).toBe(1);
     expect(JSON.parse(outputExists.stderr).error.code).toBe(
-      "SETUP_OUTPUT_FAILED",
+      "RECOVERY_OUTPUT_FAILED",
     );
     expect((await readFile(output, "utf8")).trim()).toBe(first);
     const preserved = serve(installation, github);
@@ -512,7 +521,35 @@ test("recovery checks private installation data, purpose, delivery, replacement 
     ).toBeVisible();
     await preserved.stop();
 
-    const next = await deliverProof(installation, "recover", "next-recovery");
+    const terminal = await installation
+      .launch(
+        [
+          fileURLToPath(new URL("./fixtures/pty-command.py", import.meta.url)),
+          process.execPath,
+          installationCliPath,
+          "operator",
+          "recover",
+          "--data-dir",
+          installation.dataDir,
+        ],
+        false,
+        undefined,
+        {},
+        "/usr/bin/python3",
+      )
+      .result();
+    expect(terminal.code, terminal.stderr).toBe(0);
+    const delivered = terminal.stdout.match(
+      /pb_operator_recover_[A-Za-z0-9_-]{43}/g,
+    );
+    expect(delivered).toHaveLength(1);
+    const next = delivered?.[0];
+    if (!next) {
+      throw new Error("Expected a private recovery code in the terminal.");
+    }
+    expect(terminal.stderr).not.toContain(next);
+    expect(terminal.stdout).toContain("Private recovery code (shown once)");
+    expect(terminal.stdout).toContain(new Date(now + lifetime).toISOString());
     const latest = serve(installation, github);
     await latest.ready();
     expect(
@@ -537,6 +574,13 @@ test("recovery checks private installation data, purpose, delivery, replacement 
     expect(expiredCallback.status()).toBe(303);
     expect(expiredCallback.headers().location).toBe("/recovery?github=failed");
     expect((await submitCode(page.request, url, next)).status()).toBe(400);
+    await installation.advanceClock(5 * 60 * 1000 + 1);
+    for (let attempt = 0; attempt < 10; attempt++) {
+      expect((await submitCode(page.request, url, next)).status()).toBe(400);
+    }
+    const throttled = await submitCode(page.request, url, next);
+    expect(throttled.status()).toBe(429);
+    expect(throttled.headers()["retry-after"]).toBe("300");
     await page.goto(currentPersonal);
     await expect(
       page.getByText("Installation Operator", { exact: true }),
