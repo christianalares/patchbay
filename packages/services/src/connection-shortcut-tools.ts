@@ -100,7 +100,7 @@ function defineShortcutTool(
 export const shortcutTools = [
   defineShortcutTool(
     shortcutList,
-    `List Connection Shortcuts for the current Access Group. To sync Patchbay skills, search for "${shortcutBootstrapQuery}" and describe skills.list for the workflow.`,
+    `List Connection Shortcuts for the current Access Group. To sync Patchbay skills, use the exact query "${shortcutBootstrapQuery}" and describe skills.list for the workflow.`,
     shortcutListInput,
     listOutput,
     shortcutSyncInstructions,
