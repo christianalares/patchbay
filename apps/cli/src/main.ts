@@ -34,6 +34,7 @@ async function main() {
 
   patchbay backup export --url URL|--profile NAME --output NEW_PRIVATE_FILE [--backup-secret-stdin|--backup-secret-file PATH] [--password-stdin|--password-file PATH] [--json]
   patchbay backup restore --input FILE --data-dir NEW_ABSOLUTE_PATH --origin URL [--backup-secret-stdin|--backup-secret-file PATH] [--password-stdin|--password-file PATH] [--yes] [--json]
+  patchbay backup review-workspace --data-dir PATH --workspace UUID [--acknowledge DIGEST] [--json]
   patchbay backup repairs --url URL|--profile NAME [--json]
   patchbay backup review-group|review-connection|review-catalog --url URL|--profile NAME --input-stdin [--json]
   patchbay backup export --data-dir PATH --output NEW_PRIVATE_FILE [--origin URL] [--backup-secret-stdin|--backup-secret-file PATH] [--json]
@@ -118,9 +119,12 @@ Already dispatched provider work may finish once. Export never retries a tool.
 For large/busy installations stop the server and export using its private data
 and exclusive lock. --origin supplies recovery metadata only when needed for an
 older/setup-only installation; hosting still uses serve configuration. Restore
-requires a fresh absent absolute directory, an explicit origin and a new Owner
-password. Start the restored directory and complete Settings → Recovery review,
-then enroll new management/consumer credentials. --yes acknowledges authority
+requires a fresh absent absolute directory and an explicit origin. For an Owner
+archive supply a new Owner password, complete Settings → Recovery review, and
+enroll new management and consumer credentials. Collaborative installations use
+stopped export, fresh local operator setup and stopped Shared Workspace policy
+review. Workspace managers review and repair each Connection before use. Issue
+fresh human authorizations and Bot tokens after recovery. --yes acknowledges authority
 reset for scripts. Existing directories are never overwritten or merged; after
 unconfirmed publication inspect the possible complete destination before retrying.
 

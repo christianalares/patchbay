@@ -7,6 +7,7 @@ import type {
   connectionScopeRemoveSchema,
   connectionScopeReplaceSchema,
   connectionSettingsSchema,
+  restoreWorkspaceConnectionReviewSchema,
   slackAppRegistrationWriteSchema,
   slackCliSelectionSchema,
   upstreamOAuthConfigureSchema,
@@ -75,6 +76,21 @@ export function edit(scope?: ConnectionWorkspace) {
           headers: requestHeaders,
         });
       });
+    },
+  });
+}
+export function confirmRestoreReview(scope: ConnectionWorkspace) {
+  return mutationOptions({
+    ...connectionMutations(scope),
+    mutationFn: (
+      input: typeof restoreWorkspaceConnectionReviewSchema._input,
+    ) => {
+      return connectionResult(() =>
+        serverFns.connections.confirmRestoreReview({
+          data: { scope, input },
+          headers: requestHeaders,
+        }),
+      );
     },
   });
 }

@@ -13,7 +13,6 @@ import { fileURLToPath } from "node:url";
 import { backupExportSchema } from "@patchbay/contracts";
 import { OperationError } from "@patchbay/utils";
 import Database from "better-sqlite3";
-import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import { z } from "zod";
 import { verifyInstallationKey } from "./installation-key.js";
@@ -25,7 +24,7 @@ import {
 } from "./installation-publication.js";
 import { verifyMigrationHistory } from "./migrations.js";
 import type { createOwnerService, OwnerAuthority } from "./owner.js";
-import { collaborativeMode, installation } from "./schema.js";
+import { installation } from "./schema.js";
 import { prepareStorage } from "./storage.js";
 
 const maxDatabase = 1024 ** 3;
@@ -522,15 +521,6 @@ export async function exportStoppedInstallation(
     });
     const db = drizzle(database);
     verifyMigrationHistory(db, migrationsFolder);
-    const hasMode = db.get(
-      sql`SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'collaborative_mode'`,
-    );
-    if (hasMode && db.select().from(collaborativeMode).get()) {
-      throw new OperationError(
-        "INSTALLATION_MODE",
-        "This backup command supports Owner installations.",
-      );
-    }
     const columns = z
       .array(z.object({ name: z.string() }).passthrough())
       .parse(database.pragma("table_info(installation)"));

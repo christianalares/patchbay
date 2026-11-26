@@ -58,6 +58,19 @@ export function oauthStatus(id: string, scope?: ConnectionWorkspace) {
     },
   });
 }
+export function restoreReview(id: string, scope: ConnectionWorkspace) {
+  return queryOptions({
+    queryKey: [...connectionQueryKey(scope), id, "restore-review"],
+    meta: { protected: true, ...workspaceConnectionMeta(scope) },
+    retry: false,
+    queryFn: async () =>
+      unwrapOwnerResult(
+        await serverFns.connections.restoreReview({
+          data: { scope, input: { id } },
+        }),
+      ),
+  });
+}
 
 export function slackApp() {
   return queryOptions({

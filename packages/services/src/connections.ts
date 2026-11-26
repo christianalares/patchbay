@@ -32,6 +32,7 @@ import { openapiRepairVerifier } from "./openapi-repair.js";
 import type { OwnerAuthority } from "./owner.js";
 import {
   restoreConnectionGate,
+  restoreConnectionRepair,
   restoredConnectionVerified,
 } from "./restore-repairs.js";
 import {
@@ -384,7 +385,12 @@ export function createConnectionService(
         }),
       ),
       id: saved.id,
-      ...(saved.workspaceId ? { workspaceId: saved.workspaceId } : {}),
+      ...(saved.workspaceId
+        ? {
+            workspaceId: saved.workspaceId,
+            restoreState: restoreConnectionRepair(db, saved.id)?.state ?? null,
+          }
+        : {}),
       revision: saved.revision,
       credential: {
         type: credential.type,
@@ -548,6 +554,23 @@ export function createConnectionService(
 
         const { id, revision, ...settings } = parsed.data;
         const existing = assertRevision(id, revision, workspaceId);
+        const repair = workspaceId
+          ? restoreConnectionRepair(db, id)
+          : undefined;
+        if (workspaceId) {
+          restoreConnectionGate(db, id, "setup");
+        }
+        if (
+          repair &&
+          repair.state !== "repaired" &&
+          (existing.credentialType === "oauth") !==
+            (settings.credential.type === "oauth")
+        ) {
+          throw new OperationError(
+            "RESTORE_REVIEW_REQUIRED",
+            "Finish reviewing and repairing this Connection before changing its authentication method.",
+          );
+        }
         const repairing = workspaceConnectionIsPaused(db, existing);
         if (
           repairing &&
@@ -612,6 +635,7 @@ export function createConnectionService(
               : null) &&
           (settings.credential.type === "bearer" ||
             settings.credential.type === "header") &&
+          repair?.state !== "test-required" &&
           !settings.credential.secret &&
           existing.encryptedCredential
         ) {
@@ -860,6 +884,7 @@ export function createConnectionService(
           const assertCurrent = () => {
             assertConnectionAuthority(authority);
             const latest = assertRevision(id, saved.revision, workspaceId);
+            restoreConnectionGate(db, id, "test");
             assertWorkspaceConnectionActive(db, latest);
             if (
               latest.credentialStatus !== "ready" ||
@@ -870,9 +895,9 @@ export function createConnectionService(
             }
             controller.signal.throwIfAborted();
           };
-          const [error, tools] = await tryCatch(() => {
+          const [error, tools] = await tryCatch(async () => {
             if (saved.adapter === "openapi") {
-              return prepareOpenapi(
+              const prepared = await prepareOpenapi(
                 saved.openapiDocument ?? "",
                 settings,
                 saved.targetRevision,
@@ -881,6 +906,23 @@ export function createConnectionService(
                   ? upstreamOAuth.profile(saved)
                   : undefined,
               );
+              if (
+                workspaceId &&
+                saved.credentialType !== "oauth" &&
+                restoreConnectionRepair(db, id)?.state === "test-required"
+              ) {
+                const pin = db
+                  .select({ snapshot: connectionCatalog.snapshot })
+                  .from(connectionCatalog)
+                  .where(eq(connectionCatalog.connectionId, id))
+                  .get()?.snapshot;
+                const verify = openapiRepairVerifier(pin, settings);
+                if (!secret) {
+                  throw reauthRequired();
+                }
+                await verify(secret, controller.signal, assertCurrent);
+              }
+              return prepared;
             }
             if (saved.credentialScopes.length > 0) {
               return discoverCredentialScopes(
@@ -949,9 +991,11 @@ export function createConnectionService(
           assertCurrent();
           const observed = await coordinator.run(() => {
             assertCurrent();
-            const observed = installToolObservation(db, id, tools);
-            restoredConnectionVerified(db, id, "test");
-            return observed;
+            return db.transaction(() => {
+              const observed = installToolObservation(db, id, tools);
+              restoredConnectionVerified(db, id, "test");
+              return observed;
+            });
           });
 
           return {

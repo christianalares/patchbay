@@ -43,6 +43,10 @@ import {
   upstreamOAuthCredentialAad,
   upstreamOAuthCredentialKey,
 } from "./upstream-oauth-secret.js";
+import {
+  assertWorkspaceConnectionNetwork,
+  assertWorkspaceOAuthNetwork,
+} from "./workspace-connection-network.js";
 
 function plaintext(
   value: string,
@@ -82,7 +86,7 @@ function plaintext(
 function boundedObject(value: unknown) {
   return z.record(z.string().max(1024), z.unknown()).parse(value);
 }
-function protocolPayload(model: string, value: unknown) {
+function protocolPayload(model: string, value: unknown, personal: boolean) {
   const payload = boundedObject(value);
   if (model === "Keys") {
     const keys = z
@@ -124,7 +128,22 @@ function protocolPayload(model: string, value: unknown) {
       response_types: z.array(z.literal("code")).length(1),
       client_secret: z.string().max(4096).optional(),
     }).parse(payload);
-  } else if (model === "BrowserBundle") {
+  } else if (model === "PersonalInteraction" && personal) {
+    const interaction = z
+      .strictObject({
+        nonce: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+        userId: z.string().min(1).max(128).optional(),
+        sessionId: z.string().min(1).max(128).optional(),
+        done: z.boolean(),
+      })
+      .parse(payload);
+    if (
+      (interaction.userId === undefined) !==
+      (interaction.sessionId === undefined)
+    ) {
+      throw restoreFailure();
+    }
+  } else if (model === "BrowserBundle" && !personal) {
     z.strictObject({
       entries: z
         .array(
@@ -137,7 +156,7 @@ function protocolPayload(model: string, value: unknown) {
         )
         .max(2000),
     }).parse(payload);
-  } else if (model === "EnrollmentInteraction") {
+  } else if (model === "EnrollmentInteraction" && !personal) {
     z.strictObject({
       nonce: z.string().max(128),
       groupId: z.uuid(),
@@ -161,11 +180,34 @@ function protocolPayload(model: string, value: unknown) {
       accountId: z.string().min(1).max(512),
     }).parse(payload);
   } else if (model === "Interaction") {
-    z.object({
-      uid: z.string().min(1).max(2048),
+    const common = {
       params: z.record(z.string(), z.unknown()),
-      patchbayAccountId: z.string().max(512),
-    }).parse(payload);
+      patchbayAccountId: personal
+        ? z.never().optional()
+        : z.string().min(1).max(512),
+    };
+    const identifier = z.string().min(1).max(2048);
+    if (!personal && typeof payload.uid === "string") {
+      z.object({ ...common, uid: identifier }).parse(payload);
+    } else {
+      z.strictObject({
+        ...common,
+        kind: z.literal("Interaction"),
+        iat: z.int().nonnegative(),
+        exp: z.int().nonnegative(),
+        jti: identifier,
+        session: z.record(z.string(), z.unknown()).optional(),
+        prompt: z.record(z.string(), z.unknown()),
+        result: z.record(z.string(), z.unknown()).optional(),
+        returnTo: z.string().min(1).max(4096),
+        trusted: z.array(z.string().max(2048)).optional(),
+        grantId: identifier.optional(),
+        lastSubmission: z.record(z.string(), z.unknown()).optional(),
+        deviceCode: identifier.optional(),
+        cid: identifier.optional(),
+        parJti: identifier.optional(),
+      }).parse(payload);
+    }
   } else if (model === "Session") {
     z.strictObject({
       kind: z.literal("Session"),
@@ -232,6 +274,10 @@ function restoreConnectionRow(value: unknown) {
       saved.workspaceCredentialPaused === undefined
         ? undefined
         : sqliteBoolean.parse(saved.workspaceCredentialPaused),
+    workspaceCredentialProvenance:
+      saved.workspaceCredentialProvenance == null
+        ? saved.workspaceCredentialProvenance
+        : json(saved.workspaceCredentialProvenance),
     securitySelections: json(saved.securitySelections),
     oauthBinding: saved.oauthBinding === null ? null : json(saved.oauthBinding),
     credentialScopes:
@@ -268,6 +314,11 @@ export function validateRestoreCredentials(
   function validateConnection(input: unknown, scopeConnectionId?: string) {
     const saved = restoredConnectionSchema.parse(input);
     const settings = validateRestoreConnectionSettings(saved);
+    assertWorkspaceConnectionNetwork(
+      saved.workspaceId ?? null,
+      settings,
+      settings.credential.type !== "none",
+    );
     if (
       saved.credentialScopes.length > 0 &&
       (!saved.sourceIdentity ||
@@ -278,7 +329,11 @@ export function validateRestoreCredentials(
     ) {
       throw restoreFailure();
     }
-    for (const { label: _label, ...scope } of saved.credentialScopes) {
+    for (const {
+      label: _label,
+      provenance: _provenance,
+      ...scope
+    } of saved.credentialScopes) {
       validateConnection(
         {
           ...saved,
@@ -308,6 +363,10 @@ export function validateRestoreCredentials(
           },
           saved.encryptedCredential,
         ),
+      );
+      assertWorkspaceOAuthNetwork(
+        saved.workspaceId ?? null,
+        grant.prepared.setup,
       );
       if (
         grant.tokens.issuer !== saved.oauthBinding.issuer ||
@@ -376,12 +435,22 @@ export function validateRestoreCredentials(
   try {
     // The release-owned schema is already matched, but newer columns may not
     // exist until migration. Authenticate every historical row before migrating.
-    for (const saved of db.all<unknown>("SELECT * FROM connection")) {
-      validateConnection(restoreConnectionRow(saved));
+    const workspaceByConnection = new Map<string, string>();
+    for (const row of db.all<unknown>("SELECT * FROM connection")) {
+      const saved = restoreConnectionRow(row);
+      const validated = restoredConnectionSchema.parse(saved);
+      if (validated.workspaceId) {
+        workspaceByConnection.set(validated.id, validated.workspaceId);
+      }
+      validateConnection(validated);
     }
     for (const saved of db.select().from(upstreamOAuthSetup).all()) {
       const prepared = preparedSetupSchema.parse(
         restoreOAuthValue(key, installationId, "setup", saved, saved.encrypted),
+      );
+      assertWorkspaceOAuthNetwork(
+        workspaceByConnection.get(saved.connectionId) ?? null,
+        prepared.setup,
       );
       if (
         prepared.setup.issuer !== saved.issuer ||
@@ -418,12 +487,22 @@ export function validateRestoreCredentials(
         saved.encrypted,
       );
       if (saved.status === "staged") {
-        grantSchema.parse(value);
+        const grant = grantSchema.parse(value);
+        assertWorkspaceOAuthNetwork(
+          saved.workspaceId ?? null,
+          grant.prepared.setup,
+        );
       } else {
-        z.strictObject({
-          prepared: preparedSetupSchema,
-          codeVerifier: z.string().min(43).max(128),
-        }).parse(value);
+        const attempt = z
+          .strictObject({
+            prepared: preparedSetupSchema,
+            codeVerifier: z.string().min(43).max(128),
+          })
+          .parse(value);
+        assertWorkspaceOAuthNetwork(
+          saved.workspaceId ?? null,
+          attempt.prepared.setup,
+        );
       }
     }
     for (const input of [
@@ -511,13 +590,14 @@ export function validateRestoreCredentials(
     ]) {
       const saved = restoredConsumerRecordSchema.parse(input);
       const parts =
-        /^(https?:\/\/[^/]+\/oauth):([a-f0-9]{64}):([A-Za-z]+)$/.exec(
+        /^((?:user:)?(https?:\/\/[^/]+\/oauth):([a-f0-9]{64})):([A-Za-z]+)$/.exec(
           saved.model,
         );
-      const issuer = parts?.[1];
-      const epoch = parts?.[2];
-      const model = parts?.[3];
-      if (!issuer || !epoch || !model) {
+      const namespace = parts?.[1];
+      const issuer = parts?.[2];
+      const epoch = parts?.[3];
+      const model = parts?.[4];
+      if (!namespace || !issuer || !epoch || !model) {
         throw restoreFailure("BACKUP_INCOMPATIBLE");
       }
       const encryptionKey = Buffer.from(
@@ -542,13 +622,16 @@ export function validateRestoreCredentials(
         "base64url",
       );
       encryptionKey.fill(0);
-      const payload = protocolPayload(model, restoreJson(bytes));
+      const payload = protocolPayload(
+        model,
+        restoreJson(bytes),
+        namespace.startsWith("user:"),
+      );
       bytes.fill(0);
       const secrets = consumerSecrets(key, installationId, epoch);
       if (
         typeof payload.grantId === "string" &&
-        saved.grantId !==
-          secrets.index(`grant:${issuer}:${epoch}`, payload.grantId)
+        saved.grantId !== secrets.index(`grant:${namespace}`, payload.grantId)
       ) {
         throw restoreFailure();
       }

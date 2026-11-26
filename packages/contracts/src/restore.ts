@@ -15,6 +15,60 @@ export const restoreConnectionReviewSchema = restoreGroupReviewSchema.extend({
   resource: z.string().max(2048),
   oauthSetup: upstreamOAuthPublicSetupSchema.nullable().optional(),
 });
+export const restoreWorkspaceConnectionReviewSchema = z.strictObject({
+  id: z.uuid(),
+  revision: z.int().positive(),
+  bindingDigest: catalogDigestSchema,
+});
+
+export const restoredGrantSelectionsSchema = z.record(
+  z.uuid(),
+  z.strictObject({
+    selectedFingerprint: z.string().regex(/^sha256:[a-f0-9]{64}$/),
+    selectedRevision: z.int().positive(),
+  }),
+);
+const restoredWorkspaceGrantSchema = z.strictObject({
+  connectionId: z.uuid(),
+  subjectId: z.string().min(1).max(128),
+  subjectKind: z.enum(["member", "bot"]),
+  mode: z.enum(["all", "selected", "read-only"]),
+  selections: restoredGrantSelectionsSchema,
+});
+export const restoredWorkspacePolicySchema = z.strictObject({
+  id: z.uuid(),
+  name: z.string().min(1).max(100),
+  state: z.enum(["review-required", "reviewed"]),
+  members: z.array(
+    z.strictObject({
+      id: z.string().min(1).max(128),
+      userId: z.string().min(1).max(128),
+      email: z.email(),
+      role: z.enum(["owner", "admin", "member"]),
+    }),
+  ),
+  bots: z.array(
+    z.strictObject({ id: z.uuid(), name: z.string().min(1).max(100) }),
+  ),
+  connections: z.array(
+    z.strictObject({
+      id: z.uuid(),
+      name: z.string().min(1).max(100),
+      tools: z.array(
+        z.strictObject({
+          id: z.uuid(),
+          name: z.string().min(1).max(4096),
+          classification: z.enum(["unknown", "read-only", "mutating"]),
+          available: z.boolean(),
+        }),
+      ),
+    }),
+  ),
+  grants: z.array(restoredWorkspaceGrantSchema),
+});
+export type RestoredWorkspacePolicy = z.infer<
+  typeof restoredWorkspacePolicySchema
+>;
 export const restoreCatalogReviewSchema = z.strictObject({
   revision: z.int().nonnegative(),
   source: catalogSourceSchema,
@@ -68,6 +122,12 @@ export const restoreReportSchema = z.strictObject({
   changedOrigin: z.boolean(),
   resetCounts: z.record(z.string(), z.int().nonnegative()),
   owner: z.enum(["new-login-required", "setup-required"]),
+  collaborative: z
+    .strictObject({
+      operator: z.literal("local-setup-required"),
+      workspaces: z.array(restoredWorkspacePolicySchema),
+    })
+    .optional(),
   clients: z.literal("new-registration-and-authorization-required"),
   groups: z.array(
     z.strictObject({

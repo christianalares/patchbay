@@ -1,4 +1,7 @@
-import { readServerConfiguration } from "@patchbay/services";
+import {
+  allowsCollaborativeOrigin,
+  readServerConfiguration,
+} from "@patchbay/services";
 import { OperationError } from "@patchbay/utils";
 
 export { readServerConfiguration as readConfiguration };
@@ -22,11 +25,7 @@ export function readCollaborativeConfiguration(
   }
 
   const origin = new URL(config.origin);
-  if (
-    !config.originExplicit ||
-    (origin.protocol === "http:" &&
-      !["localhost", "127.0.0.1", "[::1]"].includes(origin.hostname))
-  ) {
+  if (!config.originExplicit || !allowsCollaborativeOrigin(origin)) {
     throw new OperationError(
       "CONFIG_INVALID",
       "Configure the dashboard origin with --origin or PATCHBAY_ORIGIN. Use HTTPS or a loopback HTTP development address.",

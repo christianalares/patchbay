@@ -7,10 +7,12 @@ import {
   connectionScopeRemoveSchema,
   connectionScopeReplaceSchema,
   connectionSettingsSchema,
+  restoreWorkspaceConnectionReviewSchema,
   slackAppRegistrationWriteSchema,
   slackCliSelectionSchema,
   upstreamOAuthConfigureSchema,
 } from "@patchbay/contracts";
+import { OperationError } from "@patchbay/utils";
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
 import { connectionWorkspaceSchema } from "../lib/connection-workspace";
@@ -48,6 +50,40 @@ export const inspect = createServerFn({ method: "GET" })
     return result(async () => {
       const authority = await connectionAuthority(context, scope);
       return context.installation.connections.inspect(authority, input.id);
+    });
+  });
+export const restoreReview = createServerFn({ method: "GET" })
+  .validator(scopedInput(connectionIdSchema))
+  .handler(({ context, data: { scope, input } }) => {
+    return result(async () => {
+      const authority = await connectionAuthority(context, scope);
+      if (!("workspaceId" in authority)) {
+        throw new OperationError(
+          "WORKSPACE_UNAVAILABLE",
+          "Workspace not found.",
+        );
+      }
+      return context.installation.restore.workspaceConnectionReview(
+        authority,
+        input.id,
+      );
+    });
+  });
+export const confirmRestoreReview = createServerFn({ method: "POST" })
+  .validator(scopedInput(restoreWorkspaceConnectionReviewSchema))
+  .handler(({ context, data: { scope, input } }) => {
+    return result(async () => {
+      const authority = await connectionAuthority(context, scope, true);
+      if (!("workspaceId" in authority)) {
+        throw new OperationError(
+          "WORKSPACE_UNAVAILABLE",
+          "Workspace not found.",
+        );
+      }
+      return context.installation.restore.reviewWorkspaceConnection(
+        authority,
+        input,
+      );
     });
   });
 export const create = createServerFn({ method: "POST" })

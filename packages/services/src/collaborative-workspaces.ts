@@ -24,6 +24,7 @@ import {
   workspaceInvitationConsent,
 } from "./collaborative-schema.js";
 import { renameWorkspaceShortcuts } from "./connection-shortcut-name.js";
+import { restrictedRestoredWorkspaces } from "./restore-repairs.js";
 import { upstreamOAuthAttempt } from "./schema.js";
 import { pauseConnectionsWithoutCredentialAuthority } from "./shared-connection-credentials.js";
 
@@ -93,9 +94,11 @@ export function listSharedWorkspaces(
   db: BetterSQLite3Database,
   userId: string,
 ) {
+  const restricted = restrictedRestoredWorkspaces(db);
   return sharedWorkspaces(db, userId)
     .orderBy(asc(collaborativeOrganization.name), asc(workspace.id))
     .all()
+    .filter(({ summary }) => !restricted.has(summary.id))
     .map(({ summary }) => summary);
 }
 
@@ -104,6 +107,9 @@ function requireSharedWorkspace(
   id: string,
   userId: string,
 ) {
+  if (restrictedRestoredWorkspaces(db).has(id)) {
+    throw workspaceUnavailable();
+  }
   const shared = sharedWorkspaces(db, userId).where(eq(workspace.id, id)).get();
   if (!shared) {
     throw workspaceUnavailable();

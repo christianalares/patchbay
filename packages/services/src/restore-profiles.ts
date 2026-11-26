@@ -95,12 +95,19 @@ export function validateRestorePin(input: unknown) {
 }
 
 export function validateRestoreConnectionSettings(
-  saved: Omit<
+  saved: Pick<
     typeof connection.$inferSelect,
-    | "shortcutName"
-    | "workspaceId"
-    | "workspaceCredentialPaused"
-    | "workspaceCredentialProvenance"
+    | "adapter"
+    | "securityScheme"
+    | "securitySelections"
+    | "name"
+    | "providerName"
+    | "endpoint"
+    | "network"
+    | "allowPlaintextCredentials"
+    | "protocolVersion"
+    | "credentialType"
+    | "headerName"
   >,
 ) {
   assertRestoreConnectionProfile(saved);

@@ -38,6 +38,7 @@ type Matrix = {
   subjects: Subject[];
   tools: MemberMatrix["tools"];
   paused: boolean;
+  recoveryRequired: boolean;
 };
 type MatrixQuery = Pick<
   UseQueryResult<Matrix>,
@@ -61,13 +62,14 @@ export function MemberConnectionAccess({
 }) {
   const matrixQuery = useQuery({
     ...queryOptions.memberConnectionGrants.matrix(connectionId, scope),
-    select: ({ members, tools, paused }): Matrix => ({
+    select: ({ members, tools, paused, recoveryRequired }): Matrix => ({
       subjects: members.map(({ role, ...member }) => ({
         ...member,
         details: `${member.email} · ${workspaceRoleLabels[role]}`,
       })),
       tools,
       paused,
+      recoveryRequired,
     }),
   });
   const saveGrantMutation = useMutation(
@@ -108,10 +110,11 @@ export function BotConnectionAccess({
 }) {
   const matrixQuery = useQuery({
     ...queryOptions.botConnectionGrants.matrix(connectionId, scope),
-    select: ({ bots, tools, paused }): Matrix => ({
+    select: ({ bots, tools, paused, recoveryRequired }): Matrix => ({
       subjects: bots,
       tools,
       paused,
+      recoveryRequired,
     }),
   });
   const saveGrantMutation = useMutation(
@@ -197,7 +200,7 @@ function ConnectionAccessMatrix({
       />
     );
   }
-  const { subjects, tools, paused } = query.data;
+  const { subjects, tools, paused, recoveryRequired } = query.data;
   const formId = `${subjectType.toLowerCase()}-connection-grant`;
   const target = draft && {
     connectionId,
@@ -210,6 +213,11 @@ function ConnectionAccessMatrix({
       {paused && (
         <p className="text-sm text-muted-foreground">
           Connection paused. Saved grants remain editable.
+        </p>
+      )}
+      {recoveryRequired && !paused && (
+        <p className="text-sm text-muted-foreground">
+          Tool access resumes after Connection recovery.
         </p>
       )}
       {query.error && <p role="alert">{query.error.message}</p>}

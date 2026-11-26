@@ -3,10 +3,12 @@ import { constants } from "node:fs";
 import { link, lstat, open, realpath, unlink } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { catalogDigestSchema, workspaceIdSchema } from "@patchbay/contracts";
 import {
   backupSecretBytes,
   exportStoppedInstallation,
   maxBackupBytes,
+  openInstallation,
   restoreInstallation,
 } from "@patchbay/services";
 import { OperationError, tryCatch } from "@patchbay/utils";
@@ -242,6 +244,8 @@ export async function backupCommand(args: string[]) {
     args: flags,
     options: {
       "data-dir": { type: "string" },
+      workspace: { type: "string" },
+      acknowledge: { type: "string" },
       output: { type: "string" },
       input: { type: "string" },
       yes: { type: "boolean" },
@@ -258,6 +262,49 @@ export async function backupCommand(args: string[]) {
       json: { type: "boolean" },
     },
   });
+  if (operation === "review-workspace") {
+    const {
+      "data-dir": dataDir,
+      workspace,
+      acknowledge,
+      json,
+      ...other
+    } = values;
+    const selected = workspaceIdSchema.safeParse({ id: workspace });
+    if (
+      !dataDir ||
+      !selected.success ||
+      (acknowledge !== undefined &&
+        !catalogDigestSchema.safeParse(acknowledge).success) ||
+      Object.values(other).some((value) => value !== undefined)
+    ) {
+      throw new OperationError(
+        "INPUT_INVALID",
+        "Stop Patchbay and use backup review-workspace --data-dir PATH --workspace ID [--acknowledge DIGEST]. Inspect the archived policy before acknowledging its digest.",
+      );
+    }
+    const installation = await openInstallation(dataDir, {
+      collaborative: "existing",
+    });
+    try {
+      const receipt = installation.reviewRestoredWorkspace(
+        selected.data.id,
+        acknowledge,
+      );
+      process.stdout.write(
+        `${JSON.stringify(receipt, null, json ? undefined : 2)}\n`,
+      );
+    } finally {
+      await installation.close();
+    }
+    return;
+  }
+  if (values.workspace !== undefined || values.acknowledge !== undefined) {
+    throw new OperationError(
+      "INPUT_INVALID",
+      "Workspace policy options apply only to stopped backup review-workspace.",
+    );
+  }
   if (
     ["repairs", "review-group", "review-connection", "review-catalog"].includes(
       operation ?? "",
@@ -293,10 +340,11 @@ export async function backupCommand(args: string[]) {
     return;
   }
   if (operation === "restore") {
+    const { input, "data-dir": dataDir, origin } = values;
     if (
-      !values.input ||
-      !values["data-dir"] ||
-      !values.origin ||
+      !input ||
+      !dataDir ||
+      !origin ||
       values.output ||
       values["input-stdin"] ||
       values.url ||
@@ -309,12 +357,12 @@ export async function backupCommand(args: string[]) {
     ) {
       throw new OperationError(
         "INPUT_INVALID",
-        "Use backup restore --input FILE --data-dir NEW_ABSOLUTE_PATH --origin URL with separate private backup secret and new Owner password inputs. Restore is local and never overwrites or merges.",
+        "Use backup restore --input FILE --data-dir NEW_ABSOLUTE_PATH --origin URL with a private backup secret. Owner archives also require a separate new password.",
       );
     }
     if (!values.yes) {
       const acknowledgment = await prompt(
-        "Restore resets all local authority and requires Owner, group, provider, catalog and client repairs. Stop the original before using the recovered copy. Type restore to continue: ",
+        "Restore resets all local authority and requires access policy, provider and client repairs. Stop the original before using the recovered copy. Type restore to continue: ",
       );
       if (acknowledgment !== "restore") {
         throw new OperationError(
@@ -332,28 +380,7 @@ export async function backupCommand(args: string[]) {
       ? await stdinSecret()
       : values["password-file"]
         ? await privateSecret(values["password-file"])
-        : process.stdin.isTTY
-          ? await prompt(
-              "New Owner password (hidden; must differ from archive): ",
-              true,
-            )
-          : undefined;
-    if (
-      password !== undefined &&
-      !values["password-stdin"] &&
-      !values["password-file"]
-    ) {
-      const confirmation = await prompt(
-        "Confirm new Owner password (hidden): ",
-        true,
-      );
-      if (password !== confirmation) {
-        throw new OperationError(
-          "INPUT_INVALID",
-          "New Owner passwords do not match.",
-        );
-      }
-    }
+        : undefined;
     const secret = backupSecretBytes(value);
     const controller = new AbortController();
     const abort = () => controller.abort();
@@ -361,14 +388,43 @@ export async function backupCommand(args: string[]) {
     process.once("SIGTERM", abort);
     const timer = setTimeout(abort, 180_000);
     try {
-      const report = await restoreInstallation({
-        input: values.input,
-        dataDir: values["data-dir"],
-        origin: values.origin,
-        ...(password === undefined ? {} : { password }),
-        secret,
-        signal: controller.signal,
-      });
+      const restore = (password?: string) =>
+        restoreInstallation({
+          input,
+          dataDir,
+          origin,
+          ...(password === undefined ? {} : { password }),
+          secret,
+          signal: controller.signal,
+        });
+      const [error, first] = await tryCatch(() => restore(password));
+      let report = first;
+      if (error) {
+        if (
+          !(error instanceof OperationError) ||
+          error.code !== "RESTORE_PASSWORD_REQUIRED" ||
+          password !== undefined ||
+          !process.stdin.isTTY ||
+          controller.signal.aborted
+        ) {
+          throw error;
+        }
+        const replacement = await prompt(
+          "New Owner password (hidden; must differ from archive): ",
+          true,
+        );
+        const confirmation = await prompt(
+          "Confirm new Owner password (hidden): ",
+          true,
+        );
+        if (replacement !== confirmation) {
+          throw new OperationError(
+            "INPUT_INVALID",
+            "New Owner passwords do not match.",
+          );
+        }
+        report = await restore(replacement);
+      }
       process.stdout.write(
         `${JSON.stringify(report, null, values.json ? undefined : 2)}\n`,
       );

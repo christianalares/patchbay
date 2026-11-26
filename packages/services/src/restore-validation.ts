@@ -22,6 +22,7 @@ import { readPublication } from "./installation-publication.js";
 import { migrateInstallation } from "./migrations.js";
 import { upstreamOAuthCallback } from "./oauth-guidance.js";
 import { createOwnerService } from "./owner.js";
+import { collaborativeResetTables } from "./restore-collaborative.js";
 import {
   restoreOAuthValue,
   validateRestoreCredentials,
@@ -33,6 +34,7 @@ import {
   restoreJson,
   restoreManifestSchema,
 } from "./restore-format.js";
+import { archivedWorkspacePolicies } from "./restore-workspace-policy.js";
 import {
   accessGroup,
   accessGroupGrant,
@@ -49,6 +51,7 @@ import {
   toolPolicy,
   upstreamOAuthSetup,
 } from "./schema.js";
+import { allowsCollaborativeOrigin } from "./server-configuration.js";
 import { preparedSetupSchema } from "./upstream-oauth-profile.js";
 
 const folder = fileURLToPath(new URL("../drizzle", import.meta.url));
@@ -224,8 +227,12 @@ async function validate(input: unknown) {
       throw restoreFailure();
     }
     await migrateInstallation(db, folder);
-    if (db.select().from(collaborativeMode).get()) {
-      throw restoreFailure("BACKUP_INCOMPATIBLE");
+    const collaborative = !!db.select().from(collaborativeMode).get();
+    if (collaborative && !allowsCollaborativeOrigin(new URL(origin))) {
+      throw new OperationError(
+        "RESTORE_ORIGIN_INVALID",
+        "The dashboard needs a supported origin.",
+      );
     }
     validateSchema(database, migrations.length);
     validateRows(database);
@@ -307,6 +314,14 @@ async function validate(input: unknown) {
       changedOrigin: manifest.canonicalOrigin !== origin,
       resetCounts,
       owner: savedOwner ? "new-login-required" : "setup-required",
+      ...(collaborative
+        ? {
+            collaborative: {
+              operator: "local-setup-required",
+              workspaces: archivedWorkspacePolicies(db),
+            },
+          }
+        : {}),
       clients: "new-registration-and-authorization-required",
       groups: groups.map((group) => {
         return {
@@ -383,11 +398,16 @@ async function validate(input: unknown) {
           appId,
           oldCallback:
             issuer && appId
-              ? upstreamOAuthCallback(manifest.canonicalOrigin, issuer, appId)
+              ? upstreamOAuthCallback(
+                  manifest.canonicalOrigin,
+                  issuer,
+                  appId,
+                  saved.workspaceId,
+                )
               : null,
           newCallback:
             issuer && appId
-              ? upstreamOAuthCallback(origin, issuer, appId)
+              ? upstreamOAuthCallback(origin, issuer, appId, saved.workspaceId)
               : null,
           coupling: `Account labels are unverified. Known same issuer/app Connections: ${shared.join(", ") || "none recorded"}. Shared provider apps/accounts may couple grants; each Connection requires independent repair.`,
           oauthSetup: setup
@@ -427,17 +447,27 @@ async function validate(input: unknown) {
         "Stop the original before starting this recovered copy; restore cannot revoke a separately running original.",
         "Provider consent, app registration, resources and external tool effects are not restored. No tool was retried.",
         "Changed origins require exact new callback registration, client URLs and fresh management/consumer enrollment; DNS, TLS and reachability remain operator responsibilities.",
+        ...(collaborative
+          ? [
+              "Use fresh stopped local operator setup and explicit GitHub confirmation. Linkage grants no Workspace role.",
+              "Review each archived Shared Workspace roster and grants through the stopped CLI. A Workspace review leaves each provider repair pending.",
+            ]
+          : []),
       ],
     });
     db.transaction(() => {
-      for (const table of [
-        "session",
-        "management_credential",
+      const inactiveTables = [
         "owner_bootstrap",
         "consumer_enrollment",
         "connection_update",
         "upstream_oauth_attempt",
         "consumer_record",
+        ...(collaborative ? Object.keys(collaborativeResetTables) : []),
+      ];
+      for (const table of [
+        "session",
+        "management_credential",
+        ...inactiveTables,
       ]) {
         const rows = database.prepare(`SELECT * FROM "${table}"`).all();
         resetCounts[table] = rows.length;
@@ -451,15 +481,7 @@ async function validate(input: unknown) {
             })
             .run();
         }
-        if (
-          [
-            "owner_bootstrap",
-            "consumer_enrollment",
-            "connection_update",
-            "upstream_oauth_attempt",
-            "consumer_record",
-          ].includes(table)
-        ) {
+        if (inactiveTables.includes(table)) {
           database.prepare(`DELETE FROM "${table}"`).run();
         }
       }
@@ -487,6 +509,20 @@ async function validate(input: unknown) {
             .get() as { count: number }
         ).count;
       }
+      if (collaborative) {
+        for (const table of ["user_client_authorization", "bot_token"]) {
+          resetCounts[table] = database
+            .prepare(
+              `UPDATE "${table}" SET revoked_at = ? WHERE revoked_at IS NULL`,
+            )
+            .run(restoredAt).changes;
+        }
+        resetCounts.collaborative_invitation = database
+          .prepare(
+            "UPDATE collaborative_invitation SET status = 'canceled' WHERE status = 'pending'",
+          )
+          .run().changes;
+      }
       if (catalog) {
         for (const history of Object.values(catalog.value.histories)) {
           history.restoredUnverifiedCurrent = true;
@@ -511,6 +547,9 @@ async function validate(input: unknown) {
           set: { value: report },
         })
         .run();
+      if (collaborative) {
+        return;
+      }
       const work = createBackupFence();
       const consumer = createConsumerService(
         db,
@@ -534,6 +573,7 @@ async function validate(input: unknown) {
       });
     });
     validateRows(database);
+    boundRestoreRows(database);
     await validateRestoreDomain(database);
     validateRestoreCredentials(db, key, identity.installationId);
     writeFileSync(

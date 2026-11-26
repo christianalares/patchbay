@@ -19,7 +19,7 @@ export function deriveConnectionShortcutName(label: string) {
   return `pbc-${normalized || "connection"}`;
 }
 
-function scopedShortcutName(label: string, prefix: string) {
+export function scopedShortcutName(label: string, prefix: string) {
   const name = `pbc-${prefix}-${normalizeShortcutSegment(label) || "connection"}`;
   if (
     name.length > connectionShortcutNameMaxLength ||

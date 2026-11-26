@@ -20,6 +20,7 @@ import {
 } from "./collaborative-schema.js";
 import { findPersonalWorkspace } from "./collaborative-workspaces.js";
 import { resolveConnectionGrantSelections } from "./connection-grant-policy.js";
+import { restrictedRestoredWorkspaces } from "./restore-repairs.js";
 import { connection, memberConnectionGrant } from "./schema.js";
 
 const invitationLifetime = 7 * 24 * 60 * 60 * 1000;
@@ -111,7 +112,7 @@ export function createWorkspaceInvitations(
         ),
       )
       .get();
-    if (!pending) {
+    if (!pending || restrictedRestoredWorkspaces(db).has(pending.workspaceId)) {
       return null;
     }
     const role = assignableInvitationRoles(pending.inviterRole).find(
@@ -210,7 +211,7 @@ export function createWorkspaceInvitations(
           )
           .where(eq(workspace.id, workspaceId))
           .get();
-        if (!actor) {
+        if (!actor || restrictedRestoredWorkspaces(db).has(workspaceId)) {
           throw new OperationError(
             "WORKSPACE_UNAVAILABLE",
             "Shared Workspace not found.",

@@ -3,15 +3,25 @@ import {
   restoreConnectionReviewSchema,
   restoreGroupReviewSchema,
   restoreReportSchema,
+  restoreWorkspaceConnectionReviewSchema,
 } from "@patchbay/contracts";
 import { OperationError } from "@patchbay/utils";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import type { z } from "zod";
 import type { BackupFence } from "./backup-fence.js";
-import { canonical } from "./catalog-validation.js";
+import { canonical, digest } from "./catalog-validation.js";
+import type { WorkspaceConnectionAuthority } from "./connection-authority.js";
+import { requireWorkspaceConnection } from "./connection-authority.js";
 import type { createOwnerService, OwnerAuthority } from "./owner.js";
-import { accessGroup, connection, restoreState } from "./schema.js";
+import {
+  accessGroup,
+  bot,
+  botConnectionGrant,
+  connection,
+  restoreState,
+  workspace,
+} from "./schema.js";
 
 export function restoreReport(db: BetterSQLite3Database) {
   const saved = db.select().from(restoreState).get();
@@ -25,7 +35,7 @@ export function restoreCatalogPending(db: BetterSQLite3Database) {
 export function restoreReviewRequired() {
   return new OperationError(
     "RESTORE_REVIEW_REQUIRED",
-    "Review the archived exact policy or Connection binding in Owner Settings recovery before enrollment, discovery, credential use or dispatch. OAuth requires fresh consent; static credentials require a bounded test.",
+    "Review the exact archived policy or Connection binding before enrollment, discovery, credential use or dispatch. OAuth requires fresh consent and static credentials require a bounded test.",
   );
 }
 export function restoreGroupReady(db: BetterSQLite3Database, id: string) {
@@ -34,14 +44,39 @@ export function restoreGroupReady(db: BetterSQLite3Database, id: string) {
     "review-required"
   );
 }
+export function restrictedRestoredWorkspaces(db: BetterSQLite3Database) {
+  return new Set(
+    db
+      .all<{ id: string }>(sql`
+      SELECT json_extract(policy.value, '$.id') AS id
+      FROM ${restoreState}, json_each(${restoreState.value}, '$.collaborative.workspaces') AS policy
+      WHERE json_extract(policy.value, '$.state') = 'review-required'
+    `)
+      .map(({ id }) => id),
+  );
+}
+export function restoreConnectionRepair(db: BetterSQLite3Database, id: string) {
+  const repair = db.get<{ value: string }>(sql`
+    SELECT repair.value
+    FROM ${restoreState}, json_each(${restoreState.value}, '$.connections') AS repair
+    WHERE json_extract(repair.value, '$.id') = ${id}
+  `);
+  return repair
+    ? restoreReportSchema.shape.connections.element.parse(
+        JSON.parse(repair.value),
+      )
+    : undefined;
+}
+export function restoreConnectionReady(db: BetterSQLite3Database, id: string) {
+  const repair = restoreConnectionRepair(db, id);
+  return !repair || repair.state === "repaired";
+}
 export function restoreConnectionGate(
   db: BetterSQLite3Database,
   id: string,
   purpose: "use" | "test" | "consent" | "setup" = "use",
 ) {
-  const repair = restoreReport(db)?.connections.find(
-    (saved) => saved.id === id,
-  );
+  const repair = restoreConnectionRepair(db, id);
   if (
     repair &&
     repair.state !== "repaired" &&
@@ -106,7 +141,87 @@ export function createRestoreRepairService(
     typeof import("./consumer-coordinator.js").createConsumerCoordinator
   >,
 ) {
+  function workspaceConnectionReview(
+    authority: WorkspaceConnectionAuthority,
+    id: string,
+  ) {
+    authority.assertWorkspace("manage");
+    const saved = requireWorkspaceConnection(db, authority.workspaceId, id);
+    const report = restoreReport(db);
+    const repair = report?.connections.find((entry) => entry.id === id);
+    if (!report || repair?.state !== "review-required") {
+      return null;
+    }
+    const personal =
+      db
+        .select({ owner: workspace.personalOwnerId })
+        .from(workspace)
+        .where(eq(workspace.id, authority.workspaceId))
+        .get()?.owner === authority.userId;
+    const botGrants = personal
+      ? db
+          .select({
+            id: bot.id,
+            name: bot.name,
+            mode: botConnectionGrant.mode,
+            selections: botConnectionGrant.selections,
+          })
+          .from(botConnectionGrant)
+          .innerJoin(bot, eq(bot.id, botConnectionGrant.botId))
+          .where(eq(botConnectionGrant.connectionId, id))
+          .orderBy(bot.id)
+          .all()
+      : [];
+    const binding = {
+      ...repair,
+      endpoint: saved.endpoint,
+      network: saved.network,
+      revision: saved.revision,
+      exportTime: report.exportTime,
+      botGrants,
+    };
+    return { ...binding, bindingDigest: digest(canonical(binding)) };
+  }
+
   return {
+    workspaceConnectionReview,
+    reviewWorkspaceConnection(
+      authority: WorkspaceConnectionAuthority,
+      input: unknown,
+    ) {
+      return work.run(() =>
+        coordinator.run(() =>
+          db.transaction(() => {
+            const parsed =
+              restoreWorkspaceConnectionReviewSchema.safeParse(input);
+            if (!parsed.success) {
+              throw restoreReviewRequired();
+            }
+            const { id, revision, bindingDigest } = parsed.data;
+            const review = workspaceConnectionReview(authority, id);
+            if (
+              !review ||
+              review.revision !== revision ||
+              review.bindingDigest !== bindingDigest
+            ) {
+              throw restoreReviewRequired();
+            }
+            updateRestoreReport(db, (report) => {
+              const repair = report.connections.find(
+                (entry) => entry.id === id,
+              );
+              if (repair) {
+                repair.state =
+                  repair.category === "oauth-fresh-consent"
+                    ? "consent-required"
+                    : "test-required";
+              }
+            });
+            return { reviewed: true, id };
+          }),
+        ),
+      );
+    },
     status(authority: OwnerAuthority) {
       authority.assert();
       return restoreReport(db);

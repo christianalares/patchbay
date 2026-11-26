@@ -3,6 +3,7 @@ import type { connectionGrantPolicySchema } from "@patchbay/contracts";
 import { OperationError } from "@patchbay/utils";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
+import { restoreConnectionReady } from "./restore-repairs.js";
 import {
   connection,
   connectionTool,
@@ -110,7 +111,11 @@ export function connectionGrantInventory(
     .where(eq(connectionTool.connectionId, connectionId))
     .orderBy(asc(connectionTool.name))
     .all();
-  return { tools, paused: workspaceConnectionIsPaused(db, saved) };
+  return {
+    tools,
+    paused: workspaceConnectionIsPaused(db, saved),
+    recoveryRequired: !restoreConnectionReady(db, connectionId),
+  };
 }
 
 export function summarizeGrantTool(tool: ObservedTool) {
@@ -121,12 +126,12 @@ export function summarizeGrantTool(tool: ObservedTool) {
 export function summarizeGrant(
   grant: GrantPolicy | null,
   tools: ObservedTool[],
-  paused: boolean,
+  unavailable: boolean,
 ) {
   if (!grant) {
     return null;
   }
-  const allowedCount = paused
+  const allowedCount = unavailable
     ? 0
     : tools.filter((tool) => {
         return effectiveToolPolicy(grant.mode, tool, grant.selections[tool.id])

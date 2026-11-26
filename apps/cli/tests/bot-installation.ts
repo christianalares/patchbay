@@ -53,12 +53,17 @@ export async function botInstallation(
   );
   const dispatchGate = join(installation.directory, "bot-final-dispatch");
   const releaseDispatch = () => rm(dispatchGate, { force: true });
-  const serve = (flags: string[] = [], preload?: string, launcher?: string) => {
+  const serve = (
+    flags: string[] = [],
+    preload?: string,
+    launcher?: string,
+    dataDir = installation.dataDir,
+  ) => {
     return installation.launch(
       [
         "serve",
         "--data-dir",
-        installation.dataDir,
+        dataDir,
         "--port",
         String(installation.port),
         "--origin",
@@ -94,6 +99,8 @@ export async function botInstallation(
     resource: `${origin}/mcp`,
     output: () => server.output(),
     launch: serve,
+    launchRestored: (dataDir: string, flags: string[] = []) =>
+      serve(flags, undefined, undefined, dataDir),
     stop: () => server.stop(),
     async invite(
       inviter: Page,

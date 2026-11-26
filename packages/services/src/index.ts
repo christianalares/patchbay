@@ -47,6 +47,7 @@ import { createOperatorSetup } from "./operator-setup.js";
 import { createOwnerService } from "./owner.js";
 import { createOwnerAuthentication } from "./owner-auth.js";
 import { createRestoreRepairService } from "./restore-repairs.js";
+import { reviewRestoredWorkspace } from "./restore-workspace-policy.js";
 import { installation, owner } from "./schema.js";
 import { createSlackCliService } from "./slack-cli-sessions.js";
 import { createSlackLoginService } from "./slack-login.js";
@@ -315,6 +316,11 @@ export async function openInstallation(
         work,
         consumer.coordinator,
       ),
+      reviewRestoredWorkspace(id: string, acknowledgment?: string) {
+        return durableDb.transaction(() =>
+          reviewRestoredWorkspace(durableDb, id, acknowledgment),
+        );
+      },
       recordOrigin(origin: string) {
         durableDb
           .update(installation)
@@ -444,6 +450,7 @@ export { invalidCredentials, OwnerFailure } from "./owner.js";
 export type { OwnerAuthentication } from "./owner-auth.js";
 export { restoreInstallation } from "./restore.js";
 export {
+  allowsCollaborativeOrigin,
   defaultServerPort,
   readServerConfiguration,
 } from "./server-configuration.js";

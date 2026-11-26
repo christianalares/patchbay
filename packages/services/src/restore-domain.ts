@@ -14,6 +14,10 @@ import { z } from "zod";
 import { canonical, digest, pinnedKeys } from "./catalog-validation.js";
 import { deriveConnectionShortcutName } from "./connection-shortcut-name.js";
 import { scopeFingerprint } from "./credential-scopes.js";
+import {
+  collaborativeResetTables,
+  validateRestoreCollaborative,
+} from "./restore-collaborative.js";
 import { restoreFailure, restoreJson } from "./restore-format.js";
 import {
   restoreProvenanceSchema,
@@ -171,7 +175,18 @@ export function boundRestoreRows(database: Database.Database) {
           }
           if (
             /generation|revision/.test(column.name) &&
-            (value < 1 || value === Number.MAX_SAFE_INTEGER)
+            (value === Number.MAX_SAFE_INTEGER ||
+              (value < 1 &&
+                !(
+                  [
+                    "operator_setup_proof",
+                    "operator_setup_continuation",
+                  ].includes(name) && column.name === "generation"
+                ) &&
+                !(
+                  name === "upstream_oauth_attempt" &&
+                  column.name === "owner_generation"
+                )))
           ) {
             throw restoreFailure();
           }
@@ -193,8 +208,15 @@ export function boundRestoreRows(database: Database.Database) {
                 "security_selections",
                 "oauth_binding",
                 "credential_scopes",
+                "workspace_credential_provenance",
               ].includes(column.name)) ||
             (name === "connection_catalog" && column.name === "snapshot") ||
+            (["bot_connection_grant", "member_connection_grant"].includes(
+              name,
+            ) &&
+              column.name === "selections") ||
+            (name === "collaborative_invitation" &&
+              column.name === "initial_grants") ||
             (["catalog_state", "restore_state", "restore_history"].includes(
               name,
             ) &&
@@ -211,6 +233,10 @@ export function boundRestoreRows(database: Database.Database) {
             "email_verified",
             "oauth_refresh_pending",
             "allow_plaintext_credentials",
+            "workspace_credential_paused",
+            "public_signup",
+            "auto_include_shared_workspaces",
+            "enabled",
           ].includes(column.name) &&
           value !== 0 &&
           value !== 1
@@ -292,7 +318,10 @@ export async function validateRestoreDomain(database: Database.Database) {
   for (const saved of connections) {
     z.uuid().parse(saved.id);
     const settings = validateRestoreConnectionSettings(saved);
-    if (saved.shortcutName !== deriveConnectionShortcutName(saved.name)) {
+    if (
+      !saved.workspaceId &&
+      saved.shortcutName !== deriveConnectionShortcutName(saved.name)
+    ) {
       throw restoreFailure();
     }
     z.enum(["ready", "reauth-required"]).parse(saved.credentialStatus);
@@ -552,7 +581,9 @@ export async function validateRestoreDomain(database: Database.Database) {
       "upstream_oauth_attempt",
       "owner-password",
       "consumer_record",
+      ...Object.keys(collaborativeResetTables),
     ]).parse(saved.category);
     z.record(z.string(), z.unknown()).parse(parse(saved.value));
   }
+  validateRestoreCollaborative(database);
 }

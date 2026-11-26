@@ -11,6 +11,7 @@ import { and, asc, desc, eq, gt, isNull, or, type SQL } from "drizzle-orm";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import type { ConnectionAuthority } from "./connection-authority.js";
 import type { createConsumerCoordinator } from "./consumer-coordinator.js";
+import { restrictedRestoredWorkspaces } from "./restore-repairs.js";
 import { bot, botToken } from "./schema.js";
 
 export const botTokenPrefix = "pb_bot_";
@@ -59,7 +60,7 @@ export function createWorkspaceBots(
   }
   function activeToken(filter: SQL) {
     assertCommittedWorkspace();
-    return db
+    const active = db
       .select({
         id: botToken.id,
         botId: bot.id,
@@ -77,6 +78,9 @@ export function createWorkspaceBots(
         ),
       )
       .get();
+    return active && !restrictedRestoredWorkspaces(db).has(active.workspaceId)
+      ? active
+      : undefined;
   }
   function issue(
     botId: string,

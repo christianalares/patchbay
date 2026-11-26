@@ -1,0 +1,179 @@
+import type { RestoredWorkspacePolicy } from "@patchbay/contracts";
+import { OperationError } from "@patchbay/utils";
+import { asc, eq } from "drizzle-orm";
+import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
+import { canonical, digest } from "./catalog-validation.js";
+import { restoreReport, updateRestoreReport } from "./restore-repairs.js";
+import {
+  bot,
+  botConnectionGrant,
+  collaborativeMember,
+  collaborativeOrganization,
+  collaborativeUser,
+  connection,
+  connectionTool,
+  memberConnectionGrant,
+  workspace,
+} from "./schema.js";
+import { effectiveClassification } from "./tool-policy.js";
+
+export function archivedWorkspacePolicies(db: BetterSQLite3Database) {
+  const policies = new Map<string, RestoredWorkspacePolicy>();
+  for (const row of db
+    .select({
+      id: workspace.id,
+      name: collaborativeOrganization.name,
+    })
+    .from(workspace)
+    .innerJoin(
+      collaborativeOrganization,
+      eq(workspace.organizationId, collaborativeOrganization.id),
+    )
+    .orderBy(asc(workspace.id))
+    .all()) {
+    policies.set(row.id, {
+      ...row,
+      state: "review-required",
+      members: [],
+      bots: [],
+      connections: [],
+      grants: [],
+    });
+  }
+  for (const { workspaceId, ...member } of db
+    .select({
+      workspaceId: workspace.id,
+      id: collaborativeMember.id,
+      userId: collaborativeMember.userId,
+      email: collaborativeUser.email,
+      role: collaborativeMember.role,
+    })
+    .from(collaborativeMember)
+    .innerJoin(
+      workspace,
+      eq(workspace.organizationId, collaborativeMember.organizationId),
+    )
+    .innerJoin(
+      collaborativeUser,
+      eq(collaborativeUser.id, collaborativeMember.userId),
+    )
+    .orderBy(asc(collaborativeMember.id))
+    .all()) {
+    policies.get(workspaceId)?.members.push(member);
+  }
+  for (const { workspaceId, ...saved } of db
+    .select({ workspaceId: bot.workspaceId, id: bot.id, name: bot.name })
+    .from(bot)
+    .orderBy(asc(bot.id))
+    .all()) {
+    policies.get(workspaceId)?.bots.push(saved);
+  }
+  const connections = new Map<
+    string,
+    RestoredWorkspacePolicy["connections"][number]
+  >();
+  for (const { id, name, workspaceId } of db
+    .select({
+      id: connection.id,
+      name: connection.name,
+      workspaceId: connection.workspaceId,
+    })
+    .from(connection)
+    .orderBy(asc(connection.id))
+    .all()) {
+    const policy = workspaceId && policies.get(workspaceId);
+    if (policy) {
+      const saved = { id, name, tools: [] };
+      policy.connections.push(saved);
+      connections.set(id, saved);
+    }
+  }
+  for (const tool of db
+    .select()
+    .from(connectionTool)
+    .orderBy(asc(connectionTool.id))
+    .all()) {
+    connections.get(tool.connectionId)?.tools.push({
+      id: tool.id,
+      name: tool.name,
+      classification: effectiveClassification(tool).value,
+      available: tool.available,
+    });
+  }
+  for (const [subjectKind, table, subjectId] of [
+    ["member", memberConnectionGrant, memberConnectionGrant.memberId],
+    ["bot", botConnectionGrant, botConnectionGrant.botId],
+  ] as const) {
+    for (const { workspaceId, ...grant } of db
+      .select({
+        workspaceId: connection.workspaceId,
+        connectionId: table.connectionId,
+        subjectId,
+        mode: table.mode,
+        selections: table.selections,
+      })
+      .from(table)
+      .innerJoin(connection, eq(connection.id, table.connectionId))
+      .orderBy(asc(table.connectionId), asc(subjectId))
+      .all()) {
+      if (workspaceId) {
+        policies.get(workspaceId)?.grants.push({ subjectKind, ...grant });
+      }
+    }
+  }
+  return [...policies.values()];
+}
+
+export function reviewRestoredWorkspace(
+  db: BetterSQLite3Database,
+  id: string,
+  acknowledgment?: string,
+) {
+  const report = restoreReport(db);
+  const policy = report?.collaborative?.workspaces.find(
+    (saved) => saved.id === id,
+  );
+  if (!report || !policy) {
+    throw new OperationError(
+      "WORKSPACE_UNAVAILABLE",
+      "Choose a Shared Workspace from this installation’s restore report.",
+    );
+  }
+  const { exportTime, installationId, restoredAt } = report;
+  const acknowledgmentDigest = digest(
+    canonical([installationId, exportTime, restoredAt, policy]),
+  );
+  if (acknowledgment !== undefined) {
+    const current = archivedWorkspacePolicies(db).find(
+      (saved) => saved.id === id,
+    );
+    if (
+      policy.state !== "review-required" ||
+      acknowledgmentDigest !== acknowledgment ||
+      canonical(current ?? null) !== canonical(policy)
+    ) {
+      throw new OperationError(
+        "RESTORE_REVIEW_REQUIRED",
+        "Inspect the pending archived Workspace policy and acknowledge its current digest.",
+      );
+    }
+    updateRestoreReport(db, (report) => {
+      const entry = report.collaborative?.workspaces.find(
+        (saved) => saved.id === id,
+      );
+      if (entry) {
+        entry.state = "reviewed";
+      }
+    });
+  }
+  return {
+    installationId,
+    exportTime,
+    restoredAt,
+    policy:
+      acknowledgment === undefined ? policy : { ...policy, state: "reviewed" },
+    ...(policy.state === "review-required" && acknowledgment === undefined
+      ? { acknowledgmentDigest }
+      : {}),
+  };
+}

@@ -7,6 +7,14 @@ import { OperationError, tryCatch } from "@patchbay/utils";
 
 export const defaultServerPort = 7331;
 
+export function allowsCollaborativeOrigin(origin: URL) {
+  return (
+    origin.protocol === "https:" ||
+    (origin.protocol === "http:" &&
+      ["localhost", "127.0.0.1", "[::1]"].includes(origin.hostname))
+  );
+}
+
 type PublicIngress = { origin: string; port: number } & (
   | { kind: "access-group"; accessGroupId: string }
   | { kind: "bot"; botId: string }

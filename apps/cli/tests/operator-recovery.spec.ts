@@ -3,6 +3,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   githubAuthorizationSchema,
+  personalShortcutPrefix,
+  suggestShortcutPrefix,
   workspaceIdSchema,
 } from "@patchbay/contracts";
 import type { APIRequestContext, Page } from "@playwright/test";
@@ -175,7 +177,13 @@ async function createWorkspace(page: Page, origin: string, name: string) {
   expect(response.status()).toBe(201);
   const created: unknown = await response.json();
   const { id } = workspaceIdSchema.parse(created);
-  return { id, kind: "shared", name, role: "owner" };
+  return {
+    id,
+    kind: "shared",
+    name,
+    role: "owner",
+    shortcutPrefix: suggestShortcutPrefix(name),
+  };
 }
 
 test("private stopped-server recovery rotates installation authority and leaves both Users' Workspaces intact", async ({
@@ -358,6 +366,7 @@ test("private stopped-server recovery rotates installation authority and leaves 
         id: new URL(replacementPersonal).pathname.split("/").at(-1),
         kind: "personal",
         name: "Personal Workspace",
+        shortcutPrefix: personalShortcutPrefix,
       },
       shared: [],
     });

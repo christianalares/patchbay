@@ -131,6 +131,12 @@ async function validateChild(
           "Supply a valid new Owner password that differs from the archived password. The original installation is unchanged.",
         );
       }
+      if (code === "RESTORE_ORIGIN_INVALID") {
+        throw new OperationError(
+          code,
+          "Choose an HTTPS origin or a loopback HTTP development origin for the restored collaborative installation.",
+        );
+      }
       if (code === connectionShortcutNameConflictCode) {
         throw retainedConnectionShortcutNameConflict();
       }

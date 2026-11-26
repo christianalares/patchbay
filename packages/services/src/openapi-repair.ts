@@ -27,7 +27,7 @@ export function openapiRepairVerifier(
   ) {
     throw new OperationError(
       "WORKSPACE_REPAIR_UNVERIFIABLE",
-      "This OpenAPI setup has no supported credential check. The Shared Connection remains paused.",
+      "This OpenAPI setup has no supported credential check. The Connection remains unavailable.",
     );
   }
 
@@ -62,7 +62,7 @@ export function openapiRepairVerifier(
     if (error || !identity.success) {
       throw new OperationError(
         "WORKSPACE_REPAIR_UNVERIFIABLE",
-        "Notion did not confirm the replacement integration. The Shared Connection remains paused.",
+        "Notion did not confirm the integration. The Connection remains unavailable.",
       );
     }
     return { issuer: notionBase, subject: identity.data.id };

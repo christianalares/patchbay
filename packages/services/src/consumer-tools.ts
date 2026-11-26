@@ -45,7 +45,11 @@ import {
   memberGrantedConnections,
 } from "./member-connection-grants.js";
 import { invokeOpenapiTool } from "./openapi-invocation.js";
-import { restoreConnectionGate } from "./restore-repairs.js";
+import {
+  restoreConnectionGate,
+  restoreConnectionReady,
+  restrictedRestoredWorkspaces,
+} from "./restore-repairs.js";
 import {
   accessGroupGrant,
   connection,
@@ -213,6 +217,9 @@ export function createConsumerToolService(
     // The selection can only narrow current Personal ownership or a Shared grant.
     if (
       !saved ||
+      (saved.workspaceId &&
+        (restrictedRestoredWorkspaces(db).has(saved.workspaceId) ||
+          !restoreConnectionReady(db, saved.id))) ||
       workspaceConnectionIsPaused(db, saved) ||
       (userAuthorization &&
         !userClientSelectsWorkspace(db, userAuthorization, saved.workspaceId))

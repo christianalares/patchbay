@@ -228,6 +228,7 @@ async function retainedRestore(
 for (const { label, variable } of [
   { label: "T22", variable: "PATCHBAY_T22_LAUNCHER" },
   { label: "pre-scope", variable: "PATCHBAY_PRE43_LAUNCHER" },
+  { label: "pilot base", variable: "PATCHBAY_PILOT_BASE_LAUNCHER" },
 ]) {
   test(`retained ${label} launcher creates and exports a real installation migrated by the current restore`, async ({
     installation,

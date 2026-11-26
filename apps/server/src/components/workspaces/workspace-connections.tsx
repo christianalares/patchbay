@@ -20,6 +20,7 @@ import { UpstreamOAuthManager } from "../connections/upstream-oauth-manager";
 import { QueryError } from "../dashboard/query-state";
 import { PageContent, PageHeader, PageTitle } from "../page";
 import { Button, buttonVariants } from "../ui/button";
+import { WorkspaceConnectionRestoreReview } from "./workspace-connection-restore";
 
 export function canManageConnections(
   workspace: QueryOutput["workspaces"]["inspect"],
@@ -72,7 +73,12 @@ export function WorkspaceConnections() {
                   >
                     <span className="font-medium">{connection.name}</span>
                     <span className="text-sm text-muted-foreground">
-                      {connection.paused ? "Paused" : connection.providerName}
+                      {connection.paused
+                        ? "Paused"
+                        : connection.restoreState &&
+                            connection.restoreState !== "repaired"
+                          ? "Recovery required"
+                          : connection.providerName}
                     </span>
                   </Link>
                 </li>
@@ -167,6 +173,37 @@ export function WorkspaceConnectionLayout({ id }: { id: string }) {
               )}
             </nav>
           </div>
+          {connection.restoreState === "review-required" &&
+            destination?.manage &&
+            scope && <WorkspaceConnectionRestoreReview id={id} scope={scope} />}
+          {connection.restoreState === "consent-required" && (
+            <p
+              role="status"
+              className="rounded-md border bg-muted/30 p-3 text-sm"
+            >
+              Reconnect at the provider to grant fresh consent for this restored
+              Connection.
+              {destination?.manage && (
+                <>
+                  {" "}
+                  <Link
+                    {...routes.authentication(id)}
+                    className="font-medium underline"
+                  >
+                    Reconnect
+                  </Link>
+                </>
+              )}
+            </p>
+          )}
+          {connection.restoreState === "test-required" && (
+            <p
+              role="status"
+              className="rounded-md border bg-muted/30 p-3 text-sm"
+            >
+              Refresh tools to finish checking this restored Connection.
+            </p>
+          )}
           {connection.paused && (
             <p
               role="status"

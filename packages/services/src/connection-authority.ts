@@ -41,7 +41,7 @@ export function requireWorkspaceConnection(
   connectionId: string,
 ) {
   const target = db
-    .select({ id: connection.id })
+    .select()
     .from(connection)
     .where(
       and(
@@ -56,6 +56,7 @@ export function requireWorkspaceConnection(
       "Connection not found in this Workspace.",
     );
   }
+  return target;
 }
 
 export function requireSharedConnectionManager(
