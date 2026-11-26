@@ -593,18 +593,20 @@ export function createConnectionService(
       db.transaction((tx) => {
         assertConnectionAuthority(authority);
         assertRevision(id, revision, workspaceId);
-        tx.update(accessGroup)
-          .set({ revision: sql`${accessGroup.revision} + 1` })
-          .where(
-            inArray(
-              accessGroup.id,
-              tx
-                .select({ id: accessGroupGrant.groupId })
-                .from(accessGroupGrant)
-                .where(eq(accessGroupGrant.connectionId, id)),
-            ),
-          )
-          .run();
+        if (workspaceId === null) {
+          tx.update(accessGroup)
+            .set({ revision: sql`${accessGroup.revision} + 1` })
+            .where(
+              inArray(
+                accessGroup.id,
+                tx
+                  .select({ id: accessGroupGrant.groupId })
+                  .from(accessGroupGrant)
+                  .where(eq(accessGroupGrant.connectionId, id)),
+              ),
+            )
+            .run();
+        }
         tx.delete(connection).where(eq(connection.id, id)).run();
       });
       return {
@@ -612,10 +614,9 @@ export function createConnectionService(
         connectionId: id,
       };
     },
-    async importOpenapi(authority: ConnectionAuthority, input: unknown) {
+    async importOpenapi(authority: OwnerAuthority, input: unknown) {
       return work.run(async () => {
-        assertConnectionAuthority(authority);
-        const workspaceId = connectionWorkspaceId(authority);
+        authority.assert();
         const parsed = openapiImportSchema.safeParse(input);
         if (
           !parsed.success ||
@@ -628,7 +629,7 @@ export function createConnectionService(
         }
         const { id, revision, document } = parsed.data;
         restoreConnectionGate(db, id, "setup");
-        const saved = assertRevision(id, revision, workspaceId);
+        const saved = assertRevision(id, revision);
         if (saved.adapter !== "openapi") {
           throw new OperationError(
             "OPENAPI_INVALID",
@@ -645,8 +646,8 @@ export function createConnectionService(
             : undefined,
         );
         return coordinator.run(() => {
-          assertConnectionAuthority(authority);
-          assertRevision(id, revision, workspaceId);
+          authority.assert();
+          assertRevision(id, revision);
           db.transaction(() => {
             db.update(connection)
               .set({ openapiDocument: document, revision: revision + 1 })
@@ -654,7 +655,7 @@ export function createConnectionService(
               .run();
             installToolObservation(db, id, tools);
           });
-          return summary(selected(id, workspaceId));
+          return summary(selected(id));
         });
       });
     },
@@ -690,13 +691,11 @@ export function createConnectionService(
         try {
           const assertCurrent = () => {
             assertConnectionAuthority(authority);
+            const latest = assertRevision(id, saved.revision, workspaceId);
             if (
-              assertRevision(id, saved.revision, workspaceId)
-                .credentialStatus !== "ready" ||
-              assertRevision(id, saved.revision, workspaceId)
-                .credentialRevision !== saved.credentialRevision ||
-              assertRevision(id, saved.revision, workspaceId)
-                .oauthRefreshPending
+              latest.credentialStatus !== "ready" ||
+              latest.credentialRevision !== saved.credentialRevision ||
+              latest.oauthRefreshPending
             ) {
               throw reauthRequired();
             }

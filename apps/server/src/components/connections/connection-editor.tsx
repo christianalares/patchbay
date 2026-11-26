@@ -73,7 +73,7 @@ export function ConnectionEditor({
   return (
     <PageContent>
       <PageHeader>
-        <ConnectionDestination />
+        {!connection && <ConnectionDestination />}
         <PageTitle>
           {tokenOnly
             ? "Update token"
@@ -90,7 +90,9 @@ export function ConnectionEditor({
               ? "Rename this Slack Connection. Use Authentication to reconnect its workspace and user."
               : simple
                 ? "Enter the server URL. Add an authentication header or token if your server requires one."
-                : "Save a named MCP endpoint or OpenAPI service base URL. Import an OpenAPI description after saving."}
+                : scope
+                  ? "Edit this Connection's saved name, endpoint and credential settings."
+                  : "Save a named MCP endpoint or OpenAPI service base URL. Import an OpenAPI description after saving."}
         </PageDescription>
       </PageHeader>
       <Form
@@ -153,6 +155,8 @@ export function ConnectionMcpSetup({
   advanced?: boolean;
 }) {
   const routes = useConnectionRoutes();
+  const scope = useConnectionWorkspace();
+  const simple = !!scope || !advanced;
   return (
     <main className="space-y-6">
       <Link
@@ -162,9 +166,9 @@ export function ConnectionMcpSetup({
         ← Choose an app
       </Link>
       <ConnectionEditor
-        key={String(advanced)}
+        key={String(simple)}
         connection={undefined}
-        simple={!advanced}
+        simple={simple}
       />
     </main>
   );

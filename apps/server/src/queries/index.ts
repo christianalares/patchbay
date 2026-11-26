@@ -38,6 +38,7 @@ export type QueryInput = {
   backup: { status: Parameters<typeof backup.status> };
   catalog: {
     browse: Parameters<typeof catalog.browse>;
+    providerOptions: Parameters<typeof catalog.providerOptions>;
     updateAttempt: Parameters<typeof catalog.updateAttempt>;
   };
   upstreamOAuth: {
@@ -86,6 +87,9 @@ export type QueryOutput = {
   };
   catalog: {
     browse: ReturnType<typeof catalog.browse>["queryKey"][typeof dataTagSymbol];
+    providerOptions: ReturnType<
+      typeof catalog.providerOptions
+    >["queryKey"][typeof dataTagSymbol];
     updateAttempt: ReturnType<
       typeof catalog.updateAttempt
     >["queryKey"][typeof dataTagSymbol];

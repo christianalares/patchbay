@@ -5,6 +5,7 @@ import {
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useRef, useState } from "react";
+import { RequestResultError } from "../../lib/request-result";
 import { mutationOptions } from "../../mutations";
 import { queryOptions } from "../../queries";
 import { inputValidators } from "../../server-fns";
@@ -141,6 +142,29 @@ export function UpstreamOAuthManager({
     confirmMutation.error ??
     cancelMutation.error ??
     disconnectMutation.error;
+  const denied =
+    scope &&
+    [
+      guidanceQuery.error,
+      connectionQuery.error,
+      setupQuery.error,
+      previewQuery.error,
+      error,
+    ].find((failure) => {
+      return (
+        failure instanceof RequestResultError &&
+        [
+          "UNAUTHORIZED",
+          "FORBIDDEN",
+          "WORKSPACE_UNAVAILABLE",
+          "CONNECTION_CHANGED",
+        ].includes(failure.code)
+      );
+    });
+  if (denied) {
+    return <p role="alert">{denied.message}</p>;
+  }
+
   const defaults = {
     setupJson: JSON.stringify(
       setup?.configured
@@ -195,7 +219,9 @@ export function UpstreamOAuthManager({
             ? "Review the newly authorized grant before replacing this Connection's working credentials."
             : automaticOAuth || installationSlackApp
               ? "Sign in at the provider and choose the workspace for this connection."
-              : "Configure the upstream app, then authorize this Connection in your Owner browser session."}
+              : scope
+                ? "Configure the upstream app, then authorize it for this Connection."
+                : "Configure the upstream app, then authorize this Connection in your Owner browser session."}
         </PageDescription>
       </PageHeader>
       {!connection || !setup ? (
@@ -227,9 +253,11 @@ export function UpstreamOAuthManager({
               </div>
             </dl>
             <p>
-              Broader grants never expand Access Group permissions. The provider
-              may share grants across apps/accounts; disconnect removes local
-              access and does not revoke provider access.
+              {!scope &&
+                "Broader grants never expand Access Group permissions. "}
+              The provider may share grants across apps and accounts. Disconnect
+              removes local access. To revoke provider access, use the
+              provider's account settings.
             </p>
             <RefreshAvailability available={preview.refreshTokenAvailable} />
             <p>

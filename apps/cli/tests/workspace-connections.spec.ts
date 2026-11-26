@@ -148,6 +148,13 @@ test("provider Connections retain their Personal and Shared Workspace and author
     expect(studioId).toBeTruthy();
 
     const studioEndpoint = `${url}/api${shared}/connections/${studioId}`;
+    const correctScope = await page.request.get(studioEndpoint);
+    expect(correctScope.ok()).toBe(true);
+    expect(await correctScope.json()).toMatchObject({
+      id: studioId,
+      workspaceId: shared.split("/").at(-1),
+      credential: { type: "oauth", configured: true },
+    });
     const wrongEndpoint = `${url}/api${personal}/connections/${studioId}`;
     const outsiderEndpoint = `${url}/api${otherPersonal}/connections/${studioId}`;
     for (const [request, endpoint, status] of [
@@ -186,6 +193,12 @@ test("provider Connections retain their Personal and Shared Workspace and author
     await checkTools(page, "studio");
     await checkTools(otherTab, "personal");
     expect(tokenExchanges()).toBe(2);
+    await page.getByRole("link", { name: "Tools", exact: true }).click();
+    await expect(
+      page
+        .getByRole("region", { name: "Observed tools" })
+        .getByText("search", { exact: true }),
+    ).toBeVisible();
     expect((await outsider.request.get(studioEndpoint)).status()).toBe(404);
     expect((await otherTab.request.get(wrongEndpoint)).status()).toBe(409);
     expect(

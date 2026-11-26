@@ -110,7 +110,8 @@ export function createCollaborativeAuthDatabase(db: BetterSQLite3Database) {
     adapter,
     serialize,
     transaction,
-    assertOutsidePendingTransaction() {
+    assertOutsideOtherTransaction() {
+      // Synchronous provider handoff checks must see committed Workspace state.
       if (pendingTransaction && !transactionScope.getStore()?.active) {
         throw new OperationError(
           "SERVER_BUSY",

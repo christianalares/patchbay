@@ -86,6 +86,7 @@ type UpstreamConnectionAuthority =
 
 function browserBinding(authority: UpstreamConnectionAuthority) {
   if ("workspaceId" in authority) {
+    // The attempt's Workspace ID distinguishes this User binding from legacy Owner proofs.
     return {
       ownerId: authority.userId,
       generation: 0,

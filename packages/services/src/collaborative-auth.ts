@@ -327,7 +327,7 @@ export function createCollaborativeAuthentication(
       sessionId,
       epoch: authorityEpoch,
       assertWorkspace(access) {
-        persistence.assertOutsidePendingTransaction();
+        persistence.assertOutsideOtherTransaction();
         const current = db
           .select({ id: collaborativeSession.id })
           .from(collaborativeSession)

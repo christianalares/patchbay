@@ -159,17 +159,22 @@ export function AddConnection() {
         <Icon name="arrowRight" className="size-4 text-muted-foreground" />
       </Link>
       <UpcomingApps search={search} />
-      <details>
-        <summary className="cursor-pointer text-sm text-muted-foreground">
-          Advanced
-        </summary>
-        <Link
-          {...routes.mcp(true)}
-          className={buttonVariants({ variant: "outline", className: "mt-3" })}
-        >
-          Advanced connection setup
-        </Link>
-      </details>
+      {!scope && (
+        <details>
+          <summary className="cursor-pointer text-sm text-muted-foreground">
+            Advanced
+          </summary>
+          <Link
+            {...routes.mcp(true)}
+            className={buttonVariants({
+              variant: "outline",
+              className: "mt-3",
+            })}
+          >
+            Advanced connection setup
+          </Link>
+        </details>
+      )}
     </PageContent>
   );
 }

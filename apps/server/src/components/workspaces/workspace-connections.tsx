@@ -118,6 +118,15 @@ export function WorkspaceConnectionLayout({ id }: { id: string }) {
               >
                 Overview
               </Link>
+              {scope && (
+                <Link
+                  to="/workspaces/$workspaceId/connections/$connectionId/tools"
+                  params={{ workspaceId: scope.workspaceId, connectionId: id }}
+                  activeProps={{ className: "font-semibold" }}
+                >
+                  Tools
+                </Link>
+              )}
               {destination?.manage && (
                 <>
                   <Link
@@ -149,31 +158,46 @@ export function WorkspaceConnectionLayout({ id }: { id: string }) {
 
 export function WorkspaceConnectionOverview({ id }: { id: string }) {
   const destination = useContext(ConnectionWorkspaceContext);
+  return destination?.manage ? (
+    <ConnectionCheck id={id} showAuthenticationLink={false} />
+  ) : (
+    <p className="text-sm text-muted-foreground">
+      Workspace Owners and Admins manage this Connection.
+    </p>
+  );
+}
+
+export function WorkspaceConnectionTools({ id }: { id: string }) {
   const scope = useConnectionWorkspace();
   const query = useQuery(queryOptions.connections.inspect(id, scope));
   if (query.error || !query.data) {
     return null;
   }
+  const { tools } = query.data;
   return (
-    <div className="space-y-5">
-      {destination?.manage && (
-        <ConnectionCheck id={id} showAuthenticationLink={false} />
+    <section aria-label="Observed tools" className="space-y-2">
+      <h2 className="font-semibold">Observed tools</h2>
+      {tools.length === 0 ? (
+        <p className="text-sm text-muted-foreground">
+          No tools have been observed for this Connection.
+        </p>
+      ) : (
+        <ul className="divide-y rounded-lg border bg-card">
+          {tools.map((tool) => {
+            return (
+              <li className="space-y-1 px-4 py-2 text-sm" key={tool.name}>
+                <p className="font-medium">{tool.name}</p>
+                {!tool.available && (
+                  <p className="text-muted-foreground">
+                    {tool.reason || "Unavailable"}
+                  </p>
+                )}
+              </li>
+            );
+          })}
+        </ul>
       )}
-      {query.data.tools.length > 0 && (
-        <section aria-label="Observed tools" className="space-y-2">
-          <h2 className="font-semibold">Observed tools</h2>
-          <ul className="divide-y rounded-lg border bg-card">
-            {query.data.tools.map((tool) => {
-              return (
-                <li className="px-4 py-2 text-sm" key={tool.name}>
-                  {tool.name}
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      )}
-    </div>
+    </section>
   );
 }
 
