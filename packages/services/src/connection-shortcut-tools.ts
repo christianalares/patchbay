@@ -100,7 +100,7 @@ function defineShortcutTool(
 export const shortcutTools = [
   defineShortcutTool(
     shortcutList,
-    `To sync Patchbay skills, use the exact unscoped query "${shortcutBootstrapQuery}" to find skills.list and skills.get. Describe each operation before calling it with its current fingerprint. Read the catalog on your configured Patchbay endpoint through the final complete page before using it. Follow nextCursor with the same limit and restart from the first page if the catalog changes. Fetch each bundle with skills.get using the advertised Connection ID and revision.`,
+    `List Connection Shortcuts for the current Access Group. To sync Patchbay skills, search for "${shortcutBootstrapQuery}" and describe skills.list for the workflow.`,
     shortcutListInput,
     listOutput,
     shortcutSyncInstructions,

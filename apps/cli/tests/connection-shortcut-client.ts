@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { tryCatch } from "@patchbay/utils";
 import { z } from "zod";
 import { rpc } from "./connection-shortcut-fixture.js";
 
@@ -174,7 +175,9 @@ export function shortcutClient(
       !description.startsWith(`# Sync ${query}\n`) ||
       !description.includes("## Local state (version 1)") ||
       !description.includes("## Reconcile managed paths") ||
-      !description.includes("## Publish and resume safely")
+      !description.includes("## Publish and resume safely") ||
+      !description.includes("`directoryIdentity`") ||
+      !description.includes("`stage`")
     ) {
       throw new Error(
         "skills.list did not publish the version 1 sync instructions",
@@ -248,21 +251,19 @@ export function shortcutClient(
 
     return {
       settingsPath: localPath("Settings"),
+      settingsExample: readExample(description, "yaml").concat("\n"),
       manifestName: localPath("Manifest"),
       journalName: localPath("Pending journal"),
       manifestExample: readManifestExample(description),
       async catalog() {
-        try {
-          return await readCatalog();
-        } catch (error) {
-          if (
-            !(error instanceof Error) ||
-            error.message !== "SKILL_CATALOG_CHANGED"
-          ) {
-            throw error;
-          }
-          return readCatalog();
+        const [error, catalog] = await tryCatch(readCatalog);
+        if (!error) {
+          return catalog;
         }
+        if (error.message !== "SKILL_CATALOG_CHANGED") {
+          throw error;
+        }
+        return readCatalog();
       },
       async bundle(catalog: Catalog, entry: CatalogEntry) {
         const result = await call(get, {
@@ -344,11 +345,7 @@ export function shortcutClient(
 }
 
 function readManifestExample(description: string) {
-  const example = description.match(/^```json\n([\s\S]*?)\n```$/m)?.[1];
-  if (!example) {
-    throw new Error("skills.list did not publish the manifest format");
-  }
-  const decoded: unknown = JSON.parse(example);
+  const decoded: unknown = JSON.parse(readExample(description, "json"));
   const record = z.record(z.string(), z.unknown());
   return z
     .looseObject({
@@ -356,4 +353,13 @@ function readManifestExample(description: string) {
       installed: z.record(z.string(), record),
     })
     .parse(decoded);
+}
+
+function readExample(description: string, format: "yaml" | "json") {
+  const fenced = new RegExp(`^\`\`\`${format}\\n([\\s\\S]*?)\\n\`\`\`$`, "m");
+  const example = description.match(fenced)?.[1];
+  if (!example) {
+    throw new Error(`skills.list did not publish the ${format} format`);
+  }
+  return example;
 }

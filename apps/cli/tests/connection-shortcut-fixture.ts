@@ -1,3 +1,9 @@
+import {
+  accessGroupWriteSchema,
+  clientAuthorizationRevokeSchema,
+  oauthClientIdSchema,
+} from "@patchbay/contracts";
+import { z } from "zod";
 import type { consumerInstallation } from "./consumer-installation.js";
 import { expect } from "./installation.js";
 
@@ -10,9 +16,34 @@ export function ownerApi(
       headers: app.headers,
       ...(input === undefined ? {} : { body: JSON.stringify(input) }),
     });
-    const body = await response.json();
+    const body: unknown = await response.json();
     return { status: response.status, body };
   };
+}
+
+const ownerRevision = z.object({
+  revision: accessGroupWriteSchema.shape.revision,
+});
+const ownerConnection = ownerRevision.extend({
+  id: z.uuid(),
+  name: z.string(),
+});
+export const ownerAuthorization = z.object({
+  id: clientAuthorizationRevokeSchema.shape.authorizationId,
+  status: z.enum(["active", "inactive"]),
+  clientId: oauthClientIdSchema.shape.id,
+});
+
+type OwnerResponse = Awaited<ReturnType<ReturnType<typeof ownerApi>>>;
+
+export function readOwnerRevision(response: OwnerResponse) {
+  expect(response.status, JSON.stringify(response.body)).toBe(200);
+  return ownerRevision.parse(response.body).revision;
+}
+
+export function readOwnerConnection(response: OwnerResponse) {
+  expect(response.status, JSON.stringify(response.body)).toBe(200);
+  return ownerConnection.parse(response.body);
 }
 
 export function connectionSettings(name: string, endpoint: string) {
@@ -35,11 +66,12 @@ export async function changeGrant(
 ) {
   const groupPath = `access-groups/${groupId}`;
   const current = await owner(groupPath);
+  const revision = readOwnerRevision(current);
   const grant = await owner(
     `${groupPath}/grants/${connectionId}`,
     mode ? "PUT" : "DELETE",
     {
-      revision: current.body.revision,
+      revision,
       ...(mode ? { mode } : {}),
     },
   );

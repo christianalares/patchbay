@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { constants } from "node:fs";
+import { type BigIntStats, constants } from "node:fs";
 import {
   link,
   lstat,
@@ -14,7 +14,15 @@ import {
   unlink,
   writeFile,
 } from "node:fs/promises";
-import { basename, dirname, isAbsolute, join, relative } from "node:path";
+import {
+  basename,
+  dirname,
+  isAbsolute,
+  join,
+  relative,
+  resolve,
+  sep,
+} from "node:path";
 import { tryCatch } from "@patchbay/utils";
 import { z } from "zod";
 import {
@@ -47,12 +55,28 @@ const manifestSchema = z.strictObject({
   endpoints: z.record(z.string(), catalogSchema),
   installed: z.record(z.string(), installedSchema),
 });
-const actionSchema = z.strictObject({
-  kind: z.enum(["file", "link"]),
+const actionFields = {
   path: z.string(),
   before: z.string().nullable(),
   after: z.string().nullable(),
-});
+};
+const fileIdentitySchema = z.string().regex(/^\d+:\d+:\d+$/);
+const actionSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ ...actionFields, kind: z.literal("link") }),
+  z.strictObject({
+    ...actionFields,
+    kind: z.literal("file"),
+    before: digest.nullable(),
+    after: digest.nullable(),
+    directoryIdentity: fileIdentitySchema.nullable(),
+    stage: z
+      .strictObject({
+        path: z.string(),
+        identity: fileIdentitySchema,
+      })
+      .optional(),
+  }),
+]);
 const journalSchema = z.strictObject({
   version: z.literal(1),
   identity: z.string(),
@@ -64,26 +88,36 @@ type Preferences = z.infer<typeof preferencesSchema>;
 type Installed = z.infer<typeof installedSchema>;
 type Manifest = z.infer<typeof manifestSchema>;
 type Action = z.infer<typeof actionSchema>;
+type FileAction = Extract<Action, { kind: "file" }>;
 type Journal = z.infer<typeof journalSchema>;
 type Protocol = Awaited<
   ReturnType<ReturnType<typeof shortcutClient>["bootstrap"]>
 >;
 const activeRoots = new Set<string>();
 const unexpected = Symbol("non-managed path");
+type Transition =
+  | "directory-claimed"
+  | "file-staged"
+  | "file-removed"
+  | "action-applied";
+type ObserveTransition = (
+  action: Readonly<Action>,
+  transition: Transition,
+) => void;
 
 function missing(error: Error) {
   return "code" in error && error.code === "ENOENT";
 }
 
 async function statPath(path: string) {
-  const [error, stat] = await tryCatch(() => lstat(path));
+  const [error, stat] = await tryCatch(() => lstat(path, { bigint: true }));
   if (error && !missing(error)) {
     throw error;
   }
   return stat;
 }
 
-async function readRegular(path: string) {
+async function readRegularFile(path: string) {
   const [error, file] = await tryCatch(() => {
     return open(
       path,
@@ -98,29 +132,31 @@ async function readRegular(path: string) {
   }
 
   try {
-    const stat = await file.stat();
+    const stat = await file.stat({ bigint: true });
     if (!stat.isFile()) {
       throw new Error(`Expected a regular file at ${path}`);
     }
-    return await file.readFile();
+    const bytes = await file.readFile();
+    return { stat, bytes };
   } finally {
     await file.close();
   }
 }
 
-async function inspectPath(
-  kind: Action["kind"],
-  path: string,
-  staged?: string,
-) {
-  if (kind === "link") {
-    const stat = await statPath(path);
-    if (!stat) {
-      return null;
-    }
-    return stat.isSymbolicLink() ? readlink(path) : unexpected;
-  }
+async function readRegular(path: string) {
+  const file = await readRegularFile(path);
+  return file?.bytes;
+}
 
+async function inspectLink(path: string) {
+  const stat = await statPath(path);
+  if (!stat) {
+    return null;
+  }
+  return stat.isSymbolicLink() ? readlink(path) : unexpected;
+}
+
+async function inspectBundle(path: string) {
   const directory = dirname(path);
   const stat = await statPath(directory);
   if (!stat) {
@@ -129,10 +165,7 @@ async function inspectPath(
   if (!stat.isDirectory()) {
     return unexpected;
   }
-  const names = await readdir(directory);
-  const occupants = names.filter(
-    (name) => !staged || name !== basename(staged),
-  );
+  const occupants = await readdir(directory);
   if (occupants.length !== 1 || occupants[0] !== "SKILL.md") {
     return unexpected;
   }
@@ -141,7 +174,9 @@ async function inspectPath(
     return unexpected;
   }
   const bytes = await readRegular(path);
-  return bytes ? hash(bytes) : unexpected;
+  return bytes
+    ? { digest: hash(bytes), directoryIdentity: fileIdentity(stat) }
+    : unexpected;
 }
 
 async function publish(
@@ -174,10 +209,48 @@ function json(value: unknown) {
   return `${JSON.stringify(value, null, 2)}\n`;
 }
 
-// The deterministic harness writes a JSON-style YAML flow mapping. Other
-// frontmatter and the document body are left in place when reading preferences.
-export function settingsDocument(skills: Preferences, guidance = "") {
-  return `---\nskills: ${JSON.stringify(skills)}\n---\n${guidance}`;
+function settingsDocument(skills: Preferences) {
+  return `---\nskills: ${JSON.stringify(skills)}\n---\n`;
+}
+
+// The fixture accepts the published block mapping and its own YAML flow form.
+// It reads only the skills mapping and leaves the document bytes in place.
+function readPreferences(document: string): Preferences {
+  const frontmatter = document.match(/^---\n([\s\S]*?)\n---(?:\n|$)/)?.[1];
+  const flow = frontmatter?.match(/^skills: (\{.*\})$/m)?.[1];
+  if (flow) {
+    return preferencesSchema.parse(JSON.parse(flow));
+  }
+  const block = frontmatter?.match(
+    /^skills:[ \t]*\n((?: {2}[^\n]*(?:\n|$))+)/m,
+  )?.[1];
+  if (!block) {
+    throw new Error("Fixture settings require a version 1 skills mapping");
+  }
+  const fields = Object.fromEntries(
+    [...block.matchAll(/^ {2}([a-zA-Z]+):[ \t]*(.*)$/gm)].map(
+      ([, key, value]) => {
+        return [key, value?.trim()];
+      },
+    ),
+  );
+  const links = [...block.matchAll(/^ {4}- (.+)$/gm)].map(([, path]) =>
+    path?.trim(),
+  );
+  if (
+    fields.symlinkDirectories !== "[]" &&
+    (fields.symlinkDirectories !== "" || links.length === 0)
+  ) {
+    throw new Error(
+      "Expected the fixture's settings to list symlink directories or specify []",
+    );
+  }
+  return preferencesSchema.parse({
+    version: fields.version === "1" ? 1 : fields.version,
+    setup: fields.setup,
+    directory: fields.directory,
+    symlinkDirectories: fields.symlinkDirectories === "[]" ? [] : links,
+  });
 }
 
 function identityOf(catalog: Catalog, entry: CatalogEntry) {
@@ -239,46 +312,206 @@ async function plan(
       conflicts.push(path);
       continue;
     }
-    const observed = await inspectPath(kind, path);
+    const bundle = kind === "file" ? await inspectBundle(path) : null;
+    const observed =
+      kind === "link"
+        ? await inspectLink(path)
+        : bundle === unexpected
+          ? unexpected
+          : (bundle?.digest ?? null);
     if (observed !== null && observed !== prior?.state) {
       conflicts.push(path);
     } else if (observed !== (next?.state ?? null)) {
-      actions.push({
-        kind,
-        path,
-        before: observed,
-        after: next?.state ?? null,
-      });
+      const states = { path, before: observed, after: next?.state ?? null };
+      if (kind === "link") {
+        actions.push({ ...states, kind });
+      } else if (bundle !== unexpected) {
+        actions.push({
+          ...states,
+          kind,
+          directoryIdentity: bundle?.directoryIdentity ?? null,
+        });
+      }
     }
   }
   return { actions, conflicts };
 }
 
-async function applyAction(action: Action, content: string | undefined) {
-  const { path, kind, before, after } = action;
-  async function recheck(staged?: string) {
-    const observed = await inspectPath(kind, path, staged);
-    if (observed !== before) {
-      throw new Error(`Managed path changed before publication: ${path}`);
+function fileIdentity(stat: BigIntStats) {
+  return `${stat.dev}:${stat.ino}:${stat.birthtimeNs}`;
+}
+
+function pathChanged(path: string) {
+  return new Error(`Pending path has changed: ${path}`);
+}
+
+async function regularState(path: string) {
+  const file = await readRegularFile(path);
+  if (!file) {
+    throw pathChanged(path);
+  }
+  return {
+    identity: fileIdentity(file.stat),
+    digest: hash(file.bytes),
+    size: file.bytes.length,
+  };
+}
+
+async function inspectFileAction(action: FileAction) {
+  const { path, before, after, directoryIdentity, stage } = action;
+  const directory = dirname(path);
+  const stat = await statPath(directory);
+  if (!stat) {
+    if (after !== null && (before !== null || directoryIdentity !== null)) {
+      throw pathChanged(path);
+    }
+    return { complete: after === null, file: null, staged: null };
+  }
+  if (!stat.isDirectory() || fileIdentity(stat) !== directoryIdentity) {
+    throw pathChanged(path);
+  }
+
+  const names = await readdir(directory);
+  if (
+    names.some(
+      (name) =>
+        name !== "SKILL.md" && (!stage || name !== basename(stage.path)),
+    )
+  ) {
+    throw pathChanged(path);
+  }
+  const file = names.includes("SKILL.md") ? await regularState(path) : null;
+  const staged =
+    stage && names.includes(basename(stage.path))
+      ? await regularState(stage.path)
+      : null;
+  if (
+    staged &&
+    (staged.identity !== stage?.identity ||
+      (staged.digest !== after && staged.size !== 0))
+  ) {
+    throw pathChanged(stage?.path ?? path);
+  }
+  if (file?.digest === after) {
+    if (file.identity !== stage?.identity) {
+      throw pathChanged(path);
+    }
+    return { complete: staged === null, file, staged };
+  }
+  // An empty verified directory can be a claimed target or a pending removal.
+  // An empty directory without the journal's filesystem identity failed above.
+  if (
+    (file ? file.digest !== before : before !== null && after !== null) ||
+    (stage && !staged)
+  ) {
+    throw pathChanged(path);
+  }
+  return { complete: false, file, staged };
+}
+
+async function applyFileAction(
+  action: FileAction,
+  content: string | undefined,
+  persist: () => Promise<void>,
+  observe?: ObserveTransition,
+) {
+  const { path, after } = action;
+  const directory = dirname(path);
+  let state = await inspectFileAction(action);
+  if (state.complete) {
+    return;
+  }
+  if (after === null) {
+    if (state.file) {
+      await unlink(path);
+      observe?.(action, "file-removed");
+    }
+    const removal = await inspectFileAction(action);
+    if (removal.file || removal.complete) {
+      throw pathChanged(path);
+    }
+    await rmdir(directory);
+    return;
+  }
+
+  if (state.file?.digest !== after) {
+    if (content === undefined || hash(content) !== after) {
+      throw new Error(`Expected a verified bundle for ${path}`);
+    }
+    if (action.directoryIdentity === null) {
+      await mkdir(directory);
+      const claimed = await statPath(directory);
+      if (!claimed?.isDirectory()) {
+        throw pathChanged(path);
+      }
+      action.directoryIdentity = fileIdentity(claimed);
+      await persist();
+      observe?.(action, "directory-claimed");
+    }
+    if (!action.stage) {
+      await inspectFileAction(action);
+      const stagedPath = join(directory, `.patchbay-stage-${randomUUID()}`);
+      const reserved = await open(stagedPath, "wx", 0o600);
+      try {
+        const stat = await reserved.stat({ bigint: true });
+        action.stage = { path: stagedPath, identity: fileIdentity(stat) };
+        await persist();
+      } finally {
+        await reserved.close();
+      }
+    }
+    const stage = action.stage;
+    state = await inspectFileAction(action);
+    if (state.staged?.size === 0) {
+      const staged = await open(
+        stage.path,
+        constants.O_WRONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+      );
+      try {
+        const stat = await staged.stat({ bigint: true });
+        if (
+          !stat.isFile() ||
+          fileIdentity(stat) !== stage.identity ||
+          stat.size !== 0n
+        ) {
+          throw pathChanged(stage.path);
+        }
+        await staged.writeFile(content);
+      } finally {
+        await staged.close();
+      }
+      observe?.(action, "file-staged");
+    }
+    state = await inspectFileAction(action);
+    if (state.staged?.digest !== after) {
+      throw pathChanged(stage.path);
+    }
+    if (state.file === null) {
+      await link(stage.path, path);
+    } else {
+      await rename(stage.path, path);
     }
   }
 
-  await recheck();
-  if (after === null) {
-    await unlink(path);
-    if (kind === "file") {
-      await rmdir(dirname(path));
-    }
-  } else if (kind === "link") {
-    await symlink(after, path, "dir");
-  } else if (content === undefined || hash(content) !== after) {
-    throw new Error(`Expected a verified bundle for ${path}`);
-  } else if (before === null) {
-    await mkdir(dirname(path));
-    await publish(path, content, false);
-  } else {
-    await publish(path, content, true, recheck);
+  const published = await inspectFileAction(action);
+  if (published.file?.digest !== after) {
+    throw pathChanged(path);
   }
+  if (published.staged && action.stage) {
+    await unlink(action.stage.path);
+  }
+}
+
+async function actionComplete(action: Action) {
+  if (action.kind === "file") {
+    const state = await inspectFileAction(action);
+    return state.complete;
+  }
+  const observed = await inspectLink(action.path);
+  if (observed !== action.before && observed !== action.after) {
+    throw pathChanged(action.path);
+  }
+  return observed === action.after;
 }
 
 function validateManifest(
@@ -334,37 +567,62 @@ function verifyJournal(
     ) {
       throw new Error(`Invalid pending action for ${action.path}`);
     }
+    if (
+      action.kind === "file" &&
+      ((action.before !== null && !action.directoryIdentity) ||
+        (action.stage &&
+          (action.after === null ||
+            !action.directoryIdentity ||
+            dirname(action.stage.path) !== dirname(action.path) ||
+            !/^\.patchbay-stage-[a-f0-9-]{36}$/.test(
+              basename(action.stage.path),
+            ))))
+    ) {
+      throw new Error(`Invalid pending ownership for ${action.path}`);
+    }
   }
 }
 
-async function canonicalRoot(home: string, path: string) {
-  function withinHome(path: string) {
-    const fromHome = relative(home, path);
-    return (
-      isAbsolute(path) && !isAbsolute(fromHome) && !fromHome.startsWith("..")
-    );
-  }
+function containedPath(home: string, path: string) {
   const expanded = path.startsWith("~/") ? join(home, path.slice(2)) : path;
-  if (!withinHome(expanded)) {
-    throw new Error("Fixture roots must be inside its isolated home");
+  const fromHome = relative(home, expanded);
+  if (
+    !isAbsolute(expanded) ||
+    isAbsolute(fromHome) ||
+    fromHome === ".." ||
+    fromHome.startsWith(`..${sep}`)
+  ) {
+    throw new Error("Fixture paths must be inside its isolated home");
   }
-  await mkdir(expanded, { recursive: true });
-  const root = await realpath(expanded);
-  if (!withinHome(root)) {
-    throw new Error("Fixture root resolves outside its isolated home");
+  return resolve(expanded);
+}
+
+async function containedDirectory(home: string, path: string) {
+  const directory = containedPath(home, path);
+  let ancestor = home;
+  for (const component of relative(home, directory)
+    .split(sep)
+    .filter(Boolean)) {
+    ancestor = join(ancestor, component);
+    const stat = await statPath(ancestor);
+    if (!stat) {
+      break;
+    }
+    if (!stat.isDirectory()) {
+      throw new Error(
+        `Expected a regular directory inside the isolated home at ${ancestor}`,
+      );
+    }
   }
-  return root;
+  return directory;
 }
 
 export function filesystemShortcutClient(
-  home: string,
+  homePath: string,
   client: ReturnType<typeof shortcutClient>,
   choices: Pick<Preferences, "setup" | "directory" | "symlinkDirectories">,
 ) {
-  return async function sync(
-    prompt: string,
-    afterAction?: (action: Readonly<Action>) => void,
-  ) {
+  return async function sync(prompt: string, observe?: ObserveTransition) {
     const endpoint = client.endpoint;
     const report = {
       installed: [] as string[],
@@ -397,30 +655,31 @@ export function filesystemShortcutClient(
     const { protocol, catalog } = remote;
     if (
       !protocol.settingsPath.startsWith("~/") ||
-      basename(protocol.manifestName) !== protocol.manifestName ||
-      basename(protocol.journalName) !== protocol.journalName
+      [protocol.manifestName, protocol.journalName].some((name) => {
+        return (
+          !name || name === "." || name === ".." || basename(name) !== name
+        );
+      })
     ) {
       throw new Error("Unexpected advertised local state paths");
     }
-    const settingsPath = join(home, protocol.settingsPath.slice(2));
+    const home = await realpath(homePath);
+    const settingsPath = containedPath(home, protocol.settingsPath);
+    const settingsDirectory = await containedDirectory(
+      home,
+      dirname(settingsPath),
+    );
     const settingsBytes = await readRegular(settingsPath);
-    const frontmatter = settingsBytes
-      ?.toString()
-      .match(/^---\n([\s\S]*?)\n---\n/)?.[1];
-    const savedSkills = frontmatter?.match(/^skills: (\{.*\})$/m)?.[1];
-    if (settingsBytes && !savedSkills) {
-      throw new Error("Fixture settings require a version 1 skills mapping");
-    }
-    const saved = savedSkills
-      ? preferencesSchema.parse(JSON.parse(savedSkills))
+    const saved = settingsBytes
+      ? readPreferences(settingsBytes.toString())
       : undefined;
     if (saved && saved.setup !== choices.setup) {
       throw new Error("The destination belongs to another setup");
     }
     const selected = saved ?? { ...choices, version: 1 as const };
-    const directory = await canonicalRoot(home, selected.directory);
+    const directory = await containedDirectory(home, selected.directory);
     const symlinkDirectories = await Promise.all(
-      selected.symlinkDirectories.map((root) => canonicalRoot(home, root)),
+      selected.symlinkDirectories.map((root) => containedDirectory(home, root)),
     );
     if (
       new Set([directory, ...symlinkDirectories]).size !==
@@ -445,8 +704,11 @@ export function filesystemShortcutClient(
       if (stored) {
         validateManifest(stored, preferences, endpoint);
       }
+      for (const root of [directory, ...symlinkDirectories]) {
+        await mkdir(root, { recursive: true });
+      }
       if (!settingsBytes) {
-        await mkdir(dirname(settingsPath), { recursive: true });
+        await mkdir(settingsDirectory, { recursive: true });
         await publish(settingsPath, settingsDocument(preferences), false);
       }
 
@@ -479,19 +741,63 @@ export function filesystemShortcutClient(
         stored = nextManifest;
       }
 
+      async function applyActions(
+        journal: Journal,
+        actions: Action[],
+        content: string | undefined,
+        recorded: string,
+      ) {
+        let previous = recorded;
+        async function persist() {
+          const updated = json(journal);
+          await publish(journalPath, updated, true, async () => {
+            const current = await readRegular(journalPath);
+            if (current?.toString() !== previous) {
+              throw new Error("The pending journal changed before publication");
+            }
+          });
+          previous = updated;
+        }
+
+        for (const action of actions) {
+          if (action.kind === "file") {
+            await applyFileAction(action, content, persist, observe);
+          } else {
+            const observed = await inspectLink(action.path);
+            if (observed !== action.before) {
+              throw pathChanged(action.path);
+            }
+            if (action.after === null) {
+              await unlink(action.path);
+            } else {
+              await symlink(action.after, action.path, "dir");
+            }
+          }
+          observe?.(action, "action-applied");
+        }
+      }
+
       const pending = await readRegular(journalPath);
       if (pending) {
-        const journal = journalSchema.parse(JSON.parse(pending.toString()));
-        const [recoveryError] = await tryCatch(async () => {
+        const recorded = pending.toString();
+        const [recoveryError, recovery] = await tryCatch(async () => {
+          const journal = journalSchema.parse(JSON.parse(recorded));
           verifyJournal(journal, stored, preferences, endpoint);
-          await resume(journal, desired.get(journal.identity), readBundle);
-          await commit(journal.nextManifest);
-          await unlink(journalPath);
+          const plan = await recoveryPlan(
+            journal,
+            desired.get(journal.identity),
+            readBundle,
+          );
+          return { journal, ...plan };
         });
         if (recoveryError) {
           report.conflicts.push(`${journalPath}: ${recoveryError.message}`);
           return report;
         }
+        const { journal, actions, content } = recovery;
+        await applyActions(journal, actions, content, recorded);
+        await commit(journal.nextManifest);
+        await unlink(journalPath);
         reportChange(
           journal.previousManifest?.installed[journal.identity],
           journal.nextManifest.installed[journal.identity],
@@ -558,11 +864,9 @@ export function filesystemShortcutClient(
           nextManifest,
           actions,
         };
-        await publish(journalPath, json(journal), false);
-        for (const action of actions) {
-          await applyAction(action, content);
-          afterAction?.(action);
-        }
+        const recorded = json(journal);
+        await publish(journalPath, recorded, false);
+        await applyActions(journal, actions, content, recorded);
         await commit(nextManifest);
         await unlink(journalPath);
         reportChange(previous, next);
@@ -575,7 +879,7 @@ export function filesystemShortcutClient(
   };
 }
 
-async function resume(
+async function recoveryPlan(
   journal: Journal,
   fresh: CatalogEntry | undefined,
   readBundle: (entry: CatalogEntry) => ReturnType<Protocol["bundle"]>,
@@ -585,23 +889,16 @@ async function resume(
     throw new Error("A fresh catalog does not support the pending update");
   }
 
-  const unapplied: Action[] = [];
+  const actions: Action[] = [];
   for (const action of journal.actions) {
-    const observed = await inspectPath(action.kind, action.path);
-    if (observed === action.after) {
-      continue;
+    if (!(await actionComplete(action))) {
+      actions.push(action);
     }
-    if (observed !== action.before) {
-      throw new Error(`Pending path has changed: ${action.path}`);
-    }
-    unapplied.push(action);
   }
   const content =
     fresh &&
-    unapplied.some((action) => action.kind === "file" && action.after !== null)
+    actions.some((action) => action.kind === "file" && action.after !== null)
       ? await readBundle(fresh)
       : undefined;
-  for (const action of unapplied) {
-    await applyAction(action, content);
-  }
+  return { actions, content };
 }

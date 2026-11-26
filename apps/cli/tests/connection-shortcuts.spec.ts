@@ -3,6 +3,9 @@ import {
   changeGrant,
   connectionSettings,
   ownerApi,
+  ownerAuthorization,
+  readOwnerConnection,
+  readOwnerRevision,
   rpc,
 } from "./connection-shortcut-fixture.js";
 import { controlledClient } from "./consumer-client.js";
@@ -30,8 +33,7 @@ test("enrolled clients discover Patchbay operations while an upstream fails", as
       "POST",
       connectionSettings("Notes", upstream.endpoint),
     );
-    expect(created.status).toBe(200);
-    const external = created.body;
+    const external = readOwnerConnection(created);
     await changeGrant(owner, group.id, external.id, "all");
     const tokens = await client.enroll(page, group.resource, group.password);
     const invoke = (name: string, args = {}) => {
@@ -151,11 +153,13 @@ test("Owners see the installed Patchbay Connection and external management rejec
     ];
     for (const result of results) {
       expect(result.status, JSON.stringify(result.body)).toBe(409);
-      expect(result.body.error.code).toBe("CONNECTION_UNAVAILABLE");
+      expect(result.body).toMatchObject({
+        error: { code: "CONNECTION_UNAVAILABLE" },
+      });
     }
   }
   const policy = await owner(`access-groups/${group.id}`);
-  expect(policy.body.grants).toEqual([]);
+  expect(policy.body).toMatchObject({ grants: [] });
   await page.reload();
   await expect(builtIn.getByText("Installed", { exact: true })).toBeVisible();
 });
@@ -297,44 +301,46 @@ test("the live catalog pages all grants and requires restart when its snapshot c
       complete: true,
     });
 
-    const selected = await owner(
+    const selectedResponse = await owner(
       "connections",
       "POST",
       connectionSettings("Notion.Work", upstream.endpoint),
     );
-    const rejected = await owner(
+    const rejectedResponse = await owner(
       "connections",
       "POST",
       connectionSettings("Patchbay", upstream.endpoint),
     );
-    const privateConnection = await owner(
+    const privateResponse = await owner(
       "connections",
       "POST",
       connectionSettings("Private", upstream.endpoint),
     );
-    for (const created of [selected, rejected, privateConnection]) {
-      expect(created.status, JSON.stringify(created.body)).toBe(200);
-    }
-    await changeGrant(owner, group.id, selected.body.id, "selected");
+    const selected = readOwnerConnection(selectedResponse);
+    const rejected = readOwnerConnection(rejectedResponse);
+    const privateConnection = readOwnerConnection(privateResponse);
+    await changeGrant(owner, group.id, selected.id, "selected");
     const noSelectedTools = await rpc(
       group.resource,
       tokens.access_token,
       "patchbay.search",
-      { connectionId: selected.body.id },
+      { connectionId: selected.id },
     );
     expect(noSelectedTools.body.result.structuredContent.items).toEqual([]);
-    await changeGrant(owner, group.id, rejected.body.id, "all");
-    await changeGrant(owner, other.id, privateConnection.body.id, "all");
+    await changeGrant(owner, group.id, rejected.id, "all");
+    await changeGrant(owner, other.id, privateConnection.id, "all");
     upstream.controls.mode = "unauthorized";
     const failed = await rpc(
       group.resource,
       tokens.access_token,
       "patchbay.search",
-      { connectionId: rejected.body.id },
+      { connectionId: rejected.id },
     );
     expect(failed.body.error?.data.code).toBe("CONNECTION_REAUTH_REQUIRED");
-    const inspected = await owner(`connections/${rejected.body.id}`);
-    expect(inspected.body.credential.status).toBe("reauth-required");
+    const inspected = await owner(`connections/${rejected.id}`);
+    expect(inspected.body).toMatchObject({
+      credential: { status: "reauth-required" },
+    });
     const before = upstream.calls.length;
 
     const metadata = {
@@ -343,7 +349,7 @@ test("the live catalog pages all grants and requires restart when its snapshot c
       groupId: group.id,
       groupName: "Work shortcuts",
     };
-    const expected = [selected.body, rejected.body]
+    const expected = [selected, rejected]
       .map((connection) => {
         return {
           kind: "connection-shortcut",
@@ -389,12 +395,13 @@ test("the live catalog pages all grants and requires restart when its snapshot c
       groupId: other.id,
       groupName: "Private shortcuts",
       complete: true,
-      entries: [{ connectionId: privateConnection.body.id }],
+      entries: [{ connectionId: privateConnection.id }],
     });
 
     const current = await owner(`access-groups/${group.id}`);
+    const revision = readOwnerRevision(current);
     const renamed = await owner(`access-groups/${group.id}`, "PATCH", {
-      revision: current.body.revision,
+      revision,
       name: "Renamed shortcuts",
     });
     expect(renamed.status).toBe(200);
@@ -408,7 +415,7 @@ test("the live catalog pages all grants and requires restart when its snapshot c
       groupName: "Renamed shortcuts",
       complete: false,
     });
-    await changeGrant(owner, group.id, selected.body.id);
+    await changeGrant(owner, group.id, selected.id);
     const staleGrant = await list({
       limit: 1,
       cursor: retry.body.result.structuredContent.nextCursor,
@@ -421,9 +428,7 @@ test("the live catalog pages all grants and requires restart when its snapshot c
     expect(updated.body.result.structuredContent).toEqual({
       ...metadata,
       groupName: "Renamed shortcuts",
-      entries: [
-        expected.find((entry) => entry.connectionId === rejected.body.id),
-      ],
+      entries: [expected.find((entry) => entry.connectionId === rejected.id)],
       complete: true,
     });
     const invalid = await list({ limit: 0, groupId: other.id });
@@ -469,8 +474,8 @@ test("bundle bytes match the advertised revision and live authority controls old
       upstream.endpoint,
     );
     const created = await owner("connections", "POST", settings);
-    expect(created.status).toBe(200);
-    const { id: connectionId } = created.body;
+    const saved = readOwnerConnection(created);
+    const connectionId = saved.id;
     await changeGrant(owner, group.id, connectionId, "selected");
 
     const catalog = await list();
@@ -532,7 +537,7 @@ test("bundle bytes match the advertised revision and live authority controls old
     const renamed = await owner(`connections/${connectionId}`, "PATCH", {
       ...settings,
       name: "Client Archive",
-      revision: created.body.revision,
+      revision: saved.revision,
     });
     expect(renamed.status).toBe(200);
     const stale = await get(request);
@@ -562,10 +567,11 @@ test("bundle bytes match the advertised revision and live authority controls old
     );
 
     await changeGrant(owner, group.id, connectionId, "selected");
-    const [authorization] = await app.authorizations(group.id);
-    expect(authorization?.status).toBe("active");
+    const [listedAuthorization] = await app.authorizations(group.id);
+    const authorization = ownerAuthorization.parse(listedAuthorization);
+    expect(authorization.status).toBe("active");
     const revoked = await owner(
-      `access-groups/${group.id}/authorizations/${authorization?.id}`,
+      `access-groups/${group.id}/authorizations/${authorization.id}`,
       "DELETE",
     );
     expect(revoked.status).toBe(200);
@@ -579,8 +585,8 @@ test("bundle bytes match the advertised revision and live authority controls old
 
     const activity = await owner("activity");
     expect(activity.status).toBe(200);
-    expect(activity.body.items).toEqual(
-      expect.arrayContaining([
+    expect(activity.body).toMatchObject({
+      items: expect.arrayContaining([
         expect.objectContaining({
           connectionId: patchbayId,
           connectionName: "Patchbay",
@@ -589,7 +595,7 @@ test("bundle bytes match the advertised revision and live authority controls old
           outcome: "success",
         }),
       ]),
-    );
+    });
     const activityText = JSON.stringify(activity.body);
     for (const payload of [content, settings.credential.secret, revision]) {
       expect(activityText).not.toContain(payload);
