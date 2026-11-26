@@ -1,5 +1,8 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import type { ConnectionWorkspace } from "../../lib/connection-workspace";
+import {
+  type ConnectionWorkspace,
+  connectionAccessDenied,
+} from "../../lib/connection-workspace";
 import { mutationOptions } from "../../mutations";
 import { queryOptions } from "../../queries";
 import { Button } from "../ui/button";
@@ -12,10 +15,15 @@ export function WorkspaceConnectionRestoreReview({
   scope: ConnectionWorkspace;
 }) {
   const query = useQuery(queryOptions.connections.restoreReview(id, scope));
-  const confirm = useMutation(
+  const confirmRestoreReviewMutation = useMutation(
     mutationOptions.connections.confirmRestoreReview(scope),
   );
-  const review = query.data;
+  const error = query.error ?? confirmRestoreReviewMutation.error;
+  const review =
+    connectionAccessDenied(query.error) ||
+    connectionAccessDenied(confirmRestoreReviewMutation.error)
+      ? undefined
+      : query.data;
   return (
     <section
       aria-label="Connection recovery"
@@ -23,9 +31,9 @@ export function WorkspaceConnectionRestoreReview({
     >
       <h2 className="font-semibold">Review archived Connection</h2>
       {query.isPending && <p role="status">Loading the archived binding…</p>}
-      {(query.error || confirm.error) && (
+      {error && (
         <p role="alert" className="text-sm">
-          {query.error?.message ?? confirm.error?.message}
+          {error.message}
         </p>
       )}
       {review && (
@@ -73,14 +81,14 @@ export function WorkspaceConnectionRestoreReview({
           </p>
           <Button
             type="button"
-            disabled={confirm.isPending}
-            onClick={() =>
-              confirm.mutate({
+            disabled={confirmRestoreReviewMutation.isPending}
+            onClick={() => {
+              confirmRestoreReviewMutation.mutate({
                 id,
                 revision: review.revision,
                 bindingDigest: review.bindingDigest,
-              })
-            }
+              });
+            }}
           >
             Confirm archived binding
           </Button>

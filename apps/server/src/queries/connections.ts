@@ -63,12 +63,12 @@ export function restoreReview(id: string, scope: ConnectionWorkspace) {
     queryKey: [...connectionQueryKey(scope), id, "restore-review"],
     meta: { protected: true, ...workspaceConnectionMeta(scope) },
     retry: false,
-    queryFn: async () =>
-      unwrapOwnerResult(
-        await serverFns.connections.restoreReview({
-          data: { scope, input: { id } },
-        }),
-      ),
+    queryFn: async () => {
+      const result = await serverFns.connections.restoreReview({
+        data: { scope, input: { id } },
+      });
+      return unwrapOwnerResult(result);
+    },
   });
 }
 
