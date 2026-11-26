@@ -42,9 +42,9 @@ async function main() {
   patchbay catalog update-preview|update-prepare|update-apply|update-cancel --profile NAME --input-stdin [--json]
   patchbay catalog import --profile NAME --document PATH [--id LOCAL_UUID --revision N] [--json]
   patchbay activity list --profile NAME [--group-id UUID] [--authorization-id ID] [--connection-id UUID] [--tool-id UUID] [--correlation-id UUID] [--outcome CATEGORY] [--from ISO_UTC] [--to ISO_UTC] [--limit 1-100] [--cursor CURSOR] [--json]
-  patchbay service install [--slackcli-file PATH] [--service-dir PATH] [--data-dir PATH] [--host HOST] [--port PORT] [--origin URL] [--activity-trusted-proxies IP,IP] [--public-origin HTTPS_ORIGIN --public-access-group UUID --public-port PORT] [--json]
+  patchbay service install [--slackcli-file PATH] [--service-dir PATH] [--data-dir PATH] [--host HOST] [--port PORT] [--origin URL] [--activity-trusted-proxies IP,IP] [--public-origin HTTPS_ORIGIN --public-port PORT (--public-access-group UUID | --public-bot UUID)] [--json]
   patchbay service status|start|stop|restart|uninstall [--service-dir PATH] [--json]
-  patchbay serve [--data-dir PATH] [--host HOST] [--port PORT] [--origin URL] [--activity-trusted-proxies IP,IP] [--public-origin HTTPS_ORIGIN --public-access-group UUID --public-port PORT] [--slackcli-file PATH] [--dev-consumer-oauth] [--dev-upstream-oauth] [--dev-catalog]
+  patchbay serve [--data-dir PATH] [--host HOST] [--port PORT] [--origin URL] [--activity-trusted-proxies IP,IP] [--public-origin HTTPS_ORIGIN --public-port PORT (--public-access-group UUID | --public-bot UUID)] [--slackcli-file PATH] [--dev-consumer-oauth] [--dev-upstream-oauth] [--dev-catalog]
   patchbay slack connect --url HTTPS_ORIGIN [--no-browser] [--id UUID] [--executable PATH] [--browser PATH] [--json]
   patchbay slack install-helper --url HTTPS_ORIGIN [--executable PATH] [--browser PATH] [--json]
   patchbay slack login [--executable ABSOLUTE_PATH] [--json]
@@ -224,11 +224,11 @@ Consumer OAuth requires an HTTPS origin. --dev-consumer-oauth is an explicit
 HTTP development exception restricted to loopback host AND advertised origin.
 It does not establish production transport or real-client acceptance.
 
-The three --public-* options add a restricted loopback listener for one existing
-Access Group, with its own HTTPS OAuth origin. Supply all three together. The
-operator forwards public HTTPS only to --public-port; Owner administration and
-other groups remain unavailable there. Existing private consumers keep --origin.
-See docs/operations/public-consumer.md for activation and removal.
+Supply --public-origin and --public-port with one selector for a restricted
+loopback listener. --public-access-group selects an existing Access Group on an
+Owner installation and provides separate consumer OAuth. --public-bot selects
+one existing collaborative Bot and serves only /mcp with its Bot tokens. The
+operator forwards HTTPS to the separate port. See docs/operations/public-consumer.md.
 
 Consumer commands enroll separately from Owner management. login opens the
 browser for the Access Group's Enrollment Password and explicit consent; bots

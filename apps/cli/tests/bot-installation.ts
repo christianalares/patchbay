@@ -45,8 +45,8 @@ export async function botInstallation(
   );
   const dispatchGate = join(installation.directory, "bot-final-dispatch");
   const releaseDispatch = () => rm(dispatchGate, { force: true });
-  const serve = () =>
-    installation.launch(
+  const serve = (flags: string[] = [], preload?: string) => {
+    return installation.launch(
       [
         "serve",
         "--data-dir",
@@ -56,17 +56,19 @@ export async function botInstallation(
         "--origin",
         origin,
         "--dev-consumer-oauth",
+        ...flags,
       ],
       false,
       undefined,
       {
         ...github.environment,
-        NODE_OPTIONS: `${github.environment.NODE_OPTIONS} --import ${transport} --import ${dispatcher}`,
+        NODE_OPTIONS: `${github.environment.NODE_OPTIONS} --import ${transport} --import ${dispatcher}${preload ? ` --import ${preload}` : ""}`,
         PATCHBAY_TEST_NOTION_ORIGIN:
           notionOAuth?.transportOrigin ?? new URL(upstream.endpoint).origin,
         PATCHBAY_TEST_BOT_DNS_GATE: dispatchGate,
       },
     );
+  };
   let server = serve();
   try {
     await server.ready();
@@ -80,6 +82,8 @@ export async function botInstallation(
     upstream,
     resource: `${origin}/mcp`,
     output: () => server.output(),
+    launch: serve,
+    stop: () => server.stop(),
     async invite(
       inviter: Page,
       invitee: Page,
@@ -171,9 +175,9 @@ export async function botInstallation(
         name,
       }));
     },
-    async restart() {
+    async restart(flags: string[] = []) {
       await server.stop();
-      server = serve();
+      server = serve(flags);
       await server.ready();
     },
     async close() {
@@ -236,7 +240,7 @@ export async function authorizeNotionConnection(
   return id;
 }
 
-export async function connectHumanClient(page: Page, resource: string) {
+export async function issueHumanToken(page: Page, resource: string) {
   const origin = new URL(resource).origin;
   const client = await controlledClient(
     origin,
@@ -265,10 +269,15 @@ export async function connectHumanClient(page: Page, resource: string) {
     );
     expect(response.status).toBe(200);
     const { access_token: token } = await response.json();
-    return connectBot(resource, String(token));
+    return String(token);
   } finally {
     await client.close();
   }
+}
+
+export async function connectHumanClient(page: Page, resource: string) {
+  const token = await issueHumanToken(page, resource);
+  return connectBot(resource, token);
 }
 
 export async function createBot(page: Page, name: string) {

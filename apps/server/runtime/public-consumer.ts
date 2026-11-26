@@ -16,7 +16,7 @@ export function createPublicConsumer(
   config: Awaited<ReturnType<typeof readConfiguration>>,
 ) {
   const ingress = config.publicIngress;
-  if (!ingress) {
+  if (ingress?.kind !== "access-group") {
     return undefined;
   }
   const publicConfig = {

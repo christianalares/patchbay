@@ -439,18 +439,16 @@ export function createConsumerAdapter(
       }
       return true;
     },
-    fetch: createConsumerResource(
+    fetch: createConsumerResource(installation, config, {
+      kind: profile.kind === "personal" ? "personal" : "access-group",
       service,
-      installation,
-      config,
       provider,
-      ownerAuth,
-      profile.kind === "personal",
-      (path) => {
+      assertCanonicalHost: ownerAuth.assertCanonicalHost,
+      resolveResourcePath(path) {
         const resource = config.origin + path;
         return profile.acceptsResource(resource) ? resource : undefined;
       },
-    ),
+    }),
   };
 }
 

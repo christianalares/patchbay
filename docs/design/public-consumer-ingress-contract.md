@@ -2,6 +2,8 @@
 
 The Owner approved [#52](https://github.com/christianalares/patchbay/issues/52) on 2026-11-07: expose one Access Group to a hosted Grok Bot while keeping existing private consumers and administration usable. Baseline: `0a183e5012dda5a2e161b1829029a09c8ccbcc01`. This extends the [consumer contract](consumer-oauth-contract.md) through [ADR 0024](../adr/0024-restricted-public-consumer-ingress.md).
 
+This contract covers Owner installations. The collaborative pilot uses the [separate Bot ingress contract](collaborative-pilot-contract.md#grok-bot-ingress).
+
 ## Configuration and boundaries
 
 An optional `--public-origin HTTPS_ORIGIN --public-access-group UUID --public-port PORT` configures a second listener bound only to `127.0.0.1`, in the existing application process and durable installation. All three options are required together. The public origin must be HTTPS, distinct from the primary origin, and contain no credentials, path, query or fragment. The public port must differ from the private listener's port. The configured Access Group must exist before serving. Native service installation preserves these flags. No public listener exists by default; the operator supplies TLS and internet exposure.

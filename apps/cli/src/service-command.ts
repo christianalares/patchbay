@@ -10,6 +10,7 @@ export async function serviceCommand(args: string[]) {
   const [error, parsed] = await tryCatch(() => {
     return parseArgs({
       args: flags,
+      tokens: true,
       options: {
         "service-dir": { type: "string" },
         "data-dir": { type: "string" },
@@ -19,6 +20,7 @@ export async function serviceCommand(args: string[]) {
         origin: { type: "string" },
         "public-origin": { type: "string" },
         "public-access-group": { type: "string" },
+        "public-bot": { type: "string" },
         "public-port": { type: "string" },
         "activity-trusted-proxies": { type: "string" },
         "dev-consumer-oauth": { type: "boolean" },
@@ -63,29 +65,16 @@ export async function serviceCommand(args: string[]) {
   );
 
   const startupFlags: string[] = [];
-  for (const name of [
-    "data-dir",
-    "host",
-    "port",
-    "origin",
-    "public-origin",
-    "public-access-group",
-    "public-port",
-    "activity-trusted-proxies",
-    "slackcli-file",
-  ] as const) {
-    const value = values[name];
-    if (value !== undefined) {
-      startupFlags.push(`--${name}`, value);
+  for (const token of parsed.tokens) {
+    if (
+      token.kind !== "option" ||
+      ["service-dir", "url", "profile", "json"].includes(token.name)
+    ) {
+      continue;
     }
-  }
-  for (const name of [
-    "dev-consumer-oauth",
-    "dev-upstream-oauth",
-    "dev-catalog",
-  ] as const) {
-    if (values[name]) {
-      startupFlags.push(`--${name}`);
+    startupFlags.push(token.rawName);
+    if (token.value !== undefined) {
+      startupFlags.push(token.value);
     }
   }
 

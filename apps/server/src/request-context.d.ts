@@ -23,9 +23,12 @@ declare module "@tanstack/react-router" {
         peer: string;
         origin: string;
         consumerOrigin: string;
-        publicConsumer: Awaited<
-          ReturnType<typeof readConfiguration>
-        >["publicIngress"];
+        publicConsumer:
+          | Extract<
+              Awaited<ReturnType<typeof readConfiguration>>["publicIngress"],
+              { kind: "access-group" }
+            >
+          | undefined;
         upstreamOAuthDevelopment: boolean;
       };
     };

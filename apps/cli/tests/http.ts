@@ -1,4 +1,5 @@
 import { type IncomingMessage, request } from "node:http";
+import { createConnection } from "node:net";
 
 export function readHttpResponse(incoming: IncomingMessage) {
   return new Promise<Response>((resolve, reject) => {
@@ -44,5 +45,28 @@ export function httpRequest(
     );
     outgoing.on("error", reject);
     outgoing.end(options.body);
+  });
+}
+
+export function rawHttpRequest(
+  port: number,
+  target: string,
+  headers: string[],
+) {
+  return new Promise<string>((resolve, reject) => {
+    const socket = createConnection(port, "127.0.0.1");
+    const chunks: Buffer[] = [];
+    socket.setTimeout(5_000, () => {
+      socket.destroy();
+      reject(new Error("Wire request timed out"));
+    });
+    socket.on("data", (chunk: Buffer) => chunks.push(chunk));
+    socket.on("error", reject);
+    socket.on("end", () => resolve(Buffer.concat(chunks).toString()));
+    socket.on("connect", () => {
+      socket.end(
+        `GET ${target} HTTP/1.1\r\n${headers.join("\r\n")}\r\nConnection: close\r\n\r\n`,
+      );
+    });
   });
 }

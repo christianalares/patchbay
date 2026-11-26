@@ -123,6 +123,13 @@ export function createWorkspaceBots(
   }
 
   return {
+    exists(botId: string) {
+      return !!db
+        .select({ id: bot.id })
+        .from(bot)
+        .where(eq(bot.id, botId))
+        .get();
+    },
     list(authority: ConnectionAuthority) {
       const workspaceId = requireBotManager(authority);
       return db

@@ -12,6 +12,11 @@ import {
 } from "@modelcontextprotocol/client";
 import { tryCatch } from "@patchbay/utils";
 import { z } from "zod";
+import {
+  botInstallation,
+  createBot,
+  issueBotToken,
+} from "./bot-installation.js";
 import { controlledClient } from "./consumer-client.js";
 import { consumerInstallation } from "./consumer-installation.js";
 import { httpRequest } from "./http.js";
@@ -23,7 +28,7 @@ import {
 } from "./installation.js";
 
 const execute = promisify(execFile);
-async function cli(args: string[]) {
+async function cli(args: string[], entry = installationCliPath) {
   const env = { ...process.env };
   delete env.FORCE_COLOR;
   delete env.NO_COLOR;
@@ -33,11 +38,11 @@ async function cli(args: string[]) {
     }
   }
   const [error, result] = await tryCatch(() => {
-    return execute(
-      process.execPath,
-      [installationCliPath, "service", ...args, "--json"],
-      { timeout: 40_000, env, cwd: "/" },
-    );
+    return execute(process.execPath, [entry, "service", ...args, "--json"], {
+      timeout: 40_000,
+      env,
+      cwd: "/",
+    });
   });
   if (error) {
     const captured = z
@@ -1097,5 +1102,85 @@ test("native service preserves its restricted public ingress through stop and re
   } finally {
     await cleanup(serviceDir);
     await publicPort.dispose();
+  }
+});
+
+test("native service preserves the collaborative Bot selector and loopback listener", async ({
+  installation,
+  page,
+}) => {
+  test.skip(process.platform !== "darwin", "actual macOS LaunchAgent");
+  test.setTimeout(90_000);
+  const { readFile, writeFile } = await import("node:fs/promises");
+  const copied = await copyServiceRelease(installation.directory);
+  // Supply fixture credentials only to this isolated job. The setup browser
+  // already used the controlled provider before the native service starts.
+  const host = await readFile(copied.host, "utf8");
+  await writeFile(
+    copied.host,
+    `process.env.PATCHBAY_GITHUB_CLIENT_ID = "fixture-id";
+process.env.PATCHBAY_GITHUB_CLIENT_SECRET = "fixture-secret";
+${host}`,
+  );
+  const app = await botInstallation(installation);
+  const endpoint = await createInstallation();
+  const serviceDir = join(installation.directory, "bot-ingress-service");
+  const flags = ["--service-dir", serviceDir];
+  const publicHost = "pilot-native.example";
+  try {
+    await app.claim(page);
+    await createBot(page, "Native Bot");
+    const botId = new URL(page.url()).pathname.split("/").at(-1) ?? "";
+    const token = await issueBotToken(page, "Native connector", "Never");
+    await app.stop();
+    const installed = await cli(
+      [
+        "install",
+        ...flags,
+        "--data-dir",
+        installation.dataDir,
+        "--port",
+        String(installation.port),
+        "--origin",
+        installation.url,
+        "--dev-consumer-oauth",
+        "--public-origin",
+        `https://${publicHost}`,
+        "--public-port",
+        String(endpoint.port),
+        "--public-bot",
+        botId,
+      ],
+      copied.cli,
+    );
+    expect(installed.code, installed.stderr).toBe(0);
+    const list = () => {
+      return httpRequest(`${endpoint.url}/mcp`, {
+        method: "POST",
+        headers: {
+          Host: publicHost,
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+          Accept: "application/json, text/event-stream",
+        },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+      });
+    };
+    const original = await list();
+    expect(original.status).toBe(200);
+    const tools = await original.text();
+    expect(tools).toContain("patchbay.search");
+    await successful(["stop", ...flags]);
+    await expect(list()).rejects.toThrow();
+    await successful(["start", ...flags]);
+    const started = await list();
+    expect(started.status).toBe(200);
+    await successful(["restart", ...flags]);
+    const restarted = await list();
+    expect(restarted.status).toBe(200);
+  } finally {
+    await cleanup(serviceDir);
+    await endpoint.dispose();
+    await app.close();
   }
 });

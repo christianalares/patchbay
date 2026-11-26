@@ -20,6 +20,7 @@ import {
 import { createConsumerAdapter } from "./consumer-adapter.js";
 import { createOwnerAdapter } from "./owner-adapter.js";
 import { ownerFailure, ownerFailureStatus } from "./owner-failure.js";
+import { createPublicBot } from "./public-bot.js";
 import { createPublicConsumer } from "./public-consumer.js";
 import {
   createUpstreamOAuthAdapter,
@@ -54,6 +55,13 @@ async function start() {
       }, 60_000);
   retention?.unref();
   try {
+    const ingress = config.publicIngress;
+    if (ingress?.kind === "bot" && !installation.bots?.exists(ingress.botId)) {
+      throw new OperationError(
+        "CONFIG_INVALID",
+        "The restricted Bot ingress requires an existing Bot in this collaborative installation.",
+      );
+    }
     const collaborativeConfig = installation.operatorSetup
       ? readCollaborativeConfiguration(config, process.env)
       : null;
@@ -79,9 +87,13 @@ async function start() {
           }
         : undefined,
     );
-    const publicConsumer = collaborativeAuth
-      ? null
-      : createPublicConsumer(installation, config);
+    const publicConsumer =
+      ingress?.kind === "access-group" ? ingress : undefined;
+    let startupComplete = false;
+    const publicServer =
+      ingress?.kind === "bot"
+        ? createPublicBot(installation, ingress, () => startupComplete)
+        : createPublicConsumer(installation, config);
     if (config.devConsumerOAuth) {
       process.stderr.write(
         "Consumer OAuth loopback development mode enabled.\n",
@@ -125,7 +137,7 @@ async function start() {
             ? config.origin
             : ownerAuth.requestOrigin(c.req.raw.headers),
           consumerOrigin: config.origin,
-          publicConsumer: config.publicIngress,
+          publicConsumer,
           upstreamOAuthDevelopment: config.devUpstreamOAuth,
           ownerAuth,
           peer: getConnInfo(c).remote.address ?? "unknown",
@@ -1116,11 +1128,11 @@ async function start() {
       });
     });
     const listeners = [
-      ...(publicConsumer && config.publicIngress
+      ...(publicServer && ingress
         ? [
             {
-              server: publicConsumer,
-              port: config.publicIngress.port,
+              server: publicServer,
+              port: ingress.port,
               host: "127.0.0.1",
             },
           ]
@@ -1146,7 +1158,7 @@ async function start() {
       await closeListeners();
       throw new OperationError(
         "LISTEN_FAILED",
-        "Could not listen on the configured host/port. Stop the process using that port, choose --port, or check --host and local permissions.",
+        "Could not listen on the configured host/port. Stop the process using that port, change --port or --public-port, or check --host and local permissions.",
       );
     }
 
@@ -1164,6 +1176,7 @@ async function start() {
           });
         });
       }
+      startupComplete = true;
     } catch (error) {
       await closeListeners();
       throw error;

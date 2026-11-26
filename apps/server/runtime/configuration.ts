@@ -32,7 +32,7 @@ export function readCollaborativeConfiguration(
       "Configure the dashboard origin with --origin or PATCHBAY_ORIGIN. Use HTTPS or a loopback HTTP development address.",
     );
   }
-  if (config.publicIngress) {
+  if (config.publicIngress?.kind === "access-group") {
     throw new OperationError(
       "CONFIG_INVALID",
       "The restricted Access Group ingress requires an Owner installation.",

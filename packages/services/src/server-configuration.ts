@@ -2,10 +2,26 @@ import { isIP } from "node:net";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { accessGroupIdSchema } from "@patchbay/contracts";
+import { accessGroupIdSchema, botIdSchema } from "@patchbay/contracts";
 import { OperationError, tryCatch } from "@patchbay/utils";
 
 export const defaultServerPort = 7331;
+
+type PublicIngress = { origin: string; port: number } & (
+  | { kind: "access-group"; accessGroupId: string }
+  | { kind: "bot"; botId: string }
+);
+
+function validHost(host: string) {
+  const labels = host.endsWith(".") ? host.slice(0, -1) : host;
+  return (
+    isIP(host) !== 0 ||
+    (host.length <= 253 &&
+      labels.split(".").every((label) => {
+        return /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label);
+      }))
+  );
+}
 
 export async function readServerConfiguration(
   args: string[],
@@ -14,6 +30,7 @@ export async function readServerConfiguration(
   const [error, parsed] = await tryCatch(() => {
     return parseArgs({
       args,
+      tokens: true,
       options: {
         "data-dir": { type: "string" },
         "slackcli-file": { type: "string" },
@@ -25,6 +42,7 @@ export async function readServerConfiguration(
         origin: { type: "string" },
         "public-origin": { type: "string" },
         "public-access-group": { type: "string" },
+        "public-bot": { type: "string" },
         "public-port": { type: "string" },
         "activity-trusted-proxies": { type: "string" },
       },
@@ -56,14 +74,7 @@ export async function readServerConfiguration(
 
   const host = parsed.values.host ?? env.PATCHBAY_HOST ?? "127.0.0.1";
   const explicitOrigin = parsed.values.origin ?? env.PATCHBAY_ORIGIN;
-  const hostLabels = host.endsWith(".") ? host.slice(0, -1) : host;
-  const validHostname =
-    host.length <= 253 &&
-    hostLabels.split(".").every((label) => {
-      return /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label);
-    });
-
-  if (!isIP(host) && !validHostname) {
+  if (!validHost(host)) {
     throw new OperationError(
       "CONFIG_INVALID",
       "Set --host or PATCHBAY_HOST to a valid IP address or hostname.",
@@ -151,24 +162,24 @@ export async function readServerConfiguration(
       "Catalog development mode requires a literal loopback listener and origin.",
     );
   }
-  let publicIngress:
-    | { origin: string; accessGroupId: string; port: number }
-    | undefined;
+  let publicIngress: PublicIngress | undefined;
+  const groupId = parsed.values["public-access-group"];
+  const botId = parsed.values["public-bot"];
   const publicOptions = [
     parsed.values["public-origin"],
-    parsed.values["public-access-group"],
     parsed.values["public-port"],
+    groupId,
+    botId,
   ];
   if (publicOptions.some((value) => value !== undefined)) {
     const rawOrigin = parsed.values["public-origin"] ?? "";
-    const group = accessGroupIdSchema.safeParse({
-      id: parsed.values["public-access-group"],
-    });
+    const group = accessGroupIdSchema.safeParse({ id: groupId });
+    const bot = botIdSchema.safeParse({ botId });
     const publicPort = Number(parsed.values["public-port"]);
     if (
-      !publicOptions.every((value) => value !== undefined) ||
+      (groupId === undefined) === (botId === undefined) ||
+      (!group.success && !bot.success) ||
       !URL.canParse(rawOrigin) ||
-      !group.success ||
       !/^\d+$/.test(parsed.values["public-port"] ?? "") ||
       !Number.isInteger(publicPort) ||
       publicPort < 1 ||
@@ -177,7 +188,7 @@ export async function readServerConfiguration(
     ) {
       throw new OperationError(
         "CONFIG_INVALID",
-        "Public ingress requires --public-origin, --public-access-group and a distinct valid --public-port together.",
+        "Public ingress requires --public-origin, a distinct valid --public-port, and exactly one valid --public-access-group or --public-bot.",
       );
     }
     const publicOrigin = new URL(rawOrigin);
@@ -195,11 +206,39 @@ export async function readServerConfiguration(
         "The public origin must be a distinct HTTPS origin without credentials, path, query or fragment.",
       );
     }
-    publicIngress = {
-      origin: publicOrigin.origin,
-      accessGroupId: group.data.id,
-      port: publicPort,
-    };
+    const address = { origin: publicOrigin.origin, port: publicPort };
+    if (bot.success) {
+      const hostAsSeenByPrivateListener = new URL(
+        `${parsedOrigin.protocol}//${publicOrigin.host}`,
+      ).host;
+      if (
+        rawOrigin !== publicOrigin.origin ||
+        publicOrigin.port === "0" ||
+        !validHost(publicOrigin.hostname.replace(/^\[|\]$/g, "")) ||
+        hostAsSeenByPrivateListener === parsedOrigin.host
+      ) {
+        throw new OperationError(
+          "CONFIG_INVALID",
+          "The public Bot origin must be a canonical HTTPS origin with a Host distinct from the private origin.",
+        );
+      }
+      const flags = parsed.tokens.filter(
+        (token) => token.kind === "option" && token.name.startsWith("public-"),
+      );
+      if (flags.length !== 3) {
+        throw new OperationError(
+          "CONFIG_INVALID",
+          "Supply each public Bot ingress option once.",
+        );
+      }
+      publicIngress = { ...address, kind: "bot", botId: bot.data.botId };
+    } else if (group.success) {
+      publicIngress = {
+        ...address,
+        kind: "access-group",
+        accessGroupId: group.data.id,
+      };
+    }
   }
   return {
     activityTrustedProxies,
