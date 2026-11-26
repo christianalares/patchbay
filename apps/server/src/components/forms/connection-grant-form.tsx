@@ -8,17 +8,22 @@ import {
 } from "./connection-grant-fields";
 
 type Matrix = QueryOutput["memberConnectionGrants"]["matrix"];
-type SaveInput = MutationInput["memberConnectionGrants"]["save"];
-const validator = inputValidators.memberConnectionGrants.save;
+type SaveInput = Omit<
+  MutationInput["memberConnectionGrants"]["save"],
+  "memberId"
+>;
+const validator = inputValidators.memberConnectionGrants.save.omit({
+  memberId: true,
+});
 
 function grantSubmission(draft: SaveInput): SaveInput {
   return draft.mode === "selected" ? draft : { ...draft, changes: [] };
 }
 
-export function MemberConnectionGrantForm({
+export function ConnectionGrantForm({
   id,
   defaults,
-  member,
+  grant,
   tools,
   pending,
   error,
@@ -26,7 +31,7 @@ export function MemberConnectionGrantForm({
 }: {
   id: string;
   defaults: SaveInput;
-  member: Matrix["members"][number];
+  grant: Matrix["members"][number]["grant"];
   tools: Matrix["tools"];
   pending: boolean;
   error: string | undefined;
@@ -85,7 +90,7 @@ export function MemberConnectionGrantForm({
                   <ConnectionGrantToolSelections
                     id={id}
                     tools={tools}
-                    selections={member.grant?.selections ?? []}
+                    selections={grant?.selections ?? []}
                     changes={field.state.value}
                     pending={pending}
                     errors={errors}

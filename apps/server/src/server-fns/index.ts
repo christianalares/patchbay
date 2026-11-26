@@ -9,6 +9,13 @@ import {
   activityFilterFormSchema,
   activityListSchema,
   activityOutcomeSchema,
+  botConnectionGrantSaveSchema,
+  botConnectionGrantTargetSchema,
+  botCreateSchema,
+  botIdSchema,
+  botTokenCreateSchema,
+  botTokenIdSchema,
+  botTokenRotateSchema,
   browserOwnerSetupSchema,
   catalogCreateFormSchema,
   catalogCreateSchema,
@@ -72,6 +79,8 @@ import {
 import * as accessGroups from "./access-groups";
 import * as activity from "./activity";
 import * as backup from "./backup";
+import * as botConnectionGrants from "./bot-connection-grants";
+import * as bots from "./bots";
 import * as catalog from "./catalog";
 import * as connections from "./connections";
 import * as consumer from "./consumer";
@@ -92,6 +101,8 @@ export const serverFns = {
   invitations,
   slackLogin,
   backup,
+  bots,
+  botConnectionGrants,
   restore,
   catalog,
   activity,
@@ -106,6 +117,18 @@ export const serverFns = {
 };
 
 export const inputValidators = {
+  bots: {
+    create: botCreateSchema,
+    inspect: botIdSchema,
+    issue: botTokenCreateSchema,
+    rotate: botTokenRotateSchema,
+    revoke: botTokenIdSchema,
+  },
+  botConnectionGrants: {
+    matrix: connectionAccessMatrixSchema,
+    save: botConnectionGrantSaveSchema,
+    remove: botConnectionGrantTargetSchema,
+  },
   memberConnectionGrants: {
     matrix: connectionAccessMatrixSchema,
     save: memberConnectionGrantSaveSchema,

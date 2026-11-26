@@ -12,7 +12,7 @@ import {
   type ConnectionAuthority,
   connectionWorkspaceFilter,
   connectionWorkspaceId,
-  requireSharedConnectionManager,
+  requireWorkspaceConnection,
 } from "./connection-authority.js";
 import type { OwnerAuthority } from "./owner.js";
 import {
@@ -197,12 +197,11 @@ export function createToolPolicyService(
       }
       const args = parsed.data;
       return coordinator.run(() => {
-        if ("workspaceId" in authority) {
-          requireSharedConnectionManager(db, authority, args.connectionId);
-        } else {
-          authority.assert();
-        }
+        assertConnectionAuthority(authority);
         const workspaceId = connectionWorkspaceId(authority);
+        if (workspaceId) {
+          requireWorkspaceConnection(db, workspaceId, args.connectionId);
+        }
         const observed = db
           .select({ tool: connectionTool })
           .from(connectionTool)

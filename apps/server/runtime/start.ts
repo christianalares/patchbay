@@ -214,7 +214,7 @@ async function start() {
               "/workspaces",
               "/clients",
             ].includes(path) ||
-              /^\/workspaces\/[^/]+(?:\/invite|\/connections(?:\/.*)?)?$/.test(
+              /^\/workspaces\/[^/]+(?:\/invite|\/bots(?:\/[^/]+)?|\/connections(?:\/.*)?)?$/.test(
                 path,
               ) ||
               /^\/invitations\/[^/]+$/.test(path)))

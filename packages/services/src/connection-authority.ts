@@ -35,6 +35,29 @@ export function connectionWorkspaceFilter(workspaceId: string | null) {
     : eq(connection.workspaceId, workspaceId);
 }
 
+export function requireWorkspaceConnection(
+  db: BetterSQLite3Database,
+  workspaceId: string,
+  connectionId: string,
+) {
+  const target = db
+    .select({ id: connection.id })
+    .from(connection)
+    .where(
+      and(
+        eq(connection.id, connectionId),
+        eq(connection.workspaceId, workspaceId),
+      ),
+    )
+    .get();
+  if (!target) {
+    throw new OperationError(
+      "CONNECTION_UNAVAILABLE",
+      "Connection not found in this Workspace.",
+    );
+  }
+}
+
 export function requireSharedConnectionManager(
   db: BetterSQLite3Database,
   authority: ConnectionAuthority,
@@ -48,22 +71,7 @@ export function requireSharedConnectionManager(
       .where(eq(workspace.id, authority.workspaceId))
       .get();
     if (shared?.organizationId) {
-      const target = db
-        .select({ id: connection.id })
-        .from(connection)
-        .where(
-          and(
-            eq(connection.id, connectionId),
-            eq(connection.workspaceId, authority.workspaceId),
-          ),
-        )
-        .get();
-      if (!target) {
-        throw new OperationError(
-          "CONNECTION_UNAVAILABLE",
-          "Connection not found in this Workspace.",
-        );
-      }
+      requireWorkspaceConnection(db, authority.workspaceId, connectionId);
       return shared.organizationId;
     }
   }

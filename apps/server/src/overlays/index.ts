@@ -8,6 +8,7 @@ import { RevokePersonalAuthorization } from "../components/consumer/revoke-perso
 import { AlertDialog } from "../components/ui/alert-dialog";
 import { Dialog } from "../components/ui/dialog";
 import { Sheet } from "../components/ui/sheet";
+import { RevokeBotToken } from "../components/workspaces/revoke-bot-token";
 
 export const modals = createPushModal({
   Wrapper: Dialog,
@@ -23,6 +24,7 @@ export const alerts = createPushModal({
     removeAccessGroup: RemoveAccessGroup,
     revokeClientAuthorization: RevokeClientAuthorization,
     revokePersonalAuthorization: RevokePersonalAuthorization,
+    revokeBotToken: RevokeBotToken,
   },
 });
 export const sheets = createPushModal({ Wrapper: Sheet, modals: {} });

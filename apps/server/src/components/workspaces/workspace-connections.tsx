@@ -136,18 +136,16 @@ export function WorkspaceConnectionLayout({ id }: { id: string }) {
               )}
               {destination?.manage && (
                 <>
-                  {destination.kind === "shared" && (
-                    <Link
-                      to="/workspaces/$workspaceId/connections/$connectionId/access"
-                      params={{
-                        workspaceId: destination.workspaceId,
-                        connectionId: id,
-                      }}
-                      activeProps={{ className: "font-semibold" }}
-                    >
-                      Access
-                    </Link>
-                  )}
+                  <Link
+                    to="/workspaces/$workspaceId/connections/$connectionId/access"
+                    params={{
+                      workspaceId: destination.workspaceId,
+                      connectionId: id,
+                    }}
+                    activeProps={{ className: "font-semibold" }}
+                  >
+                    Access
+                  </Link>
                   <Link
                     {...routes.authentication(id)}
                     activeProps={{ className: "font-semibold" }}
@@ -212,7 +210,7 @@ export function WorkspaceConnectionTools({ id }: { id: string }) {
             return (
               <li className="space-y-1 px-4 py-2 text-sm" key={tool.id}>
                 <p className="font-medium">{tool.name}</p>
-                {destination?.kind === "shared" && destination.manage && (
+                {destination?.manage && (
                   <Link
                     to="/workspaces/$workspaceId/connections/$connectionId/tools/$toolId"
                     params={{

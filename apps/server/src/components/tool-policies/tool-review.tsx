@@ -70,7 +70,7 @@ export function ToolReview({
         <PageDescription>
           Review what this tool can do. This classification applies to this
           Connection{" "}
-          {scope ? "across its Member grants." : "across all Access Groups."}
+          {scope ? "across its tool grants." : "across all Access Groups."}
         </PageDescription>
       </PageHeader>
       <Button

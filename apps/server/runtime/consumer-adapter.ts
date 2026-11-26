@@ -441,7 +441,7 @@ export function createConsumerAdapter(
     },
     fetch: createConsumerResource(
       service,
-      installation.tools,
+      installation,
       config,
       provider,
       ownerAuth,

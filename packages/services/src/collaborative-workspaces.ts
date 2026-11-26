@@ -120,7 +120,7 @@ export function requireWorkspaceAccess(
   ) {
     throw new OperationError(
       "FORBIDDEN",
-      "Only Workspace Owners and Admins can manage Shared Connections.",
+      "Only Workspace Owners and Admins can manage this Workspace's resources.",
     );
   }
 }

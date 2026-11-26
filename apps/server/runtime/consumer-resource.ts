@@ -11,10 +11,11 @@ import {
   verifyBearerToken,
 } from "@modelcontextprotocol/server";
 import {
+  botToolDefinitions,
   consumerToolDefinitions,
   personalToolDefinitions,
 } from "@patchbay/contracts";
-import type { Installation } from "@patchbay/services";
+import { botTokenPrefix, type Installation } from "@patchbay/services";
 import { exceedsJsonDepth, isOperationError, tryCatch } from "@patchbay/utils";
 import type Provider from "oidc-provider";
 import { createActivityClientAddress } from "./activity-client-address.js";
@@ -64,13 +65,15 @@ export function consumerResourceGroup(
 }
 export function createConsumerResource(
   service: ConsumerProtocolService,
-  tools: Installation["tools"],
+  installation: Installation,
   config: Awaited<ReturnType<typeof readConfiguration>>,
   provider: Provider,
   ownerAuth: ReturnType<typeof createOwnerAdapter>,
   personal: boolean,
   resolveResourcePath: (path: string) => string | undefined,
 ) {
+  const { tools } = installation;
+  const bots = personal ? installation.bots : null;
   const issuer = `${config.origin}/oauth`;
   const enabled = config.origin.startsWith("https:") || config.devConsumerOAuth;
   const peers = new WeakMap<Request, string>();
@@ -83,18 +86,28 @@ export function createConsumerResource(
         { name: "Patchbay", version: "0.1.0" },
         { capabilities: { tools: { listChanged: false } } },
       );
-      const context = {
-        authorizationId: String(authInfo?.extra?.authorizationId ?? ""),
-        clientId: authInfo?.clientId ?? "",
-        resource: String(authInfo?.resource ?? ""),
-        expiresAt: authInfo?.expiresAt ?? 0,
-      };
+      const authorizationId = String(authInfo?.extra?.authorizationId ?? "");
+      const resource = String(authInfo?.resource ?? "");
+      const context =
+        authInfo?.extra?.kind === "bot"
+          ? { kind: "bot" as const, authorizationId, resource }
+          : {
+              authorizationId,
+              clientId: authInfo?.clientId ?? "",
+              resource,
+              expiresAt: authInfo?.expiresAt ?? 0,
+            };
       server.server.setRequestHandler("tools/list", async () => {
         tools.assertAuthority(context);
         const validated = await specTypeSchemas.ListToolsResult[
           "~standard"
         ].validate({
-          tools: personal ? personalToolDefinitions : consumerToolDefinitions,
+          tools:
+            context.kind === "bot"
+              ? botToolDefinitions
+              : personal
+                ? personalToolDefinitions
+                : consumerToolDefinitions,
           ttlMs: 0,
           cacheScope: "private",
         });
@@ -283,9 +296,32 @@ export function createConsumerResource(
       }
       return new Response(null, { status: 204, headers: mcpCors(origin) });
     }
+    const authorizationHeader = request.headers.get("authorization") ?? "";
     const bearerOptions = {
       verifier: {
         async verifyAccessToken(token: string) {
+          if (token.startsWith(botTokenPrefix)) {
+            const saved =
+              authorizationHeader.match(/^Bearer (\S+)$/i)?.[1] === token
+                ? bots?.verifyToken(token)
+                : undefined;
+            if (!saved) {
+              throw new OAuthError(
+                OAuthErrorCode.InvalidToken,
+                "Supply an active Bot token.",
+              );
+            }
+            return {
+              token,
+              clientId: saved.botId,
+              scopes: ["mcp"],
+              // The SDK requires a numeric expiry. The database represents Never as null.
+              expiresAt:
+                saved.expiresAt === null ? Infinity : saved.expiresAt / 1000,
+              resource: new URL(resource),
+              extra: { kind: "bot", authorizationId: saved.id },
+            };
+          }
           const value = await provider.AccessToken.find(token);
           const authorization =
             value?.grantId && service.binding(value.grantId);
@@ -318,9 +354,7 @@ export function createConsumerResource(
       expectedResource: new URL(resource),
       resourceMetadataUrl,
     };
-    const [authorization] = (request.headers.get("authorization") ?? "").split(
-      ",",
-    );
+    const [authorization] = authorizationHeader.split(",");
     const [verificationError, verified] = await tryCatch(() => {
       return verifyBearerToken(authorization || undefined, bearerOptions);
     });
@@ -361,7 +395,8 @@ export function createConsumerResource(
       origin !== null &&
       (!validBrowserOrigin(origin) ||
         (origin !== config.origin &&
-          !registeredOrigins(service, authInfo.clientId).has(origin)))
+          (authInfo.extra?.kind === "bot" ||
+            !registeredOrigins(service, authInfo.clientId).has(origin))))
     ) {
       return Response.json({ error: "access_denied" }, { status: 403 });
     }

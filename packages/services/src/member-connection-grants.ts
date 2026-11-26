@@ -1,33 +1,30 @@
-import { randomUUID } from "node:crypto";
 import {
   connectionAccessMatrixSchema,
-  type connectionGrantPolicySchema,
   memberConnectionGrantSaveSchema,
   memberConnectionGrantTargetSchema,
 } from "@patchbay/contracts";
 import { OperationError } from "@patchbay/utils";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import {
   type ConnectionAuthority,
   requireSharedConnectionManager,
 } from "./connection-authority.js";
+import {
+  assertGrantRevision,
+  connectionGrantInventory,
+  summarizeGrant,
+  summarizeGrantTool,
+  updateGrantPolicy,
+} from "./connection-grant-policy.js";
 import type { createConsumerCoordinator } from "./consumer-coordinator.js";
 import {
   collaborativeMember,
   collaborativeUser,
   connection,
-  connectionTool,
   memberConnectionGrant,
   workspace,
 } from "./schema.js";
-import {
-  effectiveToolPolicy,
-  hasCurrentSelection,
-  observedTool,
-} from "./tool-policy.js";
-
-type Grant = typeof memberConnectionGrant.$inferSelect;
 
 // A grant follows one membership, so leaving and joining again cannot restore it.
 function currentMemberGrants(db: BetterSQLite3Database) {
@@ -73,52 +70,6 @@ export function memberGrantedConnections(
     .map(({ grant }) => ({ id: grant.connectionId }));
 }
 
-export function resolveConnectionGrantSelections(
-  db: BetterSQLite3Database,
-  args: typeof connectionGrantPolicySchema._output,
-  current?: Grant,
-) {
-  const selections: Grant["selections"] = { ...current?.selections };
-  if (args.mode !== "selected" || args.changes.length === 0) {
-    return selections;
-  }
-  const tools = db
-    .select()
-    .from(connectionTool)
-    .where(
-      and(
-        eq(connectionTool.connectionId, args.connectionId),
-        inArray(
-          connectionTool.id,
-          args.changes.map(({ toolId }) => toolId),
-        ),
-      ),
-    )
-    .all();
-  const byId = new Map(tools.map((tool) => [tool.id, tool]));
-  for (const change of args.changes) {
-    const tool = byId.get(change.toolId);
-    if (
-      !tool ||
-      tool.fingerprint !== change.definitionFingerprint ||
-      tool.observationRevision !== change.observationRevision
-    ) {
-      return null;
-    }
-    if (!change.selected) {
-      delete selections[tool.id];
-    } else if (tool.available && tool.definition && tool.fingerprint) {
-      selections[tool.id] = {
-        selectedFingerprint: tool.fingerprint,
-        selectedRevision: tool.observationRevision,
-      };
-    } else {
-      return null;
-    }
-  }
-  return selections;
-}
-
 export function createMemberConnectionGrants(
   db: BetterSQLite3Database,
   coordinator: ReturnType<typeof createConsumerCoordinator>,
@@ -160,9 +111,7 @@ export function createMemberConnectionGrants(
       .from(memberConnectionGrant)
       .where(grantFilter(args.memberId, args.connectionId))
       .get();
-    if ((grant?.revision ?? null) !== args.revision) {
-      throw policyChanged();
-    }
+    assertGrantRevision(grant, args.revision);
     return grant;
   }
 
@@ -201,51 +150,13 @@ export function createMemberConnectionGrants(
         .where(eq(collaborativeMember.organizationId, organizationId))
         .orderBy(asc(collaborativeUser.email), asc(collaborativeMember.id))
         .all();
-      const tools = db
-        .select()
-        .from(connectionTool)
-        .where(eq(connectionTool.connectionId, connectionId))
-        .orderBy(asc(connectionTool.name))
-        .all();
+      const tools = connectionGrantInventory(db, connectionId);
       return {
-        members: rows.map(({ grant, ...member }) => {
-          if (!grant) {
-            return { ...member, grant: null };
-          }
-          const allowed = tools.filter((tool) => {
-            return effectiveToolPolicy(
-              grant.mode,
-              tool,
-              grant.selections[tool.id],
-            ).allowed;
-          });
-          const selections = tools.flatMap((tool) => {
-            const selection = grant.selections[tool.id];
-            if (!selection) {
-              return [];
-            }
-            return [
-              {
-                toolId: tool.id,
-                current: hasCurrentSelection(tool, selection),
-              },
-            ];
-          });
-          return {
-            ...member,
-            grant: {
-              mode: grant.mode,
-              revision: grant.revision,
-              allowedCount: allowed.length,
-              selections,
-            },
-          };
-        }),
-        tools: tools.map((tool) => {
-          const { definitionJson: _definition, ...summary } =
-            observedTool(tool);
-          return summary;
-        }),
+        members: rows.map(({ grant, ...member }) => ({
+          ...member,
+          grant: summarizeGrant(grant, tools),
+        })),
+        tools: tools.map(summarizeGrantTool),
       };
     },
     save(authority: ConnectionAuthority, input: unknown) {
@@ -257,19 +168,7 @@ export function createMemberConnectionGrants(
       return coordinator.run(() => {
         return db.transaction(() => {
           const current = requireGrantTarget(authority, args);
-          const selections = resolveConnectionGrantSelections(
-            db,
-            args,
-            current,
-          );
-          if (!selections) {
-            throw policyChanged();
-          }
-          const policy = {
-            mode: args.mode,
-            revision: randomUUID(),
-            selections,
-          };
+          const policy = updateGrantPolicy(db, args, current);
           db.insert(memberConnectionGrant)
             .values({
               memberId: args.memberId,
@@ -311,12 +210,5 @@ function invalidGrant() {
   return new OperationError(
     "INPUT_INVALID",
     "Supply a current Workspace Member, access mode and any tool selections.",
-  );
-}
-
-function policyChanged() {
-  return new OperationError(
-    "TOOL_POLICY_CHANGED",
-    "The grant or tool definition changed. Refresh access and review it before trying again.",
   );
 }

@@ -7,10 +7,13 @@ export const connectionAccessMatrixSchema = z.strictObject({
   connectionId: z.uuid(),
 });
 
+export const connectionGrantTargetSchema = connectionAccessMatrixSchema.extend({
+  revision: z.uuid().nullable(),
+});
+
 export const memberConnectionGrantTargetSchema =
-  connectionAccessMatrixSchema.extend({
+  connectionGrantTargetSchema.extend({
     memberId: z.string().min(1).max(128),
-    revision: z.uuid().nullable(),
   });
 
 export const connectionGrantPolicySchema = connectionAccessMatrixSchema.extend({
@@ -32,8 +35,12 @@ export const connectionGrantPolicySchema = connectionAccessMatrixSchema.extend({
     ),
 });
 
+export const connectionGrantWriteSchema = connectionGrantTargetSchema.extend({
+  ...connectionGrantPolicySchema.shape,
+  changes: connectionGrantPolicySchema.shape.changes.max(50),
+});
+
 export const memberConnectionGrantSaveSchema =
-  memberConnectionGrantTargetSchema.extend({
-    ...connectionGrantPolicySchema.shape,
-    changes: connectionGrantPolicySchema.shape.changes.max(50),
+  connectionGrantWriteSchema.extend({
+    memberId: memberConnectionGrantTargetSchema.shape.memberId,
   });

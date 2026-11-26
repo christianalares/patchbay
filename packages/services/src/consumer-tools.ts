@@ -19,6 +19,10 @@ import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import { z } from "zod";
 import { pruneActivity } from "./activity.js";
 import type { BackupFence } from "./backup-fence.js";
+import {
+  botGrantedConnections,
+  currentBotConnectionGrant,
+} from "./bot-connection-grants.js";
 import { connectionWorkspaceFilter } from "./connection-authority.js";
 import { discoverConnectionTools } from "./connection-discovery.js";
 import { connectionSecretStore } from "./connection-secret.js";
@@ -61,14 +65,22 @@ import {
   type createUserClientAuthorizations,
   userClientSelectsWorkspace,
 } from "./user-client-authorizations.js";
+import type { createWorkspaceBots } from "./workspace-bots.js";
 import { assertWorkspaceConnectionNetwork } from "./workspace-connection-network.js";
 
-export type ConsumerToolAuthority = {
-  authorizationId: string;
-  clientId: string;
-  resource: string;
-  expiresAt: number;
-};
+export type ConsumerToolAuthority =
+  | {
+      kind: "bot";
+      authorizationId: string;
+      resource: string;
+    }
+  | {
+      kind?: never;
+      authorizationId: string;
+      clientId: string;
+      resource: string;
+      expiresAt: number;
+    };
 const openapiResponsesSchema = z.object({
   responses: z.array(
     z.object({ status: z.string(), media: z.string(), schema: z.json() }),
@@ -99,6 +111,7 @@ export function createConsumerToolService(
   installationId: string,
   consumer: ReturnType<typeof createConsumerService>,
   userClients: ReturnType<typeof createUserClientAuthorizations> | null,
+  bots: ReturnType<typeof createWorkspaceBots> | null,
   upstreamOAuth: ReturnType<
     typeof import("./upstream-oauth.js").createUpstreamOAuthService
   >,
@@ -109,6 +122,13 @@ export function createConsumerToolService(
   const secrets = connectionSecretStore(key, installationId);
   const shortcuts = createConnectionShortcuts(db, key, installationId);
   function authority(context: ConsumerToolAuthority) {
+    if (context.kind === "bot") {
+      const saved = bots?.binding(context.authorizationId);
+      if (!saved) {
+        throw toolUnavailable();
+      }
+      return saved;
+    }
     const saved = userClients
       ? userClients.binding(context.authorizationId)
       : consumer.binding(context.authorizationId);
@@ -137,8 +157,11 @@ export function createConsumerToolService(
     requireDefinition = true,
   ) {
     const authorization = authority(context);
+    const isBot = "botId" in authorization;
+    const userAuthorization =
+      !isBot && "workspaceId" in authorization ? authorization : undefined;
     const groupId = "groupId" in authorization ? authorization.groupId : null;
-    const personalId =
+    const workspaceId =
       "workspaceId" in authorization ? authorization.workspaceId : null;
     const grant = groupId
       ? db
@@ -155,25 +178,35 @@ export function createConsumerToolService(
     if (groupId && !grant) {
       throw toolUnavailable();
     }
-    const memberGrant =
-      "workspaceId" in authorization
-        ? currentMemberConnectionGrant(db, authorization.userId, connectionId)
+    const directGrant = isBot
+      ? currentBotConnectionGrant(db, authorization, connectionId)
+      : userAuthorization
+        ? currentMemberConnectionGrant(
+            db,
+            userAuthorization.userId,
+            connectionId,
+          )
         : undefined;
+    if (isBot && !directGrant) {
+      throw toolUnavailable();
+    }
     const saved = db
       .select()
       .from(connection)
       .where(
         and(
           eq(connection.id, connectionId),
-          memberGrant ? undefined : connectionWorkspaceFilter(personalId),
+          isBot || !directGrant
+            ? connectionWorkspaceFilter(workspaceId)
+            : undefined,
         ),
       )
       .get();
     // The selection can only narrow current Personal ownership or a Shared grant.
     if (
       !saved ||
-      ("workspaceId" in authorization &&
-        !userClientSelectsWorkspace(db, authorization, saved.workspaceId))
+      (userAuthorization &&
+        !userClientSelectsWorkspace(db, userAuthorization, saved.workspaceId))
     ) {
       throw toolUnavailable();
     }
@@ -189,20 +222,20 @@ export function createConsumerToolService(
           )
           .get()
       : undefined;
-    const mode = grant?.mode ?? memberGrant?.mode ?? "all";
+    const mode = grant?.mode ?? directGrant?.mode ?? "all";
     const policyFor = (
       id: string,
     ): Parameters<typeof effectiveToolPolicy>[2] => {
       return groupId
         ? savedToolPolicy(db, groupId, id)
-        : memberGrant?.selections[id];
+        : directGrant?.selections[id];
     };
     const policy = tool ? policyFor(tool.id) : undefined;
     if (
       toolId &&
       (!tool ||
         policy?.blocked ||
-        ((requireDefinition || memberGrant || mode !== "all") &&
+        ((requireDefinition || directGrant || mode !== "all") &&
           !effectiveToolPolicy(mode, tool, policy).allowed))
     ) {
       throw toolUnavailable();
@@ -212,10 +245,10 @@ export function createConsumerToolService(
       tool,
       mode,
       policyFor,
-      hasMemberGrant: !!memberGrant,
+      hasDirectGrant: !!directGrant,
       policyRevision: groupId
         ? consumer.currentGroup(groupId)?.revision
-        : memberGrant?.revision,
+        : directGrant?.revision,
     };
   }
 
@@ -256,10 +289,10 @@ export function createConsumerToolService(
 
   function searchAccess(context: ConsumerToolAuthority, connectionId: string) {
     const access = connectionAccess(context, connectionId);
-    const { saved, hasMemberGrant, mode, policyFor } = access;
+    const { saved, hasDirectGrant, mode, policyFor } = access;
     // A restricted grant can discover only from an existing valid approval.
     if (
-      hasMemberGrant &&
+      hasDirectGrant &&
       mode !== "all" &&
       !observedTools(saved.id).some((tool) => {
         return effectiveToolPolicy(mode, tool, policyFor(tool.id)).allowed;
@@ -409,6 +442,28 @@ export function createConsumerToolService(
     });
     return { saved, settings, secret };
   }
+
+  function grantedConnections(auth: ReturnType<typeof authority>) {
+    if ("botId" in auth) {
+      return botGrantedConnections(db, auth);
+    }
+    if ("workspaceId" in auth) {
+      return [
+        ...db
+          .select({ id: connection.id })
+          .from(connection)
+          .where(eq(connection.workspaceId, auth.workspaceId))
+          .all(),
+        ...memberGrantedConnections(db, auth.userId),
+      ];
+    }
+    return db
+      .select({ id: accessGroupGrant.connectionId })
+      .from(accessGroupGrant)
+      .where(eq(accessGroupGrant.groupId, auth.groupId))
+      .all();
+  }
+
   const operations = {
     assertAuthority: authority,
     async search(
@@ -439,22 +494,7 @@ export function createConsumerToolService(
       const builtInOnly =
         !!groupId &&
         (bootstrap || args.connectionId === builtInPatchbayConnection.id);
-      const connections = builtInOnly
-        ? []
-        : "workspaceId" in auth
-          ? [
-              ...db
-                .select({ id: connection.id })
-                .from(connection)
-                .where(eq(connection.workspaceId, auth.workspaceId))
-                .all(),
-              ...memberGrantedConnections(db, auth.userId),
-            ]
-          : db
-              .select({ id: accessGroupGrant.connectionId })
-              .from(accessGroupGrant)
-              .where(eq(accessGroupGrant.groupId, auth.groupId))
-              .all();
+      const connections = builtInOnly ? [] : grantedConnections(auth);
       if (
         !builtInOnly &&
         args.connectionId &&

@@ -1,15 +1,20 @@
 import { workspaceRoleLabels } from "@patchbay/contracts";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import {
+  type UseQueryResult,
+  useMutation,
+  useQuery,
+} from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import {
   type ConnectionWorkspace,
   connectionAccessDenied,
 } from "../../lib/connection-workspace";
-import { mutationOptions } from "../../mutations";
+import { type MutationInput, mutationOptions } from "../../mutations";
 import { type QueryOutput, queryOptions } from "../../queries";
 import { QueryError } from "../dashboard/query-state";
 import { accessModeLabels } from "../forms/access-mode-choices";
-import { MemberConnectionGrantForm } from "../forms/member-connection-grant-form";
+import { ConnectionGrantForm } from "../forms/connection-grant-form";
 import { Button } from "../ui/button";
 import {
   Table,
@@ -20,143 +25,270 @@ import {
   TableRow,
 } from "../ui/table";
 
-type Matrix = QueryOutput["memberConnectionGrants"]["matrix"];
+type MemberMatrix = QueryOutput["memberConnectionGrants"]["matrix"];
+type Grant = MemberMatrix["members"][number]["grant"];
+type Subject = {
+  id: string;
+  name: string;
+  email?: string;
+  details?: string;
+  grant: Grant;
+};
+type Matrix = { subjects: Subject[]; tools: MemberMatrix["tools"] };
+type MatrixQuery = Pick<
+  UseQueryResult<Matrix>,
+  "data" | "isPending" | "error" | "refetch"
+>;
+type SaveInput = Omit<
+  MutationInput["memberConnectionGrants"]["save"],
+  "memberId"
+>;
+type RemoveInput = Omit<
+  MutationInput["memberConnectionGrants"]["remove"],
+  "memberId"
+>;
 
-export function ConnectionAccessMatrix({
+export function MemberConnectionAccess({
   connectionId,
   scope,
 }: {
   connectionId: string;
   scope: ConnectionWorkspace;
 }) {
-  const matrixQuery = useQuery(
-    queryOptions.memberConnectionGrants.matrix(connectionId, scope),
-  );
+  const matrixQuery = useQuery({
+    ...queryOptions.memberConnectionGrants.matrix(connectionId, scope),
+    select: ({ members, tools }): Matrix => ({
+      subjects: members.map(({ role, ...member }) => ({
+        ...member,
+        details: `${member.email} · ${workspaceRoleLabels[role]}`,
+      })),
+      tools,
+    }),
+  });
   const saveGrantMutation = useMutation(
     mutationOptions.memberConnectionGrants.save(scope),
   );
   const removeGrantMutation = useMutation(
     mutationOptions.memberConnectionGrants.remove(scope),
   );
+  return (
+    <ConnectionAccessMatrix
+      subjectType="Member"
+      connectionId={connectionId}
+      scope={scope}
+      query={matrixQuery}
+      error={saveGrantMutation.error ?? removeGrantMutation.error}
+      saving={saveGrantMutation.isPending}
+      removing={removeGrantMutation.isPending}
+      clearErrors={() => {
+        saveGrantMutation.reset();
+        removeGrantMutation.reset();
+      }}
+      save={(memberId, input, onSuccess) =>
+        saveGrantMutation.mutate({ ...input, memberId }, { onSuccess })
+      }
+      remove={(memberId, input, onSuccess) =>
+        removeGrantMutation.mutate({ ...input, memberId }, { onSuccess })
+      }
+    />
+  );
+}
+
+export function BotConnectionAccess({
+  connectionId,
+  scope,
+}: {
+  connectionId: string;
+  scope: ConnectionWorkspace;
+}) {
+  const matrixQuery = useQuery({
+    ...queryOptions.botConnectionGrants.matrix(connectionId, scope),
+    select: ({ bots, tools }): Matrix => ({ subjects: bots, tools }),
+  });
+  const saveGrantMutation = useMutation(
+    mutationOptions.botConnectionGrants.save(scope),
+  );
+  const removeGrantMutation = useMutation(
+    mutationOptions.botConnectionGrants.remove(scope),
+  );
+  return (
+    <ConnectionAccessMatrix
+      subjectType="Bot"
+      connectionId={connectionId}
+      scope={scope}
+      query={matrixQuery}
+      error={saveGrantMutation.error ?? removeGrantMutation.error}
+      saving={saveGrantMutation.isPending}
+      removing={removeGrantMutation.isPending}
+      clearErrors={() => {
+        saveGrantMutation.reset();
+        removeGrantMutation.reset();
+      }}
+      save={(botId, input, onSuccess) =>
+        saveGrantMutation.mutate({ ...input, botId }, { onSuccess })
+      }
+      remove={(botId, input, onSuccess) =>
+        removeGrantMutation.mutate({ ...input, botId }, { onSuccess })
+      }
+    />
+  );
+}
+
+function ConnectionAccessMatrix({
+  subjectType,
+  connectionId,
+  scope,
+  query,
+  error,
+  saving,
+  removing,
+  clearErrors,
+  save,
+  remove,
+}: {
+  subjectType: "Member" | "Bot";
+  connectionId: string;
+  scope: ConnectionWorkspace;
+  query: MatrixQuery;
+  error: Error | null;
+  saving: boolean;
+  removing: boolean;
+  clearErrors: () => void;
+  save: (id: string, input: SaveInput, onSuccess: () => void) => void;
+  remove: (id: string, input: RemoveInput, onSuccess: () => void) => void;
+}) {
   const [draft, setDraft] = useState<{
-    member: Matrix["members"][number];
-    tools: Matrix["tools"];
+    subject: Subject;
+    tools: MemberMatrix["tools"];
   } | null>(null);
-  const error = saveGrantMutation.error ?? removeGrantMutation.error;
-  const pending = saveGrantMutation.isPending || removeGrantMutation.isPending;
+  const pending = saving || removing;
   function refreshAccess() {
     setDraft(null);
-    saveGrantMutation.reset();
-    removeGrantMutation.reset();
-    void matrixQuery.refetch();
+    clearErrors();
+    void query.refetch();
   }
 
-  if (matrixQuery.isPending) {
-    return <p role="status">Loading member access…</p>;
+  if (query.isPending) {
+    return <p role="status">Loading {subjectType} access…</p>;
   }
   if (
-    !matrixQuery.data ||
-    connectionAccessDenied(matrixQuery.error) ||
+    !query.data ||
+    connectionAccessDenied(query.error) ||
     connectionAccessDenied(error)
   ) {
     return (
       <QueryError
         title="Access unavailable"
         message={
-          matrixQuery.error?.message ??
+          query.error?.message ??
           error?.message ??
-          "Could not load member access."
+          `Could not load ${subjectType} access.`
         }
         onRetry={refreshAccess}
       />
     );
   }
-  const { members, tools } = matrixQuery.data;
-  const formId = "member-connection-grant";
+  const { subjects, tools } = query.data;
+  const formId = `${subjectType.toLowerCase()}-connection-grant`;
   const target = draft && {
     connectionId,
-    memberId: draft.member.id,
-    revision: draft.member.grant?.revision ?? null,
+    revision: draft.subject.grant?.revision ?? null,
   };
 
   return (
-    <section aria-label="Connection access" className="space-y-4">
-      <h2 className="font-semibold">Member access</h2>
-      {matrixQuery.error && <p role="alert">{matrixQuery.error.message}</p>}
-      <div className="rounded-lg border bg-card">
-        <Table aria-label="Member Connection Grants">
-          <TableHeader>
-            <TableRow>
-              <TableHead scope="col">Workspace Member</TableHead>
-              <TableHead scope="col">Grant</TableHead>
-              <TableHead scope="col">Allowed observed tools</TableHead>
-              <TableHead scope="col">
-                <span className="sr-only">Actions</span>
-              </TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {members.map((member) => {
-              return (
-                <TableRow key={member.id}>
-                  <TableCell>
-                    <div className="font-medium">{member.name}</div>
-                    <div className="text-xs text-muted-foreground">
-                      {member.email} · {workspaceRoleLabels[member.role]}
-                    </div>
-                  </TableCell>
-                  <TableCell>
-                    {member.grant
-                      ? accessModeLabels[member.grant.mode]
-                      : "No grant"}
-                  </TableCell>
-                  <TableCell>{member.grant?.allowedCount ?? 0}</TableCell>
-                  <TableCell>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={draft !== null || pending}
-                      onClick={() => {
-                        saveGrantMutation.reset();
-                        removeGrantMutation.reset();
-                        setDraft({ member, tools });
-                      }}
-                    >
-                      Edit grant
-                    </Button>
-                  </TableCell>
-                </TableRow>
-              );
-            })}
-          </TableBody>
-        </Table>
-      </div>
+    <section aria-label={`${subjectType} access`} className="space-y-4">
+      <h2 className="font-semibold">{subjectType} access</h2>
+      {query.error && <p role="alert">{query.error.message}</p>}
+      {subjectType === "Bot" && !subjects.length ? (
+        <p className="text-sm text-muted-foreground">
+          <Link
+            to="/workspaces/$workspaceId/bots"
+            params={{ workspaceId: scope.workspaceId }}
+            className="underline"
+          >
+            Create a Bot
+          </Link>{" "}
+          to grant it access to this Connection.
+        </p>
+      ) : (
+        <div className="rounded-lg border bg-card">
+          <Table aria-label={`${subjectType} Connection Grants`}>
+            <TableHeader>
+              <TableRow>
+                <TableHead scope="col">
+                  {subjectType === "Member" ? "Workspace Member" : "Bot"}
+                </TableHead>
+                <TableHead scope="col">Grant</TableHead>
+                <TableHead scope="col">Allowed observed tools</TableHead>
+                <TableHead scope="col">
+                  <span className="sr-only">Actions</span>
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {subjects.map((subject) => {
+                return (
+                  <TableRow key={subject.id}>
+                    <TableCell>
+                      <div className="font-medium">{subject.name}</div>
+                      {subject.details && (
+                        <div className="text-xs text-muted-foreground">
+                          {subject.details}
+                        </div>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      {subject.grant
+                        ? accessModeLabels[subject.grant.mode]
+                        : "No grant"}
+                    </TableCell>
+                    <TableCell>{subject.grant?.allowedCount ?? 0}</TableCell>
+                    <TableCell>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={draft !== null || pending}
+                        onClick={() => {
+                          clearErrors();
+                          setDraft({ subject, tools });
+                        }}
+                      >
+                        Edit grant
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        </div>
+      )}
       {draft && target && (
         <section className="space-y-3 rounded-lg border bg-card p-4">
-          <h3 className="font-medium">Grant for {draft.member.email}</h3>
-          <MemberConnectionGrantForm
-            key={draft.member.id}
+          <h3 className="font-medium">
+            Grant for {draft.subject.email ?? draft.subject.name}
+          </h3>
+          <ConnectionGrantForm
+            key={draft.subject.id}
             id={formId}
             defaults={{
               ...target,
-              mode: draft.member.grant?.mode ?? "read-only",
+              mode: draft.subject.grant?.mode ?? "read-only",
               changes: [],
             }}
-            member={draft.member}
+            grant={draft.subject.grant}
             tools={draft.tools}
             pending={pending}
             error={error?.message}
             onSave={(input) => {
-              removeGrantMutation.reset();
-              saveGrantMutation.mutate(input, {
-                onSuccess: () => setDraft(null),
-              });
+              clearErrors();
+              save(draft.subject.id, input, () => setDraft(null));
             }}
           />
           <div className="flex flex-wrap gap-2">
             <Button type="submit" form={formId} disabled={pending}>
-              {saveGrantMutation.isPending ? "Saving…" : "Save grant"}
+              {saving ? "Saving…" : "Save grant"}
             </Button>
             <Button
               type="button"
@@ -166,19 +298,17 @@ export function ConnectionAccessMatrix({
             >
               Cancel
             </Button>
-            {draft.member.grant && (
+            {draft.subject.grant && (
               <Button
                 type="button"
                 variant="destructive"
                 disabled={pending}
                 onClick={() => {
-                  saveGrantMutation.reset();
-                  removeGrantMutation.mutate(target, {
-                    onSuccess: () => setDraft(null),
-                  });
+                  clearErrors();
+                  remove(draft.subject.id, target, () => setDraft(null));
                 }}
               >
-                {removeGrantMutation.isPending ? "Removing…" : "Remove grant"}
+                {removing ? "Removing…" : "Remove grant"}
               </Button>
             )}
           </div>

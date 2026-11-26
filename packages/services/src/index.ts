@@ -12,6 +12,7 @@ import { createAccessGroupService } from "./access-groups.js";
 import { createActivityService } from "./activity.js";
 import { backupOrigin, createBackupService } from "./backup.js";
 import { createBackupFence } from "./backup-fence.js";
+import { createBotConnectionGrants } from "./bot-connection-grants.js";
 import { createCatalogService } from "./catalog.js";
 import { createCollaborativeAuthentication } from "./collaborative-auth.js";
 import { createCollaborativeAuthDatabase } from "./collaborative-auth-database.js";
@@ -53,6 +54,9 @@ import { prepareStorage } from "./storage.js";
 import { createToolPolicyService } from "./tool-policies.js";
 import { createUpstreamOAuthService } from "./upstream-oauth.js";
 import { createUserClientAuthorizations } from "./user-client-authorizations.js";
+import { createWorkspaceBots } from "./workspace-bots.js";
+
+export { botTokenPrefix } from "./workspace-bots.js";
 
 export async function openInstallation(
   directory: string,
@@ -225,6 +229,15 @@ export async function openInstallation(
           collaborativeDatabase,
         )
       : null;
+    const bots = collaborativeDatabase
+      ? createWorkspaceBots(
+          durableDb,
+          key,
+          authorityEpoch,
+          consumer.coordinator,
+          collaborativeDatabase.assertOutsideOtherTransaction,
+        )
+      : null;
     const upstreamOAuth = createUpstreamOAuthService(
       durableDb,
       key,
@@ -313,7 +326,12 @@ export async function openInstallation(
       ),
       consumer,
       userClients,
+      bots,
       memberConnectionGrants: createMemberConnectionGrants(
+        durableDb,
+        consumer.coordinator,
+      ),
+      botConnectionGrants: createBotConnectionGrants(
         durableDb,
         consumer.coordinator,
       ),
@@ -324,6 +342,7 @@ export async function openInstallation(
         status.installationId,
         consumer,
         userClients,
+        bots,
         upstreamOAuth,
         work,
         options.catalogDevelopment ?? false,

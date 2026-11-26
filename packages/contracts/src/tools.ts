@@ -57,3 +57,13 @@ export const personalToolDefinitions = consumerToolDefinitions.map((tool) => {
       }
     : tool;
 });
+
+export const botToolDefinitions = consumerToolDefinitions.map((tool) => {
+  return tool.name === "patchbay.search"
+    ? {
+        ...tool,
+        description:
+          "Search tools granted to this Bot in its Workspace without loading their schemas. Empty query browses the permitted inventory. Cursors bind this search and token.",
+      }
+    : tool;
+});

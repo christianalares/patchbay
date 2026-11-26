@@ -19,7 +19,7 @@ import {
   workspaceInvitationConsent,
 } from "./collaborative-schema.js";
 import { findPersonalWorkspace } from "./collaborative-workspaces.js";
-import { resolveConnectionGrantSelections } from "./member-connection-grants.js";
+import { resolveConnectionGrantSelections } from "./connection-grant-policy.js";
 import { connection, memberConnectionGrant } from "./schema.js";
 
 const invitationLifetime = 7 * 24 * 60 * 60 * 1000;

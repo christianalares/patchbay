@@ -35,13 +35,26 @@ function Workspace() {
       >
         {selectedWorkspace.name}
       </h1>
-      <Link
-        to="/workspaces/$workspaceId/connections"
-        params={{ workspaceId: selectedWorkspace.id }}
-        className="mt-4 inline-block text-sm font-medium underline"
+      <nav
+        aria-label="Workspace resources"
+        className="mt-4 flex gap-4 text-sm font-medium underline"
       >
-        Connections
-      </Link>
+        <Link
+          to="/workspaces/$workspaceId/connections"
+          params={{ workspaceId: selectedWorkspace.id }}
+        >
+          Connections
+        </Link>
+        {(selectedWorkspace.kind === "personal" ||
+          selectedWorkspace.role !== "member") && (
+          <Link
+            to="/workspaces/$workspaceId/bots"
+            params={{ workspaceId: selectedWorkspace.id }}
+          >
+            Bots
+          </Link>
+        )}
+      </nav>
       {selectedWorkspace.kind === "shared" && (
         <SharedWorkspace
           key={selectedWorkspace.id}
