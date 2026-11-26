@@ -15,6 +15,7 @@ import { connectionCommand } from "./connection-command.js";
 import { consumerCommand } from "./consumer-command.js";
 import { credentialCommand } from "./credential-command.js";
 import { oauthClientCommand } from "./oauth-client-command.js";
+import { operatorCommand } from "./operator-command.js";
 import { ownerCommand } from "./owner-command.js";
 import { serviceCommand } from "./service-command.js";
 import { slackCommand } from "./slack-command.js";
@@ -59,6 +60,8 @@ async function main() {
   patchbay consumer status|logout --profile NAME [--consumer-dir PATH] [--json]
   patchbay credential create|list|revoke --profile NAME [--input-stdin] [--id ID] [--output NEW_PRIVATE_FILE] [--json]
   patchbay owner change|logout-all --profile NAME [--input-stdin] [--json]
+  patchbay operator setup --data-dir PATH [--output PRIVATE_FILE] [--json]
+  patchbay operator signup --data-dir PATH --public-signup on|off [--json]
   patchbay owner setup [--data-dir PATH] [--identifier EMAIL] [--password-stdin] [--json]
   patchbay owner bootstrap [--data-dir PATH] [--output NEW_PRIVATE_FILE] [--json]
   patchbay owner recover --data-dir PATH [--identifier EMAIL] [--yes --password-stdin] [--json]
@@ -76,6 +79,11 @@ serve runs in the foreground; Ctrl-C stops it. Defaults: ~/.patchbay,
 PATCHBAY_ORIGIN provide defaults; explicit flags take precedence.
 Owner access follows the visited host. --origin advertises consumer OAuth.
 Keep data on durable storage.
+For a fresh collaborative installation, run operator setup in a separate
+data directory. Start serve with --origin and set PATCHBAY_GITHUB_CLIENT_ID and
+PATCHBAY_GITHUB_CLIENT_SECRET on the host. Register /api/auth/callback/github
+on that origin in your GitHub OAuth App. Public signup defaults to off. Use
+operator signup with the server stopped to change the setting.
 Activity uses the socket IP by default. --activity-trusted-proxies IP,IP (or
 PATCHBAY_ACTIVITY_TRUSTED_PROXIES) trusts X-Forwarded-For only through those
 proxy addresses, for Activity metadata only. Configure proxies to replace or
@@ -298,6 +306,11 @@ lock; an uncertain refresh requires consumer logout/login, never token replay.
     return;
   }
 
+  if (command === "operator") {
+    await operatorCommand(args);
+    return;
+  }
+
   if (command === "owner") {
     await ownerCommand(args);
     return;
@@ -350,17 +363,19 @@ lock; an uncertain refresh requires consumer logout/login, never token replay.
         "Could not read installation status. Start the server and check --url, network reachability, and the server version.",
       );
     }
+    const setupLabel =
+      status.mode === "collaborative" ? "Installation Operator" : "Owner";
     process.stdout.write(
       values.json
         ? `${JSON.stringify(status)}\n`
-        : `Ready\nOwner setup ${status.setup}\nInstallation: ${status.installationId}\nCreated: ${status.createdAt}\n`,
+        : `Ready\n${setupLabel} setup ${status.setup}\nInstallation: ${status.installationId}\nCreated: ${status.createdAt}\n`,
     );
     return;
   }
 
   throw new OperationError(
     "COMMAND_INVALID",
-    "Run patchbay --help for serving, status, Owner access, auth profiles, credentials, Connection and Access Group commands.",
+    "Run patchbay --help for serving, status, operator setup, Owner access, auth profiles, credentials, Connection and Access Group commands.",
   );
 }
 

@@ -2,6 +2,7 @@ import * as accessGroups from "./access-groups";
 import * as catalog from "./catalog";
 import * as connections from "./connections";
 import * as consumer from "./consumer";
+import * as identity from "./identity";
 import * as management from "./management";
 import { login, logout, setup } from "./owner";
 import * as restore from "./restore";
@@ -10,6 +11,7 @@ import * as toolPolicies from "./tool-policies";
 import * as upstreamOAuth from "./upstream-oauth";
 
 export const mutationOptions = {
+  identity,
   slackLogin,
   catalog,
   restore,
@@ -22,6 +24,11 @@ export const mutationOptions = {
   owner: { login, logout, setup },
 };
 export type MutationInput = {
+  identity: {
+    [K in keyof typeof identity]: Parameters<
+      NonNullable<ReturnType<(typeof identity)[K]>["mutationFn"]>
+    >[0];
+  };
   slackLogin: {
     [K in keyof typeof slackLogin]: Parameters<
       NonNullable<ReturnType<(typeof slackLogin)[K]>["mutationFn"]>
@@ -74,6 +81,11 @@ export type MutationInput = {
   };
 };
 export type MutationOutput = {
+  identity: {
+    [K in keyof typeof identity]: Awaited<
+      ReturnType<NonNullable<ReturnType<(typeof identity)[K]>["mutationFn"]>>
+    >;
+  };
   slackLogin: {
     [K in keyof typeof slackLogin]: Awaited<
       ReturnType<NonNullable<ReturnType<(typeof slackLogin)[K]>["mutationFn"]>>

@@ -11,15 +11,29 @@ import {
 import type { CSSProperties } from "react";
 import { DashboardSidebar } from "../../components/dashboard/dashboard-sidebar";
 import { QueryError } from "../../components/dashboard/query-state";
+import { Icon } from "../../components/icon";
 import { ThemeSwitcher } from "../../components/theme-switcher";
 import { SidebarProvider, SidebarTrigger } from "../../components/ui/sidebar";
 import { OwnerRequestError } from "../../lib/owner-client";
 import { clearProtectedQueries } from "../../lib/protected-cache";
 import { mutationOptions } from "../../mutations";
 import { queryOptions } from "../../queries";
+import { serverFns } from "../../server-fns";
 
 export const Route = createFileRoute("/_protected")({
   beforeLoad: async ({ context, location }) => {
+    const status = await context.queryClient.ensureQueryData(
+      queryOptions.installation.status(),
+    );
+    if (status.mode === "collaborative") {
+      const workspace = await serverFns.identity.workspace();
+      if (!workspace) {
+        clearProtectedQueries(context.queryClient);
+        throw redirect({ to: "/login" });
+      }
+      return { workspace };
+    }
+
     const [error] = await tryCatch(() => {
       return context.queryClient.fetchQuery(queryOptions.owner.current());
     });
@@ -36,11 +50,12 @@ export const Route = createFileRoute("/_protected")({
     if (error) {
       throw error;
     }
+    return { workspace: null };
   },
   errorComponent: () => {
     return (
       <p role="alert">
-        Owner access could not be confirmed. Reload to try again.
+        Dashboard access could not be confirmed. Reload to try again.
       </p>
     );
   },
@@ -48,6 +63,26 @@ export const Route = createFileRoute("/_protected")({
 });
 
 function ProtectedLayout() {
+  const { workspace } = Route.useRouteContext();
+  return workspace ? <WorkspaceLayout /> : <OwnerLayout />;
+}
+
+function WorkspaceLayout() {
+  return (
+    <div className="mx-auto max-w-3xl px-6 py-12">
+      <header className="mb-12 flex items-center justify-between gap-4 border-b pb-6">
+        <p className="flex items-center gap-2 text-lg font-semibold">
+          <Icon name="cable" className="size-5 text-primary" />
+          Patchbay
+        </p>
+        <ThemeSwitcher />
+      </header>
+      <Outlet />
+    </div>
+  );
+}
+
+function OwnerLayout() {
   const navigate = useNavigate();
   const logoutOwnerMutation = useMutation(mutationOptions.owner.logout());
   return (

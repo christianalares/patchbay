@@ -16,6 +16,7 @@ import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import type { BackupFence } from "./backup-fence.js";
 import {
   account,
+  collaborativeMode,
   installation,
   managementCredential,
   owner,
@@ -54,7 +55,17 @@ export function createOwnerService(
   installationId: string,
   work: BackupFence,
 ) {
+  function assertOwnerMode() {
+    if (db.select().from(collaborativeMode).get()) {
+      throw new OwnerFailure(
+        "FORBIDDEN",
+        "Use Installation Operator setup for collaborative installations.",
+      );
+    }
+  }
+
   function recoveryOwner() {
+    assertOwnerMode();
     const current = db.select().from(owner).get();
     if (!current) {
       throw new OwnerFailure(
@@ -97,6 +108,7 @@ export function createOwnerService(
   }
 
   function assertSetupRequired() {
+    assertOwnerMode();
     if (db.select().from(owner).get()) {
       throw setupComplete();
     }

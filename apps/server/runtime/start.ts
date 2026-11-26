@@ -8,11 +8,15 @@ import { serveStatic } from "@hono/node-server/serve-static";
 import { accessGroupResetSchema } from "@patchbay/contracts";
 import { openInstallation } from "@patchbay/services";
 import { isOperationError, OperationError, tryCatch } from "@patchbay/utils";
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import type {} from "../src/request-context.js";
 import { createBackupAdapter } from "./backup-adapter.js";
-import { readConfiguration } from "./configuration.js";
+import { createCollaborativeAdapter } from "./collaborative-adapter.js";
+import {
+  readCollaborativeConfiguration,
+  readConfiguration,
+} from "./configuration.js";
 import { createConsumerAdapter } from "./consumer-adapter.js";
 import { createOwnerAdapter } from "./owner-adapter.js";
 import { ownerFailure, ownerFailureStatus } from "./owner-failure.js";
@@ -29,22 +33,29 @@ async function start() {
     catalogDevelopment: config.devCatalog,
     slackCliWorkspaceFile: config.slackCliWorkspaceFile,
   });
-  installation.catalog.start();
+  if (!installation.operatorSetup) {
+    installation.catalog.start();
+  }
   if (config.devCatalog) {
     process.stderr.write(
       "Catalog literal-loopback development mode enabled.\n",
     );
   }
-  const retention = setInterval(async () => {
-    const [error] = await tryCatch(() => installation.activity.prune());
-    if (error) {
-      process.stderr.write(
-        '{"error":{"code":"ACTIVITY_CLEANUP_FAILED","message":"Activity retention cleanup failed; check installation storage."}}\n',
-      );
-    }
-  }, 60_000);
-  retention.unref();
+  const retention = installation.operatorSetup
+    ? undefined
+    : setInterval(async () => {
+        const [error] = await tryCatch(() => installation.activity.prune());
+        if (error) {
+          process.stderr.write(
+            '{"error":{"code":"ACTIVITY_CLEANUP_FAILED","message":"Activity retention cleanup failed; check installation storage."}}\n',
+          );
+        }
+      }, 60_000);
+  retention?.unref();
   try {
+    const collaborativeConfig = installation.operatorSetup
+      ? readCollaborativeConfiguration(config, process.env)
+      : null;
     const entryUrl = new URL("../server/server.js", import.meta.url);
     const {
       default: entry,
@@ -52,8 +63,15 @@ async function start() {
       default: typeof import("@tanstack/react-start/server-entry").default;
     } = await import(entryUrl.href);
     const ownerAuth = createOwnerAdapter(installation, config.origin);
-    const consumer = createConsumerAdapter(installation, config, ownerAuth);
-    const publicConsumer = createPublicConsumer(installation, config);
+    const collaborative = collaborativeConfig
+      ? createCollaborativeAdapter(installation, collaborativeConfig)
+      : null;
+    const consumer = collaborative
+      ? null
+      : createConsumerAdapter(installation, config, ownerAuth);
+    const publicConsumer = collaborative
+      ? null
+      : createPublicConsumer(installation, config);
     if (config.devConsumerOAuth) {
       process.stderr.write(
         "Consumer OAuth loopback development mode enabled.\n",
@@ -74,6 +92,69 @@ async function start() {
             status,
           );
     });
+    function dashboard(c: Context<{ Bindings: HttpBindings }>) {
+      return entry.fetch(c.req.raw, {
+        context: {
+          installation,
+          collaborative,
+          origin: collaborative
+            ? config.origin
+            : ownerAuth.requestOrigin(c.req.raw.headers),
+          consumerOrigin: config.origin,
+          publicConsumer: config.publicIngress,
+          upstreamOAuthDevelopment: config.devUpstreamOAuth,
+          ownerAuth,
+          peer: getConnInfo(c).remote.address ?? "unknown",
+        },
+      });
+    }
+    const publicDashboard = new Hono<{ Bindings: HttpBindings }>();
+    publicDashboard.get("/health/ready", (c) => c.json({ ready: true }));
+    publicDashboard.get("/api/installation/status", (c) => {
+      c.header("Cache-Control", "no-store");
+      return c.json(installation.getStatus());
+    });
+    publicDashboard.use(
+      "/assets/*",
+      serveStatic({
+        root: fileURLToPath(new URL("../client", import.meta.url)),
+      }),
+    );
+
+    if (collaborative) {
+      app.use(async (c, next) => {
+        ownerAuth.assertCanonicalHost(
+          c.req.raw.headers,
+          c.env.incoming.rawHeaders,
+        );
+        await next();
+        if (!c.req.path.startsWith("/assets/")) {
+          c.header("Cache-Control", "no-store");
+          c.header("Referrer-Policy", "no-referrer");
+        }
+      });
+      app.use(bodyLimit({ maxSize: 16_384 }));
+      app.route("/", collaborative.app);
+      app.route("/", publicDashboard);
+      app.all("*", (c) => {
+        const path = c.req.path.replace(/\/$/, "") || "/";
+        if (
+          path.startsWith("/_serverFn/") ||
+          (c.req.method === "GET" &&
+            ([
+              "/",
+              "/login",
+              "/setup",
+              "/setup/confirm",
+              "/workspaces",
+            ].includes(path) ||
+              /^\/workspaces\/[^/]+$/.test(path)))
+        ) {
+          return dashboard(c);
+        }
+        return c.notFound();
+      });
+    }
     app.use(async (c, next) => {
       ownerAuth.assertRequestHost(c.req.raw.headers, c.env.incoming.rawHeaders);
       await next();
@@ -123,7 +204,7 @@ async function start() {
       }
     });
     app.use(async (c, next) => {
-      const response = await consumer.fetch(
+      const response = await consumer?.fetch(
         c.req.raw,
         c.env.incoming.rawHeaders,
         c.env.incoming.socket.remoteAddress,
@@ -977,33 +1058,16 @@ async function start() {
       );
       return c.json(result);
     });
-    app.get("/health/ready", (c) => c.json({ ready: true }));
-    app.get("/api/installation/status", (c) => {
-      c.header("Cache-Control", "no-store");
-      return c.json(installation.getStatus());
-    });
-    app.use(
-      "/assets/*",
-      serveStatic({
-        root: fileURLToPath(new URL("../client", import.meta.url)),
-      }),
-    );
-    app.all("*", (c) => {
-      return entry.fetch(c.req.raw, {
-        context: {
-          installation,
-          origin: ownerAuth.requestOrigin(c.req.raw.headers),
-          consumerOrigin: config.origin,
-          publicConsumer: config.publicIngress,
-          upstreamOAuthDevelopment: config.devUpstreamOAuth,
-          ownerAuth,
-          peer: getConnInfo(c).remote.address ?? "unknown",
-        },
-      });
-    });
+    if (!collaborative) {
+      app.route("/", publicDashboard);
+      app.all("*", dashboard);
+    }
 
     const honoListener = getRequestListener(app.fetch);
     const server = createServer((request, response) => {
+      if (!consumer) {
+        return honoListener(request, response);
+      }
       void consumer.node(request, response).then((handled) => {
         if (!handled) {
           return honoListener(request, response);

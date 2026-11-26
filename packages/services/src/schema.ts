@@ -25,6 +25,7 @@ export const installation = sqliteTable(
 );
 
 export * from "./auth-schema.js";
+export * from "./collaborative-schema.js";
 
 export const owner = sqliteTable(
   "owner",

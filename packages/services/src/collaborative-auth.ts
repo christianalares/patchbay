@@ -1,0 +1,304 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import { hkdfSync, randomUUID } from "node:crypto";
+import {
+  operatorConfirmationSchema,
+  personalWorkspaceSchema,
+} from "@patchbay/contracts";
+import { OperationError } from "@patchbay/utils";
+import { betterAuth, type GithubProfile } from "better-auth";
+import {
+  APIError,
+  addOAuthServerContext,
+  createAuthMiddleware,
+  getOAuthState,
+} from "better-auth/api";
+import { and, eq } from "drizzle-orm";
+import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
+import { createCollaborativeAuthDatabase } from "./collaborative-auth-database.js";
+import {
+  collaborativeAccount,
+  collaborativeUser,
+  workspace,
+} from "./collaborative-schema.js";
+import { readGitHubIdentity } from "./github-identity.js";
+import type { OperatorSetup } from "./operator-setup.js";
+
+export function createCollaborativeAuthentication(
+  db: BetterSQLite3Database,
+  key: Buffer,
+  installationId: string,
+  authorityEpoch: string,
+  setup: OperatorSetup,
+  config: { origin: string; clientId: string; clientSecret: string },
+) {
+  const { origin, clientId, clientSecret } = config;
+  const secret = Buffer.from(
+    hkdfSync(
+      "sha256",
+      key,
+      Buffer.from(`${installationId}\0${authorityEpoch}`),
+      "patchbay-collaborative-auth-v1",
+      32,
+    ),
+  ).toString("base64url");
+  const persistence = createCollaborativeAuthDatabase(db);
+  const flow = new AsyncLocalStorage<{
+    browser?: string | undefined;
+    startContinuation?: string | undefined;
+    callbackContinuation?: string;
+  }>();
+
+  function callbackSetup(browser: string | undefined, continuation: unknown) {
+    return typeof continuation === "string"
+      ? setup.validContinuation(browser, continuation)
+      : null;
+  }
+
+  const auth = betterAuth({
+    appName: "Patchbay",
+    baseURL: origin,
+    basePath: "/api/auth",
+    secret,
+    trustedOrigins: [origin],
+    database: persistence.adapter,
+    socialProviders: {
+      github: {
+        clientId,
+        clientSecret,
+        overrideUserInfoOnSignIn: true,
+        async getUserInfo(tokens) {
+          const requestFlow = flow.getStore();
+          const state = await getOAuthState();
+          const continuation = state?.serverContext?.operatorSetup;
+          if (!requestFlow || !tokens.accessToken) {
+            return null;
+          }
+          if (continuation !== undefined) {
+            const checked = callbackSetup(requestFlow.browser, continuation);
+            if (!checked) {
+              return null;
+            }
+            requestFlow.callbackContinuation = checked;
+          }
+
+          const identity = await readGitHubIdentity(tokens.accessToken);
+          if (!identity) {
+            return null;
+          }
+
+          const registered = await persistence.serialize(() => {
+            return db
+              .select({ email: collaborativeUser.email })
+              .from(collaborativeAccount)
+              .innerJoin(
+                collaborativeUser,
+                eq(collaborativeAccount.userId, collaborativeUser.id),
+              )
+              .where(
+                and(
+                  eq(collaborativeAccount.providerId, "github"),
+                  eq(collaborativeAccount.accountId, identity.id),
+                ),
+              )
+              .get();
+          });
+          const email = registered?.email ?? identity.verifiedPrimary;
+          if (!email) {
+            return null;
+          }
+
+          return {
+            user: { name: identity.login, email, emailVerified: true },
+            // Better Auth 1.7.12 only reads the profile ID for the GitHub
+            // subject. Its GithubProfile type includes unrelated REST fields.
+            data: { id: identity.id, login: identity.login } as GithubProfile,
+          };
+        },
+      },
+    },
+    account: {
+      accountLinking: { enabled: false, disableImplicitLinking: true },
+      updateAccountOnSignIn: false,
+      storeStateStrategy: "database",
+      storeAccountCookie: false,
+    },
+    session: {
+      expiresIn: 604800,
+      disableSessionRefresh: true,
+      cookieCache: { enabled: false },
+      additionalFields: {
+        setupContinuationId: { type: "string", required: false, input: false },
+      },
+    },
+    advanced: {
+      cookiePrefix: "patchbay-identity",
+      useSecureCookies: new URL(origin).protocol === "https:",
+      trustedProxyHeaders: false,
+      ipAddress: { disableIpTracking: true },
+      defaultCookieAttributes: { httpOnly: true, sameSite: "lax", path: "/" },
+    },
+    logger: { disabled: true },
+    telemetry: { enabled: false },
+    onAPIError: { errorURL: `${origin}/login` },
+    hooks: {
+      before: createAuthMiddleware(async ({ path }) => {
+        const continuation = flow.getStore()?.startContinuation;
+        if (path === "/sign-in/social" && continuation) {
+          await addOAuthServerContext({ operatorSetup: continuation });
+        }
+      }),
+    },
+    databaseHooks: {
+      user: {
+        create: {
+          before: async (user) => {
+            const requestFlow = flow.getStore();
+            const continuation = requestFlow?.callbackContinuation;
+            const valid = continuation
+              ? callbackSetup(requestFlow?.browser, continuation)
+              : setup.allowsPublicSignup();
+            if (!requestFlow || !user.emailVerified || !valid) {
+              throw new APIError("FORBIDDEN", { code: "SIGNUP_CLOSED" });
+            }
+          },
+        },
+      },
+      account: {
+        create: {
+          before: async (account) => {
+            // This hook runs in the same adapter transaction as OAuth registration.
+            db.insert(workspace)
+              .values({ id: randomUUID(), personalOwnerId: account.userId })
+              .run();
+            return {
+              data: {
+                accessToken: null,
+                refreshToken: null,
+                idToken: null,
+                accessTokenExpiresAt: null,
+                refreshTokenExpiresAt: null,
+              },
+            };
+          },
+        },
+      },
+      session: {
+        create: {
+          before: async () => {
+            const requestFlow = flow.getStore();
+            const continuation = requestFlow?.callbackContinuation;
+            if (
+              !requestFlow ||
+              (continuation &&
+                !callbackSetup(requestFlow.browser, continuation))
+            ) {
+              return false;
+            }
+            return { data: { setupContinuationId: continuation ?? null } };
+          },
+        },
+      },
+    },
+  });
+
+  function session(headers: Headers) {
+    return auth.api.getSession({
+      headers,
+      query: { disableCookieCache: true, disableRefresh: true },
+    });
+  }
+
+  async function currentWorkspace(headers: Headers) {
+    const proof = await session(headers);
+    if (!proof) {
+      return null;
+    }
+
+    const personal = db
+      .select()
+      .from(workspace)
+      .where(eq(workspace.personalOwnerId, proof.user.id))
+      .get();
+    if (!personal) {
+      return null;
+    }
+
+    return personalWorkspaceSchema.parse({
+      id: personal.id,
+      email: proof.user.email,
+      githubLogin: proof.user.name,
+      installationOperator: setup.currentOperator()?.userId === proof.user.id,
+    });
+  }
+
+  function startGithub(headers: Headers, continuation?: string) {
+    const callback = continuation ? "/setup/confirm" : "/workspaces";
+    const error = continuation ? "/setup" : "/login";
+    return flow.run({ startContinuation: continuation }, () => {
+      return auth.api.signInSocial({
+        headers,
+        body: {
+          provider: "github",
+          callbackURL: `${origin}${callback}`,
+          errorCallbackURL: `${origin}${error}`,
+          disableRedirect: true,
+        },
+        asResponse: true,
+      });
+    });
+  }
+
+  return {
+    currentWorkspace,
+    async readConfirmation(headers: Headers, browser: string | undefined) {
+      const proof = await session(headers);
+      if (!proof) {
+        return null;
+      }
+      const githubAccountId = setup.pendingAccount(
+        browser,
+        proof.session.id,
+        proof.user.id,
+      );
+      return githubAccountId
+        ? operatorConfirmationSchema.parse({
+            email: proof.user.email,
+            githubLogin: proof.user.name,
+            githubAccountId,
+          })
+        : null;
+    },
+    async confirm(
+      input: unknown,
+      headers: Headers,
+      browser: string | undefined,
+    ) {
+      const proof = await session(headers);
+      if (!proof) {
+        throw new OperationError(
+          "UNAUTHORIZED",
+          "Sign in with GitHub to continue.",
+        );
+      }
+      await persistence.serialize(() =>
+        setup.confirm(input, browser, proof.session.id, proof.user.id),
+      );
+    },
+    async startSetup(input: unknown, headers: Headers, peer: string) {
+      const continuation = await persistence.serialize(() =>
+        setup.begin(input, peer),
+      );
+      const response = await startGithub(headers, continuation.id);
+      return { response, browser: continuation.browser };
+    },
+    startLogin(headers: Headers) {
+      return startGithub(headers);
+    },
+    callback(request: Request, browser: string | undefined) {
+      return flow.run({ browser }, () => auth.handler(request));
+    },
+    logout(headers: Headers) {
+      return auth.api.signOut({ headers, asResponse: true });
+    },
+  };
+}

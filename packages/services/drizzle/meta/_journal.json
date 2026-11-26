@@ -183,6 +183,13 @@
       "when": 1795651826291,
       "tag": "0025_connection_shortcut_name",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "6",
+      "when": 1795711796540,
+      "tag": "0026_collaborative-identity",
+      "breakpoints": true
     }
   ]
 }

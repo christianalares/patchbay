@@ -41,6 +41,7 @@ import {
   oauthClientRegistrationSchema,
   openapiImportSchema,
   openapiSecurityChoiceSchema,
+  operatorSetupSchema,
   ownerChangeSchema,
   ownerLoginSchema,
   restoreReviewFormSchema,
@@ -62,6 +63,7 @@ import * as backup from "./backup";
 import * as catalog from "./catalog";
 import * as connections from "./connections";
 import * as consumer from "./consumer";
+import * as identity from "./identity";
 import { status } from "./installation";
 import * as management from "./management";
 import { current, setup } from "./owner";
@@ -70,6 +72,7 @@ import * as slackLogin from "./slack-login";
 import * as toolPolicies from "./tool-policies";
 
 export const serverFns = {
+  identity,
   slackLogin,
   backup,
   restore,
@@ -85,6 +88,7 @@ export const serverFns = {
 };
 
 export const inputValidators = {
+  identity: { setup: operatorSetupSchema },
   slackLogin: {
     approve: slackLoginApproveSchema,
     select: slackLoginSelectSchema,

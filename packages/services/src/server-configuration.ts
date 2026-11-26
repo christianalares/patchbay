@@ -211,6 +211,7 @@ export async function readServerConfiguration(
     port,
     host,
     origin: parsedOrigin.origin,
+    originExplicit: explicitOrigin !== undefined,
     dataDir: resolve(dataDir),
   };
 }

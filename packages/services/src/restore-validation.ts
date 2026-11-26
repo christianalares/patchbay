@@ -38,6 +38,7 @@ import {
   accessGroupGrant,
   account,
   catalogState,
+  collaborativeMode,
   connection,
   connectionCatalog,
   connectionTool,
@@ -74,7 +75,7 @@ function schemaObjects(database: Database.Database) {
 function validateSchema(database: Database.Database, head: number) {
   const migrations = readMigrationFiles({ migrationsFolder: folder });
   // Keep supported release histories explicit alongside the current profile.
-  if (![21, 22, 23, 24, 25, migrations.length].includes(head)) {
+  if (![21, 22, 23, 24, 25, 26, migrations.length].includes(head)) {
     throw restoreFailure("BACKUP_INCOMPATIBLE");
   }
   const expected = new Database(":memory:");
@@ -220,6 +221,9 @@ async function validate(input: unknown) {
       throw restoreFailure();
     }
     await migrateInstallation(db, folder);
+    if (db.select().from(collaborativeMode).get()) {
+      throw restoreFailure("BACKUP_INCOMPATIBLE");
+    }
     validateSchema(database, migrations.length);
     validateRows(database);
     await validateRestoreDomain(database);

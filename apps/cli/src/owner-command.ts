@@ -87,6 +87,12 @@ export async function ownerCommand(args: string[]) {
     values["data-dir"] ?? join(homedir(), ".patchbay"),
   );
   try {
+    if (installation.operatorSetup) {
+      throw new OperationError(
+        "INSTALLATION_MODE",
+        "This is a collaborative installation. Use operator setup for first-time access.",
+      );
+    }
     if (operation === "bootstrap") {
       // Open the destination before replacing a valid code, so an existing file is harmless.
       const file = values.output

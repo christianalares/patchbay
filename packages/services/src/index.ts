@@ -13,6 +13,8 @@ import { createActivityService } from "./activity.js";
 import { backupOrigin, createBackupService } from "./backup.js";
 import { createBackupFence } from "./backup-fence.js";
 import { createCatalogService } from "./catalog.js";
+import { createCollaborativeAuthentication } from "./collaborative-auth.js";
+import { collaborativeMode } from "./collaborative-schema.js";
 import { createConnectionService } from "./connections.js";
 import { createConsumerService } from "./consumer.js";
 import { createConsumerToolService } from "./consumer-tools.js";
@@ -38,6 +40,7 @@ import {
   migrateInstallation,
   verifyMigrationHistory,
 } from "./migrations.js";
+import { createOperatorSetup } from "./operator-setup.js";
 import { createOwnerService } from "./owner.js";
 import { createOwnerAuthentication } from "./owner-auth.js";
 import { createRestoreRepairService } from "./restore-repairs.js";
@@ -51,6 +54,7 @@ import { createUpstreamOAuthService } from "./upstream-oauth.js";
 export async function openInstallation(
   directory: string,
   options: {
+    collaborative?: "initialize" | "existing";
     upstreamOAuthDevelopment?: boolean;
     catalogDevelopment?: boolean;
     slackCliWorkspaceFile?: string;
@@ -62,9 +66,15 @@ export async function openInstallation(
   let opened = false;
 
   try {
-    const key = await readInstallationKey(dataDir);
     const databasePath = join(dataDir, "patchbay.sqlite");
     const existing = existsSync(databasePath);
+    if (options.collaborative === "existing" && !existing) {
+      throw new OperationError(
+        "INSTALLATION_MODE",
+        "Select an existing collaborative installation data directory.",
+      );
+    }
+    const key = await readInstallationKey(dataDir);
     let publication = existing ? null : await readPublication(dataDir, key);
 
     if (!existing && publication?.phase !== "initializing") {
@@ -118,6 +128,9 @@ export async function openInstallation(
           keyVerifier: keyVerifier(key, installationId),
         })
         .run();
+      if (options.collaborative === "initialize") {
+        db.insert(collaborativeMode).values({ singleton: 1 }).run();
+      }
     }
 
     const saved = db.select().from(installation).get();
@@ -148,14 +161,22 @@ export async function openInstallation(
 
     const database = sqlite;
     const durableDb = drizzle(database);
+    const isCollaborative = !!durableDb.select().from(collaborativeMode).get();
+    if (options.collaborative && !isCollaborative) {
+      throw new OperationError(
+        "INSTALLATION_MODE",
+        "This data directory belongs to an Owner installation. Choose a fresh data directory for collaborative setup.",
+      );
+    }
     const savedEpoch = durableDb
       .select()
       .from(installation)
       .get()?.authorityEpoch;
+    const authorityEpoch = savedEpoch ?? randomBytes(32).toString("hex");
     if (savedEpoch === null) {
       durableDb
         .update(installation)
-        .set({ authorityEpoch: randomBytes(32).toString("hex") })
+        .set({ authorityEpoch })
         .where(eq(installation.singleton, 1))
         .run();
     } else if (!savedEpoch || !/^[a-f0-9]{64}$/.test(savedEpoch)) {
@@ -167,6 +188,13 @@ export async function openInstallation(
       status.installationId,
       work,
     );
+    const operatorSetup = isCollaborative
+      ? createOperatorSetup(
+          durableDb,
+          status.installationId,
+          ownerService.reserveAttempt,
+        )
+      : null;
     const backup = createBackupService(database, dataDir, {
       pause: work.pause,
       owner: ownerService,
@@ -206,7 +234,9 @@ export async function openInstallation(
       work,
       ownerService,
     );
-    await catalog.initialize();
+    if (!operatorSetup) {
+      await catalog.initialize();
+    }
     const slackLogin = createSlackLoginService(
       connections,
       work,
@@ -214,6 +244,27 @@ export async function openInstallation(
     );
     const installationServices = {
       slackLogin,
+      operatorSetup,
+      authenticateCollaborative(config: {
+        origin: string;
+        clientId: string;
+        clientSecret: string;
+      }) {
+        if (!operatorSetup) {
+          throw new OperationError(
+            "INSTALLATION_MODE",
+            "Select collaborative mode with local operator setup.",
+          );
+        }
+        return createCollaborativeAuthentication(
+          durableDb,
+          key,
+          status.installationId,
+          authorityEpoch,
+          operatorSetup,
+          config,
+        );
+      },
       work,
       backup,
       restore: createRestoreRepairService(
@@ -268,6 +319,12 @@ export async function openInstallation(
         options.catalogDevelopment ?? false,
       ),
       authenticateOwner(origin: string) {
+        if (operatorSetup) {
+          throw new OperationError(
+            "UNAUTHORIZED",
+            "Owner access belongs to an Owner installation.",
+          );
+        }
         return createOwnerAuthentication(
           durableDb,
           key,
@@ -278,6 +335,15 @@ export async function openInstallation(
         );
       },
       getStatus() {
+        if (operatorSetup) {
+          return {
+            ...status,
+            mode: "collaborative" as const,
+            setup: operatorSetup.currentOperator()
+              ? ("complete" as const)
+              : ("required" as const),
+          };
+        }
         return {
           ...status,
           setup: durableDb.select().from(owner).get()

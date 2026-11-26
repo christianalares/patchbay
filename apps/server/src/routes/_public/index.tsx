@@ -20,6 +20,9 @@ export const Route = createFileRoute("/_public/")({
 function InstallationStatus() {
   const statusQuery = useSuspenseQuery(queryOptions.installation.status());
   const status = statusQuery.data;
+  const collaborative = status.mode === "collaborative";
+  const setupRequired = status.setup === "required";
+  const label = collaborative ? "Installation Operator" : "Owner";
 
   return (
     <main>
@@ -31,20 +34,26 @@ function InstallationStatus() {
         <CardContent>
           <Badge>Ready</Badge>
           <p className="mt-2 text-muted-foreground">
-            Owner setup {status.setup}
+            {label} setup {status.setup}
           </p>
           <p className="mt-2 text-sm text-muted-foreground">
-            {status.setup === "required"
-              ? "Owner setup is required before you can manage connections."
-              : "Sign in as the Owner to manage this installation."}
+            {collaborative
+              ? setupRequired
+                ? "Claim this installation to get started with Patchbay."
+                : "Sign in with GitHub to open your Personal Workspace."
+              : setupRequired
+                ? "Owner setup is required before you can manage connections."
+                : "Sign in as the Owner to manage this installation."}
           </p>
           <Link
-            to={status.setup === "required" ? "/setup" : "/login"}
+            to={setupRequired ? "/setup" : "/login"}
             className="mt-4 inline-block text-sm underline"
           >
-            {status.setup === "required"
-              ? "Set up Owner access"
-              : "Owner sign in"}
+            {setupRequired
+              ? `Set up ${label} access`
+              : collaborative
+                ? "Sign in"
+                : "Owner sign in"}
           </Link>
           <dl className="mt-6 space-y-4 text-sm">
             <div>
