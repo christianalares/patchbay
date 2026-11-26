@@ -127,7 +127,7 @@ export function createConsumerToolService(
     }
     return saved;
   }
-  function permitted(
+  function connectionAccess(
     context: ConsumerToolAuthority,
     connectionId: string,
     toolId?: string,
@@ -199,14 +199,6 @@ export function createConsumerToolService(
     ) {
       throw toolUnavailable();
     }
-    restoreConnectionGate(db, connectionId);
-    assertWorkspaceConnectionNetwork(saved.workspaceId, saved);
-    if (saved.credentialStatus !== "ready") {
-      throw new OperationError(
-        "CONNECTION_REAUTH_REQUIRED",
-        "Replace this Connection's rejected credential before trying again.",
-      );
-    }
     return {
       saved,
       tool,
@@ -219,6 +211,33 @@ export function createConsumerToolService(
     };
   }
 
+  function assertConnectionReady(saved: typeof connection.$inferSelect) {
+    restoreConnectionGate(db, saved.id);
+    assertWorkspaceConnectionNetwork(saved.workspaceId, saved);
+    if (saved.credentialStatus !== "ready") {
+      throw new OperationError(
+        "CONNECTION_REAUTH_REQUIRED",
+        "Replace this Connection's rejected credential before trying again.",
+      );
+    }
+  }
+
+  function permitted(
+    context: ConsumerToolAuthority,
+    connectionId: string,
+    toolId?: string,
+    requireDefinition = true,
+  ) {
+    const access = connectionAccess(
+      context,
+      connectionId,
+      toolId,
+      requireDefinition,
+    );
+    assertConnectionReady(access.saved);
+    return access;
+  }
+
   function observedTools(connectionId: string) {
     return db
       .select()
@@ -227,19 +246,20 @@ export function createConsumerToolService(
       .all();
   }
 
-  function canDiscoverTools({
-    saved,
-    hasMemberGrant,
-    mode,
-    policyFor,
-  }: ReturnType<typeof permitted>) {
-    if (!hasMemberGrant || mode === "all") {
-      return true;
-    }
+  function searchAccess(context: ConsumerToolAuthority, connectionId: string) {
+    const access = connectionAccess(context, connectionId);
+    const { saved, hasMemberGrant, mode, policyFor } = access;
     // A restricted grant can discover only from an existing valid approval.
-    return observedTools(saved.id).some(
-      (tool) => effectiveToolPolicy(mode, tool, policyFor(tool.id)).allowed,
-    );
+    if (
+      hasMemberGrant &&
+      mode !== "all" &&
+      !observedTools(saved.id).some((tool) => {
+        return effectiveToolPolicy(mode, tool, policyFor(tool.id)).allowed;
+      })
+    ) {
+      return null;
+    }
+    return access;
   }
 
   async function persistCredentialRejection(
@@ -283,15 +303,13 @@ export function createConsumerToolService(
   ) {
     // Keep targeted preparation bound to the requested tool as policy changes.
     const check = () => {
-      const access = permitted(
-        context,
-        id,
-        userClients ? toolId : undefined,
-        false,
-      );
-      if (!toolId && !canDiscoverTools(access)) {
+      const access = toolId
+        ? connectionAccess(context, id, userClients ? toolId : undefined, false)
+        : searchAccess(context, id);
+      if (!access) {
         throw toolUnavailable();
       }
+      assertConnectionReady(access.saved);
       return access;
     };
     let { saved } = check();
@@ -397,7 +415,7 @@ export function createConsumerToolService(
       const args = parsed.data;
       const auth = authority(context);
       const groupId = "groupId" in auth ? auth.groupId : null;
-      const maySkipUnavailable = (error: Error) => {
+      const maySkipUnavailable = (error: unknown) => {
         return (
           !args.connectionId &&
           !!userClients &&
@@ -437,14 +455,14 @@ export function createConsumerToolService(
         throw toolUnavailable();
       }
       const discoveredIds: string[] = [];
-      let rejectedCredential: Error | undefined;
+      const rejectedCredentials = new Map<string, Error>();
       for (const { id } of connections) {
         if (args.connectionId && args.connectionId !== id) {
           continue;
         }
 
         const [error, refreshed] = await tryCatch(async () => {
-          if (userClients && !canDiscoverTools(permitted(context, id))) {
+          if (userClients && !searchAccess(context, id)) {
             return false;
           }
           await refresh(context, id, signal);
@@ -461,17 +479,26 @@ export function createConsumerToolService(
           ) {
             throw error;
           }
-          rejectedCredential ??= error;
+          rejectedCredentials.set(id, error);
           continue;
         }
         if (refreshed) {
           discoveredIds.push(id);
         }
       }
-      if (discoveredIds.length === 0 && rejectedCredential) {
-        throw rejectedCredential;
-      }
+      // Discovery can await multiple upstreams. Recheck and project the final
+      // search page in one synchronous turn so policy commits cannot interleave.
       authority(context);
+      function liveSearchAccess(id: string) {
+        try {
+          return searchAccess(context, id);
+        } catch (error) {
+          if (maySkipUnavailable(error)) {
+            return null;
+          }
+          throw error;
+        }
+      }
       const builtInItems =
         !groupId || (args.connectionId && !builtInOnly)
           ? []
@@ -493,17 +520,19 @@ export function createConsumerToolService(
             );
       const discovered = [];
       for (const id of discoveredIds) {
-        const [error, scope] = await tryCatch(() => permitted(context, id));
-        if (error) {
-          if (maySkipUnavailable(error)) {
-            continue;
-          }
-          throw error;
+        const scope = liveSearchAccess(id);
+        if (scope) {
+          assertConnectionReady(scope.saved);
+          discovered.push(scope);
         }
-        discovered.push(scope);
       }
-      // A search can await multiple upstreams. Publish only after all live checks,
-      // without yielding between the checks and the response projection.
+      if (discovered.length === 0) {
+        for (const [id, error] of rejectedCredentials) {
+          if (!userClients || liveSearchAccess(id)) {
+            throw error;
+          }
+        }
+      }
       const externalItems = discovered.flatMap(({ saved, mode, policyFor }) => {
         return observedTools(saved.id)
           .filter((tool) => {
@@ -589,8 +618,8 @@ export function createConsumerToolService(
       };
       let offset = 0;
       if (args.cursor) {
-        const [error, parsedCursor] = await tryCatch(() => {
-          const [payload, signature] = args.cursor?.split(".") ?? [];
+        try {
+          const [payload, signature] = args.cursor.split(".");
           if (
             !payload ||
             !signature ||
@@ -608,20 +637,19 @@ export function createConsumerToolService(
           if (cursor.revision !== revision || cursor.offset >= items.length) {
             throw invalid();
           }
-          return cursor;
-        });
-        if (error) {
+          offset = cursor.offset;
+        } catch {
           throw new OperationError(
             "SEARCH_CHANGED",
             "Search changed or the cursor is unavailable. Restart the search.",
           );
         }
-        offset = parsedCursor.offset;
       }
       const next = offset + args.limit;
       const payload = Buffer.from(
         JSON.stringify({ revision, offset: next }),
       ).toString("base64url");
+      authority(context);
       return {
         items: items.slice(offset, next),
         ...(next < items.length

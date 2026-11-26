@@ -124,7 +124,7 @@ export function createMemberConnectionGrants(
     current?: Grant,
   ) {
     const selections: Grant["selections"] = { ...current?.selections };
-    if (args.changes.length === 0) {
+    if (args.mode !== "selected" || args.changes.length === 0) {
       return selections;
     }
     const tools = db

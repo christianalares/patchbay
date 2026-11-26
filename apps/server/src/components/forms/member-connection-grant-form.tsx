@@ -10,7 +10,6 @@ import { AccessModeChoices } from "./access-mode-choices";
 
 type Matrix = QueryOutput["memberConnectionGrants"]["matrix"];
 type SaveInput = MutationInput["memberConnectionGrants"]["save"];
-type RemoveInput = MutationInput["memberConnectionGrants"]["remove"];
 const validator = inputValidators.memberConnectionGrants.save;
 
 const modeHelp = {
@@ -21,45 +20,37 @@ const modeHelp = {
     "Allows only tools with a current Read-only classification. Review effects in Tools.",
 };
 
+function grantSubmission(draft: SaveInput): SaveInput {
+  return draft.mode === "selected" ? draft : { ...draft, changes: [] };
+}
+
 export function MemberConnectionGrantForm({
-  connectionId,
+  id,
+  defaults,
   member,
   tools,
   pending,
   error,
   onSave,
-  onRemove,
-  onCancel,
 }: {
-  connectionId: string;
+  id: string;
+  defaults: SaveInput;
   member: Matrix["members"][number];
   tools: Matrix["tools"];
   pending: boolean;
   error: string | undefined;
   onSave: (input: SaveInput) => void;
-  onRemove: (input: RemoveInput) => void;
-  onCancel: () => void;
 }) {
-  const id = `grant-${member.id}`;
-  const target = {
-    connectionId,
-    memberId: member.id,
-    revision: member.grant?.revision ?? null,
-  };
   const form = useForm({
-    defaultValues: {
-      ...target,
-      mode: member.grant?.mode ?? "read-only",
-      changes: [] as SaveInput["changes"],
-    },
+    defaultValues: defaults,
     validators: {
       onSubmit: ({ value }) => {
-        return validator.safeParse(value).success
+        return validator.safeParse(grantSubmission(value)).success
           ? undefined
           : "Save up to 50 tool selection changes at a time.";
       },
     },
-    onSubmit: ({ value }) => onSave(value),
+    onSubmit: ({ value }) => onSave(grantSubmission(value)),
   });
 
   return (
@@ -67,6 +58,7 @@ export function MemberConnectionGrantForm({
       id={id}
       noValidate
       className="space-y-4"
+      aria-describedby={error ? `${id}-error` : undefined}
       onSubmit={(event) => {
         event.preventDefault();
         if (!pending) {
@@ -94,11 +86,15 @@ export function MemberConnectionGrantForm({
           );
         }}
       </form.Field>
-      <form.Subscribe selector={(state) => state.values.mode}>
-        {(mode) => {
+      <form.Subscribe
+        selector={(state) => [state.values.mode, state.errors] as const}
+      >
+        {([mode, errors]) => {
           if (mode !== "selected") {
             return null;
           }
+          const errorId =
+            errors.length > 0 ? `${id}-selection-error` : undefined;
           return (
             <form.Field name="changes">
               {(field) => {
@@ -111,6 +107,8 @@ export function MemberConnectionGrantForm({
                   <fieldset
                     className="divide-y rounded-md border"
                     disabled={pending}
+                    aria-describedby={errorId}
+                    aria-invalid={errors.length > 0}
                   >
                     <legend className="px-2 text-sm font-medium">
                       Tool selections
@@ -123,6 +121,22 @@ export function MemberConnectionGrantForm({
                         ({ toolId }) => toolId === tool.id,
                       );
                       const selectionId = `${id}-${tool.id}`;
+                      const descriptionId = `${selectionId}-description`;
+                      const staleSelection = !!original && !original.current;
+                      const updateChange = (selected?: boolean) => {
+                        const changes = field.state.value.filter(
+                          ({ toolId }) => toolId !== tool.id,
+                        );
+                        if (selected !== undefined) {
+                          changes.push({
+                            toolId: tool.id,
+                            definitionFingerprint: tool.fingerprint,
+                            observationRevision: tool.observationRevision,
+                            selected,
+                          });
+                        }
+                        field.handleChange(changes);
+                      };
                       return (
                         <Field
                           orientation="horizontal"
@@ -135,35 +149,60 @@ export function MemberConnectionGrantForm({
                               change?.selected ?? original?.current ?? false
                             }
                             disabled={pending || !tool.available}
+                            aria-describedby={
+                              errorId
+                                ? `${descriptionId} ${errorId}`
+                                : descriptionId
+                            }
                             onCheckedChange={(selected) => {
-                              const changes = field.state.value.filter(
-                                ({ toolId }) => toolId !== tool.id,
+                              updateChange(
+                                selected === (original?.current ?? false)
+                                  ? undefined
+                                  : selected,
                               );
-                              if (selected !== (original?.current ?? false)) {
-                                changes.push({
-                                  toolId: tool.id,
-                                  definitionFingerprint: tool.fingerprint,
-                                  observationRevision: tool.observationRevision,
-                                  selected,
-                                });
-                              }
-                              field.handleChange(changes);
                             }}
                           />
                           <FieldLabel htmlFor={selectionId}>
                             {tool.name}
                           </FieldLabel>
-                          <span className="text-xs text-muted-foreground">
+                          <span
+                            id={descriptionId}
+                            className="text-xs text-muted-foreground"
+                          >
                             {!tool.available
                               ? "Unavailable"
                               : effectLabels[tool.classification.value]}
-                            {original &&
-                              !original.current &&
+                            {staleSelection &&
                               " · Previous selection invalidated"}
+                            {staleSelection &&
+                              change?.selected === false &&
+                              " · Removal pending"}
                           </span>
+                          {staleSelection && !change?.selected && (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={pending}
+                              aria-label={`${change ? "Undo removal of" : "Remove"} saved selection for ${tool.name}`}
+                              aria-describedby={descriptionId}
+                              onClick={() =>
+                                updateChange(change ? undefined : false)
+                              }
+                            >
+                              {change
+                                ? "Undo removal"
+                                : "Remove saved selection"}
+                            </Button>
+                          )}
                         </Field>
                       );
                     })}
+                    <FieldError
+                      id={errorId}
+                      className="p-3"
+                      errors={errors.map((message) => ({ message }))}
+                    />
                   </fieldset>
                 );
               }}
@@ -171,35 +210,11 @@ export function MemberConnectionGrantForm({
           );
         }}
       </form.Subscribe>
-      <form.Subscribe selector={(state) => state.errors}>
-        {(errors) => (
-          <FieldError errors={errors.map((message) => ({ message }))} />
-        )}
-      </form.Subscribe>
-      {error && <p role="alert">{error}</p>}
-      <div className="flex flex-wrap gap-2">
-        <Button type="submit" disabled={pending}>
-          {pending ? "Saving…" : "Save grant"}
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          disabled={pending}
-          onClick={onCancel}
-        >
-          Cancel
-        </Button>
-        {member.grant && (
-          <Button
-            type="button"
-            variant="destructive"
-            disabled={pending}
-            onClick={() => onRemove(target)}
-          >
-            Remove grant
-          </Button>
-        )}
-      </div>
+      {error && (
+        <p id={`${id}-error`} role="alert">
+          {error}
+        </p>
+      )}
     </form>
   );
 }

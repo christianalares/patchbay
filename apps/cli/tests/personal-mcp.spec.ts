@@ -752,6 +752,113 @@ test("a current member gains Shared tools on the same MCP authorization", async 
   }
 });
 
+test("Shared search drops an earlier Connection grant while a later upstream is held", async ({
+  installation,
+  page,
+}) => {
+  test.setTimeout(60_000);
+  const { url: origin } = installation;
+  const resource = `${origin}/mcp`;
+  const app = await personalInstallation(installation);
+  const client = await personalClient(origin);
+  try {
+    await app.claim(page);
+    const studio = await createGrantStudio(page);
+    const targets = new Map<string, { connectionId: string; access: string }>();
+    const row = page.getByRole("row").filter({ hasText: operator.email });
+    for (const name of ["First", "Second"]) {
+      const { connectionId } = await app.connect(
+        page,
+        studio,
+        name,
+        `${name}-canary`,
+      );
+      const access = `${origin}${studio}/connections/${connectionId}/access`;
+      targets.set(`Bearer ${name}-canary`, { connectionId, access });
+      await page.goto(access);
+      await row.getByRole("button", { name: "Edit grant" }).click();
+      await page.getByRole("radio", { name: "All tools", exact: true }).check();
+      await page.getByRole("button", { name: "Save grant" }).click();
+      await expect(row.getByText("All tools", { exact: true })).toBeVisible();
+    }
+
+    const tokens = await delegate(page, client, resource);
+    const mcp = await connectMcp(resource, tokens.access_token);
+    try {
+      const firstPage = await mcp.callTool({
+        name: "patchbay.search",
+        arguments: { limit: 1 },
+      });
+      const content = firstPage.structuredContent;
+      if (
+        !content ||
+        typeof content !== "object" ||
+        !("nextCursor" in content) ||
+        typeof content.nextCursor !== "string"
+      ) {
+        throw new Error("Expected a cursor for two granted Connections.");
+      }
+      const cursor = content.nextCursor;
+
+      app.upstream.calls.length = 0;
+      app.upstream.controls.holdDiscoverNumber = 2;
+      const discovering = mcp
+        .callTool({ name: "patchbay.search", arguments: {} })
+        .then(
+          (result) => ({ result }),
+          (error: unknown) => ({ error }),
+        );
+      await expect
+        .poll(
+          () =>
+            app.upstream.calls.filter(
+              ({ method }) => method === "server/discover",
+            ).length,
+        )
+        .toBe(2);
+      const earlier = app.upstream.calls.filter(
+        ({ method }) => method === "tools/list",
+      );
+      expect(earlier).toHaveLength(1);
+      const earlierCredential = earlier[0]?.authorization ?? "";
+      const revoked = targets.get(earlierCredential);
+      targets.delete(earlierCredential);
+      const retained = [...targets.values()][0];
+      if (!revoked || !retained) {
+        throw new Error(
+          "Expected the earlier eligible Connection to have completed discovery.",
+        );
+      }
+      await page.goto(revoked.access);
+      await row.getByRole("button", { name: "Edit grant" }).click();
+      await page.getByRole("button", { name: "Remove grant" }).click();
+      await expect(row.getByText("No grant", { exact: true })).toBeVisible();
+
+      delete app.upstream.controls.holdDiscoverNumber;
+      app.upstream.release();
+      expect(await discovering).toMatchObject({
+        result: {
+          structuredContent: {
+            items: [{ connectionId: retained.connectionId }],
+          },
+        },
+      });
+      await expect(
+        mcp.callTool({
+          name: "patchbay.search",
+          arguments: { limit: 1, cursor },
+        }),
+      ).rejects.toMatchObject({ data: { code: "SEARCH_CHANGED" } });
+    } finally {
+      app.upstream.release();
+      await mcp.close();
+    }
+  } finally {
+    await client.close();
+    await app.close();
+  }
+});
+
 test("Read-only Shared grants follow the reviewed tool definition", async ({
   installation,
   page,
@@ -846,11 +953,132 @@ test("Read-only Shared grants follow the reviewed tool definition", async ({
         }),
       ).rejects.toMatchObject({ data: { code: "TOOL_UNAVAILABLE" } });
       expect(app.upstream.calls).toEqual([]);
+
+      await page.goto(`${details}/access`);
+      const save = page.getByRole("button", { name: "Save grant" });
+      const edit = row.getByRole("button", { name: "Edit grant" });
+      await edit.click();
+      await page.getByRole("radio", { name: "All tools", exact: true }).check();
+      await save.click();
+      await expect(row.getByText("All tools", { exact: true })).toBeVisible();
+      const search = () =>
+        mcp.callTool({
+          name: "patchbay.search",
+          arguments: { connectionId: connection.connectionId },
+        });
+      app.upstream.controls.mode = "unauthorized";
+      await expect(search()).rejects.toMatchObject({
+        data: { code: "CONNECTION_REAUTH_REQUIRED" },
+      });
+      app.upstream.controls.mode = "normal";
+      app.upstream.calls.length = 0;
+      await expect(search()).rejects.toMatchObject({
+        data: { code: "CONNECTION_REAUTH_REQUIRED" },
+      });
+      expect(app.upstream.calls).toEqual([]);
+
+      await edit.click();
+      await page.getByRole("radio", { name: "Read-only", exact: true }).check();
+      await save.click();
+      await expect(row.getByText("Read-only", { exact: true })).toBeVisible();
+      expect((await search()).structuredContent).toEqual({ items: [] });
+      expect(
+        (await mcp.callTool({ name: "patchbay.search", arguments: {} }))
+          .structuredContent,
+      ).toEqual({ items: [] });
+      expect(app.upstream.calls).toEqual([]);
     } finally {
       await mcp.close();
     }
   } finally {
     await client.close();
+    await app.close();
+  }
+});
+
+test("Shared grant mode changes preserve saved selections and let managers remove unavailable approvals", async ({
+  installation,
+  page,
+}) => {
+  const app = await personalInstallation(installation);
+  try {
+    await app.claim(page);
+    const studio = await createGrantStudio(page);
+    const connection = await app.connect(
+      page,
+      studio,
+      "Selection MCP",
+      "selection-canary",
+    );
+    const details = `${installation.url}${studio}/connections/${connection.connectionId}`;
+    const sendTool = { name: "send", inputSchema: { type: "object" } };
+    app.upstream.controls.tools = [
+      { name: "search", inputSchema: { type: "object" } },
+      sendTool,
+    ];
+    const observeTools = async () => {
+      await page.goto(details);
+      await page.getByRole("button", { name: "Refresh tools" }).click();
+      await expect(page.getByRole("status")).toContainText("Tools refreshed");
+      await page.getByRole("link", { name: "Access", exact: true }).click();
+    };
+
+    await observeTools();
+    const row = page.getByRole("row").filter({ hasText: operator.email });
+    const edit = row.getByRole("button", { name: "Edit grant" });
+    const save = page.getByRole("button", { name: "Save grant" });
+    const search = page.getByRole("checkbox", { name: "search", exact: true });
+    const send = page.getByRole("checkbox", { name: "send", exact: true });
+    const selected = page.getByRole("radio", {
+      name: "Selected tools",
+      exact: true,
+    });
+    await edit.click();
+    await selected.check();
+    await search.check();
+    await save.click();
+    await expect(save).toHaveCount(0);
+
+    for (const mode of ["All tools", "Read-only"]) {
+      await edit.click();
+      await search.uncheck();
+      await send.check();
+      const otherMode = page.getByRole("radio", { name: mode, exact: true });
+      await otherMode.check();
+      await expect(send).toHaveCount(0);
+      await selected.check();
+      await expect(send).toBeChecked();
+      await expect(search).not.toBeChecked();
+      await otherMode.check();
+      await save.click();
+      await expect(row.getByText(mode, { exact: true })).toBeVisible();
+
+      await edit.click();
+      await selected.check();
+      await expect(search).toBeChecked();
+      await expect(send).not.toBeChecked();
+      await save.click();
+      await expect(save).toHaveCount(0);
+    }
+
+    app.upstream.controls.tools = [sendTool];
+    await observeTools();
+    await edit.click();
+    await expect(search).toBeDisabled();
+    await expect(search).toHaveAccessibleDescription(
+      /Unavailable.*Previous selection invalidated/,
+    );
+    await page
+      .getByRole("button", { name: "Remove saved selection for search" })
+      .click();
+    await save.click();
+    await expect(save).toHaveCount(0);
+    await edit.click();
+    await expect(search).toHaveAccessibleDescription("Unavailable");
+    await expect(
+      page.getByRole("button", { name: "Remove saved selection for search" }),
+    ).toHaveCount(0);
+  } finally {
     await app.close();
   }
 });

@@ -72,6 +72,12 @@ export function ConnectionAccessMatrix({
     );
   }
   const { members, tools } = matrixQuery.data;
+  const formId = "member-connection-grant";
+  const target = draft && {
+    connectionId,
+    memberId: draft.member.id,
+    revision: draft.member.grant?.revision ?? null,
+  };
 
   return (
     <section aria-label="Connection access" className="space-y-4">
@@ -126,12 +132,17 @@ export function ConnectionAccessMatrix({
           </TableBody>
         </Table>
       </div>
-      {draft && (
+      {draft && target && (
         <section className="space-y-3 rounded-lg border bg-card p-4">
           <h3 className="font-medium">Grant for {draft.member.email}</h3>
           <MemberConnectionGrantForm
             key={draft.member.id}
-            connectionId={connectionId}
+            id={formId}
+            defaults={{
+              ...target,
+              mode: draft.member.grant?.mode ?? "read-only",
+              changes: [],
+            }}
             member={draft.member}
             tools={draft.tools}
             pending={pending}
@@ -142,14 +153,35 @@ export function ConnectionAccessMatrix({
                 onSuccess: () => setDraft(null),
               });
             }}
-            onRemove={(input) => {
-              saveGrantMutation.reset();
-              removeGrantMutation.mutate(input, {
-                onSuccess: () => setDraft(null),
-              });
-            }}
-            onCancel={() => setDraft(null)}
           />
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" form={formId} disabled={pending}>
+              {saveGrantMutation.isPending ? "Saving…" : "Save grant"}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={pending}
+              onClick={() => setDraft(null)}
+            >
+              Cancel
+            </Button>
+            {draft.member.grant && (
+              <Button
+                type="button"
+                variant="destructive"
+                disabled={pending}
+                onClick={() => {
+                  saveGrantMutation.reset();
+                  removeGrantMutation.mutate(target, {
+                    onSuccess: () => setDraft(null),
+                  });
+                }}
+              >
+                {removeGrantMutation.isPending ? "Removing…" : "Remove grant"}
+              </Button>
+            )}
+          </div>
           {error && (
             <Button
               type="button"
