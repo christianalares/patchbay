@@ -367,14 +367,15 @@ export function createConsumerToolService(
               ({
                 inputSchema: _input,
                 outputSchema: _output,
-                description,
+                description: _description,
+                summary,
                 ...item
               }) => {
                 return {
                   ...item,
                   title: undefined,
-                  description: description.slice(0, 300),
-                  searchText: description,
+                  description: summary.slice(0, 300),
+                  searchText: summary,
                 };
               },
             );
@@ -531,8 +532,9 @@ export function createConsumerToolService(
         if (!tool) {
           throw toolUnavailable();
         }
+        const { summary: _summary, ...definition } = tool;
         return {
-          ...tool,
+          ...definition,
           classification: { value: "read-only", provenance: "release" },
           untrusted: false,
         };

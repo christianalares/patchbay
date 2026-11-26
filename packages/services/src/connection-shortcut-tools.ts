@@ -3,6 +3,7 @@ import {
   shortcutBootstrapQuery,
 } from "@patchbay/contracts";
 import { z } from "zod";
+import { shortcutSyncInstructions } from "./connection-shortcut-sync-instructions.js";
 import { toolDefinitionFingerprint } from "./tool-fingerprint.js";
 
 const {
@@ -67,9 +68,10 @@ const getOutput = z.strictObject({
 
 function defineShortcutTool(
   operation: typeof shortcutList | typeof shortcutGet,
-  description: string,
+  summary: string,
   input: typeof shortcutListInput | typeof shortcutGetInput,
   output: typeof listOutput | typeof getOutput,
+  description = summary,
 ) {
   const definition = {
     name: operation.name,
@@ -88,6 +90,7 @@ function defineShortcutTool(
       definition,
       1,
     ),
+    summary,
     description: definition.description,
     inputSchema: definition.inputSchema,
     outputSchema: definition.outputSchema,
@@ -100,6 +103,7 @@ export const shortcutTools = [
     `To sync Patchbay skills, use the exact unscoped query "${shortcutBootstrapQuery}" to find skills.list and skills.get. Describe each operation before calling it with its current fingerprint. Read the catalog on your configured Patchbay endpoint through the final complete page before using it. Follow nextCursor with the same limit and restart from the first page if the catalog changes. Fetch each bundle with skills.get using the advertised Connection ID and revision.`,
     shortcutListInput,
     listOutput,
+    shortcutSyncInstructions,
   ),
   defineShortcutTool(
     shortcutGet,

@@ -1,4 +1,10 @@
 import { createHash } from "node:crypto";
+import {
+  changeGrant,
+  connectionSettings,
+  ownerApi,
+  rpc,
+} from "./connection-shortcut-fixture.js";
 import { controlledClient } from "./consumer-client.js";
 import { consumerInstallation } from "./consumer-installation.js";
 import { expect, test } from "./installation.js";
@@ -8,77 +14,6 @@ import { upstreamFixture } from "./upstream.js";
 const patchbayId = "11d25d87-0dc3-4086-9f0a-79e4e1e48a49";
 const listId = "d27a9c50-545b-48b9-8818-df33620eac27";
 const getId = "a8cd2250-c7ea-4a62-9399-c2e950dbd3bb";
-
-function ownerApi(app: Awaited<ReturnType<typeof consumerInstallation>>) {
-  return async (path: string, method = "GET", input?: unknown) => {
-    const response = await fetch(`${app.origin}/api/management/v1/${path}`, {
-      method,
-      headers: app.headers,
-      ...(input === undefined ? {} : { body: JSON.stringify(input) }),
-    });
-    const body = await response.json();
-    return { status: response.status, body };
-  };
-}
-
-function connectionSettings(name: string, endpoint: string) {
-  return {
-    name,
-    endpoint,
-    providerName: "Fixture",
-    network: "internal",
-    allowPlaintextCredentials: true,
-    protocolVersion: "2026-07-28",
-    credential: { type: "bearer", secret: "shortcut-test-credential-canary" },
-  };
-}
-
-async function changeGrant(
-  owner: ReturnType<typeof ownerApi>,
-  groupId: string,
-  connectionId: string,
-  mode?: "all" | "selected",
-) {
-  const groupPath = `access-groups/${groupId}`;
-  const current = await owner(groupPath);
-  const grant = await owner(
-    `${groupPath}/grants/${connectionId}`,
-    mode ? "PUT" : "DELETE",
-    {
-      revision: current.body.revision,
-      ...(mode ? { mode } : {}),
-    },
-  );
-  expect(grant.status, JSON.stringify(grant.body)).toBe(200);
-}
-
-async function rpc(resource: string, token: string, name: string, args = {}) {
-  const response = await fetch(resource, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Accept: "application/json, text/event-stream",
-      Authorization: `Bearer ${token}`,
-      "MCP-Protocol-Version": "2025-06-18",
-    },
-    body: JSON.stringify({
-      jsonrpc: "2.0",
-      id: 1,
-      method: name === "tools/list" ? name : "tools/call",
-      ...(name === "tools/list" ? {} : { params: { name, arguments: args } }),
-    }),
-  });
-  const body = await response.text();
-  const payload = response.headers
-    .get("content-type")
-    ?.includes("text/event-stream")
-    ? body
-        .split("\n")
-        .find((line) => line.startsWith("data:"))
-        ?.slice(5)
-    : body;
-  return { status: response.status, body: JSON.parse(payload ?? "null") };
-}
 
 test("enrolled clients discover Patchbay operations while an upstream fails", async ({
   installation,
