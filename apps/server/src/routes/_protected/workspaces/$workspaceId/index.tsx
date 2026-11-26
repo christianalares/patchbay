@@ -24,15 +24,23 @@ const roles = {
 } as const;
 
 function Workspace() {
-  const { personalWorkspace, selectedWorkspace } = Route.useRouteContext();
+  const { personalId, personalWorkspace, selectedWorkspace } =
+    Route.useRouteContext();
   return (
     <main>
-      <h1 className="text-3xl font-semibold tracking-tight">
+      <p id="workspace-kind" className="mb-1 text-sm text-muted-foreground">
+        {selectedWorkspace.kind === "personal" ? "Personal" : "Shared"}
+      </p>
+      <h1
+        aria-describedby="workspace-kind"
+        className="text-3xl font-semibold tracking-tight"
+      >
         {selectedWorkspace.name}
       </h1>
       {selectedWorkspace.kind === "shared" && (
         <SharedWorkspace
           key={selectedWorkspace.id}
+          personalId={personalId}
           workspace={selectedWorkspace}
         />
       )}
@@ -44,13 +52,15 @@ function Workspace() {
 }
 
 function SharedWorkspace({
+  personalId,
   workspace,
 }: {
+  personalId: string;
   workspace: Extract<QueryOutput["workspaces"]["inspect"], { kind: "shared" }>;
 }) {
   const router = useRouter();
   const renameWorkspaceMutation = useMutation(
-    mutationOptions.workspaces.rename(),
+    mutationOptions.workspaces.rename(personalId),
   );
   return (
     <>

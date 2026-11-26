@@ -249,25 +249,50 @@ export function createCollaborativeAuthentication(
     });
   }
 
-  const workspaces = createCollaborativeWorkspaces(db, persistence, {
-    async sessionUserId(headers) {
-      const proof = await session(headers);
-      return proof?.user.id;
+  function workspaceOperations(headers: Headers) {
+    return createCollaborativeWorkspaces(db, persistence, {
+      async requireUser() {
+        const proof = headers.has("authorization")
+          ? null
+          : await session(headers);
+        if (!proof) {
+          throw new OperationError(
+            "UNAUTHORIZED",
+            "Sign in with GitHub to continue.",
+          );
+        }
+        return proof.user.id;
+      },
+      createOrganization(name, slug) {
+        // The selected Workspace belongs to the current request, not the session.
+        return auth.api.createOrganization({
+          headers: authHeaders(headers),
+          body: { name, slug, keepCurrentActiveOrganization: true },
+        });
+      },
+      renameOrganization(id, name) {
+        return auth.api.updateOrganization({
+          headers: authHeaders(headers),
+          body: { organizationId: id, data: { name } },
+        });
+      },
+    });
+  }
+
+  const workspaces = {
+    list(headers: Headers) {
+      return workspaceOperations(headers).list();
     },
-    createOrganization(name, slug, headers) {
-      // The selected Workspace belongs to the current request, not the session.
-      return auth.api.createOrganization({
-        headers: authHeaders(headers),
-        body: { name, slug, keepCurrentActiveOrganization: true },
-      });
+    inspect(input: unknown, headers: Headers, expectedPersonalId?: string) {
+      return workspaceOperations(headers).inspect(input, expectedPersonalId);
     },
-    renameOrganization(id, name, headers) {
-      return auth.api.updateOrganization({
-        headers: authHeaders(headers),
-        body: { organizationId: id, data: { name } },
-      });
+    create(input: unknown, headers: Headers) {
+      return workspaceOperations(headers).create(input);
     },
-  });
+    rename(id: string, input: unknown, headers: Headers) {
+      return workspaceOperations(headers).rename(id, input);
+    },
+  };
 
   async function currentWorkspace(headers: Headers) {
     const proof = await session(headers);

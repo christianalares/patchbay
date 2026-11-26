@@ -1,6 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 
 import { alerts, modals, sheets } from "../overlays";
+import { queryOptions } from "../queries";
 
 export function clearProtectedQueries(queryClient: QueryClient) {
   modals.popAllModals();
@@ -9,4 +10,15 @@ export function clearProtectedQueries(queryClient: QueryClient) {
   queryClient.removeQueries({
     predicate: (query) => query.meta?.protected === true,
   });
+}
+
+export function clearDeniedWorkspaceQueries(
+  queryClient: QueryClient,
+  personalId: string,
+  workspaceId: string,
+) {
+  queryClient.removeQueries(
+    queryOptions.workspaces.inspect(personalId, workspaceId),
+  );
+  void queryClient.resetQueries(queryOptions.workspaces.list(personalId));
 }

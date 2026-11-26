@@ -26,12 +26,17 @@ export const list = createServerFn({ method: "GET" }).handler(({ context }) => {
 });
 
 export const inspect = createServerFn({ method: "GET" })
-  .validator(workspaceIdSchema)
+  .validator(
+    workspaceIdSchema.extend({
+      personalId: workspaceIdSchema.shape.id.optional(),
+    }),
+  )
   .handler(({ context, data }) => {
     return result(async () => {
       return workspaces(context.collaborativeAuth).inspect(
         data,
         getRequest().headers,
+        data.personalId,
       );
     });
   });

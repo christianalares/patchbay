@@ -20,14 +20,16 @@ export const Route = createFileRoute("/_protected/workspaces/new/")({
     if (!context.personalWorkspace) {
       throw notFound();
     }
+    return { personalId: context.personalWorkspace.id };
   },
   component: CreateWorkspace,
 });
 
 function CreateWorkspace() {
+  const { personalId } = Route.useRouteContext();
   const navigate = useNavigate();
   const createWorkspaceMutation = useMutation(
-    mutationOptions.workspaces.create(),
+    mutationOptions.workspaces.create(personalId),
   );
   return (
     <main>

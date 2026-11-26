@@ -86,6 +86,9 @@ async function createSharedWorkspace(page: Page, name: string) {
   await workspacePicker(page)
     .getByRole("link", { name: "Create Shared Workspace" })
     .click();
+  await expect(
+    page.getByRole("heading", { name: "Create Shared Workspace" }),
+  ).toBeVisible();
   await page.getByLabel("Workspace name").fill(name);
   await page.getByRole("button", { name: "Create Shared Workspace" }).click();
   await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
@@ -134,6 +137,39 @@ test("the Workspace picker opens a new Shared Workspace as its Workspace Owner",
     await expect(page.getByText(operator.email, { exact: true })).toBeVisible();
     await picker.getByRole("link", { name: "Studio" }).click();
     await expect(page).toHaveURL(shared);
+
+    const sharedNamesake = await createSharedWorkspace(
+      page,
+      "Personal Workspace",
+    );
+    expect(sharedNamesake).not.toBe(personal);
+    const namesakeHeading = page.getByRole("heading", {
+      name: "Personal Workspace",
+      exact: true,
+    });
+    await expect(namesakeHeading).toHaveAccessibleDescription("Shared");
+    const sharedLink = picker.getByRole("link", {
+      name: "Personal Workspace (Shared)",
+      exact: true,
+    });
+    const personalLink = picker.getByRole("link", {
+      name: "Personal Workspace (Personal)",
+      exact: true,
+    });
+    await expect(sharedLink).toHaveAttribute(
+      "href",
+      new URL(sharedNamesake).pathname,
+    );
+    await expect(personalLink).toHaveAttribute(
+      "href",
+      new URL(personal).pathname,
+    );
+    await personalLink.click();
+    await expect(page).toHaveURL(personal);
+    await expect(namesakeHeading).toHaveAccessibleDescription("Personal");
+    await sharedLink.click();
+    await expect(page).toHaveURL(sharedNamesake);
+    await expect(namesakeHeading).toHaveAccessibleDescription("Shared");
   } finally {
     await github.close();
   }
@@ -276,6 +312,13 @@ test("Workspace routes and public operations enforce current membership independ
       name: "Private Studio",
       role: "owner",
     });
+    expect(
+      (
+        await page.request.get(endpoint, {
+          headers: { Authorization: "Bearer fixture-installation-credential" },
+        })
+      ).status(),
+    ).toBe(401);
 
     github.select(friend);
     const outsider = await otherContext.newPage();
@@ -415,6 +458,15 @@ test("Workspace routes and public operations enforce current membership independ
     await expect(
       page.getByRole("heading", { name: "Studio One" }),
     ).toBeVisible();
+    const mixedAuthority = await page.request.get(inspect.url(), {
+      headers: {
+        Authorization: "Bearer fixture-installation-credential",
+        Origin: url,
+        "x-tsr-serverfn": "true",
+      },
+      maxRedirects: 0,
+    });
+    expect(mixedAuthority.status()).toBe(401);
     const rejectedInspect = await outsider.request.get(inspect.url(), {
       headers: { Origin: url, "x-tsr-serverfn": "true" },
       maxRedirects: 0,
@@ -436,6 +488,156 @@ test("Workspace routes and public operations enforce current membership independ
     await expect(page.getByText("Studio One", { exact: true })).toHaveCount(0);
   } finally {
     await otherContext.close();
+    await github.close();
+  }
+});
+
+test("denied Workspace navigation drops the previous User's picker links", async ({
+  installation,
+  page,
+  context,
+}) => {
+  const code = await issueSetup(installation);
+  const signup = await installation
+    .launch([
+      "operator",
+      "signup",
+      "--data-dir",
+      installation.dataDir,
+      "--public-signup",
+      "on",
+      "--json",
+    ])
+    .result();
+  expect(signup.code, signup.stderr).toBe(0);
+  const { url } = installation;
+  const github = await githubFixture(url);
+  let resumePickerRequests = () => {};
+  const pickerPaused = new Promise<void>((resume) => {
+    resumePickerRequests = resume;
+  });
+  try {
+    await github.intercept(context);
+    const server = installation.launch(
+      serveArguments(installation),
+      false,
+      undefined,
+      github.environment,
+    );
+    await server.ready();
+    await reachConfirmation(page, url, code);
+    await page
+      .getByRole("button", { name: "Confirm Installation Operator" })
+      .click();
+    await expect(
+      page.getByRole("heading", { name: "Personal Workspace" }),
+    ).toBeVisible();
+    const personal = page.url();
+    const shared = await createSharedWorkspace(page, "Previous User Studio");
+    const picker = workspacePicker(page);
+
+    // Keep the existing picker data while its next public refresh is pending.
+    const listResponse = page.waitForResponse(async (response) => {
+      return (
+        response.ok() &&
+        response.url().includes("/_serverFn/") &&
+        (await response.text()).includes("Previous User Studio")
+      );
+    });
+    await page.goto(personal);
+    const listUrl = (await listResponse).url();
+    await expect(
+      picker.getByRole("link", { name: "Previous User Studio" }),
+    ).toBeVisible();
+    await page.route(listUrl, async (route) => {
+      await pickerPaused;
+      await route.continue();
+    });
+
+    await context.clearCookies();
+    github.select(friend);
+    const sibling = await context.newPage();
+    await githubSignIn(sibling, url);
+    await expect(
+      sibling.getByText(friend.email, { exact: true }),
+    ).toBeVisible();
+    const friendPersonal = sibling.url();
+    const created = await sibling.request.post(`${url}/api/workspaces`, {
+      headers: browserHeaders(url),
+      data: { name: "Current User Studio" },
+    });
+    expect(created.status()).toBe(201);
+
+    await picker.getByRole("link", { name: "Previous User Studio" }).click();
+    await expect(page).toHaveURL(shared);
+    await expect(
+      page.getByRole("heading", { name: "Workspace not found" }),
+    ).toBeVisible();
+    await expect(
+      picker.getByRole("link", { name: "Previous User Studio" }),
+    ).toHaveCount(0);
+    await expect(
+      picker.getByRole("link", { name: "Personal Workspace" }),
+    ).toHaveAttribute("href", new URL(friendPersonal).pathname);
+    resumePickerRequests();
+    await expect(
+      picker.getByRole("link", { name: "Current User Studio" }),
+    ).toBeVisible();
+  } finally {
+    resumePickerRequests();
+    await github.close();
+  }
+});
+
+test("an unavailable Workspace lookup keeps the picker and offers retry", async ({
+  installation,
+  page,
+  context,
+}) => {
+  const code = await issueSetup(installation);
+  const { url } = installation;
+  const github = await githubFixture(url);
+  try {
+    await github.intercept(context);
+    const server = installation.launch(
+      serveArguments(installation),
+      false,
+      undefined,
+      github.environment,
+    );
+    await server.ready();
+    await reachConfirmation(page, url, code);
+    await page
+      .getByRole("button", { name: "Confirm Installation Operator" })
+      .click();
+    await expect(
+      page.getByRole("heading", { name: "Personal Workspace" }),
+    ).toBeVisible();
+    const personal = page.url();
+    const studio = await createSharedWorkspace(page, "Studio");
+    const { id } = workspaceIdSchema.parse({
+      id: new URL(studio).pathname.split("/").at(-1),
+    });
+
+    const picker = workspacePicker(page);
+    const personalLink = picker.getByRole("link", {
+      name: "Personal Workspace",
+    });
+    await personalLink.click();
+    await expect(page).toHaveURL(personal);
+    const inspect = (request: URL) =>
+      request.pathname.startsWith("/_serverFn/") && request.search.includes(id);
+    await page.route(inspect, (route) => route.abort());
+    await picker.getByRole("link", { name: "Studio" }).click();
+    const alert = page.getByRole("alert");
+    await expect(alert).toContainText("Workspace could not be loaded");
+    await expect(personalLink).toBeVisible();
+    await expect(picker.getByRole("link", { name: "Studio" })).toBeVisible();
+    await page.unroute(inspect);
+    await alert.getByRole("button", { name: "Retry" }).click();
+    await expect(page.getByRole("heading", { name: "Studio" })).toBeVisible();
+    await expect(page).toHaveURL(studio);
+  } finally {
     await github.close();
   }
 });

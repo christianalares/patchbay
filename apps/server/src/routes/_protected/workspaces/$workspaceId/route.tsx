@@ -1,6 +1,13 @@
 import { workspaceIdSchema } from "@patchbay/contracts";
 import { tryCatch } from "@patchbay/utils";
-import { createFileRoute, notFound, redirect } from "@tanstack/react-router";
+import {
+  createFileRoute,
+  notFound,
+  redirect,
+  useRouter,
+} from "@tanstack/react-router";
+import { QueryError } from "../../../../components/dashboard/query-state";
+import { clearDeniedWorkspaceQueries } from "../../../../lib/protected-cache";
 import { RequestResultError } from "../../../../lib/request-result";
 import { queryOptions } from "../../../../queries";
 
@@ -11,13 +18,21 @@ export const Route = createFileRoute("/_protected/workspaces/$workspaceId")({
       throw notFound();
     }
 
-    const query = queryOptions.workspaces.inspect(requested.data.id);
+    const personalId = context.personalWorkspace.id;
+    const query = queryOptions.workspaces.inspect(
+      personalId,
+      requested.data.id,
+    );
     const [error, selectedWorkspace] = await tryCatch(() =>
       context.queryClient.fetchQuery(query),
     );
     if (error instanceof RequestResultError) {
       if (error.code === "WORKSPACE_UNAVAILABLE") {
-        context.queryClient.removeQueries(query);
+        clearDeniedWorkspaceQueries(
+          context.queryClient,
+          personalId,
+          requested.data.id,
+        );
         throw notFound();
       }
       if (error.code === "UNAUTHORIZED") {
@@ -27,9 +42,23 @@ export const Route = createFileRoute("/_protected/workspaces/$workspaceId")({
     if (error) {
       throw error;
     }
-    return { selectedWorkspace };
+    return { personalId, selectedWorkspace };
   },
+  errorComponent: WorkspaceLoadError,
   notFoundComponent: () => {
     return <h1 className="text-2xl font-semibold">Workspace not found</h1>;
   },
 });
+
+function WorkspaceLoadError() {
+  const router = useRouter();
+  return (
+    <QueryError
+      title="Workspace could not be loaded"
+      message="Retry or choose another Workspace from the picker."
+      onRetry={() => {
+        void router.invalidate();
+      }}
+    />
+  );
+}

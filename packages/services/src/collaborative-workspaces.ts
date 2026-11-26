@@ -36,32 +36,14 @@ export function createCollaborativeWorkspaces(
   db: BetterSQLite3Database,
   persistence: ReturnType<typeof createCollaborativeAuthDatabase>,
   identity: {
-    sessionUserId: (headers: Headers) => Promise<string | undefined>;
-    createOrganization: (
-      name: string,
-      slug: string,
-      headers: Headers,
-    ) => Promise<{ id: string }>;
+    requireUser: () => Promise<string>;
+    createOrganization: (name: string, slug: string) => Promise<{ id: string }>;
     renameOrganization: (
       id: string,
       name: string,
-      headers: Headers,
     ) => Promise<{ name: string } | null>;
   },
 ) {
-  async function requireUser(headers: Headers) {
-    const userId = headers.has("authorization")
-      ? undefined
-      : await identity.sessionUserId(headers);
-    if (!userId) {
-      throw new OperationError(
-        "UNAUTHORIZED",
-        "Sign in with GitHub to continue.",
-      );
-    }
-    return userId;
-  }
-
   function sharedWorkspaces(userId: string) {
     return db
       .select({
@@ -98,8 +80,8 @@ export function createCollaborativeWorkspaces(
   }
 
   return {
-    async list(headers: Headers) {
-      const userId = await requireUser(headers);
+    async list() {
+      const userId = await identity.requireUser();
       return persistence.serialize(() => {
         const personal = findPersonalWorkspace(db, userId);
         if (!personal) {
@@ -112,38 +94,40 @@ export function createCollaborativeWorkspaces(
         return { personal, shared };
       });
     },
-    async inspect(input: unknown, headers: Headers) {
-      const userId = await requireUser(headers);
+    async inspect(input: unknown, expectedPersonalId?: string) {
+      const userId = await identity.requireUser();
       const parsed = workspaceIdSchema.safeParse(input);
       if (!parsed.success) {
         throw workspaceUnavailable();
       }
       return persistence.serialize(() => {
         const personal = findPersonalWorkspace(db, userId);
+        if (
+          expectedPersonalId !== undefined &&
+          personal?.id !== expectedPersonalId
+        ) {
+          throw workspaceUnavailable();
+        }
         return personal?.id === parsed.data.id
           ? personal
           : requireSharedWorkspace(parsed.data.id, userId).summary;
       });
     },
-    async create(input: unknown, headers: Headers) {
+    async create(input: unknown) {
       return persistence.transaction(async () => {
-        const userId = await requireUser(headers);
+        const userId = await identity.requireUser();
         const name = workspaceName(input);
         const id = randomUUID();
-        const organization = await identity.createOrganization(
-          name,
-          id,
-          headers,
-        );
+        const organization = await identity.createOrganization(name, id);
         db.insert(workspace)
           .values({ id, organizationId: organization.id })
           .run();
         return requireSharedWorkspace(id, userId).summary;
       });
     },
-    async rename(id: string, input: unknown, headers: Headers) {
+    async rename(id: string, input: unknown) {
       return persistence.transaction(async () => {
-        const userId = await requireUser(headers);
+        const userId = await identity.requireUser();
         if (!workspaceIdSchema.safeParse({ id }).success) {
           throw workspaceUnavailable();
         }
@@ -159,7 +143,6 @@ export function createCollaborativeWorkspaces(
         const organization = await identity.renameOrganization(
           shared.organizationId,
           name,
-          headers,
         );
         if (!organization) {
           throw workspaceUnavailable();

@@ -58,11 +58,12 @@ function WorkspaceSidebar({ personalId }: { personalId: string }) {
     strict: false,
     select: (params) => params.workspaceId,
   });
-  const workspaces = useQuery(queryOptions.workspaces.list());
+  const workspaces = useQuery(queryOptions.workspaces.list(personalId));
   const logoutMutation = useMutation(mutationOptions.identity.logout());
+  const shared = workspaces.error ? [] : (workspaces.data?.shared ?? []);
   const choices = [
-    { id: personalId, name: personalWorkspaceName },
-    ...(workspaces.error ? [] : (workspaces.data?.shared ?? [])),
+    { id: personalId, name: personalWorkspaceName, kind: "Personal" },
+    ...shared.map(({ id, name }) => ({ id, name, kind: "Shared" })),
   ];
 
   return (
@@ -88,7 +89,7 @@ function WorkspaceSidebar({ personalId }: { personalId: string }) {
                 </p>
               )}
               <SidebarMenu>
-                {choices.map(({ id, name }) => {
+                {choices.map(({ id, name, kind }) => {
                   return (
                     <SidebarMenuItem key={id}>
                       <SidebarMenuButton
@@ -97,11 +98,15 @@ function WorkspaceSidebar({ personalId }: { personalId: string }) {
                           <Link
                             to="/workspaces/$workspaceId"
                             params={{ workspaceId: id }}
+                            aria-label={`${name} (${kind})`}
                             onClick={() => setOpenMobile(false)}
                           />
                         }
                       >
-                        <span>{name}</span>
+                        <span className="min-w-0 flex-1 truncate">{name}</span>
+                        <span className="shrink-0 text-muted-foreground">
+                          {kind}
+                        </span>
                       </SidebarMenuButton>
                     </SidebarMenuItem>
                   );

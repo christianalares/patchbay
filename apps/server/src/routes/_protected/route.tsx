@@ -25,10 +25,12 @@ export const Route = createFileRoute("/_protected")({
       queryOptions.installation.status(),
     );
     if (status.mode === "collaborative") {
+      const identityQuery = queryOptions.identity.workspace();
+      const previousWorkspace = context.queryClient.getQueryData(
+        identityQuery.queryKey,
+      );
       const [error, workspace] = await tryCatch(() => {
-        return context.queryClient.fetchQuery(
-          queryOptions.identity.workspace(),
-        );
+        return context.queryClient.fetchQuery(identityQuery);
       });
       if (error || !workspace) {
         clearProtectedQueries(context.queryClient);
@@ -36,6 +38,11 @@ export const Route = createFileRoute("/_protected")({
           throw error;
         }
         throw redirect({ to: "/login" });
+      }
+      if (previousWorkspace && previousWorkspace.id !== workspace.id) {
+        context.queryClient.removeQueries(
+          queryOptions.workspaces.scope(previousWorkspace.id),
+        );
       }
       return { personalWorkspace: workspace };
     }
