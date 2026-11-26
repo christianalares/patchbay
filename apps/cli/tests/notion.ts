@@ -7,6 +7,7 @@ import { controlledClient } from "./consumer-client.js";
 import { consumerInstallation } from "./consumer-installation.js";
 import { expect } from "./installation.js";
 import { updateRpc } from "./provider-updates.js";
+import { externalSearchItems } from "./search-inventory.js";
 
 export const notionHeaders = { "Notion-Version": "2026-03-11" };
 export const pageFilter = { property: "object", value: "page" };
@@ -250,7 +251,9 @@ export async function notionHarness(
   async function items() {
     const result = await rpc("patchbay.search");
     expect(result.result, JSON.stringify(result)).toBeDefined();
-    return searchItems.parse(result.result.structuredContent.items);
+    return externalSearchItems(
+      searchItems.parse(result.result.structuredContent.items),
+    );
   }
   async function item(connectionId: string, method: string, path: string) {
     const inventory = await items();

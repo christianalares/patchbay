@@ -95,7 +95,7 @@ async function activityHarness(
       : text;
     return JSON.parse(payload);
   }
-  const found = await rpc("patchbay.search", {});
+  const found = await rpc("patchbay.search", { connectionId: work.id });
   const item = found.result.structuredContent.items[0];
   return {
     app,

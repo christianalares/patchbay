@@ -539,7 +539,7 @@ test("already handed-off calls finish once and commit bounded Activity after cap
       group.resource,
       tokens.access_token,
       "patchbay.search",
-      {},
+      { connectionId: connection.id },
     );
     const tool = searched.result.structuredContent.items[0];
     const issued = await issue(installation.url, app.cookie);
@@ -681,7 +681,7 @@ test("complete stopped bytes retain public two-Connection credentials, groups, p
       group.resource,
       tokens.access_token,
       "patchbay.search",
-      {},
+      { connectionId: work.id },
     );
     const tool = search.result.structuredContent.items[0];
     const call = await toolRpc(
@@ -1635,7 +1635,7 @@ if (process.argv[1]?.endsWith("/runtime/start.js")) process.once("SIGTERM", () =
         group.resource,
         tokens.access_token,
         "patchbay.search",
-        {},
+        { connectionId: connection.id },
       );
       const tool = search.result.structuredContent.items[0];
       const issued = await issue(installation.url, app.cookie);

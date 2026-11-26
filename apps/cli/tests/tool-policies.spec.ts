@@ -9,6 +9,7 @@ import { controlledClient } from "./consumer-client.js";
 import { consumerInstallation } from "./consumer-installation.js";
 import { expect, test } from "./installation.js";
 import { identifier, issue, password } from "./management.js";
+import { externalSearchItems } from "./search-inventory.js";
 import { upstreamFixture } from "./upstream.js";
 
 async function openOwnerPolicyGroup(page: Page, url: string) {
@@ -102,10 +103,12 @@ async function policyHarness(
   }
   await expectManagementSuccess(mode("all"));
   const tokens = await client.enroll(page, group.resource, group.password);
-  const search = () => {
-    return rpc(group.resource, tokens.access_token, "patchbay.search");
+  const search = (connectionId?: string) => {
+    return rpc(group.resource, tokens.access_token, "patchbay.search", {
+      connectionId,
+    });
   };
-  const searched = await search();
+  const searched = await search(work.id);
   const item = searched.result.structuredContent.items[0];
   return {
     ...app,
@@ -147,7 +150,9 @@ test("Selected tools mode immediately denies a cached client until selected", as
     const denied = await h.call();
     expect(denied.error?.data.code).toBe("TOOL_UNAVAILABLE");
     const searched = await h.search();
-    expect(searched.result.structuredContent.items).toEqual([]);
+    expect(
+      externalSearchItems(searched.result.structuredContent.items),
+    ).toEqual([]);
     expect(h.upstream.sideEffects()).toBe(1);
   } finally {
     await h.close();
@@ -208,7 +213,7 @@ test("Read-only requires Owner classification and selection never overrides its 
         inputSchema: { type: "object" },
       },
     ];
-    const refreshed = await h.search();
+    const refreshed = await h.search(h.work.id);
     const item = refreshed.result.structuredContent.items[0];
     await expectManagementSuccess(h.mode("read-only"));
     const path = `access-groups/${h.group.id}/grants/${h.work.id}/tools`;
@@ -579,7 +584,9 @@ test("search applies a mode change acknowledged during held discovery", async ({
     h.upstream.controls.holdList = false;
     h.upstream.release();
     const searched = await pending;
-    expect(searched.result.structuredContent.items).toEqual([]);
+    expect(
+      externalSearchItems(searched.result.structuredContent.items),
+    ).toEqual([]);
     expect(h.upstream.sideEffects()).toBe(0);
   } finally {
     h.upstream.release();
@@ -972,7 +979,7 @@ test("new tools follow each mode and classification does not select a tool", asy
         inputSchema: { type: "object" },
       },
     ];
-    const found = await h.search();
+    const found = await h.search(h.work.id);
     const item = found.result.structuredContent.items[0];
     const all = await h.call(item, {});
     expect(all.result).toBeDefined();
@@ -1035,7 +1042,9 @@ test("renamed and ambiguous keys cannot inherit approval or hide valid siblings"
     const searched = await h.search();
     const items = searched.result.structuredContent.items;
     expect(
-      items.map((item: { toolName: string }) => item.toolName).sort(),
+      externalSearchItems(items)
+        .map((item) => item.toolName)
+        .sort(),
     ).toEqual(["renamed_search", "send"]);
     const renamed = items.find(
       (item: { toolName: string }) => item.toolName === "renamed_search",

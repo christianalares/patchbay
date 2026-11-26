@@ -27,6 +27,13 @@ import {
 } from "./consumer-profile.js";
 import type { createOwnerAdapter } from "./owner-adapter.js";
 
+function structuredToolResult(value: Record<string, unknown>) {
+  return {
+    content: [{ type: "text" as const, text: JSON.stringify(value) }],
+    structuredContent: value,
+  };
+}
+
 export function isConsumerIssuerMetadata(path: string) {
   return (
     path === "/.well-known/oauth-authorization-server/oauth" ||
@@ -101,13 +108,16 @@ export function createConsumerResource(
           const name = request.params.name;
           const args = request.params.arguments ?? {};
           if (name === "patchbay.call") {
-            return tools.call(context, args, ctx.mcpReq.signal, {
+            const called = await tools.call(context, args, ctx.mcpReq.signal, {
               clientIpAddress: requestInfo
                 ? (peers.get(requestInfo) ?? null)
                 : null,
               clientUserAgent:
                 requestInfo?.headers.get("user-agent")?.slice(0, 1024) || null,
             });
+            return called.kind === "upstream"
+              ? called.value
+              : structuredToolResult(called.value);
           }
           const value =
             name === "patchbay.search"
@@ -118,10 +128,7 @@ export function createConsumerResource(
           if (value === undefined) {
             throw new ProtocolError(-32601, "Unknown tool.");
           }
-          return {
-            content: [{ type: "text" as const, text: JSON.stringify(value) }],
-            structuredContent: value,
-          };
+          return structuredToolResult(value);
         });
         if (error) {
           const code = isOperationError(error) ? error.code : "INTERNAL_ERROR";
@@ -131,6 +138,8 @@ export function createConsumerResource(
               "TOOL_UNAVAILABLE",
               "TOOL_DEFINITION_CHANGED",
               "SEARCH_CHANGED",
+              "SKILL_CATALOG_CHANGED",
+              "SKILL_REVISION_CHANGED",
             ].includes(code)
               ? -32602
               : -32603,

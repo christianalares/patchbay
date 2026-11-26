@@ -6,6 +6,7 @@ import { connectionSecretStore } from "../../../packages/services/dist/connectio
 import { controlledClient } from "./consumer-client.js";
 import { consumerInstallation } from "./consumer-installation.js";
 import { expect, test } from "./installation.js";
+import { externalSearchItems } from "./search-inventory.js";
 
 const endpoint = "https://bank-data-mcp.up.railway.app/mcp";
 const sourceId = "452cc03a-bae0-4341-8e7b-ac1aa2c5b0d7";
@@ -243,10 +244,11 @@ for (const reverseRoutes of [false, true]) {
       );
       expect(search.error?.data?.code).toBeUndefined();
       const items = search.result.structuredContent.items;
+      const external = externalSearchItems(items);
       expect(
-        items.map((item: { toolName: string }) => item.toolName).sort(),
+        external.map((item: { toolName: string }) => item.toolName).sort(),
       ).toEqual([...readNames].sort());
-      for (const item of items) {
+      for (const item of external) {
         const result = await rpc(
           group.resource,
           tokens.access_token,

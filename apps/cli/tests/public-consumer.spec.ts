@@ -1,3 +1,4 @@
+import { builtInPatchbayConnection } from "@patchbay/contracts";
 import { controlledClient } from "./consumer-client.js";
 import { consumerInstallation, initialize } from "./consumer-installation.js";
 import { createInstallation, expect, test } from "./installation.js";
@@ -296,6 +297,41 @@ test("public OAuth uses the selected group, preserves private cookies and follow
     expect(
       upstream.calls.filter((entry) => entry.method === "tools/call"),
     ).toHaveLength(1);
+    const upstreamRequests = upstream.calls.length;
+    const shortcuts = await rpc(publicTokens.access_token, "patchbay.search", {
+      query: "Patchbay skills",
+    });
+    const listId = builtInPatchbayConnection.shortcutList.id;
+    expect(shortcuts.result.structuredContent.items).toMatchObject([
+      {
+        toolId: builtInPatchbayConnection.shortcutGet.id,
+        toolName: "skills.get",
+      },
+      { toolId: listId, toolName: "skills.list" },
+    ]);
+    const target = {
+      connectionId: builtInPatchbayConnection.id,
+      toolId: listId,
+    };
+    const described = await rpc(
+      publicTokens.access_token,
+      "patchbay.describe",
+      target,
+    );
+    const catalog = await rpc(publicTokens.access_token, "patchbay.call", {
+      ...target,
+      definitionFingerprint:
+        described.result.structuredContent.definitionFingerprint,
+      arguments: {},
+    });
+    expect(catalog.result.structuredContent).toMatchObject({
+      groupId: group.id,
+      complete: true,
+      entries: [
+        { connectionId: connection.id, name: "pbc-public-reader-source" },
+      ],
+    });
+    expect(upstream.calls).toHaveLength(upstreamRequests);
     expect(
       (await initialize(group.resource, publicTokens.access_token)).status,
     ).toBe(401);

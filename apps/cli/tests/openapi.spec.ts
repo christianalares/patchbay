@@ -1,6 +1,7 @@
 import { tryCatch } from "@patchbay/utils";
 import { expect, test } from "./installation.js";
 import { openapiHarness } from "./openapi.js";
+import { externalSearchItems } from "./search-inventory.js";
 
 test("Owner imports an OpenAPI Connection and consumer invokes the exact base-path GET", async ({
   installation,
@@ -201,7 +202,7 @@ test("generated GET and POST identities serialize only declared path, repeated a
     const imported = await h.upload(JSON.stringify(doc));
     expect(imported.status).toBe(200);
     const searched = await h.rpc("patchbay.search");
-    const items = searched.result.structuredContent.items;
+    const items = externalSearchItems(searched.result.structuredContent.items);
     expect(items).toHaveLength(2);
     const post = items.find(
       (item: { toolName: string }) =>
@@ -211,6 +212,11 @@ test("generated GET and POST identities serialize only declared path, repeated a
       (item: { toolName: string }) =>
         item.toolName === '["openapi","GET","/items/{id}"]',
     );
+    if (!post || !get) {
+      throw new Error(
+        "The granted OpenAPI operations must both be discoverable",
+      );
+    }
     expect(post.toolId).not.toBe(get.toolId);
     const args = {
       path: { id: "a b+é" },
@@ -273,7 +279,9 @@ test("OpenAPI security alternatives require the applied profile and isolate same
     const imported = await h.upload(JSON.stringify(doc));
     expect(imported.status).toBe(200);
     const denied = await h.rpc("patchbay.search");
-    expect(denied.result.structuredContent.items).toEqual([]);
+    expect(externalSearchItems(denied.result.structuredContent.items)).toEqual(
+      [],
+    );
     for (const [securityScheme, credential] of [
       ["Bearer", { type: "bearer", secret: "openapi-bearer-secret-canary" }],
       [
@@ -534,8 +542,9 @@ test("Owner applies per-operation security choices and explicitly no-auth operat
     });
     expect(configured.status, JSON.stringify(configured.body)).toBe(200);
     const searched = await h.rpc("patchbay.search");
-    expect(searched.result.structuredContent.items).toHaveLength(2);
-    for (const item of searched.result.structuredContent.items) {
+    const items = externalSearchItems(searched.result.structuredContent.items);
+    expect(items).toHaveLength(2);
+    for (const item of items) {
       const result = await h.call(item);
       expect(result.result).toBeDefined();
     }
@@ -1660,7 +1669,9 @@ test("OpenAPI explicit null security never inherits or falls back to no auth", a
         fingerprint: null,
       });
       const search = await h.rpc("patchbay.search");
-      expect(search.result.structuredContent.items).toEqual([]);
+      expect(
+        externalSearchItems(search.result.structuredContent.items),
+      ).toEqual([]);
     }
     expect(h.upstream.requests).toHaveLength(0);
   } finally {

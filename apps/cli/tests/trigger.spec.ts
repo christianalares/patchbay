@@ -6,6 +6,7 @@ import { controlledClient } from "./consumer-client.js";
 import { consumerInstallation } from "./consumer-installation.js";
 import { expect, test } from "./installation.js";
 import { updateRpc } from "./provider-updates.js";
+import { externalSearchItems } from "./search-inventory.js";
 
 const environmentKey = "tr_dev_sk_patchbay-fixture-canary";
 const otherEnvironmentKey = "tr_prod_sk_patchbay-other-environment-canary";
@@ -178,7 +179,9 @@ test("Trigger.dev catalog tools preserve API requests and enforce live group per
       return updateRpc(group.resource, tokens.access_token, name, args);
     };
     const inventory = await rpc("patchbay.search");
-    const tools = searchItems.parse(inventory.result.structuredContent.items);
+    const tools = externalSearchItems(
+      searchItems.parse(inventory.result.structuredContent.items),
+    );
     expect(tools).toHaveLength(6);
     function tool(method: string, path: string) {
       const found = tools.find(

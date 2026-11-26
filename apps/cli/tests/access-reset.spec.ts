@@ -96,7 +96,9 @@ async function resetHarness(
       : text;
     return { status: response.status, body: JSON.parse(payload) };
   }
-  const searched = await rpc(tokens.access_token, "patchbay.search");
+  const searched = await rpc(tokens.access_token, "patchbay.search", {
+    connectionId: work.id,
+  });
   expect(searched.status).toBe(200);
   const item = searched.body.result.structuredContent.items[0];
   return {

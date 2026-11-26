@@ -85,6 +85,7 @@ syncBuiltinESMExports();`,
         group.resource,
         tokens.access_token,
         "patchbay.search",
+        { connectionId: h.work.id },
       );
       const item = searched.result.structuredContent.items[0];
       await h.importRevision({
@@ -145,6 +146,7 @@ syncBuiltinESMExports();`,
         group.resource,
         tokens.access_token,
         "patchbay.search",
+        { connectionId: h.work.id },
       );
       const tool = latest.result.structuredContent.items[0];
       expect(tool.toolId).toBe(item.toolId);

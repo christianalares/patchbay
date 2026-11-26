@@ -679,9 +679,12 @@ test("dashboard retains failed Connection input and supports inspect, probe, edi
       })
       .click();
     await expect(
-      page.getByText("No Connections yet", {
-        exact: true,
-      }),
+      page.getByRole("link", { name: "Inspect Memories Work", exact: true }),
+    ).toHaveCount(0);
+    await expect(
+      page
+        .getByRole("region", { name: "Built-in Connections" })
+        .getByText("Installed", { exact: true }),
     ).toBeVisible();
     await expect(page.getByRole("alertdialog")).toBeHidden();
     await expect(page.getByRole("dialog")).toHaveCount(0);

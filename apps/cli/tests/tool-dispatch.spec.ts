@@ -7,6 +7,7 @@ import {
 import { controlledClient } from "./consumer-client.js";
 import { consumerInstallation } from "./consumer-installation.js";
 import { expect, test } from "./installation.js";
+import { externalSearchItems } from "./search-inventory.js";
 import { upstreamFixture } from "./upstream.js";
 
 async function rpc(
@@ -215,7 +216,7 @@ async function toolHarness(
     group.resource,
     tokens.access_token,
     "patchbay.search",
-    {},
+    { connectionId: work.id },
   );
   const item = searched.result.structuredContent.items[0];
   return {
@@ -264,7 +265,9 @@ test("output schema failures never forward provider content or hidden metadata",
         outputSchema: { type: "integer" },
       },
     ];
-    const searched = await h.rpc("patchbay.search");
+    const searched = await h.rpc("patchbay.search", {
+      connectionId: h.work.id,
+    });
     const item = searched.result.structuredContent.items[0];
     h.upstream.controls.callResult = {
       resultType: "complete",
@@ -341,7 +344,12 @@ test("same-provider grants change live and guessed identifiers never dispatch", 
     ).toHaveLength(0);
     await h.grant(privateConnection.id);
     const searched = await h.rpc("patchbay.search");
-    expect(searched.result.structuredContent.items).toHaveLength(2);
+    const external = externalSearchItems(
+      searched.result.structuredContent.items,
+    );
+    expect(external.map((item) => item.connectionId).sort()).toEqual(
+      [h.work.id, privateConnection.id].sort(),
+    );
     const result = await h.call({
       connectionId: privateConnection.id,
       toolId: privateTool.id,
@@ -370,7 +378,9 @@ test("same-provider grants change live and guessed identifiers never dispatch", 
     const restarted = h.app.serve();
     await restarted.ready();
     const continued = await h.rpc("patchbay.search");
-    expect(continued.result.structuredContent.items).toMatchObject([
+    expect(
+      externalSearchItems(continued.result.structuredContent.items),
+    ).toMatchObject([
       {
         connectionId: privateConnection.id,
         toolId: privateTool.id,
@@ -513,25 +523,32 @@ test("rejected credentials do not block discovery of other granted Connections",
       { name: "second", inputSchema: { type: "object" } },
     ];
 
-    const first = await h.rpc("patchbay.search", { limit: 1 });
+    const first = await h.rpc("patchbay.search", { limit: 2 });
     expect(first.error, JSON.stringify(first)).toBeUndefined();
     const firstPage = first.result.structuredContent;
-    expect(firstPage.items).toHaveLength(1);
-    expect(firstPage.items[0].connectionId).toBe(h.work.id);
+    expect(firstPage.items).toHaveLength(2);
     expect(firstPage.nextCursor).toBeTruthy();
 
     const next = await h.rpc("patchbay.search", {
-      limit: 1,
+      limit: 2,
       cursor: firstPage.nextCursor,
     });
     expect(next.error, JSON.stringify(next)).toBeUndefined();
-    expect(next.result.structuredContent.items).toHaveLength(1);
-    expect(next.result.structuredContent.items[0]).toMatchObject({
-      connectionId: h.work.id,
-    });
-    expect(next.result.structuredContent.items[0].toolId).not.toBe(
-      firstPage.items[0].toolId,
-    );
+    const nextPage = next.result.structuredContent;
+    expect(nextPage.items).toHaveLength(2);
+    expect(nextPage.nextCursor).toBeUndefined();
+    const external = externalSearchItems([
+      ...firstPage.items,
+      ...nextPage.items,
+    ]);
+    expect(external.map((item) => item.toolName).sort()).toEqual([
+      "first",
+      "second",
+    ]);
+    expect(external.map((item) => item.connectionId)).toEqual([
+      h.work.id,
+      h.work.id,
+    ]);
 
     const targeted = await h.rpc("patchbay.search", {
       connectionId: h.work.id,
@@ -709,7 +726,7 @@ test("intentional provider tool errors survive a declared success output schema"
         },
       },
     ];
-    const found = await h.rpc("patchbay.search");
+    const found = await h.rpc("patchbay.search", { connectionId: h.work.id });
     h.upstream.controls.callResult = {
       resultType: "complete",
       isError: true,
@@ -955,7 +972,7 @@ test("changed and missing definitions fail closed, reappearance retains identity
     expect(duplicate.error?.data.code).toBe("TOOL_UNAVAILABLE");
     const found = await h.rpc("patchbay.search");
     expect(
-      found.result.structuredContent.items.map(
+      externalSearchItems(found.result.structuredContent.items).map(
         (item: { toolName: string }) => item.toolName,
       ),
     ).toEqual(["safe"]);
@@ -1467,7 +1484,7 @@ test("supported primitive header mirrors use only the prepared tool and Connecti
         },
       },
     ];
-    const found = await h.rpc("patchbay.search");
+    const found = await h.rpc("patchbay.search", { connectionId: h.work.id });
     const result = await h.call({
       definitionFingerprint:
         found.result.structuredContent.items[0].definitionFingerprint,
