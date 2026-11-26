@@ -58,6 +58,10 @@ import {
   upstreamOAuthConfigureSchema,
   upstreamOAuthFormSchema,
   workspaceCreateSchema,
+  workspaceInvitationAcceptSchema,
+  workspaceInvitationCreateSchema,
+  workspaceInvitationFormSchema,
+  workspaceInvitationIdSchema,
 } from "@patchbay/contracts";
 import * as accessGroups from "./access-groups";
 import * as activity from "./activity";
@@ -67,6 +71,7 @@ import * as connections from "./connections";
 import * as consumer from "./consumer";
 import * as identity from "./identity";
 import { status } from "./installation";
+import * as invitations from "./invitations";
 import * as management from "./management";
 import { current, setup } from "./owner";
 import * as restore from "./restore";
@@ -77,6 +82,7 @@ import * as workspaces from "./workspaces";
 export const serverFns = {
   identity,
   workspaces,
+  invitations,
   slackLogin,
   backup,
   restore,
@@ -97,6 +103,12 @@ export const inputValidators = {
     operatorConfirmation: operatorProofPurposeSchema,
   },
   workspaces: { create: workspaceCreateSchema },
+  invitations: {
+    inspect: workspaceInvitationIdSchema,
+    issue: workspaceInvitationCreateSchema,
+    accept: workspaceInvitationAcceptSchema,
+    form: workspaceInvitationFormSchema,
+  },
   slackLogin: {
     approve: slackLoginApproveSchema,
     select: slackLoginSelectSchema,

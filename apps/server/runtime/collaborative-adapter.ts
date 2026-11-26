@@ -3,6 +3,8 @@ import { getConnInfo } from "@hono/node-server/conninfo";
 import {
   githubAuthorizationSchema,
   type OperatorProofPurpose,
+  workspaceInvitationIdSchema,
+  workspaceInvitationPath,
 } from "@patchbay/contracts";
 import type { CollaborativeAuthentication } from "@patchbay/services";
 import { OperationError, tryCatch } from "@patchbay/utils";
@@ -113,6 +115,14 @@ export function createCollaborativeAdapter(
     const response = await identity.startLogin(c.req.raw.headers);
     return authorization(response);
   });
+  app.post("/api/identity/invitation", async (c) => {
+    const input = await mutationInput(c.req.raw);
+    const response = await identity.invitations.startSignIn(
+      input,
+      c.req.raw.headers,
+    );
+    return authorization(response);
+  });
   app.get("/api/auth/callback/github", async (c) => {
     const response = await identity.callback(c.req.raw);
     const location = response.headers.get("location");
@@ -121,6 +131,22 @@ export function createCollaborativeAdapter(
         ? new URL(location, origin)
         : null;
     const headers = cookies(response);
+    if (
+      destination?.origin === origin.origin &&
+      destination.pathname.startsWith("/invitations/")
+    ) {
+      const invitation = workspaceInvitationIdSchema.safeParse({
+        invitationId: destination.pathname.slice("/invitations/".length),
+      });
+      if (invitation.success) {
+        const path = workspaceInvitationPath(invitation.data.invitationId);
+        headers.set(
+          "Location",
+          destination.search ? `${path}?github=failed` : path,
+        );
+        return new Response(null, { status: 303, headers });
+      }
+    }
     const successful =
       destination?.origin === origin.origin &&
       ["/setup/confirm", "/recovery/confirm", "/workspaces"].includes(

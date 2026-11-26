@@ -35,6 +35,7 @@ import { Route as ProtectedConnectionsSlackAppIndexRouteImport } from './routes/
 import { Route as ProtectedConnectionsSlackLoginIndexRouteImport } from './routes/_protected/connections/slack-login/index'
 import { Route as ProtectedWorkspacesWorkspaceIdIndexRouteImport } from './routes/_protected/workspaces/$workspaceId/index'
 import { Route as ProtectedWorkspacesNewIndexRouteImport } from './routes/_protected/workspaces/new/index'
+import { Route as PublicInvitationsInvitationIdIndexRouteImport } from './routes/_public/invitations/$invitationId/index'
 import { Route as PublicRecoveryConfirmIndexRouteImport } from './routes/_public/recovery/confirm/index'
 import { Route as PublicSetupConfirmIndexRouteImport } from './routes/_public/setup/confirm/index'
 import { Route as ProtectedAccessGroupsGroupIdRenameIndexRouteImport } from './routes/_protected/access-groups/$groupId/rename/index'
@@ -48,6 +49,7 @@ import { Route as ProtectedConnectionsConnectionIdToolsToolIdRouteImport } from 
 import { Route as ProtectedConnectionsConnectionIdUpdateIndexRouteImport } from './routes/_protected/connections/$connectionId/update/index'
 import { Route as ProtectedConnectionsNewAppIndexRouteImport } from './routes/_protected/connections/new/app/index'
 import { Route as ProtectedConnectionsNewMcpIndexRouteImport } from './routes/_protected/connections/new/mcp/index'
+import { Route as ProtectedWorkspacesWorkspaceIdInviteIndexRouteImport } from './routes/_protected/workspaces/$workspaceId/invite/index'
 import { Route as ProtectedAccessGroupsGroupIdConnectionsConnectionIdIndexRouteImport } from './routes/_protected/access-groups/$groupId/connections/$connectionId/index'
 import { Route as ProtectedConnectionsConnectionIdCredentialsScopeIdIndexRouteImport } from './routes/_protected/connections/$connectionId/credentials/$scopeId/index'
 import { Route as ProtectedConnectionsConnectionIdCredentialsConsolidateIndexRouteImport } from './routes/_protected/connections/$connectionId/credentials/consolidate/index'
@@ -196,6 +198,12 @@ const ProtectedWorkspacesNewIndexRoute =
     path: '/workspaces/new/',
     getParentRoute: () => ProtectedRouteRoute,
   } as any)
+const PublicInvitationsInvitationIdIndexRoute =
+  PublicInvitationsInvitationIdIndexRouteImport.update({
+    id: '/invitations/$invitationId/',
+    path: '/invitations/$invitationId/',
+    getParentRoute: () => PublicRouteRoute,
+  } as any)
 const PublicRecoveryConfirmIndexRoute =
   PublicRecoveryConfirmIndexRouteImport.update({
     id: '/recovery/confirm/',
@@ -273,6 +281,12 @@ const ProtectedConnectionsNewMcpIndexRoute =
     path: '/connections/new/mcp/',
     getParentRoute: () => ProtectedRouteRoute,
   } as any)
+const ProtectedWorkspacesWorkspaceIdInviteIndexRoute =
+  ProtectedWorkspacesWorkspaceIdInviteIndexRouteImport.update({
+    id: '/invite/',
+    path: '/invite/',
+    getParentRoute: () => ProtectedWorkspacesWorkspaceIdRouteRoute,
+  } as any)
 const ProtectedAccessGroupsGroupIdConnectionsConnectionIdIndexRoute =
   ProtectedAccessGroupsGroupIdConnectionsConnectionIdIndexRouteImport.update({
     id: '/connections/$connectionId/',
@@ -325,6 +339,7 @@ export interface FileRoutesByFullPath {
   '/connections/slack-login/': typeof ProtectedConnectionsSlackLoginIndexRoute
   '/workspaces/$workspaceId/': typeof ProtectedWorkspacesWorkspaceIdIndexRoute
   '/workspaces/new/': typeof ProtectedWorkspacesNewIndexRoute
+  '/invitations/$invitationId/': typeof PublicInvitationsInvitationIdIndexRoute
   '/recovery/confirm/': typeof PublicRecoveryConfirmIndexRoute
   '/setup/confirm/': typeof PublicSetupConfirmIndexRoute
   '/connections/$connectionId/tools/$toolId': typeof ProtectedConnectionsConnectionIdToolsToolIdRoute
@@ -338,6 +353,7 @@ export interface FileRoutesByFullPath {
   '/connections/$connectionId/update/': typeof ProtectedConnectionsConnectionIdUpdateIndexRoute
   '/connections/new/app/': typeof ProtectedConnectionsNewAppIndexRoute
   '/connections/new/mcp/': typeof ProtectedConnectionsNewMcpIndexRoute
+  '/workspaces/$workspaceId/invite/': typeof ProtectedWorkspacesWorkspaceIdInviteIndexRoute
   '/access-groups/$groupId/connections/$connectionId/': typeof ProtectedAccessGroupsGroupIdConnectionsConnectionIdIndexRoute
   '/connections/$connectionId/credentials/$scopeId/': typeof ProtectedConnectionsConnectionIdCredentialsScopeIdIndexRoute
   '/connections/$connectionId/credentials/consolidate/': typeof ProtectedConnectionsConnectionIdCredentialsConsolidateIndexRoute
@@ -364,6 +380,7 @@ export interface FileRoutesByTo {
   '/connections/slack-login': typeof ProtectedConnectionsSlackLoginIndexRoute
   '/workspaces/$workspaceId': typeof ProtectedWorkspacesWorkspaceIdIndexRoute
   '/workspaces/new': typeof ProtectedWorkspacesNewIndexRoute
+  '/invitations/$invitationId': typeof PublicInvitationsInvitationIdIndexRoute
   '/recovery/confirm': typeof PublicRecoveryConfirmIndexRoute
   '/setup/confirm': typeof PublicSetupConfirmIndexRoute
   '/connections/$connectionId/tools/$toolId': typeof ProtectedConnectionsConnectionIdToolsToolIdRoute
@@ -377,6 +394,7 @@ export interface FileRoutesByTo {
   '/connections/$connectionId/update': typeof ProtectedConnectionsConnectionIdUpdateIndexRoute
   '/connections/new/app': typeof ProtectedConnectionsNewAppIndexRoute
   '/connections/new/mcp': typeof ProtectedConnectionsNewMcpIndexRoute
+  '/workspaces/$workspaceId/invite': typeof ProtectedWorkspacesWorkspaceIdInviteIndexRoute
   '/access-groups/$groupId/connections/$connectionId': typeof ProtectedAccessGroupsGroupIdConnectionsConnectionIdIndexRoute
   '/connections/$connectionId/credentials/$scopeId': typeof ProtectedConnectionsConnectionIdCredentialsScopeIdIndexRoute
   '/connections/$connectionId/credentials/consolidate': typeof ProtectedConnectionsConnectionIdCredentialsConsolidateIndexRoute
@@ -410,6 +428,7 @@ export interface FileRoutesById {
   '/_protected/connections/slack-login/': typeof ProtectedConnectionsSlackLoginIndexRoute
   '/_protected/workspaces/$workspaceId/': typeof ProtectedWorkspacesWorkspaceIdIndexRoute
   '/_protected/workspaces/new/': typeof ProtectedWorkspacesNewIndexRoute
+  '/_public/invitations/$invitationId/': typeof PublicInvitationsInvitationIdIndexRoute
   '/_public/recovery/confirm/': typeof PublicRecoveryConfirmIndexRoute
   '/_public/setup/confirm/': typeof PublicSetupConfirmIndexRoute
   '/_protected/connections/$connectionId/tools/$toolId': typeof ProtectedConnectionsConnectionIdToolsToolIdRoute
@@ -423,6 +442,7 @@ export interface FileRoutesById {
   '/_protected/connections/$connectionId/update/': typeof ProtectedConnectionsConnectionIdUpdateIndexRoute
   '/_protected/connections/new/app/': typeof ProtectedConnectionsNewAppIndexRoute
   '/_protected/connections/new/mcp/': typeof ProtectedConnectionsNewMcpIndexRoute
+  '/_protected/workspaces/$workspaceId/invite/': typeof ProtectedWorkspacesWorkspaceIdInviteIndexRoute
   '/_protected/access-groups/$groupId/connections/$connectionId/': typeof ProtectedAccessGroupsGroupIdConnectionsConnectionIdIndexRoute
   '/_protected/connections/$connectionId/credentials/$scopeId/': typeof ProtectedConnectionsConnectionIdCredentialsScopeIdIndexRoute
   '/_protected/connections/$connectionId/credentials/consolidate/': typeof ProtectedConnectionsConnectionIdCredentialsConsolidateIndexRoute
@@ -455,6 +475,7 @@ export interface FileRouteTypes {
     | '/connections/slack-login/'
     | '/workspaces/$workspaceId/'
     | '/workspaces/new/'
+    | '/invitations/$invitationId/'
     | '/recovery/confirm/'
     | '/setup/confirm/'
     | '/connections/$connectionId/tools/$toolId'
@@ -468,6 +489,7 @@ export interface FileRouteTypes {
     | '/connections/$connectionId/update/'
     | '/connections/new/app/'
     | '/connections/new/mcp/'
+    | '/workspaces/$workspaceId/invite/'
     | '/access-groups/$groupId/connections/$connectionId/'
     | '/connections/$connectionId/credentials/$scopeId/'
     | '/connections/$connectionId/credentials/consolidate/'
@@ -494,6 +516,7 @@ export interface FileRouteTypes {
     | '/connections/slack-login'
     | '/workspaces/$workspaceId'
     | '/workspaces/new'
+    | '/invitations/$invitationId'
     | '/recovery/confirm'
     | '/setup/confirm'
     | '/connections/$connectionId/tools/$toolId'
@@ -507,6 +530,7 @@ export interface FileRouteTypes {
     | '/connections/$connectionId/update'
     | '/connections/new/app'
     | '/connections/new/mcp'
+    | '/workspaces/$workspaceId/invite'
     | '/access-groups/$groupId/connections/$connectionId'
     | '/connections/$connectionId/credentials/$scopeId'
     | '/connections/$connectionId/credentials/consolidate'
@@ -539,6 +563,7 @@ export interface FileRouteTypes {
     | '/_protected/connections/slack-login/'
     | '/_protected/workspaces/$workspaceId/'
     | '/_protected/workspaces/new/'
+    | '/_public/invitations/$invitationId/'
     | '/_public/recovery/confirm/'
     | '/_public/setup/confirm/'
     | '/_protected/connections/$connectionId/tools/$toolId'
@@ -552,6 +577,7 @@ export interface FileRouteTypes {
     | '/_protected/connections/$connectionId/update/'
     | '/_protected/connections/new/app/'
     | '/_protected/connections/new/mcp/'
+    | '/_protected/workspaces/$workspaceId/invite/'
     | '/_protected/access-groups/$groupId/connections/$connectionId/'
     | '/_protected/connections/$connectionId/credentials/$scopeId/'
     | '/_protected/connections/$connectionId/credentials/consolidate/'
@@ -748,6 +774,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProtectedWorkspacesNewIndexRouteImport
       parentRoute: typeof ProtectedRouteRoute
     }
+    '/_public/invitations/$invitationId/': {
+      id: '/_public/invitations/$invitationId/'
+      path: '/invitations/$invitationId'
+      fullPath: '/invitations/$invitationId/'
+      preLoaderRoute: typeof PublicInvitationsInvitationIdIndexRouteImport
+      parentRoute: typeof PublicRouteRoute
+    }
     '/_public/recovery/confirm/': {
       id: '/_public/recovery/confirm/'
       path: '/recovery/confirm'
@@ -838,6 +871,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/connections/new/mcp/'
       preLoaderRoute: typeof ProtectedConnectionsNewMcpIndexRouteImport
       parentRoute: typeof ProtectedRouteRoute
+    }
+    '/_protected/workspaces/$workspaceId/invite/': {
+      id: '/_protected/workspaces/$workspaceId/invite/'
+      path: '/invite'
+      fullPath: '/workspaces/$workspaceId/invite/'
+      preLoaderRoute: typeof ProtectedWorkspacesWorkspaceIdInviteIndexRouteImport
+      parentRoute: typeof ProtectedWorkspacesWorkspaceIdRouteRoute
     }
     '/_protected/access-groups/$groupId/connections/$connectionId/': {
       id: '/_protected/access-groups/$groupId/connections/$connectionId/'
@@ -956,12 +996,15 @@ const ProtectedConnectionsConnectionIdRouteRouteWithChildren =
 
 interface ProtectedWorkspacesWorkspaceIdRouteRouteChildren {
   ProtectedWorkspacesWorkspaceIdIndexRoute: typeof ProtectedWorkspacesWorkspaceIdIndexRoute
+  ProtectedWorkspacesWorkspaceIdInviteIndexRoute: typeof ProtectedWorkspacesWorkspaceIdInviteIndexRoute
 }
 
 const ProtectedWorkspacesWorkspaceIdRouteRouteChildren: ProtectedWorkspacesWorkspaceIdRouteRouteChildren =
   {
     ProtectedWorkspacesWorkspaceIdIndexRoute:
       ProtectedWorkspacesWorkspaceIdIndexRoute,
+    ProtectedWorkspacesWorkspaceIdInviteIndexRoute:
+      ProtectedWorkspacesWorkspaceIdInviteIndexRoute,
   }
 
 const ProtectedWorkspacesWorkspaceIdRouteRouteWithChildren =
@@ -1023,6 +1066,7 @@ interface PublicRouteRouteChildren {
   PublicLoginIndexRoute: typeof PublicLoginIndexRoute
   PublicRecoveryIndexRoute: typeof PublicRecoveryIndexRoute
   PublicSetupIndexRoute: typeof PublicSetupIndexRoute
+  PublicInvitationsInvitationIdIndexRoute: typeof PublicInvitationsInvitationIdIndexRoute
   PublicRecoveryConfirmIndexRoute: typeof PublicRecoveryConfirmIndexRoute
   PublicSetupConfirmIndexRoute: typeof PublicSetupConfirmIndexRoute
 }
@@ -1032,6 +1076,8 @@ const PublicRouteRouteChildren: PublicRouteRouteChildren = {
   PublicLoginIndexRoute: PublicLoginIndexRoute,
   PublicRecoveryIndexRoute: PublicRecoveryIndexRoute,
   PublicSetupIndexRoute: PublicSetupIndexRoute,
+  PublicInvitationsInvitationIdIndexRoute:
+    PublicInvitationsInvitationIdIndexRoute,
   PublicRecoveryConfirmIndexRoute: PublicRecoveryConfirmIndexRoute,
   PublicSetupConfirmIndexRoute: PublicSetupConfirmIndexRoute,
 }

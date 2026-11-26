@@ -3,6 +3,7 @@ import * as catalog from "./catalog";
 import * as connections from "./connections";
 import * as consumer from "./consumer";
 import * as identity from "./identity";
+import * as invitations from "./invitations";
 import * as management from "./management";
 import { login, logout, setup } from "./owner";
 import * as restore from "./restore";
@@ -13,6 +14,7 @@ import * as workspaces from "./workspaces";
 
 export const mutationOptions = {
   identity,
+  invitations,
   workspaces,
   slackLogin,
   catalog,
@@ -26,6 +28,11 @@ export const mutationOptions = {
   owner: { login, logout, setup },
 };
 export type MutationInput = {
+  invitations: {
+    [K in keyof typeof invitations]: Parameters<
+      NonNullable<ReturnType<(typeof invitations)[K]>["mutationFn"]>
+    >[0];
+  };
   workspaces: {
     [K in keyof typeof workspaces]: Parameters<
       NonNullable<ReturnType<(typeof workspaces)[K]>["mutationFn"]>
@@ -88,6 +95,11 @@ export type MutationInput = {
   };
 };
 export type MutationOutput = {
+  invitations: {
+    [K in keyof typeof invitations]: Awaited<
+      ReturnType<NonNullable<ReturnType<(typeof invitations)[K]>["mutationFn"]>>
+    >;
+  };
   workspaces: {
     [K in keyof typeof workspaces]: Awaited<
       ReturnType<NonNullable<ReturnType<(typeof workspaces)[K]>["mutationFn"]>>

@@ -153,7 +153,8 @@ async function start() {
               "/recovery/confirm",
               "/workspaces",
             ].includes(path) ||
-              /^\/workspaces\/[^/]+$/.test(path)))
+              /^\/workspaces\/[^/]+(?:\/invite)?$/.test(path) ||
+              /^\/invitations\/[^/]+$/.test(path)))
         ) {
           return dashboard(c);
         }

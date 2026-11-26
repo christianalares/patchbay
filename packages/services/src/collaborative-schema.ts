@@ -169,7 +169,7 @@ export const collaborativeMember = sqliteTable(
   ],
 );
 
-// Required by the Organization plugin schema. Invitation operations are not exposed.
+// Patchbay applies Organization invitations and membership in the same write.
 export const collaborativeInvitation = sqliteTable(
   "collaborative_invitation",
   {
@@ -209,4 +209,25 @@ export const workspace = sqliteTable(
       sql`(${table.personalOwnerId} IS NULL) != (${table.organizationId} IS NULL)`,
     ),
   ],
+);
+
+export const workspaceInvitationConsent = sqliteTable(
+  "workspace_invitation_consent",
+  {
+    id: text().primaryKey(),
+    sessionId: text("session_id")
+      .notNull()
+      .unique()
+      .references(() => collaborativeSession.id, { onDelete: "cascade" }),
+    invitationId: text("invitation_id")
+      .notNull()
+      .references(() => collaborativeInvitation.id, { onDelete: "cascade" }),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspace.id, { onDelete: "cascade" }),
+    githubAccountId: text("github_account_id").notNull(),
+    email: text().notNull(),
+    role: text({ enum: ["owner", "admin", "member"] }).notNull(),
+    expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
+  },
 );

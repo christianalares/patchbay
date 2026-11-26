@@ -4,6 +4,7 @@ import {
   type OperatorProofPurpose,
   operatorConfirmationSchema,
   personalWorkspaceSchema,
+  workspaceInvitationPath,
 } from "@patchbay/contracts";
 import { OperationError } from "@patchbay/utils";
 import {
@@ -34,6 +35,12 @@ import {
 } from "./collaborative-workspaces.js";
 import { readGitHubIdentity } from "./github-identity.js";
 import type { OperatorSetup } from "./operator-setup.js";
+import { createWorkspaceInvitations } from "./workspace-invitations.js";
+
+type GitHubSignIn =
+  | { kind: "login" }
+  | { kind: "operator"; id: string; purpose: OperatorProofPurpose }
+  | { kind: "invitation"; invitationId: string };
 
 export function createCollaborativeAuthentication(
   db: BetterSQLite3Database,
@@ -58,10 +65,14 @@ export function createCollaborativeAuthentication(
     ),
   ).toString("base64url");
   const persistence = createCollaborativeAuthDatabase(db);
+  const invitations = createWorkspaceInvitations(db, persistence);
   const flow = new AsyncLocalStorage<{
     browser?: string | undefined;
-    startContinuation?: string | undefined;
+    start?: GitHubSignIn;
     callbackContinuation?: string;
+    invitationMatch?: NonNullable<
+      Awaited<ReturnType<typeof invitations.match>>
+    >;
   }>();
 
   function callbackSetup(browser: string | undefined, continuation: unknown) {
@@ -78,6 +89,7 @@ export function createCollaborativeAuthentication(
     const requestFlow = flow.getStore();
     const state = await getOAuthState();
     const continuation = state?.serverContext?.operatorSetup;
+    const invitationId = state?.serverContext?.workspaceInvitation;
     if (!requestFlow || !tokens.accessToken) {
       return null;
     }
@@ -92,6 +104,14 @@ export function createCollaborativeAuthentication(
     const identity = await readGitHubIdentity(tokens.accessToken);
     if (!identity) {
       return null;
+    }
+    if (typeof invitationId === "string") {
+      // Better Auth validates the signed browser state cookie before this hook.
+      const match = await invitations.match(invitationId, identity);
+      if (!match) {
+        return null;
+      }
+      requestFlow.invitationMatch = match;
     }
 
     const registered = await persistence.serialize(() => {
@@ -113,8 +133,7 @@ export function createCollaborativeAuthentication(
         )
         .get();
     });
-    // The saved address and its verification flag describe the local User.
-    // Only identity.verifiedPrimary reflects the current GitHub email response.
+    // Returning Users keep their saved address. Invitation verification uses the current GitHub response above.
     const email = registered?.email ?? identity.verifiedPrimary;
     if (!email) {
       return null;
@@ -184,9 +203,16 @@ export function createCollaborativeAuthentication(
     onAPIError: { errorURL: `${origin}/login` },
     hooks: {
       before: createAuthMiddleware(async ({ path }) => {
-        const continuation = flow.getStore()?.startContinuation;
-        if (path === "/sign-in/social" && continuation) {
-          await addOAuthServerContext({ operatorSetup: continuation });
+        const start = flow.getStore()?.start;
+        if (path === "/sign-in/social") {
+          if (start?.kind === "operator") {
+            await addOAuthServerContext({ operatorSetup: start.id });
+          }
+          if (start?.kind === "invitation") {
+            await addOAuthServerContext({
+              workspaceInvitation: start.invitationId,
+            });
+          }
         }
       }),
     },
@@ -196,9 +222,16 @@ export function createCollaborativeAuthentication(
           before: async (user) => {
             const requestFlow = flow.getStore();
             const continuation = requestFlow?.callbackContinuation;
-            const valid = continuation
-              ? callbackSetup(requestFlow?.browser, continuation)
-              : setup.allowsPublicSignup();
+            const invitation = requestFlow?.invitationMatch;
+            let valid: boolean;
+            if (continuation) {
+              valid =
+                callbackSetup(requestFlow?.browser, continuation) !== null;
+            } else if (invitation) {
+              valid = invitations.allowsRegistration(invitation);
+            } else {
+              valid = setup.allowsPublicSignup();
+            }
             if (!requestFlow || !user.emailVerified || !valid) {
               throw new APIError("FORBIDDEN", { code: "SIGNUP_CLOSED" });
             }
@@ -238,6 +271,12 @@ export function createCollaborativeAuthentication(
             }
             return { data: { setupContinuationId: continuation ?? null } };
           },
+          after: async (session) => {
+            const invitation = flow.getStore()?.invitationMatch;
+            if (invitation) {
+              await invitations.recordConsent(session.id, invitation);
+            }
+          },
         },
       },
     },
@@ -250,12 +289,14 @@ export function createCollaborativeAuthentication(
     });
   }
 
+  async function browserSession(headers: Headers) {
+    return headers.has("authorization") ? null : session(headers);
+  }
+
   function workspaceOperations(headers: Headers) {
     return createCollaborativeWorkspaces(db, persistence, {
       async requireUser() {
-        const proof = headers.has("authorization")
-          ? null
-          : await session(headers);
+        const proof = await browserSession(headers);
         if (!proof) {
           throw new OperationError(
             "UNAUTHORIZED",
@@ -316,13 +357,17 @@ export function createCollaborativeAuthentication(
     });
   }
 
-  function startGithub(
-    headers: Headers,
-    proof?: { id: string; purpose: OperatorProofPurpose },
-  ) {
-    const callback = proof ? `/${proof.purpose}/confirm` : "/workspaces";
-    const error = proof ? `/${proof.purpose}` : "/login";
-    return flow.run({ startContinuation: proof?.id }, () => {
+  function startGithub(headers: Headers, start: GitHubSignIn) {
+    let callback = "/workspaces";
+    let error = "/login";
+    if (start.kind === "operator") {
+      callback = `/${start.purpose}/confirm`;
+      error = `/${start.purpose}`;
+    } else if (start.kind === "invitation") {
+      callback = workspaceInvitationPath(start.invitationId);
+      error = callback;
+    }
+    return flow.run({ start }, () => {
       return auth.api.signInSocial({
         headers: authHeaders(headers),
         body: {
@@ -340,6 +385,21 @@ export function createCollaborativeAuthentication(
     setupCookieName,
     currentWorkspace,
     workspaces,
+    invitations: {
+      issue(input: unknown, headers: Headers) {
+        return invitations.issue(input, () => browserSession(headers));
+      },
+      inspect(input: unknown, headers: Headers) {
+        return invitations.inspect(input, () => browserSession(headers));
+      },
+      accept(input: unknown, headers: Headers) {
+        return invitations.accept(input, () => browserSession(headers));
+      },
+      async startSignIn(input: unknown, headers: Headers) {
+        const invitationId = await invitations.begin(input);
+        return startGithub(headers, { kind: "invitation", invitationId });
+      },
+    },
     configurePublicSignup(input: unknown, headers: Headers) {
       return persistence.transaction(async () => {
         const proof = headers.has("authorization")
@@ -411,13 +471,14 @@ export function createCollaborativeAuthentication(
         return setup.begin(purpose, input, peer);
       });
       const response = await startGithub(headers, {
+        kind: "operator",
         id: continuation.id,
         purpose,
       });
       return { response, browser: continuation.browser };
     },
     startLogin(headers: Headers) {
-      return startGithub(headers);
+      return startGithub(headers, { kind: "login" });
     },
     callback(request: Request) {
       const incoming = new URL(request.url);

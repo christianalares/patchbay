@@ -7,6 +7,7 @@ import * as connections from "./connections";
 import * as consumer from "./consumer";
 import * as identity from "./identity";
 import { status } from "./installation";
+import * as invitations from "./invitations";
 import * as management from "./management";
 import { current } from "./owner";
 import * as slackLogin from "./slack-login";
@@ -25,12 +26,14 @@ export const queryOptions = {
   accessGroups,
   connections,
   identity,
+  invitations,
   workspaces,
   management,
   installation: { status },
   owner: { current },
 };
 export type QueryInput = {
+  invitations: { inspect: Parameters<typeof invitations.inspect> };
   slackLogin: { status: Parameters<typeof slackLogin.status> };
   backup: { status: Parameters<typeof backup.status> };
   catalog: {
@@ -68,6 +71,11 @@ export type QueryInput = {
   owner: { current: Parameters<typeof current> };
 };
 export type QueryOutput = {
+  invitations: {
+    inspect: ReturnType<
+      typeof invitations.inspect
+    >["queryKey"][typeof dataTagSymbol];
+  };
   slackLogin: {
     status: ReturnType<
       typeof slackLogin.status

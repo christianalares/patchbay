@@ -1,5 +1,9 @@
+import {
+  assignableInvitationRoles,
+  workspaceRoleLabels,
+} from "@patchbay/contracts";
 import { useMutation } from "@tanstack/react-query";
-import { createFileRoute, useRouter } from "@tanstack/react-router";
+import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
 import { WorkspaceNameForm } from "../../../../components/forms/workspace-name-form";
 import { Badge } from "../../../../components/ui/badge";
 import { Button } from "../../../../components/ui/button";
@@ -16,12 +20,6 @@ import type { QueryOutput } from "../../../../queries";
 export const Route = createFileRoute("/_protected/workspaces/$workspaceId/")({
   component: Workspace,
 });
-
-const roles = {
-  owner: "Workspace Owner",
-  admin: "Workspace Admin",
-  member: "Workspace Member",
-} as const;
 
 function Workspace() {
   const { personalId, personalWorkspace, selectedWorkspace } =
@@ -65,7 +63,7 @@ function SharedWorkspace({
   return (
     <>
       <Badge className="mt-3" variant="secondary">
-        {roles[workspace.role]}
+        {workspaceRoleLabels[workspace.role]}
       </Badge>
       {workspace.role !== "member" && (
         <Card className="mt-6">
@@ -73,6 +71,15 @@ function SharedWorkspace({
             <CardTitle>Workspace settings</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
+            {assignableInvitationRoles(workspace.role).length > 0 && (
+              <Link
+                to="/workspaces/$workspaceId/invite"
+                params={{ workspaceId: workspace.id }}
+                className="inline-block text-sm font-medium underline underline-offset-4"
+              >
+                Invite member
+              </Link>
+            )}
             <WorkspaceNameForm
               key={workspace.name}
               id="rename-workspace"
