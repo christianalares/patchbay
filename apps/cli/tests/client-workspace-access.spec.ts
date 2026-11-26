@@ -107,7 +107,10 @@ test("a User can exclude and re-enable Personal for one of two authorized client
       const target = await findOnlyTool(first, own);
       await page.goto(`${origin}/workspaces`);
       const access = await openWorkspaceAccess(page, "Fixture Laptop");
-      const personal = workspaceCheckbox(access, "Personal Workspace");
+      const personal = workspaceCheckbox(
+        access,
+        "Personal Workspace (Personal)",
+      );
       await expect(personal).toBeChecked();
       await personal.click();
       await expect(personal).not.toBeChecked();
@@ -130,7 +133,10 @@ test("a User can exclude and re-enable Personal for one of two authorized client
       await app.restart();
       await page.reload();
       const restored = await openWorkspaceAccess(page, "Fixture Laptop");
-      const savedPersonal = workspaceCheckbox(restored, "Personal Workspace");
+      const savedPersonal = workspaceCheckbox(
+        restored,
+        "Personal Workspace (Personal)",
+      );
       await expect(savedPersonal).not.toBeChecked();
       await assertToolDenied(first, target);
       await savedPersonal.click();
@@ -201,9 +207,15 @@ test("per-client automatic inclusion follows new memberships and live grants", a
       ).toBeChecked();
       const manual = await openWorkspaceAccess(member, "Manual Tablet");
       const auto = workspaceCheckbox(manual, automaticInclusion);
-      const currentStudio = workspaceCheckbox(manual, "Current Studio");
-      const futureStudio = workspaceCheckbox(manual, "Future Studio");
-      const personal = workspaceCheckbox(manual, "Personal Workspace");
+      const currentStudio = workspaceCheckbox(
+        manual,
+        "Current Studio (Shared)",
+      );
+      const futureStudio = workspaceCheckbox(manual, "Future Studio (Shared)");
+      const personal = workspaceCheckbox(
+        manual,
+        "Personal Workspace (Personal)",
+      );
       await expect(auto).toBeChecked();
       await personal.click();
       await expect(personal).not.toBeChecked();
@@ -234,7 +246,7 @@ test("per-client automatic inclusion follows new memberships and live grants", a
         "Following Laptop",
       );
       await expect(
-        workspaceCheckbox(followingAfterJoin, "Future Studio"),
+        workspaceCheckbox(followingAfterJoin, "Future Studio (Shared)"),
       ).toBeChecked();
       await openWorkspaceAccess(member, "Manual Tablet");
       await expect(futureStudio).not.toBeChecked();
@@ -276,6 +288,41 @@ test("per-client automatic inclusion follows new memberships and live grants", a
       await expect(auto).toBeChecked();
       await expect(futureStudio).not.toBeChecked();
       await expect(currentStudio).toBeChecked();
+
+      await page.goto(`${origin}/workspaces`);
+      const newest = await createGrantStudio(page, "Later Studio");
+      const joined = await app.connect(
+        page,
+        newest,
+        "Later MCP",
+        "later-canary",
+      );
+      await joinGrantStudio(
+        page,
+        member,
+        app.github,
+        friend,
+        "Workspace Member",
+        origin + newest,
+      );
+      const manualAfterJoin = await openWorkspaceAccess(
+        member,
+        "Manual Tablet",
+      );
+      await expect(
+        workspaceCheckbox(manualAfterJoin, "Later Studio (Shared)"),
+      ).toBeChecked();
+      await expect(futureStudio).not.toBeChecked();
+      await expect(currentStudio).toBeChecked();
+      await expect(personal).not.toBeChecked();
+      await setFriendGrant(
+        page,
+        `${origin}${newest}/connections/${joined.connectionId}/access`,
+        true,
+      );
+      const joinedTool = await findTool(second, joined.connectionId, "search");
+      await expectSearchResult(second, joinedTool);
+
       await futureStudio.click();
       await expect(futureStudio).toBeChecked();
       await expectSearchResult(second, addedTool);
@@ -296,7 +343,10 @@ test("per-client automatic inclusion follows new memberships and live grants", a
         member,
         "Following Laptop",
       );
-      const laptopFuture = workspaceCheckbox(laptopAccess, "Future Studio");
+      const laptopFuture = workspaceCheckbox(
+        laptopAccess,
+        "Future Studio (Shared)",
+      );
       app.upstream.calls.length = 0;
       // Hold adapter preparation after the candidate tool and its arguments are validated.
       app.upstream.controls.holdDiscoverNumber = 2;
@@ -338,7 +388,10 @@ test("per-client automatic inclusion follows new memberships and live grants", a
         member,
         "Following Laptop",
       );
-      const renamedStudio = workspaceCheckbox(renamedAccess, "Renamed Studio");
+      const renamedStudio = workspaceCheckbox(
+        renamedAccess,
+        "Renamed Studio (Shared)",
+      );
       await expect(renamedStudio).not.toBeChecked();
       await assertToolDenied(first, addedTool);
       await renamedStudio.click();
@@ -359,7 +412,7 @@ test("per-client automatic inclusion follows new memberships and live grants", a
   }
 });
 
-test("a retained human authorization upgrades with existing access and request-bound settings", async ({
+test("a retained human authorization upgrades with existing access", async ({
   installation,
   page,
   browser,
@@ -381,7 +434,6 @@ test("a retained human authorization upgrades with existing access and request-b
   const registration = await personalClient(origin, "Retained Client");
   try {
     await app.claim(page);
-    const operatorPersonalId = workspaceId(new URL(page.url()).pathname);
     await app.github.intercept(memberContext);
     const studio = await createGrantStudio(page, "Retained Studio");
     const shared = await app.connect(
@@ -427,24 +479,149 @@ test("a retained human authorization upgrades with existing access and request-b
 
       await member.goto(origin + studio);
       const access = await openWorkspaceAccess(member, "Retained Client");
-      const sharedStudio = workspaceCheckbox(access, "Retained Studio");
+      const sharedStudio = workspaceCheckbox(
+        access,
+        "Retained Studio (Shared)",
+      );
       await expect(workspaceCheckbox(access, automaticInclusion)).toBeChecked();
       await expect(
-        workspaceCheckbox(access, "Personal Workspace"),
+        workspaceCheckbox(access, "Personal Workspace (Personal)"),
       ).toBeChecked();
       await expect(sharedStudio).toBeChecked();
       await expectSearchResult(mcp, personalTool);
       await expectSearchResult(mcp, sharedTool);
 
+      await sharedStudio.click();
+      await expect(sharedStudio).not.toBeChecked();
+      await assertToolDenied(mcp, sharedTool);
+      await expectSearchResult(mcp, personalTool);
+      expect(registration.callbacks).toHaveLength(1);
+    } finally {
+      await mcp.close();
+    }
+  } finally {
+    await registration.close();
+    await memberContext.close();
+    await app.close();
+  }
+});
+
+test("same-name Workspace controls retain confirmed Clients data after a failed refresh", async ({
+  installation,
+  page,
+  browser,
+}) => {
+  test.setTimeout(90_000);
+  const { url: origin } = installation;
+  const resource = `${origin}/mcp`;
+  const app = await personalInstallation(installation);
+  const memberContext = await browser.newContext();
+  const member = await memberContext.newPage();
+  const laptop = await personalClient(origin, "Collision Laptop");
+  const tablet = await personalClient(origin, "Collision Tablet");
+  try {
+    await app.claim(page);
+    const operatorPersonalId = workspaceId(new URL(page.url()).pathname);
+    await app.github.intercept(memberContext);
+    const studio = await createGrantStudio(page, "Personal Workspace");
+    const shared = await app.connect(
+      page,
+      studio,
+      "Shared MCP",
+      "shared-canary",
+    );
+    await joinGrantStudio(
+      page,
+      member,
+      app.github,
+      friend,
+      "Workspace Member",
+      origin + studio,
+    );
+    await setFriendGrant(
+      page,
+      `${origin}${studio}/connections/${shared.connectionId}/access`,
+      true,
+    );
+    await member.goto(`${origin}/workspaces`);
+    await expect(member.getByText(`@${friend.login}`)).toBeVisible();
+    const memberPersonal = new URL(member.url()).pathname;
+    const memberPersonalId = workspaceId(memberPersonal);
+    const personal = await app.connect(
+      member,
+      memberPersonal,
+      "Personal MCP",
+      "personal-canary",
+    );
+    const laptopTokens = await delegate(member, laptop, resource);
+    const tabletTokens = await delegate(member, tablet, resource);
+    const first = await connectMcp(resource, laptopTokens.access_token);
+    const second = await connectMcp(resource, tabletTokens.access_token);
+    try {
+      const personalTool = await findTool(
+        first,
+        personal.connectionId,
+        "search",
+      );
+      const sharedTool = await findTool(first, shared.connectionId, "search");
+      await member.goto(origin + studio);
+      const readingClients = member.waitForResponse(async (response) => {
+        return (
+          response.request().method() === "GET" &&
+          new URL(response.url()).pathname.startsWith("/_serverFn/") &&
+          (await response.text()).includes("Collision Laptop")
+        );
+      });
+      const row = await openWorkspaceAccess(member, "Collision Laptop");
+      const clientsPath = new URL((await readingClients).url()).pathname;
+      const own = workspaceCheckbox(row, "Personal Workspace (Personal)");
+      const group = workspaceCheckbox(row, "Personal Workspace (Shared)");
+      await expect(own).toBeChecked();
+      await expect(group).toBeChecked();
+      await expect(row.getByText("Personal", { exact: true })).toBeVisible();
+      await expect(row.getByText("Shared", { exact: true })).toBeVisible();
+
+      await member.route(`**${clientsPath}*`, (route) => route.abort("failed"));
       const mutation = member.waitForRequest((request) => {
         return (
           request.method() === "POST" &&
           new URL(request.url()).pathname.startsWith("/_serverFn/")
         );
       });
-      await sharedStudio.click();
-      await expect(sharedStudio).not.toBeChecked();
+      await group.click();
       const request = await mutation;
+      const refreshError = member.getByRole("alert").filter({
+        hasText: "Clients could not be refreshed",
+      });
+      await expect(refreshError).toBeVisible();
+      await expect(refreshError).toContainText(
+        "Showing the last loaded settings",
+      );
+      await expect(
+        member.getByRole("table", { name: "Client authorizations" }),
+      ).toBeVisible();
+      await expect(
+        row.getByRole("button", { name: "Workspace access" }),
+      ).toHaveAttribute("aria-expanded", "true");
+      await expect(own).toBeChecked();
+      await expect(group).toBeChecked();
+      await assertToolDenied(first, sharedTool);
+      await expectSearchResult(first, personalTool);
+      await expectSearchResult(second, sharedTool);
+
+      await member.unroute(`**${clientsPath}*`);
+      await refreshError.getByRole("button", { name: "Retry" }).click();
+      await expect(refreshError).toHaveCount(0);
+      await expect(group).not.toBeChecked();
+      await own.click();
+      await expect(own).not.toBeChecked();
+      await group.click();
+      await expect(group).toBeChecked();
+      await assertToolDenied(first, personalTool);
+      await expectSearchResult(first, sharedTool);
+      await expectSearchResult(second, personalTool);
+      await expectSearchResult(second, sharedTool);
+
       const payload = request.postData();
       const contentType = request.headers()["content-type"];
       if (!payload || !contentType) {
@@ -452,15 +629,10 @@ test("a retained human authorization upgrades with existing access and request-b
           "Expected the Client Workspace access mutation request.",
         );
       }
-      const memberPersonalId = workspaceId(memberPersonal);
       const sharedId = workspaceId(studio);
       expect(payload).toContain(memberPersonalId);
       expect(payload).toContain(sharedId);
       const headers = { ...app.headers, "Content-Type": contentType };
-      await assertToolDenied(mcp, sharedTool);
-      await sharedStudio.click();
-      await expect(sharedStudio).toBeChecked();
-
       const staleSession = await page.request.post(request.url(), {
         headers,
         data: payload,
@@ -476,13 +648,28 @@ test("a retained human authorization upgrades with existing access and request-b
         data: payload.replace(sharedId, operatorPersonalId),
       });
       expect(wrongWorkspace.status()).toBe(404);
-      await expectSearchResult(mcp, sharedTool);
-      expect(registration.callbacks).toHaveLength(1);
+      await expectSearchResult(first, sharedTool);
+
+      const signedOut = await member.request.post(
+        `${origin}/api/identity/logout`,
+        {
+          headers: app.headers,
+          data: {},
+        },
+      );
+      expect(signedOut.status()).toBe(200);
+      await member.evaluate(() =>
+        window.dispatchEvent(new Event("visibilitychange")),
+      );
+      await expect(member).toHaveURL(/\/login/);
+      await expect(member.getByText("Collision Laptop")).toHaveCount(0);
     } finally {
-      await mcp.close();
+      await first.close();
+      await second.close();
     }
   } finally {
-    await registration.close();
+    await laptop.close();
+    await tablet.close();
     await memberContext.close();
     await app.close();
   }

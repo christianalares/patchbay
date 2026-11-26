@@ -17,7 +17,10 @@ export const Route = createFileRoute("/_protected/clients/")({
 function Clients() {
   const { personalWorkspace } = Route.useRouteContext();
   return personalWorkspace ? (
-    <PersonalClients personalId={personalWorkspace.id} />
+    <PersonalClients
+      key={personalWorkspace.id}
+      personalId={personalWorkspace.id}
+    />
   ) : (
     <GroupClients />
   );

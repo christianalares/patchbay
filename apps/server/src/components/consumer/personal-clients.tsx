@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { workspaceAccessDenied } from "../../lib/connection-workspace";
 import { alerts } from "../../overlays";
 import { queryOptions } from "../../queries";
 import { ClientLabel } from "../dashboard/client-label";
@@ -20,7 +21,8 @@ export function PersonalClients({ personalId }: { personalId: string }) {
   const clients = useQuery(
     queryOptions.consumer.personalAuthorizations(personalId),
   );
-  const data = clients.error ? undefined : clients.data;
+  const accessDenied = workspaceAccessDenied(clients.error);
+  const data = accessDenied ? undefined : clients.data;
   return (
     <main className="min-w-0 space-y-5">
       <PageHeading
@@ -30,11 +32,21 @@ export function PersonalClients({ personalId }: { personalId: string }) {
       {clients.isPending && <LoadingRows label="Loading Clients…" />}
       {clients.error && (
         <QueryError
-          title="Clients could not be loaded"
-          message={clients.error.message}
-          onRetry={() => {
-            void clients.refetch();
-          }}
+          title={
+            data
+              ? "Clients could not be refreshed"
+              : "Clients could not be loaded"
+          }
+          message={
+            data
+              ? "Showing the last loaded settings. Retry to see any recent changes."
+              : clients.error.message
+          }
+          {...(!accessDenied && {
+            onRetry: () => {
+              void clients.refetch();
+            },
+          })}
         />
       )}
       {data && (

@@ -71,12 +71,14 @@ export function ClientWorkspaceAccess({
           </p>
         </div>
         <ul className="space-y-3">
-          {access.workspaces.map(({ id: workspaceId, name, enabled }) => {
+          {access.workspaces.map(({ id: workspaceId, name, kind, enabled }) => {
             const controlId = `${id}-${workspaceId}`;
+            const kindLabel = kind === "personal" ? "Personal" : "Shared";
             return (
               <li key={workspaceId} className="flex items-center gap-2">
                 <Checkbox
                   id={controlId}
+                  aria-label={`${name} (${kindLabel})`}
                   checked={enabled}
                   disabled={isPending}
                   onCheckedChange={(checked) => {
@@ -89,8 +91,11 @@ export function ClientWorkspaceAccess({
                     });
                   }}
                 />
-                <Label htmlFor={controlId} className="break-words">
-                  {name}
+                <Label htmlFor={controlId} className="min-w-0">
+                  <span className="min-w-0 break-words">{name}</span>
+                  <span className="shrink-0 text-muted-foreground">
+                    {kindLabel}
+                  </span>
                 </Label>
               </li>
             );

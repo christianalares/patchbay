@@ -160,7 +160,7 @@ export function createUserClientAuthorizations(
 
   function workspaceAccess(
     active: Pick<SavedAuthorization, "id"> & WorkspaceAccessDefaults,
-    workspaces: { id: string; name: string }[],
+    workspaces: { id: string; name: string; kind: "personal" | "shared" }[],
   ) {
     const selections = db
       .select({
@@ -175,10 +175,11 @@ export function createUserClientAuthorizations(
     );
     return {
       autoIncludeSharedWorkspaces: active.autoIncludeSharedWorkspaces,
-      workspaces: workspaces.map(({ id, name }) => {
+      workspaces: workspaces.map(({ id, name, kind }) => {
         return {
           id,
           name,
+          kind,
           enabled: selected.get(id) ?? includedByDefault(active, id),
         };
       }),
@@ -296,8 +297,14 @@ export function createUserClientAuthorizations(
         );
       }
       const workspaces = [
-        { id: personalId, name: personalWorkspaceName },
-        ...listSharedWorkspaces(db, userId),
+        {
+          id: personalId,
+          name: personalWorkspaceName,
+          kind: "personal" as const,
+        },
+        ...listSharedWorkspaces(db, userId).map(({ id, name }) => {
+          return { id, name, kind: "shared" as const };
+        }),
       ];
       return {
         resource,
