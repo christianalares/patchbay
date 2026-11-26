@@ -225,6 +225,13 @@
       "when": 1795718873313,
       "tag": "0031_member-connection-grants",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "6",
+      "when": 1795720533187,
+      "tag": "0032_user-client-workspace-access",
+      "breakpoints": true
     }
   ]
 }

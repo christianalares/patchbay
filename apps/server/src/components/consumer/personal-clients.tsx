@@ -14,6 +14,7 @@ import {
   TableHeader,
   TableRow,
 } from "../ui/table";
+import { ClientWorkspaceAccess } from "./client-workspace-access";
 
 export function PersonalClients({ personalId }: { personalId: string }) {
   const clients = useQuery(
@@ -68,8 +69,15 @@ export function PersonalClients({ personalId }: { personalId: string }) {
                     const authorized = item.status === "active";
                     return (
                       <TableRow key={item.id}>
-                        <TableCell>
+                        <TableCell className="whitespace-normal">
                           <ClientLabel label={item.label} />
+                          {item.workspaceAccess && (
+                            <ClientWorkspaceAccess
+                              personalId={personalId}
+                              authorizationId={item.id}
+                              access={item.workspaceAccess}
+                            />
+                          )}
                         </TableCell>
                         <TableCell>
                           <StatusBadge tone={authorized ? "success" : "muted"}>

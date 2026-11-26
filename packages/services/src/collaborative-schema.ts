@@ -3,6 +3,7 @@ import {
   check,
   index,
   integer,
+  primaryKey,
   sqliteTable,
   text,
   uniqueIndex,
@@ -246,6 +247,27 @@ export const userClientAuthorization = sqliteTable(
     createdAt: integer("created_at").notNull(),
     expiresAt: integer("expires_at").notNull(),
     revokedAt: integer("revoked_at"),
+    autoIncludeSharedWorkspaces: integer("auto_include_shared_workspaces", {
+      mode: "boolean",
+    })
+      .notNull()
+      .default(true),
   },
   (table) => [index("user_client_authorization_user").on(table.userId)],
+);
+
+export const userClientWorkspaceAccess = sqliteTable(
+  "user_client_workspace_access",
+  {
+    authorizationId: text("authorization_id")
+      .notNull()
+      .references(() => userClientAuthorization.id, { onDelete: "cascade" }),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspace.id, { onDelete: "cascade" }),
+    enabled: integer({ mode: "boolean" }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.authorizationId, table.workspaceId] }),
+  ],
 );

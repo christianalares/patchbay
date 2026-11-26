@@ -160,6 +160,17 @@ export const oauthClientIdSchema = z.strictObject({
 export const personalClientRevokeSchema = z.strictObject({
   authorizationId: z.string().regex(/^[A-Za-z0-9_-]{1,256}$/),
 });
+const clientWorkspaceAccessTarget = personalClientRevokeSchema.extend({
+  personalId: z.uuid(),
+  enabled: z.boolean(),
+});
+export const clientWorkspaceAccessSchema = z.discriminatedUnion("kind", [
+  clientWorkspaceAccessTarget.extend({
+    kind: z.literal("workspace"),
+    workspaceId: z.uuid(),
+  }),
+  clientWorkspaceAccessTarget.extend({ kind: z.literal("automatic") }),
+]);
 export const clientAuthorizationRevokeSchema =
   personalClientRevokeSchema.extend({
     id: z.uuid(),

@@ -74,6 +74,16 @@ function sharedWorkspaces(db: BetterSQLite3Database, userId: string) {
     );
 }
 
+export function listSharedWorkspaces(
+  db: BetterSQLite3Database,
+  userId: string,
+) {
+  return sharedWorkspaces(db, userId)
+    .orderBy(asc(collaborativeOrganization.name), asc(workspace.id))
+    .all()
+    .map(({ summary }) => summary);
+}
+
 function requireSharedWorkspace(
   db: BetterSQLite3Database,
   id: string,
@@ -135,10 +145,7 @@ export function createCollaborativeWorkspaces(
         if (!personal) {
           throw workspaceUnavailable();
         }
-        const rows = sharedWorkspaces(db, userId)
-          .orderBy(asc(collaborativeOrganization.name), asc(workspace.id))
-          .all();
-        const shared = rows.map(({ summary }) => summary);
+        const shared = listSharedWorkspaces(db, userId);
         return { personal, shared };
       });
     },

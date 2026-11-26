@@ -1,5 +1,7 @@
 import {
+  clientWorkspaceAccessSchema,
   personalClientRevokeSchema,
+  personalWorkspaceName,
   workspaceIdSchema,
 } from "@patchbay/contracts";
 import { OperationError } from "@patchbay/utils";
@@ -7,8 +9,15 @@ import { and, eq, isNull } from "drizzle-orm";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import type { BackupFence } from "./backup-fence.js";
 import type { createCollaborativeAuthDatabase } from "./collaborative-auth-database.js";
-import { userClientAuthorization } from "./collaborative-schema.js";
-import { githubPersonalWorkspace } from "./collaborative-workspaces.js";
+import {
+  userClientAuthorization,
+  userClientWorkspaceAccess,
+} from "./collaborative-schema.js";
+import {
+  githubPersonalWorkspace,
+  listSharedWorkspaces,
+  requireWorkspaceAccess,
+} from "./collaborative-workspaces.js";
 import type { createConsumerService } from "./consumer.js";
 import {
   consumerRecords,
@@ -25,6 +34,49 @@ type ClientConsent = Pick<
   typeof userClientAuthorization.$inferInsert,
   "id" | "userId" | "clientId" | "resource" | "label"
 > & { sessionId: string };
+type SavedAuthorization = typeof userClientAuthorization.$inferSelect;
+type WorkspaceAccessDefaults = Pick<
+  SavedAuthorization,
+  "autoIncludeSharedWorkspaces"
+> & { workspaceId: string };
+
+function includedByDefault(
+  authorization: WorkspaceAccessDefaults,
+  workspaceId: string,
+) {
+  return (
+    workspaceId === authorization.workspaceId ||
+    authorization.autoIncludeSharedWorkspaces
+  );
+}
+
+export function userClientIncludesWorkspace(
+  db: BetterSQLite3Database,
+  authorization: Pick<SavedAuthorization, "id"> & WorkspaceAccessDefaults,
+  workspaceId: string | null,
+) {
+  if (!workspaceId) {
+    return false;
+  }
+  const selection = db
+    .select({ enabled: userClientWorkspaceAccess.enabled })
+    .from(userClientWorkspaceAccess)
+    .where(
+      and(
+        eq(userClientWorkspaceAccess.authorizationId, authorization.id),
+        eq(userClientWorkspaceAccess.workspaceId, workspaceId),
+      ),
+    )
+    .get();
+  return selection?.enabled ?? includedByDefault(authorization, workspaceId);
+}
+
+function clientAuthorizationUnavailable() {
+  return new OperationError(
+    "CLIENT_AUTHORIZATION_UNAVAILABLE",
+    "This Client Authorization is unavailable.",
+  );
+}
 
 export function createUserClientAuthorizations(
   db: BetterSQLite3Database,
@@ -104,6 +156,57 @@ export function createUserClientAuthorizations(
       .from(userClientAuthorization)
       .where(eq(userClientAuthorization.epoch, epoch))
       .all();
+  }
+
+  function workspaceAccess(
+    active: SavedAuthorization & { workspaceId: string },
+    workspaces: { id: string; name: string }[],
+  ) {
+    const selections = db
+      .select({
+        workspaceId: userClientWorkspaceAccess.workspaceId,
+        enabled: userClientWorkspaceAccess.enabled,
+      })
+      .from(userClientWorkspaceAccess)
+      .where(eq(userClientWorkspaceAccess.authorizationId, active.id))
+      .all();
+    const selected = new Map(
+      selections.map(({ workspaceId, enabled }) => [workspaceId, enabled]),
+    );
+    return {
+      autoIncludeSharedWorkspaces: active.autoIncludeSharedWorkspaces,
+      workspaces: workspaces.map((workspace) => {
+        return {
+          ...workspace,
+          enabled:
+            selected.get(workspace.id) ??
+            includedByDefault(active, workspace.id),
+        };
+      }),
+    };
+  }
+
+  function setAutomaticInclusion(active: SavedAuthorization, enabled: boolean) {
+    if (enabled === active.autoIncludeSharedWorkspaces) {
+      return;
+    }
+    db.transaction(() => {
+      // Freeze the current selection before changing the default for new joins.
+      for (const { id } of listSharedWorkspaces(db, active.userId)) {
+        db.insert(userClientWorkspaceAccess)
+          .values({
+            authorizationId: active.id,
+            workspaceId: id,
+            enabled: active.autoIncludeSharedWorkspaces,
+          })
+          .onConflictDoNothing()
+          .run();
+      }
+      db.update(userClientAuthorization)
+        .set({ autoIncludeSharedWorkspaces: enabled })
+        .where(eq(userClientAuthorization.id, active.id))
+        .run();
+    });
   }
 
   function revoke(id: string) {
@@ -193,6 +296,10 @@ export function createUserClientAuthorizations(
           "Configure the consumer issuer first.",
         );
       }
+      const workspaces = [
+        { id: personalId, name: personalWorkspaceName },
+        ...listSharedWorkspaces(db, userId),
+      ];
       return {
         resource,
         items: db
@@ -206,25 +313,61 @@ export function createUserClientAuthorizations(
           )
           .orderBy(userClientAuthorization.createdAt)
           .all()
-          .map((saved) => ({
-            id: saved.id,
-            label: saved.label,
-            status: binding(saved.id)
-              ? ("active" as const)
-              : ("inactive" as const),
-            createdAt: new Date(saved.createdAt).toISOString(),
-          })),
+          .map((saved) => {
+            const active = binding(saved.id);
+            return {
+              id: saved.id,
+              label: saved.label,
+              status: active ? ("active" as const) : ("inactive" as const),
+              createdAt: new Date(saved.createdAt).toISOString(),
+              workspaceAccess: active
+                ? workspaceAccess(active, workspaces)
+                : null,
+            };
+          }),
       };
+    },
+    setWorkspaceAccess(authority: UserClientAuthority, input: unknown) {
+      return consumer.coordinator.run(() => {
+        authority.assert();
+        const change = clientWorkspaceAccessSchema.parse(input);
+        const { authorizationId, personalId, enabled } = change;
+        if (personalId !== authority.personalId) {
+          throw new OperationError(
+            "UNAUTHORIZED",
+            "Your GitHub session changed. Sign in again to manage your Clients.",
+          );
+        }
+        const active = binding(authorizationId);
+        if (active?.userId !== authority.userId) {
+          throw clientAuthorizationUnavailable();
+        }
+        assertWritable();
+        if (change.kind === "automatic") {
+          setAutomaticInclusion(active, enabled);
+          return { saved: true };
+        }
+        const { workspaceId } = change;
+        requireWorkspaceAccess(db, workspaceId, authority.userId, "read");
+        db.insert(userClientWorkspaceAccess)
+          .values({ authorizationId, workspaceId, enabled })
+          .onConflictDoUpdate({
+            target: [
+              userClientWorkspaceAccess.authorizationId,
+              userClientWorkspaceAccess.workspaceId,
+            ],
+            set: { enabled },
+          })
+          .run();
+        return { saved: true };
+      });
     },
     revokeAuthorization(authority: UserClientAuthority, input: unknown) {
       return consumer.coordinator.run(() => {
         authority.assert();
         const { authorizationId } = personalClientRevokeSchema.parse(input);
         if (lookup(authorizationId)?.userId !== authority.userId) {
-          throw new OperationError(
-            "CLIENT_AUTHORIZATION_UNAVAILABLE",
-            "This Client Authorization is unavailable.",
-          );
+          throw clientAuthorizationUnavailable();
         }
         revoke(authorizationId);
         return { revoked: true };

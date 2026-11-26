@@ -1,4 +1,5 @@
 import {
+  type clientWorkspaceAccessSchema,
   type oauthClientIdSchema,
   oauthClientReceiptSchema,
   type oauthClientRegistrationSchema,
@@ -72,6 +73,23 @@ export function revokePersonalAuthorization(personalId: string) {
       return unwrapRequestResult(result);
     },
     onSuccess: (_data, _input, _result, context) => {
+      return context.client.invalidateQueries(
+        queryOptions.consumer.personalAuthorizations(personalId),
+      );
+    },
+  });
+}
+
+export function setClientWorkspaceAccess() {
+  return mutationOptions({
+    mutationFn: async (input: typeof clientWorkspaceAccessSchema._input) => {
+      const result = await serverFns.consumer.setClientWorkspaceAccess({
+        data: input,
+        headers: { "X-Patchbay-Request": "1" },
+      });
+      return unwrapRequestResult(result);
+    },
+    onSuccess: (_data, { personalId }, _result, context) => {
       return context.client.invalidateQueries(
         queryOptions.consumer.personalAuthorizations(personalId),
       );

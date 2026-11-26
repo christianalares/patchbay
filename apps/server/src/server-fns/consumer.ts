@@ -1,4 +1,5 @@
 import {
+  clientWorkspaceAccessSchema,
   oauthClientIdSchema,
   personalClientRevokeSchema,
   workspaceIdSchema,
@@ -46,6 +47,18 @@ export const personalAuthorizations = createServerFn({ method: "GET" })
       const { clients, identity } = userClients(context);
       const authority = await identity.clientAuthority(getRequest().headers);
       return clients.authorizations(authority, data);
+    });
+  });
+
+export const setClientWorkspaceAccess = createServerFn({ method: "POST" })
+  .validator(clientWorkspaceAccessSchema)
+  .handler(({ context, data }) => {
+    return result(async () => {
+      const { headers } = getRequest();
+      assertCollaborativeMutation(headers, context.origin);
+      const { clients, identity } = userClients(context);
+      const authority = await identity.clientAuthority(headers);
+      return clients.setWorkspaceAccess(authority, data);
     });
   });
 

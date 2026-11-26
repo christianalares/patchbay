@@ -57,7 +57,10 @@ import {
   savedToolPolicy,
 } from "./tool-policy.js";
 import { prepareOpenapi, validateToolValue } from "./tool-preparation.js";
-import type { createUserClientAuthorizations } from "./user-client-authorizations.js";
+import {
+  type createUserClientAuthorizations,
+  userClientIncludesWorkspace,
+} from "./user-client-authorizations.js";
 import { assertWorkspaceConnectionNetwork } from "./workspace-connection-network.js";
 
 export type ConsumerToolAuthority = {
@@ -166,7 +169,11 @@ export function createConsumerToolService(
         ),
       )
       .get();
-    if (!saved) {
+    if (
+      !saved ||
+      ("workspaceId" in authorization &&
+        !userClientIncludesWorkspace(db, authorization, saved.workspaceId))
+    ) {
       throw toolUnavailable();
     }
     const tool = toolId

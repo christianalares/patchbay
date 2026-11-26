@@ -22,6 +22,7 @@ import {
   catalogSourceWriteSchema,
   catalogUpdateFormSchema,
   clientAuthorizationRevokeSchema,
+  clientWorkspaceAccessSchema,
   connectionAccessMatrixSchema,
   connectionConsolidateFormSchema,
   connectionConsolidateSchema,
@@ -155,6 +156,7 @@ export const inputValidators = {
     register: oauthClientRegistrationSchema,
     removeRegistration: oauthClientIdSchema,
     personalAuthorizations: workspaceIdSchema,
+    setClientWorkspaceAccess: clientWorkspaceAccessSchema,
     revokePersonalAuthorization: personalClientRevokeSchema,
   },
   accessGroups: {
