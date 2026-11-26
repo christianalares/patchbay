@@ -1,22 +1,18 @@
 import type { HttpBindings } from "@hono/node-server";
 import { getConnInfo } from "@hono/node-server/conninfo";
 import { githubAuthorizationSchema } from "@patchbay/contracts";
-import type { Installation } from "@patchbay/services";
+import type { CollaborativeAuthentication } from "@patchbay/services";
 import { OperationError, tryCatch } from "@patchbay/utils";
 import { Hono } from "hono";
-import { parse, serialize } from "hono/utils/cookie";
-import type { CollaborativeConfiguration } from "./configuration.js";
+import { serialize } from "hono/utils/cookie";
 
 export function createCollaborativeAdapter(
-  installation: Installation,
-  config: CollaborativeConfiguration,
+  identity: CollaborativeAuthentication,
+  configuredOrigin: string,
 ) {
-  const origin = new URL(config.origin);
+  const origin = new URL(configuredOrigin);
   const secure = origin.protocol === "https:";
-  const identity = installation.authenticateCollaborative(config);
-  const cookieName = secure
-    ? "__Host-patchbay-operator-setup"
-    : "patchbay-operator-setup";
+  const { setupCookieName } = identity;
   const cookieOptions = {
     httpOnly: true,
     sameSite: "Lax",
@@ -24,10 +20,6 @@ export function createCollaborativeAdapter(
     path: "/",
   } as const;
   const app = new Hono<{ Bindings: HttpBindings }>();
-
-  function browser(headers: Headers) {
-    return parse(headers.get("cookie") ?? "", cookieName)[cookieName];
-  }
 
   function assertMutation(headers: Headers) {
     if (
@@ -43,17 +35,6 @@ export function createCollaborativeAdapter(
         "Submit this request from the configured dashboard origin.",
       );
     }
-  }
-
-  function authHeaders(headers: Headers) {
-    const sanitized = new Headers();
-    for (const name of ["cookie", "origin", "user-agent"]) {
-      const value = headers.get(name);
-      if (value !== null) {
-        sanitized.set(name, value);
-      }
-    }
-    return sanitized;
   }
 
   function cookies(response: Response) {
@@ -78,7 +59,10 @@ export function createCollaborativeAdapter(
     if (setupBrowser) {
       headers.append(
         "Set-Cookie",
-        serialize(cookieName, setupBrowser, { ...cookieOptions, maxAge: 900 }),
+        serialize(setupCookieName, setupBrowser, {
+          ...cookieOptions,
+          maxAge: 900,
+        }),
       );
     }
     return Response.json(redirect, { headers });
@@ -98,30 +82,16 @@ export function createCollaborativeAdapter(
   app.post("/api/identity/setup", async (c) => {
     const input = await mutationInput(c.req.raw);
     const peer = getConnInfo(c).remote.address ?? "unknown";
-    const started = await identity.startSetup(
-      input,
-      authHeaders(c.req.raw.headers),
-      peer,
-    );
+    const started = await identity.startSetup(input, c.req.raw.headers, peer);
     return authorization(started.response, started.browser);
   });
   app.post("/api/identity/login", async (c) => {
     assertMutation(c.req.raw.headers);
-    const response = await identity.startLogin(authHeaders(c.req.raw.headers));
+    const response = await identity.startLogin(c.req.raw.headers);
     return authorization(response);
   });
   app.get("/api/auth/callback/github", async (c) => {
-    const incoming = new URL(c.req.url);
-    const request = new Request(
-      `${origin.origin}/api/auth/callback/github${incoming.search}`,
-      {
-        headers: authHeaders(c.req.raw.headers),
-      },
-    );
-    const response = await identity.callback(
-      request,
-      browser(c.req.raw.headers),
-    );
+    const response = await identity.callback(c.req.raw);
     const location = response.headers.get("location");
     const destination =
       location && URL.canParse(location, origin)
@@ -152,20 +122,16 @@ export function createCollaborativeAdapter(
   });
   app.post("/api/identity/confirm-operator", async (c) => {
     const input = await mutationInput(c.req.raw);
-    await identity.confirm(
-      input,
-      authHeaders(c.req.raw.headers),
-      browser(c.req.raw.headers),
-    );
+    await identity.confirm(input, c.req.raw.headers);
     c.header(
       "Set-Cookie",
-      serialize(cookieName, "", { ...cookieOptions, maxAge: 0 }),
+      serialize(setupCookieName, "", { ...cookieOptions, maxAge: 0 }),
     );
     return c.json({ success: true });
   });
   app.post("/api/identity/logout", async (c) => {
     assertMutation(c.req.raw.headers);
-    const response = await identity.logout(authHeaders(c.req.raw.headers));
+    const response = await identity.logout(c.req.raw.headers);
     if (!response.ok) {
       throw new OperationError(
         "AUTH_UNAVAILABLE",
@@ -176,19 +142,10 @@ export function createCollaborativeAdapter(
     const headers = cookies(response);
     headers.append(
       "Set-Cookie",
-      serialize(cookieName, "", { ...cookieOptions, maxAge: 0 }),
+      serialize(setupCookieName, "", { ...cookieOptions, maxAge: 0 }),
     );
     return Response.json({ success: true }, { headers });
   });
 
-  return {
-    // Route registrations retain the outer Hono error and body-limit handlers.
-    app,
-    readWorkspace(headers: Headers) {
-      return identity.currentWorkspace(authHeaders(headers));
-    },
-    readConfirmation(headers: Headers) {
-      return identity.readConfirmation(authHeaders(headers), browser(headers));
-    },
-  };
+  return app;
 }

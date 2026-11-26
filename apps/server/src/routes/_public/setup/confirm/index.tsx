@@ -1,24 +1,39 @@
+import { tryCatch } from "@patchbay/utils";
 import { useMutation } from "@tanstack/react-query";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { Button } from "../../../../components/ui/button";
 import { Card, CardContent } from "../../../../components/ui/card";
 import { FieldError } from "../../../../components/ui/field";
 import { mutationOptions } from "../../../../mutations";
-import { serverFns } from "../../../../server-fns";
+import { queryOptions } from "../../../../queries";
 
 export const Route = createFileRoute("/_public/setup/confirm/")({
-  loader: async () => {
-    const account = await serverFns.identity.operatorConfirmation();
-    if (!account) {
+  beforeLoad: async ({ context }) => {
+    const query = queryOptions.identity.operatorConfirmation();
+    const [error, account] = await tryCatch(() => {
+      return context.queryClient.fetchQuery(query);
+    });
+    if (error || !account) {
+      context.queryClient.removeQueries(query);
+      if (error) {
+        throw error;
+      }
       throw redirect({ to: "/setup" });
     }
-    return account;
+    return { account };
+  },
+  errorComponent: () => {
+    return (
+      <p role="alert">
+        Setup confirmation could not be loaded. Reload to try again.
+      </p>
+    );
   },
   component: OperatorConfirmation,
 });
 
 function OperatorConfirmation() {
-  const account = Route.useLoaderData();
+  const { account } = Route.useRouteContext();
   const confirmMutation = useMutation(
     mutationOptions.identity.confirmOperator(),
   );

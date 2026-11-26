@@ -4,8 +4,11 @@ import {
   type operatorConfirmationInputSchema,
   type operatorSetupSchema,
 } from "@patchbay/contracts";
+import { tryCatch } from "@patchbay/utils";
 import { mutationOptions } from "@tanstack/react-query";
 import { z } from "zod";
+import { clearProtectedQueries } from "../lib/protected-cache";
+import { queryOptions } from "../queries";
 
 async function post(
   operation: "setup" | "login" | "confirm-operator" | "logout",
@@ -17,16 +20,25 @@ async function post(
     headers: { "Content-Type": "application/json", "X-Patchbay-Request": "1" },
     body: JSON.stringify(input),
   });
-  const body: unknown = await response.json();
   if (!response.ok) {
-    const failure = failureSchema.safeParse(body);
+    const [parseError, body] = await tryCatch(
+      (): Promise<unknown> => response.json(),
+    );
+    if (!parseError) {
+      const failure = failureSchema.safeParse(body);
+      if (failure.success) {
+        throw new Error(failure.data.error.message);
+      }
+    }
+
     throw new Error(
-      failure.success
-        ? failure.data.error.message
-        : "The request could not be completed. Try again.",
+      response.status === 413
+        ? "The request is too large. Check the information entered and try again."
+        : "The request could not be completed. Check your connection and try again.",
     );
   }
 
+  const body: unknown = await response.json();
   return body;
 }
 
@@ -57,6 +69,11 @@ export function confirmOperator() {
       const body = await post("confirm-operator", input);
       return completed.parse(body);
     },
+    onSuccess: (_data, _input, _result, context) => {
+      context.client.removeQueries(
+        queryOptions.identity.operatorConfirmation(),
+      );
+    },
   });
 }
 
@@ -65,6 +82,9 @@ export function logout() {
     mutationFn: async () => {
       const body = await post("logout");
       return completed.parse(body);
+    },
+    onSuccess: (_data, _input, _result, context) => {
+      clearProtectedQueries(context.client);
     },
   });
 }

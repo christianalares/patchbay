@@ -130,21 +130,26 @@ export function createOperatorSetup(
       return { publicSignup };
     },
     validContinuation,
-    issue() {
+    async issue(deliver: (code: string) => Promise<void>) {
+      assertSetupRequired();
       const code = `pb_operator_setup_${randomBytes(32).toString("base64url")}`;
+      // The stopped CLI holds the installation lock through delivery and commit.
+      await deliver(code);
+
       const expiresAt = Date.now() + 15 * 60 * 1000;
+      const proof = { digest: digest("code", code), expiresAt, generation: 0 };
       db.transaction((tx) => {
         assertSetupRequired();
         tx.delete(operatorSetupContinuation).run();
         tx.insert(operatorSetupProof)
-          .values({ digest: digest("code", code), expiresAt, generation: 0 })
+          .values(proof)
           .onConflictDoUpdate({
             target: operatorSetupProof.singleton,
-            set: { digest: digest("code", code), expiresAt, generation: 0 },
+            set: proof,
           })
           .run();
       });
-      return { code, expiresAt: new Date(expiresAt).toISOString() };
+      return { expiresAt: new Date(expiresAt).toISOString() };
     },
     begin(input: unknown, peer: string) {
       assertSetupRequired();

@@ -10,6 +10,7 @@ type GitHubPerson = {
   login: string;
   email: string;
   verified?: boolean;
+  emailFailure?: "network" | "json";
 };
 
 export const operator = {
@@ -39,14 +40,14 @@ export async function githubFixture(origin: string) {
       const query = url.searchParams;
       const state = query.get("state");
       const challenge = query.get("code_challenge");
+      const scopes = (query.get("scope") ?? "").split(/[ ,]+/).sort();
       if (
         !state ||
         !challenge ||
         query.get("code_challenge_method") !== "S256" ||
         query.get("client_id") !== clientId ||
         query.get("redirect_uri") !== callback ||
-        !query.get("scope")?.includes("user:email") ||
-        !query.get("scope")?.includes("read:user")
+        scopes.join(",") !== "read:user,user:email"
       ) {
         response.writeHead(400).end();
         return;
@@ -113,6 +114,14 @@ export async function githubFixture(origin: string) {
     }
 
     if (url.pathname === "/user/emails") {
+      if (account.emailFailure === "network") {
+        response.destroy();
+        return;
+      }
+      if (account.emailFailure === "json") {
+        response.end("malformed GitHub email response");
+        return;
+      }
       response.end(
         JSON.stringify([
           { email: "secondary@example.test", verified: true, primary: false },

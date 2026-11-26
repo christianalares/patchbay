@@ -5,13 +5,19 @@ import {
   personalWorkspaceSchema,
 } from "@patchbay/contracts";
 import { OperationError } from "@patchbay/utils";
-import { betterAuth, type GithubProfile } from "better-auth";
+import {
+  betterAuth,
+  type OAuth2Tokens,
+  type OAuthAccountKeyContext,
+} from "better-auth";
 import {
   APIError,
   addOAuthServerContext,
   createAuthMiddleware,
   getOAuthState,
 } from "better-auth/api";
+import { parseCookies } from "better-auth/cookies";
+import { github } from "better-auth/social-providers";
 import { and, eq } from "drizzle-orm";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import { createCollaborativeAuthDatabase } from "./collaborative-auth-database.js";
@@ -32,6 +38,10 @@ export function createCollaborativeAuthentication(
   config: { origin: string; clientId: string; clientSecret: string },
 ) {
   const { origin, clientId, clientSecret } = config;
+  const secureCookies = new URL(origin).protocol === "https:";
+  const setupCookieName = secureCookies
+    ? "__Host-patchbay-operator-setup"
+    : "patchbay-operator-setup";
   const secret = Buffer.from(
     hkdfSync(
       "sha256",
@@ -54,6 +64,74 @@ export function createCollaborativeAuthentication(
       : null;
   }
 
+  function setupBrowser(headers: Headers) {
+    return parseCookies(headers.get("cookie") ?? "").get(setupCookieName);
+  }
+
+  async function getUserInfo(tokens: OAuth2Tokens) {
+    const requestFlow = flow.getStore();
+    const state = await getOAuthState();
+    const continuation = state?.serverContext?.operatorSetup;
+    if (!requestFlow || !tokens.accessToken) {
+      return null;
+    }
+    if (continuation !== undefined) {
+      const checked = callbackSetup(requestFlow.browser, continuation);
+      if (!checked) {
+        return null;
+      }
+      requestFlow.callbackContinuation = checked;
+    }
+
+    const identity = await readGitHubIdentity(tokens.accessToken);
+    if (!identity) {
+      return null;
+    }
+
+    const registered = await persistence.serialize(() => {
+      return db
+        .select({
+          email: collaborativeUser.email,
+          emailVerified: collaborativeUser.emailVerified,
+        })
+        .from(collaborativeAccount)
+        .innerJoin(
+          collaborativeUser,
+          eq(collaborativeAccount.userId, collaborativeUser.id),
+        )
+        .where(
+          and(
+            eq(collaborativeAccount.providerId, "github"),
+            eq(collaborativeAccount.accountId, identity.id),
+          ),
+        )
+        .get();
+    });
+    // The saved address and its verification flag describe the local User.
+    // Only identity.verifiedPrimary reflects the current GitHub email response.
+    const email = registered?.email ?? identity.verifiedPrimary;
+    if (!email) {
+      return null;
+    }
+
+    return {
+      user: {
+        name: identity.login,
+        email,
+        emailVerified:
+          registered?.emailVerified ?? identity.verifiedPrimary !== undefined,
+      },
+      data: { id: identity.id },
+    };
+  }
+
+  const provider = {
+    ...github({ clientId, clientSecret, overrideUserInfoOnSignIn: true }),
+    accountSubject({ profile }: OAuthAccountKeyContext<{ id: string }>) {
+      return profile.id;
+    },
+    getUserInfo,
+  };
   const auth = betterAuth({
     appName: "Patchbay",
     baseURL: origin,
@@ -61,61 +139,18 @@ export function createCollaborativeAuthentication(
     secret,
     trustedOrigins: [origin],
     database: persistence.adapter,
-    socialProviders: {
-      github: {
-        clientId,
-        clientSecret,
-        overrideUserInfoOnSignIn: true,
-        async getUserInfo(tokens) {
-          const requestFlow = flow.getStore();
-          const state = await getOAuthState();
-          const continuation = state?.serverContext?.operatorSetup;
-          if (!requestFlow || !tokens.accessToken) {
-            return null;
-          }
-          if (continuation !== undefined) {
-            const checked = callbackSetup(requestFlow.browser, continuation);
-            if (!checked) {
-              return null;
-            }
-            requestFlow.callbackContinuation = checked;
-          }
-
-          const identity = await readGitHubIdentity(tokens.accessToken);
-          if (!identity) {
-            return null;
-          }
-
-          const registered = await persistence.serialize(() => {
-            return db
-              .select({ email: collaborativeUser.email })
-              .from(collaborativeAccount)
-              .innerJoin(
-                collaborativeUser,
-                eq(collaborativeAccount.userId, collaborativeUser.id),
-              )
-              .where(
-                and(
-                  eq(collaborativeAccount.providerId, "github"),
-                  eq(collaborativeAccount.accountId, identity.id),
-                ),
-              )
-              .get();
-          });
-          const email = registered?.email ?? identity.verifiedPrimary;
-          if (!email) {
-            return null;
-          }
-
+    plugins: [
+      {
+        id: "patchbay-github-identity",
+        init(context) {
           return {
-            user: { name: identity.login, email, emailVerified: true },
-            // Better Auth 1.7.12 only reads the profile ID for the GitHub
-            // subject. Its GithubProfile type includes unrelated REST fields.
-            data: { id: identity.id, login: identity.login } as GithubProfile,
+            context: {
+              socialProviders: [...context.socialProviders, provider],
+            },
           };
         },
       },
-    },
+    ],
     account: {
       accountLinking: { enabled: false, disableImplicitLinking: true },
       updateAccountOnSignIn: false,
@@ -132,7 +167,7 @@ export function createCollaborativeAuthentication(
     },
     advanced: {
       cookiePrefix: "patchbay-identity",
-      useSecureCookies: new URL(origin).protocol === "https:",
+      useSecureCookies: secureCookies,
       trustedProxyHeaders: false,
       ipAddress: { disableIpTracking: true },
       defaultCookieAttributes: { httpOnly: true, sameSite: "lax", path: "/" },
@@ -203,7 +238,7 @@ export function createCollaborativeAuthentication(
 
   function session(headers: Headers) {
     return auth.api.getSession({
-      headers,
+      headers: authHeaders(headers),
       query: { disableCookieCache: true, disableRefresh: true },
     });
   }
@@ -236,7 +271,7 @@ export function createCollaborativeAuthentication(
     const error = continuation ? "/setup" : "/login";
     return flow.run({ startContinuation: continuation }, () => {
       return auth.api.signInSocial({
-        headers,
+        headers: authHeaders(headers),
         body: {
           provider: "github",
           callbackURL: `${origin}${callback}`,
@@ -249,14 +284,15 @@ export function createCollaborativeAuthentication(
   }
 
   return {
+    setupCookieName,
     currentWorkspace,
-    async readConfirmation(headers: Headers, browser: string | undefined) {
+    async readConfirmation(headers: Headers) {
       const proof = await session(headers);
       if (!proof) {
         return null;
       }
       const githubAccountId = setup.pendingAccount(
-        browser,
+        setupBrowser(headers),
         proof.session.id,
         proof.user.id,
       );
@@ -268,11 +304,7 @@ export function createCollaborativeAuthentication(
           })
         : null;
     },
-    async confirm(
-      input: unknown,
-      headers: Headers,
-      browser: string | undefined,
-    ) {
+    async confirm(input: unknown, headers: Headers) {
       const proof = await session(headers);
       if (!proof) {
         throw new OperationError(
@@ -280,25 +312,56 @@ export function createCollaborativeAuthentication(
           "Sign in with GitHub to continue.",
         );
       }
-      await persistence.serialize(() =>
-        setup.confirm(input, browser, proof.session.id, proof.user.id),
-      );
+      await persistence.serialize(() => {
+        return setup.confirm(
+          input,
+          setupBrowser(headers),
+          proof.session.id,
+          proof.user.id,
+        );
+      });
     },
     async startSetup(input: unknown, headers: Headers, peer: string) {
-      const continuation = await persistence.serialize(() =>
-        setup.begin(input, peer),
-      );
+      const continuation = await persistence.serialize(() => {
+        return setup.begin(input, peer);
+      });
       const response = await startGithub(headers, continuation.id);
       return { response, browser: continuation.browser };
     },
     startLogin(headers: Headers) {
       return startGithub(headers);
     },
-    callback(request: Request, browser: string | undefined) {
-      return flow.run({ browser }, () => auth.handler(request));
+    callback(request: Request) {
+      const incoming = new URL(request.url);
+      const callback = new Request(
+        `${origin}/api/auth/callback/github${incoming.search}`,
+        {
+          headers: authHeaders(request.headers),
+        },
+      );
+      const browser = setupBrowser(request.headers);
+      return flow.run({ browser }, () => auth.handler(callback));
     },
     logout(headers: Headers) {
-      return auth.api.signOut({ headers, asResponse: true });
+      return auth.api.signOut({
+        headers: authHeaders(headers),
+        asResponse: true,
+      });
     },
   };
 }
+
+function authHeaders(headers: Headers) {
+  const sanitized = new Headers();
+  for (const name of ["cookie", "origin", "user-agent"]) {
+    const value = headers.get(name);
+    if (value !== null) {
+      sanitized.set(name, value);
+    }
+  }
+  return sanitized;
+}
+
+export type CollaborativeAuthentication = ReturnType<
+  typeof createCollaborativeAuthentication
+>;

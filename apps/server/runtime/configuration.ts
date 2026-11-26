@@ -41,7 +41,3 @@ export function readCollaborativeConfiguration(
 
   return { origin: origin.origin, clientId, clientSecret };
 }
-
-export type CollaborativeConfiguration = ReturnType<
-  typeof readCollaborativeConfiguration
->;

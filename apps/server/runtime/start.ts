@@ -63,13 +63,13 @@ async function start() {
       default: typeof import("@tanstack/react-start/server-entry").default;
     } = await import(entryUrl.href);
     const ownerAuth = createOwnerAdapter(installation, config.origin);
-    const collaborative = collaborativeConfig
-      ? createCollaborativeAdapter(installation, collaborativeConfig)
+    const collaborativeAuth = collaborativeConfig
+      ? installation.authenticateCollaborative(collaborativeConfig)
       : null;
-    const consumer = collaborative
+    const consumer = collaborativeAuth
       ? null
       : createConsumerAdapter(installation, config, ownerAuth);
-    const publicConsumer = collaborative
+    const publicConsumer = collaborativeAuth
       ? null
       : createPublicConsumer(installation, config);
     if (config.devConsumerOAuth) {
@@ -96,8 +96,8 @@ async function start() {
       return entry.fetch(c.req.raw, {
         context: {
           installation,
-          collaborative,
-          origin: collaborative
+          collaborativeAuth,
+          origin: collaborativeAuth
             ? config.origin
             : ownerAuth.requestOrigin(c.req.raw.headers),
           consumerOrigin: config.origin,
@@ -121,7 +121,7 @@ async function start() {
       }),
     );
 
-    if (collaborative) {
+    if (collaborativeAuth) {
       app.use(async (c, next) => {
         ownerAuth.assertCanonicalHost(
           c.req.raw.headers,
@@ -134,7 +134,10 @@ async function start() {
         }
       });
       app.use(bodyLimit({ maxSize: 16_384 }));
-      app.route("/", collaborative.app);
+      app.route(
+        "/",
+        createCollaborativeAdapter(collaborativeAuth, config.origin),
+      );
       app.route("/", publicDashboard);
       app.all("*", (c) => {
         const path = c.req.path.replace(/\/$/, "") || "/";
@@ -1058,7 +1061,7 @@ async function start() {
       );
       return c.json(result);
     });
-    if (!collaborative) {
+    if (!collaborativeAuth) {
       app.route("/", publicDashboard);
       app.all("*", dashboard);
     }

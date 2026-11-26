@@ -18,7 +18,6 @@ import { OwnerRequestError } from "../../lib/owner-client";
 import { clearProtectedQueries } from "../../lib/protected-cache";
 import { mutationOptions } from "../../mutations";
 import { queryOptions } from "../../queries";
-import { serverFns } from "../../server-fns";
 
 export const Route = createFileRoute("/_protected")({
   beforeLoad: async ({ context, location }) => {
@@ -26,9 +25,16 @@ export const Route = createFileRoute("/_protected")({
       queryOptions.installation.status(),
     );
     if (status.mode === "collaborative") {
-      const workspace = await serverFns.identity.workspace();
-      if (!workspace) {
+      const [error, workspace] = await tryCatch(() => {
+        return context.queryClient.fetchQuery(
+          queryOptions.identity.workspace(),
+        );
+      });
+      if (error || !workspace) {
         clearProtectedQueries(context.queryClient);
+        if (error) {
+          throw error;
+        }
         throw redirect({ to: "/login" });
       }
       return { workspace };

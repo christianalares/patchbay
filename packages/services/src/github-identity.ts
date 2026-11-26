@@ -33,25 +33,25 @@ async function githubJson(path: "/user" | "/user/emails", accessToken: string) {
 }
 
 export async function readGitHubIdentity(accessToken: string) {
-  const [error, responses] = await tryCatch(() =>
-    Promise.all([
-      githubJson("/user", accessToken),
-      githubJson("/user/emails", accessToken),
-    ]),
-  );
-  if (error) {
+  const [[profileError, profileResponse], [emailError, emailResponse]] =
+    await Promise.all([
+      tryCatch(() => githubJson("/user", accessToken)),
+      tryCatch(() => githubJson("/user/emails", accessToken)),
+    ]);
+  if (profileError) {
     return null;
   }
 
-  const profile = profileSchema.safeParse(responses[0]);
+  const profile = profileSchema.safeParse(profileResponse);
   if (!profile.success) {
     return null;
   }
 
-  const emails = emailsSchema.safeParse(responses[1]);
-  const primary = emails.success
-    ? emails.data.find((email) => email.primary && email.verified)
-    : undefined;
+  const emails = emailsSchema.safeParse(emailResponse);
+  const primary =
+    !emailError && emails.success
+      ? emails.data.find((email) => email.primary && email.verified)
+      : undefined;
   return {
     id: String(profile.data.id),
     login: profile.data.login,

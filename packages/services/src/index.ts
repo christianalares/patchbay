@@ -384,6 +384,7 @@ export {
   exportStoppedInstallation,
   maxBackupBytes,
 } from "./backup.js";
+export type { CollaborativeAuthentication } from "./collaborative-auth.js";
 export { invalidCredentials, OwnerFailure } from "./owner.js";
 export type { OwnerAuthentication } from "./owner-auth.js";
 export { restoreInstallation } from "./restore.js";

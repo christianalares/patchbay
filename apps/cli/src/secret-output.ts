@@ -1,5 +1,14 @@
-import { open, unlink } from "node:fs/promises";
+import { type FileHandle, open, unlink } from "node:fs/promises";
 import { OperationError, tryCatch } from "@patchbay/utils";
+
+export function openPrivateOutput(path: string | undefined) {
+  return path ? open(path, "wx", 0o600) : undefined;
+}
+
+export async function writePrivateFile(file: FileHandle, value: string) {
+  await file.writeFile(`${value}\n`);
+  await file.sync();
+}
 
 export async function secretOutput<T>(
   options: {
@@ -16,9 +25,7 @@ export async function secretOutput<T>(
       "Choose a new private --output PATH file. Ordinary JSON excludes secrets.",
     );
   }
-  const [error, file] = await tryCatch(async () =>
-    options.output ? open(options.output, "wx", 0o600) : undefined,
-  );
+  const [error, file] = await tryCatch(() => openPrivateOutput(options.output));
   if (error) {
     throw new OperationError(
       "OUTPUT_UNAVAILABLE",
@@ -31,8 +38,7 @@ export async function secretOutput<T>(
     const result = await issue();
     issued = true;
     if (file) {
-      await file.writeFile(`${result.secret}\n`);
-      await file.sync();
+      await writePrivateFile(file, result.secret);
     } else {
       await writeOutput(`${options.label}: ${result.secret}\n`);
     }
@@ -53,7 +59,7 @@ export async function secretOutput<T>(
   }
 }
 
-async function writeOutput(value: string) {
+export async function writeOutput(value: string) {
   await new Promise<void>((resolve, reject) => {
     const onError = (error: Error) => reject(error);
     process.stdout.once("error", onError);

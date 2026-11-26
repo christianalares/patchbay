@@ -5,6 +5,7 @@ import * as backup from "./backup";
 import * as catalog from "./catalog";
 import * as connections from "./connections";
 import * as consumer from "./consumer";
+import * as identity from "./identity";
 import { status } from "./installation";
 import * as management from "./management";
 import { current } from "./owner";
@@ -22,6 +23,7 @@ export const queryOptions = {
   toolPolicies,
   accessGroups,
   connections,
+  identity,
   management,
   installation: { status },
   owner: { current },
@@ -53,6 +55,10 @@ export type QueryInput = {
     inspect: Parameters<typeof connections.inspect>;
   };
   installation: { status: Parameters<typeof status> };
+  identity: {
+    workspace: Parameters<typeof identity.workspace>;
+    operatorConfirmation: Parameters<typeof identity.operatorConfirmation>;
+  };
   owner: { current: Parameters<typeof current> };
 };
 export type QueryOutput = {
@@ -122,6 +128,14 @@ export type QueryOutput = {
   };
   owner: {
     current: ReturnType<typeof current>["queryKey"][typeof dataTagSymbol];
+  };
+  identity: {
+    workspace: ReturnType<
+      typeof identity.workspace
+    >["queryKey"][typeof dataTagSymbol];
+    operatorConfirmation: ReturnType<
+      typeof identity.operatorConfirmation
+    >["queryKey"][typeof dataTagSymbol];
   };
   installation: {
     status: ReturnType<typeof status>["queryKey"][typeof dataTagSymbol];

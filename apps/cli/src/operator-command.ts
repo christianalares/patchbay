@@ -1,7 +1,11 @@
-import { open } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import { openInstallation } from "@patchbay/services";
-import { OperationError } from "@patchbay/utils";
+import { OperationError, tryCatch } from "@patchbay/utils";
+import {
+  openPrivateOutput,
+  writeOutput,
+  writePrivateFile,
+} from "./secret-output.js";
 
 export async function operatorCommand(args: string[]) {
   const [operation, ...flags] = args;
@@ -63,33 +67,37 @@ export async function operatorCommand(args: string[]) {
       return;
     }
 
-    const file = values.output
-      ? await open(values.output, "wx", 0o600)
-      : undefined;
-    try {
-      const result = installation.operatorSetup.issue();
-      if (file) {
-        await file.writeFile(`${result.code}\n`);
-        await file.sync();
-      } else {
-        process.stdout.write(
-          `Private setup code (shown once): ${result.code}\n`,
+    const result = await installation.operatorSetup.issue(async (code) => {
+      const [error] = await tryCatch(async () => {
+        const file = await openPrivateOutput(values.output);
+        try {
+          if (file) {
+            await writePrivateFile(file, code);
+          } else {
+            await writeOutput(`Private setup code (shown once): ${code}\n`);
+          }
+        } finally {
+          await file?.close();
+        }
+      });
+      if (error) {
+        throw new OperationError(
+          "SETUP_OUTPUT_FAILED",
+          "The private setup code could not be delivered. The previous setup proof was preserved. Retry with a new private output file.",
         );
       }
+    });
 
-      const metadata = {
-        mode: "collaborative",
-        setup: "required",
-        expiresAt: result.expiresAt,
-      };
-      process.stdout.write(
-        values.json
-          ? `${JSON.stringify(metadata)}\n`
-          : `Start Patchbay, then open /setup on its configured origin. The private code expires at ${result.expiresAt}.\n`,
-      );
-    } finally {
-      await file?.close();
-    }
+    const metadata = {
+      mode: "collaborative",
+      setup: "required",
+      expiresAt: result.expiresAt,
+    };
+    process.stdout.write(
+      values.json
+        ? `${JSON.stringify(metadata)}\n`
+        : `Start Patchbay, then open /setup on its configured origin. The private code expires at ${result.expiresAt}.\n`,
+    );
   } finally {
     await installation.close();
   }

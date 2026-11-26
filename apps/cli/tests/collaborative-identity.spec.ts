@@ -1,4 +1,4 @@
-import { readFile, stat } from "node:fs/promises";
+import { readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { githubAuthorizationSchema } from "@patchbay/contracts";
 import type { APIRequestContext, Page } from "@playwright/test";
@@ -34,8 +34,10 @@ async function issueSetup(installation: Installation, name = "setup-code") {
     ])
     .result();
   expect(result.code, result.stderr).toBe(0);
-  const code = (await readFile(output, "utf8")).trim();
-  expect((await stat(output)).mode & 0o777).toBe(0o600);
+  const delivered = await readFile(output, "utf8");
+  const code = delivered.trim();
+  const file = await stat(output);
+  expect(file.mode & 0o777).toBe(0o600);
   expect(result.stdout + result.stderr).not.toContain(code);
   return code;
 }
@@ -72,6 +74,300 @@ function submitConfirmation(
     data: { githubAccountId: String(githubAccountId) },
   });
 }
+
+test("a non-JSON setup response shows safe feedback and retains the form input", async ({
+  installation,
+  page,
+}) => {
+  const code = await issueSetup(installation);
+  const github = await githubFixture(installation.url);
+  try {
+    const server = installation.launch(
+      serveArguments(installation),
+      false,
+      undefined,
+      github.environment,
+    );
+    await server.ready();
+    await page.route("**/api/identity/setup", (route) => {
+      return route.fulfill({
+        status: 413,
+        contentType: "text/plain",
+        body: "Proxy response details",
+      });
+    });
+    await page.goto(`${installation.url}/setup`);
+    const input = page.getByLabel("Setup code", { exact: true });
+    await input.fill(code);
+    await page.getByRole("button", { name: "Continue with GitHub" }).click();
+    await expect(page.getByRole("alert")).toContainText(
+      "The request is too large",
+    );
+    await expect(page.getByRole("alert")).not.toContainText("Proxy response");
+    await expect(input).toHaveValue(code);
+  } finally {
+    await github.close();
+  }
+});
+
+test("failed private setup delivery preserves the previous code and its browser continuation", async ({
+  installation,
+  page,
+  context,
+}) => {
+  const code = await issueSetup(installation);
+  const github = await githubFixture(installation.url);
+  try {
+    await github.intercept(context);
+    const args = serveArguments(installation);
+    const server = installation.launch(
+      args,
+      false,
+      undefined,
+      github.environment,
+    );
+    await server.ready();
+    await reachConfirmation(page, installation.url, code);
+    await server.stop();
+
+    const preload = join(installation.directory, "setup-delivery-fault.mjs");
+    const marker = join(installation.directory, "observed-delivery-fault");
+    const output = join(installation.directory, "failed-output");
+    await writeFile(
+      preload,
+      `import fs from "node:fs/promises";
+import { writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+const phase = process.env.PATCHBAY_TEST_SETUP_DELIVERY_FAILURE;
+function fault() {
+  writeFileSync(${JSON.stringify(marker)}, phase);
+  return Object.assign(new Error("private delivery fault canary"), { code: "EIO" });
+}
+const open = fs.open;
+fs.open = async (...args) => {
+  const file = await open(...args);
+  if (args[0] === ${JSON.stringify(output)} + "-" + phase && phase !== "terminal") {
+    file[phase] = async () => { throw fault(); };
+  }
+  return file;
+};
+syncBuiltinESMExports();
+if (phase === "terminal") {
+  const stdout = process.stdout;
+  Object.defineProperty(stdout, "isTTY", { value: true });
+  const write = stdout.write;
+  stdout.write = function(chunk, ...args) {
+    if (!String(chunk).startsWith("Private setup code")) {
+      return write.call(this, chunk, ...args);
+    }
+    const error = fault();
+    const callback = args.find((argument) => typeof argument === "function");
+    if (!callback) throw error;
+    process.nextTick(callback, error);
+    return false;
+  };
+}`,
+    );
+    for (const phase of ["writeFile", "sync", "terminal"]) {
+      const failed = await installation
+        .launch(
+          [
+            "operator",
+            "setup",
+            "--data-dir",
+            installation.dataDir,
+            ...(phase === "terminal"
+              ? []
+              : ["--output", `${output}-${phase}`, "--json"]),
+          ],
+          false,
+          undefined,
+          {
+            NODE_OPTIONS: `--import ${preload}`,
+            PATCHBAY_TEST_SETUP_DELIVERY_FAILURE: phase,
+          },
+        )
+        .result();
+      expect(failed.code).toBe(1);
+      expect(JSON.parse(failed.stderr).error.code).toBe("SETUP_OUTPUT_FAILED");
+      const observed = await readFile(marker, "utf8");
+      expect(observed).toBe(phase);
+      expect(failed.stdout + failed.stderr).not.toContain(
+        "private delivery fault canary",
+      );
+    }
+
+    const restarted = installation.launch(
+      args,
+      false,
+      undefined,
+      github.environment,
+    );
+    await restarted.ready();
+    await page.reload();
+    await expect(
+      page.getByRole("heading", { name: "Confirm Installation Operator" }),
+    ).toBeVisible();
+
+    const admitted = await fetch(`${installation.url}/api/identity/setup`, {
+      method: "POST",
+      headers: browserHeaders(installation.url),
+      body: JSON.stringify({ code }),
+    });
+    expect(admitted.status).toBe(200);
+    await admitted.body?.cancel();
+    const confirmed = await submitConfirmation(
+      page.request,
+      installation.url,
+      operator.id,
+    );
+    expect(confirmed.status()).toBe(200);
+  } finally {
+    await github.close();
+  }
+});
+
+test("GitHub email endpoint failures preserve known sign-in and deny first-time signup", async ({
+  installation,
+  page,
+  context,
+}) => {
+  test.setTimeout(45_000);
+  const code = await issueSetup(installation);
+  const github = await githubFixture(installation.url);
+  try {
+    await github.intercept(context);
+    const { url } = installation;
+    const args = serveArguments(installation);
+    const server = installation.launch(
+      args,
+      false,
+      undefined,
+      github.environment,
+    );
+    await server.ready();
+    await reachConfirmation(page, url, code);
+    await page
+      .getByRole("button", { name: "Confirm Installation Operator" })
+      .click();
+    await expect(page).toHaveURL(/\/workspaces\/[0-9a-f-]{36}$/);
+    const workspace = page.url();
+    const failures = ["network", "json"] as const;
+    for (const emailFailure of failures) {
+      await page.getByRole("button", { name: "Sign out" }).click();
+      await expect(page).toHaveURL(`${url}/login`);
+      github.select({ ...operator, login: "octocat-renamed", emailFailure });
+      await githubSignIn(page, url);
+      await expect(page).toHaveURL(workspace);
+      await expect(
+        page.getByText("@octocat-renamed", { exact: true }),
+      ).toBeVisible();
+    }
+
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await expect(page).toHaveURL(`${url}/login`);
+    await server.stop();
+    const setting = await installation
+      .launch([
+        "operator",
+        "signup",
+        "--data-dir",
+        installation.dataDir,
+        "--public-signup",
+        "on",
+      ])
+      .result();
+    expect(setting.code, setting.stderr).toBe(0);
+    const restarted = installation.launch(
+      args,
+      false,
+      undefined,
+      github.environment,
+    );
+    await restarted.ready();
+    for (const emailFailure of failures) {
+      github.select({ ...friend, emailFailure });
+      await githubSignIn(page, url);
+      await expect(page.getByRole("alert")).toContainText(
+        "GitHub sign-in could not be completed",
+      );
+      await page.goto(`${url}/workspaces`);
+      await expect(page).toHaveURL(`${url}/login`);
+    }
+
+    github.select(friend);
+    await githubSignIn(page, url);
+    await expect(page).toHaveURL(/\/workspaces\/[0-9a-f-]{36}$/);
+    expect(page.url()).not.toBe(workspace);
+  } finally {
+    await github.close();
+  }
+});
+
+test("legacy Start setup leaves the collaborative proof-attempt budget available", async ({
+  installation,
+  page,
+  context,
+}) => {
+  const owner = await createInstallation();
+  const github = await githubFixture(installation.url);
+  try {
+    await owner.bootstrapOwner("owner-proof");
+    const ownerServer = owner.serve(["--origin", owner.url]);
+    await ownerServer.ready();
+    await page.goto(`${owner.url}/setup`);
+    await page.getByLabel("Setup code", { exact: true }).fill("wrong-code");
+    await page.getByLabel("Email", { exact: true }).fill("owner@example.test");
+    await page
+      .getByLabel("Password", { exact: true })
+      .fill("Owner fixture password.");
+    const sent = page.waitForRequest((request) => {
+      return (
+        request.url().includes("/_serverFn/") && request.method() === "POST"
+      );
+    });
+    await page.getByRole("button", { name: "Create Owner" }).click();
+    const original = await sent;
+    const originalBody = original.postData();
+    if (!originalBody) {
+      throw new Error("Expected the legacy Start setup request body.");
+    }
+    await expect(page.getByRole("alert")).toContainText("invalid or expired");
+    await ownerServer.stop();
+
+    const code = await issueSetup(installation);
+    const args = serveArguments(installation);
+    const server = installation.launch(
+      args,
+      false,
+      undefined,
+      github.environment,
+    );
+    await server.ready();
+    const headers = await original.allHeaders();
+    const { url } = installation;
+    const destination = new URL(original.url());
+    destination.host = new URL(url).host;
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const response = await httpRequest(destination.href, {
+        method: "POST",
+        headers: { ...headers, host: destination.host, origin: url },
+        body: originalBody,
+      });
+      expect(response.status).toBe(403);
+      const failure = await response.text();
+      expect(failure).toContain("FORBIDDEN");
+    }
+
+    await github.intercept(context);
+    await reachConfirmation(page, url, code);
+    const confirmed = await submitConfirmation(page.request, url, operator.id);
+    expect(confirmed.status()).toBe(200);
+  } finally {
+    await owner.dispose();
+    await github.close();
+  }
+});
 
 test("private CLI proof links GitHub and returns to the same Personal Workspace after restart", async ({
   installation,
@@ -419,15 +715,17 @@ test("setup rejects a different browser and only one racing confirmation can cla
       data: { code },
     });
     expect(started.status()).toBe(200);
-    expect(await started.text()).not.toContain(code);
-    const authorization = githubAuthorizationSchema.parse(await started.json());
+    const body = await started.text();
+    expect(body).not.toContain(code);
+    const authorization = githubAuthorizationSchema.parse(JSON.parse(body));
     const upstream = await github.authorize(new URL(authorization.url));
     const callback = upstream.headers.get("location");
     if (!callback) {
       throw new Error("Expected a GitHub authorization redirect.");
     }
     // Transfer only the library's state cookie to isolate Patchbay's browser proof.
-    const otherCookies = (await context.cookies(url)).filter((cookie) => {
+    const currentCookies = await context.cookies(url);
+    const otherCookies = currentCookies.filter((cookie) => {
       return !cookie.name.includes("operator-setup");
     });
     await second.addCookies(otherCookies);
@@ -546,12 +844,13 @@ test("collaborative mode is explicit and its startup validates credentials and d
     undefined,
     credentials,
   );
-  const start = () =>
-    httpRequest(`${installation.url}/api/identity/setup`, {
+  const start = () => {
+    return httpRequest(`${installation.url}/api/identity/setup`, {
       method: "POST",
       headers: { ...browserHeaders(https), Host: "dashboard.example" },
       body: JSON.stringify({ code }),
     });
+  };
   await expect
     .poll(async () => {
       const response = await httpRequest(`${installation.url}/health/ready`, {
@@ -573,9 +872,8 @@ test("collaborative mode is explicit and its startup validates credentials and d
     ]),
   );
   expect(cookies.join(";")).not.toContain("Domain=");
-  const authorization = githubAuthorizationSchema.parse(
-    await authorized.json(),
-  );
+  const body: unknown = await authorized.json();
+  const authorization = githubAuthorizationSchema.parse(body);
   expect(new URL(authorization.url).searchParams.get("redirect_uri")).toBe(
     `${https}/api/auth/callback/github`,
   );
