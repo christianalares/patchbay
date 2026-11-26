@@ -5,6 +5,7 @@ import type { CollaborativeAuthentication } from "@patchbay/services";
 import { OperationError, tryCatch } from "@patchbay/utils";
 import { Hono } from "hono";
 import { serialize } from "hono/utils/cookie";
+import { assertCollaborativeMutation } from "./collaborative-request.js";
 
 export function createCollaborativeAdapter(
   identity: CollaborativeAuthentication,
@@ -22,19 +23,7 @@ export function createCollaborativeAdapter(
   const app = new Hono<{ Bindings: HttpBindings }>();
 
   function assertMutation(headers: Headers) {
-    if (
-      headers.has("authorization") ||
-      headers.get("origin") !== origin.origin ||
-      headers.get("sec-fetch-site") === "cross-site" ||
-      headers.get("x-patchbay-request") !== "1" ||
-      headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() !==
-        "application/json"
-    ) {
-      throw new OperationError(
-        "FORBIDDEN",
-        "Submit this request from the configured dashboard origin.",
-      );
-    }
+    assertCollaborativeMutation(headers, origin.origin);
   }
 
   function cookies(response: Response) {
@@ -145,6 +134,35 @@ export function createCollaborativeAdapter(
       serialize(setupCookieName, "", { ...cookieOptions, maxAge: 0 }),
     );
     return Response.json({ success: true }, { headers });
+  });
+
+  app.get("/api/workspaces", async (c) => {
+    const workspaces = await identity.workspaces.list(c.req.raw.headers);
+    return c.json(workspaces);
+  });
+  app.post("/api/workspaces", async (c) => {
+    const input = await mutationInput(c.req.raw);
+    const workspace = await identity.workspaces.create(
+      input,
+      c.req.raw.headers,
+    );
+    return c.json(workspace, 201);
+  });
+  app.get("/api/workspaces/:workspaceId", async (c) => {
+    const workspace = await identity.workspaces.inspect(
+      { id: c.req.param("workspaceId") },
+      c.req.raw.headers,
+    );
+    return c.json(workspace);
+  });
+  app.patch("/api/workspaces/:workspaceId", async (c) => {
+    const input = await mutationInput(c.req.raw);
+    const workspace = await identity.workspaces.rename(
+      c.req.param("workspaceId"),
+      input,
+      c.req.raw.headers,
+    );
+    return c.json(workspace);
   });
 
   return app;

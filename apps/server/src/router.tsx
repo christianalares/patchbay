@@ -2,11 +2,16 @@ import { MutationCache, QueryCache, QueryClient } from "@tanstack/react-query";
 import { createRouter } from "@tanstack/react-router";
 import { OwnerRequestError } from "./lib/owner-client";
 import { clearProtectedQueries } from "./lib/protected-cache";
+import { RequestResultError } from "./lib/request-result";
 import { routeTree } from "./routeTree.gen";
 
 export function getRouter() {
-  function clearExpiredOwner(error: Error) {
-    if (error instanceof OwnerRequestError && error.code === "UNAUTHORIZED") {
+  function clearExpiredSession(error: Error) {
+    if (
+      (error instanceof OwnerRequestError ||
+        error instanceof RequestResultError) &&
+      error.code === "UNAUTHORIZED"
+    ) {
       clearProtectedQueries(queryClient);
       if (typeof window !== "undefined") {
         window.location.replace("/login");
@@ -14,8 +19,8 @@ export function getRouter() {
     }
   }
   const queryClient = new QueryClient({
-    queryCache: new QueryCache({ onError: clearExpiredOwner }),
-    mutationCache: new MutationCache({ onError: clearExpiredOwner }),
+    queryCache: new QueryCache({ onError: clearExpiredSession }),
+    mutationCache: new MutationCache({ onError: clearExpiredSession }),
   });
   const router = createRouter({
     routeTree,

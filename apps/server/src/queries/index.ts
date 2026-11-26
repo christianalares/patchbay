@@ -12,6 +12,7 @@ import { current } from "./owner";
 import * as slackLogin from "./slack-login";
 import * as toolPolicies from "./tool-policies";
 import * as upstreamOAuth from "./upstream-oauth";
+import * as workspaces from "./workspaces";
 
 export const queryOptions = {
   slackLogin,
@@ -24,6 +25,7 @@ export const queryOptions = {
   accessGroups,
   connections,
   identity,
+  workspaces,
   management,
   installation: { status },
   owner: { current },
@@ -58,6 +60,10 @@ export type QueryInput = {
   identity: {
     workspace: Parameters<typeof identity.workspace>;
     operatorConfirmation: Parameters<typeof identity.operatorConfirmation>;
+  };
+  workspaces: {
+    list: Parameters<typeof workspaces.list>;
+    inspect: Parameters<typeof workspaces.inspect>;
   };
   owner: { current: Parameters<typeof current> };
 };
@@ -139,5 +145,11 @@ export type QueryOutput = {
   };
   installation: {
     status: ReturnType<typeof status>["queryKey"][typeof dataTagSymbol];
+  };
+  workspaces: {
+    list: ReturnType<typeof workspaces.list>["queryKey"][typeof dataTagSymbol];
+    inspect: ReturnType<
+      typeof workspaces.inspect
+    >["queryKey"][typeof dataTagSymbol];
   };
 };

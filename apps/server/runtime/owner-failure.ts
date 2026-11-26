@@ -1,6 +1,8 @@
 import { isOperationError } from "@patchbay/utils";
 
-const failureStatuses: Record<string, 400 | 401 | 403 | 409 | 429 | 503> = {
+type FailureStatus = 400 | 401 | 403 | 404 | 409 | 429 | 503;
+
+const failureStatuses: Record<string, FailureStatus> = {
   INPUT_INVALID: 400,
   SLACK_IMPORT_REQUIRED: 400,
   SLACK_IDENTITY_MISMATCH: 409,
@@ -26,6 +28,7 @@ const failureStatuses: Record<string, 400 | 401 | 403 | 409 | 429 | 503> = {
   UNAUTHORIZED: 401,
   INVALID_CREDENTIALS: 401,
   FORBIDDEN: 403,
+  WORKSPACE_UNAVAILABLE: 404,
   SETUP_COMPLETE: 409,
   SETUP_ACCOUNT_CHANGED: 409,
   RATE_LIMITED: 429,

@@ -2,12 +2,12 @@ import { createFileRoute, notFound, redirect } from "@tanstack/react-router";
 
 export const Route = createFileRoute("/_protected/workspaces/")({
   beforeLoad: ({ context }) => {
-    if (!context.workspace) {
+    if (!context.personalWorkspace) {
       throw notFound();
     }
     throw redirect({
       to: "/workspaces/$workspaceId",
-      params: { workspaceId: context.workspace.id },
+      params: { workspaceId: context.personalWorkspace.id },
     });
   },
 });

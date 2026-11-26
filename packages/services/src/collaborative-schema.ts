@@ -126,14 +126,87 @@ export const collaborativeSession = sqliteTable(
       () => operatorSetupContinuation.id,
       { onDelete: "set null" },
     ),
+    activeOrganizationId: text("active_organization_id"),
   },
   (table) => [index("collaborative_session_user").on(table.userId)],
 );
 
-export const workspace = sqliteTable("workspace", {
-  id: text().primaryKey(),
-  personalOwnerId: text("personal_owner_id")
-    .notNull()
-    .unique()
-    .references(() => collaborativeUser.id),
-});
+export const collaborativeOrganization = sqliteTable(
+  "collaborative_organization",
+  {
+    id: text().primaryKey(),
+    name: text().notNull(),
+    slug: text().notNull().unique(),
+    logo: text(),
+    metadata: text(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+  },
+);
+
+export const collaborativeMember = sqliteTable(
+  "collaborative_member",
+  {
+    id: text().primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => collaborativeOrganization.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => collaborativeUser.id, { onDelete: "cascade" }),
+    role: text({ enum: ["owner", "admin", "member"] }).notNull(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("collaborative_organization_member").on(
+      table.organizationId,
+      table.userId,
+    ),
+    index("collaborative_member_user").on(table.userId),
+    check(
+      "collaborative_member_role",
+      sql`${table.role} IN ('owner', 'admin', 'member')`,
+    ),
+  ],
+);
+
+// Required by the Organization plugin schema. Invitation operations are not exposed.
+export const collaborativeInvitation = sqliteTable(
+  "collaborative_invitation",
+  {
+    id: text().primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => collaborativeOrganization.id, { onDelete: "cascade" }),
+    email: text().notNull(),
+    role: text(),
+    status: text().notNull(),
+    expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+    inviterId: text("inviter_id")
+      .notNull()
+      .references(() => collaborativeUser.id, { onDelete: "cascade" }),
+  },
+  (table) => [
+    index("collaborative_invitation_organization").on(table.organizationId),
+    index("collaborative_invitation_email").on(table.email),
+  ],
+);
+
+export const workspace = sqliteTable(
+  "workspace",
+  {
+    id: text().primaryKey(),
+    personalOwnerId: text("personal_owner_id")
+      .unique()
+      .references(() => collaborativeUser.id),
+    organizationId: text("organization_id")
+      .unique()
+      .references(() => collaborativeOrganization.id),
+  },
+  (table) => [
+    check(
+      "workspace_owner_kind",
+      sql`(${table.personalOwnerId} IS NULL) != (${table.organizationId} IS NULL)`,
+    ),
+  ],
+);

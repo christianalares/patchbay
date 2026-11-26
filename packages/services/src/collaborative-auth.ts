@@ -17,6 +17,7 @@ import {
   getOAuthState,
 } from "better-auth/api";
 import { parseCookies } from "better-auth/cookies";
+import { organization } from "better-auth/plugins/organization";
 import { github } from "better-auth/social-providers";
 import { and, eq } from "drizzle-orm";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
@@ -26,6 +27,10 @@ import {
   collaborativeUser,
   workspace,
 } from "./collaborative-schema.js";
+import {
+  createCollaborativeWorkspaces,
+  findPersonalWorkspace,
+} from "./collaborative-workspaces.js";
 import { readGitHubIdentity } from "./github-identity.js";
 import type { OperatorSetup } from "./operator-setup.js";
 
@@ -140,6 +145,7 @@ export function createCollaborativeAuthentication(
     trustedOrigins: [origin],
     database: persistence.adapter,
     plugins: [
+      organization({ creatorRole: "owner" }),
       {
         id: "patchbay-github-identity",
         init(context) {
@@ -243,17 +249,35 @@ export function createCollaborativeAuthentication(
     });
   }
 
+  const workspaces = createCollaborativeWorkspaces(db, persistence, {
+    async sessionUserId(headers) {
+      const proof = await session(headers);
+      return proof?.user.id;
+    },
+    createOrganization(name, slug, headers) {
+      // The selected Workspace belongs to the current request, not the session.
+      return auth.api.createOrganization({
+        headers: authHeaders(headers),
+        body: { name, slug, keepCurrentActiveOrganization: true },
+      });
+    },
+    renameOrganization(id, name, headers) {
+      return auth.api.updateOrganization({
+        headers: authHeaders(headers),
+        body: { organizationId: id, data: { name } },
+      });
+    },
+  });
+
   async function currentWorkspace(headers: Headers) {
     const proof = await session(headers);
     if (!proof) {
       return null;
     }
 
-    const personal = db
-      .select()
-      .from(workspace)
-      .where(eq(workspace.personalOwnerId, proof.user.id))
-      .get();
+    const personal = await persistence.serialize(() => {
+      return findPersonalWorkspace(db, proof.user.id);
+    });
     if (!personal) {
       return null;
     }
@@ -286,6 +310,7 @@ export function createCollaborativeAuthentication(
   return {
     setupCookieName,
     currentWorkspace,
+    workspaces,
     async readConfirmation(headers: Headers) {
       const proof = await session(headers);
       if (!proof) {

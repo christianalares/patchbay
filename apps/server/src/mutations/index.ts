@@ -9,9 +9,11 @@ import * as restore from "./restore";
 import * as slackLogin from "./slack-login";
 import * as toolPolicies from "./tool-policies";
 import * as upstreamOAuth from "./upstream-oauth";
+import * as workspaces from "./workspaces";
 
 export const mutationOptions = {
   identity,
+  workspaces,
   slackLogin,
   catalog,
   restore,
@@ -24,6 +26,11 @@ export const mutationOptions = {
   owner: { login, logout, setup },
 };
 export type MutationInput = {
+  workspaces: {
+    [K in keyof typeof workspaces]: Parameters<
+      NonNullable<ReturnType<(typeof workspaces)[K]>["mutationFn"]>
+    >[0];
+  };
   identity: {
     [K in keyof typeof identity]: Parameters<
       NonNullable<ReturnType<(typeof identity)[K]>["mutationFn"]>
@@ -81,6 +88,11 @@ export type MutationInput = {
   };
 };
 export type MutationOutput = {
+  workspaces: {
+    [K in keyof typeof workspaces]: Awaited<
+      ReturnType<NonNullable<ReturnType<(typeof workspaces)[K]>["mutationFn"]>>
+    >;
+  };
   identity: {
     [K in keyof typeof identity]: Awaited<
       ReturnType<NonNullable<ReturnType<(typeof identity)[K]>["mutationFn"]>>

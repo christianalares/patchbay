@@ -1,6 +1,9 @@
 import { readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { githubAuthorizationSchema } from "@patchbay/contracts";
+import {
+  githubAuthorizationSchema,
+  workspaceIdSchema,
+} from "@patchbay/contracts";
 import type { APIRequestContext, Page } from "@playwright/test";
 import { friend, githubFixture, operator } from "./github-fixture.js";
 import { httpRequest } from "./http.js";
@@ -74,6 +77,368 @@ function submitConfirmation(
     data: { githubAccountId: String(githubAccountId) },
   });
 }
+
+function workspacePicker(page: Page) {
+  return page.getByRole("navigation", { name: "Workspace picker" });
+}
+
+async function createSharedWorkspace(page: Page, name: string) {
+  await workspacePicker(page)
+    .getByRole("link", { name: "Create Shared Workspace" })
+    .click();
+  await page.getByLabel("Workspace name").fill(name);
+  await page.getByRole("button", { name: "Create Shared Workspace" }).click();
+  await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/\/workspaces\/[0-9a-f-]{36}$/);
+  return page.url();
+}
+
+test("the Workspace picker opens a new Shared Workspace as its Workspace Owner", async ({
+  installation,
+  page,
+  context,
+}) => {
+  const code = await issueSetup(installation);
+  const github = await githubFixture(installation.url);
+  try {
+    await github.intercept(context);
+    const server = installation.launch(
+      serveArguments(installation),
+      false,
+      undefined,
+      github.environment,
+    );
+    await server.ready();
+    await reachConfirmation(page, installation.url, code);
+    await page
+      .getByRole("button", { name: "Confirm Installation Operator" })
+      .click();
+    await expect(
+      page.getByRole("heading", { name: "Personal Workspace" }),
+    ).toBeVisible();
+    const personal = page.url();
+
+    const picker = workspacePicker(page);
+    const shared = await createSharedWorkspace(page, "Studio");
+    await expect(
+      page.getByText("Workspace Owner", { exact: true }),
+    ).toBeVisible();
+    expect(shared).not.toBe(personal);
+    await expect(picker.getByRole("link", { name: "Studio" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+
+    await picker.getByRole("link", { name: "Personal Workspace" }).click();
+    await expect(page).toHaveURL(personal);
+    await expect(page.getByText(operator.email, { exact: true })).toBeVisible();
+    await picker.getByRole("link", { name: "Studio" }).click();
+    await expect(page).toHaveURL(shared);
+  } finally {
+    await github.close();
+  }
+});
+
+test("a Workspace rename keeps the deep link and each tab acts in its own Workspace", async ({
+  installation,
+  page,
+  context,
+}) => {
+  const code = await issueSetup(installation);
+  const github = await githubFixture(installation.url);
+  try {
+    await github.intercept(context);
+    const args = serveArguments(installation);
+    const server = installation.launch(
+      args,
+      false,
+      undefined,
+      github.environment,
+    );
+    await server.ready();
+    await reachConfirmation(page, installation.url, code);
+    await page
+      .getByRole("button", { name: "Confirm Installation Operator" })
+      .click();
+    await expect(
+      page.getByRole("heading", { name: "Personal Workspace" }),
+    ).toBeVisible();
+    const personal = page.url();
+
+    const studio = await createSharedWorkspace(page, "Studio");
+    const second = await context.newPage();
+    await second.goto(personal);
+    await expect(
+      second.getByRole("heading", { name: "Personal Workspace" }),
+    ).toBeVisible();
+    const workshop = await createSharedWorkspace(second, "Workshop");
+    expect(workshop).not.toBe(studio);
+
+    await page.getByLabel("Workspace name").fill("Studio North");
+    await page.getByRole("button", { name: "Save Workspace name" }).click();
+    await expect(
+      page.getByRole("heading", { name: "Studio North" }),
+    ).toBeVisible();
+    await expect(page).toHaveURL(studio);
+    await expect(second).toHaveURL(workshop);
+    await second.getByLabel("Workspace name").fill("Workshop South");
+    await second.getByRole("button", { name: "Save Workspace name" }).click();
+    await expect(
+      second.getByRole("heading", { name: "Workshop South" }),
+    ).toBeVisible();
+    await expect(second).toHaveURL(workshop);
+
+    await server.stop();
+    const restarted = installation.launch(
+      args,
+      false,
+      undefined,
+      github.environment,
+    );
+    await restarted.ready();
+    await Promise.all([page.reload(), second.reload()]);
+    await expect(page).toHaveURL(studio);
+    await expect(
+      page.getByRole("heading", { name: "Studio North" }),
+    ).toBeVisible();
+    await expect(
+      page.getByText("Workspace Owner", { exact: true }),
+    ).toBeVisible();
+    await expect(second).toHaveURL(workshop);
+    await expect(
+      second.getByRole("heading", { name: "Workshop South" }),
+    ).toBeVisible();
+    await expect(
+      workspacePicker(second).getByRole("link", { name: "Studio North" }),
+    ).toHaveAttribute("href", new URL(studio).pathname);
+    await workspacePicker(second)
+      .getByRole("link", { name: "Personal Workspace" })
+      .click();
+    await expect(second).toHaveURL(personal);
+    await expect(page).toHaveURL(studio);
+  } finally {
+    await github.close();
+  }
+});
+
+test("Workspace routes and public operations enforce current membership independently of installation authority", async ({
+  installation,
+  browser,
+  page,
+  context,
+}) => {
+  const code = await issueSetup(installation);
+  const signup = await installation
+    .launch([
+      "operator",
+      "signup",
+      "--data-dir",
+      installation.dataDir,
+      "--public-signup",
+      "on",
+      "--json",
+    ])
+    .result();
+  expect(signup.code, signup.stderr).toBe(0);
+  const { url } = installation;
+  const github = await githubFixture(url);
+  const otherContext = await browser.newContext();
+  try {
+    await github.intercept(context);
+    await github.intercept(otherContext);
+    const server = installation.launch(
+      serveArguments(installation),
+      false,
+      undefined,
+      github.environment,
+    );
+    await server.ready();
+    await reachConfirmation(page, url, code);
+    await page
+      .getByRole("button", { name: "Confirm Installation Operator" })
+      .click();
+    await expect(
+      page.getByRole("heading", { name: "Personal Workspace" }),
+    ).toBeVisible();
+    const personal = page.url();
+    const studio = await createSharedWorkspace(page, "Private Studio");
+    const { id } = workspaceIdSchema.parse({
+      id: new URL(studio).pathname.split("/").at(-1),
+    });
+    const endpoint = `${url}/api/workspaces/${id}`;
+    const headers = browserHeaders(url);
+
+    const studioResponse = await page.request.get(endpoint);
+    expect(studioResponse.status()).toBe(200);
+    expect(await studioResponse.json()).toEqual({
+      id,
+      kind: "shared",
+      name: "Private Studio",
+      role: "owner",
+    });
+
+    github.select(friend);
+    const outsider = await otherContext.newPage();
+    await githubSignIn(outsider, url);
+    await expect(
+      outsider.getByText(friend.email, { exact: true }),
+    ).toBeVisible();
+    const otherPersonal = outsider.url();
+    const created = await outsider.request.post(`${url}/api/workspaces`, {
+      headers,
+      data: { name: "Friend Workspace" },
+    });
+    expect(created.status()).toBe(201);
+    const own: unknown = await created.json();
+    expect(own).toMatchObject({ name: "Friend Workspace", role: "owner" });
+    const { id: ownId } = workspaceIdSchema.parse(own);
+    const ownEndpoint = `${url}/api/workspaces/${ownId}`;
+    const changed = await outsider.request.patch(ownEndpoint, {
+      headers,
+      data: { id, name: "Friend Studio" },
+    });
+    expect(changed.status()).toBe(200);
+    expect(await changed.json()).toMatchObject({
+      id: ownId,
+      name: "Friend Studio",
+    });
+
+    const list = await outsider.request.get(`${url}/api/workspaces`);
+    expect(list.status()).toBe(200);
+    expect(await list.json()).toEqual({
+      personal: {
+        id: new URL(otherPersonal).pathname.split("/").at(-1),
+        kind: "personal",
+        name: "Personal Workspace",
+      },
+      shared: [{ id: ownId, name: "Friend Studio", role: "owner" }],
+    });
+    const direct = await outsider.goto(studio);
+    expect(direct?.status()).toBe(404);
+    await expect(
+      outsider.getByRole("heading", { name: "Workspace not found" }),
+    ).toBeVisible();
+    await expect(
+      workspacePicker(outsider).getByRole("link", { name: "Friend Studio" }),
+    ).toBeVisible();
+    await expect(
+      outsider.getByText("Private Studio", { exact: true }),
+    ).toHaveCount(0);
+    expect((await outsider.request.get(endpoint)).status()).toBe(404);
+    expect(
+      (
+        await outsider.request.patch(endpoint, {
+          headers,
+          data: { name: "Unrelated rename" },
+        })
+      ).status(),
+    ).toBe(404);
+    expect((await page.request.get(ownEndpoint)).status()).toBe(404);
+    expect(
+      (
+        await page.request.patch(ownEndpoint, {
+          headers,
+          data: { name: "Operator rename" },
+        })
+      ).status(),
+    ).toBe(404);
+    expect(
+      (
+        await page.request.patch(endpoint, {
+          headers: { ...headers, Origin: "https://elsewhere.example" },
+          data: { name: "Cross-origin rename" },
+        })
+      ).status(),
+    ).toBe(403);
+
+    for (const operation of [
+      "create",
+      "update",
+      "set-active",
+      "invite-member",
+      "update-member-role",
+    ]) {
+      const raw = await page.request.post(
+        `${url}/api/auth/organization/${operation}`,
+        { headers, data: {} },
+      );
+      expect(raw.status(), operation).toBe(404);
+    }
+    const noSession = await browser.newContext();
+    try {
+      expect((await noSession.request.get(endpoint)).status()).toBe(401);
+      expect(
+        (
+          await noSession.request.post(`${url}/api/workspaces`, {
+            headers,
+            data: { name: "Anonymous Workspace" },
+          })
+        ).status(),
+      ).toBe(401);
+    } finally {
+      await noSession.close();
+    }
+
+    await page.getByLabel("Workspace name").fill("Studio One");
+    const renameRequest = page.waitForRequest((request) => {
+      return (
+        request.url().includes("/_serverFn/") && request.method() === "POST"
+      );
+    });
+    await page.getByRole("button", { name: "Save Workspace name" }).click();
+    const rename = await renameRequest;
+    await expect(
+      page.getByRole("heading", { name: "Studio One" }),
+    ).toBeVisible();
+    const rejectedRename = await outsider.request.post(rename.url(), {
+      headers: { ...headers, "x-tsr-serverfn": "true" },
+      data: rename.postData() ?? "",
+      maxRedirects: 0,
+    });
+    expect(rejectedRename.status(), await rejectedRename.text()).toBe(404);
+
+    await page.goto(personal);
+    await expect(
+      page.getByRole("heading", { name: "Personal Workspace" }),
+    ).toBeVisible();
+    const inspectRequest = page.waitForRequest((request) => {
+      return (
+        request.method() === "GET" &&
+        request.url().includes("/_serverFn/") &&
+        request.url().includes(id)
+      );
+    });
+    await workspacePicker(page)
+      .getByRole("link", { name: "Studio One" })
+      .click();
+    const inspect = await inspectRequest;
+    await expect(
+      page.getByRole("heading", { name: "Studio One" }),
+    ).toBeVisible();
+    const rejectedInspect = await outsider.request.get(inspect.url(), {
+      headers: { Origin: url, "x-tsr-serverfn": "true" },
+      maxRedirects: 0,
+    });
+    const rejectedBody = await rejectedInspect.text();
+    expect(rejectedInspect.status(), rejectedBody).toBe(404);
+    expect(rejectedBody).not.toContain("Studio One");
+
+    // The session cookie changes across tabs, while the Workspace URL stays put.
+    await context.clearCookies();
+    const newLogin = await context.newPage();
+    await githubSignIn(newLogin, url);
+    await expect(newLogin).toHaveURL(otherPersonal);
+    await page.getByLabel("Workspace name").fill("Stale tab rename");
+    await page.getByRole("button", { name: "Save Workspace name" }).click();
+    await expect(
+      page.getByRole("heading", { name: "Workspace not found" }),
+    ).toBeVisible();
+    await expect(page.getByText("Studio One", { exact: true })).toHaveCount(0);
+  } finally {
+    await otherContext.close();
+    await github.close();
+  }
+});
 
 test("a non-JSON setup response shows safe feedback and retains the form input", async ({
   installation,

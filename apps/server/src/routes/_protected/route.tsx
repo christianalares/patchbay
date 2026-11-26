@@ -11,9 +11,9 @@ import {
 import type { CSSProperties } from "react";
 import { DashboardSidebar } from "../../components/dashboard/dashboard-sidebar";
 import { QueryError } from "../../components/dashboard/query-state";
-import { Icon } from "../../components/icon";
 import { ThemeSwitcher } from "../../components/theme-switcher";
 import { SidebarProvider, SidebarTrigger } from "../../components/ui/sidebar";
+import { WorkspaceLayout } from "../../components/workspaces/workspace-layout";
 import { OwnerRequestError } from "../../lib/owner-client";
 import { clearProtectedQueries } from "../../lib/protected-cache";
 import { mutationOptions } from "../../mutations";
@@ -37,7 +37,7 @@ export const Route = createFileRoute("/_protected")({
         }
         throw redirect({ to: "/login" });
       }
-      return { workspace };
+      return { personalWorkspace: workspace };
     }
 
     const [error] = await tryCatch(() => {
@@ -56,7 +56,7 @@ export const Route = createFileRoute("/_protected")({
     if (error) {
       throw error;
     }
-    return { workspace: null };
+    return { personalWorkspace: null };
   },
   errorComponent: () => {
     return (
@@ -69,22 +69,11 @@ export const Route = createFileRoute("/_protected")({
 });
 
 function ProtectedLayout() {
-  const { workspace } = Route.useRouteContext();
-  return workspace ? <WorkspaceLayout /> : <OwnerLayout />;
-}
-
-function WorkspaceLayout() {
-  return (
-    <div className="mx-auto max-w-3xl px-6 py-12">
-      <header className="mb-12 flex items-center justify-between gap-4 border-b pb-6">
-        <p className="flex items-center gap-2 text-lg font-semibold">
-          <Icon name="cable" className="size-5 text-primary" />
-          Patchbay
-        </p>
-        <ThemeSwitcher />
-      </header>
-      <Outlet />
-    </div>
+  const { personalWorkspace } = Route.useRouteContext();
+  return personalWorkspace ? (
+    <WorkspaceLayout personalId={personalWorkspace.id} />
+  ) : (
+    <OwnerLayout />
   );
 }
 

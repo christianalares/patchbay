@@ -56,6 +56,7 @@ import {
   toolPolicyWriteSchema,
   upstreamOAuthConfigureSchema,
   upstreamOAuthFormSchema,
+  workspaceCreateSchema,
 } from "@patchbay/contracts";
 import * as accessGroups from "./access-groups";
 import * as activity from "./activity";
@@ -70,9 +71,11 @@ import { current, setup } from "./owner";
 import * as restore from "./restore";
 import * as slackLogin from "./slack-login";
 import * as toolPolicies from "./tool-policies";
+import * as workspaces from "./workspaces";
 
 export const serverFns = {
   identity,
+  workspaces,
   slackLogin,
   backup,
   restore,
@@ -89,6 +92,7 @@ export const serverFns = {
 
 export const inputValidators = {
   identity: { setup: operatorSetupSchema },
+  workspaces: { create: workspaceCreateSchema },
   slackLogin: {
     approve: slackLoginApproveSchema,
     select: slackLoginSelectSchema,
