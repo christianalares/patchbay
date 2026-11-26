@@ -26,16 +26,20 @@ import {
 import { tryCatch } from "@patchbay/utils";
 import { z } from "zod";
 import {
-  type Catalog,
-  type CatalogEntry,
   catalogSchema,
   digest,
-  groupResource,
   hash,
-  isHarnessEndpoint,
   type shortcutClient,
   shortcutName,
 } from "./connection-shortcut-client.js";
+import {
+  type Contribution,
+  type EndpointSetup,
+  groupResource,
+  isHarnessEndpoint,
+  readBundle,
+  readShortcutInventory,
+} from "./connection-shortcut-endpoints.js";
 
 const preferencesSchema = z.strictObject({
   version: z.literal(1),
@@ -93,24 +97,14 @@ type Action = z.infer<typeof actionSchema>;
 type FileAction = Extract<Action, { kind: "file" }>;
 type Journal = z.infer<typeof journalSchema>;
 type Client = ReturnType<typeof shortcutClient>;
-type Protocol = Awaited<ReturnType<Client["bootstrap"]>>;
-type EndpointSetup = {
-  clients: readonly Client[];
-  inventory: { complete: boolean; urls: readonly string[] };
-};
-type FreshCatalog = { catalog: Catalog; protocol: Protocol };
-type Contribution = {
-  entry: CatalogEntry;
-  names: Set<string>;
-  sources: FreshCatalog[];
-};
 const activeRoots = new Set<string>();
 const unexpected = Symbol("non-managed path");
 type Transition =
   | "directory-claimed"
   | "file-staged"
   | "file-removed"
-  | "action-applied";
+  | "action-applied"
+  | "manifest-published";
 type ObserveTransition = (
   action: Readonly<Action>,
   transition: Transition,
@@ -262,55 +256,6 @@ function readPreferences(document: string): Preferences {
     directory: fields.directory,
     symlinkDirectories: fields.symlinkDirectories === "[]" ? [] : links,
   });
-}
-
-function identityOf(catalog: Catalog, entry: CatalogEntry) {
-  return `${catalog.installationId}/${entry.connectionId}`;
-}
-
-function contributions(
-  endpoints: Manifest["endpoints"],
-  fresh: ReadonlyMap<string, FreshCatalog>,
-) {
-  const desired = new Map<string, Contribution>();
-  const conflicts = new Set<string>();
-  const names = new Map<string, string>();
-  for (const [endpoint, catalog] of Object.entries(endpoints)) {
-    const source = fresh.get(endpoint);
-    for (const entry of catalog.entries) {
-      const identity = identityOf(catalog, entry);
-      const previous = desired.get(identity);
-      if (!previous || (source && previous.sources.length === 0)) {
-        desired.set(identity, {
-          entry,
-          names: new Set([entry.name]),
-          sources: source ? [source] : [],
-        });
-      } else if (source) {
-        previous.names.add(entry.name);
-        if (
-          previous.entry.name !== entry.name ||
-          previous.entry.revision !== entry.revision
-        ) {
-          conflicts.add(identity);
-        }
-        previous.sources.push(source);
-      } else if (previous.sources.length === 0) {
-        previous.names.add(entry.name);
-      }
-    }
-  }
-  for (const [identity, contribution] of desired) {
-    for (const name of contribution.names) {
-      const other = names.get(name);
-      if (other !== undefined) {
-        conflicts.add(identity);
-        conflicts.add(other);
-      }
-      names.set(name, identity);
-    }
-  }
-  return { desired, conflicts };
 }
 
 function layout(
@@ -682,13 +627,17 @@ export function filesystemShortcutClient(
   choices: Pick<Preferences, "setup" | "directory" | "symlinkDirectories">,
 ) {
   return async function sync(prompt: string, observe?: ObserveTransition) {
+    const { protocols, unavailable, reconcile } = await readShortcutInventory(
+      setup,
+      prompt,
+    );
     const report = {
       installed: [] as string[],
       updated: [] as string[],
       removed: [] as string[],
       conflicts: [] as string[],
       bundleFailures: [] as string[],
-      unavailable: [] as { endpoint: string; detail: string }[],
+      unavailable,
       unverifiedRemovals: [] as string[],
     };
     function reportChange(
@@ -702,55 +651,14 @@ export function filesystemShortcutClient(
       }
     }
 
-    const multi = "inventory" in setup;
-    const inventory = multi ? setup.inventory : { complete: false, urls: [] };
-    const urls = new Set(inventory.urls.map((url) => groupResource(url).url));
-    const clients = new Map<string, Client>();
-    const aliases = new Map<string, string>();
-    for (const client of multi ? setup.clients : [setup]) {
-      if (!clients.has(client.endpoint)) {
-        clients.set(client.endpoint, client);
-      }
-      if (client.verifiedAlias) {
-        aliases.set(client.verifiedAlias, client.endpoint);
-      }
-    }
-    const configured = new Set([...urls, ...clients.keys()]);
-    const complete =
-      inventory.complete &&
-      [...clients.keys()].every((key) => {
-        return isHarnessEndpoint(key) || urls.has(key);
-      });
-    const fresh = new Map<string, FreshCatalog>();
-    for (const endpoint of configured) {
-      const client = clients.get(endpoint);
-      if (!client) {
-        report.unavailable.push({
-          endpoint,
-          detail: "No callable server for the configured endpoint",
-        });
-        continue;
-      }
-      const [error, remote] = await tryCatch(async () => {
-        const protocol = await client.bootstrap(prompt);
-        const catalog = await protocol.catalog();
-        return { protocol, catalog };
-      });
-      if (error) {
-        report.unavailable.push({ endpoint, detail: error.message });
-      } else {
-        fresh.set(endpoint, remote);
-      }
-    }
-    const first = fresh.values().next().value;
-    if (!first) {
+    const [protocol] = protocols;
+    if (!protocol) {
       return report;
     }
-    const { protocol } = first;
     const home = await realpath(homePath);
     const settingsPath = containedPath(home, protocol.settingsPath);
     if (
-      [...fresh.values()].some(({ protocol }) => {
+      protocols.some((protocol) => {
         return (
           protocol.settingsPath !== "~/.config/patchbay/settings.md" ||
           protocol.manifestName !== ".patchbay-shortcuts.json" ||
@@ -807,33 +715,9 @@ export function filesystemShortcutClient(
         await publish(settingsPath, settingsDocument(preferences), false);
       }
 
-      const retained = new Map<string, Catalog>();
-      const savedEndpoints = stored?.endpoints ?? {};
-      for (const [endpoint, catalog] of Object.entries(savedEndpoints)) {
-        const mapped = aliases.get(endpoint);
-        const key =
-          mapped && groupResource(mapped).groupId === catalog.groupId
-            ? mapped
-            : endpoint;
-        if (configured.has(key)) {
-          if (key === endpoint || !Object.hasOwn(savedEndpoints, key)) {
-            retained.set(key, catalog);
-          }
-        } else if (!complete || isHarnessEndpoint(key)) {
-          retained.set(key, catalog);
-          report.unverifiedRemovals.push(key);
-        }
-      }
-      for (const [endpoint, { catalog }] of fresh) {
-        retained.set(endpoint, catalog);
-      }
-      const latest = Object.fromEntries(
-        [...retained].sort(([left], [right]) => left.localeCompare(right)),
-      );
-      const { desired, conflicts: catalogConflicts } = contributions(
-        latest,
-        fresh,
-      );
+      const { latest, desired, catalogConflicts, unverifiedRemovals } =
+        reconcile(stored?.endpoints ?? {});
+      report.unverifiedRemovals = unverifiedRemovals;
 
       async function commit(nextManifest: Manifest) {
         if (!unchanged(stored, nextManifest)) {
@@ -902,35 +786,47 @@ export function filesystemShortcutClient(
         const [recoveryError, recovery] = await tryCatch(async () => {
           const journal = journalSchema.parse(JSON.parse(recorded));
           verifyJournal(journal, stored, preferences);
+          const actions = await incompleteActions(journal.actions);
+          const alreadyPublished =
+            unchanged(stored, journal.nextManifest) && actions.length === 0;
+          if (alreadyPublished) {
+            return { journal, actions, alreadyPublished, content: undefined };
+          }
+
           const contribution = desired.get(journal.identity);
+          const expected = journal.nextManifest.installed[journal.identity];
           if (
             catalogConflicts.has(journal.identity) ||
-            (contribution && contribution.sources.length === 0)
+            (contribution && contribution.sources.length === 0) ||
+            expected?.name !== contribution?.entry.name ||
+            expected?.revision !== contribution?.entry.revision
           ) {
             throw new Error(
               "A fresh catalog does not support the pending update",
             );
           }
-          const plan = await recoveryPlan(journal, contribution);
-          return { journal, ...plan };
+          const content = await bundleForActions(actions, contribution);
+          return { journal, actions, alreadyPublished, content };
         });
         if (recoveryError) {
           report.conflicts.push(`${journalPath}: ${recoveryError.message}`);
           return report;
         }
-        const { journal, actions, content } = recovery;
-        if (
-          unchanged(stored, journal.previousManifest) &&
-          !unchanged(journal.nextManifest.endpoints, latest)
-        ) {
-          // Resume the verified path change with current inventory evidence.
-          journal.nextManifest.endpoints = latest;
-          const refreshed = json(journal);
-          await replaceJournal(recorded, refreshed);
-          recorded = refreshed;
+        const { journal, actions, content, alreadyPublished } = recovery;
+        if (!alreadyPublished) {
+          if (
+            unchanged(stored, journal.previousManifest) &&
+            !unchanged(journal.nextManifest.endpoints, latest)
+          ) {
+            // Resume the verified path change with current inventory evidence.
+            journal.nextManifest.endpoints = latest;
+            const refreshed = json(journal);
+            await replaceJournal(recorded, refreshed);
+            recorded = refreshed;
+          }
+          await applyActions(journal, actions, content, recorded);
+          await commit(journal.nextManifest);
         }
-        await applyActions(journal, actions, content, recorded);
-        await commit(journal.nextManifest);
         await unlink(journalPath);
         reportChange(
           journal.previousManifest?.installed[journal.identity],
@@ -986,15 +882,8 @@ export function filesystemShortcutClient(
           continue;
         }
 
-        const [bundleError, content] = await tryCatch(async () => {
-          if (
-            contribution &&
-            actions.some(
-              (action) => action.kind === "file" && action.after !== null,
-            )
-          ) {
-            return readBundle(contribution);
-          }
+        const [bundleError, content] = await tryCatch(() => {
+          return bundleForActions(actions, contribution);
         });
         if (bundleError) {
           report.bundleFailures.push(`${entry?.name}: ${bundleError.message}`);
@@ -1012,6 +901,10 @@ export function filesystemShortcutClient(
         await publish(journalPath, recorded, false);
         await applyActions(journal, actions, content, recorded);
         await commit(nextManifest);
+        const lastAction = actions.at(-1);
+        if (lastAction) {
+          observe?.(lastAction, "manifest-published");
+        }
         await unlink(journalPath);
         reportChange(previous, next);
       }
@@ -1023,40 +916,25 @@ export function filesystemShortcutClient(
   };
 }
 
-async function recoveryPlan(
-  journal: Journal,
-  contribution: Contribution | undefined,
-) {
-  const desired = journal.nextManifest.installed[journal.identity];
-  const fresh = contribution?.entry;
-  if (desired?.name !== fresh?.name || desired?.revision !== fresh?.revision) {
-    throw new Error("A fresh catalog does not support the pending update");
-  }
-
-  const actions: Action[] = [];
-  for (const action of journal.actions) {
-    if (!(await actionComplete(action))) {
-      actions.push(action);
+async function incompleteActions(actions: Action[]) {
+  const incomplete: Action[] = [];
+  for (const action of actions) {
+    const complete = await actionComplete(action);
+    if (!complete) {
+      incomplete.push(action);
     }
   }
-  const content =
-    contribution &&
-    actions.some((action) => action.kind === "file" && action.after !== null)
-      ? await readBundle(contribution)
-      : undefined;
-  return { actions, content };
+  return incomplete;
 }
 
-async function readBundle({ entry, sources }: Contribution) {
-  let failure = new Error("No fresh catalog for this bundle");
-  for (const { protocol, catalog } of sources) {
-    const [error, content] = await tryCatch(() =>
-      protocol.bundle(catalog, entry),
-    );
-    if (!error) {
-      return content;
-    }
-    failure = error;
+async function bundleForActions(
+  actions: Action[],
+  contribution: Contribution | undefined,
+) {
+  if (
+    contribution &&
+    actions.some((action) => action.kind === "file" && action.after !== null)
+  ) {
+    return readBundle(contribution);
   }
-  throw failure;
 }

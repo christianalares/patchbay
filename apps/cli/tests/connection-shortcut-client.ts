@@ -1,9 +1,14 @@
 import { createHash } from "node:crypto";
 import { tryCatch } from "@patchbay/utils";
 import { z } from "zod";
+import {
+  collectCatalogs,
+  groupResource,
+  isHarnessEndpoint,
+  shortcutUuid as uuid,
+} from "./connection-shortcut-endpoints.js";
 import { rpc } from "./connection-shortcut-fixture.js";
 
-const uuid = z.uuid().regex(/^[0-9a-f-]+$/);
 export const shortcutName = z
   .string()
   .max(64)
@@ -95,25 +100,6 @@ type InvocationEndpoint = {
 
 export function hash(bytes: string | Buffer) {
   return createHash("sha256").update(bytes).digest("hex");
-}
-
-export function groupResource(resource: string) {
-  const path = resource.match(/^https?:\/\/[^/?#\\@\s]+\/mcp\/([^/?#]+)$/i);
-  const endpoint = new URL(resource);
-  const groupId = uuid.parse(path?.[1]);
-  if (
-    endpoint.username ||
-    endpoint.password ||
-    endpoint.pathname !== `/mcp/${groupId}` ||
-    endpoint.href !== `${endpoint.origin}/mcp/${groupId}`
-  ) {
-    throw new Error("Expected a configured Patchbay group resource URL");
-  }
-  return { url: endpoint.href, groupId };
-}
-
-export function isHarnessEndpoint(endpoint: string) {
-  return /^harness:[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(endpoint);
 }
 
 export function shortcutClient(
@@ -381,21 +367,17 @@ async function invokeShortcut(
     );
   }
 
-  const confirmed: { client: InvocationEndpoint; catalog: Catalog }[] = [];
-  const visited = new Set<string>();
-  for (const client of endpoints) {
-    if (visited.has(client.endpoint)) {
-      continue;
-    }
-    visited.add(client.endpoint);
-    const [error, catalog] = await tryCatch(async () => {
+  const { fresh, unavailable } = await collectCatalogs(
+    endpoints,
+    async (client) => {
       const instructions = await client.bootstrap("sync Patchbay skills");
-      return instructions.catalog();
-    });
-    if (!error && catalog.installationId === installationId) {
-      confirmed.push({ client, catalog });
-    }
-  }
+      const catalog = await instructions.catalog();
+      return { client, catalog };
+    },
+  );
+  const confirmed = [...fresh.values()].filter(
+    ({ catalog }) => catalog.installationId === installationId,
+  );
 
   let groupId = selection.group;
   if (groupId !== undefined && !uuid.safeParse(groupId).success) {
@@ -407,6 +389,11 @@ async function invokeShortcut(
     if (matches.size > 1) {
       throw new Error(
         "Multiple Access Groups have that label. Select a group by ID.",
+      );
+    }
+    if (unavailable.length > 0) {
+      throw new Error(
+        "An unavailable endpoint leaves this Access Group label ambiguous. Select a group by ID.",
       );
     }
     groupId = matches.values().next().value;
@@ -426,9 +413,9 @@ async function invokeShortcut(
 
   let failure = new Error("No permitted tool for this Connection");
   for (const { client } of candidates) {
-    const [prepareError, dispatch] = await tryCatch(() =>
-      client.prepare(connectionId, selection.query),
-    );
+    const [prepareError, dispatch] = await tryCatch(() => {
+      return client.prepare(connectionId, selection.query);
+    });
     if (prepareError) {
       failure = prepareError;
       continue;
@@ -436,9 +423,9 @@ async function invokeShortcut(
     if (!dispatch) {
       continue;
     }
-    const [callError, result] = await tryCatch(() =>
-      dispatch(selection.arguments),
-    );
+    const [callError, result] = await tryCatch(() => {
+      return dispatch(selection.arguments);
+    });
     if (!callError) {
       return result;
     }

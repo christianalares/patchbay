@@ -303,7 +303,8 @@ test("configured group catalogs share one shortcut and verified removal drops on
     conflicts: [],
   });
   const manifestPath = join(local.directory, ".patchbay-shortcuts.json");
-  const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
+  const manifestText = await readFile(manifestPath, "utf8");
+  const manifest = JSON.parse(manifestText);
   expect(Object.keys(manifest.endpoints).sort()).toEqual(
     [work.resource, personal.resource].sort(),
   );
@@ -337,9 +338,9 @@ test("configured group catalogs share one shortcut and verified removal drops on
   await expect(
     lstat(join(local.links, "pbc-cloudflare-acme")),
   ).rejects.toMatchObject({ code: "ENOENT" });
-  expect(
-    Object.keys(JSON.parse(await readFile(manifestPath, "utf8")).endpoints),
-  ).toEqual([personal.resource]);
+  const removedManifestText = await readFile(manifestPath, "utf8");
+  const removedManifest = JSON.parse(removedManifestText);
+  expect(Object.keys(removedManifest.endpoints)).toEqual([personal.resource]);
   expect(await snapshot(sharedPath)).toEqual(sharedBefore);
 
   expect((await reconcile([workClient, personalClient])).installed).toEqual([
@@ -389,7 +390,8 @@ test("configured group catalogs share one shortcut and verified removal drops on
       }
     }),
   ).rejects.toThrow("Interrupted after recovering the rename");
-  const recovered = JSON.parse(await readFile(manifestPath, "utf8"));
+  const recoveredManifestText = await readFile(manifestPath, "utf8");
+  const recovered = JSON.parse(recoveredManifestText);
   expect(recovered.endpoints[work.resource]).toEqual(
     manifest.endpoints[work.resource],
   );
@@ -466,6 +468,21 @@ test("partial inventory, offline and unbound endpoints preserve contributions wh
   ]);
   expect(await snapshot(local.home)).toEqual(initial);
 
+  const hiddenSignedOut = shortcutClient(work.resource, "expired", {
+    server: { key: "work-host-entry", resourceVerified: false },
+  });
+  const hiddenOutage = await reconcile(
+    [hiddenSignedOut, personalClient],
+    [personal.resource],
+    true,
+  );
+  expect(hiddenOutage).toMatchObject({
+    removed: [],
+    unverifiedRemovals: [work.resource],
+    unavailable: [{ endpoint: "harness:work-host-entry" }],
+  });
+  expect(await snapshot(local.home)).toEqual(initial);
+
   const noTools = await reconcile([personalClient], urls, true);
   expect(noTools.unavailable).toEqual([
     {
@@ -524,7 +541,8 @@ test("partial inventory, offline and unbound endpoints preserve contributions wh
     lstat(join(local.directory, "pbc-notion-work")),
   ).rejects.toMatchObject({ code: "ENOENT" });
   const manifestPath = join(local.directory, ".patchbay-shortcuts.json");
-  const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
+  const manifestText = await readFile(manifestPath, "utf8");
+  const manifest = JSON.parse(manifestText);
   expect(manifest.endpoints[work.resource].entries).toContainEqual(
     expect.objectContaining({ name: "pbc-notion-work" }),
   );
@@ -593,14 +611,65 @@ test("partial inventory, offline and unbound endpoints preserve contributions wh
     (await reconcileOpaque([bound, personalClient], urls)).installed,
   ).toEqual([]);
   const opaqueManifest = join(opaqueHome, "skills", ".patchbay-shortcuts.json");
-  expect(
-    Object.keys(
-      JSON.parse(await readFile(opaqueManifest, "utf8")).endpoints,
-    ).sort(),
-  ).toEqual(urls.toSorted());
+  const boundManifestText = await readFile(opaqueManifest, "utf8");
+  const boundManifest = JSON.parse(boundManifestText);
+  expect(Object.keys(boundManifest.endpoints).sort()).toEqual(urls.toSorted());
   expect(
     (await reconcileOpaque([personalClient], [personal.resource])).removed,
   ).toEqual(["pbc-cloudflare-acme"]);
+});
+
+test("a working configured alias supplies the catalog and routing when the first alias needs sign-in", async ({
+  installation,
+  journey,
+  page,
+}) => {
+  const { client, group, upstream } = journey;
+  await connection(journey, "Notion Work");
+  const token = await client.enroll(page, group.resource, group.password);
+  const firstAlias = shortcutClient(group.resource, "expired", {
+    server: { key: "first-work-alias", resourceVerified: true },
+  });
+  const workingAlias = shortcutClient(group.resource, token.access_token, {
+    server: { key: "working-work-alias", resourceVerified: true },
+  });
+  const local = await clientHome(installation);
+  const sync = filesystemShortcutClient(
+    local.home,
+    {
+      clients: [firstAlias, workingAlias],
+      inventory: { complete: true, urls: [group.resource] },
+    },
+    { setup, directory: local.directory, symlinkDirectories: [] },
+  );
+  expect(await sync(syncPrompt)).toMatchObject({
+    installed: ["pbc-notion-work"],
+    unavailable: [],
+  });
+  const manifestText = await readFile(
+    join(local.directory, ".patchbay-shortcuts.json"),
+    "utf8",
+  );
+  const manifest = JSON.parse(manifestText);
+  expect(Object.keys(manifest.endpoints)).toEqual([group.resource]);
+
+  const content = await readFile(
+    join(local.directory, "pbc-notion-work", "SKILL.md"),
+    "utf8",
+  );
+  const result = await firstAlias.use(
+    content,
+    {
+      group: "Work",
+      query: "search",
+      arguments: { query: "fixture note" },
+    },
+    [workingAlias],
+  );
+  expect(result.content).toEqual([
+    { type: "text", text: "Selected account result" },
+  ]);
+  expect(upstream.sideEffects()).toBe(1);
 });
 
 test("a shared shortcut uses a permitted group and stops after possible dispatch", async ({
@@ -709,6 +778,65 @@ test("a shared shortcut uses a permitted group and stops after possible dispatch
   expect(attempted).toEqual([work.resource]);
   expect(upstream.sideEffects()).toBe(4);
   expect(await snapshot(local.home)).toEqual(before);
+});
+
+test("an unavailable group with the same label requires an explicit group UUID", async ({
+  installation,
+  journey,
+  page,
+}) => {
+  const { app, client, owner, upstream, group: work } = journey;
+  const otherWork = await app.group("Work");
+  const shared = await connection(journey, "Notion Work");
+  await changeGrant(owner, otherWork.id, shared.id, "all");
+  const workToken = await client.enroll(page, work.resource, work.password);
+  const otherToken = await client.enroll(
+    page,
+    otherWork.resource,
+    otherWork.password,
+  );
+  const workClient = shortcutClient(work.resource, workToken.access_token);
+  const otherClient = shortcutClient(
+    otherWork.resource,
+    otherToken.access_token,
+  );
+  const unavailable = shortcutClient(otherWork.resource, "expired");
+  const local = await clientHome(installation);
+  const sync = filesystemShortcutClient(
+    local.home,
+    {
+      clients: [workClient, otherClient],
+      inventory: { complete: true, urls: [work.resource, otherWork.resource] },
+    },
+    { setup, directory: local.directory, symlinkDirectories: [] },
+  );
+  expect((await sync(syncPrompt)).installed).toEqual(["pbc-notion-work"]);
+  const content = await readFile(
+    join(local.directory, "pbc-notion-work", "SKILL.md"),
+    "utf8",
+  );
+  const selection = {
+    group: "Work",
+    query: "search",
+    arguments: { query: "fixture note" },
+  };
+  await expect(
+    workClient.use(content, selection, [otherClient]),
+  ).rejects.toThrow("Select a group by ID");
+  await expect(
+    workClient.use(content, selection, [unavailable]),
+  ).rejects.toThrow("Select a group by ID");
+  await expect(
+    workClient.use(content, { ...selection, group: otherWork.id }, [
+      unavailable,
+    ]),
+  ).rejects.toThrow("No confirmed endpoint");
+  expect(upstream.sideEffects()).toBe(0);
+
+  await workClient.use(content, { ...selection, group: work.id }, [
+    unavailable,
+  ]);
+  expect(upstream.sideEffects()).toBe(1);
 });
 
 test("direct install and even a partially received failed catalog leave the local state intact", async ({
@@ -934,6 +1062,89 @@ test("a journal resumes a rename and a later grant revocation removes only manag
     "Owner's local skill",
   );
   expect(await readlink(nextLink)).toBe(next);
+});
+
+test("a published journal is verified and cleared while its endpoint is signed out", async ({
+  installation,
+  journey,
+  page,
+}) => {
+  const { app, client, owner, group: work } = journey;
+  const personal = await app.group("Personal");
+  const workConnection = await connection(journey, "Notion Work");
+  const personalConnection = await connection(journey, "Cloudflare Personal");
+  await changeGrant(owner, work.id, personalConnection.id);
+  const workToken = await client.enroll(page, work.resource, work.password);
+  const personalToken = await client.enroll(
+    page,
+    personal.resource,
+    personal.password,
+  );
+  const workClient = shortcutClient(work.resource, workToken.access_token);
+  const signedOut = shortcutClient(work.resource, "expired");
+  const personalClient = shortcutClient(
+    personal.resource,
+    personalToken.access_token,
+  );
+  const local = await clientHome(installation);
+  const sync = (client: typeof workClient) => {
+    return filesystemShortcutClient(
+      local.home,
+      {
+        clients: [client, personalClient],
+        inventory: { complete: true, urls: [work.resource, personal.resource] },
+      },
+      { setup, directory: local.directory, symlinkDirectories: [local.links] },
+    );
+  };
+  expect((await sync(workClient)(syncPrompt)).installed).toEqual([
+    "pbc-notion-work",
+  ]);
+  const renamed = await owner(`connections/${workConnection.id}`, "PATCH", {
+    ...workConnection.settings,
+    name: "Notion Team",
+    revision: workConnection.revision,
+  });
+  expect(readOwnerConnection(renamed).id).toBe(workConnection.id);
+  await expect(
+    sync(workClient)(syncPrompt, (_, phase) => {
+      if (phase === "manifest-published") {
+        throw new Error("Interrupted after manifest commit");
+      }
+    }),
+  ).rejects.toThrow("Interrupted after manifest commit");
+
+  const manifestPath = join(local.directory, ".patchbay-shortcuts.json");
+  const journalPath = join(local.directory, ".patchbay-shortcuts.pending.json");
+  const manifestText = await readFile(manifestPath, "utf8");
+  const journalText = await readFile(journalPath, "utf8");
+  expect(JSON.parse(manifestText)).toEqual(
+    JSON.parse(journalText).nextManifest,
+  );
+  const renamedLink = join(local.links, "pbc-notion-team");
+  const renamedDirectory = await readlink(renamedLink);
+  await changeGrant(owner, personal.id, personalConnection.id, "all");
+
+  await unlink(renamedLink);
+  await symlink(local.home, renamedLink);
+  const changedLink = await sync(signedOut)(syncPrompt);
+  expect(changedLink.conflicts).toEqual([expect.stringContaining(renamedLink)]);
+  expect(changedLink.installed).toEqual([]);
+  expect(await readFile(journalPath, "utf8")).toBe(journalText);
+  await unlink(renamedLink);
+  await symlink(renamedDirectory, renamedLink);
+
+  const recovered = await sync(signedOut)(syncPrompt);
+  expect(recovered).toMatchObject({
+    installed: ["pbc-cloudflare-personal"],
+    conflicts: [],
+    unavailable: [{ endpoint: work.resource }],
+  });
+  await expect(lstat(journalPath)).rejects.toMatchObject({ code: "ENOENT" });
+  expect(await readlink(renamedLink)).toBe(renamedDirectory);
+  expect(await readlink(join(local.links, "pbc-cloudflare-personal"))).toBe(
+    join(local.directory, "pbc-cloudflare-personal"),
+  );
 });
 
 test("sync reports and preserves edited skills, replaced links and unrecorded occupants", async ({
