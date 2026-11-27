@@ -266,3 +266,27 @@ Accepted: keep macOS as the only native service-management backend in v1, with a
 ## Workspace decision
 
 After reviewing the v1 draft, the user asked about a monorepo and accepted the pnpm/Turborepo recommendation with "cool. please continue" on 2026-10-23. Use server and CLI applications with shared backend services and browser-safe contracts, extracting utility libraries when concrete consumers justify them. The server continues to host the dashboard, management API, and MCP interface together, and one root domain glossary remains appropriate. See [ADR 0011](../adr/0011-pnpm-workspaces-and-turborepo.md). Exact package names and CLI/server build/release assembly remain implementation design.
+
+## Collaborative pilot transition
+
+The collaborative pilot starts on a fresh installation while the existing home installation stays in service. The Owner is the only user of that installation, so the transition can use a one-off migration. At cutover, review which Connections to carry over and which Workspace should own each one. Reconnect clients whose authorizations need to be replaced.
+
+## Collaborative invitations and roles
+
+- In the collaborative model, a Shared Workspace grants tool access directly from each Connection to its members and Bots. The access matrix manages those same Connection Grants.
+- The inviter selects the initial Workspace role and Connection Grants. The recipient signs in with a configured provider, creating a Patchbay account if needed, and accepts the invitation. Acceptance requires a verified email matching the invitation. Acceptance applies the role and grants directly.
+- On acceptance, check the inviter's current authority and validate each grant on the invitation. Apply membership, role, and initial grants together. An invalid invitation must be reissued by an authorized inviter.
+- Workspace Owners can appoint administrators and other owners. Workspace Admins can invite members and manage Connection Grants, including their own.
+
+## Collaborative installation and Bot ownership
+
+- The home pilot uses invite-only signup after installation setup. Public signup is an installation setting that defaults to off. The Installation Operator handles setup, backup, and recovery independently of Workspace roles.
+- The first Installation Operator proves local setup access before linking GitHub for everyday sign-in.
+- If the linked GitHub account is lost, private local recovery links a replacement account and revokes the previous installation authority. Workspace ownership and memberships remain intact.
+- A User manages Bots in their Personal Workspace. Workspace Admins and Owners manage Bots in their Shared Workspace. Each Bot receives explicit Connection Grants in its Workspace. A Shared Workspace keeps its Bots when their creator leaves.
+- Bot token creation offers preset expiration periods and an explicit **Never** option with a warning. Tokens can be rotated or revoked independently of the Bot and its grants.
+- [ADR 0031](../adr/0031-pause-connections-backed-by-departing-members.md) sets the offboarding rule for shared Connections that depend on a member's provider identity.
+
+## Collaborative pilot acceptance
+
+The pilot is successful when the Installation Operator and one invited friend can each use a Personal Connection, use a Shared Workspace Connection with different grants, and run Grok with a limited Bot token. A change made in the dashboard takes effect on the existing MCP client's next discovery or tool call at the same URL.
