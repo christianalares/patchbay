@@ -9,6 +9,7 @@ import {
   builtInPatchbayConnection,
   toolCallSchema as callSchema,
   connectionSettingsSchema,
+  personalWorkspaceName,
   toolSearchSchema as searchSchema,
   shortcutBootstrapQuery,
   toolTargetSchema as targetSchema,
@@ -23,6 +24,10 @@ import {
   botGrantedConnections,
   currentBotConnectionGrant,
 } from "./bot-connection-grants.js";
+import {
+  collaborativeOrganization,
+  workspace,
+} from "./collaborative-schema.js";
 import { connectionWorkspaceFilter } from "./connection-authority.js";
 import { discoverConnectionTools } from "./connection-discovery.js";
 import { connectionSecretStore } from "./connection-secret.js";
@@ -533,6 +538,28 @@ export function createConsumerToolService(
       .all();
   }
 
+  function connectionWorkspaceLabel(workspaceId: string | null) {
+    if (workspaceId === null) {
+      return {};
+    }
+    const scope = db
+      .select({
+        personalOwnerId: workspace.personalOwnerId,
+        sharedName: collaborativeOrganization.name,
+      })
+      .from(workspace)
+      .leftJoin(
+        collaborativeOrganization,
+        eq(workspace.organizationId, collaborativeOrganization.id),
+      )
+      .where(eq(workspace.id, workspaceId))
+      .get();
+    const workspaceName = scope?.personalOwnerId
+      ? personalWorkspaceName
+      : scope?.sharedName;
+    return workspaceName ? { workspaceName } : {};
+  }
+
   const operations = {
     assertAuthority: authority,
     async search(
@@ -652,6 +679,7 @@ export function createConsumerToolService(
         }
       }
       const externalItems = discovered.flatMap(({ saved, mode, policyFor }) => {
+        const workspaceLabel = connectionWorkspaceLabel(saved.workspaceId);
         return observedTools(saved.id)
           .filter((tool) => {
             return effectiveToolPolicy(mode, tool, policyFor(tool.id)).allowed;
@@ -663,6 +691,7 @@ export function createConsumerToolService(
             return {
               connectionId: saved.id,
               connectionName: saved.name,
+              ...workspaceLabel,
               providerName: saved.providerName,
               toolId: tool.id,
               toolName: tool.name,
@@ -813,6 +842,7 @@ export function createConsumerToolService(
       return {
         connectionId,
         connectionName: saved.name,
+        ...connectionWorkspaceLabel(saved.workspaceId),
         providerName: saved.providerName,
         toolId,
         toolName: definition.name,

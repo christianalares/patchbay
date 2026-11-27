@@ -454,7 +454,7 @@ test("a current member gains Shared tools on the same MCP authorization", async 
     const own = await app.connect(
       member,
       new URL(member.url()).pathname,
-      "Friend MCP",
+      "Shared MCP",
       "friend-canary",
     );
     let mcp = await connectMcp(resource, tokens.access_token);
@@ -552,10 +552,14 @@ test("a current member gains Shared tools on the same MCP authorization", async 
         items: expect.arrayContaining([
           expect.objectContaining({
             connectionId: own.connectionId,
+            connectionName: "Shared MCP",
+            workspaceName: "Personal Workspace",
             toolName: "search",
           }),
           expect.objectContaining({
             connectionId: shared.connectionId,
+            connectionName: "Shared MCP",
+            workspaceName: "Grant Studio",
             toolName: "search",
           }),
         ]),
@@ -584,6 +588,7 @@ test("a current member gains Shared tools on the same MCP authorization", async 
         arguments: lookup,
       });
       expect(description.structuredContent).toMatchObject({
+        workspaceName: "Grant Studio",
         inputSchema: { required: ["query"] },
       });
 
