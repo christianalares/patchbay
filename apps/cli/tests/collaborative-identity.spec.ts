@@ -1,0 +1,1469 @@
+import { readFile, stat, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import {
+  githubAuthorizationSchema,
+  workspaceIdSchema,
+} from "@patchbay/contracts";
+import type { APIRequestContext, Page } from "@playwright/test";
+import { friend, githubFixture, operator } from "./github-fixture.js";
+import { httpRequest } from "./http.js";
+import { createInstallation, expect, test } from "./installation.js";
+
+type Installation = Awaited<ReturnType<typeof createInstallation>>;
+
+function serveArguments(installation: Installation) {
+  return [
+    "serve",
+    "--data-dir",
+    installation.dataDir,
+    "--port",
+    String(installation.port),
+    "--origin",
+    installation.url,
+  ];
+}
+
+async function issueSetup(installation: Installation, name = "setup-code") {
+  const output = join(installation.directory, name);
+  const result = await installation
+    .launch([
+      "operator",
+      "setup",
+      "--data-dir",
+      installation.dataDir,
+      "--output",
+      output,
+      "--json",
+    ])
+    .result();
+  expect(result.code, result.stderr).toBe(0);
+  const delivered = await readFile(output, "utf8");
+  const code = delivered.trim();
+  const file = await stat(output);
+  expect(file.mode & 0o777).toBe(0o600);
+  expect(result.stdout + result.stderr).not.toContain(code);
+  return code;
+}
+
+async function reachConfirmation(page: Page, url: string, code: string) {
+  await page.goto(`${url}/setup`);
+  await page.getByLabel("Setup code", { exact: true }).fill(code);
+  await page.getByRole("button", { name: "Continue with GitHub" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Confirm Installation Operator" }),
+  ).toBeVisible();
+}
+
+async function githubSignIn(page: Page, url: string) {
+  await page.goto(`${url}/login`);
+  await page.getByRole("button", { name: "Sign in with GitHub" }).click();
+}
+
+function browserHeaders(origin: string) {
+  return {
+    Origin: origin,
+    "Content-Type": "application/json",
+    "X-Patchbay-Request": "1",
+  };
+}
+
+function submitConfirmation(
+  client: APIRequestContext,
+  origin: string,
+  githubAccountId: number,
+) {
+  return client.post(`${origin}/api/identity/confirm-operator`, {
+    headers: browserHeaders(origin),
+    data: { githubAccountId: String(githubAccountId) },
+  });
+}
+
+function workspacePicker(page: Page) {
+  return page.getByRole("navigation", { name: "Workspace picker" });
+}
+
+async function createSharedWorkspace(page: Page, name: string) {
+  await workspacePicker(page)
+    .getByRole("link", { name: "Create Shared Workspace" })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "Create Shared Workspace" }),
+  ).toBeVisible();
+  await page.getByLabel("Workspace name").fill(name);
+  await page.getByRole("button", { name: "Create Shared Workspace" }).click();
+  await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/\/workspaces\/[0-9a-f-]{36}$/);
+  return page.url();
+}
+
+test("the Workspace picker opens a new Shared Workspace as its Workspace Owner", async ({
+  installation,
+  page,
+  context,
+}) => {
+  const code = await issueSetup(installation);
+  const github = await githubFixture(installation.url);
+  try {
+    await github.intercept(context);
+    const server = installation.launch(
+      serveArguments(installation),
+      false,
+      undefined,
+      github.environment,
+    );
+    await server.ready();
+    await reachConfirmation(page, installation.url, code);
+    await page
+      .getByRole("button", { name: "Confirm Installation Operator" })
+      .click();
+    await expect(
+      page.getByRole("heading", { name: "Personal Workspace" }),
+    ).toBeVisible();
+    const personal = page.url();
+
+    const picker = workspacePicker(page);
+    const shared = await createSharedWorkspace(page, "Studio");
+    await expect(
+      page.getByText("Workspace Owner", { exact: true }),
+    ).toBeVisible();
+    expect(shared).not.toBe(personal);
+    await expect(picker.getByRole("link", { name: "Studio" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+
+    await picker.getByRole("link", { name: "Personal Workspace" }).click();
+    await expect(page).toHaveURL(personal);
+    await expect(page.getByText(operator.email, { exact: true })).toBeVisible();
+    await picker.getByRole("link", { name: "Studio" }).click();
+    await expect(page).toHaveURL(shared);
+
+    const sharedNamesake = await createSharedWorkspace(
+      page,
+      "Personal Workspace",
+    );
+    expect(sharedNamesake).not.toBe(personal);
+    const namesakeHeading = page.getByRole("heading", {
+      name: "Personal Workspace",
+      exact: true,
+    });
+    await expect(namesakeHeading).toHaveAccessibleDescription("Shared");
+    const sharedLink = picker.getByRole("link", {
+      name: "Personal Workspace (Shared)",
+      exact: true,
+    });
+    const personalLink = picker.getByRole("link", {
+      name: "Personal Workspace (Personal)",
+      exact: true,
+    });
+    await expect(sharedLink).toHaveAttribute(
+      "href",
+      new URL(sharedNamesake).pathname,
+    );
+    await expect(personalLink).toHaveAttribute(
+      "href",
+      new URL(personal).pathname,
+    );
+    await personalLink.click();
+    await expect(page).toHaveURL(personal);
+    await expect(namesakeHeading).toHaveAccessibleDescription("Personal");
+    await sharedLink.click();
+    await expect(page).toHaveURL(sharedNamesake);
+    await expect(namesakeHeading).toHaveAccessibleDescription("Shared");
+  } finally {
+    await github.close();
+  }
+});
+
+test("a Workspace rename keeps the deep link and each tab acts in its own Workspace", async ({
+  installation,
+  page,
+  context,
+}) => {
+  const code = await issueSetup(installation);
+  const github = await githubFixture(installation.url);
+  try {
+    await github.intercept(context);
+    const args = serveArguments(installation);
+    const server = installation.launch(
+      args,
+      false,
+      undefined,
+      github.environment,
+    );
+    await server.ready();
+    await reachConfirmation(page, installation.url, code);
+    await page
+      .getByRole("button", { name: "Confirm Installation Operator" })
+      .click();
+    await expect(
+      page.getByRole("heading", { name: "Personal Workspace" }),
+    ).toBeVisible();
+    const personal = page.url();
+
+    const studio = await createSharedWorkspace(page, "Studio");
+    const second = await context.newPage();
+    await second.goto(personal);
+    await expect(
+      second.getByRole("heading", { name: "Personal Workspace" }),
+    ).toBeVisible();
+    const workshop = await createSharedWorkspace(second, "Workshop");
+    expect(workshop).not.toBe(studio);
+
+    await page.getByLabel("Workspace name").fill("Studio North");
+    await page.getByRole("button", { name: "Save Workspace name" }).click();
+    await expect(
+      page.getByRole("heading", { name: "Studio North" }),
+    ).toBeVisible();
+    await expect(page).toHaveURL(studio);
+    await expect(second).toHaveURL(workshop);
+    await second.getByLabel("Workspace name").fill("Workshop South");
+    await second.getByRole("button", { name: "Save Workspace name" }).click();
+    await expect(
+      second.getByRole("heading", { name: "Workshop South" }),
+    ).toBeVisible();
+    await expect(second).toHaveURL(workshop);
+
+    await server.stop();
+    const restarted = installation.launch(
+      args,
+      false,
+      undefined,
+      github.environment,
+    );
+    await restarted.ready();
+    await Promise.all([page.reload(), second.reload()]);
+    await expect(page).toHaveURL(studio);
+    await expect(
+      page.getByRole("heading", { name: "Studio North" }),
+    ).toBeVisible();
+    await expect(
+      page.getByText("Workspace Owner", { exact: true }),
+    ).toBeVisible();
+    await expect(second).toHaveURL(workshop);
+    await expect(
+      second.getByRole("heading", { name: "Workshop South" }),
+    ).toBeVisible();
+    await expect(
+      workspacePicker(second).getByRole("link", { name: "Studio North" }),
+    ).toHaveAttribute("href", new URL(studio).pathname);
+    await workspacePicker(second)
+      .getByRole("link", { name: "Personal Workspace" })
+      .click();
+    await expect(second).toHaveURL(personal);
+    await expect(page).toHaveURL(studio);
+  } finally {
+    await github.close();
+  }
+});
+
+test("Workspace routes and public operations enforce current membership independently of installation authority", async ({
+  installation,
+  browser,
+  page,
+  context,
+}) => {
+  const code = await issueSetup(installation);
+  const signup = await installation
+    .launch([
+      "operator",
+      "signup",
+      "--data-dir",
+      installation.dataDir,
+      "--public-signup",
+      "on",
+      "--json",
+    ])
+    .result();
+  expect(signup.code, signup.stderr).toBe(0);
+  const { url } = installation;
+  const github = await githubFixture(url);
+  const otherContext = await browser.newContext();
+  try {
+    await github.intercept(context);
+    await github.intercept(otherContext);
+    const server = installation.launch(
+      serveArguments(installation),
+      false,
+      undefined,
+      github.environment,
+    );
+    await server.ready();
+    await reachConfirmation(page, url, code);
+    await page
+      .getByRole("button", { name: "Confirm Installation Operator" })
+      .click();
+    await expect(
+      page.getByRole("heading", { name: "Personal Workspace" }),
+    ).toBeVisible();
+    const personal = page.url();
+    const studio = await createSharedWorkspace(page, "Private Studio");
+    const { id } = workspaceIdSchema.parse({
+      id: new URL(studio).pathname.split("/").at(-1),
+    });
+    const endpoint = `${url}/api/workspaces/${id}`;
+    const headers = browserHeaders(url);
+
+    const studioResponse = await page.request.get(endpoint);
+    expect(studioResponse.status()).toBe(200);
+    expect(await studioResponse.json()).toEqual({
+      id,
+      kind: "shared",
+      name: "Private Studio",
+      role: "owner",
+    });
+    expect(
+      (
+        await page.request.get(endpoint, {
+          headers: { Authorization: "Bearer fixture-installation-credential" },
+        })
+      ).status(),
+    ).toBe(401);
+
+    github.select(friend);
+    const outsider = await otherContext.newPage();
+    await githubSignIn(outsider, url);
+    await expect(
+      outsider.getByText(friend.email, { exact: true }),
+    ).toBeVisible();
+    const otherPersonal = outsider.url();
+    const created = await outsider.request.post(`${url}/api/workspaces`, {
+      headers,
+      data: { name: "Friend Workspace" },
+    });
+    expect(created.status()).toBe(201);
+    const own: unknown = await created.json();
+    expect(own).toMatchObject({ name: "Friend Workspace", role: "owner" });
+    const { id: ownId } = workspaceIdSchema.parse(own);
+    const ownEndpoint = `${url}/api/workspaces/${ownId}`;
+    const changed = await outsider.request.patch(ownEndpoint, {
+      headers,
+      data: { id, name: "Friend Studio" },
+    });
+    expect(changed.status()).toBe(200);
+    expect(await changed.json()).toMatchObject({
+      id: ownId,
+      name: "Friend Studio",
+    });
+
+    const list = await outsider.request.get(`${url}/api/workspaces`);
+    expect(list.status()).toBe(200);
+    expect(await list.json()).toEqual({
+      personal: {
+        id: new URL(otherPersonal).pathname.split("/").at(-1),
+        kind: "personal",
+        name: "Personal Workspace",
+      },
+      shared: [{ id: ownId, name: "Friend Studio", role: "owner" }],
+    });
+    const direct = await outsider.goto(studio);
+    expect(direct?.status()).toBe(404);
+    await expect(
+      outsider.getByRole("heading", { name: "Workspace not found" }),
+    ).toBeVisible();
+    await expect(
+      workspacePicker(outsider).getByRole("link", { name: "Friend Studio" }),
+    ).toBeVisible();
+    await expect(
+      outsider.getByText("Private Studio", { exact: true }),
+    ).toHaveCount(0);
+    expect((await outsider.request.get(endpoint)).status()).toBe(404);
+    expect(
+      (
+        await outsider.request.patch(endpoint, {
+          headers,
+          data: { name: "Unrelated rename" },
+        })
+      ).status(),
+    ).toBe(404);
+    expect((await page.request.get(ownEndpoint)).status()).toBe(404);
+    expect(
+      (
+        await page.request.patch(ownEndpoint, {
+          headers,
+          data: { name: "Operator rename" },
+        })
+      ).status(),
+    ).toBe(404);
+    expect(
+      (
+        await page.request.patch(endpoint, {
+          headers: { ...headers, Origin: "https://elsewhere.example" },
+          data: { name: "Cross-origin rename" },
+        })
+      ).status(),
+    ).toBe(403);
+
+    for (const operation of [
+      "create",
+      "update",
+      "set-active",
+      "invite-member",
+      "update-member-role",
+    ]) {
+      const raw = await page.request.post(
+        `${url}/api/auth/organization/${operation}`,
+        { headers, data: {} },
+      );
+      expect(raw.status(), operation).toBe(404);
+    }
+    const noSession = await browser.newContext();
+    try {
+      expect((await noSession.request.get(endpoint)).status()).toBe(401);
+      expect(
+        (
+          await noSession.request.post(`${url}/api/workspaces`, {
+            headers,
+            data: { name: "Anonymous Workspace" },
+          })
+        ).status(),
+      ).toBe(401);
+    } finally {
+      await noSession.close();
+    }
+
+    await page.getByLabel("Workspace name").fill("Studio One");
+    const renameRequest = page.waitForRequest((request) => {
+      return (
+        request.url().includes("/_serverFn/") && request.method() === "POST"
+      );
+    });
+    await page.getByRole("button", { name: "Save Workspace name" }).click();
+    const rename = await renameRequest;
+    await expect(
+      page.getByRole("heading", { name: "Studio One" }),
+    ).toBeVisible();
+    const rejectedRename = await outsider.request.post(rename.url(), {
+      headers: { ...headers, "x-tsr-serverfn": "true" },
+      data: rename.postData() ?? "",
+      maxRedirects: 0,
+    });
+    expect(rejectedRename.status(), await rejectedRename.text()).toBe(404);
+
+    await page.goto(personal);
+    await expect(
+      page.getByRole("heading", { name: "Personal Workspace" }),
+    ).toBeVisible();
+    const inspectRequest = page.waitForRequest((request) => {
+      return (
+        request.method() === "GET" &&
+        request.url().includes("/_serverFn/") &&
+        request.url().includes(id)
+      );
+    });
+    await workspacePicker(page)
+      .getByRole("link", { name: "Studio One" })
+      .click();
+    const inspect = await inspectRequest;
+    await expect(
+      page.getByRole("heading", { name: "Studio One" }),
+    ).toBeVisible();
+    const mixedAuthority = await page.request.get(inspect.url(), {
+      headers: {
+        Authorization: "Bearer fixture-installation-credential",
+        Origin: url,
+        "x-tsr-serverfn": "true",
+      },
+      maxRedirects: 0,
+    });
+    expect(mixedAuthority.status()).toBe(401);
+    const rejectedInspect = await outsider.request.get(inspect.url(), {
+      headers: { Origin: url, "x-tsr-serverfn": "true" },
+      maxRedirects: 0,
+    });
+    const rejectedBody = await rejectedInspect.text();
+    expect(rejectedInspect.status(), rejectedBody).toBe(404);
+    expect(rejectedBody).not.toContain("Studio One");
+
+    // The session cookie changes across tabs, while the Workspace URL stays put.
+    await context.clearCookies();
+    const newLogin = await context.newPage();
+    await githubSignIn(newLogin, url);
+    await expect(newLogin).toHaveURL(otherPersonal);
+    await page.getByLabel("Workspace name").fill("Stale tab rename");
+    await page.getByRole("button", { name: "Save Workspace name" }).click();
+    await expect(
+      page.getByRole("heading", { name: "Workspace not found" }),
+    ).toBeVisible();
+    await expect(page.getByText("Studio One", { exact: true })).toHaveCount(0);
+  } finally {
+    await otherContext.close();
+    await github.close();
+  }
+});
+
+test("denied Workspace navigation drops the previous User's picker links", async ({
+  installation,
+  page,
+  context,
+}) => {
+  const code = await issueSetup(installation);
+  const signup = await installation
+    .launch([
+      "operator",
+      "signup",
+      "--data-dir",
+      installation.dataDir,
+      "--public-signup",
+      "on",
+      "--json",
+    ])
+    .result();
+  expect(signup.code, signup.stderr).toBe(0);
+  const { url } = installation;
+  const github = await githubFixture(url);
+  let resumePickerRequests = () => {};
+  const pickerPaused = new Promise<void>((resume) => {
+    resumePickerRequests = resume;
+  });
+  try {
+    await github.intercept(context);
+    const server = installation.launch(
+      serveArguments(installation),
+      false,
+      undefined,
+      github.environment,
+    );
+    await server.ready();
+    await reachConfirmation(page, url, code);
+    await page
+      .getByRole("button", { name: "Confirm Installation Operator" })
+      .click();
+    await expect(
+      page.getByRole("heading", { name: "Personal Workspace" }),
+    ).toBeVisible();
+    const personal = page.url();
+    const shared = await createSharedWorkspace(page, "Previous User Studio");
+    const picker = workspacePicker(page);
+
+    // Keep the existing picker data while its next public refresh is pending.
+    const listResponse = page.waitForResponse(async (response) => {
+      return (
+        response.ok() &&
+        response.url().includes("/_serverFn/") &&
+        (await response.text()).includes("Previous User Studio")
+      );
+    });
+    await page.goto(personal);
+    const listUrl = (await listResponse).url();
+    await expect(
+      picker.getByRole("link", { name: "Previous User Studio" }),
+    ).toBeVisible();
+    await page.route(listUrl, async (route) => {
+      await pickerPaused;
+      await route.continue();
+    });
+
+    await context.clearCookies();
+    github.select(friend);
+    const sibling = await context.newPage();
+    await githubSignIn(sibling, url);
+    await expect(
+      sibling.getByText(friend.email, { exact: true }),
+    ).toBeVisible();
+    const friendPersonal = sibling.url();
+    const created = await sibling.request.post(`${url}/api/workspaces`, {
+      headers: browserHeaders(url),
+      data: { name: "Current User Studio" },
+    });
+    expect(created.status()).toBe(201);
+
+    await picker.getByRole("link", { name: "Previous User Studio" }).click();
+    await expect(page).toHaveURL(shared);
+    await expect(
+      page.getByRole("heading", { name: "Workspace not found" }),
+    ).toBeVisible();
+    await expect(
+      picker.getByRole("link", { name: "Previous User Studio" }),
+    ).toHaveCount(0);
+    await expect(
+      picker.getByRole("link", { name: "Personal Workspace" }),
+    ).toHaveAttribute("href", new URL(friendPersonal).pathname);
+    resumePickerRequests();
+    await expect(
+      picker.getByRole("link", { name: "Current User Studio" }),
+    ).toBeVisible();
+  } finally {
+    resumePickerRequests();
+    await github.close();
+  }
+});
+
+test("an unavailable Workspace lookup keeps the picker and offers retry", async ({
+  installation,
+  page,
+  context,
+}) => {
+  const code = await issueSetup(installation);
+  const { url } = installation;
+  const github = await githubFixture(url);
+  try {
+    await github.intercept(context);
+    const server = installation.launch(
+      serveArguments(installation),
+      false,
+      undefined,
+      github.environment,
+    );
+    await server.ready();
+    await reachConfirmation(page, url, code);
+    await page
+      .getByRole("button", { name: "Confirm Installation Operator" })
+      .click();
+    await expect(
+      page.getByRole("heading", { name: "Personal Workspace" }),
+    ).toBeVisible();
+    const personal = page.url();
+    const studio = await createSharedWorkspace(page, "Studio");
+    const { id } = workspaceIdSchema.parse({
+      id: new URL(studio).pathname.split("/").at(-1),
+    });
+
+    const picker = workspacePicker(page);
+    const personalLink = picker.getByRole("link", {
+      name: "Personal Workspace",
+    });
+    await personalLink.click();
+    await expect(page).toHaveURL(personal);
+    const inspect = (request: URL) =>
+      request.pathname.startsWith("/_serverFn/") && request.search.includes(id);
+    await page.route(inspect, (route) => route.abort());
+    await picker.getByRole("link", { name: "Studio" }).click();
+    const alert = page.getByRole("alert");
+    await expect(alert).toContainText("Workspace could not be loaded");
+    await expect(personalLink).toBeVisible();
+    await expect(picker.getByRole("link", { name: "Studio" })).toBeVisible();
+    await page.unroute(inspect);
+    await alert.getByRole("button", { name: "Retry" }).click();
+    await expect(page.getByRole("heading", { name: "Studio" })).toBeVisible();
+    await expect(page).toHaveURL(studio);
+  } finally {
+    await github.close();
+  }
+});
+
+test("a non-JSON setup response shows safe feedback and retains the form input", async ({
+  installation,
+  page,
+}) => {
+  const code = await issueSetup(installation);
+  const github = await githubFixture(installation.url);
+  try {
+    const server = installation.launch(
+      serveArguments(installation),
+      false,
+      undefined,
+      github.environment,
+    );
+    await server.ready();
+    await page.route("**/api/identity/setup", (route) => {
+      return route.fulfill({
+        status: 413,
+        contentType: "text/plain",
+        body: "Proxy response details",
+      });
+    });
+    await page.goto(`${installation.url}/setup`);
+    const input = page.getByLabel("Setup code", { exact: true });
+    await input.fill(code);
+    await page.getByRole("button", { name: "Continue with GitHub" }).click();
+    await expect(page.getByRole("alert")).toContainText(
+      "The request is too large",
+    );
+    await expect(page.getByRole("alert")).not.toContainText("Proxy response");
+    await expect(input).toHaveValue(code);
+  } finally {
+    await github.close();
+  }
+});
+
+test("failed private setup delivery preserves the previous code and its browser continuation", async ({
+  installation,
+  page,
+  context,
+}) => {
+  const code = await issueSetup(installation);
+  const github = await githubFixture(installation.url);
+  try {
+    await github.intercept(context);
+    const args = serveArguments(installation);
+    const server = installation.launch(
+      args,
+      false,
+      undefined,
+      github.environment,
+    );
+    await server.ready();
+    await reachConfirmation(page, installation.url, code);
+    await server.stop();
+
+    const preload = join(installation.directory, "setup-delivery-fault.mjs");
+    const marker = join(installation.directory, "observed-delivery-fault");
+    const output = join(installation.directory, "failed-output");
+    await writeFile(
+      preload,
+      `import fs from "node:fs/promises";
+import { writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+const phase = process.env.PATCHBAY_TEST_SETUP_DELIVERY_FAILURE;
+function fault() {
+  writeFileSync(${JSON.stringify(marker)}, phase);
+  return Object.assign(new Error("private delivery fault canary"), { code: "EIO" });
+}
+const open = fs.open;
+fs.open = async (...args) => {
+  const file = await open(...args);
+  if (args[0] === ${JSON.stringify(output)} + "-" + phase && phase !== "terminal") {
+    file[phase] = async () => { throw fault(); };
+  }
+  return file;
+};
+syncBuiltinESMExports();
+if (phase === "terminal") {
+  const stdout = process.stdout;
+  Object.defineProperty(stdout, "isTTY", { value: true });
+  const write = stdout.write;
+  stdout.write = function(chunk, ...args) {
+    if (!String(chunk).startsWith("Private setup code")) {
+      return write.call(this, chunk, ...args);
+    }
+    const error = fault();
+    const callback = args.find((argument) => typeof argument === "function");
+    if (!callback) throw error;
+    process.nextTick(callback, error);
+    return false;
+  };
+}`,
+    );
+    for (const phase of ["writeFile", "sync", "terminal"]) {
+      const failed = await installation
+        .launch(
+          [
+            "operator",
+            "setup",
+            "--data-dir",
+            installation.dataDir,
+            ...(phase === "terminal"
+              ? []
+              : ["--output", `${output}-${phase}`, "--json"]),
+          ],
+          false,
+          undefined,
+          {
+            NODE_OPTIONS: `--import ${preload}`,
+            PATCHBAY_TEST_SETUP_DELIVERY_FAILURE: phase,
+          },
+        )
+        .result();
+      expect(failed.code).toBe(1);
+      expect(JSON.parse(failed.stderr).error.code).toBe("SETUP_OUTPUT_FAILED");
+      const observed = await readFile(marker, "utf8");
+      expect(observed).toBe(phase);
+      expect(failed.stdout + failed.stderr).not.toContain(
+        "private delivery fault canary",
+      );
+    }
+
+    const restarted = installation.launch(
+      args,
+      false,
+      undefined,
+      github.environment,
+    );
+    await restarted.ready();
+    await page.reload();
+    await expect(
+      page.getByRole("heading", { name: "Confirm Installation Operator" }),
+    ).toBeVisible();
+
+    const admitted = await fetch(`${installation.url}/api/identity/setup`, {
+      method: "POST",
+      headers: browserHeaders(installation.url),
+      body: JSON.stringify({ code }),
+    });
+    expect(admitted.status).toBe(200);
+    await admitted.body?.cancel();
+    const confirmed = await submitConfirmation(
+      page.request,
+      installation.url,
+      operator.id,
+    );
+    expect(confirmed.status()).toBe(200);
+  } finally {
+    await github.close();
+  }
+});
+
+test("GitHub email endpoint failures preserve known sign-in and deny first-time signup", async ({
+  installation,
+  page,
+  context,
+}) => {
+  test.setTimeout(45_000);
+  const code = await issueSetup(installation);
+  const github = await githubFixture(installation.url);
+  try {
+    await github.intercept(context);
+    const { url } = installation;
+    const args = serveArguments(installation);
+    const server = installation.launch(
+      args,
+      false,
+      undefined,
+      github.environment,
+    );
+    await server.ready();
+    await reachConfirmation(page, url, code);
+    await page
+      .getByRole("button", { name: "Confirm Installation Operator" })
+      .click();
+    await expect(page).toHaveURL(/\/workspaces\/[0-9a-f-]{36}$/);
+    const workspace = page.url();
+    const failures = ["network", "json"] as const;
+    for (const emailFailure of failures) {
+      await page.getByRole("button", { name: "Sign out" }).click();
+      await expect(page).toHaveURL(`${url}/login`);
+      github.select({ ...operator, login: "octocat-renamed", emailFailure });
+      await githubSignIn(page, url);
+      await expect(page).toHaveURL(workspace);
+      await expect(
+        page.getByText("@octocat-renamed", { exact: true }),
+      ).toBeVisible();
+    }
+
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await expect(page).toHaveURL(`${url}/login`);
+    await server.stop();
+    const setting = await installation
+      .launch([
+        "operator",
+        "signup",
+        "--data-dir",
+        installation.dataDir,
+        "--public-signup",
+        "on",
+      ])
+      .result();
+    expect(setting.code, setting.stderr).toBe(0);
+    const restarted = installation.launch(
+      args,
+      false,
+      undefined,
+      github.environment,
+    );
+    await restarted.ready();
+    for (const emailFailure of failures) {
+      github.select({ ...friend, emailFailure });
+      await githubSignIn(page, url);
+      await expect(page.getByRole("alert")).toContainText(
+        "GitHub sign-in could not be completed",
+      );
+      await page.goto(`${url}/workspaces`);
+      await expect(page).toHaveURL(`${url}/login`);
+    }
+
+    github.select(friend);
+    await githubSignIn(page, url);
+    await expect(page).toHaveURL(/\/workspaces\/[0-9a-f-]{36}$/);
+    expect(page.url()).not.toBe(workspace);
+  } finally {
+    await github.close();
+  }
+});
+
+test("legacy Start setup leaves the collaborative proof-attempt budget available", async ({
+  installation,
+  page,
+  context,
+}) => {
+  const owner = await createInstallation();
+  const github = await githubFixture(installation.url);
+  try {
+    await owner.bootstrapOwner("owner-proof");
+    const ownerServer = owner.serve(["--origin", owner.url]);
+    await ownerServer.ready();
+    await page.goto(`${owner.url}/setup`);
+    await page.getByLabel("Setup code", { exact: true }).fill("wrong-code");
+    await page.getByLabel("Email", { exact: true }).fill("owner@example.test");
+    await page
+      .getByLabel("Password", { exact: true })
+      .fill("Owner fixture password.");
+    const sent = page.waitForRequest((request) => {
+      return (
+        request.url().includes("/_serverFn/") && request.method() === "POST"
+      );
+    });
+    await page.getByRole("button", { name: "Create Owner" }).click();
+    const original = await sent;
+    const originalBody = original.postData();
+    if (!originalBody) {
+      throw new Error("Expected the legacy Start setup request body.");
+    }
+    await expect(page.getByRole("alert")).toContainText("invalid or expired");
+    await ownerServer.stop();
+
+    const code = await issueSetup(installation);
+    const args = serveArguments(installation);
+    const server = installation.launch(
+      args,
+      false,
+      undefined,
+      github.environment,
+    );
+    await server.ready();
+    const headers = await original.allHeaders();
+    const { url } = installation;
+    const destination = new URL(original.url());
+    destination.host = new URL(url).host;
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const response = await httpRequest(destination.href, {
+        method: "POST",
+        headers: { ...headers, host: destination.host, origin: url },
+        body: originalBody,
+      });
+      expect(response.status).toBe(403);
+      const failure = await response.text();
+      expect(failure).toContain("FORBIDDEN");
+    }
+
+    await github.intercept(context);
+    await reachConfirmation(page, url, code);
+    const confirmed = await submitConfirmation(page.request, url, operator.id);
+    expect(confirmed.status()).toBe(200);
+  } finally {
+    await owner.dispose();
+    await github.close();
+  }
+});
+
+test("private CLI proof links GitHub and returns to the same Personal Workspace after restart", async ({
+  installation,
+  page,
+  context,
+}) => {
+  const code = await issueSetup(installation);
+  const github = await githubFixture(installation.url);
+  try {
+    await github.intercept(context);
+    const args = serveArguments(installation);
+    const server = installation.launch(
+      args,
+      false,
+      undefined,
+      github.environment,
+    );
+    await server.ready();
+
+    await page.goto(`${installation.url}/setup`);
+    await page.getByLabel("Setup code", { exact: true }).fill("wrong-code");
+    await page.getByRole("button", { name: "Continue with GitHub" }).click();
+    await expect(page.getByRole("alert")).toContainText("invalid or expired");
+    await page.getByLabel("Setup code", { exact: true }).fill(code);
+    await page.getByRole("button", { name: "Continue with GitHub" }).click();
+    await expect(
+      page.getByRole("heading", { name: "Confirm Installation Operator" }),
+    ).toBeVisible();
+    await expect(page.getByText(operator.email, { exact: true })).toBeVisible();
+    expect((await installation.status()).setup).toBe("required");
+    await page
+      .getByRole("button", { name: "Confirm Installation Operator" })
+      .click();
+    await expect(page).toHaveURL(/\/workspaces\/[0-9a-f-]{36}$/);
+    const workspace = page.url();
+    await expect(
+      page.getByRole("heading", { name: "Personal Workspace" }),
+    ).toBeVisible();
+    await expect(
+      page.getByText("Installation Operator", { exact: true }),
+    ).toBeVisible();
+    expect((await installation.status()).setup).toBe("complete");
+    expect(server.output().stdout + server.output().stderr).not.toContain(code);
+
+    await server.stop();
+    const restarted = installation.launch(
+      args,
+      false,
+      undefined,
+      github.environment,
+    );
+    await restarted.ready();
+    await page.reload();
+    await expect(page).toHaveURL(workspace);
+    await expect(
+      page.getByRole("heading", { name: "Personal Workspace" }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await expect(page).toHaveURL(`${installation.url}/login`);
+    await page.getByRole("button", { name: "Sign in with GitHub" }).click();
+    await expect(page).toHaveURL(workspace);
+    await expect(
+      page.getByRole("heading", { name: "Personal Workspace" }),
+    ).toBeVisible();
+  } finally {
+    await github.close();
+  }
+});
+
+test("public signup is private by default and grants each new GitHub User only a Personal Workspace", async ({
+  installation,
+  page,
+  context,
+}) => {
+  const code = await issueSetup(installation);
+  const github = await githubFixture(installation.url);
+  try {
+    await github.intercept(context);
+    const args = serveArguments(installation);
+    const server = installation.launch(
+      args,
+      false,
+      undefined,
+      github.environment,
+    );
+    await server.ready();
+
+    await reachConfirmation(page, installation.url, code);
+    await page
+      .getByRole("button", { name: "Confirm Installation Operator" })
+      .click();
+    await expect(page).toHaveURL(/\/workspaces\/[0-9a-f-]{36}$/);
+    const operatorWorkspace = page.url();
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await expect(page).toHaveURL(`${installation.url}/login`);
+
+    github.select(friend);
+    await githubSignIn(page, installation.url);
+    await expect(page.getByRole("alert")).toContainText(
+      "Public signup is closed",
+    );
+    await page.goto(operatorWorkspace);
+    await expect(page).toHaveURL(`${installation.url}/login`);
+
+    await server.stop();
+    const settings = [
+      "operator",
+      "signup",
+      "--data-dir",
+      installation.dataDir,
+      "--public-signup",
+    ];
+    const enabled = await installation
+      .launch([...settings, "on", "--json"])
+      .result();
+    expect(enabled.code, enabled.stderr).toBe(0);
+    expect(JSON.parse(enabled.stdout)).toEqual({ publicSignup: true });
+
+    const publicServer = installation.launch(
+      args,
+      false,
+      undefined,
+      github.environment,
+    );
+    await publicServer.ready();
+    github.select({ ...friend, verified: false });
+    await githubSignIn(page, installation.url);
+    await expect(page.getByRole("alert")).toContainText(
+      "GitHub sign-in could not be completed",
+    );
+
+    github.select({ ...friend, email: operator.email.toUpperCase() });
+    await githubSignIn(page, installation.url);
+    await expect(page.getByRole("alert")).toContainText(
+      "GitHub sign-in could not be completed",
+    );
+    await page.goto(operatorWorkspace);
+    await expect(page).toHaveURL(`${installation.url}/login`);
+
+    github.select(friend);
+    await githubSignIn(page, installation.url);
+    await expect(page).toHaveURL(/\/workspaces\/[0-9a-f-]{36}$/);
+    const friendWorkspace = page.url();
+    expect(friendWorkspace).not.toBe(operatorWorkspace);
+    await expect(page.getByText(friend.email, { exact: true })).toBeVisible();
+    await expect(
+      page.getByText("Installation Operator", { exact: true }),
+    ).toHaveCount(0);
+    expect((await page.request.get(operatorWorkspace)).status()).toBe(404);
+    expect(
+      (
+        await page.request.get(`${installation.url}/api/management/v1/owner`)
+      ).status(),
+    ).toBe(404);
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await expect(page).toHaveURL(`${installation.url}/login`);
+
+    await publicServer.stop();
+    const disabled = await installation
+      .launch([...settings, "off", "--json"])
+      .result();
+    expect(disabled.code, disabled.stderr).toBe(0);
+    expect(JSON.parse(disabled.stdout)).toEqual({ publicSignup: false });
+    const privateServer = installation.launch(
+      args,
+      false,
+      undefined,
+      github.environment,
+    );
+    await privateServer.ready();
+    github.select({
+      ...friend,
+      login: "renamed-friend",
+      email: "renamed@example.test",
+      verified: false,
+    });
+    await githubSignIn(page, installation.url);
+    await expect(page).toHaveURL(friendWorkspace);
+    await expect(
+      page.getByRole("heading", { name: "Personal Workspace" }),
+    ).toBeVisible();
+  } finally {
+    await github.close();
+  }
+});
+
+test("confirmation binds the account shown when the operator decides to claim", async ({
+  installation,
+  page,
+  context,
+}) => {
+  const code = await issueSetup(installation);
+  const github = await githubFixture(installation.url);
+  try {
+    await github.intercept(context);
+    const server = installation.launch(
+      serveArguments(installation),
+      false,
+      undefined,
+      github.environment,
+    );
+    await server.ready();
+    await reachConfirmation(page, installation.url, code);
+    await expect(page.getByText(operator.email, { exact: true })).toBeVisible();
+
+    const second = await context.newPage();
+    github.select(friend);
+    await reachConfirmation(second, installation.url, code);
+    await expect(second.getByText(friend.email, { exact: true })).toBeVisible();
+
+    await page
+      .getByRole("button", { name: "Confirm Installation Operator" })
+      .click();
+    await expect(page.getByRole("alert")).toContainText(
+      "GitHub account has changed",
+    );
+    expect((await installation.status()).setup).toBe("required");
+    await second
+      .getByRole("button", { name: "Confirm Installation Operator" })
+      .click();
+    await expect(second).toHaveURL(/\/workspaces\/[0-9a-f-]{36}$/);
+    await expect(second.getByText(friend.email, { exact: true })).toBeVisible();
+    await expect(
+      second.getByText("Installation Operator", { exact: true }),
+    ).toBeVisible();
+  } finally {
+    await github.close();
+  }
+});
+
+test("the stopped CLI replaces proof and expired continuations cannot complete setup", async ({
+  installation,
+  page,
+  context,
+}) => {
+  await installation.advanceClock(0);
+  const oldCode = await issueSetup(installation, "old-proof");
+  const github = await githubFixture(installation.url);
+  try {
+    await github.intercept(context);
+    const args = serveArguments(installation);
+    const server = installation.launch(
+      args,
+      false,
+      undefined,
+      github.environment,
+    );
+    await server.ready();
+    const onlineIssue = await installation
+      .launch([
+        "operator",
+        "setup",
+        "--data-dir",
+        installation.dataDir,
+        "--output",
+        join(installation.directory, "online-proof"),
+        "--json",
+      ])
+      .result();
+    expect(onlineIssue.code).toBe(1);
+    expect(JSON.parse(onlineIssue.stderr).error.code).toBe("INSTALLATION_BUSY");
+    await reachConfirmation(page, installation.url, oldCode);
+    await server.stop();
+
+    const replacement = await issueSetup(installation, "replacement-proof");
+    const restarted = installation.launch(
+      args,
+      false,
+      undefined,
+      github.environment,
+    );
+    await restarted.ready();
+    const replaced = await submitConfirmation(
+      page.request,
+      installation.url,
+      operator.id,
+    );
+    expect(replaced.status()).toBe(400);
+    const setupUrl = `${installation.url}/api/identity/setup`;
+    const previousCode = await page.request.post(setupUrl, {
+      headers: browserHeaders(installation.url),
+      data: { code: oldCode },
+    });
+    expect(previousCode.status()).toBe(400);
+
+    await reachConfirmation(page, installation.url, replacement);
+    await installation.advanceClock(15 * 60 * 1000 + 1);
+    const expired = await submitConfirmation(
+      page.request,
+      installation.url,
+      operator.id,
+    );
+    expect(expired.status()).toBe(400);
+    const expiredCode = await page.request.post(setupUrl, {
+      headers: browserHeaders(installation.url),
+      data: { code: replacement },
+    });
+    expect(expiredCode.status()).toBe(400);
+    expect((await installation.status()).setup).toBe("required");
+  } finally {
+    await github.close();
+  }
+});
+
+test("setup rejects a different browser and only one racing confirmation can claim", async ({
+  installation,
+  browser,
+  page,
+  context,
+}) => {
+  const code = await issueSetup(installation);
+  const github = await githubFixture(installation.url);
+  const second = await browser.newContext();
+  try {
+    await github.intercept(context);
+    await github.intercept(second);
+    const server = installation.launch(
+      serveArguments(installation),
+      false,
+      undefined,
+      github.environment,
+    );
+    await server.ready();
+    const { url } = installation;
+    const headers = browserHeaders(url);
+    const setupUrl = `${url}/api/identity/setup`;
+    for (const path of [
+      "/api/auth/sign-in/social",
+      "/api/auth/sign-up/email",
+      "/api/owner/setup",
+    ]) {
+      const raw = await page.request.post(url + path, { headers, data: {} });
+      expect(raw.status()).toBe(404);
+    }
+    const unsigned = await submitConfirmation(page.request, url, operator.id);
+    expect(unsigned.status()).toBe(401);
+    const crossOrigin = await page.request.post(setupUrl, {
+      headers: { ...headers, Origin: "https://elsewhere.example" },
+      data: { code },
+    });
+    expect(crossOrigin.status()).toBe(403);
+
+    const started = await page.request.post(setupUrl, {
+      headers,
+      data: { code },
+    });
+    expect(started.status()).toBe(200);
+    const body = await started.text();
+    expect(body).not.toContain(code);
+    const authorization = githubAuthorizationSchema.parse(JSON.parse(body));
+    const upstream = await github.authorize(new URL(authorization.url));
+    const callback = upstream.headers.get("location");
+    if (!callback) {
+      throw new Error("Expected a GitHub authorization redirect.");
+    }
+    // Transfer only the library's state cookie to isolate Patchbay's browser proof.
+    const currentCookies = await context.cookies(url);
+    const otherCookies = currentCookies.filter((cookie) => {
+      return !cookie.name.includes("operator-setup");
+    });
+    await second.addCookies(otherCookies);
+    const transferred = await second.request.get(callback, { maxRedirects: 0 });
+    expect(transferred.status()).toBe(303);
+    expect(transferred.headers().location).toBe("/setup?github=failed");
+    expect(github.tokenExchanges).toBe(1);
+    expect((await installation.status()).setup).toBe("required");
+    await second.clearCookies();
+
+    await reachConfirmation(page, url, code);
+    const secondPage = await second.newPage();
+    github.select(friend);
+    await reachConfirmation(secondPage, url, code);
+
+    const results = await Promise.all([
+      submitConfirmation(page.request, url, operator.id),
+      submitConfirmation(secondPage.request, url, friend.id),
+    ]);
+    expect(results.map((result) => result.status()).sort()).toEqual([200, 409]);
+    expect((await installation.status()).setup).toBe("complete");
+    for (const [index, candidate] of [page, secondPage].entries()) {
+      await candidate.goto(`${url}/workspaces`);
+      await expect(
+        candidate.getByRole("heading", { name: "Personal Workspace" }),
+      ).toBeVisible();
+      const assigned = results[index]?.status() === 200 ? 1 : 0;
+      await expect(
+        candidate.getByText("Installation Operator", { exact: true }),
+      ).toHaveCount(assigned);
+    }
+    const replay = await page.request.post(setupUrl, {
+      headers,
+      data: { code },
+    });
+    expect(replay.status()).toBe(409);
+  } finally {
+    await second.close();
+    await github.close();
+  }
+});
+
+test("collaborative mode is explicit and its startup validates credentials and dashboard origin", async ({
+  installation,
+}) => {
+  const owner = await createInstallation();
+  try {
+    const setup = await owner.setupOwner(
+      "owner@example.test",
+      "An established Owner password.",
+    );
+    expect(setup.code).toBe(0);
+    const refused = await owner
+      .launch([
+        "operator",
+        "setup",
+        "--data-dir",
+        owner.dataDir,
+        "--output",
+        join(owner.directory, "cannot-convert"),
+        "--json",
+      ])
+      .result();
+    expect(refused.code).toBe(1);
+    expect(JSON.parse(refused.stderr).error.code).toBe("INSTALLATION_MODE");
+    const unchanged = owner.serve();
+    await unchanged.ready();
+    expect(await owner.status()).toMatchObject({ setup: "complete" });
+    expect((await owner.status()).mode).toBeUndefined();
+  } finally {
+    await owner.dispose();
+  }
+
+  const code = await issueSetup(installation);
+  const ownerSetup = await installation.setupOwner(
+    "owner@example.test",
+    "A different long Owner password.",
+  );
+  expect(ownerSetup.code).toBe(1);
+  expect(JSON.parse(ownerSetup.stderr).error.code).toBe("INSTALLATION_MODE");
+  const args = serveArguments(installation);
+  const credentials = {
+    PATCHBAY_GITHUB_CLIENT_ID: "test-client",
+    PATCHBAY_GITHUB_CLIENT_SECRET: "never-print-this-test-secret",
+  };
+  for (const [arguments_, environment] of [
+    [args, {}],
+    [
+      args,
+      { PATCHBAY_GITHUB_CLIENT_ID: credentials.PATCHBAY_GITHUB_CLIENT_ID },
+    ],
+    [
+      args,
+      {
+        PATCHBAY_GITHUB_CLIENT_SECRET:
+          credentials.PATCHBAY_GITHUB_CLIENT_SECRET,
+      },
+    ],
+    [args.slice(0, -2), credentials],
+    [[...args.slice(0, -1), "http://dashboard.example"], credentials],
+  ] as const) {
+    const result = await installation
+      .launch([...arguments_], false, undefined, environment)
+      .result();
+    expect(result.code).toBe(1);
+    expect(JSON.parse(result.stderr).error.code).toBe("CONFIG_INVALID");
+    expect(result.stdout + result.stderr).not.toContain(
+      credentials.PATCHBAY_GITHUB_CLIENT_SECRET,
+    );
+  }
+
+  const https = "https://dashboard.example";
+  const server = installation.launch(
+    [...args.slice(0, -1), https],
+    false,
+    undefined,
+    credentials,
+  );
+  const start = () => {
+    return httpRequest(`${installation.url}/api/identity/setup`, {
+      method: "POST",
+      headers: { ...browserHeaders(https), Host: "dashboard.example" },
+      body: JSON.stringify({ code }),
+    });
+  };
+  await expect
+    .poll(async () => {
+      const response = await httpRequest(`${installation.url}/health/ready`, {
+        headers: { Host: "dashboard.example" },
+      }).catch(() => null);
+      return response?.status;
+    })
+    .toBe(200);
+  const aliased = await fetch(`${installation.url}/api/installation/status`);
+  expect(aliased.status).toBe(403);
+  const authorized = await start();
+  expect(authorized.status).toBe(200);
+  const cookies = authorized.headers.getSetCookie();
+  expect(cookies).toEqual(
+    expect.arrayContaining([
+      expect.stringMatching(
+        /^__Host-patchbay-operator-setup=.*HttpOnly.*Secure.*SameSite=Lax/i,
+      ),
+    ]),
+  );
+  expect(cookies.join(";")).not.toContain("Domain=");
+  const body: unknown = await authorized.json();
+  const authorization = githubAuthorizationSchema.parse(body);
+  expect(new URL(authorization.url).searchParams.get("redirect_uri")).toBe(
+    `${https}/api/auth/callback/github`,
+  );
+  expect(server.output().stderr).not.toContain(
+    credentials.PATCHBAY_GITHUB_CLIENT_SECRET,
+  );
+  await server.stop();
+  const legacyBackup = await installation
+    .launch(
+      [
+        "backup",
+        "export",
+        "--data-dir",
+        installation.dataDir,
+        "--output",
+        join(installation.directory, "owner-backup.pby"),
+        "--backup-secret-stdin",
+        "--json",
+      ],
+      false,
+      "A fixture-only backup passphrase.",
+    )
+    .result();
+  expect(legacyBackup.code).toBe(1);
+  expect(JSON.parse(legacyBackup.stderr).error.code).toBe("INSTALLATION_MODE");
+});

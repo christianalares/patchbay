@@ -1,7 +1,14 @@
+import type { accessModeSchema } from "@patchbay/contracts";
 import { and, eq } from "drizzle-orm";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
-import type { accessGroupGrant, connectionTool } from "./schema.js";
+import type { connectionTool } from "./schema.js";
 import { toolPolicy } from "./schema.js";
+
+type ToolSelection = Pick<
+  typeof toolPolicy.$inferSelect,
+  "selectedFingerprint" | "selectedRevision"
+>;
+type ToolRules = ToolSelection & { blocked?: boolean };
 
 export function savedToolPolicy(
   db: BetterSQLite3Database,
@@ -16,7 +23,16 @@ export function savedToolPolicy(
 }
 
 export function effectiveClassification(
-  tool: typeof connectionTool.$inferSelect,
+  tool: Pick<
+    typeof connectionTool.$inferSelect,
+    | "available"
+    | "fingerprint"
+    | "observationRevision"
+    | "ownerClassification"
+    | "classificationFingerprint"
+    | "classificationObservationRevision"
+  >,
+  reviewer: "owner" | "workspace-review" = "owner",
 ) {
   const current =
     tool.available &&
@@ -24,7 +40,7 @@ export function effectiveClassification(
     tool.classificationObservationRevision === tool.observationRevision;
   return {
     value: current ? tool.ownerClassification : "unknown",
-    provenance: current ? "owner" : "unreviewed",
+    provenance: current ? reviewer : "unreviewed",
     saved: tool.classificationFingerprint
       ? {
           value: tool.ownerClassification,
@@ -37,7 +53,7 @@ export function effectiveClassification(
 
 export function hasCurrentSelection(
   tool: typeof connectionTool.$inferSelect,
-  policy: ReturnType<typeof savedToolPolicy>,
+  policy?: ToolSelection,
 ) {
   return !!(
     tool.available &&
@@ -48,9 +64,9 @@ export function hasCurrentSelection(
 }
 
 export function effectiveToolPolicy(
-  mode: typeof accessGroupGrant.$inferSelect.mode,
+  mode: typeof accessModeSchema._output,
   tool: typeof connectionTool.$inferSelect,
-  policy: ReturnType<typeof savedToolPolicy>,
+  policy?: ToolRules,
 ) {
   if (!tool.available || !tool.definition) {
     return { allowed: false, reason: "unavailable" };

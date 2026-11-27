@@ -1,15 +1,26 @@
 import * as accessGroups from "./access-groups";
+import * as botConnectionGrants from "./bot-connection-grants";
+import * as bots from "./bots";
 import * as catalog from "./catalog";
 import * as connections from "./connections";
 import * as consumer from "./consumer";
+import * as identity from "./identity";
+import * as invitations from "./invitations";
 import * as management from "./management";
+import * as memberConnectionGrants from "./member-connection-grants";
 import { login, logout, setup } from "./owner";
 import * as restore from "./restore";
 import * as slackLogin from "./slack-login";
 import * as toolPolicies from "./tool-policies";
 import * as upstreamOAuth from "./upstream-oauth";
+import * as workspaces from "./workspaces";
 
 export const mutationOptions = {
+  bots,
+  botConnectionGrants,
+  identity,
+  invitations,
+  workspaces,
   slackLogin,
   catalog,
   restore,
@@ -19,9 +30,40 @@ export const mutationOptions = {
   accessGroups,
   management,
   connections,
+  memberConnectionGrants,
   owner: { login, logout, setup },
 };
 export type MutationInput = {
+  botConnectionGrants: {
+    [K in keyof typeof botConnectionGrants]: Parameters<
+      NonNullable<ReturnType<(typeof botConnectionGrants)[K]>["mutationFn"]>
+    >[0];
+  };
+  bots: {
+    [K in keyof typeof bots]: Parameters<
+      NonNullable<ReturnType<(typeof bots)[K]>["mutationFn"]>
+    >[0];
+  };
+  memberConnectionGrants: {
+    [K in keyof typeof memberConnectionGrants]: Parameters<
+      NonNullable<ReturnType<(typeof memberConnectionGrants)[K]>["mutationFn"]>
+    >[0];
+  };
+  invitations: {
+    [K in keyof typeof invitations]: Parameters<
+      NonNullable<ReturnType<(typeof invitations)[K]>["mutationFn"]>
+    >[0];
+  };
+  workspaces: {
+    [K in keyof typeof workspaces]: Parameters<
+      NonNullable<ReturnType<(typeof workspaces)[K]>["mutationFn"]>
+    >[0];
+  };
+  identity: {
+    [K in keyof typeof identity]: Parameters<
+      NonNullable<ReturnType<(typeof identity)[K]>["mutationFn"]>
+    >[0];
+  };
   slackLogin: {
     [K in keyof typeof slackLogin]: Parameters<
       NonNullable<ReturnType<(typeof slackLogin)[K]>["mutationFn"]>
@@ -74,6 +116,42 @@ export type MutationInput = {
   };
 };
 export type MutationOutput = {
+  botConnectionGrants: {
+    [K in keyof typeof botConnectionGrants]: Awaited<
+      ReturnType<
+        NonNullable<ReturnType<(typeof botConnectionGrants)[K]>["mutationFn"]>
+      >
+    >;
+  };
+  bots: {
+    [K in keyof typeof bots]: Awaited<
+      ReturnType<NonNullable<ReturnType<(typeof bots)[K]>["mutationFn"]>>
+    >;
+  };
+  memberConnectionGrants: {
+    [K in keyof typeof memberConnectionGrants]: Awaited<
+      ReturnType<
+        NonNullable<
+          ReturnType<(typeof memberConnectionGrants)[K]>["mutationFn"]
+        >
+      >
+    >;
+  };
+  invitations: {
+    [K in keyof typeof invitations]: Awaited<
+      ReturnType<NonNullable<ReturnType<(typeof invitations)[K]>["mutationFn"]>>
+    >;
+  };
+  workspaces: {
+    [K in keyof typeof workspaces]: Awaited<
+      ReturnType<NonNullable<ReturnType<(typeof workspaces)[K]>["mutationFn"]>>
+    >;
+  };
+  identity: {
+    [K in keyof typeof identity]: Awaited<
+      ReturnType<NonNullable<ReturnType<(typeof identity)[K]>["mutationFn"]>>
+    >;
+  };
   slackLogin: {
     [K in keyof typeof slackLogin]: Awaited<
       ReturnType<NonNullable<ReturnType<(typeof slackLogin)[K]>["mutationFn"]>>

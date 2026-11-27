@@ -10,12 +10,20 @@ const bearerTokenSchema = tokenSchema.omit({ issuer: true });
 const slackUserTokenSchema = bearerTokenSchema.extend({
   token_type: z.literal("user"),
 });
+const slackId = z.string().regex(/^[A-Z][A-Z0-9]{1,63}$/);
+const slackTeamSchema = z.object({ id: slackId });
+type ProviderIdentity = { subject?: string; resource?: string };
+
 const slackResponseSchema = z.looseObject({
   ok: z.literal(true),
   authed_user: z.record(z.string(), z.unknown()).optional(),
 });
 
-function slackUserTokens(value: unknown, allowRfc: boolean) {
+function slackUserTokens(
+  value: unknown,
+  allowRfc: boolean,
+  recordIdentity?: (identity: ProviderIdentity) => void,
+) {
   const response = slackResponseSchema.parse(value);
   // The RFC profile explicitly trusts a pinned user-only OAuth endpoint. Bearer
   // describes transport, not identity; mixed bot/user responses still need an
@@ -49,6 +57,14 @@ function slackUserTokens(value: unknown, allowRfc: boolean) {
   if (scopes?.some((scope) => !scope || /[\s"\\]/.test(scope))) {
     throw oauthInput();
   }
+  const subject = slackId.safeParse(
+    response.authed_user?.id ?? (topLevel ? response.user_id : undefined),
+  );
+  const team = slackTeamSchema.safeParse(response.team);
+  recordIdentity?.({
+    ...(subject.success ? { subject: subject.data } : {}),
+    ...(team.success ? { resource: team.data.id } : {}),
+  });
   return {
     access_token: tokens.access_token,
     token_type: "Bearer",
@@ -67,6 +83,7 @@ export function oauthTokenFetch(
   development: boolean,
   signal: AbortSignal,
   assertCurrent: () => void,
+  recordIdentity?: (identity: ProviderIdentity) => void,
 ) {
   const fetchToken = oauthFetch(
     prepared.setup.tokenEndpoint,
@@ -85,7 +102,11 @@ export function oauthTokenFetch(
       return response;
     }
     const value: unknown = await response.json();
-    const tokens = slackUserTokens(value, profile === "slack-user-rfc");
+    const tokens = slackUserTokens(
+      value,
+      profile === "slack-user-rfc",
+      recordIdentity,
+    );
     return Response.json(tokens, { status: response.status });
   };
 }

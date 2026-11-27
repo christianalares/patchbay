@@ -1,0 +1,89 @@
+import {
+  botCreateSchema,
+  botIdSchema,
+  botTokenCreateSchema,
+  botTokenIdSchema,
+  botTokenRotateSchema,
+} from "@patchbay/contracts";
+import type { Installation } from "@patchbay/services";
+import { OperationError } from "@patchbay/utils";
+import { createServerFn } from "@tanstack/react-start";
+import { setResponseHeader } from "@tanstack/react-start/server";
+import { z } from "zod";
+import { connectionAuthority, scopedInput } from "./connection-authority";
+import { result } from "./result";
+
+function botService(installation: Installation) {
+  setResponseHeader("Cache-Control", "private, no-store");
+  if (!installation.bots) {
+    throw new OperationError("WORKSPACE_UNAVAILABLE", "Workspace not found.");
+  }
+  return installation.bots;
+}
+
+export const list = createServerFn({ method: "GET" })
+  .validator(scopedInput(z.strictObject({})))
+  .handler(({ context, data: { scope } }) =>
+    result(async () => {
+      const bots = botService(context.installation);
+      return bots.list(await connectionAuthority(context, scope));
+    }),
+  );
+
+export const inspect = createServerFn({ method: "GET" })
+  .validator(scopedInput(botIdSchema))
+  .handler(({ context, data: { scope, input } }) =>
+    result(async () => {
+      const bots = botService(context.installation);
+      const saved = bots.inspect(
+        await connectionAuthority(context, scope),
+        input,
+      );
+      return { ...saved, resource: `${context.consumerOrigin}/mcp` };
+    }),
+  );
+
+export const create = createServerFn({ method: "POST" })
+  .validator(scopedInput(botCreateSchema))
+  .handler(({ context, data: { scope, input } }) =>
+    result(async () => {
+      const bots = botService(context.installation);
+      return bots.create(
+        await connectionAuthority(context, scope, true),
+        input,
+      );
+    }),
+  );
+
+export const issue = createServerFn({ method: "POST" })
+  .validator(scopedInput(botTokenCreateSchema))
+  .handler(({ context, data: { scope, input } }) =>
+    result(async () => {
+      const bots = botService(context.installation);
+      return bots.issue(await connectionAuthority(context, scope, true), input);
+    }),
+  );
+
+export const rotate = createServerFn({ method: "POST" })
+  .validator(scopedInput(botTokenRotateSchema))
+  .handler(({ context, data: { scope, input } }) =>
+    result(async () => {
+      const bots = botService(context.installation);
+      return bots.rotate(
+        await connectionAuthority(context, scope, true),
+        input,
+      );
+    }),
+  );
+
+export const revoke = createServerFn({ method: "POST" })
+  .validator(scopedInput(botTokenIdSchema))
+  .handler(({ context, data: { scope, input } }) =>
+    result(async () => {
+      const bots = botService(context.installation);
+      return bots.revoke(
+        await connectionAuthority(context, scope, true),
+        input,
+      );
+    }),
+  );

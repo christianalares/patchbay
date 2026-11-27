@@ -1,27 +1,8 @@
 import { once } from "node:events";
-import { createConnection, createServer } from "node:net";
+import { createServer } from "node:net";
 import { consumerInstallation } from "./consumer-installation.js";
-import { httpRequest } from "./http.js";
+import { httpRequest, rawHttpRequest } from "./http.js";
 import { createInstallation, expect, test } from "./installation.js";
-
-async function rawRequest(port: number, target: string, headers: string[]) {
-  return new Promise<string>((resolve, reject) => {
-    const socket = createConnection(port, "127.0.0.1");
-    const chunks: Buffer[] = [];
-    socket.setTimeout(5_000, () => {
-      socket.destroy();
-      reject(new Error("Wire request timed out"));
-    });
-    socket.on("data", (chunk: Buffer) => chunks.push(chunk));
-    socket.on("error", reject);
-    socket.on("end", () => resolve(Buffer.concat(chunks).toString()));
-    socket.on("connect", () => {
-      socket.end(
-        `GET ${target} HTTP/1.1\r\n${headers.join("\r\n")}\r\nConnection: close\r\n\r\n`,
-      );
-    });
-  });
-}
 
 test("public ingress rejects raw path and Host bypasses before reaching private handlers", async ({
   installation,
@@ -67,7 +48,7 @@ test("public ingress rejects raw path and Host bypasses before reaching private 
       "/_serverFn/test",
       `http://public-ingress.example/mcp/${group.id}`,
     ]) {
-      const response = await rawRequest(publicPort.port, path, headers);
+      const response = await rawHttpRequest(publicPort.port, path, headers);
       expect(response.split("\r\n")[0], path).toContain(" 404 ");
       expect(response).not.toContain("Owner sign in");
     }
@@ -77,7 +58,7 @@ test("public ingress rejects raw path and Host bypasses before reaching private 
       [...headers, ...headers],
       ["Host: public-ingress.example:443", "Host: attacker.example"],
     ]) {
-      const response = await rawRequest(
+      const response = await rawHttpRequest(
         publicPort.port,
         `/mcp/${group.id}`,
         spoofed,

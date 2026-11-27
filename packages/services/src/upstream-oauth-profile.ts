@@ -68,6 +68,9 @@ export const grantSchema = z.object({
   tokens: tokenSchema,
   expiresAt: z.number().nullable(),
   scopeEvidence: z.array(z.string()).nullable(),
+  providerIdentity: z
+    .object({ resource: z.string().optional(), subject: z.string().optional() })
+    .optional(),
 });
 export function oauthInput() {
   return new OperationError(

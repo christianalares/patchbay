@@ -2,19 +2,27 @@ import type { dataTagSymbol } from "@tanstack/react-query";
 import * as accessGroups from "./access-groups";
 import * as activity from "./activity";
 import * as backup from "./backup";
+import * as botConnectionGrants from "./bot-connection-grants";
+import * as bots from "./bots";
 import * as catalog from "./catalog";
 import * as connections from "./connections";
 import * as consumer from "./consumer";
+import * as identity from "./identity";
 import { status } from "./installation";
+import * as invitations from "./invitations";
 import * as management from "./management";
+import * as memberConnectionGrants from "./member-connection-grants";
 import { current } from "./owner";
 import * as slackLogin from "./slack-login";
 import * as toolPolicies from "./tool-policies";
 import * as upstreamOAuth from "./upstream-oauth";
+import * as workspaces from "./workspaces";
 
 export const queryOptions = {
   slackLogin,
   backup,
+  bots,
+  botConnectionGrants,
   catalog,
   upstreamOAuth,
   activity,
@@ -22,15 +30,31 @@ export const queryOptions = {
   toolPolicies,
   accessGroups,
   connections,
+  identity,
+  invitations,
+  workspaces,
   management,
+  memberConnectionGrants,
   installation: { status },
   owner: { current },
 };
 export type QueryInput = {
+  botConnectionGrants: {
+    matrix: Parameters<typeof botConnectionGrants.matrix>;
+  };
+  bots: {
+    list: Parameters<typeof bots.list>;
+    inspect: Parameters<typeof bots.inspect>;
+  };
+  memberConnectionGrants: {
+    matrix: Parameters<typeof memberConnectionGrants.matrix>;
+  };
+  invitations: { inspect: Parameters<typeof invitations.inspect> };
   slackLogin: { status: Parameters<typeof slackLogin.status> };
   backup: { status: Parameters<typeof backup.status> };
   catalog: {
     browse: Parameters<typeof catalog.browse>;
+    providerOptions: Parameters<typeof catalog.providerOptions>;
     updateAttempt: Parameters<typeof catalog.updateAttempt>;
   };
   upstreamOAuth: {
@@ -39,7 +63,10 @@ export type QueryInput = {
   };
   activity: { list: Parameters<typeof activity.list> };
   toolPolicies: { inventory: Parameters<typeof toolPolicies.inventory> };
-  consumer: { registrations: Parameters<typeof consumer.registrations> };
+  consumer: {
+    registrations: Parameters<typeof consumer.registrations>;
+    personalAuthorizations: Parameters<typeof consumer.personalAuthorizations>;
+  };
   accessGroups: {
     list: Parameters<typeof accessGroups.list>;
     inspect: Parameters<typeof accessGroups.inspect>;
@@ -53,9 +80,37 @@ export type QueryInput = {
     inspect: Parameters<typeof connections.inspect>;
   };
   installation: { status: Parameters<typeof status> };
+  identity: {
+    workspace: Parameters<typeof identity.workspace>;
+    operatorConfirmation: Parameters<typeof identity.operatorConfirmation>;
+  };
+  workspaces: {
+    list: Parameters<typeof workspaces.list>;
+    inspect: Parameters<typeof workspaces.inspect>;
+    members: Parameters<typeof workspaces.members>;
+  };
   owner: { current: Parameters<typeof current> };
 };
 export type QueryOutput = {
+  botConnectionGrants: {
+    matrix: ReturnType<
+      typeof botConnectionGrants.matrix
+    >["queryKey"][typeof dataTagSymbol];
+  };
+  bots: {
+    list: ReturnType<typeof bots.list>["queryKey"][typeof dataTagSymbol];
+    inspect: ReturnType<typeof bots.inspect>["queryKey"][typeof dataTagSymbol];
+  };
+  memberConnectionGrants: {
+    matrix: ReturnType<
+      typeof memberConnectionGrants.matrix
+    >["queryKey"][typeof dataTagSymbol];
+  };
+  invitations: {
+    inspect: ReturnType<
+      typeof invitations.inspect
+    >["queryKey"][typeof dataTagSymbol];
+  };
   slackLogin: {
     status: ReturnType<
       typeof slackLogin.status
@@ -66,6 +121,9 @@ export type QueryOutput = {
   };
   catalog: {
     browse: ReturnType<typeof catalog.browse>["queryKey"][typeof dataTagSymbol];
+    providerOptions: ReturnType<
+      typeof catalog.providerOptions
+    >["queryKey"][typeof dataTagSymbol];
     updateAttempt: ReturnType<
       typeof catalog.updateAttempt
     >["queryKey"][typeof dataTagSymbol];
@@ -89,6 +147,9 @@ export type QueryOutput = {
   consumer: {
     registrations: ReturnType<
       typeof consumer.registrations
+    >["queryKey"][typeof dataTagSymbol];
+    personalAuthorizations: ReturnType<
+      typeof consumer.personalAuthorizations
     >["queryKey"][typeof dataTagSymbol];
   };
   accessGroups: {
@@ -123,7 +184,24 @@ export type QueryOutput = {
   owner: {
     current: ReturnType<typeof current>["queryKey"][typeof dataTagSymbol];
   };
+  identity: {
+    workspace: ReturnType<
+      typeof identity.workspace
+    >["queryKey"][typeof dataTagSymbol];
+    operatorConfirmation: ReturnType<
+      typeof identity.operatorConfirmation
+    >["queryKey"][typeof dataTagSymbol];
+  };
   installation: {
     status: ReturnType<typeof status>["queryKey"][typeof dataTagSymbol];
+  };
+  workspaces: {
+    list: ReturnType<typeof workspaces.list>["queryKey"][typeof dataTagSymbol];
+    members: ReturnType<
+      typeof workspaces.members
+    >["queryKey"][typeof dataTagSymbol];
+    inspect: ReturnType<
+      typeof workspaces.inspect
+    >["queryKey"][typeof dataTagSymbol];
   };
 };

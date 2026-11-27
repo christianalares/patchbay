@@ -19,12 +19,18 @@ import { tryCatch } from "@patchbay/utils";
 import { mutationOptions } from "@tanstack/react-query";
 import { z } from "zod";
 import {
+  type ConnectionWorkspace,
+  workspaceConnectionMeta,
+} from "../lib/connection-workspace";
+import {
   authError,
   OwnerRequestError,
   unwrapOwnerResult,
 } from "../lib/owner-client";
 import { queryOptions } from "../queries";
 import { serverFns } from "../server-fns";
+
+import { connectionMutations } from "./connection-lifecycle";
 
 const headers = { "X-Patchbay-Request": "1" };
 const defaults = {
@@ -74,31 +80,38 @@ export function configure() {
     },
   });
 }
-export function createPreview() {
+export function createPreview(scope?: ConnectionWorkspace) {
   return mutationOptions({
-    ...defaults,
+    ...(scope ? connectionMutations(scope) : defaults),
     mutationFn: async (input: typeof catalogCreateSchema._input) => {
       const result = await serverFns.catalog.createPreview({
         headers,
-        data: input,
+        data: { scope, input },
       });
       return unwrapOwnerResult(result);
     },
   });
 }
-export function guidance() {
+export function guidance(scope?: ConnectionWorkspace) {
   return mutationOptions({
+    meta: workspaceConnectionMeta(scope),
     mutationFn: async (input: typeof catalogGuidanceSchema._input) => {
-      const result = await serverFns.catalog.guidance({ headers, data: input });
+      const result = await serverFns.catalog.guidance({
+        headers,
+        data: { scope, input },
+      });
       return unwrapOwnerResult(result);
     },
   });
 }
-export function create() {
+export function create(scope?: ConnectionWorkspace) {
   return mutationOptions({
-    ...defaults,
+    ...(scope ? connectionMutations(scope) : defaults),
     mutationFn: async (input: typeof catalogCreateWriteSchema._input) => {
-      const result = await serverFns.catalog.create({ headers, data: input });
+      const result = await serverFns.catalog.create({
+        headers,
+        data: { scope, input },
+      });
       return unwrapOwnerResult(result);
     },
   });

@@ -12,6 +12,7 @@ export function OwnerInput({
   autoComplete,
   pending,
   descriptionId,
+  placeholder,
 }: {
   id: string;
   label: string;
@@ -23,6 +24,7 @@ export function OwnerInput({
   autoComplete?: string;
   pending: boolean;
   descriptionId?: string;
+  placeholder?: string;
 }) {
   const invalid = errors.length > 0;
   const describedBy =
@@ -38,6 +40,7 @@ export function OwnerInput({
         type={type}
         autoComplete={autoComplete}
         value={value}
+        placeholder={placeholder}
         disabled={pending}
         aria-invalid={invalid}
         aria-describedby={describedBy}

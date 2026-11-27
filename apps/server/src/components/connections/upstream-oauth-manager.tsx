@@ -5,8 +5,9 @@ import {
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useRef, useState } from "react";
+import { connectionAccessDenied } from "../../lib/connection-workspace";
 import { mutationOptions } from "../../mutations";
-import { queryOptions } from "../../queries";
+import { type QueryOutput, queryOptions } from "../../queries";
 import { inputValidators } from "../../server-fns";
 import { OAuthAppForm } from "../forms/oauth-app-form";
 import { UpstreamOAuthForm } from "../forms/upstream-oauth-form";
@@ -18,6 +19,10 @@ import {
   PageTitle,
 } from "../page";
 import { Button } from "../ui/button";
+import {
+  useConnectionRoutes,
+  useConnectionWorkspace,
+} from "./connection-workspace";
 import { GoogleAppHelp } from "./google-app-help";
 import { OAuthGuidance } from "./oauth-guidance";
 import { SlackAppHelp } from "./slack-app-help";
@@ -43,28 +48,37 @@ export function UpstreamOAuthManager({
   authorizationError?: string;
 }) {
   const navigate = useNavigate();
+  const scope = useConnectionWorkspace();
+  const routes = useConnectionRoutes();
   const [formVersion, setFormVersion] = useState(0);
   const installationAppMode = useRef<boolean | null>(null);
+  const draftView = useRef<{
+    connection: QueryOutput["connections"]["inspect"];
+    setup: QueryOutput["connections"]["oauthStatus"];
+  } | null>(null);
   const configurationDraft = useRef<{
     revision: number;
     setupJson: string;
     clientId: string;
   } | null>(null);
-  const guidanceQuery = useQuery(queryOptions.upstreamOAuth.guidance(id));
+  const guidanceQuery = useQuery(
+    queryOptions.upstreamOAuth.guidance(id, scope),
+  );
   const guidanceMutation = useMutation(
-    mutationOptions.upstreamOAuth.guidance(),
+    mutationOptions.upstreamOAuth.guidance(scope),
   );
-  const connectionQuery = useQuery(queryOptions.connections.inspect(id));
-  const setupQuery = useQuery(queryOptions.connections.oauthStatus(id));
+  const connectionQuery = useQuery(queryOptions.connections.inspect(id, scope));
+  const setupQuery = useQuery(queryOptions.connections.oauthStatus(id, scope));
   const previewQuery = useQuery(
-    queryOptions.upstreamOAuth.preview(id, attemptId),
+    queryOptions.upstreamOAuth.preview(id, attemptId, scope),
   );
-  const configureOptions = mutationOptions.connections.configureOAuth();
+  const configureOptions = mutationOptions.connections.configureOAuth(scope);
   const configureMutation = useMutation({
     ...configureOptions,
     onSuccess: async (saved, ...args) => {
       await configureOptions.onSuccess?.(saved, ...args);
       installationAppMode.current = !!saved.appRegistration;
+      draftView.current = null;
       configurationDraft.current = {
         revision: saved.revision,
         setupJson: JSON.stringify(
@@ -77,39 +91,50 @@ export function UpstreamOAuthManager({
       setFormVersion((version) => version + 1);
     },
   });
-  const startMutation = useMutation(mutationOptions.upstreamOAuth.start());
-  const confirmMutation = useMutation(mutationOptions.upstreamOAuth.confirm());
-  const cancelMutation = useMutation(mutationOptions.upstreamOAuth.cancel());
+  const startMutation = useMutation(mutationOptions.upstreamOAuth.start(scope));
+  const confirmMutation = useMutation(
+    mutationOptions.upstreamOAuth.confirm(scope),
+  );
+  const cancelMutation = useMutation(
+    mutationOptions.upstreamOAuth.cancel(scope),
+  );
   const disconnectMutation = useMutation(
-    mutationOptions.upstreamOAuth.disconnect(),
+    mutationOptions.upstreamOAuth.disconnect(scope),
   );
   const connection = connectionQuery.data;
   const setup = setupQuery.data;
+  if (!draftView.current && connection && setup) {
+    draftView.current = { connection, setup };
+  }
+  const formConnection = draftView.current?.connection;
+  const formSetup = draftView.current?.setup;
   const callback =
     setup?.callback ??
     guidanceQuery.data?.saved?.callback ??
     guidanceQuery.data?.applied?.callback;
-  const oauthSetup = setup?.configured ? setup.setup : setup?.suggestedSetup;
+  const oauthSetup = formSetup?.configured
+    ? formSetup.setup
+    : formSetup?.suggestedSetup;
   const automaticOAuth =
-    !!connection?.catalog &&
-    canAutomaticallyConfigureOAuth(connection?.adapter, oauthSetup);
+    !!formConnection?.catalog &&
+    canAutomaticallyConfigureOAuth(formConnection?.adapter, oauthSetup);
   const googleApp =
-    connection?.catalog?.applied.origin === "bundled" &&
-    ["gmail", "calendar"].includes(connection.catalog.applied.providerId);
+    formConnection?.catalog?.applied.origin === "bundled" &&
+    ["gmail", "calendar"].includes(formConnection.catalog.applied.providerId);
   const slackApp =
-    !!connection?.catalog &&
+    !!formConnection?.catalog &&
     (oauthSetup?.tokenResponseProfile === "slack-user" ||
       oauthSetup?.tokenResponseProfile === "slack-user-rfc");
   const simpleApp = googleApp || slackApp;
-  const slackWebApi = slackApp && connection?.adapter === "openapi";
+  const slackWebApi = slackApp && formConnection?.adapter === "openapi";
   const appName = slackApp ? "Slack" : "Google";
   if (installationAppMode.current === null && setup) {
     installationAppMode.current = !!setup.appRegistration;
   }
   // A background default change must not unmount an unfinished app form.
   const installationSlackApp =
-    installationAppMode.current && setup?.installationAppSupported
-      ? setup.appRegistration
+    installationAppMode.current && formSetup?.installationAppSupported
+      ? formSetup.appRegistration
       : null;
   const preview = previewQuery.data;
   const pending =
@@ -129,11 +154,27 @@ export function UpstreamOAuthManager({
     confirmMutation.error ??
     cancelMutation.error ??
     disconnectMutation.error;
+  const denied =
+    scope &&
+    [
+      guidanceQuery.error,
+      connectionQuery.error,
+      setupQuery.error,
+      previewQuery.error,
+      error,
+    ].find(connectionAccessDenied);
+  if (denied) {
+    draftView.current = null;
+    configurationDraft.current = null;
+    installationAppMode.current = null;
+    return <p role="alert">{denied.message}</p>;
+  }
+
   const defaults = {
     setupJson: JSON.stringify(
-      setup?.configured
-        ? setup.setup
-        : (setup?.suggestedSetup ?? {
+      formSetup?.configured
+        ? formSetup.setup
+        : (formSetup?.suggestedSetup ?? {
             appId: "my-app",
             issuer: "https://issuer.example",
             metadataEndpoint: {
@@ -163,11 +204,11 @@ export function UpstreamOAuthManager({
       2,
     ),
   };
-  if (!configurationDraft.current && connection && setup) {
+  if (!configurationDraft.current && formSetup) {
     configurationDraft.current = {
-      revision: connection.revision,
+      revision: formSetup.revision,
       setupJson: defaults.setupJson,
-      clientId: setup.configured ? (setup.clientId ?? "") : "",
+      clientId: formSetup.configured ? (formSetup.clientId ?? "") : "",
     };
   }
   return (
@@ -183,9 +224,17 @@ export function UpstreamOAuthManager({
             ? "Review the newly authorized grant before replacing this Connection's working credentials."
             : automaticOAuth || installationSlackApp
               ? "Sign in at the provider and choose the workspace for this connection."
-              : "Configure the upstream app, then authorize this Connection in your Owner browser session."}
+              : scope
+                ? "Configure the upstream app, then authorize it for this Connection."
+                : "Configure the upstream app, then authorize this Connection in your Owner browser session."}
         </PageDescription>
       </PageHeader>
+      {scope && !attemptId && (
+        <p className="text-sm text-muted-foreground">
+          OAuth endpoints for Workspace Connections must use public HTTPS
+          destinations.
+        </p>
+      )}
       {!connection || !setup ? (
         <p role="status">Loading OAuth setup…</p>
       ) : attemptId ? (
@@ -215,9 +264,11 @@ export function UpstreamOAuthManager({
               </div>
             </dl>
             <p>
-              Broader grants never expand Access Group permissions. The provider
-              may share grants across apps/accounts; disconnect removes local
-              access and does not revoke provider access.
+              {!scope &&
+                "Broader grants never expand Access Group permissions. "}
+              The provider may share grants across apps and accounts. Disconnect
+              removes local access. To revoke provider access, use the
+              provider's account settings.
             </p>
             <RefreshAvailability available={preview.refreshTokenAvailable} />
             <p>
@@ -435,10 +486,7 @@ export function UpstreamOAuthManager({
                   { id, attemptId },
                   {
                     onSuccess: () => {
-                      return navigate({
-                        to: "/connections/$connectionId",
-                        params: { connectionId: id },
-                      });
+                      return navigate(routes.details(id));
                     },
                   },
                 );
@@ -459,10 +507,7 @@ export function UpstreamOAuthManager({
                     },
                     {
                       onSuccess: () => {
-                        return navigate({
-                          to: "/connections/$connectionId",
-                          params: { connectionId: id },
-                        });
+                        return navigate(routes.details(id));
                       },
                     },
                   );
@@ -478,10 +523,7 @@ export function UpstreamOAuthManager({
               variant="outline"
               disabled={pending}
               onClick={() => {
-                return navigate({
-                  to: "/connections/$connectionId",
-                  params: { connectionId: id },
-                });
+                return navigate(routes.details(id));
               }}
             >
               Back
@@ -495,10 +537,7 @@ export function UpstreamOAuthManager({
                     { id, revision: connection.revision },
                     {
                       onSuccess: () => {
-                        return navigate({
-                          to: "/connections/$connectionId",
-                          params: { connectionId: id },
-                        });
+                        return navigate(routes.details(id));
                       },
                     },
                   );

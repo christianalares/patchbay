@@ -1,4 +1,9 @@
 import { queryOptions } from "@tanstack/react-query";
+import {
+  type ConnectionWorkspace,
+  connectionQueryKey,
+  workspaceConnectionMeta,
+} from "../lib/connection-workspace";
 import { unwrapOwnerResult } from "../lib/owner-client";
 import { serverFns } from "../server-fns";
 
@@ -15,36 +20,53 @@ export function slackCliProfiles() {
   });
 }
 
-export function list() {
+export function list(scope?: ConnectionWorkspace) {
   return queryOptions({
-    queryKey: ["connections"],
-    meta: { protected: true },
+    queryKey: connectionQueryKey(scope),
+    meta: { protected: true, ...workspaceConnectionMeta(scope) },
     retry: false,
     queryFn: async () => {
-      const result = await serverFns.connections.list();
+      const result = await serverFns.connections.list({ data: scope });
       return unwrapOwnerResult(result);
     },
   });
 }
-export function inspect(id: string) {
+export function inspect(id: string, scope?: ConnectionWorkspace) {
   return queryOptions({
-    queryKey: ["connections", id],
-    meta: { protected: true },
+    queryKey: [...connectionQueryKey(scope), id],
+    meta: { protected: true, ...workspaceConnectionMeta(scope) },
     retry: false,
     queryFn: async () => {
-      const result = await serverFns.connections.inspect({ data: { id } });
+      const result = await serverFns.connections.inspect({
+        data: { scope, input: { id } },
+      });
       return unwrapOwnerResult(result);
     },
   });
 }
 
-export function oauthStatus(id: string) {
+export function oauthStatus(id: string, scope?: ConnectionWorkspace) {
   return queryOptions({
-    queryKey: ["connections", id, "oauth"],
-    meta: { protected: true },
+    queryKey: [...connectionQueryKey(scope), id, "oauth"],
+    meta: { protected: true, ...workspaceConnectionMeta(scope) },
     retry: false,
     queryFn: async () => {
-      const result = await serverFns.connections.oauthStatus({ data: { id } });
+      const result = await serverFns.connections.oauthStatus({
+        data: { scope, input: { id } },
+      });
+      return unwrapOwnerResult(result);
+    },
+  });
+}
+export function restoreReview(id: string, scope: ConnectionWorkspace) {
+  return queryOptions({
+    queryKey: [...connectionQueryKey(scope), id, "restore-review"],
+    meta: { protected: true, ...workspaceConnectionMeta(scope) },
+    retry: false,
+    queryFn: async () => {
+      const result = await serverFns.connections.restoreReview({
+        data: { scope, input: { id } },
+      });
       return unwrapOwnerResult(result);
     },
   });

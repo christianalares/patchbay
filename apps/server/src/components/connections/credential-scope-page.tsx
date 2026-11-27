@@ -1,6 +1,8 @@
+import { teamCredentialControlInput } from "@patchbay/contracts";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useRef, useState } from "react";
+import { connectionAccessDenied } from "../../lib/connection-workspace";
 import { mutationOptions } from "../../mutations";
 import { type QueryOutput, queryOptions } from "../../queries";
 import { ConsolidateConnectionForm } from "../forms/consolidate-connection-form";
@@ -14,6 +16,10 @@ import {
   PageTitle,
 } from "../page";
 import { Button, buttonVariants } from "../ui/button";
+import {
+  useConnectionRoutes,
+  useConnectionWorkspace,
+} from "./connection-workspace";
 
 type Connection = QueryOutput["connections"]["inspect"];
 type Mode = "add" | "replace" | "consolidate";
@@ -27,8 +33,9 @@ export function CredentialScopePage({
   mode: Mode;
   scopeId?: string;
 }) {
-  const query = useQuery(queryOptions.connections.inspect(id));
-  if (!query.data) {
+  const workspace = useConnectionWorkspace();
+  const query = useQuery(queryOptions.connections.inspect(id, workspace));
+  if (!query.data || connectionAccessDenied(query.error)) {
     return query.error ? (
       <p role="alert">{query.error.message}</p>
     ) : (
@@ -58,13 +65,17 @@ function CredentialEditor({
 }) {
   const [connection] = useState(current);
   const navigate = useNavigate();
+  const routes = useConnectionRoutes();
+  const workspace = useConnectionWorkspace();
   const candidatesQuery = useQuery({
     ...queryOptions.connections.list(),
     enabled: mode === "consolidate",
   });
   const revisions = useRef(new Map<string, number>());
   const add = useMutation(mutationOptions.connections.addScope());
-  const replace = useMutation(mutationOptions.connections.replaceScope());
+  const replace = useMutation(
+    mutationOptions.connections.replaceScope(workspace),
+  );
   const consolidate = useMutation(mutationOptions.connections.consolidate());
   const scope = connection.credentialScopes.find((item) => item.id === scopeId);
   const candidates =
@@ -85,10 +96,7 @@ function CredentialEditor({
     }
   }
   const done = () => {
-    void navigate({
-      to: "/connections/$connectionId/authentication",
-      params: { connectionId: connection.id },
-    });
+    void navigate(routes.authentication(connection.id));
   };
   const pending = add.isPending || replace.isPending || consolidate.isPending;
   const formId = `credential-${connection.id}-${mode}`;
@@ -109,8 +117,7 @@ function CredentialEditor({
   return (
     <PageContent className="max-w-2xl">
       <Link
-        to="/connections/$connectionId/authentication"
-        params={{ connectionId: connection.id }}
+        {...routes.authentication(connection.id)}
         className="text-sm text-muted-foreground hover:underline"
       >
         ← Credentials
@@ -154,9 +161,11 @@ function CredentialEditor({
         {mode === "replace" && scope && (
           <CredentialScopeTokenForm
             id={formId}
+            allowTeamCredential={!!workspace}
             pending={pending}
             error={replace.error?.message}
-            onSubmit={(secret) => {
+            onSubmit={(secret, teamResource) => {
+              const team = teamCredentialControlInput(teamResource);
               replace.mutate(
                 {
                   id: connection.id,
@@ -168,8 +177,9 @@ function CredentialEditor({
                           type: "header",
                           headerName: scope.headerName ?? "",
                           secret,
+                          ...team,
                         }
-                      : { type: "bearer", secret },
+                      : { type: "bearer", secret, ...team },
                 },
                 { onSuccess: done },
               );
@@ -237,8 +247,7 @@ function CredentialEditor({
       <PageFooter>
         <Link
           className={buttonVariants({ variant: "outline" })}
-          to="/connections/$connectionId/authentication"
-          params={{ connectionId: connection.id }}
+          {...routes.authentication(connection.id)}
         >
           Cancel
         </Link>

@@ -67,7 +67,7 @@ export async function notionFixture() {
       ? 401
       : controls.status !== 200
         ? controls.status
-        : url.pathname === "/v1/search" || allowed
+        : ["/v1/search", "/v1/users/me"].includes(url.pathname) || allowed
           ? 200
           : 404;
     const page = (pageId: string) => {
@@ -100,6 +100,12 @@ export async function notionFixture() {
       };
     } else if (controls.body !== null) {
       output = controls.body;
+    } else if (url.pathname === "/v1/users/me") {
+      output = {
+        object: "user",
+        type: "bot",
+        id: "8f68c5b7-6b76-4df4-8a77-bb31ab31b530",
+      };
     } else if (url.pathname === "/v1/search") {
       const input = JSON.parse(body);
       output = {

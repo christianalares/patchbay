@@ -43,7 +43,19 @@ export const consumerToolDefinitions = [
   },
   {
     name: "patchbay.search",
-    description: `Search current permitted tools without loading their schemas. Empty query browses the permitted inventory. Cursors bind this search and authorization. Use the exact query "${shortcutBootstrapQuery}" without a Connection ID to find Patchbay's built-in skill operations.`,
+    description: `Search current permitted tools without loading their schemas. Use workspaceName, when present, to distinguish same-named Connections. Empty query browses the permitted inventory. Cursors bind this search and authorization. Use the exact query "${shortcutBootstrapQuery}" without a Connection ID to find Patchbay's built-in skill operations.`,
     inputSchema: z.toJSONSchema(toolSearchSchema),
   },
 ];
+
+export const personalToolDefinitions = consumerToolDefinitions;
+
+export const botToolDefinitions = consumerToolDefinitions.map((tool) => {
+  return tool.name === "patchbay.search"
+    ? {
+        ...tool,
+        description:
+          "Search tools granted to this Bot in its Workspace without loading their schemas. Results include the workspaceName. Empty query browses the permitted inventory. Cursors bind this search and token.",
+      }
+    : tool;
+});

@@ -15,6 +15,7 @@ import { connectionCommand } from "./connection-command.js";
 import { consumerCommand } from "./consumer-command.js";
 import { credentialCommand } from "./credential-command.js";
 import { oauthClientCommand } from "./oauth-client-command.js";
+import { operatorCommand } from "./operator-command.js";
 import { ownerCommand } from "./owner-command.js";
 import { serviceCommand } from "./service-command.js";
 import { slackCommand } from "./slack-command.js";
@@ -33,6 +34,7 @@ async function main() {
 
   patchbay backup export --url URL|--profile NAME --output NEW_PRIVATE_FILE [--backup-secret-stdin|--backup-secret-file PATH] [--password-stdin|--password-file PATH] [--json]
   patchbay backup restore --input FILE --data-dir NEW_ABSOLUTE_PATH --origin URL [--backup-secret-stdin|--backup-secret-file PATH] [--password-stdin|--password-file PATH] [--yes] [--json]
+  patchbay backup review-workspace --data-dir PATH --workspace UUID [--acknowledge DIGEST] [--json]
   patchbay backup repairs --url URL|--profile NAME [--json]
   patchbay backup review-group|review-connection|review-catalog --url URL|--profile NAME --input-stdin [--json]
   patchbay backup export --data-dir PATH --output NEW_PRIVATE_FILE [--origin URL] [--backup-secret-stdin|--backup-secret-file PATH] [--json]
@@ -41,9 +43,9 @@ async function main() {
   patchbay catalog update-preview|update-prepare|update-apply|update-cancel --profile NAME --input-stdin [--json]
   patchbay catalog import --profile NAME --document PATH [--id LOCAL_UUID --revision N] [--json]
   patchbay activity list --profile NAME [--group-id UUID] [--authorization-id ID] [--connection-id UUID] [--tool-id UUID] [--correlation-id UUID] [--outcome CATEGORY] [--from ISO_UTC] [--to ISO_UTC] [--limit 1-100] [--cursor CURSOR] [--json]
-  patchbay service install [--slackcli-file PATH] [--service-dir PATH] [--data-dir PATH] [--host HOST] [--port PORT] [--origin URL] [--activity-trusted-proxies IP,IP] [--public-origin HTTPS_ORIGIN --public-access-group UUID --public-port PORT] [--json]
+  patchbay service install [--slackcli-file PATH] [--service-dir PATH] [--data-dir PATH] [--host HOST] [--port PORT] [--origin URL] [--activity-trusted-proxies IP,IP] [--public-origin HTTPS_ORIGIN --public-port PORT (--public-access-group UUID | --public-bot UUID)] [--json]
   patchbay service status|start|stop|restart|uninstall [--service-dir PATH] [--json]
-  patchbay serve [--data-dir PATH] [--host HOST] [--port PORT] [--origin URL] [--activity-trusted-proxies IP,IP] [--public-origin HTTPS_ORIGIN --public-access-group UUID --public-port PORT] [--slackcli-file PATH] [--dev-consumer-oauth] [--dev-upstream-oauth] [--dev-catalog]
+  patchbay serve [--data-dir PATH] [--host HOST] [--port PORT] [--origin URL] [--activity-trusted-proxies IP,IP] [--public-origin HTTPS_ORIGIN --public-port PORT (--public-access-group UUID | --public-bot UUID)] [--slackcli-file PATH] [--dev-consumer-oauth] [--dev-upstream-oauth] [--dev-catalog]
   patchbay slack connect --url HTTPS_ORIGIN [--no-browser] [--id UUID] [--executable PATH] [--browser PATH] [--json]
   patchbay slack install-helper --url HTTPS_ORIGIN [--executable PATH] [--browser PATH] [--json]
   patchbay slack login [--executable ABSOLUTE_PATH] [--json]
@@ -59,6 +61,9 @@ async function main() {
   patchbay consumer status|logout --profile NAME [--consumer-dir PATH] [--json]
   patchbay credential create|list|revoke --profile NAME [--input-stdin] [--id ID] [--output NEW_PRIVATE_FILE] [--json]
   patchbay owner change|logout-all --profile NAME [--input-stdin] [--json]
+  patchbay operator setup --data-dir PATH [--output PRIVATE_FILE] [--json]
+  patchbay operator recover --data-dir PATH [--output PRIVATE_FILE] [--json]
+  patchbay operator signup --data-dir PATH --public-signup on|off [--json]
   patchbay owner setup [--data-dir PATH] [--identifier EMAIL] [--password-stdin] [--json]
   patchbay owner bootstrap [--data-dir PATH] [--output NEW_PRIVATE_FILE] [--json]
   patchbay owner recover --data-dir PATH [--identifier EMAIL] [--yes --password-stdin] [--json]
@@ -76,6 +81,14 @@ serve runs in the foreground; Ctrl-C stops it. Defaults: ~/.patchbay,
 PATCHBAY_ORIGIN provide defaults; explicit flags take precedence.
 Owner access follows the visited host. --origin advertises consumer OAuth.
 Keep data on durable storage.
+For a fresh collaborative installation, run operator setup in a separate
+data directory. Start serve with --origin and set PATCHBAY_GITHUB_CLIENT_ID and
+PATCHBAY_GITHUB_CLIENT_SECRET on the host. Register /api/auth/callback/github
+on that origin in your GitHub OAuth App. Public signup defaults to off. Use
+operator signup with the server stopped to change the setting.
+To replace a linked Installation Operator, stop Patchbay, run operator recover
+against the private data directory, and restart. Open /recovery on the configured
+origin and confirm the replacement GitHub account. Workspace roles are preserved.
 Activity uses the socket IP by default. --activity-trusted-proxies IP,IP (or
 PATCHBAY_ACTIVITY_TRUSTED_PROXIES) trusts X-Forwarded-For only through those
 proxy addresses, for Activity metadata only. Configure proxies to replace or
@@ -106,9 +119,12 @@ Already dispatched provider work may finish once. Export never retries a tool.
 For large/busy installations stop the server and export using its private data
 and exclusive lock. --origin supplies recovery metadata only when needed for an
 older/setup-only installation; hosting still uses serve configuration. Restore
-requires a fresh absent absolute directory, an explicit origin and a new Owner
-password. Start the restored directory and complete Settings → Recovery review,
-then enroll new management/consumer credentials. --yes acknowledges authority
+requires a fresh absent absolute directory and an explicit origin. For an Owner
+archive supply a new Owner password, complete Settings → Recovery review, and
+enroll new management and consumer credentials. Collaborative installations use
+stopped export, fresh local operator setup and stopped Shared Workspace policy
+review. Workspace managers review and repair each Connection before use. Issue
+fresh human authorizations and Bot tokens after recovery. --yes acknowledges authority
 reset for scripts. Existing directories are never overwritten or merged; after
 unconfirmed publication inspect the possible complete destination before retrying.
 
@@ -212,11 +228,11 @@ Consumer OAuth requires an HTTPS origin. --dev-consumer-oauth is an explicit
 HTTP development exception restricted to loopback host AND advertised origin.
 It does not establish production transport or real-client acceptance.
 
-The three --public-* options add a restricted loopback listener for one existing
-Access Group, with its own HTTPS OAuth origin. Supply all three together. The
-operator forwards public HTTPS only to --public-port; Owner administration and
-other groups remain unavailable there. Existing private consumers keep --origin.
-See docs/operations/public-consumer.md for activation and removal.
+Supply --public-origin and --public-port with one selector for a restricted
+loopback listener. --public-access-group selects an existing Access Group on an
+Owner installation and provides separate consumer OAuth. --public-bot selects
+one existing collaborative Bot and serves only /mcp with its Bot tokens. The
+operator forwards HTTPS to the separate port. See docs/operations/public-consumer.md.
 
 Consumer commands enroll separately from Owner management. login opens the
 browser for the Access Group's Enrollment Password and explicit consent; bots
@@ -298,6 +314,11 @@ lock; an uncertain refresh requires consumer logout/login, never token replay.
     return;
   }
 
+  if (command === "operator") {
+    await operatorCommand(args);
+    return;
+  }
+
   if (command === "owner") {
     await ownerCommand(args);
     return;
@@ -350,17 +371,19 @@ lock; an uncertain refresh requires consumer logout/login, never token replay.
         "Could not read installation status. Start the server and check --url, network reachability, and the server version.",
       );
     }
+    const setupLabel =
+      status.mode === "collaborative" ? "Installation Operator" : "Owner";
     process.stdout.write(
       values.json
         ? `${JSON.stringify(status)}\n`
-        : `Ready\nOwner setup ${status.setup}\nInstallation: ${status.installationId}\nCreated: ${status.createdAt}\n`,
+        : `Ready\n${setupLabel} setup ${status.setup}\nInstallation: ${status.installationId}\nCreated: ${status.createdAt}\n`,
     );
     return;
   }
 
   throw new OperationError(
     "COMMAND_INVALID",
-    "Run patchbay --help for serving, status, Owner access, auth profiles, credentials, Connection and Access Group commands.",
+    "Run patchbay --help for serving, status, operator setup, Owner access, auth profiles, credentials, Connection and Access Group commands.",
   );
 }
 

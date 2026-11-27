@@ -4,6 +4,10 @@ import { useState } from "react";
 import { mutationOptions } from "../../mutations";
 import { queryOptions } from "../../queries";
 import { Button, buttonVariants } from "../ui/button";
+import {
+  useConnectionRoutes,
+  useConnectionWorkspace,
+} from "./connection-workspace";
 export function ConnectionCheck({
   id,
   showAuthenticationLink = true,
@@ -11,9 +15,11 @@ export function ConnectionCheck({
   id: string;
   showAuthenticationLink?: boolean;
 }) {
+  const scope = useConnectionWorkspace();
+  const routes = useConnectionRoutes();
   const [checkedRevision, setCheckedRevision] = useState<number | null>(null);
-  const query = useQuery(queryOptions.connections.inspect(id));
-  const probe = useMutation(mutationOptions.connections.probe());
+  const query = useQuery(queryOptions.connections.inspect(id, scope));
+  const probe = useMutation(mutationOptions.connections.probe(scope));
   const connection = query.data;
   if (!connection) {
     return null;
@@ -53,7 +59,7 @@ export function ConnectionCheck({
       )}
       <div className="flex flex-wrap gap-3">
         <Button
-          disabled={probe.isPending}
+          disabled={probe.isPending || connection.paused}
           onClick={() => {
             const revision = connection.revision;
             probe.mutate(
@@ -67,8 +73,7 @@ export function ConnectionCheck({
         {showAuthenticationLink && (
           <Link
             className={buttonVariants({ variant: "outline" })}
-            to="/connections/$connectionId/authentication"
-            params={{ connectionId: id }}
+            {...routes.authentication(id)}
           >
             Manage authentication
           </Link>

@@ -1,10 +1,10 @@
-import { open } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { openInstallation } from "@patchbay/services";
 import { OperationError } from "@patchbay/utils";
 import { onlineOwnerCommand } from "./online-owner-command.js";
+import { openPrivateOutput, writePrivateFile } from "./secret-output.js";
 import { prompt, secretFromStdin } from "./terminal-input.js";
 
 const recoveryWarning =
@@ -87,16 +87,19 @@ export async function ownerCommand(args: string[]) {
     values["data-dir"] ?? join(homedir(), ".patchbay"),
   );
   try {
+    if (installation.operatorSetup) {
+      throw new OperationError(
+        "INSTALLATION_MODE",
+        "This is a collaborative installation. Use operator setup for first-time access.",
+      );
+    }
     if (operation === "bootstrap") {
       // Open the destination before replacing a valid code, so an existing file is harmless.
-      const file = values.output
-        ? await open(values.output, "wx", 0o600)
-        : undefined;
+      const file = await openPrivateOutput(values.output);
       try {
         const result = installation.owner.issueBootstrap();
         if (file) {
-          await file.writeFile(`${result.code}\n`);
-          await file.sync();
+          await writePrivateFile(file, result.code);
         } else {
           process.stdout.write(
             `Private setup code (shown once): ${result.code}\n`,

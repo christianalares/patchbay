@@ -13,6 +13,7 @@ import { DashboardSidebar } from "../../components/dashboard/dashboard-sidebar";
 import { QueryError } from "../../components/dashboard/query-state";
 import { ThemeSwitcher } from "../../components/theme-switcher";
 import { SidebarProvider, SidebarTrigger } from "../../components/ui/sidebar";
+import { WorkspaceLayout } from "../../components/workspaces/workspace-layout";
 import { OwnerRequestError } from "../../lib/owner-client";
 import { clearProtectedQueries } from "../../lib/protected-cache";
 import { mutationOptions } from "../../mutations";
@@ -20,6 +21,31 @@ import { queryOptions } from "../../queries";
 
 export const Route = createFileRoute("/_protected")({
   beforeLoad: async ({ context, location }) => {
+    const status = await context.queryClient.ensureQueryData(
+      queryOptions.installation.status(),
+    );
+    if (status.mode === "collaborative") {
+      const identityQuery = queryOptions.identity.workspace();
+      const previousWorkspace = context.queryClient.getQueryData(
+        identityQuery.queryKey,
+      );
+      const [error, workspace] = await tryCatch(() => {
+        return context.queryClient.fetchQuery(identityQuery);
+      });
+      if (error || !workspace) {
+        clearProtectedQueries(context.queryClient);
+        if (error) {
+          throw error;
+        }
+        throw redirect({ to: "/login" });
+      }
+      if (previousWorkspace && previousWorkspace.id !== workspace.id) {
+        clearProtectedQueries(context.queryClient);
+        context.queryClient.setQueryData(identityQuery.queryKey, workspace);
+      }
+      return { personalWorkspace: workspace };
+    }
+
     const [error] = await tryCatch(() => {
       return context.queryClient.fetchQuery(queryOptions.owner.current());
     });
@@ -36,11 +62,12 @@ export const Route = createFileRoute("/_protected")({
     if (error) {
       throw error;
     }
+    return { personalWorkspace: null };
   },
   errorComponent: () => {
     return (
       <p role="alert">
-        Owner access could not be confirmed. Reload to try again.
+        Dashboard access could not be confirmed. Reload to try again.
       </p>
     );
   },
@@ -48,6 +75,15 @@ export const Route = createFileRoute("/_protected")({
 });
 
 function ProtectedLayout() {
+  const { personalWorkspace } = Route.useRouteContext();
+  return personalWorkspace ? (
+    <WorkspaceLayout personalId={personalWorkspace.id} />
+  ) : (
+    <OwnerLayout />
+  );
+}
+
+function OwnerLayout() {
   const navigate = useNavigate();
   const logoutOwnerMutation = useMutation(mutationOptions.owner.logout());
   return (

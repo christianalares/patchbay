@@ -41,14 +41,33 @@ const entryFields = {
 const catalogFields = {
   version: z.literal(1),
   installationId: canonicalUuid,
-  groupId: canonicalUuid,
-  groupName: z.string(),
   entries: z.array(z.strictObject(entryFields)),
 };
+const groupCatalogFields = {
+  ...catalogFields,
+  groupId: canonicalUuid,
+  groupName: z.string(),
+};
 const listOutput = z.discriminatedUnion("complete", [
-  z.strictObject({ ...catalogFields, complete: z.literal(true) }),
+  z.strictObject({ ...groupCatalogFields, complete: z.literal(true) }),
   z.strictObject({
-    ...catalogFields,
+    ...groupCatalogFields,
+    complete: z.literal(false),
+    nextCursor: cursor,
+  }),
+]);
+const humanCatalogFields = {
+  ...catalogFields,
+  scope: z.literal("human-client"),
+  scopeId: z
+    .string()
+    .length(43)
+    .regex(/^[A-Za-z0-9_-]+$/),
+};
+const humanListOutput = z.discriminatedUnion("complete", [
+  z.strictObject({ ...humanCatalogFields, complete: z.literal(true) }),
+  z.strictObject({
+    ...humanCatalogFields,
     complete: z.literal(false),
     nextCursor: cursor,
   }),
@@ -70,7 +89,7 @@ function defineShortcutTool(
   operation: typeof shortcutList | typeof shortcutGet,
   summary: string,
   input: typeof shortcutListInput | typeof shortcutGetInput,
-  output: typeof listOutput | typeof getOutput,
+  output: typeof listOutput | typeof humanListOutput | typeof getOutput,
   description = summary,
 ) {
   const definition = {
@@ -111,4 +130,15 @@ export const shortcutTools = [
     shortcutGetInput,
     getOutput,
   ),
+] as const;
+
+export const humanShortcutTools = [
+  defineShortcutTool(
+    shortcutList,
+    `List Connection Shortcuts accessible to the current Client Authorization. To sync Patchbay skills, use the exact query "${shortcutBootstrapQuery}" and describe skills.list for the workflow.`,
+    shortcutListInput,
+    humanListOutput,
+    shortcutSyncInstructions,
+  ),
+  shortcutTools[1],
 ];

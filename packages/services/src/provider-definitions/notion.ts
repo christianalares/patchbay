@@ -35,13 +35,15 @@ const documentation = [
   },
 ];
 
+export const notionApiVersion = "2026-03-11";
+
 const versionParameter = {
   name: "Notion-Version",
   in: "header",
   required: true,
   style: "simple",
   explode: false,
-  schema: { type: "string", enum: ["2026-03-11"] },
+  schema: { type: "string", enum: [notionApiVersion] },
 };
 const listResponse = {
   description:

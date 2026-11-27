@@ -11,7 +11,7 @@ export function consumerRecords(
   db: BetterSQLite3Database,
   secrets: ReturnType<typeof consumerSecrets>,
   namespace: () => string,
-  work: BackupFence,
+  work: Pick<BackupFence, "assertWritable">,
 ) {
   const lookup = (model: string, id: string) =>
     secrets.index(`model:${namespace()}:${model}`, id);
@@ -145,4 +145,53 @@ export function consumerRecords(
         .filter((value) => value !== undefined);
     },
   };
+}
+
+export function pruneClientRegistrations(
+  store: ReturnType<typeof consumerRecords>,
+  references: ReadonlyArray<{
+    id: string;
+    clientId: string;
+    expiresAt: number;
+    revokedAt: number | null;
+  }>,
+  activeBinding: (id: string) => boolean,
+) {
+  const active = new Set<string>();
+  const ended = new Map<string, number>();
+  for (const reference of references) {
+    if (activeBinding(reference.id)) {
+      active.add(reference.clientId);
+    } else {
+      const endedAt = Math.min(
+        reference.expiresAt,
+        reference.revokedAt ?? reference.expiresAt,
+      );
+      ended.set(
+        reference.clientId,
+        Math.max(ended.get(reference.clientId) ?? 0, endedAt),
+      );
+    }
+  }
+  for (const client of store.list("Client")) {
+    if (
+      typeof client.client_id !== "string" ||
+      typeof client.patchbayCreatedAt !== "number"
+    ) {
+      throw new OperationError(
+        "CONSUMER_STORAGE_UNAVAILABLE",
+        "Consumer registration state is incomplete. Restore matching installation state.",
+      );
+    }
+    const unreferencedAt = Math.max(
+      client.patchbayCreatedAt,
+      ended.get(client.client_id) ?? 0,
+    );
+    if (
+      !active.has(client.client_id) &&
+      unreferencedAt + 30 * 86400_000 <= Date.now()
+    ) {
+      store.remove("Client", client.client_id);
+    }
+  }
 }

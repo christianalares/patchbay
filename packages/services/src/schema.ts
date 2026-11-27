@@ -8,6 +8,7 @@ import {
   text,
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
+import { collaborativeMember, workspace } from "./collaborative-schema.js";
 
 export const installation = sqliteTable(
   "installation",
@@ -25,6 +26,7 @@ export const installation = sqliteTable(
 );
 
 export * from "./auth-schema.js";
+export * from "./collaborative-schema.js";
 
 export const owner = sqliteTable(
   "owner",
@@ -72,6 +74,21 @@ export const managementCredential = sqliteTable("management_credential", {
   lastUsedAt: integer("last_used_at"),
 });
 
+export type WorkspaceCredentialProvenance = {
+  connectionId: string;
+  scopeId: string | null;
+  generation: number;
+  memberId: string;
+  userId: string;
+  provider: { issuer?: string; resource?: string; subject?: string };
+} & (
+  | { authority: "member" }
+  | {
+      authority: "team";
+      attestation: { endpoint: string; resource: string; independent: true };
+    }
+);
+
 export type SavedCredentialScope = {
   id: string;
   label: string;
@@ -81,6 +98,7 @@ export type SavedCredentialScope = {
   credentialGeneration: number;
   credentialRevision: number;
   credentialStatus: "ready" | "reauth-required";
+  provenance?: WorkspaceCredentialProvenance;
 };
 
 export const connection = sqliteTable(
@@ -94,6 +112,7 @@ export const connection = sqliteTable(
       .default({}),
     openapiDocument: text("openapi_document"),
     id: text().primaryKey(),
+    workspaceId: text("workspace_id").references(() => workspace.id),
     name: text().notNull(),
     shortcutName: text("shortcut_name").notNull(),
     providerName: text("provider_name").notNull(),
@@ -107,6 +126,14 @@ export const connection = sqliteTable(
     credentialStatus: text("credential_status").notNull().default("ready"),
     headerName: text("header_name"),
     encryptedCredential: text("encrypted_credential"),
+    workspaceCredentialProvenance: text("workspace_credential_provenance", {
+      mode: "json",
+    }).$type<WorkspaceCredentialProvenance>(),
+    workspaceCredentialPaused: integer("workspace_credential_paused", {
+      mode: "boolean",
+    })
+      .notNull()
+      .default(false),
     credentialGeneration: integer("credential_generation").notNull().default(1),
     credentialRevision: integer("credential_revision").notNull().default(1),
     oauthRefreshPending: integer("oauth_refresh_pending", { mode: "boolean" })
@@ -127,7 +154,17 @@ export const connection = sqliteTable(
   },
   (table) => {
     return [
-      uniqueIndex("connection_shortcut_name_unique").on(table.shortcutName),
+      uniqueIndex("connection_shortcut_name_unique")
+        .on(table.shortcutName)
+        .where(sql`${table.workspaceId} is null`),
+      uniqueIndex("workspace_connection_shortcut_name_unique")
+        .on(table.workspaceId, table.shortcutName)
+        .where(sql`${table.workspaceId} is not null`),
+      uniqueIndex("shared_connection_shortcut_name_unique")
+        .on(table.shortcutName)
+        .where(
+          sql`${table.workspaceId} is not null and ${table.shortcutName} not glob 'pbc-personal-*'`,
+        ),
     ];
   },
 );
@@ -157,6 +194,90 @@ export const connectionTool = sqliteTable("connection_tool", {
     .notNull()
     .default(1),
 });
+
+export const memberConnectionGrant = sqliteTable(
+  "member_connection_grant",
+  {
+    memberId: text("member_id")
+      .notNull()
+      .references(() => collaborativeMember.id, { onDelete: "cascade" }),
+    connectionId: text("connection_id")
+      .notNull()
+      .references(() => connection.id, { onDelete: "cascade" }),
+    mode: text({ enum: ["all", "selected", "read-only"] }).notNull(),
+    revision: text().notNull(),
+    selections: text({ mode: "json" })
+      .$type<
+        Record<
+          string,
+          { selectedFingerprint: string; selectedRevision: number }
+        >
+      >()
+      .notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.memberId, table.connectionId] }),
+    index("member_connection_grant_connection").on(table.connectionId),
+    check(
+      "member_connection_grant_mode",
+      sql`${table.mode} IN ('all', 'selected', 'read-only')`,
+    ),
+  ],
+);
+
+export const bot = sqliteTable(
+  "bot",
+  {
+    id: text().primaryKey(),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspace.id, { onDelete: "cascade" }),
+    name: text().notNull(),
+  },
+  (table) => [index("bot_workspace").on(table.workspaceId)],
+);
+
+export const botToken = sqliteTable(
+  "bot_token",
+  {
+    id: text().primaryKey(),
+    botId: text("bot_id")
+      .notNull()
+      .references(() => bot.id, { onDelete: "cascade" }),
+    digest: text().notNull().unique(),
+    authorityEpoch: text("authority_epoch").notNull(),
+    name: text().notNull(),
+    createdAt: integer("created_at").notNull(),
+    expiresAt: integer("expires_at"),
+    revokedAt: integer("revoked_at"),
+  },
+  (table) => [index("bot_token_bot").on(table.botId)],
+);
+
+export const botConnectionGrant = sqliteTable(
+  "bot_connection_grant",
+  {
+    botId: text("bot_id")
+      .notNull()
+      .references(() => bot.id, { onDelete: "cascade" }),
+    connectionId: text("connection_id")
+      .notNull()
+      .references(() => connection.id, { onDelete: "cascade" }),
+    mode: text({ enum: ["all", "selected", "read-only"] }).notNull(),
+    revision: text().notNull(),
+    selections: text({ mode: "json" })
+      .$type<(typeof memberConnectionGrant.$inferSelect)["selections"]>()
+      .notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.botId, table.connectionId] }),
+    index("bot_connection_grant_connection").on(table.connectionId),
+    check(
+      "bot_connection_grant_mode",
+      sql`${table.mode} IN ('all', 'selected', 'read-only')`,
+    ),
+  ],
+);
 
 export const accessGroup = sqliteTable("access_group", {
   id: text().primaryKey(),
@@ -295,10 +416,12 @@ export const upstreamOAuthAttempt = sqliteTable("upstream_oauth_attempt", {
     .notNull()
     .references(() => connection.id, { onDelete: "cascade" }),
   connectionRevision: integer("connection_revision").notNull(),
+  credentialGeneration: integer("credential_generation"),
   setupGeneration: integer("setup_generation").notNull(),
   issuer: text().notNull(),
   appId: text("app_id").notNull(),
   resource: text().notNull(),
+  workspaceId: text("workspace_id").references(() => workspace.id),
   ownerId: text("owner_id").notNull(),
   ownerGeneration: integer("owner_generation").notNull(),
   sessionId: text("session_id").notNull(),

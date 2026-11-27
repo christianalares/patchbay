@@ -823,17 +823,19 @@ test("Owner can manage a custom Notion token connection with safe copy guidance"
     await page
       .getByRole("link", { name: "Notion (custom app)", exact: true })
       .click();
-    await page.getByText("Setup help", { exact: true }).click();
-    await page
+    const help = page.getByText("Setup help", { exact: true });
+    const guidance = page.locator("details").filter({ has: help });
+    await help.click();
+    await guidance
       .getByRole("button", { name: "Show setup guidance", exact: true })
       .click();
     await expect(
-      page
+      guidance
         .getByRole("paragraph")
         .filter({ hasText: /A Workspace Owner must provision/ }),
     ).toBeVisible();
     await expect(
-      page
+      guidance
         .getByRole("paragraph")
         .filter({ hasText: /Parent\/descendant and future-child access/ }),
     ).toBeVisible();

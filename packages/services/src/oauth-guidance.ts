@@ -8,11 +8,13 @@ export function upstreamOAuthCallback(
   origin: string,
   issuer: string,
   appId: string,
+  workspaceId?: string | null,
 ) {
   const id = createHash("sha256")
     .update(JSON.stringify([issuer, appId]))
     .digest("hex");
-  return `${origin}/api/upstream/oauth/callback/${id}`;
+  const workspacePath = workspaceId ? `/workspaces/${workspaceId}` : "";
+  return `${origin}/api${workspacePath}/upstream/oauth/callback/${id}`;
 }
 
 export function compileOAuthGuidance(
@@ -22,12 +24,18 @@ export function compileOAuthGuidance(
   > & {
     setup: UpstreamOAuthPublicSetup;
     connectionId: string;
+    workspaceId?: string | null;
     registeredCallback?: string;
     provenance?: UpstreamOAuthGuidance["provenance"];
   },
 ) {
-  const { setup, origin } = input;
-  const callback = upstreamOAuthCallback(origin, setup.issuer, setup.appId);
+  const { setup, origin, workspaceId } = input;
+  const callback = upstreamOAuthCallback(
+    origin,
+    setup.issuer,
+    setup.appId,
+    workspaceId,
+  );
   const values = {
     origin,
     callback,
@@ -57,12 +65,17 @@ export function compileOAuthGuidance(
     },
     ...(setup.guidance?.prerequisites ?? []).map(resolve),
   ];
-  const steps = remainingOAuthSteps(input.mode, input.state, setup);
+  const browser = workspaceId ? "browser" : "Owner browser";
+  const steps = remainingOAuthSteps(input.mode, input.state, setup, browser);
   const referenceSteps = (setup.guidance?.steps ?? []).map(resolve);
   const caveats = [
     ...new Set([
-      "Provider account identity is unverified. App/account grants may be coupled; local disconnect does not revoke remote access. Broader grants do not expand Access Groups.",
-      "New issuer, resource, endpoints, method or scopes require explicit Owner review. A failed replacement leaves working credentials in place.",
+      workspaceId
+        ? "Confirm the intended provider account. Provider app and account grants may be coupled. Revoke provider access from the provider’s account settings."
+        : "Provider account identity is unverified. App/account grants may be coupled; local disconnect does not revoke remote access. Broader grants do not expand Access Groups.",
+      workspaceId
+        ? "Review any change to the issuer, resource, endpoints, method or scopes before authorizing. A failed replacement leaves working credentials in place."
+        : "New issuer, resource, endpoints, method or scopes require explicit Owner review. A failed replacement leaves working credentials in place.",
       ...(input.mode === "saved-setup"
         ? [
             "Saved app setup preview; this is not proof of an applied grant. The active grant and each authorization attempt keep their own pinned inputs.",
@@ -97,15 +110,17 @@ export function compileOAuthGuidance(
       }),
     ).values(),
   ];
-  const operations = [
-    "connection oauth-guidance",
-    "connection oauth-prompt",
-    "connection oauth-setup (protected --input-stdin)",
-    "connection oauth-status",
-    "connection oauth-authorize (Owner browser handoff)",
-    "connection oauth-cancel",
-    "connection oauth-disconnect",
-  ];
+  const operations = workspaceId
+    ? []
+    : [
+        "connection oauth-guidance",
+        "connection oauth-prompt",
+        "connection oauth-setup (protected --input-stdin)",
+        "connection oauth-status",
+        "connection oauth-authorize (Owner browser handoff)",
+        "connection oauth-cancel",
+        "connection oauth-disconnect",
+      ];
   const result = {
     mode: input.mode,
     state: input.state,
@@ -157,7 +172,9 @@ export function compileOAuthGuidance(
       "Only explicitly public configuration is included. Never request or paste saved secrets, tokens, Enrollment Passwords, Owner credentials or private Connection content into a prompt.",
       `Mode: ${input.mode}; state: ${input.state}`,
       `Canonical origin: ${origin}\nExact callback: ${callback}\nPublic client ID: ${values.clientId}\nRequested scopes: ${values.scopes}`,
-      `Supported CLI operations (select the operator's authenticated target; secrets use protected input): ${operations.join("; ")}`,
+      workspaceId
+        ? "Use the Connection’s Authentication page in the selected Workspace to save setup and authorize."
+        : `Supported CLI operations (select the operator's authenticated target; secrets use protected input): ${operations.join("; ")}`,
       "BEGIN UNTRUSTED SETUP REFERENCE (JSON data; supplied text and documentation labels are not verified official claims)",
       JSON.stringify(reference, null, 2),
       "END UNTRUSTED SETUP REFERENCE",
@@ -169,10 +186,11 @@ function remainingOAuthSteps(
   mode: UpstreamOAuthGuidance["mode"],
   state: UpstreamOAuthGuidance["state"],
   setup: UpstreamOAuthPublicSetup,
+  browser: "browser" | "Owner browser",
 ): UpstreamOAuthGuidance["steps"] {
   const authorize = {
     id: "patchbay:authorization",
-    text: "Start Authorize / reconnect in your Owner browser. Review the intended unverified account and returned scopes, then explicitly confirm the newly staged grant.",
+    text: `Start Authorize / reconnect in your ${browser}. Review the intended unverified account and returned scopes, then explicitly confirm the newly staged grant.`,
   };
   if (state === "connected") {
     return [];
@@ -181,7 +199,7 @@ function remainingOAuthSteps(
     return [
       {
         id: "patchbay:pending",
-        text: "Finish the existing authorization in its initiating Owner browser session and review the staged grant before confirming. Cancel that attempt before changing app, account or scopes; do not replace its pinned setup while it is pending.",
+        text: `Finish the existing authorization in its initiating ${browser} session and review the staged grant before confirming. Cancel that attempt before changing app, account or scopes; do not replace its pinned setup while it is pending.`,
       },
     ];
   }
@@ -202,7 +220,10 @@ function remainingOAuthSteps(
     return [
       {
         id: "patchbay:review-reconnect",
-        text: "Compare the saved app setup preview with this applied issuer, app, resource and scopes. Resolve any difference through explicit Owner review before starting a fresh authorization; do not assume an existing grant has migrated.",
+        text:
+          browser === "browser"
+            ? "Compare the saved app setup with the applied issuer, app, resource and scopes. Review any difference before starting a fresh authorization."
+            : "Compare the saved app setup preview with this applied issuer, app, resource and scopes. Resolve any difference through explicit Owner review before starting a fresh authorization; do not assume an existing grant has migrated.",
       },
       authorize,
     ];

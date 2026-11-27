@@ -10,25 +10,30 @@ import {
   type upstreamOAuthStartSchema,
 } from "@patchbay/contracts";
 import { mutationOptions } from "@tanstack/react-query";
+import {
+  type ConnectionWorkspace,
+  workspaceConnectionMeta,
+} from "../lib/connection-workspace";
 import { upstreamOAuthRequest } from "../lib/upstream-oauth-client";
-import { connectionMutationDefaults } from "./connection-lifecycle";
+import { connectionMutations } from "./connection-lifecycle";
 
-export function start() {
+export function start(scope?: ConnectionWorkspace) {
   return mutationOptions({
-    ...connectionMutationDefaults,
+    ...connectionMutations(scope),
     mutationFn: ({ id, ...input }: typeof upstreamOAuthStartSchema._input) => {
       return upstreamOAuthRequest(
         id,
         "/start",
         upstreamOAuthStartReceiptSchema,
         input,
+        scope,
       );
     },
   });
 }
-export function confirm() {
+export function confirm(scope?: ConnectionWorkspace) {
   return mutationOptions({
-    ...connectionMutationDefaults,
+    ...connectionMutations(scope),
     mutationFn: ({
       id,
       ...input
@@ -38,13 +43,14 @@ export function confirm() {
         "/confirm",
         upstreamOAuthConfirmReceiptSchema,
         input,
+        scope,
       );
     },
   });
 }
-export function cancel() {
+export function cancel(scope?: ConnectionWorkspace) {
   return mutationOptions({
-    ...connectionMutationDefaults,
+    ...connectionMutations(scope),
     mutationFn: ({ id, ...input }: typeof upstreamOAuthCancelSchema._input) => {
       return upstreamOAuthRequest(
         id,
@@ -52,26 +58,29 @@ export function cancel() {
         upstreamOAuthCancelReceiptSchema,
 
         input,
+        scope,
       );
     },
   });
 }
-export function disconnect() {
+export function disconnect(scope?: ConnectionWorkspace) {
   return mutationOptions({
-    ...connectionMutationDefaults,
+    ...connectionMutations(scope),
     mutationFn: ({ id, ...input }: typeof upstreamOAuthStartSchema._input) => {
       return upstreamOAuthRequest(
         id,
         "/disconnect",
         upstreamOAuthDisconnectReceiptSchema,
         input,
+        scope,
       );
     },
   });
 }
 
-export function guidance() {
+export function guidance(scope?: ConnectionWorkspace) {
   return mutationOptions({
+    meta: workspaceConnectionMeta(scope),
     gcTime: 0,
     mutationFn: ({
       id,
@@ -82,6 +91,7 @@ export function guidance() {
         "/guidance",
         upstreamOAuthGuidanceReceiptSchema,
         input,
+        scope,
       );
     },
   });

@@ -10,7 +10,7 @@ import {
 import { OperationError } from "@patchbay/utils";
 import { hashPassword, verifyPassword } from "better-auth/crypto";
 import Database from "better-sqlite3";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { z } from "zod";
@@ -22,6 +22,7 @@ import { readPublication } from "./installation-publication.js";
 import { migrateInstallation } from "./migrations.js";
 import { upstreamOAuthCallback } from "./oauth-guidance.js";
 import { createOwnerService } from "./owner.js";
+import { collaborativeResetTables } from "./restore-collaborative.js";
 import {
   restoreOAuthValue,
   validateRestoreCredentials,
@@ -32,12 +33,16 @@ import {
   restoreFailure,
   restoreJson,
   restoreManifestSchema,
+  serializeRestoreReport,
 } from "./restore-format.js";
+import { archiveWorkspaceConnectionEvidence } from "./restore-workspace-evidence.js";
+import { archivedWorkspacePolicies } from "./restore-workspace-policy.js";
 import {
   accessGroup,
   accessGroupGrant,
   account,
   catalogState,
+  collaborativeMode,
   connection,
   connectionCatalog,
   connectionTool,
@@ -48,6 +53,7 @@ import {
   toolPolicy,
   upstreamOAuthSetup,
 } from "./schema.js";
+import { allowsCollaborativeOrigin } from "./server-configuration.js";
 import { preparedSetupSchema } from "./upstream-oauth-profile.js";
 
 const folder = fileURLToPath(new URL("../drizzle", import.meta.url));
@@ -74,7 +80,10 @@ function schemaObjects(database: Database.Database) {
 function validateSchema(database: Database.Database, head: number) {
   const migrations = readMigrationFiles({ migrationsFolder: folder });
   // Keep supported release histories explicit alongside the current profile.
-  if (![21, 22, 23, 24, 25, migrations.length].includes(head)) {
+  const retainedHeads = [
+    21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36,
+  ];
+  if (head !== migrations.length && !retainedHeads.includes(head)) {
     throw restoreFailure("BACKUP_INCOMPATIBLE");
   }
   const expected = new Database(":memory:");
@@ -220,6 +229,13 @@ async function validate(input: unknown) {
       throw restoreFailure();
     }
     await migrateInstallation(db, folder);
+    const collaborative = !!db.select().from(collaborativeMode).get();
+    if (collaborative && !allowsCollaborativeOrigin(new URL(origin))) {
+      throw new OperationError(
+        "RESTORE_ORIGIN_INVALID",
+        "The dashboard needs a supported origin.",
+      );
+    }
     validateSchema(database, migrations.length);
     validateRows(database);
     await validateRestoreDomain(database);
@@ -290,6 +306,9 @@ async function validate(input: unknown) {
     const currentFloors = catalog?.value.source
       ? retainedFloors[catalog.value.source.catalogId]
       : undefined;
+    const workspaceEvidence = collaborative
+      ? archiveWorkspaceConnectionEvidence(db, key, identity.installationId)
+      : undefined;
     const report = restoreReportSchema.parse({
       version: 1,
       installationId: identity.installationId,
@@ -300,6 +319,14 @@ async function validate(input: unknown) {
       changedOrigin: manifest.canonicalOrigin !== origin,
       resetCounts,
       owner: savedOwner ? "new-login-required" : "setup-required",
+      ...(collaborative
+        ? {
+            collaborative: {
+              operator: "local-setup-required",
+              workspaces: archivedWorkspacePolicies(db),
+            },
+          }
+        : {}),
       clients: "new-registration-and-authorization-required",
       groups: groups.map((group) => {
         return {
@@ -376,13 +403,19 @@ async function validate(input: unknown) {
           appId,
           oldCallback:
             issuer && appId
-              ? upstreamOAuthCallback(manifest.canonicalOrigin, issuer, appId)
+              ? upstreamOAuthCallback(
+                  manifest.canonicalOrigin,
+                  issuer,
+                  appId,
+                  saved.workspaceId,
+                )
               : null,
           newCallback:
             issuer && appId
-              ? upstreamOAuthCallback(origin, issuer, appId)
+              ? upstreamOAuthCallback(origin, issuer, appId, saved.workspaceId)
               : null,
           coupling: `Account labels are unverified. Known same issuer/app Connections: ${shared.join(", ") || "none recorded"}. Shared provider apps/accounts may couple grants; each Connection requires independent repair.`,
+          workspaceEvidence: workspaceEvidence?.(saved),
           oauthSetup: setup
             ? publicOAuthSetup(
                 preparedSetupSchema.parse(
@@ -420,17 +453,27 @@ async function validate(input: unknown) {
         "Stop the original before starting this recovered copy; restore cannot revoke a separately running original.",
         "Provider consent, app registration, resources and external tool effects are not restored. No tool was retried.",
         "Changed origins require exact new callback registration, client URLs and fresh management/consumer enrollment; DNS, TLS and reachability remain operator responsibilities.",
+        ...(collaborative
+          ? [
+              "Use fresh stopped local operator setup and explicit GitHub confirmation. Linkage grants no Workspace role.",
+              "Review each archived Shared Workspace roster and grants through the stopped CLI. A Workspace review leaves each provider repair pending.",
+            ]
+          : []),
       ],
     });
     db.transaction(() => {
-      for (const table of [
-        "session",
-        "management_credential",
+      const inactiveTables = [
         "owner_bootstrap",
         "consumer_enrollment",
         "connection_update",
         "upstream_oauth_attempt",
         "consumer_record",
+        ...(collaborative ? Object.keys(collaborativeResetTables) : []),
+      ];
+      for (const table of [
+        "session",
+        "management_credential",
+        ...inactiveTables,
       ]) {
         const rows = database.prepare(`SELECT * FROM "${table}"`).all();
         resetCounts[table] = rows.length;
@@ -444,15 +487,7 @@ async function validate(input: unknown) {
             })
             .run();
         }
-        if (
-          [
-            "owner_bootstrap",
-            "consumer_enrollment",
-            "connection_update",
-            "upstream_oauth_attempt",
-            "consumer_record",
-          ].includes(table)
-        ) {
+        if (inactiveTables.includes(table)) {
           database.prepare(`DELETE FROM "${table}"`).run();
         }
       }
@@ -480,6 +515,20 @@ async function validate(input: unknown) {
             .get() as { count: number }
         ).count;
       }
+      if (collaborative) {
+        for (const table of ["user_client_authorization", "bot_token"]) {
+          resetCounts[table] = database
+            .prepare(
+              `UPDATE "${table}" SET revoked_at = ? WHERE revoked_at IS NULL`,
+            )
+            .run(restoredAt).changes;
+        }
+        resetCounts.collaborative_invitation = database
+          .prepare(
+            "UPDATE collaborative_invitation SET status = 'canceled' WHERE status = 'pending'",
+          )
+          .run().changes;
+      }
       if (catalog) {
         for (const history of Object.values(catalog.value.histories)) {
           history.restoredUnverifiedCurrent = true;
@@ -497,13 +546,17 @@ async function validate(input: unknown) {
         .prepare("DELETE FROM tool_call_outcome WHERE started_at < ?")
         .run(restoredAt - 30 * 86400_000);
       report.resetCounts = resetCounts;
+      const reportJson = sql`${serializeRestoreReport(report)}`;
       db.insert(restoreState)
-        .values({ value: report })
+        .values({ value: reportJson })
         .onConflictDoUpdate({
           target: restoreState.singleton,
-          set: { value: report },
+          set: { value: reportJson },
         })
         .run();
+      if (collaborative) {
+        return;
+      }
       const work = createBackupFence();
       const consumer = createConsumerService(
         db,
@@ -527,11 +580,12 @@ async function validate(input: unknown) {
       });
     });
     validateRows(database);
+    boundRestoreRows(database);
     await validateRestoreDomain(database);
     validateRestoreCredentials(db, key, identity.installationId);
     writeFileSync(
       join(stage, "restore-report.json"),
-      `${JSON.stringify(report)}\n`,
+      `${serializeRestoreReport(report)}\n`,
       { flag: "wx", mode: 0o600, flush: true },
     );
     database.pragma("wal_checkpoint(TRUNCATE)");

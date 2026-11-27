@@ -1,22 +1,48 @@
 import { ownerReturnPath } from "@patchbay/contracts";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { OwnerLoginForm } from "../../../components/forms/owner-login-form";
 import { Icon } from "../../../components/icon";
+import { CollaborativeLogin } from "../../../components/identity/collaborative-login";
 import { Button } from "../../../components/ui/button";
 import { Card, CardContent } from "../../../components/ui/card";
 import { mutationOptions } from "../../../mutations";
+import { queryOptions } from "../../../queries";
 
 export const Route = createFileRoute("/_public/login/")({
   validateSearch: (
     input: Record<string, unknown>,
-  ): { returnTo?: ReturnType<typeof ownerReturnPath> } => {
-    return input.returnTo === undefined
-      ? {}
-      : { returnTo: ownerReturnPath(input.returnTo) };
+  ): {
+    returnTo?: ReturnType<typeof ownerReturnPath>;
+    github?: "failed" | "signup-closed";
+  } => {
+    const github =
+      input.github === "failed" || input.github === "signup-closed"
+        ? input.github
+        : undefined;
+    return {
+      ...(github ? { github } : {}),
+      ...(input.returnTo === undefined
+        ? {}
+        : { returnTo: ownerReturnPath(input.returnTo) }),
+    };
   },
-  component: OwnerLogin,
+  component: Login,
 });
+function Login() {
+  const { data: status } = useSuspenseQuery(queryOptions.installation.status());
+  const { github } = Route.useSearch();
+  if (status.mode === "collaborative") {
+    return (
+      <CollaborativeLogin
+        setupRequired={status.setup === "required"}
+        error={github}
+      />
+    );
+  }
+  return <OwnerLogin />;
+}
+
 function OwnerLogin() {
   const navigate = useNavigate();
   const { returnTo } = Route.useSearch();

@@ -1,6 +1,5 @@
 import { z } from "zod";
-
-export const accessModeSchema = z.enum(["all", "selected", "read-only"]);
+import { accessModeSchema } from "./connection-grants.js";
 
 export const accessGroupCreateSchema = z.strictObject({
   name: z.string().trim().min(1).max(100),

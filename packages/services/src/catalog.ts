@@ -1,4 +1,4 @@
-import { randomInt, randomUUID } from "node:crypto";
+import { createHmac, randomInt, randomUUID } from "node:crypto";
 import {
   catalogCreateSchema,
   catalogCreateWriteSchema,
@@ -34,6 +34,11 @@ import {
   type ValidatedDefinition,
   type VerifiedCatalog,
 } from "./catalog-validation.js";
+import {
+  assertConnectionAuthority,
+  type ConnectionAuthority,
+  connectionWorkspaceId,
+} from "./connection-authority.js";
 import type { createOwnerService, OwnerAuthority } from "./owner.js";
 import {
   restoreCatalogPending,
@@ -41,7 +46,9 @@ import {
   updateRestoreReport,
 } from "./restore-repairs.js";
 import { catalogState, connectionCatalog } from "./schema.js";
+import { sharedWorkspaceOrganizationId } from "./shared-connection-credentials.js";
 import { runBoundedPreparation } from "./tool-preparation.js";
+import { assertWorkspaceConnectionNetwork } from "./workspace-connection-network.js";
 
 function failure(
   code = "CATALOG_UNTRUSTED",
@@ -529,8 +536,8 @@ export function createCatalogService(
     }
     return { provider, stale: isStale };
   }
-  function createPreview(authority: OwnerAuthority, input: unknown) {
-    authority.assert();
+  function createPreview(authority: ConnectionAuthority, input: unknown) {
+    assertConnectionAuthority(authority);
     const parsed = catalogCreateSchema.safeParse(input);
     if (!parsed.success) {
       throw failure(
@@ -538,7 +545,7 @@ export function createCatalogService(
         "Choose an exact catalog revision/setup, Connection name, network permission and account/resource decisions.",
       );
     }
-    const { secret: _secret, ...selection } = parsed.data;
+    const { secret, ...selection } = parsed.data;
     const { provider, stale } = select(selection, selection.acknowledgeStale);
     const definition = provider.definition;
     const setup = definition?.setups.find(
@@ -551,6 +558,21 @@ export function createCatalogService(
       );
     }
     const auth = setup.authentication;
+    const teamControl = selection.teamControl;
+    const workspaceId = connectionWorkspaceId(authority);
+    if (
+      teamControl &&
+      (!workspaceId ||
+        !sharedWorkspaceOrganizationId(db, workspaceId) ||
+        (auth.type !== "bearer" && auth.type !== "header-key") ||
+        teamControl.resource !== selection.resource ||
+        !secret)
+    ) {
+      throw failure(
+        "INPUT_INVALID",
+        "Confirm team control for the selected resource and supply its static credential.",
+      );
+    }
     const resolved = {
       name: selection.name,
       providerName: definition.name,
@@ -581,6 +603,10 @@ export function createCatalogService(
       account: selection.account,
       resource: selection.resource,
     };
+    assertWorkspaceConnectionNetwork(
+      connectionWorkspaceId(authority),
+      resolved,
+    );
     return {
       selection,
       resolved,
@@ -591,13 +617,59 @@ export function createCatalogService(
       confirmation: digest(
         canonical([
           "patchbay.catalog-create.v1",
+          ...(workspaceId ? [workspaceId] : []),
           selection,
           resolved,
           state.revision,
+          ...(teamControl && secret
+            ? [
+                createHmac("sha256", key)
+                  .update(
+                    canonical(["patchbay.catalog-team-credential.v1", secret]),
+                  )
+                  .digest("hex"),
+              ]
+            : []),
         ]),
       ),
     };
   }
+  function availableProviders() {
+    return [
+      ...Object.values(state.bundled).map((provider) => {
+        return {
+          ...publicProvider(provider),
+          origin: "bundled",
+          available: provider.status === "compatible",
+          stale: false,
+        };
+      }),
+      ...Object.values(state.local).map((provider) => {
+        return {
+          ...publicProvider(provider),
+          origin: "local",
+          available: provider.status === "compatible",
+          stale: false,
+        };
+      }),
+      ...Object.entries(state.histories).flatMap(([catalogId, catalog]) => {
+        return Object.values(catalog.providers).map((provider) => {
+          return {
+            ...publicProvider(provider),
+            origin: catalog.origin,
+            catalogId,
+            stale: stale(catalog),
+            available:
+              state.source?.catalogId === catalogId &&
+              state.source.enabled &&
+              catalog.trusted &&
+              !catalog.restoredUnverifiedCurrent,
+          };
+        });
+      }),
+    ];
+  }
+
   const updates = createCatalogUpdateService(
     db,
     key,
@@ -829,6 +901,10 @@ export function createCatalogService(
         write(checked);
       }
     },
+    providerOptions(authority: ConnectionAuthority) {
+      assertConnectionAuthority(authority, "read");
+      return { providers: availableProviders() };
+    },
     browse(authority: OwnerAuthority) {
       authority.assert();
       const current = history();
@@ -857,39 +933,7 @@ export function createCatalogService(
           trusted: current?.trusted ?? false,
           running: running !== null,
         },
-        providers: [
-          ...Object.values(state.bundled).map((provider) => {
-            return {
-              ...publicProvider(provider),
-              origin: "bundled",
-              available: provider.status === "compatible",
-              stale: false,
-            };
-          }),
-          ...Object.values(state.local).map((provider) => {
-            return {
-              ...publicProvider(provider),
-              origin: "local",
-              available: provider.status === "compatible",
-              stale: false,
-            };
-          }),
-          ...Object.entries(state.histories).flatMap(([catalogId, catalog]) => {
-            return Object.values(catalog.providers).map((provider) => {
-              return {
-                ...publicProvider(provider),
-                origin: catalog.origin,
-                catalogId,
-                stale: stale(catalog),
-                available:
-                  state.source?.catalogId === catalogId &&
-                  state.source.enabled &&
-                  catalog.trusted &&
-                  !catalog.restoredUnverifiedCurrent,
-              };
-            });
-          }),
-        ],
+        providers: availableProviders(),
       };
     },
     async importLocal(authority: OwnerAuthority, input: unknown) {
@@ -1022,8 +1066,8 @@ export function createCatalogService(
       };
     },
     sourcePreview,
-    guidance(authority: OwnerAuthority, origin: string, input: unknown) {
-      authority.assert();
+    guidance(authority: ConnectionAuthority, origin: string, input: unknown) {
+      assertConnectionAuthority(authority);
       const parsed = catalogGuidanceSchema.safeParse(input);
       if (!parsed.success) {
         throw failure(
@@ -1074,7 +1118,7 @@ export function createCatalogService(
       });
     },
     createPreview,
-    async create(authority: OwnerAuthority, input: unknown) {
+    async create(authority: ConnectionAuthority, input: unknown) {
       return work.run(async () => {
         const parsed = catalogCreateWriteSchema.safeParse(input);
         if (!parsed.success) {
@@ -1111,7 +1155,13 @@ export function createCatalogService(
           resolved.credential.type === "none" ||
           resolved.credential.type === "oauth"
             ? resolved.credential
-            : { ...resolved.credential, secret: settings.secret };
+            : {
+                ...resolved.credential,
+                secret: settings.secret,
+                ...(settings.teamControl
+                  ? { teamControl: settings.teamControl }
+                  : {}),
+              };
         const snapshot = {
           origin: settings.origin,
           providerId: settings.providerId,

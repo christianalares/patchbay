@@ -17,7 +17,10 @@ import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import { z } from "zod";
 import type { BackupFence } from "./backup-fence.js";
 import { createConsumerCoordinator } from "./consumer-coordinator.js";
-import { consumerRecords } from "./consumer-records.js";
+import {
+  consumerRecords,
+  pruneClientRegistrations,
+} from "./consumer-records.js";
 import { consumerSecrets } from "./consumer-secrets.js";
 import type { createOwnerService, OwnerAuthority } from "./owner.js";
 import { restoreGroupReady } from "./restore-repairs.js";
@@ -37,6 +40,7 @@ export function createConsumerService(
   installationId: string,
   owner: ReturnType<typeof createOwnerService>,
   work: BackupFence,
+  assertAvailable?: () => void,
 ) {
   const epoch = z
     .string()
@@ -64,7 +68,7 @@ export function createConsumerService(
     },
     work,
   );
-  const coordinator = createConsumerCoordinator(work);
+  const coordinator = createConsumerCoordinator(work, assertAvailable);
   const protocols = new Map<
     string,
     {
@@ -195,48 +199,12 @@ export function createConsumerService(
   function pruneRegistrations(store = records) {
     work.assertWritable();
 
-    const active = new Set<string>();
-    const ended = new Map<string, number>();
     const references = db
       .select()
       .from(clientAuthorization)
       .where(eq(clientAuthorization.epoch, epoch))
       .all();
-    for (const reference of references) {
-      if (binding(reference.id)) {
-        active.add(reference.clientId);
-      } else {
-        const endedAt = Math.min(
-          reference.expiresAt,
-          reference.revokedAt ?? reference.expiresAt,
-        );
-        ended.set(
-          reference.clientId,
-          Math.max(ended.get(reference.clientId) ?? 0, endedAt),
-        );
-      }
-    }
-    for (const client of store.list("Client")) {
-      if (
-        typeof client.client_id !== "string" ||
-        typeof client.patchbayCreatedAt !== "number"
-      ) {
-        throw new OperationError(
-          "CONSUMER_STORAGE_UNAVAILABLE",
-          "Consumer registration state is incomplete. Restore matching installation state.",
-        );
-      }
-      const unreferencedAt = Math.max(
-        client.patchbayCreatedAt,
-        ended.get(client.client_id) ?? 0,
-      );
-      if (
-        !active.has(client.client_id) &&
-        unreferencedAt + 30 * 86400_000 <= Date.now()
-      ) {
-        store.remove("Client", client.client_id);
-      }
-    }
+    pruneClientRegistrations(store, references, (id) => !!binding(id));
   }
   function revokeGroup(groupId: string) {
     const references = db

@@ -9,6 +9,13 @@ import {
   activityFilterFormSchema,
   activityListSchema,
   activityOutcomeSchema,
+  botConnectionGrantSaveSchema,
+  botConnectionGrantTargetSchema,
+  botCreateSchema,
+  botIdSchema,
+  botTokenCreateSchema,
+  botTokenIdSchema,
+  botTokenRotateSchema,
   browserOwnerSetupSchema,
   catalogCreateFormSchema,
   catalogCreateSchema,
@@ -22,6 +29,8 @@ import {
   catalogSourceWriteSchema,
   catalogUpdateFormSchema,
   clientAuthorizationRevokeSchema,
+  clientWorkspaceAccessSchema,
+  connectionAccessMatrixSchema,
   connectionConsolidateFormSchema,
   connectionConsolidateSchema,
   connectionEditSchema,
@@ -37,12 +46,17 @@ import {
   enrollmentRevealSchema,
   managementCredentialCreateSchema,
   managementCredentialIdSchema,
+  memberConnectionGrantSaveSchema,
+  memberConnectionGrantTargetSchema,
   oauthClientIdSchema,
   oauthClientRegistrationSchema,
   openapiImportSchema,
   openapiSecurityChoiceSchema,
+  operatorProofPurposeSchema,
+  operatorSetupSchema,
   ownerChangeSchema,
   ownerLoginSchema,
+  personalClientRevokeSchema,
   restoreReviewFormSchema,
   restoreReviewSchema,
   slackCliSelectionSchema,
@@ -55,23 +69,43 @@ import {
   toolPolicyWriteSchema,
   upstreamOAuthConfigureSchema,
   upstreamOAuthFormSchema,
+  workspaceCreateSchema,
+  workspaceIdSchema,
+  workspaceInvitationAcceptSchema,
+  workspaceInvitationCreateSchema,
+  workspaceInvitationFormSchema,
+  workspaceInvitationIdSchema,
+  workspaceMemberRemovalRequestSchema,
+  workspaceMembersRequestSchema,
+  workspaceShortcutPrefixEditSchema,
 } from "@patchbay/contracts";
 import * as accessGroups from "./access-groups";
 import * as activity from "./activity";
 import * as backup from "./backup";
+import * as botConnectionGrants from "./bot-connection-grants";
+import * as bots from "./bots";
 import * as catalog from "./catalog";
 import * as connections from "./connections";
 import * as consumer from "./consumer";
+import * as identity from "./identity";
 import { status } from "./installation";
+import * as invitations from "./invitations";
 import * as management from "./management";
+import * as memberConnectionGrants from "./member-connection-grants";
 import { current, setup } from "./owner";
 import * as restore from "./restore";
 import * as slackLogin from "./slack-login";
 import * as toolPolicies from "./tool-policies";
+import * as workspaces from "./workspaces";
 
 export const serverFns = {
+  identity,
+  workspaces,
+  invitations,
   slackLogin,
   backup,
+  bots,
+  botConnectionGrants,
   restore,
   catalog,
   activity,
@@ -79,12 +113,46 @@ export const serverFns = {
   toolPolicies,
   accessGroups,
   connections,
+  memberConnectionGrants,
   management,
   installation: { status },
   owner: { current, setup },
 };
 
 export const inputValidators = {
+  bots: {
+    create: botCreateSchema,
+    inspect: botIdSchema,
+    issue: botTokenCreateSchema,
+    rotate: botTokenRotateSchema,
+    revoke: botTokenIdSchema,
+  },
+  botConnectionGrants: {
+    matrix: connectionAccessMatrixSchema,
+    save: botConnectionGrantSaveSchema,
+    remove: botConnectionGrantTargetSchema,
+  },
+  memberConnectionGrants: {
+    matrix: connectionAccessMatrixSchema,
+    save: memberConnectionGrantSaveSchema,
+    remove: memberConnectionGrantTargetSchema,
+  },
+  identity: {
+    setup: operatorSetupSchema,
+    operatorConfirmation: operatorProofPurposeSchema,
+  },
+  workspaces: {
+    create: workspaceCreateSchema,
+    editShortcutPrefix: workspaceShortcutPrefixEditSchema,
+    members: workspaceMembersRequestSchema,
+    removeMember: workspaceMemberRemovalRequestSchema,
+  },
+  invitations: {
+    inspect: workspaceInvitationIdSchema,
+    issue: workspaceInvitationCreateSchema,
+    accept: workspaceInvitationAcceptSchema,
+    form: workspaceInvitationFormSchema,
+  },
   slackLogin: {
     approve: slackLoginApproveSchema,
     select: slackLoginSelectSchema,
@@ -118,6 +186,9 @@ export const inputValidators = {
   consumer: {
     register: oauthClientRegistrationSchema,
     removeRegistration: oauthClientIdSchema,
+    personalAuthorizations: workspaceIdSchema,
+    setClientWorkspaceAccess: clientWorkspaceAccessSchema,
+    revokePersonalAuthorization: personalClientRevokeSchema,
   },
   accessGroups: {
     revokeAuthorization: clientAuthorizationRevokeSchema,

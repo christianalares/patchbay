@@ -1,26 +1,27 @@
 import Provider, { errors, interactionPolicy } from "oidc-provider";
 import type { readConfiguration } from "./configuration.js";
 import { validBrowserOrigin } from "./consumer-cors.js";
-import type { ConsumerService } from "./consumer-profile.js";
+import type {
+  ConsumerProtocolProfile,
+  ConsumerProtocolService,
+} from "./consumer-profile.js";
 import {
   consumerAuthMethods as authMethods,
   consumerScopes as scopes,
 } from "./consumer-profile.js";
 import { consumerProtocolStore } from "./consumer-protocol-store.js";
-import { consumerResourceGroup } from "./consumer-resource.js";
 
 const day = 86400;
 export function createConsumerProvider(
-  service: ConsumerService,
+  service: ConsumerProtocolService,
   config: Awaited<ReturnType<typeof readConfiguration>>,
+  profile: ConsumerProtocolProfile,
   cookieSuffix = "",
 ) {
   const issuer = `${config.origin}/oauth`;
   const development =
     config.devConsumerOAuth && new URL(config.origin).protocol === "http:";
-  const resourceGroup = (resource: unknown) =>
-    consumerResourceGroup(service, config.origin, resource);
-  const { keys, adapter } = consumerProtocolStore(service, issuer);
+  const { keys, adapter } = consumerProtocolStore(service, issuer, profile);
   const policy = interactionPolicy.base();
   const loginPrompt = policy.get("login");
   const consentPrompt = policy.get("consent");
@@ -29,8 +30,10 @@ export function createConsumerProvider(
   }
   loginPrompt.checks.add(
     new interactionPolicy.Check(
-      "group_proof",
-      "Group enrollment proof is required",
+      profile.kind === "group" ? "group_proof" : "user_proof",
+      profile.kind === "group"
+        ? "Group enrollment proof is required"
+        : "GitHub User proof is required",
       (ctx) => !ctx.oidc.result?.login,
     ),
   );
@@ -91,9 +94,11 @@ export function createConsumerProvider(
       resourceIndicators: {
         enabled: true,
         getResourceServerInfo: async (ctx, resource) => {
-          if (!resourceGroup(resource)) {
+          if (!profile.acceptsResource(resource)) {
             throw new errors.InvalidTarget(
-              "Use an available exact group MCP resource",
+              profile.kind === "group"
+                ? "Use an available exact group MCP resource"
+                : "Use the canonical MCP resource",
             );
           }
           const grantId =
@@ -119,7 +124,7 @@ export function createConsumerProvider(
       url: (_ctx, interaction) => `/oauth/interaction/${interaction.uid}`,
     },
     findAccount: async (_ctx, id) =>
-      service.groupForAccount(id)
+      profile.accountAvailable(id)
         ? { accountId: id, claims: async () => ({ sub: id }) }
         : undefined,
     loadExistingGrant: async (ctx) => {

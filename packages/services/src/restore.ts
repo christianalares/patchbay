@@ -23,6 +23,7 @@ import {
 import { acquireInstallationLock } from "./installation-lock.js";
 import {
   assertRestoreVersion,
+  maxRestoreReportBytes,
   restoreFailure,
   restoreJson,
   restoreManifestSchema,
@@ -129,6 +130,12 @@ async function validateChild(
         throw new OperationError(
           code,
           "Supply a valid new Owner password that differs from the archived password. The original installation is unchanged.",
+        );
+      }
+      if (code === "RESTORE_ORIGIN_INVALID") {
+        throw new OperationError(
+          code,
+          "Choose an HTTPS origin or a loopback HTTP development origin for the restored collaborative installation.",
         );
       }
       if (code === connectionShortcutNameConflictCode) {
@@ -320,6 +327,9 @@ export async function restoreInstallation(options: {
     const reportFile = await open(join(stage, "restore-report.json"), "r");
     let report: typeof restoreReportSchema._output;
     try {
+      if ((await reportFile.stat()).size > maxRestoreReportBytes + 1) {
+        throw restoreFailure();
+      }
       const reportBytes = await reportFile.readFile();
       report = restoreReportSchema.parse(restoreJson(reportBytes));
     } finally {

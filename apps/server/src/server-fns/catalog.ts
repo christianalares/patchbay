@@ -11,17 +11,18 @@ import {
 } from "@patchbay/contracts";
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
+import { connectionWorkspaceSchema } from "../lib/connection-workspace";
+import { connectionAuthority, scopedInput } from "./connection-authority";
 import { result } from "./result";
 export const guidance = createServerFn({ method: "POST" })
-  .validator(catalogGuidanceSchema)
-  .handler(({ context, data }) => {
+  .validator(scopedInput(catalogGuidanceSchema))
+  .handler(({ context, data: { scope, input } }) => {
     return result(async () => {
-      context.ownerAuth.assertBrowserMutation(getRequest().headers);
-      const authority = await context.ownerAuth.authorize(getRequest().headers);
+      const authority = await connectionAuthority(context, scope, true);
       return context.installation.catalog.guidance(
         authority,
         context.origin,
-        data,
+        input,
       );
     });
   });
@@ -33,6 +34,14 @@ export const browse = createServerFn({ method: "GET" }).handler(
     });
   },
 );
+export const providerOptions = createServerFn({ method: "GET" })
+  .validator(connectionWorkspaceSchema.optional())
+  .handler(({ context, data }) => {
+    return result(async () => {
+      const authority = await connectionAuthority(context, data);
+      return context.installation.catalog.providerOptions(authority);
+    });
+  });
 export const refresh = createServerFn({ method: "POST" }).handler(
   ({ context }) => {
     return result(async () => {
@@ -64,21 +73,19 @@ export const configure = createServerFn({ method: "POST" })
     });
   });
 export const createPreview = createServerFn({ method: "POST" })
-  .validator(catalogCreateSchema)
-  .handler(({ context, data }) => {
+  .validator(scopedInput(catalogCreateSchema))
+  .handler(({ context, data: { scope, input } }) => {
     return result(async () => {
-      context.ownerAuth.assertBrowserMutation(getRequest().headers);
-      const authority = await context.ownerAuth.authorize(getRequest().headers);
-      return context.installation.catalog.createPreview(authority, data);
+      const authority = await connectionAuthority(context, scope, true);
+      return context.installation.catalog.createPreview(authority, input);
     });
   });
 export const create = createServerFn({ method: "POST" })
-  .validator(catalogCreateWriteSchema)
-  .handler(({ context, data }) => {
+  .validator(scopedInput(catalogCreateWriteSchema))
+  .handler(({ context, data: { scope, input } }) => {
     return result(async () => {
-      context.ownerAuth.assertBrowserMutation(getRequest().headers);
-      const authority = await context.ownerAuth.authorize(getRequest().headers);
-      return context.installation.catalog.create(authority, data);
+      const authority = await connectionAuthority(context, scope, true);
+      return context.installation.catalog.create(authority, input);
     });
   });
 export const fork = createServerFn({ method: "POST" })

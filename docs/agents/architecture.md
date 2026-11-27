@@ -12,7 +12,7 @@ Administrative operations require owner authority. Access Group enrollment grant
 
 The [owner access contract](../design/owner-access-contract.md) is authoritative for bootstrap, sessions, local recovery, Management Credentials, and management origin/proxy/CSRF behavior.
 
-The [restricted public consumer contract](../design/public-consumer-ingress-contract.md) defines the optional second loopback listener and its separate OAuth namespace. It shares the installation and services; internet exposure remains operator infrastructure.
+The [Owner public consumer contract](../design/public-consumer-ingress-contract.md) defines the optional Access Group listener and its separate OAuth namespace. The [collaborative Bot ingress contract](../design/collaborative-pilot-contract.md#grok-bot-ingress) defines the optional Bot-only MCP listener. Each shares its installation and services. Internet exposure remains operator infrastructure.
 
 The [consumer OAuth contract](../design/consumer-oauth-contract.md) is authoritative for group resource URLs, enrollment, consumer protocol/browser binding, continuing-delegation consent, credential continuity, and revocation. Consumer and Owner authority remain separate at every entry point.
 

@@ -12,6 +12,7 @@ export async function createTlsProxy(
   directory: string,
   backend: string,
   hostname = "patchbay.example",
+  { publicBot = false } = {},
 ) {
   const keyPath = join(directory, "proxy.key");
   const certPath = join(directory, "proxy.crt");
@@ -37,27 +38,37 @@ export async function createTlsProxy(
     readFile(certPath),
   ]);
   const observations: Array<{ authorized: boolean }> = [];
-  const proxy = createServer({ key, cert }, (incoming, outgoing) => {
-    observations.push({
-      authorized: incoming.headers.authorization !== undefined,
-    });
-    const upstream = httpRequest(
-      new URL(incoming.url ?? "/", backend),
-      {
-        method: incoming.method,
-        headers: { ...incoming.headers, "x-forwarded-proto": "https" },
-      },
-      (response) => {
-        outgoing.writeHead(response.statusCode ?? 502, response.headers);
-        response.pipe(outgoing);
-      },
-    );
-    upstream.on("error", () => {
-      outgoing.writeHead(502);
-      outgoing.end();
-    });
-    incoming.pipe(upstream);
-  });
+  const target = new URL(backend);
+  const proxy = createServer(
+    { key, cert, ...(publicBot ? { maxHeaderSize: 16 * 1024 } : {}) },
+    (incoming, outgoing) => {
+      observations.push({
+        authorized: incoming.headers.authorization !== undefined,
+      });
+      const upstream = httpRequest(
+        target,
+        {
+          path: incoming.url,
+          method: incoming.method,
+          headers: publicBot
+            ? incoming.rawHeaders
+            : { ...incoming.headers, "x-forwarded-proto": "https" },
+        },
+        (response) => {
+          outgoing.writeHead(response.statusCode ?? 502, response.headers);
+          response.pipe(outgoing);
+        },
+      );
+      upstream.on("error", () => {
+        outgoing.writeHead(502);
+        outgoing.end();
+      });
+      incoming.pipe(upstream);
+    },
+  );
+  if (publicBot) {
+    proxy.maxHeadersCount = 0;
+  }
   proxy.listen(0, "127.0.0.1");
   await once(proxy, "listening");
   const address = proxy.address();
@@ -73,7 +84,7 @@ export async function createTlsProxy(
       path: string,
       options: {
         method?: string;
-        headers?: Record<string, string>;
+        headers?: Record<string, string> | string[];
         body?: string;
       } = {},
     ) {
@@ -87,7 +98,9 @@ export async function createTlsProxy(
             ca: cert,
             path,
             method: options.method ?? "GET",
-            headers: { Host: new URL(origin).host, ...options.headers },
+            headers: Array.isArray(options.headers)
+              ? options.headers
+              : { Host: new URL(origin).host, ...options.headers },
           },
           (incoming) => {
             readHttpResponse(incoming).then(resolve, reject);

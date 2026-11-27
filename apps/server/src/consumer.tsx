@@ -3,6 +3,7 @@ import {
   type consumerEnrollmentInputSchema,
   consumerInteractionSchema,
   failureSchema,
+  githubAuthorizationSchema,
   raycastIosCallback,
 } from "@patchbay/contracts";
 import { tryCatch } from "@patchbay/utils";
@@ -44,6 +45,9 @@ function ConsumerPage() {
         },
       );
       const rawResult: unknown = await response.json();
+      if (action === "sign-in" && response.ok) {
+        return githubAuthorizationSchema.parse(rawResult).url;
+      }
       const result = consumerActionResultSchema.safeParse(rawResult);
       if (!response.ok || !result.success) {
         const failure = failureSchema.safeParse(rawResult);
@@ -78,7 +82,11 @@ function ConsumerPage() {
       <h1 className="text-2xl font-semibold">
         {interaction.stage === "enroll"
           ? "Enter your Enrollment Password"
-          : `Authorize ${interaction.clientName}`}
+          : interaction.stage === "sign-in"
+            ? "Sign in to authorize this client"
+            : interaction.stage === "restart"
+              ? "Restart client authorization"
+              : `Authorize ${interaction.clientName}`}
       </h1>
       <p className="break-all text-sm text-muted-foreground">
         {interaction.resource}
@@ -110,6 +118,58 @@ function ConsumerPage() {
             void act("enroll", password);
           }}
         />
+      ) : interaction.stage === "sign-in" ? (
+        <>
+          <p>Use your Patchbay GitHub sign-in to review this authorization.</p>
+          {(error || interaction.signInError) && (
+            <p role="alert">
+              {error ?? "GitHub sign-in could not be completed."}
+            </p>
+          )}
+          <Button
+            disabled={pending}
+            onClick={() => {
+              void act("sign-in");
+            }}
+          >
+            Sign in with GitHub
+          </Button>
+        </>
+      ) : interaction.stage === "restart" ? (
+        <>
+          <p>
+            Your GitHub session changed or ended. Start authorization again from
+            your MCP client.
+          </p>
+          {error && <p role="alert">{error}</p>}
+        </>
+      ) : interaction.stage === "personal-consent" ? (
+        <>
+          <p>Signed in as {interaction.githubLogin}</p>
+          <p>
+            This client can discover and call current and future tools in your
+            Personal Workspace. It can act on your behalf using the provider
+            accounts you connect there.
+          </p>
+          <p>
+            This authorization follows your current grants in eligible Shared
+            Workspaces. By default, that includes Workspaces you join later.
+          </p>
+          <p className="text-sm">
+            {interaction.refresh
+              ? "You are approving continuing access. The client can renew its access for up to 365 days, with a 30-day inactivity limit. You can revoke it anytime in Clients."
+              : "Access credentials expire within five minutes. You can revoke access sooner in Clients."}
+          </p>
+          {error && <p role="alert">{error}</p>}
+          <Button
+            disabled={pending}
+            onClick={() => {
+              void act("approve");
+            }}
+          >
+            Authorize client
+          </Button>
+        </>
       ) : (
         <>
           <h2 className="text-lg font-medium">{interaction.groupName}</h2>
