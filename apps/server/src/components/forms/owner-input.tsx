@@ -1,5 +1,5 @@
-import { Field, FieldError, FieldLabel } from "../ui/field";
-import { Input } from "../ui/input";
+import { Field, FieldError, FieldLabel } from '../ui/field'
+import { Input } from '../ui/input'
 
 export function OwnerInput({
   id,
@@ -8,29 +8,28 @@ export function OwnerInput({
   onChange,
   onBlur,
   errors,
-  type = "text",
+  type = 'text',
   autoComplete,
   pending,
   descriptionId,
   placeholder,
 }: {
-  id: string;
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  onBlur: () => void;
-  errors: Array<{ message?: string } | undefined>;
-  type?: "text" | "password" | "email";
-  autoComplete?: string;
-  pending: boolean;
-  descriptionId?: string;
-  placeholder?: string;
+  id: string
+  label: string
+  value: string
+  onChange: (value: string) => void
+  onBlur: () => void
+  errors: Array<{ message?: string } | undefined>
+  type?: 'text' | 'password' | 'email'
+  autoComplete?: string
+  pending: boolean
+  descriptionId?: string
+  placeholder?: string
 }) {
-  const invalid = errors.length > 0;
+  const invalid = errors.length > 0
   const describedBy =
-    [descriptionId, invalid ? `${id}-error` : undefined]
-      .filter(Boolean)
-      .join(" ") || undefined;
+    [descriptionId, invalid ? `${id}-error` : undefined].filter(Boolean).join(' ') || undefined
+
   return (
     <Field data-invalid={invalid}>
       <FieldLabel htmlFor={id}>{label}</FieldLabel>
@@ -49,5 +48,5 @@ export function OwnerInput({
       />
       <FieldError id={`${id}-error`} errors={errors} />
     </Field>
-  );
+  )
 }

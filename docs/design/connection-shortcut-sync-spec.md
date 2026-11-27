@@ -4,7 +4,7 @@
 
 ## Problem Statement
 
-Consumers often know which Patchbay Connection they want, such as `notion.vitalplus`, but still have to tell the agent how to find and scope it. Handwritten skills make this faster, but they take work to create and maintain across clients. A Connection rename or Access Group change can leave shortcuts out of date.
+Consumers often know which Patchbay Connection they want, such as `notion.work`, but still have to tell the agent how to find and scope it. Handwritten skills make this faster, but they take work to create and maintain across clients. A Connection rename or Access Group change can leave shortcuts out of date.
 
 The Owner wants a consumer who already uses Patchbay over MCP to be able to ask for a sync. The resulting shortcuts should fit their existing skill installation setup. Hosted updates should be discoverable using the MCP tools the client already knows.
 
@@ -12,7 +12,7 @@ The Owner wants a consumer who already uses Patchbay over MCP to be able to ask 
 
 When a consumer asks an agent to sync Patchbay skills, the agent finds the sync operations under the built-in `Patchbay` Connection. Using the configured Patchbay URLs and local filesystem access, it installs a standard `SKILL.md` shortcut for each distinct external Connection in the authorized catalogs it can reach. Patchbay publishes the bundles. The client applies them to its local skill directories.
 
-For example, `notion.vitalplus` becomes `pbc-notion-vitalplus`. Using that shortcut scopes the agent’s request to the same Connection. The agent remembers installation preferences in `~/.config/patchbay/settings.md`. The `skills` YAML frontmatter records exact paths, and the optional Markdown body holds user guidance. Consumers can install directly into a skills directory or keep canonical files in one directory and expose them to several harnesses through symlinks.
+For example, `notion.work` becomes `pbc-notion-work`. Using that shortcut scopes the agent’s request to the same Connection. The agent remembers installation preferences in `~/.config/patchbay/settings.md`. The `skills` YAML frontmatter records exact paths, and the optional Markdown body holds user guidance. Consumers can install directly into a skills directory or keep canonical files in one directory and expose them to several harnesses through symlinks.
 
 ## User Stories
 

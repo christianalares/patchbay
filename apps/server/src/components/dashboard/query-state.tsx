@@ -1,23 +1,17 @@
-import { Icon, type IconName } from "../icon";
-import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
-import { Button } from "../ui/button";
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "../ui/empty";
-import { Skeleton } from "../ui/skeleton";
+import { Icon, type IconName } from '../icon'
+import { Alert, AlertDescription, AlertTitle } from '../ui/alert'
+import { Button } from '../ui/button'
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '../ui/empty'
+import { Skeleton } from '../ui/skeleton'
 
 export function QueryError({
-  title = "Could not load this section",
+  title = 'Could not load this section',
   message,
   onRetry,
 }: {
-  title?: string;
-  message: string;
-  onRetry?: () => void;
+  title?: string
+  message: string
+  onRetry?: () => void
 }) {
   return (
     <Alert variant="destructive" role="alert">
@@ -31,7 +25,7 @@ export function QueryError({
         )}
       </AlertDescription>
     </Alert>
-  );
+  )
 }
 
 export function LoadingRows({ label }: { label: string }) {
@@ -42,17 +36,17 @@ export function LoadingRows({ label }: { label: string }) {
       <Skeleton className="h-10 w-full" />
       <Skeleton className="h-10 w-full" />
     </div>
-  );
+  )
 }
 
 export function EmptyState({
   title,
   description,
-  icon = "plug",
+  icon = 'plug',
 }: {
-  title: string;
-  description: string;
-  icon?: IconName;
+  title: string
+  description: string
+  icon?: IconName
 }) {
   return (
     <Empty className="border bg-card py-12">
@@ -64,5 +58,5 @@ export function EmptyState({
         <EmptyDescription>{description}</EmptyDescription>
       </EmptyHeader>
     </Empty>
-  );
+  )
 }

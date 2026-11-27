@@ -1,4 +1,4 @@
-import { Avatar, AvatarFallback } from "../ui/avatar";
+import { Avatar, AvatarFallback } from '../ui/avatar'
 
 export function ClientLabel({ label }: { label: string }) {
   return (
@@ -12,5 +12,5 @@ export function ClientLabel({ label }: { label: string }) {
         {label}
       </span>
     </span>
-  );
+  )
 }

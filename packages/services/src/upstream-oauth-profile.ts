@@ -1,5 +1,5 @@
-import { isIPv4 } from "node:net";
-import type { AddClientAuthentication } from "@modelcontextprotocol/client";
+import { isIPv4 } from 'node:net'
+import type { AddClientAuthentication } from '@modelcontextprotocol/client'
 import {
   type ConnectionSettings,
   supportsOAuthSetupValues,
@@ -7,15 +7,15 @@ import {
   upstreamOAuthProtocolValueSchema,
   upstreamOAuthSecretValueSchema,
   upstreamOAuthSetupSchema,
-} from "@patchbay/contracts";
-import { OperationError } from "@patchbay/utils";
-import { z } from "zod";
+} from '@patchbay/contracts'
+import { OperationError } from '@patchbay/utils'
+import { z } from 'zod'
 import {
   assertTargetResolvable,
   createTargetFetch,
   targetDenied,
   validateTarget,
-} from "./upstream-target.js";
+} from './upstream-target.js'
 
 export const metadataSchema = z.looseObject({
   issuer: z.string(),
@@ -26,18 +26,13 @@ export const metadataSchema = z.looseObject({
   code_challenge_methods_supported: z.array(z.string()),
   token_endpoint_auth_methods_supported: z.array(z.string()),
   authorization_response_iss_parameter_supported: z.boolean().optional(),
-});
+})
 export const clientSchema = z.looseObject({
   issuer: z.string(),
   client_id: upstreamOAuthProtocolValueSchema,
   client_secret: upstreamOAuthSecretValueSchema.min(1).max(4096).optional(),
-  client_secret_expires_at: z
-    .number()
-    .int()
-    .nonnegative()
-    .max(253402300799)
-    .optional(),
-});
+  client_secret_expires_at: z.number().int().nonnegative().max(253402300799).optional(),
+})
 export const tokenSchema = z.looseObject({
   issuer: z.string(),
   access_token: upstreamOAuthProtocolValueSchema,
@@ -54,7 +49,7 @@ export const tokenSchema = z.looseObject({
     .max(16384)
     .regex(/^[ -~]*$/)
     .optional(),
-});
+})
 export const preparedSetupSchema = z.object({
   setup: upstreamOAuthSetupSchema,
   metadata: metadataSchema,
@@ -62,7 +57,7 @@ export const preparedSetupSchema = z.object({
   callback: z.string(),
   origin: z.string(),
   resource: z.string().optional(),
-});
+})
 export const grantSchema = z.object({
   prepared: preparedSetupSchema,
   tokens: tokenSchema,
@@ -71,20 +66,19 @@ export const grantSchema = z.object({
   providerIdentity: z
     .object({ resource: z.string().optional(), subject: z.string().optional() })
     .optional(),
-});
+})
 export function oauthInput() {
   return new OperationError(
-    "UPSTREAM_OAUTH_INVALID",
-    "Check the exact issuer, approved endpoints, S256 support, scopes and app credentials. Use protected input for secrets.",
-  );
+    'UPSTREAM_OAUTH_INVALID',
+    'Check the exact issuer, approved endpoints, S256 support, scopes and app credentials. Use protected input for secrets.',
+  )
 }
 export function mcpOAuthResource(endpoint: string, declared?: string) {
-  const resource = declared ?? endpoint;
-  const target = new URL(endpoint);
-  const audience = new URL(resource);
-  const prefix = audience.pathname.endsWith("/")
-    ? audience.pathname
-    : `${audience.pathname}/`;
+  const resource = declared ?? endpoint
+  const target = new URL(endpoint)
+  const audience = new URL(resource)
+  const prefix = audience.pathname.endsWith('/') ? audience.pathname : `${audience.pathname}/`
+
   if (
     audience.origin !== target.origin ||
     audience.username ||
@@ -92,82 +86,87 @@ export function mcpOAuthResource(endpoint: string, declared?: string) {
     audience.search ||
     audience.hash ||
     (resource !== audience.href && resource !== audience.origin) ||
-    (target.pathname !== audience.pathname &&
-      !target.pathname.startsWith(prefix))
+    (target.pathname !== audience.pathname && !target.pathname.startsWith(prefix))
   ) {
-    throw oauthInput();
+    throw oauthInput()
   }
-  return resource;
+
+  return resource
 }
 export function endpointSettings(
-  endpoint: UpstreamOAuthSetup["tokenEndpoint"],
+  endpoint: UpstreamOAuthSetup['tokenEndpoint'],
   dev: boolean,
 ): ConnectionSettings {
-  const url = new URL(endpoint.url);
+  const url = new URL(endpoint.url)
+
   if (url.href !== endpoint.url) {
-    throw targetDenied();
+    throw targetDenied()
   }
+
   if (
-    url.protocol !== "https:" &&
+    url.protocol !== 'https:' &&
     !(
       dev &&
       endpoint.allowLoopbackHttp &&
-      endpoint.network === "internal" &&
-      url.protocol === "http:" &&
-      ["127.0.0.1", "[::1]", "localhost"].includes(url.hostname)
+      endpoint.network === 'internal' &&
+      url.protocol === 'http:' &&
+      ['127.0.0.1', '[::1]', 'localhost'].includes(url.hostname)
     )
   ) {
-    throw targetDenied();
+    throw targetDenied()
   }
+
   const settings: ConnectionSettings = {
-    adapter: "remote-mcp",
-    name: "OAuth",
-    providerName: "OAuth",
+    adapter: 'remote-mcp',
+    name: 'OAuth',
+    providerName: 'OAuth',
     endpoint: endpoint.url,
     network: endpoint.network,
     allowPlaintextCredentials: endpoint.allowLoopbackHttp,
-    protocolVersion: "2026-07-28",
-    credential: { type: "none" },
-    securityScheme: "",
+    protocolVersion: '2026-07-28',
+    credential: { type: 'none' },
+    securityScheme: '',
     securitySelections: {},
-  };
-  validateTarget(settings, true);
-  return settings;
+  }
+  validateTarget(settings, true)
+
+  return settings
 }
 export function oauthFetch(
-  endpoint: UpstreamOAuthSetup["tokenEndpoint"],
+  endpoint: UpstreamOAuthSetup['tokenEndpoint'],
   dev: boolean,
-  profile: "oauth" | "metadata",
+  profile: 'oauth' | 'metadata',
   signal: AbortSignal,
   assertCurrent: () => void,
 ) {
-  const settings = endpointSettings(endpoint, dev);
+  const settings = endpointSettings(endpoint, dev)
+
   return createTargetFetch(settings, signal, assertCurrent, undefined, {
     url: new URL(endpoint.url),
     responseProfile: profile,
-  });
+  })
 }
 export async function validateOAuthEndpoints(
   setup: UpstreamOAuthSetup,
   dev: boolean,
   signal: AbortSignal,
 ) {
-  const issuer = new URL(setup.issuer);
+  const issuer = new URL(setup.issuer)
+
   if (
     ![
-      "https:",
-      ...(dev && ["127.0.0.1", "localhost", "[::1]"].includes(issuer.hostname)
-        ? ["http:"]
-        : []),
+      'https:',
+      ...(dev && ['127.0.0.1', 'localhost', '[::1]'].includes(issuer.hostname) ? ['http:'] : []),
     ].includes(issuer.protocol) ||
-    issuer.href.replace(/\/$/, "") !== setup.issuer.replace(/\/$/, "") ||
+    issuer.href.replace(/\/$/, '') !== setup.issuer.replace(/\/$/, '') ||
     issuer.search ||
     issuer.hash ||
     issuer.username ||
     issuer.password
   ) {
-    throw oauthInput();
+    throw oauthInput()
   }
+
   for (const endpoint of [
     setup.authorizationEndpoint,
     setup.tokenEndpoint,
@@ -176,86 +175,85 @@ export async function validateOAuthEndpoints(
     setup.registrationEndpoint,
   ]) {
     if (endpoint) {
-      await assertTargetResolvable(endpointSettings(endpoint, dev), signal);
+      await assertTargetResolvable(endpointSettings(endpoint, dev), signal)
     }
   }
+
   if (!supportsOAuthSetupValues(setup)) {
-    throw oauthInput();
+    throw oauthInput()
   }
 }
 export function exactClientAuthentication(
   prepared: z.infer<typeof preparedSetupSchema>,
 ): AddClientAuthentication {
   return (headers, params, tokenUrl) => {
-    const { setup, client, metadata } = prepared;
+    const { setup, client, metadata } = prepared
+
     if (
       String(tokenUrl) !== setup.tokenEndpoint.url ||
       metadata.issuer !== setup.issuer ||
       client.issuer !== setup.issuer ||
-      !metadata.token_endpoint_auth_methods_supported.includes(
-        setup.clientAuthMethod,
-      ) ||
-      (client.client_secret_expires_at &&
-        client.client_secret_expires_at * 1000 <= Date.now())
+      !metadata.token_endpoint_auth_methods_supported.includes(setup.clientAuthMethod) ||
+      (client.client_secret_expires_at && client.client_secret_expires_at * 1000 <= Date.now())
     ) {
-      throw oauthInput();
+      throw oauthInput()
     }
-    if (setup.clientAuthMethod === "none") {
-      params.set("client_id", client.client_id);
-      return;
+
+    if (setup.clientAuthMethod === 'none') {
+      params.set('client_id', client.client_id)
+
+      return
     }
+
     if (!client.client_secret) {
-      throw oauthInput();
+      throw oauthInput()
     }
-    if (setup.clientAuthMethod === "client_secret_post") {
-      params.set("client_id", client.client_id);
-      params.set("client_secret", client.client_secret);
-      return;
+
+    if (setup.clientAuthMethod === 'client_secret_post') {
+      params.set('client_id', client.client_id)
+      params.set('client_secret', client.client_secret)
+
+      return
     }
+
     const encode = (value: string) => {
-      return new URLSearchParams({ value }).toString().slice(6);
-    };
+      return new URLSearchParams({ value }).toString().slice(6)
+    }
     headers.set(
-      "Authorization",
-      `Basic ${Buffer.from(`${encode(client.client_id)}:${encode(client.client_secret)}`).toString("base64")}`,
-    );
-  };
-}
-export function checkedGrant(
-  prepared: z.infer<typeof preparedSetupSchema>,
-  tokens: unknown,
-) {
-  const checked = tokenSchema.parse(tokens);
-  if (checked.issuer !== prepared.setup.issuer) {
-    throw oauthInput();
+      'Authorization',
+      `Basic ${Buffer.from(`${encode(client.client_id)}:${encode(client.client_secret)}`).toString('base64')}`,
+    )
   }
+}
+export function checkedGrant(prepared: z.infer<typeof preparedSetupSchema>, tokens: unknown) {
+  const checked = tokenSchema.parse(tokens)
+
+  if (checked.issuer !== prepared.setup.issuer) {
+    throw oauthInput()
+  }
+
   return {
     prepared,
     tokens: checked,
-    expiresAt:
-      checked.expires_in === undefined
-        ? null
-        : Date.now() + checked.expires_in * 1000,
-    scopeEvidence:
-      checked.scope === undefined
-        ? null
-        : checked.scope.split(" ").filter(Boolean),
-  };
+    expiresAt: checked.expires_in === undefined ? null : Date.now() + checked.expires_in * 1000,
+    scopeEvidence: checked.scope === undefined ? null : checked.scope.split(' ').filter(Boolean),
+  }
 }
 
 export function assertUpstreamOAuthOrigin(origin: string) {
-  const url = new URL(origin);
+  const url = new URL(origin)
+
   if (
-    url.protocol !== "https:" &&
+    url.protocol !== 'https:' &&
     !(
-      url.protocol === "http:" &&
-      (["localhost", "[::1]"].includes(url.hostname) ||
-        (isIPv4(url.hostname) && url.hostname.startsWith("127.")))
+      url.protocol === 'http:' &&
+      (['localhost', '[::1]'].includes(url.hostname) ||
+        (isIPv4(url.hostname) && url.hostname.startsWith('127.')))
     )
   ) {
     throw new OperationError(
-      "UPSTREAM_OAUTH_HTTPS_REQUIRED",
-      "Upstream OAuth requires HTTPS or an HTTP callback on localhost or a literal loopback address.",
-    );
+      'UPSTREAM_OAUTH_HTTPS_REQUIRED',
+      'Upstream OAuth requires HTTPS or an HTTP callback on localhost or a literal loopback address.',
+    )
   }
 }

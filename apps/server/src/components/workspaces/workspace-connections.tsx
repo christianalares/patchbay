@@ -1,42 +1,33 @@
-import { useQuery } from "@tanstack/react-query";
-import { Link, Outlet } from "@tanstack/react-router";
-import { useContext, useState } from "react";
-import {
-  type ConnectionWorkspace,
-  connectionAccessDenied,
-} from "../../lib/connection-workspace";
-import { alerts } from "../../overlays";
-import { type QueryOutput, queryOptions } from "../../queries";
-import { ConnectionCheck } from "../connections/connection-check";
-import { ConnectionEditor } from "../connections/connection-editor";
+import { useQuery } from '@tanstack/react-query'
+import { Link, Outlet } from '@tanstack/react-router'
+import { useContext, useState } from 'react'
+import { type ConnectionWorkspace, connectionAccessDenied } from '../../lib/connection-workspace'
+import { alerts } from '../../overlays'
+import { type QueryOutput, queryOptions } from '../../queries'
+import { ConnectionCheck } from '../connections/connection-check'
+import { ConnectionEditor } from '../connections/connection-editor'
 import {
   ConnectionDestination,
   ConnectionWorkspaceContext,
   useConnectionRoutes,
   useConnectionWorkspace,
-} from "../connections/connection-workspace";
-import { CredentialScopes } from "../connections/credential-scopes";
-import { UpstreamOAuthManager } from "../connections/upstream-oauth-manager";
-import { QueryError } from "../dashboard/query-state";
-import { PageContent, PageHeader, PageTitle } from "../page";
-import { Button, buttonVariants } from "../ui/button";
-import { WorkspaceConnectionRestoreReview } from "./workspace-connection-restore";
+} from '../connections/connection-workspace'
+import { CredentialScopes } from '../connections/credential-scopes'
+import { UpstreamOAuthManager } from '../connections/upstream-oauth-manager'
+import { QueryError } from '../dashboard/query-state'
+import { PageContent, PageHeader, PageTitle } from '../page'
+import { Button, buttonVariants } from '../ui/button'
+import { WorkspaceConnectionRestoreReview } from './workspace-connection-restore'
 
-export function canManageConnections(
-  workspace: QueryOutput["workspaces"]["inspect"],
-) {
-  return (
-    workspace.kind === "personal" ||
-    workspace.role === "owner" ||
-    workspace.role === "admin"
-  );
+export function canManageConnections(workspace: QueryOutput['workspaces']['inspect']) {
+  return workspace.kind === 'personal' || workspace.role === 'owner' || workspace.role === 'admin'
 }
 
 export function WorkspaceConnections() {
-  const destination = useContext(ConnectionWorkspaceContext);
-  const scope = useConnectionWorkspace();
-  const routes = useConnectionRoutes();
-  const query = useQuery(queryOptions.connections.list(scope));
+  const destination = useContext(ConnectionWorkspaceContext)
+  const scope = useConnectionWorkspace()
+  const routes = useConnectionRoutes()
+  const query = useQuery(queryOptions.connections.list(scope))
 
   return (
     <main>
@@ -59,9 +50,7 @@ export function WorkspaceConnections() {
         ) : query.isPending ? (
           <p role="status">Loading Connections…</p>
         ) : query.data.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            No Connections in this Workspace yet.
-          </p>
+          <p className="text-sm text-muted-foreground">No Connections in this Workspace yet.</p>
         ) : (
           <ul className="divide-y rounded-lg border bg-card">
             {query.data.map((connection) => {
@@ -74,38 +63,32 @@ export function WorkspaceConnections() {
                     <span className="font-medium">{connection.name}</span>
                     <span className="text-sm text-muted-foreground">
                       {connection.paused
-                        ? "Paused"
-                        : connection.restoreState &&
-                            connection.restoreState !== "repaired"
-                          ? "Recovery required"
+                        ? 'Paused'
+                        : connection.restoreState && connection.restoreState !== 'repaired'
+                          ? 'Recovery required'
                           : connection.providerName}
                     </span>
                   </Link>
                 </li>
-              );
+              )
             })}
           </ul>
         )}
       </PageContent>
     </main>
-  );
+  )
 }
 
 export function WorkspaceConnectionLayout({ id }: { id: string }) {
-  const destination = useContext(ConnectionWorkspaceContext);
-  const scope = useConnectionWorkspace();
-  const routes = useConnectionRoutes();
-  const query = useQuery(queryOptions.connections.inspect(id, scope));
-  const connection = connectionAccessDenied(query.error)
-    ? undefined
-    : query.data;
+  const destination = useContext(ConnectionWorkspaceContext)
+  const scope = useConnectionWorkspace()
+  const routes = useConnectionRoutes()
+  const query = useQuery(queryOptions.connections.inspect(id, scope))
+  const connection = connectionAccessDenied(query.error) ? undefined : query.data
 
   return (
     <main className="space-y-6">
-      <Link
-        {...routes.list()}
-        className="text-sm text-muted-foreground hover:underline"
-      >
+      <Link {...routes.list()} className="text-sm text-muted-foreground hover:underline">
         ← Connections
       </Link>
       {!connection && query.error ? (
@@ -121,14 +104,11 @@ export function WorkspaceConnectionLayout({ id }: { id: string }) {
           <div className="space-y-2">
             <ConnectionDestination />
             <h1 className="text-2xl font-semibold">{connection.name}</h1>
-            <nav
-              aria-label="Connection"
-              className="flex flex-wrap gap-4 border-b pb-2 text-sm"
-            >
+            <nav aria-label="Connection" className="flex flex-wrap gap-4 border-b pb-2 text-sm">
               <Link
                 {...routes.details(id)}
                 activeOptions={{ exact: true }}
-                activeProps={{ className: "font-semibold" }}
+                activeProps={{ className: 'font-semibold' }}
               >
                 Overview
               </Link>
@@ -136,7 +116,7 @@ export function WorkspaceConnectionLayout({ id }: { id: string }) {
                 <Link
                   to="/workspaces/$workspaceId/connections/$connectionId/tools"
                   params={{ workspaceId: scope.workspaceId, connectionId: id }}
-                  activeProps={{ className: "font-semibold" }}
+                  activeProps={{ className: 'font-semibold' }}
                 >
                   Tools
                 </Link>
@@ -149,14 +129,11 @@ export function WorkspaceConnectionLayout({ id }: { id: string }) {
                       workspaceId: destination.workspaceId,
                       connectionId: id,
                     }}
-                    activeProps={{ className: "font-semibold" }}
+                    activeProps={{ className: 'font-semibold' }}
                   >
                     Access
                   </Link>
-                  <Link
-                    {...routes.authentication(id)}
-                    activeProps={{ className: "font-semibold" }}
-                  >
+                  <Link {...routes.authentication(id)} activeProps={{ className: 'font-semibold' }}>
                     Authentication
                   </Link>
                   <Link
@@ -165,7 +142,7 @@ export function WorkspaceConnectionLayout({ id }: { id: string }) {
                       workspaceId: destination.workspaceId,
                       connectionId: id,
                     }}
-                    activeProps={{ className: "font-semibold" }}
+                    activeProps={{ className: 'font-semibold' }}
                   >
                     Settings
                   </Link>
@@ -173,51 +150,35 @@ export function WorkspaceConnectionLayout({ id }: { id: string }) {
               )}
             </nav>
           </div>
-          {connection.restoreState === "review-required" &&
-            destination?.manage &&
-            scope && <WorkspaceConnectionRestoreReview id={id} scope={scope} />}
-          {connection.restoreState === "consent-required" && (
-            <p
-              role="status"
-              className="rounded-md border bg-muted/30 p-3 text-sm"
-            >
-              Reconnect at the provider to grant fresh consent for this restored
-              Connection.
+          {connection.restoreState === 'review-required' && destination?.manage && scope && (
+            <WorkspaceConnectionRestoreReview id={id} scope={scope} />
+          )}
+          {connection.restoreState === 'consent-required' && (
+            <p role="status" className="rounded-md border bg-muted/30 p-3 text-sm">
+              Reconnect at the provider to grant fresh consent for this restored Connection.
               {destination?.manage && (
                 <>
-                  {" "}
-                  <Link
-                    {...routes.authentication(id)}
-                    className="font-medium underline"
-                  >
+                  {' '}
+                  <Link {...routes.authentication(id)} className="font-medium underline">
                     Reconnect
                   </Link>
                 </>
               )}
             </p>
           )}
-          {connection.restoreState === "test-required" && (
-            <p
-              role="status"
-              className="rounded-md border bg-muted/30 p-3 text-sm"
-            >
+          {connection.restoreState === 'test-required' && (
+            <p role="status" className="rounded-md border bg-muted/30 p-3 text-sm">
               Refresh tools to finish checking this restored Connection.
             </p>
           )}
           {connection.paused && (
-            <p
-              role="status"
-              className="rounded-md border bg-muted/30 p-3 text-sm"
-            >
-              This Connection is paused. A Workspace Owner or Admin must replace
-              its provider credential.
+            <p role="status" className="rounded-md border bg-muted/30 p-3 text-sm">
+              This Connection is paused. A Workspace Owner or Admin must replace its provider
+              credential.
               {destination?.manage && (
                 <>
-                  {" "}
-                  <Link
-                    {...routes.authentication(id)}
-                    className="font-medium underline"
-                  >
+                  {' '}
+                  <Link {...routes.authentication(id)} className="font-medium underline">
                     Reconnect
                   </Link>
                 </>
@@ -225,36 +186,38 @@ export function WorkspaceConnectionLayout({ id }: { id: string }) {
             </p>
           )}
           {query.error && (
-            <p role="alert">
-              Refresh failed: {query.error.message} Your draft is retained.
-            </p>
+            <p role="alert">Refresh failed: {query.error.message} Your draft is retained.</p>
           )}
           <Outlet />
         </>
       )}
     </main>
-  );
+  )
 }
 
 export function WorkspaceConnectionOverview({ id }: { id: string }) {
-  const destination = useContext(ConnectionWorkspaceContext);
+  const destination = useContext(ConnectionWorkspaceContext)
+
   return destination?.manage ? (
     <ConnectionCheck id={id} showAuthenticationLink={false} />
   ) : (
     <p className="text-sm text-muted-foreground">
       Workspace Owners and Admins manage this Connection.
     </p>
-  );
+  )
 }
 
 export function WorkspaceConnectionTools({ id }: { id: string }) {
-  const destination = useContext(ConnectionWorkspaceContext);
-  const scope = useConnectionWorkspace();
-  const query = useQuery(queryOptions.connections.inspect(id, scope));
+  const destination = useContext(ConnectionWorkspaceContext)
+  const scope = useConnectionWorkspace()
+  const query = useQuery(queryOptions.connections.inspect(id, scope))
+
   if (query.error || !query.data) {
-    return null;
+    return null
   }
-  const { tools } = query.data;
+
+  const { tools } = query.data
+
   return (
     <section aria-label="Observed tools" className="space-y-2">
       <h2 className="font-semibold">Observed tools</h2>
@@ -283,17 +246,15 @@ export function WorkspaceConnectionTools({ id }: { id: string }) {
                   </Link>
                 )}
                 {!tool.available && (
-                  <p className="text-muted-foreground">
-                    {tool.reason || "Unavailable"}
-                  </p>
+                  <p className="text-muted-foreground">{tool.reason || 'Unavailable'}</p>
                 )}
               </li>
-            );
+            )
           })}
         </ul>
       )}
     </section>
-  );
+  )
 }
 
 export function WorkspaceConnectionAuthentication({
@@ -301,22 +262,24 @@ export function WorkspaceConnectionAuthentication({
   attemptId,
   startFailed,
 }: {
-  id: string;
-  attemptId?: string;
-  startFailed?: boolean;
+  id: string
+  attemptId?: string
+  startFailed?: boolean
 }) {
-  const scope = useConnectionWorkspace();
-  const query = useQuery(queryOptions.connections.inspect(id, scope));
+  const scope = useConnectionWorkspace()
+  const query = useQuery(queryOptions.connections.inspect(id, scope))
+
   if (connectionAccessDenied(query.error) || !query.data) {
-    return null;
+    return null
   }
+
   return (
     <WorkspaceAuthenticationDraft
       initial={query.data}
-      attemptId={attemptId ?? ""}
+      attemptId={attemptId ?? ''}
       startFailed={startFailed ?? false}
     />
-  );
+  )
 }
 
 function WorkspaceAuthenticationDraft({
@@ -324,73 +287,70 @@ function WorkspaceAuthenticationDraft({
   attemptId,
   startFailed,
 }: {
-  initial: QueryOutput["connections"]["inspect"];
-  attemptId: string;
-  startFailed: boolean;
+  initial: QueryOutput['connections']['inspect']
+  attemptId: string
+  startFailed: boolean
 }) {
-  const [connection] = useState(initial);
-  const destination = useContext(ConnectionWorkspaceContext);
-  if (connection.credential.type === "oauth") {
+  const [connection] = useState(initial)
+  const destination = useContext(ConnectionWorkspaceContext)
+
+  if (connection.credential.type === 'oauth') {
     return (
       <UpstreamOAuthManager
         id={connection.id}
         attemptId={attemptId}
         authorizationError={
-          startFailed
-            ? "Connection saved. Sign-in could not start. Try signing in again."
-            : ""
+          startFailed ? 'Connection saved. Sign-in could not start. Try signing in again.' : ''
         }
       />
-    );
+    )
   }
-  if (connection.credential.type === "none") {
+
+  if (connection.credential.type === 'none') {
     return (
-      <p className="text-sm text-muted-foreground">
-        This Connection has no saved credentials.
-      </p>
-    );
+      <p className="text-sm text-muted-foreground">This Connection has no saved credentials.</p>
+    )
   }
+
   return (
     <>
-      {destination?.kind === "shared" && (
-        <CredentialScopes
-          connection={initial}
-          workspaceId={destination.workspaceId}
-        />
+      {destination?.kind === 'shared' && (
+        <CredentialScopes connection={initial} workspaceId={destination.workspaceId} />
       )}
       <ConnectionEditor connection={connection} tokenOnly />
     </>
-  );
+  )
 }
 
 export function WorkspaceConnectionSettings({ id }: { id: string }) {
-  const scope = useConnectionWorkspace();
-  const query = useQuery(queryOptions.connections.inspect(id, scope));
+  const scope = useConnectionWorkspace()
+  const query = useQuery(queryOptions.connections.inspect(id, scope))
+
   if (connectionAccessDenied(query.error) || !query.data || !scope) {
-    return null;
+    return null
   }
-  return <WorkspaceSettingsDraft latest={query.data} scope={scope} />;
+
+  return <WorkspaceSettingsDraft latest={query.data} scope={scope} />
 }
 
 function WorkspaceSettingsDraft({
   latest,
   scope,
 }: {
-  latest: QueryOutput["connections"]["inspect"];
-  scope: ConnectionWorkspace;
+  latest: QueryOutput['connections']['inspect']
+  scope: ConnectionWorkspace
 }) {
-  const [connection] = useState(latest);
+  const [connection] = useState(latest)
+
   return (
     <div className="space-y-6">
       <ConnectionEditor connection={connection} />
       <Button
         variant="destructive"
-        onClick={() =>
-          alerts.pushModal("removeConnection", { connection: latest, scope })
-        }
+        onClick={() => alerts.pushModal('removeConnection', { connection: latest, scope })}
       >
         Remove Connection
       </Button>
     </div>
-  );
+  )
 }

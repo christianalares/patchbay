@@ -3,61 +3,49 @@ import {
   personalClientRevokeSchema,
   personalWorkspaceName,
   workspaceIdSchema,
-} from "@patchbay/contracts";
-import { OperationError } from "@patchbay/utils";
-import { and, eq, isNull } from "drizzle-orm";
-import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
-import type { BackupFence } from "./backup-fence.js";
-import type { createCollaborativeAuthDatabase } from "./collaborative-auth-database.js";
-import {
-  userClientAuthorization,
-  userClientWorkspaceAccess,
-} from "./collaborative-schema.js";
+} from '@patchbay/contracts'
+import { OperationError } from '@patchbay/utils'
+import { and, eq, isNull } from 'drizzle-orm'
+import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
+import type { BackupFence } from './backup-fence.js'
+import type { createCollaborativeAuthDatabase } from './collaborative-auth-database.js'
+import { userClientAuthorization, userClientWorkspaceAccess } from './collaborative-schema.js'
 import {
   githubPersonalWorkspace,
   listSharedWorkspaces,
   requireWorkspaceAccess,
-} from "./collaborative-workspaces.js";
-import type { createConsumerService } from "./consumer.js";
-import {
-  consumerRecords,
-  pruneClientRegistrations,
-} from "./consumer-records.js";
-import { consumerSecrets } from "./consumer-secrets.js";
+} from './collaborative-workspaces.js'
+import type { createConsumerService } from './consumer.js'
+import { consumerRecords, pruneClientRegistrations } from './consumer-records.js'
+import { consumerSecrets } from './consumer-secrets.js'
 
 export type UserClientAuthority = {
-  userId: string;
-  personalId: string;
-  assert(): void;
-};
+  userId: string
+  personalId: string
+  assert(): void
+}
 type ClientConsent = Pick<
   typeof userClientAuthorization.$inferInsert,
-  "id" | "userId" | "clientId" | "resource" | "label"
-> & { sessionId: string };
-type SavedAuthorization = typeof userClientAuthorization.$inferSelect;
-type WorkspaceAccessDefaults = Pick<
-  SavedAuthorization,
-  "autoIncludeSharedWorkspaces"
-> & { workspaceId: string };
+  'id' | 'userId' | 'clientId' | 'resource' | 'label'
+> & { sessionId: string }
+type SavedAuthorization = typeof userClientAuthorization.$inferSelect
+type WorkspaceAccessDefaults = Pick<SavedAuthorization, 'autoIncludeSharedWorkspaces'> & {
+  workspaceId: string
+}
 
-function includedByDefault(
-  authorization: WorkspaceAccessDefaults,
-  workspaceId: string,
-) {
-  return (
-    workspaceId === authorization.workspaceId ||
-    authorization.autoIncludeSharedWorkspaces
-  );
+function includedByDefault(authorization: WorkspaceAccessDefaults, workspaceId: string) {
+  return workspaceId === authorization.workspaceId || authorization.autoIncludeSharedWorkspaces
 }
 
 export function userClientSelectsWorkspace(
   db: BetterSQLite3Database,
-  authorization: Pick<SavedAuthorization, "id"> & WorkspaceAccessDefaults,
+  authorization: Pick<SavedAuthorization, 'id'> & WorkspaceAccessDefaults,
   workspaceId: string | null,
 ) {
   if (!workspaceId) {
-    return false;
+    return false
   }
+
   const selection = db
     .select({ enabled: userClientWorkspaceAccess.enabled })
     .from(userClientWorkspaceAccess)
@@ -67,15 +55,16 @@ export function userClientSelectsWorkspace(
         eq(userClientWorkspaceAccess.workspaceId, workspaceId),
       ),
     )
-    .get();
-  return selection?.enabled ?? includedByDefault(authorization, workspaceId);
+    .get()
+
+  return selection?.enabled ?? includedByDefault(authorization, workspaceId)
 }
 
 function clientAuthorizationUnavailable() {
   return new OperationError(
-    "CLIENT_AUTHORIZATION_UNAVAILABLE",
-    "This Client Authorization is unavailable.",
-  );
+    'CLIENT_AUTHORIZATION_UNAVAILABLE',
+    'This Client Authorization is unavailable.',
+  )
 }
 
 export function createUserClientAuthorizations(
@@ -87,67 +76,63 @@ export function createUserClientAuthorizations(
   work: BackupFence,
   persistence: ReturnType<typeof createCollaborativeAuthDatabase>,
 ) {
-  const secrets = consumerSecrets(key, installationId, epoch);
-  let issuer: string | undefined;
-  let resource: string | undefined;
+  const secrets = consumerSecrets(key, installationId, epoch)
+  let issuer: string | undefined
+  let resource: string | undefined
   function assertWritable() {
-    work.assertWritable();
-    persistence.assertOutsideOtherTransaction();
+    work.assertWritable()
+    persistence.assertOutsideOtherTransaction()
   }
   const records = consumerRecords(
     db,
     secrets,
     () => {
       if (!issuer) {
-        throw new OperationError(
-          "CONSUMER_UNAVAILABLE",
-          "Configure the consumer issuer first.",
-        );
+        throw new OperationError('CONSUMER_UNAVAILABLE', 'Configure the consumer issuer first.')
       }
-      return `user:${issuer}:${epoch}`;
+
+      return `user:${issuer}:${epoch}`
     },
     { assertWritable },
-  );
+  )
 
   function account(userId: string) {
-    return `user:${epoch}:${userId}`;
+    return `user:${epoch}:${userId}`
   }
 
   function availableAccount(accountId: string) {
-    persistence.assertOutsideOtherTransaction();
-    const prefix = `user:${epoch}:`;
+    persistence.assertOutsideOtherTransaction()
+    const prefix = `user:${epoch}:`
+
     return (
-      accountId.startsWith(prefix) &&
-      !!githubPersonalWorkspace(db, accountId.slice(prefix.length))
-    );
+      accountId.startsWith(prefix) && !!githubPersonalWorkspace(db, accountId.slice(prefix.length))
+    )
   }
 
   function lookup(id: string) {
     return db
       .select()
       .from(userClientAuthorization)
-      .where(
-        and(
-          eq(userClientAuthorization.id, id),
-          eq(userClientAuthorization.epoch, epoch),
-        ),
-      )
-      .get();
+      .where(and(eq(userClientAuthorization.id, id), eq(userClientAuthorization.epoch, epoch)))
+      .get()
   }
 
   function binding(id: string) {
-    persistence.assertOutsideOtherTransaction();
-    const saved = lookup(id);
+    persistence.assertOutsideOtherTransaction()
+    const saved = lookup(id)
+
     if (
       !saved ||
       saved.resource !== resource ||
       saved.revokedAt !== null ||
       saved.expiresAt <= Date.now()
     ) {
-      return undefined;
+      return undefined
     }
-    const workspace = githubPersonalWorkspace(db, saved.userId);
-    return workspace ? { ...saved, workspaceId: workspace.id } : undefined;
+
+    const workspace = githubPersonalWorkspace(db, saved.userId)
+
+    return workspace ? { ...saved, workspaceId: workspace.id } : undefined
   }
 
   function references() {
@@ -155,12 +140,12 @@ export function createUserClientAuthorizations(
       .select()
       .from(userClientAuthorization)
       .where(eq(userClientAuthorization.epoch, epoch))
-      .all();
+      .all()
   }
 
   function workspaceAccess(
-    active: Pick<SavedAuthorization, "id"> & WorkspaceAccessDefaults,
-    workspaces: { id: string; name: string; kind: "personal" | "shared" }[],
+    active: Pick<SavedAuthorization, 'id'> & WorkspaceAccessDefaults,
+    workspaces: { id: string; name: string; kind: 'personal' | 'shared' }[],
   ) {
     const selections = db
       .select({
@@ -169,10 +154,9 @@ export function createUserClientAuthorizations(
       })
       .from(userClientWorkspaceAccess)
       .where(eq(userClientWorkspaceAccess.authorizationId, active.id))
-      .all();
-    const selected = new Map(
-      selections.map(({ workspaceId, enabled }) => [workspaceId, enabled]),
-    );
+      .all()
+    const selected = new Map(selections.map(({ workspaceId, enabled }) => [workspaceId, enabled]))
+
     return {
       autoIncludeSharedWorkspaces: active.autoIncludeSharedWorkspaces,
       workspaces: workspaces.map(({ id, name, kind }) => {
@@ -181,15 +165,16 @@ export function createUserClientAuthorizations(
           name,
           kind,
           enabled: selected.get(id) ?? includedByDefault(active, id),
-        };
+        }
       }),
-    };
+    }
   }
 
   function setAutomaticInclusion(active: SavedAuthorization, enabled: boolean) {
     if (enabled === active.autoIncludeSharedWorkspaces) {
-      return;
+      return
     }
+
     db.transaction(() => {
       // Freeze the current selection before changing the default for new joins.
       for (const { id } of listSharedWorkspaces(db, active.userId)) {
@@ -200,17 +185,17 @@ export function createUserClientAuthorizations(
             enabled: active.autoIncludeSharedWorkspaces,
           })
           .onConflictDoNothing()
-          .run();
+          .run()
       }
       db.update(userClientAuthorization)
         .set({ autoIncludeSharedWorkspaces: enabled })
         .where(eq(userClientAuthorization.id, active.id))
-        .run();
-    });
+        .run()
+    })
   }
 
   function revoke(id: string) {
-    assertWritable();
+    assertWritable()
     db.transaction(() => {
       db.update(userClientAuthorization)
         .set({ revokedAt: Date.now() })
@@ -221,10 +206,10 @@ export function createUserClientAuthorizations(
             isNull(userClientAuthorization.revokedAt),
           ),
         )
-        .run();
-      records.revoke(id);
-      records.remove("Grant", id);
-    });
+        .run()
+      records.revoke(id)
+      records.remove('Grant', id)
+    })
   }
 
   return {
@@ -239,38 +224,38 @@ export function createUserClientAuthorizations(
     configure(value: string) {
       if (issuer && issuer !== value) {
         throw new OperationError(
-          "CONSUMER_UNAVAILABLE",
-          "The installation has one canonical consumer issuer.",
-        );
+          'CONSUMER_UNAVAILABLE',
+          'The installation has one canonical consumer issuer.',
+        )
       }
-      issuer = value;
-      resource = `${new URL(value).origin}/mcp`;
+
+      issuer = value
+      resource = `${new URL(value).origin}/mcp`
     },
     activeClientIds() {
       return new Set(
         references()
           .filter((saved) => binding(saved.id))
           .map((saved) => saved.clientId),
-      );
+      )
     },
     pruneRegistrations() {
-      assertWritable();
-      pruneClientRegistrations(records, references(), (id) => !!binding(id));
+      assertWritable()
+      pruneClientRegistrations(records, references(), (id) => !!binding(id))
     },
     createAuthorization({ sessionId, ...consent }: ClientConsent) {
-      assertWritable();
-      persistence.assertActiveSession(consent.userId, sessionId);
+      assertWritable()
+      persistence.assertActiveSession(consent.userId, sessionId)
+
       if (
         consent.resource !== resource ||
         !githubPersonalWorkspace(db, consent.userId) ||
-        !records.get("Client", consent.clientId)
+        !records.get('Client', consent.clientId)
       ) {
-        throw new OperationError(
-          "INVALID_ENROLLMENT",
-          "Start client authorization again.",
-        );
+        throw new OperationError('INVALID_ENROLLMENT', 'Start client authorization again.')
       }
-      const createdAt = Date.now();
+
+      const createdAt = Date.now()
       db.insert(userClientAuthorization)
         .values({
           ...consent,
@@ -278,34 +263,35 @@ export function createUserClientAuthorizations(
           createdAt,
           expiresAt: createdAt + 365 * 86400_000,
         })
-        .run();
+        .run()
     },
     authorizations(authority: UserClientAuthority, input: unknown) {
-      authority.assert();
-      const { userId, personalId } = authority;
-      const { id } = workspaceIdSchema.parse(input);
+      authority.assert()
+      const { userId, personalId } = authority
+      const { id } = workspaceIdSchema.parse(input)
+
       if (id !== personalId) {
         throw new OperationError(
-          "UNAUTHORIZED",
-          "Your GitHub session changed. Sign in again to see your Clients.",
-        );
+          'UNAUTHORIZED',
+          'Your GitHub session changed. Sign in again to see your Clients.',
+        )
       }
+
       if (!resource) {
-        throw new OperationError(
-          "CONSUMER_UNAVAILABLE",
-          "Configure the consumer issuer first.",
-        );
+        throw new OperationError('CONSUMER_UNAVAILABLE', 'Configure the consumer issuer first.')
       }
+
       const workspaces = [
         {
           id: personalId,
           name: personalWorkspaceName,
-          kind: "personal" as const,
+          kind: 'personal' as const,
         },
         ...listSharedWorkspaces(db, userId).map(({ id, name }) => {
-          return { id, name, kind: "shared" as const };
+          return { id, name, kind: 'shared' as const }
         }),
-      ];
+      ]
+
       return {
         resource,
         items: db
@@ -320,41 +306,47 @@ export function createUserClientAuthorizations(
           .orderBy(userClientAuthorization.createdAt)
           .all()
           .map((saved) => {
-            const active = binding(saved.id);
+            const active = binding(saved.id)
+
             return {
               id: saved.id,
               label: saved.label,
-              status: active ? ("active" as const) : ("inactive" as const),
+              status: active ? ('active' as const) : ('inactive' as const),
               createdAt: new Date(saved.createdAt).toISOString(),
-              workspaceAccess: active
-                ? workspaceAccess(active, workspaces)
-                : null,
-            };
+              workspaceAccess: active ? workspaceAccess(active, workspaces) : null,
+            }
           }),
-      };
+      }
     },
     setWorkspaceAccess(authority: UserClientAuthority, input: unknown) {
       return consumer.coordinator.run(() => {
-        authority.assert();
-        const change = clientWorkspaceAccessSchema.parse(input);
-        const { authorizationId, personalId, enabled } = change;
+        authority.assert()
+        const change = clientWorkspaceAccessSchema.parse(input)
+        const { authorizationId, personalId, enabled } = change
+
         if (personalId !== authority.personalId) {
           throw new OperationError(
-            "UNAUTHORIZED",
-            "Your GitHub session changed. Sign in again to manage your Clients.",
-          );
+            'UNAUTHORIZED',
+            'Your GitHub session changed. Sign in again to manage your Clients.',
+          )
         }
-        const active = binding(authorizationId);
+
+        const active = binding(authorizationId)
+
         if (active?.userId !== authority.userId) {
-          throw clientAuthorizationUnavailable();
+          throw clientAuthorizationUnavailable()
         }
-        assertWritable();
-        if (change.kind === "automatic") {
-          setAutomaticInclusion(active, enabled);
-          return { saved: true };
+
+        assertWritable()
+
+        if (change.kind === 'automatic') {
+          setAutomaticInclusion(active, enabled)
+
+          return { saved: true }
         }
-        const { workspaceId } = change;
-        requireWorkspaceAccess(db, workspaceId, authority.userId, "read");
+
+        const { workspaceId } = change
+        requireWorkspaceAccess(db, workspaceId, authority.userId, 'read')
         db.insert(userClientWorkspaceAccess)
           .values({ authorizationId, workspaceId, enabled })
           .onConflictDoUpdate({
@@ -364,20 +356,24 @@ export function createUserClientAuthorizations(
             ],
             set: { enabled },
           })
-          .run();
-        return { saved: true };
-      });
+          .run()
+
+        return { saved: true }
+      })
     },
     revokeAuthorization(authority: UserClientAuthority, input: unknown) {
       return consumer.coordinator.run(() => {
-        authority.assert();
-        const { authorizationId } = personalClientRevokeSchema.parse(input);
+        authority.assert()
+        const { authorizationId } = personalClientRevokeSchema.parse(input)
+
         if (lookup(authorizationId)?.userId !== authority.userId) {
-          throw clientAuthorizationUnavailable();
+          throw clientAuthorizationUnavailable()
         }
-        revoke(authorizationId);
-        return { revoked: true };
-      });
+
+        revoke(authorizationId)
+
+        return { revoked: true }
+      })
     },
-  };
+  }
 }

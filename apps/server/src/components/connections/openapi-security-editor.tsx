@@ -1,25 +1,20 @@
-import { useMutation } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
-import { mutationOptions } from "../../mutations";
-import type { QueryOutput } from "../../queries";
-import { OpenapiSecurityForm } from "../forms/openapi-security-form";
-import {
-  PageContent,
-  PageDescription,
-  PageFooter,
-  PageHeader,
-  PageTitle,
-} from "../page";
-import { Button } from "../ui/button";
+import { useMutation } from '@tanstack/react-query'
+import { useNavigate } from '@tanstack/react-router'
+import { mutationOptions } from '../../mutations'
+import type { QueryOutput } from '../../queries'
+import { OpenapiSecurityForm } from '../forms/openapi-security-form'
+import { PageContent, PageDescription, PageFooter, PageHeader, PageTitle } from '../page'
+import { Button } from '../ui/button'
 export function OpenapiSecurityEditor({
   connection,
   operationKey,
 }: {
-  connection: QueryOutput["connections"]["list"][number];
-  operationKey: string;
+  connection: QueryOutput['connections']['list'][number]
+  operationKey: string
 }) {
-  const navigate = useNavigate();
-  const editMutation = useMutation(mutationOptions.connections.edit());
+  const navigate = useNavigate()
+  const editMutation = useMutation(mutationOptions.connections.edit())
+
   return (
     <PageContent>
       <PageHeader>
@@ -30,9 +25,7 @@ export function OpenapiSecurityEditor({
         id="openapi-security"
         defaults={{
           operationKey,
-          scheme:
-            connection.securitySelections[operationKey] ??
-            connection.securityScheme,
+          scheme: connection.securitySelections[operationKey] ?? connection.securityScheme,
         }}
         pending={editMutation.isPending}
         error={editMutation.error?.message}
@@ -54,22 +47,22 @@ export function OpenapiSecurityEditor({
                 [operationKey]: scheme,
               },
               credential:
-                connection.credential.type === "header"
+                connection.credential.type === 'header'
                   ? {
-                      type: "header",
-                      headerName: connection.credential.headerName ?? "",
+                      type: 'header',
+                      headerName: connection.credential.headerName ?? '',
                     }
                   : { type: connection.credential.type },
             },
             {
               onSuccess: () => {
                 return navigate({
-                  to: "/connections/$connectionId",
+                  to: '/connections/$connectionId',
                   params: { connectionId: connection.id },
-                });
+                })
               },
             },
-          );
+          )
         }}
       />
       <PageFooter>
@@ -78,21 +71,17 @@ export function OpenapiSecurityEditor({
           disabled={editMutation.isPending}
           onClick={() => {
             return navigate({
-              to: "/connections/$connectionId",
+              to: '/connections/$connectionId',
               params: { connectionId: connection.id },
-            });
+            })
           }}
         >
           Cancel
         </Button>
-        <Button
-          type="submit"
-          form="openapi-security"
-          disabled={editMutation.isPending}
-        >
+        <Button type="submit" form="openapi-security" disabled={editMutation.isPending}>
           Save operation security
         </Button>
       </PageFooter>
     </PageContent>
-  );
+  )
 }

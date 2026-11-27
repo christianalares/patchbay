@@ -1,9 +1,6 @@
-import type {
-  catalogOAuthSchema,
-  UpstreamOAuthSetup,
-} from "@patchbay/contracts";
-import { OperationError } from "@patchbay/utils";
-import { canonical } from "./catalog-validation.js";
+import type { catalogOAuthSchema, UpstreamOAuthSetup } from '@patchbay/contracts'
+import { OperationError } from '@patchbay/utils'
+import { canonical } from './catalog-validation.js'
 
 export function assertCatalogOAuthSetup(
   proposed: typeof catalogOAuthSchema._output,
@@ -16,7 +13,7 @@ export function assertCatalogOAuthSetup(
     metadataEndpoint,
     resourceMetadataEndpoint,
     ...expectedAuth
-  } = proposed;
+  } = proposed
   const {
     clientId: _clientId,
     clientSecret: _clientSecret,
@@ -27,11 +24,11 @@ export function assertCatalogOAuthSetup(
     tokenEndpoint: token,
     registrationEndpoint: registration,
     ...chosen
-  } = selected;
+  } = selected
+
   if (
     canonical(expectedAuth) !== canonical(chosen) ||
-    (metadataEndpoint !== undefined &&
-      selectedMetadata?.url !== metadataEndpoint) ||
+    (metadataEndpoint !== undefined && selectedMetadata?.url !== metadataEndpoint) ||
     (resourceMetadataEndpoint !== undefined &&
       selectedResourceMetadata?.url !== resourceMetadataEndpoint) ||
     authorization.url !== authorizationEndpoint ||
@@ -39,8 +36,8 @@ export function assertCatalogOAuthSetup(
     registration?.url !== registrationEndpoint
   ) {
     throw new OperationError(
-      "UPSTREAM_OAUTH_INVALID",
+      'UPSTREAM_OAUTH_INVALID',
       "App setup must match the pinned recipe's issuer, app binding, endpoints, method, resource, scopes and parameters. Apply a reviewed Provider revision to change them. Choose network authority independently for every destination.",
-    );
+    )
   }
 }

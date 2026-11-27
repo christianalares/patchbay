@@ -1,23 +1,14 @@
-import { useQuery } from "@tanstack/react-query";
-import {
-  type ConnectionWorkspace,
-  connectionAccessDenied,
-} from "../../lib/connection-workspace";
-import { type QueryOutput, queryOptions } from "../../queries";
-import type { inputValidators } from "../../server-fns";
-import { Button } from "../ui/button";
-import { Checkbox } from "../ui/checkbox";
-import { Field, FieldError, FieldLabel, FieldSet } from "../ui/field";
-import {
-  ConnectionGrantMode,
-  ConnectionGrantToolSelections,
-} from "./connection-grant-fields";
+import { useQuery } from '@tanstack/react-query'
+import { type ConnectionWorkspace, connectionAccessDenied } from '../../lib/connection-workspace'
+import { type QueryOutput, queryOptions } from '../../queries'
+import type { inputValidators } from '../../server-fns'
+import { Button } from '../ui/button'
+import { Checkbox } from '../ui/checkbox'
+import { Field, FieldError, FieldLabel, FieldSet } from '../ui/field'
+import { ConnectionGrantMode, ConnectionGrantToolSelections } from './connection-grant-fields'
 
-type Draft = (typeof inputValidators.invitations.form._input)["grants"][number];
-type Connection = Pick<
-  QueryOutput["connections"]["list"][number],
-  "id" | "name"
->;
+type Draft = (typeof inputValidators.invitations.form._input)['grants'][number]
+type Connection = Pick<QueryOutput['connections']['list'][number], 'id' | 'name'>
 
 export function InvitationConnectionGrants({
   id,
@@ -27,36 +18,30 @@ export function InvitationConnectionGrants({
   pending,
   onChange,
 }: {
-  id: string;
-  connections: Connection[];
-  scope: ConnectionWorkspace;
-  grants: Draft[];
-  pending: boolean;
-  onChange: (grants: Draft[]) => void;
+  id: string
+  connections: Connection[]
+  scope: ConnectionWorkspace
+  grants: Draft[]
+  pending: boolean
+  onChange: (grants: Draft[]) => void
 }) {
-  const configured = new Map(
-    grants.map((grant) => [grant.connectionId, grant]),
-  );
-  const availableIds = new Set(connections.map(({ id }) => id));
-  const unavailable = grants.filter(
-    ({ connectionId }) => !availableIds.has(connectionId),
-  );
+  const configured = new Map(grants.map((grant) => [grant.connectionId, grant]))
+  const availableIds = new Set(connections.map(({ id }) => id))
+  const unavailable = grants.filter(({ connectionId }) => !availableIds.has(connectionId))
+
   return (
     <>
       {connections.length === 0 && (
-        <p className="text-sm text-muted-foreground">
-          This Workspace has no Connections to grant.
-        </p>
+        <p className="text-sm text-muted-foreground">This Workspace has no Connections to grant.</p>
       )}
       {connections.map((connection) => {
-        const grant = configured.get(connection.id);
-        const fieldId = `${id}-${connection.id}`;
+        const grant = configured.get(connection.id)
+        const fieldId = `${id}-${connection.id}`
         function changeGrant(next?: Draft) {
-          const other = grants.filter(
-            ({ connectionId }) => connectionId !== connection.id,
-          );
-          onChange(next ? [...other, next] : other);
+          const other = grants.filter(({ connectionId }) => connectionId !== connection.id)
+          onChange(next ? [...other, next] : other)
         }
+
         return (
           <div key={connection.id} className="space-y-4 rounded-md border p-3">
             <Field orientation="horizontal">
@@ -69,11 +54,11 @@ export function InvitationConnectionGrants({
                     checked
                       ? {
                           connectionId: connection.id,
-                          mode: "read-only",
+                          mode: 'read-only',
                           changes: [],
                         }
                       : undefined,
-                  );
+                  )
                 }}
               />
               <FieldLabel htmlFor={fieldId}>{connection.name}</FieldLabel>
@@ -86,7 +71,7 @@ export function InvitationConnectionGrants({
                   pending={pending}
                   onChange={(mode) => changeGrant({ ...grant, mode })}
                 />
-                {grant.mode === "selected" && (
+                {grant.mode === 'selected' && (
                   <InvitationToolSelections
                     id={fieldId}
                     scope={scope}
@@ -98,7 +83,7 @@ export function InvitationConnectionGrants({
               </FieldSet>
             )}
           </div>
-        );
+        )
       })}
       {unavailable.length > 0 && (
         <Field orientation="horizontal">
@@ -107,20 +92,16 @@ export function InvitationConnectionGrants({
             type="button"
             variant="outline"
             disabled={pending}
-            onClick={() =>
-              onChange(
-                grants.filter(({ connectionId }) =>
-                  availableIds.has(connectionId),
-                ),
-              )
-            }
+            onClick={() => {
+              return onChange(grants.filter(({ connectionId }) => availableIds.has(connectionId)))
+            }}
           >
             Remove unavailable grants
           </Button>
         </Field>
       )}
     </>
-  );
+  )
 }
 
 function InvitationToolSelections({
@@ -130,25 +111,25 @@ function InvitationToolSelections({
   pending,
   onChange,
 }: {
-  id: string;
-  scope: ConnectionWorkspace;
-  grant: Draft;
-  pending: boolean;
-  onChange: (changes: Draft["changes"]) => void;
+  id: string
+  scope: ConnectionWorkspace
+  grant: Draft
+  pending: boolean
+  onChange: (changes: Draft['changes']) => void
 }) {
   const toolsQuery = useQuery({
     ...queryOptions.memberConnectionGrants.matrix(grant.connectionId, scope),
     select: ({ tools }) => tools,
-  });
+  })
+
   if (toolsQuery.isPending) {
-    return <p role="status">Loading tool selections…</p>;
+    return <p role="status">Loading tool selections…</p>
   }
+
   if (!toolsQuery.data || connectionAccessDenied(toolsQuery.error)) {
     return (
       <div className="space-y-2">
-        <FieldError>
-          {toolsQuery.error?.message ?? "Tool selections are unavailable."}
-        </FieldError>
+        <FieldError>{toolsQuery.error?.message ?? 'Tool selections are unavailable.'}</FieldError>
         <Button
           type="button"
           variant="outline"
@@ -158,14 +139,16 @@ function InvitationToolSelections({
           Retry loading tools
         </Button>
       </div>
-    );
+    )
   }
+
   const tools = toolsQuery.data.filter((tool) => {
     return (
       (tool.available && tool.fingerprint !== null) ||
       grant.changes.some(({ toolId }) => toolId === tool.id)
-    );
-  });
+    )
+  })
+
   return (
     <>
       {toolsQuery.error && <FieldError>{toolsQuery.error.message}</FieldError>}
@@ -177,5 +160,5 @@ function InvitationToolSelections({
         onChange={onChange}
       />
     </>
-  );
+  )
 }

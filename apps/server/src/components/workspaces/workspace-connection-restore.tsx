@@ -1,34 +1,29 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
-import {
-  type ConnectionWorkspace,
-  connectionAccessDenied,
-} from "../../lib/connection-workspace";
-import { mutationOptions } from "../../mutations";
-import { queryOptions } from "../../queries";
-import { Button } from "../ui/button";
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { type ConnectionWorkspace, connectionAccessDenied } from '../../lib/connection-workspace'
+import { mutationOptions } from '../../mutations'
+import { queryOptions } from '../../queries'
+import { Button } from '../ui/button'
 
 export function WorkspaceConnectionRestoreReview({
   id,
   scope,
 }: {
-  id: string;
-  scope: ConnectionWorkspace;
+  id: string
+  scope: ConnectionWorkspace
 }) {
-  const query = useQuery(queryOptions.connections.restoreReview(id, scope));
+  const query = useQuery(queryOptions.connections.restoreReview(id, scope))
   const confirmRestoreReviewMutation = useMutation(
     mutationOptions.connections.confirmRestoreReview(scope),
-  );
-  const error = query.error ?? confirmRestoreReviewMutation.error;
+  )
+  const error = query.error ?? confirmRestoreReviewMutation.error
   const review =
     connectionAccessDenied(query.error) ||
     connectionAccessDenied(confirmRestoreReviewMutation.error)
       ? undefined
-      : query.data;
+      : query.data
+
   return (
-    <section
-      aria-label="Connection recovery"
-      className="space-y-3 rounded-md border p-4"
-    >
+    <section aria-label="Connection recovery" className="space-y-3 rounded-md border p-4">
       <h2 className="font-semibold">Review archived Connection</h2>
       {query.isPending && <p role="status">Loading the archived binding…</p>}
       {error && (
@@ -39,7 +34,7 @@ export function WorkspaceConnectionRestoreReview({
       {review && (
         <>
           <p className="text-sm">
-            Confirm the provider binding from the backup made on{" "}
+            Confirm the provider binding from the backup made on{' '}
             <time dateTime={review.exportTime}>{review.exportTime}</time>.
           </p>
           <dl className="break-all text-sm">
@@ -58,24 +53,19 @@ export function WorkspaceConnectionRestoreReview({
               </>
             )}
           </dl>
-          {review.providerBindings.map((binding) => (
-            <dl
-              key={binding.scopeId ?? "primary"}
-              className="break-all text-sm"
-            >
-              <dt className="font-medium">{binding.label} provider identity</dt>
-              {binding.issuer && <dd>Issuer {binding.issuer}</dd>}
-              {binding.resource && <dd>Resource {binding.resource}</dd>}
-              {binding.attestedResource && (
-                <dd>Attested resource {binding.attestedResource}</dd>
-              )}
-              <dd>
-                {binding.subject
-                  ? `Subject ${binding.subject}`
-                  : "Provider subject unavailable"}
-              </dd>
-            </dl>
-          ))}
+          {review.providerBindings.map((binding) => {
+            return (
+              <dl key={binding.scopeId ?? 'primary'} className="break-all text-sm">
+                <dt className="font-medium">{binding.label} provider identity</dt>
+                {binding.issuer && <dd>Issuer {binding.issuer}</dd>}
+                {binding.resource && <dd>Resource {binding.resource}</dd>}
+                {binding.attestedResource && <dd>Attested resource {binding.attestedResource}</dd>}
+                <dd>
+                  {binding.subject ? `Subject ${binding.subject}` : 'Provider subject unavailable'}
+                </dd>
+              </dl>
+            )
+          })}
           <p className="text-sm">{review.coupling}</p>
           {review.oauthSetup && (
             <details className="text-sm">
@@ -87,8 +77,7 @@ export function WorkspaceConnectionRestoreReview({
           )}
           {review.personalBotGrants === null && (
             <p className="text-sm">
-              This recovery report predates archived Personal Bot grant
-              evidence.
+              This recovery report predates archived Personal Bot grant evidence.
             </p>
           )}
           {!!review.personalBotGrants?.length && (
@@ -100,9 +89,9 @@ export function WorkspaceConnectionRestoreReview({
             </details>
           )}
           <p className="text-sm">
-            {review.category === "oauth-fresh-consent"
-              ? "Reconnect at the provider to give fresh consent, then refresh tools."
-              : "Refresh tools to check the provider connection before making it available."}
+            {review.category === 'oauth-fresh-consent'
+              ? 'Reconnect at the provider to give fresh consent, then refresh tools.'
+              : 'Refresh tools to check the provider connection before making it available.'}
           </p>
           <Button
             type="button"
@@ -112,7 +101,7 @@ export function WorkspaceConnectionRestoreReview({
                 id,
                 revision: review.revision,
                 bindingDigest: review.bindingDigest,
-              });
+              })
             }}
           >
             Confirm archived binding
@@ -120,5 +109,5 @@ export function WorkspaceConnectionRestoreReview({
         </>
       )}
     </section>
-  );
+  )
 }

@@ -1,17 +1,10 @@
-import { Icon } from "../icon";
-import { ProviderLogo } from "../provider-logo";
-import { Button } from "../ui/button";
-import { Card, CardContent } from "../ui/card";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "../ui/table";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs";
-import { ActivityTable } from "./activity-prototype";
+import { Icon } from '../icon'
+import { ProviderLogo } from '../provider-logo'
+import { Button } from '../ui/button'
+import { Card, CardContent } from '../ui/card'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/table'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '../ui/tabs'
+import { ActivityTable } from './activity-prototype'
 import {
   activity,
   clients,
@@ -20,7 +13,7 @@ import {
   type GroupPolicies,
   getGroup,
   groups,
-} from "./dashboard-data";
+} from './dashboard-data'
 import {
   AccessBadge,
   ClientLabel,
@@ -31,7 +24,7 @@ import {
   SectionHeading,
   StatusBadge,
   ToolMeter,
-} from "./dashboard-elements";
+} from './dashboard-elements'
 
 export function ClientsTable({
   search,
@@ -39,20 +32,17 @@ export function ClientsTable({
   onRevoke,
   allGroups = false,
 }: {
-  search: DashboardSearch;
-  revoked: Set<string>;
-  onRevoke: (id: string) => void;
-  allGroups?: boolean;
+  search: DashboardSearch
+  revoked: Set<string>
+  onRevoke: (id: string) => void
+  allGroups?: boolean
 }) {
-  const visibleClients = clients.filter(
-    (client) => allGroups || client.group === search.group,
-  );
-  const showDenied = !allGroups && search.group === "bookkeeping";
+  const visibleClients = clients.filter((client) => allGroups || client.group === search.group)
+  const showDenied = !allGroups && search.group === 'bookkeeping'
+
   return (
     <div className="prototype-table-surface">
-      <Table
-        aria-label={allGroups ? "All clients" : "Clients in this Access Group"}
-      >
+      <Table aria-label={allGroups ? 'All clients' : 'Clients in this Access Group'}>
         <TableHeader>
           <TableRow>
             <TableHead>Client</TableHead>
@@ -62,28 +52,22 @@ export function ClientsTable({
             {!showDenied && <TableHead>Connected</TableHead>}
             <TableHead className="text-right">Calls · 24h</TableHead>
             <TableHead>
-              {showDenied ? (
-                "Denied · 24h"
-              ) : (
-                <span className="sr-only">Actions</span>
-              )}
+              {showDenied ? 'Denied · 24h' : <span className="sr-only">Actions</span>}
             </TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
           {visibleClients.map((client) => {
-            const isRevoked = client.revoked || revoked.has(client.id);
+            const isRevoked = client.revoked || revoked.has(client.id)
+
             return (
-              <TableRow
-                key={client.id}
-                className={isRevoked ? "text-muted-foreground" : undefined}
-              >
+              <TableRow key={client.id} className={isRevoked ? 'text-muted-foreground' : undefined}>
                 <TableCell>
                   <ClientLabel client={client} />
                 </TableCell>
                 <TableCell>
-                  <StatusBadge tone={isRevoked ? "muted" : "success"}>
-                    {isRevoked ? "Revoked" : "Active"}
+                  <StatusBadge tone={isRevoked ? 'muted' : 'success'}>
+                    {isRevoked ? 'Revoked' : 'Active'}
                   </StatusBadge>
                 </TableCell>
                 {allGroups && (
@@ -91,7 +75,7 @@ export function ClientsTable({
                     <DraftLink
                       search={{
                         ...search,
-                        view: "groups",
+                        view: 'groups',
                         group: client.group,
                       }}
                       className="text-muted-foreground hover:text-foreground"
@@ -100,17 +84,11 @@ export function ClientsTable({
                     </DraftLink>
                   </TableCell>
                 )}
-                <TableCell className="text-muted-foreground">
-                  {client.lastUsed}
-                </TableCell>
+                <TableCell className="text-muted-foreground">{client.lastUsed}</TableCell>
                 {!showDenied && (
-                  <TableCell className="text-muted-foreground">
-                    {client.connected}
-                  </TableCell>
+                  <TableCell className="text-muted-foreground">{client.connected}</TableCell>
                 )}
-                <TableCell className="text-right font-mono">
-                  {client.calls || "–"}
-                </TableCell>
+                <TableCell className="text-right font-mono">{client.calls || '–'}</TableCell>
                 <TableCell className="text-right">
                   {showDenied ? (
                     <StatusBadge tone="danger" dot={false}>
@@ -118,7 +96,7 @@ export function ClientsTable({
                     </StatusBadge>
                   ) : isRevoked ? (
                     <span className="text-[11px] text-muted-foreground">
-                      {client.revoked ? "Revoked Oct 2" : "Revoked just now"}
+                      {client.revoked ? 'Revoked Oct 2' : 'Revoked just now'}
                     </span>
                   ) : (
                     <Button
@@ -132,12 +110,12 @@ export function ClientsTable({
                   )}
                 </TableCell>
               </TableRow>
-            );
+            )
           })}
         </TableBody>
       </Table>
     </div>
-  );
+  )
 }
 
 export function ConnectionsTable({
@@ -145,29 +123,30 @@ export function ConnectionsTable({
   policies,
   allConnections = false,
 }: {
-  search: DashboardSearch;
-  policies: GroupPolicies;
-  allConnections?: boolean;
+  search: DashboardSearch
+  policies: GroupPolicies
+  allConnections?: boolean
 }) {
   const orderedConnections =
-    search.group === "bookkeeping" && !allConnections
+    search.group === 'bookkeeping' && !allConnections
       ? [connections[2], connections[0], connections[1]]
-      : connections;
+      : connections
+
   return (
     <div className="prototype-table-surface">
       <Table
-        aria-label={allConnections ? "Connections" : "Connected apps"}
+        aria-label={allConnections ? 'Connections' : 'Connected apps'}
         className="prototype-connections-table"
       >
         <TableHeader>
           <TableRow>
             <TableHead>App</TableHead>
-            <TableHead>{allConnections ? "Status" : "Access"}</TableHead>
+            <TableHead>{allConnections ? 'Status' : 'Access'}</TableHead>
             <TableHead>Tools enabled</TableHead>
             <TableHead>
-              {search.group === "bookkeeping" && !allConnections
-                ? "Allowed tools"
-                : "Blocked tools"}
+              {search.group === 'bookkeeping' && !allConnections
+                ? 'Allowed tools'
+                : 'Blocked tools'}
             </TableHead>
             <TableHead>
               <span className="sr-only">Actions</span>
@@ -176,8 +155,9 @@ export function ConnectionsTable({
         </TableHeader>
         <TableBody>
           {orderedConnections.map((connection) => {
-            const policy = policies[search.group][connection.id];
-            const noAccess = policy.mode === "No access" && !allConnections;
+            const policy = policies[search.group][connection.id]
+            const noAccess = policy.mode === 'No access' && !allConnections
+
             return (
               <TableRow key={connection.id} data-no-access={noAccess}>
                 <TableCell>
@@ -216,41 +196,37 @@ export function ConnectionsTable({
                 </TableCell>
                 <TableCell className="text-xs text-muted-foreground">
                   {noAccess ? (
-                    "Not connected to this group"
-                  ) : search.group === "bookkeeping" && !allConnections ? (
-                    <span className="font-mono">
-                      {policy.allowed.join(", ")}
-                    </span>
+                    'Not connected to this group'
+                  ) : search.group === 'bookkeeping' && !allConnections ? (
+                    <span className="font-mono">{policy.allowed.join(', ')}</span>
                   ) : policy.blocked.length ? (
                     <span className="inline-flex flex-wrap items-center gap-2">
-                      <span className="font-mono">
-                        {policy.blocked.join(", ")}
-                      </span>
+                      <span className="font-mono">{policy.blocked.join(', ')}</span>
                       <StatusBadge tone="danger" dot={false}>
                         blocked
                       </StatusBadge>
                     </span>
                   ) : (
-                    "–"
+                    '–'
                   )}
                 </TableCell>
                 <TableCell className="text-right">
                   <DraftLink
-                    search={{ ...search, view: "policy", app: connection.id }}
+                    search={{ ...search, view: 'policy', app: connection.id }}
                     className="inline-flex items-center gap-1.5 whitespace-nowrap text-xs text-muted-foreground hover:text-foreground"
                     aria-label={`Edit ${connection.name} policy`}
                   >
-                    {noAccess ? "Connect" : "Edit policy"}
+                    {noAccess ? 'Connect' : 'Edit policy'}
                     <Icon name="chevronRight" className="size-3" />
                   </DraftLink>
                 </TableCell>
               </TableRow>
-            );
+            )
           })}
         </TableBody>
       </Table>
     </div>
-  );
+  )
 }
 
 function GroupOverview({
@@ -259,42 +235,31 @@ function GroupOverview({
   revoked,
   onRevoke,
 }: {
-  search: DashboardSearch;
-  policies: GroupPolicies;
-  revoked: Set<string>;
-  onRevoke: (id: string) => void;
+  search: DashboardSearch
+  policies: GroupPolicies
+  revoked: Set<string>
+  onRevoke: (id: string) => void
 }) {
-  const group = getGroup(search.group);
-  const calls = activity.filter((item) => item.group === search.group);
-  const policiesForGroup = Object.values(policies[search.group]);
-  const enabled = policiesForGroup.reduce(
-    (total, policy) => total + policy.allowed.length,
-    0,
-  );
-  const blocked = policiesForGroup.reduce(
-    (total, policy) => total + policy.blocked.length,
-    0,
-  );
-  const endpoint = `http://127.0.0.1:3000/mcp/${group.endpoint}`;
+  const group = getGroup(search.group)
+  const calls = activity.filter((item) => item.group === search.group)
+  const policiesForGroup = Object.values(policies[search.group])
+  const enabled = policiesForGroup.reduce((total, policy) => total + policy.allowed.length, 0)
+  const blocked = policiesForGroup.reduce((total, policy) => total + policy.blocked.length, 0)
+  const endpoint = `http://127.0.0.1:3000/mcp/${group.endpoint}`
 
   return (
     <div className="space-y-6">
-      {search.group !== "bookkeeping" && (
+      {search.group !== 'bookkeeping' && (
         <div className="prototype-metrics-grid">
           <MetricCard label="MCP endpoint">
-            <span
-              className="min-w-0 flex-1 truncate font-mono text-xs"
-              title={endpoint}
-            >
+            <span className="min-w-0 flex-1 truncate font-mono text-xs" title={endpoint}>
               {endpoint}
             </span>
             <CopyButton value={endpoint} />
           </MetricCard>
           <MetricCard label="Tools exposed">
             <strong className="prototype-metric-value">{enabled}</strong>
-            <span className="text-xs text-muted-foreground">
-              of 17 · {blocked} blocked
-            </span>
+            <span className="text-xs text-muted-foreground">of 17 · {blocked} blocked</span>
           </MetricCard>
           <MetricCard label="Calls · 24h">
             <strong className="prototype-metric-value">{group.calls}</strong>
@@ -302,13 +267,13 @@ function GroupOverview({
               {group.denied} denied
             </StatusBadge>
             <StatusBadge tone="warning" dot={false}>
-              {group.errors} {group.errors === 1 ? "error" : "errors"}
+              {group.errors} {group.errors === 1 ? 'error' : 'errors'}
             </StatusBadge>
           </MetricCard>
         </div>
       )}
       <section>
-        {search.group !== "bookkeeping" && (
+        {search.group !== 'bookkeeping' && (
           <SectionHeading
             title="Connected apps"
             description="What clients in this group can reach."
@@ -323,7 +288,7 @@ function GroupOverview({
         />
         <ClientsTable search={search} revoked={revoked} onRevoke={onRevoke} />
       </section>
-      {search.group === "bookkeeping" ? (
+      {search.group === 'bookkeeping' ? (
         <section>
           <SectionHeading
             title="Recent calls"
@@ -339,51 +304,44 @@ function GroupOverview({
               .filter((item) => item.id !== search.group)
               .map((other) => {
                 const apps = connections.filter((connection) => {
-                  return policies[other.id][connection.id].mode !== "No access";
-                });
+                  return policies[other.id][connection.id].mode !== 'No access'
+                })
+
                 return (
                   <Card key={other.id} className="prototype-other-group">
                     <CardContent>
                       <DraftLink
-                        search={{ ...search, group: other.id, view: "groups" }}
+                        search={{ ...search, group: other.id, view: 'groups' }}
                         className="mb-2 block text-xs text-muted-foreground hover:text-foreground"
                       >
                         {other.name}
-                        <Icon
-                          name="arrowRight"
-                          className="ml-1.5 inline size-3"
-                        />
+                        <Icon name="arrowRight" className="ml-1.5 inline size-3" />
                       </DraftLink>
                       <div className="flex flex-wrap items-center gap-2">
                         {apps.map((connection) => {
                           return (
                             <StatusBadge
                               key={connection.id}
-                              tone={
-                                other.id === "bookkeeping" ? "warning" : "info"
-                              }
+                              tone={other.id === 'bookkeeping' ? 'warning' : 'info'}
                               dot={false}
                             >
                               {connection.name}
-                              {other.id === "bookkeeping" &&
+                              {other.id === 'bookkeeping' &&
                                 ` · ${policies[other.id][connection.id].allowed.length} selected tools`}
                             </StatusBadge>
-                          );
+                          )
                         })}
                         <span className="ml-auto text-[11px] text-muted-foreground">
-                          1 client ·{" "}
-                          {other.id === "bookkeeping" ? "Grok Bot" : "Raycast"}
+                          1 client · {other.id === 'bookkeeping' ? 'Grok Bot' : 'Raycast'}
                         </span>
                       </div>
                     </CardContent>
                   </Card>
-                );
+                )
               })}
             <Card className="prototype-other-group">
               <CardContent>
-                <p className="mb-2 text-xs text-muted-foreground">
-                  Policy default
-                </p>
+                <p className="mb-2 text-xs text-muted-foreground">Policy default</p>
                 <p className="text-xs text-muted-foreground">
                   Access follows the selected mode. Explicit blocks always win.
                 </p>
@@ -393,7 +351,7 @@ function GroupOverview({
         </section>
       )}
     </div>
-  );
+  )
 }
 
 export function AccessGroupPrototype({
@@ -403,13 +361,14 @@ export function AccessGroupPrototype({
   onRevoke,
   onGroupChange,
 }: {
-  search: DashboardSearch;
-  policies: GroupPolicies;
-  revoked: Set<string>;
-  onRevoke: (id: string) => void;
-  onGroupChange: (group: DashboardSearch["group"]) => void;
+  search: DashboardSearch
+  policies: GroupPolicies
+  revoked: Set<string>
+  onRevoke: (id: string) => void
+  onGroupChange: (group: DashboardSearch['group']) => void
 }) {
-  const group = getGroup(search.group);
+  const group = getGroup(search.group)
+
   return (
     <>
       <PageHeading
@@ -423,7 +382,7 @@ export function AccessGroupPrototype({
               nativeButton={false}
               variant="outline"
               className="prototype-button"
-              render={<DraftLink search={{ ...search, view: "enrollment" }} />}
+              render={<DraftLink search={{ ...search, view: 'enrollment' }} />}
             >
               <Icon name="key" />
               Enrollment password
@@ -435,8 +394,8 @@ export function AccessGroupPrototype({
                 <DraftLink
                   search={{
                     ...search,
-                    view: "policy",
-                    app: search.group === "bookkeeping" ? "gmail" : "bank-data",
+                    view: 'policy',
+                    app: search.group === 'bookkeeping' ? 'gmail' : 'bank-data',
                   }}
                 />
               }
@@ -450,12 +409,8 @@ export function AccessGroupPrototype({
       <Tabs
         value={search.group}
         onValueChange={(value) => {
-          if (
-            value === "personal" ||
-            value === "read-only" ||
-            value === "bookkeeping"
-          ) {
-            onGroupChange(value);
+          if (value === 'personal' || value === 'read-only' || value === 'bookkeeping') {
+            onGroupChange(value)
           }
         }}
         className="prototype-group-tabs"
@@ -463,18 +418,15 @@ export function AccessGroupPrototype({
         <TabsList variant="line" aria-label="Access groups">
           {groups.map((item) => {
             const count = clients.filter((client) => {
-              return (
-                client.group === item.id &&
-                !client.revoked &&
-                !revoked.has(client.id)
-              );
-            }).length;
+              return client.group === item.id && !client.revoked && !revoked.has(client.id)
+            }).length
+
             return (
               <TabsTrigger key={item.id} value={item.id}>
                 {item.name}
                 <span className="prototype-tab-count">{count}</span>
               </TabsTrigger>
-            );
+            )
           })}
         </TabsList>
         {groups.map((item) => {
@@ -487,9 +439,9 @@ export function AccessGroupPrototype({
                 onRevoke={onRevoke}
               />
             </TabsContent>
-          );
+          )
         })}
       </Tabs>
     </>
-  );
+  )
 }

@@ -1,48 +1,41 @@
-import { useQueries, useQuery } from "@tanstack/react-query";
-import { createFileRoute } from "@tanstack/react-router";
-import { ClientAuthorizationsTable } from "../../../components/access-groups/client-authorizations-table";
-import { PersonalClients } from "../../../components/consumer/personal-clients";
-import { PageHeading } from "../../../components/dashboard/page-heading";
-import {
-  EmptyState,
-  LoadingRows,
-  QueryError,
-} from "../../../components/dashboard/query-state";
-import { queryOptions } from "../../../queries";
+import { useQueries, useQuery } from '@tanstack/react-query'
+import { createFileRoute } from '@tanstack/react-router'
+import { ClientAuthorizationsTable } from '../../../components/access-groups/client-authorizations-table'
+import { PersonalClients } from '../../../components/consumer/personal-clients'
+import { PageHeading } from '../../../components/dashboard/page-heading'
+import { EmptyState, LoadingRows, QueryError } from '../../../components/dashboard/query-state'
+import { queryOptions } from '../../../queries'
 
-export const Route = createFileRoute("/_protected/clients/")({
+export const Route = createFileRoute('/_protected/clients/')({
   component: Clients,
-});
+})
 
 function Clients() {
-  const { personalWorkspace } = Route.useRouteContext();
+  const { personalWorkspace } = Route.useRouteContext()
+
   return personalWorkspace ? (
-    <PersonalClients
-      key={personalWorkspace.id}
-      personalId={personalWorkspace.id}
-    />
+    <PersonalClients key={personalWorkspace.id} personalId={personalWorkspace.id} />
   ) : (
     <GroupClients />
-  );
+  )
 }
 
 function GroupClients() {
-  const groups = useQuery(queryOptions.accessGroups.list());
+  const groups = useQuery(queryOptions.accessGroups.list())
   const authorizations = useQueries({
     queries: (groups.data ?? []).map((group) => {
-      return queryOptions.accessGroups.authorizations(group.id);
+      return queryOptions.accessGroups.authorizations(group.id)
     }),
-  });
-  const pending =
-    groups.isPending || authorizations.some((query) => query.isPending);
-  const error =
-    groups.error ?? authorizations.find((query) => query.error)?.error;
+  })
+  const pending = groups.isPending || authorizations.some((query) => query.isPending)
+  const error = groups.error ?? authorizations.find((query) => query.error)?.error
   const items =
     groups.data?.flatMap((group, index) => {
       return (authorizations[index]?.data ?? []).map((authorization) => {
-        return { group, authorization };
-      });
-    }) ?? [];
+        return { group, authorization }
+      })
+    }) ?? []
+
   return (
     <main className="min-w-0 space-y-5">
       <PageHeading
@@ -55,16 +48,14 @@ function GroupClients() {
           title="Some clients could not be loaded"
           message={error.message}
           onRetry={() => {
-            void groups.refetch();
+            void groups.refetch()
             for (const query of authorizations) {
-              void query.refetch();
+              void query.refetch()
             }
           }}
         />
       )}
-      {items.length > 0 && (
-        <ClientAuthorizationsTable items={items} showGroup />
-      )}
+      {items.length > 0 && <ClientAuthorizationsTable items={items} showGroup />}
       {!pending && !error && items.length === 0 && (
         <EmptyState
           title="No clients connected yet"
@@ -73,5 +64,5 @@ function GroupClients() {
         />
       )}
     </main>
-  );
+  )
 }

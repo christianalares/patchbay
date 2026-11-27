@@ -50,6 +50,6 @@
     "workerOrCacheCwdOrArgvMatches": 0,
     "ownedRuntimeBuildTestProcesses": 0,
     "coveredCachePrefix": "patchbay-build-cache-",
-    "scope": "actual argv and lsof cwd; persistent app/editor tooling and unrelated Vitalplus dev jobs preserved"
+    "scope": "actual argv and lsof cwd; persistent app/editor tooling and unrelated development jobs preserved"
   }
 }

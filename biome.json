@@ -18,7 +18,15 @@
     ]
   },
   "formatter": {
-    "indentStyle": "space"
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineWidth": 100
+  },
+  "javascript": {
+    "formatter": {
+      "quoteStyle": "single",
+      "semicolons": "asNeeded"
+    }
   },
   "linter": {
     "rules": {
@@ -29,7 +37,13 @@
           "options": {
             "paths": {
               "lucide-react": "Use the typed Icon registry."
-            }
+            },
+            "patterns": [
+              {
+                "group": ["lucide-react/**"],
+                "message": "Use the typed Icon registry."
+              }
+            ]
           }
         }
       },
@@ -38,10 +52,7 @@
   },
   "overrides": [
     {
-      "includes": [
-        "apps/server/src/components/ui/**",
-        "apps/server/src/components/icon.tsx"
-      ],
+      "includes": ["apps/server/src/components/ui/**", "apps/server/src/components/icon.tsx"],
       "linter": {
         "rules": {
           "style": {

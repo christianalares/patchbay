@@ -1,39 +1,40 @@
-import { useForm } from "@tanstack/react-form";
-import { inputValidators } from "../../server-fns";
-import { OwnerInput } from "./owner-input";
-import { TeamCredentialResource } from "./team-credential-resource";
+import { useForm } from '@tanstack/react-form'
+import { inputValidators } from '../../server-fns'
+import { OwnerInput } from './owner-input'
+import { TeamCredentialResource } from './team-credential-resource'
 export function CredentialScopeTokenForm({
   id,
   allowTeamCredential = false,
-  label = "Replacement token",
+  label = 'Replacement token',
   pending,
   error,
   onSubmit,
 }: {
-  id: string;
-  allowTeamCredential?: boolean;
-  label?: string;
-  pending: boolean;
-  error: string | undefined;
-  onSubmit: (secret: string, teamResource?: string) => void;
+  id: string
+  allowTeamCredential?: boolean
+  label?: string
+  pending: boolean
+  error: string | undefined
+  onSubmit: (secret: string, teamResource?: string) => void
 }) {
   const defaults: typeof inputValidators.connections.scopeTokenForm._input = {
-    secret: "",
-    teamResource: "",
-  };
+    secret: '',
+    teamResource: '',
+  }
   const form = useForm({
     defaultValues: defaults,
     validators: { onSubmit: inputValidators.connections.scopeTokenForm },
     onSubmit: ({ value }) => onSubmit(value.secret, value.teamResource),
-  });
+  })
+
   return (
     <form
       id={id}
       noValidate
       onSubmit={(event) => {
-        event.preventDefault();
+        event.preventDefault()
         if (!pending) {
-          void form.handleSubmit();
+          void form.handleSubmit()
         }
       }}
     >
@@ -41,9 +42,7 @@ export function CredentialScopeTokenForm({
         name="secret"
         validators={{
           onSubmit: ({ value }) => {
-            return value.trim()
-              ? undefined
-              : { message: "Enter a replacement token." };
+            return value.trim() ? undefined : { message: 'Enter a replacement token.' }
           },
         }}
       >
@@ -60,7 +59,7 @@ export function CredentialScopeTokenForm({
               errors={field.state.meta.errors}
               pending={pending}
             />
-          );
+          )
         }}
       </form.Field>
       {allowTeamCredential && (
@@ -75,11 +74,11 @@ export function CredentialScopeTokenForm({
                 onBlur={field.handleBlur}
                 errors={field.state.meta.errors}
               />
-            );
+            )
           }}
         </form.Field>
       )}
       {error && <p role="alert">{error}</p>}
     </form>
-  );
+  )
 }

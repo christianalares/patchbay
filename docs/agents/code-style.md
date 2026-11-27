@@ -3,10 +3,10 @@
 ## Readability
 
 - Use braces for control-flow bodies, including single-statement branches.
-- Separate logical steps with blank lines. Keep related statements together rather than spacing every line mechanically.
-- Name awaited intermediate results before parsing, transforming, or returning them. Avoid nesting operations such as `parse(await fetchValue())`.
+- Separate logical steps with one blank line. For example, group setup declarations and give standalone guards, main work, and the final return or throw room to read. Keep connected `if`/`else if`/`else` branches together.
+- Name awaited results before parsing, validating, or transforming them. Direct returns can forward a result. Preserve evaluation order, concurrency, and rejection handling when moving an `await`.
 - Use explicit blocks and `return` statements for multiline arrow-function return expressions, including JSX and object literals. Concise single-line expressions may remain concise.
-- Use stable kebab-case file/folder names, except for framework-required or generated names. Name components and functions for their role in Patchbay rather than their source reference project.
+- Use stable kebab-case file/folder names, except for framework-required or generated names. Name components and functions for their role in Patchbay.
 - Keep functions and modules focused. Extract repeated responsibilities when there is a concrete need; avoid catch-all utilities and speculative abstractions.
 
 Use plain `await` for propagation and error-first `tryCatch` for failures that need handling, as described in [data access](data-access.md). Handle the error once at the layer that can make a meaningful decision.
@@ -19,8 +19,8 @@ Keep browser-safe contracts separate from server-only modules. Types and schemas
 
 ## Enforcement
 
-Use Biome for formatting and linting, alongside strict TypeScript checks. Encode mechanically checkable rules, including braced bodies and restricted application icon imports, when configuring the toolchain. Document the remaining readability rules for review.
+Biome formats JS and TS with two spaces, a 100-column target, single quotes and semicolons as needed. It enforces braced control flow and the [Lucide import boundary](dashboard.md#icons). Review spacing between logical steps, names for awaited results, and multiline arrow returns in context.
 
-Use the selected Biome version's supported configuration. Do not copy another project's blanket rule disables or invent a lint rule that the installed tool cannot enforce. Scope generated-file exclusions narrowly.
+Keep the recommended rules and scope any exceptions to the affected rule and file. Generated route trees and Drizzle snapshot metadata have explicit exclusions. The root [TypeScript config](../../tsconfig.json) enables strict checking of optional properties, indexed access, unused locals and parameters, switch fallthrough, and side-effect imports.
 
-The workspace provides `pnpm typecheck`, `pnpm lint`, and `pnpm format`; Turborepo runs package checks and Biome checks code/configuration. Generated route trees and Drizzle snapshot metadata have narrowly scoped exclusions. Documentation changes require content/link checks rather than code formatting.
+Run `pnpm quality` for the same formatting, lint, import organization and type checks used on pull requests. Run `pnpm format` to write formatting, or use `pnpm format:check`, `pnpm lint`, and `pnpm typecheck` to check each concern individually. Package-level checks remain available for scoped work. Use content and link checks for documentation edits.

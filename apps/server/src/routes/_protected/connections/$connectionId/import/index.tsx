@@ -1,20 +1,15 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { z } from "zod";
-import { ConnectionEditPage } from "../../../../../components/connections/connection-pages";
-export const Route = createFileRoute(
-  "/_protected/connections/$connectionId/import/",
-)({
+import { createFileRoute } from '@tanstack/react-router'
+import { z } from 'zod'
+import { ConnectionEditPage } from '../../../../../components/connections/connection-pages'
+export const Route = createFileRoute('/_protected/connections/$connectionId/import/')({
   validateSearch: z.object({ operation: z.string().max(4096).optional() }),
   component: Screen,
-});
+})
 function Screen() {
-  const { connectionId } = Route.useParams();
-  const search = Route.useSearch();
+  const { connectionId } = Route.useParams()
+  const search = Route.useSearch()
+
   return (
-    <ConnectionEditPage
-      id={connectionId}
-      view="import"
-      operationKey={search.operation ?? ""}
-    />
-  );
+    <ConnectionEditPage id={connectionId} view="import" operationKey={search.operation ?? ''} />
+  )
 }

@@ -1,7 +1,4 @@
-import type {
-  CallToolResult,
-  ContentBlock,
-} from "@modelcontextprotocol/client";
+import type { CallToolResult, ContentBlock } from '@modelcontextprotocol/client'
 
 /** Retains provider data fields, never transport/control metadata or arbitrary extras. */
 export function projectToolResult(result: CallToolResult): CallToolResult {
@@ -11,7 +8,7 @@ export function projectToolResult(result: CallToolResult): CallToolResult {
       ? {}
       : { structuredContent: result.structuredContent }),
     ...(result.isError === undefined ? {} : { isError: result.isError }),
-  };
+  }
 }
 function projectContent(item: ContentBlock): ContentBlock {
   const annotations = item.annotations
@@ -28,33 +25,31 @@ function projectContent(item: ContentBlock): ContentBlock {
             : { lastModified: item.annotations.lastModified }),
         },
       }
-    : {};
+    : {}
   switch (item.type) {
-    case "text":
-      return { type: "text", text: item.text, ...annotations };
-    case "image":
+    case 'text':
+      return { type: 'text', text: item.text, ...annotations }
+    case 'image':
       return {
-        type: "image",
+        type: 'image',
         data: item.data,
         mimeType: item.mimeType,
         ...annotations,
-      };
-    case "audio":
+      }
+    case 'audio':
       return {
-        type: "audio",
+        type: 'audio',
         data: item.data,
         mimeType: item.mimeType,
         ...annotations,
-      };
-    case "resource_link":
+      }
+    case 'resource_link':
       return {
-        type: "resource_link",
+        type: 'resource_link',
         uri: item.uri,
         name: item.name,
         ...(item.title === undefined ? {} : { title: item.title }),
-        ...(item.description === undefined
-          ? {}
-          : { description: item.description }),
+        ...(item.description === undefined ? {} : { description: item.description }),
         ...(item.mimeType === undefined ? {} : { mimeType: item.mimeType }),
         ...(item.size === undefined ? {} : { size: item.size }),
         ...(item.icons === undefined
@@ -63,31 +58,27 @@ function projectContent(item: ContentBlock): ContentBlock {
               icons: item.icons.map((icon) => {
                 return {
                   src: icon.src,
-                  ...(icon.mimeType === undefined
-                    ? {}
-                    : { mimeType: icon.mimeType }),
+                  ...(icon.mimeType === undefined ? {} : { mimeType: icon.mimeType }),
                   ...(icon.sizes === undefined ? {} : { sizes: icon.sizes }),
                   ...(icon.theme === undefined ? {} : { theme: icon.theme }),
-                };
+                }
               }),
             }),
         ...annotations,
-      };
-    case "resource":
+      }
+    case 'resource':
       return {
-        type: "resource",
+        type: 'resource',
         resource: {
           uri: item.resource.uri,
-          ...(item.resource.mimeType === undefined
-            ? {}
-            : { mimeType: item.resource.mimeType }),
-          ...("text" in item.resource
+          ...(item.resource.mimeType === undefined ? {} : { mimeType: item.resource.mimeType }),
+          ...('text' in item.resource
             ? { text: item.resource.text }
             : { blob: item.resource.blob }),
         },
         ...annotations,
-      };
+      }
     default:
-      throw new Error("Unsupported tool content");
+      throw new Error('Unsupported tool content')
   }
 }

@@ -1,6 +1,6 @@
-import { isOperationError } from "@patchbay/utils";
+import { isOperationError } from '@patchbay/utils'
 
-type FailureStatus = 400 | 401 | 403 | 404 | 409 | 429 | 503;
+type FailureStatus = 400 | 401 | 403 | 404 | 409 | 429 | 503
 
 const failureStatuses: Record<string, FailureStatus> = {
   INPUT_INVALID: 400,
@@ -48,26 +48,27 @@ const failureStatuses: Record<string, FailureStatus> = {
   OPERATOR_ACCOUNT_UNCHANGED: 409,
   RATE_LIMITED: 429,
   BACKUP_RATE_LIMITED: 429,
-};
+}
 
 export function ownerFailureStatus(code: string) {
-  return failureStatuses[code] ?? 503;
+  return failureStatuses[code] ?? 503
 }
 
 export function ownerFailure(error: unknown) {
   if (!isOperationError(error)) {
     return {
-      code: "OPERATION_FAILED",
-      message:
-        "The operation could not be completed. Check the installation and try again.",
-    };
+      code: 'OPERATION_FAILED',
+      message: 'The operation could not be completed. Check the installation and try again.',
+    }
   }
+
   const retryAfterSeconds =
-    "retryAfterSeconds" in error &&
-    typeof error.retryAfterSeconds === "number" &&
+    'retryAfterSeconds' in error &&
+    typeof error.retryAfterSeconds === 'number' &&
     Number.isFinite(error.retryAfterSeconds) &&
     error.retryAfterSeconds > 0
       ? Math.ceil(error.retryAfterSeconds)
-      : undefined;
-  return { code: error.code, message: error.message, retryAfterSeconds };
+      : undefined
+
+  return { code: error.code, message: error.message, retryAfterSeconds }
 }

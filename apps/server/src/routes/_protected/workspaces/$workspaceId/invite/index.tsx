@@ -1,45 +1,36 @@
-import { assignableInvitationRoles } from "@patchbay/contracts";
-import { tryCatch } from "@patchbay/utils";
-import { useMutation } from "@tanstack/react-query";
-import { createFileRoute, Link, notFound } from "@tanstack/react-router";
-import { useState } from "react";
-import { WorkspaceInvitationForm } from "../../../../../components/forms/workspace-invitation-form";
-import {
-  PageContent,
-  PageFooter,
-  PageHeader,
-  PageTitle,
-} from "../../../../../components/page";
-import { Button } from "../../../../../components/ui/button";
-import {
-  Field,
-  FieldDescription,
-  FieldLabel,
-} from "../../../../../components/ui/field";
-import { Input } from "../../../../../components/ui/input";
-import type { ConnectionWorkspace } from "../../../../../lib/connection-workspace";
-import { mutationOptions } from "../../../../../mutations";
+import { assignableInvitationRoles } from '@patchbay/contracts'
+import { tryCatch } from '@patchbay/utils'
+import { useMutation } from '@tanstack/react-query'
+import { createFileRoute, Link, notFound } from '@tanstack/react-router'
+import { useState } from 'react'
+import { WorkspaceInvitationForm } from '../../../../../components/forms/workspace-invitation-form'
+import { PageContent, PageFooter, PageHeader, PageTitle } from '../../../../../components/page'
+import { Button } from '../../../../../components/ui/button'
+import { Field, FieldDescription, FieldLabel } from '../../../../../components/ui/field'
+import { Input } from '../../../../../components/ui/input'
+import type { ConnectionWorkspace } from '../../../../../lib/connection-workspace'
+import { mutationOptions } from '../../../../../mutations'
 
-export const Route = createFileRoute(
-  "/_protected/workspaces/$workspaceId/invite/",
-)({
+export const Route = createFileRoute('/_protected/workspaces/$workspaceId/invite/')({
   beforeLoad: ({ context }) => {
-    const { selectedWorkspace, personalId } = context;
+    const { selectedWorkspace, personalId } = context
     const roles =
-      selectedWorkspace.kind === "shared"
-        ? assignableInvitationRoles(selectedWorkspace.role)
-        : [];
+      selectedWorkspace.kind === 'shared' ? assignableInvitationRoles(selectedWorkspace.role) : []
+
     if (roles.length === 0) {
-      throw notFound();
+      throw notFound()
     }
-    const scope = { personalId, workspaceId: selectedWorkspace.id };
-    return { inviterWorkspace: selectedWorkspace, roles, scope };
+
+    const scope = { personalId, workspaceId: selectedWorkspace.id }
+
+    return { inviterWorkspace: selectedWorkspace, roles, scope }
   },
   component: InviteMember,
-});
+})
 
 function InviteMember() {
-  const { inviterWorkspace, roles, scope } = Route.useRouteContext();
+  const { inviterWorkspace, roles, scope } = Route.useRouteContext()
+
   return (
     <InvitationEditor
       key={`${scope.personalId}:${scope.workspaceId}`}
@@ -47,7 +38,7 @@ function InviteMember() {
       roles={roles}
       scope={scope}
     />
-  );
+  )
 }
 
 function InvitationEditor({
@@ -55,14 +46,13 @@ function InvitationEditor({
   roles,
   scope,
 }: {
-  workspace: ReturnType<typeof Route.useRouteContext>["inviterWorkspace"];
-  roles: ReturnType<typeof Route.useRouteContext>["roles"];
-  scope: ConnectionWorkspace;
+  workspace: ReturnType<typeof Route.useRouteContext>['inviterWorkspace']
+  roles: ReturnType<typeof Route.useRouteContext>['roles']
+  scope: ConnectionWorkspace
 }) {
-  const issueInvitationMutation = useMutation(
-    mutationOptions.invitations.issue(scope),
-  );
-  const issued = issueInvitationMutation.data;
+  const issueInvitationMutation = useMutation(mutationOptions.invitations.issue(scope))
+  const issued = issueInvitationMutation.data
+
   return (
     <main>
       <PageContent>
@@ -96,28 +86,22 @@ function InvitationEditor({
               form="workspace-invitation"
               disabled={issueInvitationMutation.isPending}
             >
-              {issueInvitationMutation.isPending
-                ? "Creating…"
-                : "Create invitation"}
+              {issueInvitationMutation.isPending ? 'Creating…' : 'Create invitation'}
             </Button>
           )}
         </PageFooter>
       </PageContent>
     </main>
-  );
+  )
 }
 
 function InvitationLink({ url }: { url: string }) {
-  const [copyStatus, setCopyStatus] = useState("");
+  const [copyStatus, setCopyStatus] = useState('')
+
   return (
     <Field>
       <FieldLabel htmlFor="invitation-link">Invitation link</FieldLabel>
-      <Input
-        id="invitation-link"
-        value={url}
-        readOnly
-        aria-describedby="invitation-link-help"
-      />
+      <Input id="invitation-link" value={url} readOnly aria-describedby="invitation-link-help" />
       <FieldDescription id="invitation-link-help">
         Share this link with the recipient. It expires in 7 days.
       </FieldDescription>
@@ -125,14 +109,10 @@ function InvitationLink({ url }: { url: string }) {
         variant="outline"
         className="self-start"
         onClick={async () => {
-          const [error] = await tryCatch(() =>
-            navigator.clipboard.writeText(url),
-          );
+          const [error] = await tryCatch(() => navigator.clipboard.writeText(url))
           setCopyStatus(
-            error
-              ? "Select and copy the invitation link above."
-              : "Invitation link copied.",
-          );
+            error ? 'Select and copy the invitation link above.' : 'Invitation link copied.',
+          )
         }}
       >
         Copy invitation link
@@ -141,5 +121,5 @@ function InvitationLink({ url }: { url: string }) {
         {copyStatus}
       </p>
     </Field>
-  );
+  )
 }

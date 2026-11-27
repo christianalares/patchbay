@@ -1,10 +1,10 @@
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import {
   exchangeAuthorization,
   registerClient,
   startAuthorization,
   validateAuthorizationResponseIssuer,
-} from "@modelcontextprotocol/client";
+} from '@modelcontextprotocol/client'
 import {
   canAutomaticallyConfigureOAuth,
   catalogOAuthPublicSetup,
@@ -18,30 +18,24 @@ import {
   upstreamOAuthGuidanceInputSchema,
   upstreamOAuthSetupSchema,
   upstreamOAuthStartSchema,
-} from "@patchbay/contracts";
-import { OperationError, tryCatch } from "@patchbay/utils";
-import { and, eq, lt } from "drizzle-orm";
-import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
-import { z } from "zod";
-import type { BackupFence } from "./backup-fence.js";
-import { assertCatalogOAuthSetup } from "./catalog-oauth.js";
+} from '@patchbay/contracts'
+import { OperationError, tryCatch } from '@patchbay/utils'
+import { and, eq, lt } from 'drizzle-orm'
+import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
+import { z } from 'zod'
+import type { BackupFence } from './backup-fence.js'
+import { assertCatalogOAuthSetup } from './catalog-oauth.js'
 import {
   assertConnectionAuthority,
   type ConnectionAuthority,
   connectionWorkspaceFilter,
   connectionWorkspaceId,
   type WorkspaceConnectionAuthority,
-} from "./connection-authority.js";
-import type { createConsumerCoordinator } from "./consumer-coordinator.js";
-import {
-  upstreamOAuthCallback as callback,
-  compileOAuthGuidance,
-} from "./oauth-guidance.js";
-import type { OwnerAuthority } from "./owner.js";
-import {
-  restoreConnectionGate,
-  restoredConnectionVerified,
-} from "./restore-repairs.js";
+} from './connection-authority.js'
+import type { createConsumerCoordinator } from './consumer-coordinator.js'
+import { upstreamOAuthCallback as callback, compileOAuthGuidance } from './oauth-guidance.js'
+import type { OwnerAuthority } from './owner.js'
+import { restoreConnectionGate, restoredConnectionVerified } from './restore-repairs.js'
 import {
   connection,
   connectionCatalog,
@@ -50,12 +44,12 @@ import {
   upstreamOAuthApp,
   upstreamOAuthAttempt,
   upstreamOAuthSetup,
-} from "./schema.js";
+} from './schema.js'
 import {
   workspaceConnectionIsPaused,
   workspaceCredentialProvenance,
-} from "./shared-connection-credentials.js";
-import { createUpstreamOAuthCredentials } from "./upstream-oauth-credentials.js";
+} from './shared-connection-credentials.js'
+import { createUpstreamOAuthCredentials } from './upstream-oauth-credentials.js'
 import {
   assertUpstreamOAuthOrigin,
   checkedGrant,
@@ -68,47 +62,43 @@ import {
   oauthInput,
   preparedSetupSchema,
   validateOAuthEndpoints,
-} from "./upstream-oauth-profile.js";
-import {
-  type OAuthSecretBinding,
-  upstreamOAuthSecretStore,
-} from "./upstream-oauth-secret.js";
+} from './upstream-oauth-profile.js'
+import { type OAuthSecretBinding, upstreamOAuthSecretStore } from './upstream-oauth-secret.js'
 
-import { oauthTokenFetch } from "./upstream-oauth-token.js";
+import { oauthTokenFetch } from './upstream-oauth-token.js'
 import {
   assertWorkspaceConnectionNetwork,
   assertWorkspaceOAuthNetwork,
-} from "./workspace-connection-network.js";
+} from './workspace-connection-network.js'
 
 export type UpstreamOwnerAuthority = OwnerAuthority & {
   browser: {
-    ownerId: string;
-    generation: number;
-    sessionId: string;
-    epoch: string;
-  };
-};
-type UpstreamConnectionAuthority =
-  | UpstreamOwnerAuthority
-  | WorkspaceConnectionAuthority;
+    ownerId: string
+    generation: number
+    sessionId: string
+    epoch: string
+  }
+}
+type UpstreamConnectionAuthority = UpstreamOwnerAuthority | WorkspaceConnectionAuthority
 
 function browserBinding(authority: UpstreamConnectionAuthority) {
-  if ("workspaceId" in authority) {
+  if ('workspaceId' in authority) {
     // The attempt's Workspace ID distinguishes this User binding from legacy Owner proofs.
     return {
       ownerId: authority.userId,
       generation: 0,
       sessionId: authority.sessionId,
       epoch: authority.epoch,
-    };
+    }
   }
-  return authority.browser;
+
+  return authority.browser
 }
 
 const attemptPayloadSchema = z.object({
   prepared: preparedSetupSchema,
   codeVerifier: z.string(),
-});
+})
 export function createUpstreamOAuthService(
   db: BetterSQLite3Database,
   key: Buffer,
@@ -117,11 +107,11 @@ export function createUpstreamOAuthService(
   development = false,
   work: BackupFence,
 ) {
-  const shutdown = new AbortController();
+  const shutdown = new AbortController()
   const budget = () => {
-    return AbortSignal.any([shutdown.signal, AbortSignal.timeout(10_000)]);
-  };
-  const secrets = upstreamOAuthSecretStore(key, installationId);
+    return AbortSignal.any([shutdown.signal, AbortSignal.timeout(10_000)])
+  }
+  const secrets = upstreamOAuthSecretStore(key, installationId)
   const credentials = createUpstreamOAuthCredentials(
     db,
     key,
@@ -130,74 +120,68 @@ export function createUpstreamOAuthService(
     development,
     shutdown.signal,
     work,
-  );
-  function selected(
-    authority: ConnectionAuthority,
-    id: string,
-    revision?: number,
-  ) {
+  )
+  function selected(authority: ConnectionAuthority, id: string, revision?: number) {
     const saved = db
       .select()
       .from(connection)
       .where(
-        and(
-          eq(connection.id, id),
-          connectionWorkspaceFilter(connectionWorkspaceId(authority)),
-        ),
+        and(eq(connection.id, id), connectionWorkspaceFilter(connectionWorkspaceId(authority))),
       )
-      .get();
+      .get()
+
     if (
-      saved?.credentialType !== "oauth" ||
+      saved?.credentialType !== 'oauth' ||
       (revision !== undefined && saved.revision !== revision)
     ) {
-      throw new OperationError(
-        "CONNECTION_CHANGED",
-        "Refresh this OAuth Connection and try again.",
-      );
+      throw new OperationError('CONNECTION_CHANGED', 'Refresh this OAuth Connection and try again.')
     }
-    return saved;
+
+    return saved
   }
   function binding(
     saved: Pick<
       typeof upstreamOAuthSetup.$inferSelect,
-      "connectionId" | "issuer" | "appId" | "resource" | "generation"
+      'connectionId' | 'issuer' | 'appId' | 'resource' | 'generation'
     >,
   ): OAuthSecretBinding {
-    return { ...saved, generation: saved.generation };
+    return { ...saved, generation: saved.generation }
   }
-  function attemptBinding(
-    saved: typeof upstreamOAuthAttempt.$inferSelect,
-  ): OAuthSecretBinding {
-    return { ...saved, generation: saved.setupGeneration };
+  function attemptBinding(saved: typeof upstreamOAuthAttempt.$inferSelect): OAuthSecretBinding {
+    return { ...saved, generation: saved.setupGeneration }
   }
   function setupRow(id: string) {
     const row = db
       .select()
       .from(upstreamOAuthSetup)
       .where(eq(upstreamOAuthSetup.connectionId, id))
-      .get();
+      .get()
+
     if (!row) {
       throw new OperationError(
-        "UPSTREAM_OAUTH_SETUP_REQUIRED",
-        "Configure the OAuth app and its exact approved endpoints before authorizing this Connection.",
-      );
+        'UPSTREAM_OAUTH_SETUP_REQUIRED',
+        'Configure the OAuth app and its exact approved endpoints before authorizing this Connection.',
+      )
     }
-    return row;
+
+    return row
   }
   function configured(id: string) {
-    const row = setupRow(id);
+    const row = setupRow(id)
     const prepared = preparedSetupSchema.parse(
-      secrets.decrypt("setup", binding(row), row.encrypted),
-    );
+      secrets.decrypt('setup', binding(row), row.encrypted),
+    )
+
     if (
       prepared.setup.issuer !== row.issuer ||
       prepared.setup.appId !== row.appId ||
-      (prepared.resource ?? "") !== row.resource ||
+      (prepared.resource ?? '') !== row.resource ||
       prepared.client.issuer !== row.issuer
     ) {
-      throw oauthInput();
+      throw oauthInput()
     }
-    return { row, prepared };
+
+    return { row, prepared }
   }
   function attemptConnection(
     authority: UpstreamConnectionAuthority,
@@ -208,28 +192,26 @@ export function createUpstreamOAuthService(
         .select()
         .from(connectionUpdate)
         .where(eq(connectionUpdate.id, saved.catalogUpdateId))
-        .get();
+        .get()
       const current = db
         .select()
         .from(connection)
-        .where(
-          and(
-            eq(connection.id, saved.connectionId),
-            connectionWorkspaceFilter(null),
-          ),
-        )
-        .get();
+        .where(and(eq(connection.id, saved.connectionId), connectionWorkspaceFilter(null)))
+        .get()
+
       if (
         !update ||
         update.expiresAt <= Date.now() ||
         update.connectionRevision !== saved.connectionRevision ||
         current?.revision !== saved.connectionRevision
       ) {
-        throw callbackFailed();
+        throw callbackFailed()
       }
-      return current;
+
+      return current
     }
-    return selected(authority, saved.connectionId, saved.connectionRevision);
+
+    return selected(authority, saved.connectionId, saved.connectionRevision)
   }
   function currentAttempt(
     authority: UpstreamConnectionAuthority,
@@ -237,14 +219,15 @@ export function createUpstreamOAuthService(
     flowBindings: ReadonlyMap<string, readonly string[]>,
     status: string,
   ) {
-    assertConnectionAuthority(authority);
+    assertConnectionAuthority(authority)
     const saved = db
       .select()
       .from(upstreamOAuthAttempt)
       .where(eq(upstreamOAuthAttempt.id, id))
-      .get();
-    const browser = browserBinding(authority);
-    const proofs = flowBindings.get(id) ?? [];
+      .get()
+    const browser = browserBinding(authority)
+    const proofs = flowBindings.get(id) ?? []
+
     if (
       !saved ||
       saved.workspaceId !== connectionWorkspaceId(authority) ||
@@ -255,35 +238,34 @@ export function createUpstreamOAuthService(
       saved.sessionId !== browser.sessionId ||
       saved.authorityEpoch !== browser.epoch ||
       proofs.length !== 1 ||
-      digest(proofs[0] ?? "") !== saved.flowDigest ||
-      (!saved.catalogUpdateId &&
-        setupRow(saved.connectionId).generation !== saved.setupGeneration)
+      digest(proofs[0] ?? '') !== saved.flowDigest ||
+      (!saved.catalogUpdateId && setupRow(saved.connectionId).generation !== saved.setupGeneration)
     ) {
-      throw callbackFailed();
+      throw callbackFailed()
     }
-    const current = attemptConnection(authority, saved);
-    if (
-      saved.workspaceId &&
-      current.credentialGeneration !== saved.credentialGeneration
-    ) {
-      throw callbackFailed();
+
+    const current = attemptConnection(authority, saved)
+
+    if (saved.workspaceId && current.credentialGeneration !== saved.credentialGeneration) {
+      throw callbackFailed()
     }
-    assertWorkspaceConnectionNetwork(current.workspaceId, current);
-    return saved;
+
+    assertWorkspaceConnectionNetwork(current.workspaceId, current)
+
+    return saved
   }
   function preview(
     saved: typeof upstreamOAuthAttempt.$inferSelect,
     grant: z.infer<typeof grantSchema>,
   ) {
-    const scopes = grant.scopeEvidence;
+    const scopes = grant.scopeEvidence
+
     return {
-      ...(saved.catalogUpdateId
-        ? { catalogUpdateId: saved.catalogUpdateId }
-        : {}),
+      ...(saved.catalogUpdateId ? { catalogUpdateId: saved.catalogUpdateId } : {}),
       attemptId: saved.id,
       connectionId: saved.connectionId,
       accountVerified: false as const,
-      account: "Unverified account" as const,
+      account: 'Unverified account' as const,
       resource: grant.prepared.resource ?? null,
       scopes,
       binding: {
@@ -293,98 +275,93 @@ export function createUpstreamOAuthService(
       requiredScopesMissing:
         scopes !== null &&
         grant.prepared.setup.scopes.some((scope) => {
-          return !scopes.includes(scope);
+          return !scopes.includes(scope)
         }),
       expiresAt: grant.expiresAt,
       refreshTokenAvailable: !!grant.tokens.refresh_token,
-    };
+    }
   }
   function installationSlackSetup(saved: typeof connection.$inferSelect) {
     const pin = db
       .select()
       .from(connectionCatalog)
       .where(eq(connectionCatalog.connectionId, saved.id))
-      .get()?.snapshot;
+      .get()?.snapshot
+
     if (
-      pin?.origin !== "bundled" ||
-      pin.providerId !== "slack" ||
-      pin.setupId !== "web-api" ||
-      saved.adapter !== "openapi" ||
-      saved.endpoint !== "https://slack.com/api"
+      pin?.origin !== 'bundled' ||
+      pin.providerId !== 'slack' ||
+      pin.setupId !== 'web-api' ||
+      saved.adapter !== 'openapi' ||
+      saved.endpoint !== 'https://slack.com/api'
     ) {
-      return null;
+      return null
     }
-    const alternative = pin.definition.setups.find(
-      (entry) => entry.id === pin.setupId,
-    );
-    const setup = alternative ? catalogOAuthPublicSetup(alternative) : null;
-    return setup?.tokenResponseProfile === "slack-user-rfc" &&
-      setup.clientAuthMethod === "none"
+
+    const alternative = pin.definition.setups.find((entry) => entry.id === pin.setupId)
+    const setup = alternative ? catalogOAuthPublicSetup(alternative) : null
+
+    return setup?.tokenResponseProfile === 'slack-user-rfc' && setup.clientAuthMethod === 'none'
       ? setup
-      : null;
+      : null
   }
   function appRegistration(authority: OwnerAuthority) {
-    authority.assert();
+    authority.assert()
     const row = db
       .select()
       .from(upstreamOAuthApp)
-      .where(eq(upstreamOAuthApp.appId, "slack-web-api"))
-      .get();
+      .where(eq(upstreamOAuthApp.appId, 'slack-web-api'))
+      .get()
+
     return row
       ? slackAppRegistrationSchema.parse({
           clientId: row.clientId,
           revision: row.revision,
         })
-      : null;
+      : null
   }
-  function assertAppRevision(
-    authority: OwnerAuthority,
-    revision: number | undefined,
-  ) {
+  function assertAppRevision(authority: OwnerAuthority, revision: number | undefined) {
     if (appRegistration(authority)?.revision !== revision) {
       throw new OperationError(
-        "CONNECTION_CHANGED",
-        "The installation Slack app changed. Refresh before authorizing this Connection.",
-      );
+        'CONNECTION_CHANGED',
+        'The installation Slack app changed. Refresh before authorizing this Connection.',
+      )
     }
   }
   function status(authority: ConnectionAuthority, id: string, origin: string) {
-    assertConnectionAuthority(authority);
-    const saved = selected(authority, id);
-    const installationAppSupported =
-      !saved.workspaceId && !!installationSlackSetup(saved);
+    assertConnectionAuthority(authority)
+    const saved = selected(authority, id)
+    const installationAppSupported = !saved.workspaceId && !!installationSlackSetup(saved)
     const registration =
-      installationAppSupported && "assert" in authority
-        ? appRegistration(authority)
-        : null;
+      installationAppSupported && 'assert' in authority ? appRegistration(authority) : null
     const row = db
       .select()
       .from(upstreamOAuthSetup)
       .where(eq(upstreamOAuthSetup.connectionId, id))
-      .get();
+      .get()
+
     if (!row) {
       const pin = db
         .select()
         .from(connectionCatalog)
         .where(eq(connectionCatalog.connectionId, id))
-        .get()?.snapshot;
-      const alternative = pin?.definition.setups.find(
-        (entry) => entry.id === pin.setupId,
-      );
+        .get()?.snapshot
+      const alternative = pin?.definition.setups.find((entry) => entry.id === pin.setupId)
+
       return {
         installationAppSupported,
         appRegistration: registration,
-        suggestedSetup: alternative
-          ? catalogOAuthPublicSetup(alternative)
-          : null,
+        suggestedSetup: alternative ? catalogOAuthPublicSetup(alternative) : null,
         connectionId: id,
         revision: saved.revision,
         configured: false as const,
         authorizationPage: authorizationPage(origin, id, saved.workspaceId),
-      };
+      }
     }
-    const { prepared } = configured(id);
-    const { clientSecret: _secret, ...setup } = prepared.setup;
+
+    const { prepared } = configured(id)
+    const { clientSecret: _secret, ...setup } = prepared.setup
+
     return {
       connectionId: id,
       revision: saved.revision,
@@ -397,12 +374,12 @@ export function createUpstreamOAuthService(
       callback: callback(origin, row.issuer, row.appId, saved.workspaceId),
       status: saved.credentialStatus,
       accountVerified: false as const,
-      account: "Unverified account",
+      account: 'Unverified account',
       coupling:
-        "The provider may share app/account grants. Local disconnect does not revoke provider access.",
+        'The provider may share app/account grants. Local disconnect does not revoke provider access.',
       requiredScopes: setup.scopes,
       grant: credentials.profile(saved),
-    };
+    }
   }
   async function prepareConfiguration(
     saved: typeof connection.$inferSelect,
@@ -412,156 +389,155 @@ export function createUpstreamOAuthService(
     assertCurrent: () => void,
     catalogUpdate = false,
   ) {
-    assertUpstreamOAuthOrigin(origin);
-    assertWorkspaceConnectionNetwork(saved.workspaceId, saved);
-    assertWorkspaceOAuthNetwork(saved.workspaceId, setup);
-    restoreConnectionGate(db, saved.id, "consent");
-    const id = saved.id;
+    assertUpstreamOAuthOrigin(origin)
+    assertWorkspaceConnectionNetwork(saved.workspaceId, saved)
+    assertWorkspaceOAuthNetwork(saved.workspaceId, setup)
+    restoreConnectionGate(db, saved.id, 'consent')
+    const id = saved.id
     const catalogPin = db
       .select()
       .from(connectionCatalog)
       .where(eq(connectionCatalog.connectionId, id))
-      .get()?.snapshot;
+      .get()?.snapshot
     const catalogAlternative = catalogPin?.definition.setups.find(
       (alternative) => alternative.id === catalogPin.setupId,
-    );
+    )
     if (catalogAlternative && !catalogUpdate) {
-      if (catalogAlternative.authentication.type !== "oauth-code") {
-        throw oauthInput();
+      if (catalogAlternative.authentication.type !== 'oauth-code') {
+        throw oauthInput()
       }
-      assertCatalogOAuthSetup(catalogAlternative.authentication.setup, setup);
+
+      assertCatalogOAuthSetup(catalogAlternative.authentication.setup, setup)
       setup.guidance = {
         ...catalogAlternative.guidance,
         alternativeId: catalogAlternative.id,
-      };
+      }
     }
 
-    const signal = budget();
-    await validateOAuthEndpoints(setup, dev, signal);
-    let metadata: z.infer<typeof metadataSchema>;
+    const signal = budget()
+    await validateOAuthEndpoints(setup, dev, signal)
+    let metadata: z.infer<typeof metadataSchema>
     if (setup.metadataEndpoint) {
       const response = await oauthFetch(
         setup.metadataEndpoint,
         dev,
-        "metadata",
+        'metadata',
         signal,
         assertCurrent,
-      )(setup.metadataEndpoint.url, { method: "GET" });
+      )(setup.metadataEndpoint.url, { method: 'GET' })
+
       if (!response.ok) {
-        throw oauthInput();
+        throw oauthInput()
       }
-      const value: unknown = await response.json();
-      metadata = metadataSchema.parse(value);
-    } else if (saved.adapter === "openapi" && setup.pkceS256) {
+
+      const value: unknown = await response.json()
+      metadata = metadataSchema.parse(value)
+    } else if (saved.adapter === 'openapi' && setup.pkceS256) {
       metadata = {
         issuer: setup.issuer,
         authorization_endpoint: setup.authorizationEndpoint.url,
         token_endpoint: setup.tokenEndpoint.url,
-        response_types_supported: ["code"],
-        code_challenge_methods_supported: ["S256"],
+        response_types_supported: ['code'],
+        code_challenge_methods_supported: ['S256'],
         token_endpoint_auth_methods_supported: [setup.clientAuthMethod],
-        authorization_response_iss_parameter_supported:
-          setup.issuerResponseParameterSupported,
-      };
+        authorization_response_iss_parameter_supported: setup.issuerResponseParameterSupported,
+      }
     } else {
-      throw oauthInput();
+      throw oauthInput()
     }
+
     if (
       metadata.issuer !== setup.issuer ||
       metadata.authorization_endpoint !== setup.authorizationEndpoint.url ||
       metadata.token_endpoint !== setup.tokenEndpoint.url ||
-      !metadata.response_types_supported.includes("code") ||
-      !metadata.code_challenge_methods_supported.includes("S256") ||
-      !metadata.token_endpoint_auth_methods_supported.includes(
-        setup.clientAuthMethod,
-      )
+      !metadata.response_types_supported.includes('code') ||
+      !metadata.code_challenge_methods_supported.includes('S256') ||
+      !metadata.token_endpoint_auth_methods_supported.includes(setup.clientAuthMethod)
     ) {
-      throw oauthInput();
+      throw oauthInput()
     }
+
     const resource =
-      saved.adapter === "remote-mcp"
+      saved.adapter === 'remote-mcp'
         ? mcpOAuthResource(saved.endpoint, setup.resource)
-        : setup.resource;
-    if (saved.adapter === "remote-mcp") {
+        : setup.resource
+    if (saved.adapter === 'remote-mcp') {
       if (!setup.resourceMetadataEndpoint) {
-        throw oauthInput();
+        throw oauthInput()
       }
+
       const response = await oauthFetch(
         setup.resourceMetadataEndpoint,
         dev,
-        "metadata",
+        'metadata',
         budget(),
         assertCurrent,
-      )(setup.resourceMetadataEndpoint.url, { method: "GET" });
+      )(setup.resourceMetadataEndpoint.url, { method: 'GET' })
+
       if (!response.ok) {
-        throw oauthInput();
+        throw oauthInput()
       }
-      const value: unknown = await response.json();
+
+      const value: unknown = await response.json()
       const protectedResource = z
         .object({
           resource: z.string(),
           authorization_servers: z.array(z.string()),
         })
-        .parse(value);
+        .parse(value)
+
       if (
         protectedResource.resource !== resource ||
         !protectedResource.authorization_servers.includes(setup.issuer)
       ) {
-        throw oauthInput();
+        throw oauthInput()
       }
     }
-    const redirect = callback(
-      origin,
-      setup.issuer,
-      setup.appId,
-      saved.workspaceId,
-    );
-    let client: z.infer<typeof clientSchema>;
-    if (setup.registration === "dynamic") {
+    const redirect = callback(origin, setup.issuer, setup.appId, saved.workspaceId)
+    let client: z.infer<typeof clientSchema>
+    if (setup.registration === 'dynamic') {
       if (
-        saved.adapter !== "remote-mcp" ||
+        saved.adapter !== 'remote-mcp' ||
         !setup.registrationEndpoint ||
         metadata.registration_endpoint !== setup.registrationEndpoint.url ||
         setup.clientSecret ||
         setup.clientId
       ) {
-        throw oauthInput();
+        throw oauthInput()
       }
+
       const result = await registerClient(setup.issuer, {
         metadata,
         clientMetadata: {
-          client_name: "Patchbay upstream Connection",
+          client_name: 'Patchbay upstream Connection',
           redirect_uris: [redirect],
-          grant_types: ["authorization_code", "refresh_token"],
-          response_types: ["code"],
+          grant_types: ['authorization_code', 'refresh_token'],
+          response_types: ['code'],
           token_endpoint_auth_method: setup.clientAuthMethod,
         },
-        scope: setup.scopes.join(" "),
-        fetchFn: oauthFetch(
-          setup.registrationEndpoint,
-          dev,
-          "oauth",
-          budget(),
-          assertCurrent,
-        ),
-      });
+        scope: setup.scopes.join(' '),
+        fetchFn: oauthFetch(setup.registrationEndpoint, dev, 'oauth', budget(), assertCurrent),
+      })
+
       if (result.token_endpoint_auth_method !== setup.clientAuthMethod) {
-        throw oauthInput();
+        throw oauthInput()
       }
-      client = clientSchema.parse({ ...result, issuer: setup.issuer });
+
+      client = clientSchema.parse({ ...result, issuer: setup.issuer })
     } else {
       if (
         !setup.clientId ||
-        (setup.clientAuthMethod !== "none" && !setup.clientSecret) ||
-        (setup.clientAuthMethod === "none" && setup.clientSecret)
+        (setup.clientAuthMethod !== 'none' && !setup.clientSecret) ||
+        (setup.clientAuthMethod === 'none' && setup.clientSecret)
       ) {
-        throw oauthInput();
+        throw oauthInput()
       }
+
       client = {
         client_id: setup.clientId,
         issuer: setup.issuer,
         ...(setup.clientSecret ? { client_secret: setup.clientSecret } : {}),
-      };
+      }
     }
     const prepared = {
       setup,
@@ -570,8 +546,9 @@ export function createUpstreamOAuthService(
       callback: redirect,
       origin,
       resource,
-    };
-    return prepared;
+    }
+
+    return prepared
   }
   async function saveConfiguration(
     authority: ConnectionAuthority,
@@ -582,52 +559,43 @@ export function createUpstreamOAuthService(
     dev: boolean,
     appRegistrationRevision?: number,
   ) {
-    const saved = selected(authority, id, revision);
+    const saved = selected(authority, id, revision)
     const assertCurrent = () => {
-      assertConnectionAuthority(authority);
-      selected(authority, id, revision);
-      if (appRegistrationRevision !== undefined && "assert" in authority) {
-        assertAppRevision(authority, appRegistrationRevision);
+      assertConnectionAuthority(authority)
+      selected(authority, id, revision)
+      if (appRegistrationRevision !== undefined && 'assert' in authority) {
+        assertAppRevision(authority, appRegistrationRevision)
       }
-    };
-    const prepared = await prepareConfiguration(
-      saved,
-      setup,
-      origin,
-      dev,
-      assertCurrent,
-    );
+    }
+    const prepared = await prepareConfiguration(saved, setup, origin, dev, assertCurrent)
+
     return coordinator.run(() => {
-      assertCurrent();
+      assertCurrent()
       const old = db
         .select()
         .from(upstreamOAuthSetup)
         .where(eq(upstreamOAuthSetup.connectionId, id))
-        .get();
+        .get()
       const row = {
         connectionId: id,
         generation: (old?.generation ?? 0) + 1,
         issuer: setup.issuer,
         appId: setup.appId,
-        resource: prepared.resource ?? "",
-      };
-      const encrypted = secrets.encrypt("setup", binding(row), prepared);
+        resource: prepared.resource ?? '',
+      }
+      const encrypted = secrets.encrypt('setup', binding(row), prepared)
       db.transaction(() => {
-        if (
-          !saved.workspaceId &&
-          installationSlackSetup(saved) &&
-          setup.clientId
-        ) {
+        if (!saved.workspaceId && installationSlackSetup(saved) && setup.clientId) {
           // First app setup becomes the installation default. A Connection override
           // never silently replaces an already saved default.
           db.insert(upstreamOAuthApp)
             .values({
-              appId: "slack-web-api",
+              appId: 'slack-web-api',
               clientId: setup.clientId,
               revision: 1,
             })
             .onConflictDoNothing()
-            .run();
+            .run()
         }
         db.insert(upstreamOAuthSetup)
           .values({ ...row, encrypted })
@@ -635,17 +603,16 @@ export function createUpstreamOAuthService(
             target: upstreamOAuthSetup.connectionId,
             set: { ...row, encrypted },
           })
-          .run();
-        db.delete(upstreamOAuthAttempt)
-          .where(eq(upstreamOAuthAttempt.connectionId, id))
-          .run();
+          .run()
+        db.delete(upstreamOAuthAttempt).where(eq(upstreamOAuthAttempt.connectionId, id)).run()
         db.update(connection)
           .set({ revision: revision + 1 })
           .where(eq(connection.id, id))
-          .run();
-      });
-      return status(authority, id, origin);
-    });
+          .run()
+      })
+
+      return status(authority, id, origin)
+    })
   }
   async function startPrepared(
     authority: UpstreamConnectionAuthority,
@@ -653,59 +620,53 @@ export function createUpstreamOAuthService(
     revision: number,
     row: Pick<
       typeof upstreamOAuthSetup.$inferSelect,
-      "issuer" | "appId" | "resource" | "generation" | "connectionId"
+      'issuer' | 'appId' | 'resource' | 'generation' | 'connectionId'
     >,
     prepared: typeof preparedSetupSchema._output,
     dev: boolean,
     assertCurrent: () => void,
     catalogUpdateId?: string,
   ) {
-    assertWorkspaceOAuthNetwork(
-      connectionWorkspaceId(authority),
-      prepared.setup,
-    );
-    await validateOAuthEndpoints(prepared.setup, dev, budget());
-    const state = randomBytes(32).toString("base64url");
-    const flow = randomBytes(32).toString("base64url");
+    assertWorkspaceOAuthNetwork(connectionWorkspaceId(authority), prepared.setup)
+    await validateOAuthEndpoints(prepared.setup, dev, budget())
+    const state = randomBytes(32).toString('base64url')
+    const flow = randomBytes(32).toString('base64url')
     const authorization = await startAuthorization(row.issuer, {
       metadata: prepared.metadata,
       clientInformation: prepared.client,
       redirectUrl: prepared.callback,
-      scope: prepared.setup.scopes.join(" "),
+      scope: prepared.setup.scopes.join(' '),
       state,
       ...(prepared.resource ? { resource: prepared.resource } : {}),
-    });
-    for (const [name, value] of Object.entries(
-      prepared.setup.authorizationParameters,
-    )) {
-      authorization.authorizationUrl.searchParams.set(name, value);
+    })
+    for (const [name, value] of Object.entries(prepared.setup.authorizationParameters)) {
+      authorization.authorizationUrl.searchParams.set(name, value)
     }
-    const attemptId = randomUUID();
-    const expiresAt = Date.now() + 600_000;
+    const attemptId = randomUUID()
+    const expiresAt = Date.now() + 600_000
+
     return coordinator.run(() => {
-      assertConnectionAuthority(authority);
-      assertCurrent();
+      assertConnectionAuthority(authority)
+      assertCurrent()
+
       if (!catalogUpdateId && setupRow(id).generation !== row.generation) {
-        throw callbackFailed();
+        throw callbackFailed()
       }
-      const browser = browserBinding(authority);
+
+      const browser = browserBinding(authority)
       const credentialGeneration =
-        "workspaceId" in authority
-          ? selected(authority, id, revision).credentialGeneration
-          : null;
+        'workspaceId' in authority ? selected(authority, id, revision).credentialGeneration : null
       db.transaction(() => {
-        db.delete(upstreamOAuthAttempt)
-          .where(lt(upstreamOAuthAttempt.expiresAt, Date.now()))
-          .run();
-        db.delete(upstreamOAuthAttempt)
-          .where(eq(upstreamOAuthAttempt.connectionId, id))
-          .run();
+        db.delete(upstreamOAuthAttempt).where(lt(upstreamOAuthAttempt.expiresAt, Date.now())).run()
+        db.delete(upstreamOAuthAttempt).where(eq(upstreamOAuthAttempt.connectionId, id)).run()
+
         if (db.select().from(upstreamOAuthAttempt).all().length >= 32) {
           throw new OperationError(
-            "UPSTREAM_OAUTH_BUSY",
-            "There are too many pending upstream authorizations. Finish or cancel an existing attempt.",
-          );
+            'UPSTREAM_OAUTH_BUSY',
+            'There are too many pending upstream authorizations. Finish or cancel an existing attempt.',
+          )
         }
+
         db.insert(upstreamOAuthAttempt)
           .values({
             id: attemptId,
@@ -724,17 +685,17 @@ export function createUpstreamOAuthService(
             authorityEpoch: browser.epoch,
             stateDigest: digest(state),
             flowDigest: digest(flow),
-            bindingId:
-              new URL(prepared.callback).pathname.split("/").at(-1) ?? "",
+            bindingId: new URL(prepared.callback).pathname.split('/').at(-1) ?? '',
             expiresAt,
-            status: "pending",
+            status: 'pending',
             encrypted: secrets.encrypt(`attempt:${attemptId}`, binding(row), {
               prepared,
               codeVerifier: authorization.codeVerifier,
             }),
           })
-          .run();
-      });
+          .run()
+      })
+
       return {
         receipt: {
           attemptId,
@@ -742,9 +703,10 @@ export function createUpstreamOAuthService(
           expiresAt,
         },
         flowProof: flow,
-      };
-    });
+      }
+    })
   }
+
   return {
     async stageUpdate(
       authority: UpstreamOwnerAuthority,
@@ -756,22 +718,15 @@ export function createUpstreamOAuthService(
       assertCurrent: () => void,
     ) {
       return work.run(async () => {
-        const prepared = await prepareConfiguration(
-          saved,
-          setup,
-          origin,
-          dev,
-          assertCurrent,
-          true,
-        );
-        assertCurrent();
+        const prepared = await prepareConfiguration(saved, setup, origin, dev, assertCurrent, true)
+        assertCurrent()
         const row = {
           connectionId: saved.id,
           generation: 0,
           issuer: setup.issuer,
           appId: setup.appId,
-          resource: prepared.resource ?? "",
-        };
+          resource: prepared.resource ?? '',
+        }
         const started = await startPrepared(
           authority,
           saved.id,
@@ -781,15 +736,16 @@ export function createUpstreamOAuthService(
           dev,
           assertCurrent,
           updateId,
-        );
+        )
+
         return {
           ...started,
           publicSetup: {
             ...publicOAuthSetup(prepared.setup),
             clientId: prepared.client.client_id,
           },
-        };
-      });
+        }
+      })
     },
     async stagedUpdate(
       authority: UpstreamOwnerAuthority,
@@ -799,41 +755,29 @@ export function createUpstreamOAuthService(
       candidate: typeof connection.$inferSelect,
     ) {
       return work.run(async () => {
-        const row = currentAttempt(
-          authority,
-          attemptId,
-          flowBindings,
-          "staged",
-        );
-        if (
-          row.catalogUpdateId !== updateId ||
-          row.connectionId !== candidate.id
-        ) {
-          throw callbackFailed();
+        const row = currentAttempt(authority, attemptId, flowBindings, 'staged')
+
+        if (row.catalogUpdateId !== updateId || row.connectionId !== candidate.id) {
+          throw callbackFailed()
         }
+
         const grant = grantSchema.parse(
-          secrets.decrypt(
-            `staged:${row.id}`,
-            attemptBinding(row),
-            row.encrypted,
-          ),
-        );
+          secrets.decrypt(`staged:${row.id}`, attemptBinding(row), row.encrypted),
+        )
+
         if (preview(row, grant).requiredScopesMissing) {
           throw new OperationError(
-            "UPSTREAM_OAUTH_SCOPES_MISSING",
-            "Required scopes are missing. Cancel and authorize again; the old grant remains applied.",
-          );
+            'UPSTREAM_OAUTH_SCOPES_MISSING',
+            'Required scopes are missing. Cancel and authorize again; the old grant remains applied.',
+          )
         }
-        await validateOAuthEndpoints(
-          grant.prepared.setup,
-          development,
-          budget(),
-        );
-        currentAttempt(authority, attemptId, flowBindings, "staged");
-        const generation = candidate.credentialGeneration + 1;
+
+        await validateOAuthEndpoints(grant.prepared.setup, development, budget())
+        currentAttempt(authority, attemptId, flowBindings, 'staged')
+        const generation = candidate.credentialGeneration + 1
         const credential = {
           encryptedCredential: secrets.encrypt(
-            "grant",
+            'grant',
             {
               connectionId: candidate.id,
               issuer: row.issuer,
@@ -843,7 +787,7 @@ export function createUpstreamOAuthService(
             },
             grant,
           ),
-          credentialStatus: "ready",
+          credentialStatus: 'ready',
           oauthBinding: {
             issuer: row.issuer,
             appId: row.appId,
@@ -852,36 +796,32 @@ export function createUpstreamOAuthService(
           oauthRefreshPending: false,
           credentialGeneration: generation,
           credentialRevision: candidate.credentialRevision + 1,
-        };
+        }
         const previous = db
           .select()
           .from(upstreamOAuthSetup)
           .where(eq(upstreamOAuthSetup.connectionId, candidate.id))
-          .get();
+          .get()
         const setup = {
           connectionId: candidate.id,
           generation: (previous?.generation ?? 0) + 1,
           issuer: row.issuer,
           appId: row.appId,
           resource: row.resource,
-        };
-        const encryptedSetup = secrets.encrypt(
-          "setup",
-          binding(setup),
-          grant.prepared,
-        );
+        }
+        const encryptedSetup = secrets.encrypt('setup', binding(setup), grant.prepared)
+
         return {
           credential,
           secret: grant.tokens.access_token,
           profile: {
             issuer: row.issuer,
-            authorizationEndpoint:
-              grant.prepared.setup.authorizationEndpoint.url,
+            authorizationEndpoint: grant.prepared.setup.authorizationEndpoint.url,
             tokenEndpoint: grant.prepared.setup.tokenEndpoint.url,
             scopes: grant.scopeEvidence ?? grant.prepared.setup.scopes,
           },
           assertCurrent: () => {
-            currentAttempt(authority, attemptId, flowBindings, "staged");
+            currentAttempt(authority, attemptId, flowBindings, 'staged')
           },
           publish: () => {
             db.insert(upstreamOAuthSetup)
@@ -896,38 +836,42 @@ export function createUpstreamOAuthService(
                   encrypted: encryptedSetup,
                 },
               })
-              .run();
+              .run()
           },
-        };
-      });
+        }
+      })
     },
     stop() {
-      shutdown.abort();
+      shutdown.abort()
     },
     status,
     appRegistration,
     async saveAppRegistration(authority: OwnerAuthority, input: unknown) {
       return work.run(async () => {
-        authority.assert();
-        const parsed = slackAppRegistrationWriteSchema.safeParse(input);
+        authority.assert()
+        const parsed = slackAppRegistrationWriteSchema.safeParse(input)
+
         if (!parsed.success) {
           throw new OperationError(
-            "INPUT_INVALID",
-            "Enter a valid Slack client ID and the reviewed app revision.",
-          );
+            'INPUT_INVALID',
+            'Enter a valid Slack client ID and the reviewed app revision.',
+          )
         }
+
         return coordinator.run(() => {
-          authority.assert();
-          const current = appRegistration(authority);
+          authority.assert()
+          const current = appRegistration(authority)
+
           if ((current?.revision ?? 0) !== parsed.data.revision) {
             throw new OperationError(
-              "CONNECTION_CHANGED",
-              "The Slack app changed. Refresh before saving again.",
-            );
+              'CONNECTION_CHANGED',
+              'The Slack app changed. Refresh before saving again.',
+            )
           }
+
           db.insert(upstreamOAuthApp)
             .values({
-              appId: "slack-web-api",
+              appId: 'slack-web-api',
               clientId: parsed.data.clientId,
               revision: parsed.data.revision + 1,
             })
@@ -938,43 +882,40 @@ export function createUpstreamOAuthService(
                 revision: parsed.data.revision + 1,
               },
             })
-            .run();
+            .run()
+
           return slackAppRegistrationSchema.parse({
             clientId: parsed.data.clientId,
             revision: parsed.data.revision + 1,
-          });
-        });
-      });
+          })
+        })
+      })
     },
     guidance(authority: ConnectionAuthority, id: string, origin: string) {
-      assertConnectionAuthority(authority);
-      const saved = selected(authority, id);
-      const active = credentials.publicSetup(saved);
+      assertConnectionAuthority(authority)
+      const saved = selected(authority, id)
+      const active = credentials.publicSetup(saved)
       const row = db
         .select()
         .from(upstreamOAuthSetup)
         .where(eq(upstreamOAuthSetup.connectionId, id))
-        .get();
+        .get()
       const pending = db
         .select()
         .from(upstreamOAuthAttempt)
         .where(eq(upstreamOAuthAttempt.connectionId, id))
-        .get();
-      const prepared = row ? configured(id).prepared : null;
+        .get()
+      const prepared = row ? configured(id).prepared : null
       const pin = db
         .select()
         .from(connectionCatalog)
         .where(eq(connectionCatalog.connectionId, id))
-        .get()?.snapshot;
-      const catalogSetup = pin?.definition.setups.find(
-        (setup) => setup.id === pin.setupId,
-      );
-      const catalogPublicSetup = catalogSetup
-        ? catalogOAuthPublicSetup(catalogSetup)
-        : null;
+        .get()?.snapshot
+      const catalogSetup = pin?.definition.setups.find((setup) => setup.id === pin.setupId)
+      const catalogPublicSetup = catalogSetup ? catalogOAuthPublicSetup(catalogSetup) : null
       const appliedGuidance = catalogSetup
         ? { ...catalogSetup.guidance, alternativeId: catalogSetup.id }
-        : undefined;
+        : undefined
       const provenance = pin
         ? {
             origin: pin.origin,
@@ -982,12 +923,10 @@ export function createUpstreamOAuthService(
             revision: pin.revision,
             digest: pin.digest,
           }
-        : undefined;
+        : undefined
 
       return {
-        state: prepared
-          ? ("configured" as const)
-          : ("missing-app-details" as const),
+        state: prepared ? ('configured' as const) : ('missing-app-details' as const),
         applied: active
           ? compileOAuthGuidance({
               ...(provenance ? { provenance } : {}),
@@ -1000,13 +939,13 @@ export function createUpstreamOAuthService(
               connectionId: id,
               workspaceId: saved.workspaceId,
               origin,
-              mode: "applied",
+              mode: 'applied',
               state:
                 active.origin !== origin
-                  ? "origin-repair"
-                  : saved.credentialStatus === "ready"
-                    ? "connected"
-                    : "reconnect-required",
+                  ? 'origin-repair'
+                  : saved.credentialStatus === 'ready'
+                    ? 'connected'
+                    : 'reconnect-required',
             })
           : null,
         saved: prepared
@@ -1023,15 +962,15 @@ export function createUpstreamOAuthService(
               connectionId: id,
               workspaceId: saved.workspaceId,
               origin,
-              mode: "saved-setup",
+              mode: 'saved-setup',
               state:
                 prepared.origin !== origin
-                  ? "origin-repair"
+                  ? 'origin-repair'
                   : pending &&
                       pending.expiresAt > Date.now() &&
-                      ["pending", "staged"].includes(pending.status)
-                    ? "authorization-pending"
-                    : "authorization-needed",
+                      ['pending', 'staged'].includes(pending.status)
+                    ? 'authorization-pending'
+                    : 'authorization-needed',
             })
           : catalogPublicSetup
             ? compileOAuthGuidance({
@@ -1040,12 +979,12 @@ export function createUpstreamOAuthService(
                 connectionId: id,
                 workspaceId: saved.workspaceId,
                 origin,
-                mode: "draft-preview",
-                state: "registration-needed",
+                mode: 'draft-preview',
+                state: 'registration-needed',
                 ...(provenance ? { provenance } : {}),
               })
             : null,
-      };
+      }
     },
     async previewGuidance(
       authority: ConnectionAuthority,
@@ -1054,36 +993,40 @@ export function createUpstreamOAuthService(
       input: unknown,
     ) {
       return work.run(async () => {
-        assertConnectionAuthority(authority);
-        assertUpstreamOAuthOrigin(origin);
-        const parsed = upstreamOAuthGuidanceInputSchema.safeParse(input);
+        assertConnectionAuthority(authority)
+        assertUpstreamOAuthOrigin(origin)
+        const parsed = upstreamOAuthGuidanceInputSchema.safeParse(input)
+
         if (!parsed.success) {
-          throw oauthInput();
+          throw oauthInput()
         }
-        const { id, revision, setup } = parsed.data;
-        const saved = selected(authority, id, revision);
-        restoreConnectionGate(db, id, "consent");
-        const complete = upstreamOAuthSetupSchema.parse(setup);
-        assertWorkspaceConnectionNetwork(saved.workspaceId, saved);
-        assertWorkspaceOAuthNetwork(saved.workspaceId, complete);
-        await validateOAuthEndpoints(complete, dev, budget());
-        assertConnectionAuthority(authority);
-        selected(authority, id, revision);
+
+        const { id, revision, setup } = parsed.data
+        const saved = selected(authority, id, revision)
+        restoreConnectionGate(db, id, 'consent')
+        const complete = upstreamOAuthSetupSchema.parse(setup)
+        assertWorkspaceConnectionNetwork(saved.workspaceId, saved)
+        assertWorkspaceOAuthNetwork(saved.workspaceId, complete)
+        await validateOAuthEndpoints(complete, dev, budget())
+        assertConnectionAuthority(authority)
+        selected(authority, id, revision)
+
         if (
-          (saved.adapter === "remote-mcp" && !setup.resourceMetadataEndpoint) ||
-          (setup.registration === "dynamic" &&
-            (saved.adapter !== "remote-mcp" ||
+          (saved.adapter === 'remote-mcp' && !setup.resourceMetadataEndpoint) ||
+          (setup.registration === 'dynamic' &&
+            (saved.adapter !== 'remote-mcp' ||
               !setup.metadataEndpoint ||
               !setup.registrationEndpoint ||
               setup.clientId))
         ) {
-          throw oauthInput();
+          throw oauthInput()
         }
+
         return compileOAuthGuidance({
           setup: {
             ...setup,
             resource:
-              saved.adapter === "remote-mcp"
+              saved.adapter === 'remote-mcp'
                 ? mcpOAuthResource(saved.endpoint, setup.resource)
                 : setup.resource,
           },
@@ -1091,32 +1034,30 @@ export function createUpstreamOAuthService(
           connectionId: id,
           workspaceId: saved.workspaceId,
           origin,
-          mode: "draft-preview",
+          mode: 'draft-preview',
           state:
-            setup.registration === "dynamic"
-              ? "registration-available"
+            setup.registration === 'dynamic'
+              ? 'registration-available'
               : setup.clientId
-                ? "authorization-needed"
-                : "registration-needed",
-        });
-      });
+                ? 'authorization-needed'
+                : 'registration-needed',
+        })
+      })
     },
-    async configure(
-      authority: ConnectionAuthority,
-      origin: string,
-      dev: boolean,
-      input: unknown,
-    ) {
+    async configure(authority: ConnectionAuthority, origin: string, dev: boolean, input: unknown) {
       return work.run(async () => {
-        assertConnectionAuthority(authority);
-        assertUpstreamOAuthOrigin(origin);
-        const parsed = upstreamOAuthConfigureSchema.safeParse(input);
+        assertConnectionAuthority(authority)
+        assertUpstreamOAuthOrigin(origin)
+        const parsed = upstreamOAuthConfigureSchema.safeParse(input)
+
         if (!parsed.success) {
-          throw oauthInput();
+          throw oauthInput()
         }
-        const { id, revision, setup } = parsed.data;
-        return saveConfiguration(authority, id, revision, setup, origin, dev);
-      });
+
+        const { id, revision, setup } = parsed.data
+
+        return saveConfiguration(authority, id, revision, setup, origin, dev)
+      })
     },
     async start(
       authority: UpstreamConnectionAuthority,
@@ -1125,53 +1066,47 @@ export function createUpstreamOAuthService(
       input: unknown,
     ) {
       return work.run(async () => {
-        assertConnectionAuthority(authority);
-        assertUpstreamOAuthOrigin(origin);
-        const parsed = upstreamOAuthStartSchema.safeParse(input);
+        assertConnectionAuthority(authority)
+        assertUpstreamOAuthOrigin(origin)
+        const parsed = upstreamOAuthStartSchema.safeParse(input)
+
         if (!parsed.success) {
-          throw oauthInput();
+          throw oauthInput()
         }
-        const { id } = parsed.data;
-        let revision = parsed.data.revision;
-        let selectedConnection = selected(authority, id, revision);
-        assertWorkspaceConnectionNetwork(
-          selectedConnection.workspaceId,
-          selectedConnection,
-        );
-        restoreConnectionGate(db, id, "consent");
+
+        const { id } = parsed.data
+        let revision = parsed.data.revision
+        let selectedConnection = selected(authority, id, revision)
+        assertWorkspaceConnectionNetwork(selectedConnection.workspaceId, selectedConnection)
+        restoreConnectionGate(db, id, 'consent')
         const pin = db
           .select()
           .from(connectionCatalog)
           .where(eq(connectionCatalog.connectionId, id))
-          .get()?.snapshot;
-        const alternative = pin?.definition.setups.find(
-          (entry) => entry.id === pin.setupId,
-        );
+          .get()?.snapshot
+        const alternative = pin?.definition.setups.find((entry) => entry.id === pin.setupId)
         const existing = db
           .select()
           .from(upstreamOAuthSetup)
           .where(eq(upstreamOAuthSetup.connectionId, id))
-          .get();
+          .get()
         if (!existing && alternative) {
-          const suggested = catalogOAuthPublicSetup(alternative);
+          const suggested = catalogOAuthPublicSetup(alternative)
           const registration =
-            "assert" in authority && installationSlackSetup(selectedConnection)
+            'assert' in authority && installationSlackSetup(selectedConnection)
               ? appRegistration(authority)
-              : null;
-          if (registration && "assert" in authority) {
-            assertAppRevision(authority, parsed.data.appRegistrationRevision);
+              : null
+          if (registration && 'assert' in authority) {
+            assertAppRevision(authority, parsed.data.appRegistrationRevision)
           }
           if (
             registration ||
-            canAutomaticallyConfigureOAuth(
-              selectedConnection.adapter,
-              suggested,
-            )
+            canAutomaticallyConfigureOAuth(selectedConnection.adapter, suggested)
           ) {
             const setup = upstreamOAuthSetupSchema.parse({
               ...suggested,
               ...(registration ? { clientId: registration.clientId } : {}),
-            });
+            })
             // Exact destinations on the MCP origin share its Owner-selected
             // network permission. Other OAuth origins remain public-only.
             for (const endpoint of [
@@ -1183,15 +1118,10 @@ export function createUpstreamOAuthService(
             ]) {
               if (
                 endpoint &&
-                new URL(endpoint.url).origin ===
-                  new URL(selectedConnection.endpoint).origin
+                new URL(endpoint.url).origin === new URL(selectedConnection.endpoint).origin
               ) {
-                endpoint.network =
-                  selectedConnection.network === "internal"
-                    ? "internal"
-                    : "public";
-                endpoint.allowLoopbackHttp =
-                  selectedConnection.allowPlaintextCredentials;
+                endpoint.network = selectedConnection.network === 'internal' ? 'internal' : 'public'
+                endpoint.allowLoopbackHttp = selectedConnection.allowPlaintextCredentials
               }
             }
             const configuredStatus = await saveConfiguration(
@@ -1202,56 +1132,40 @@ export function createUpstreamOAuthService(
               origin,
               dev,
               registration?.revision,
-            );
-            revision = configuredStatus.revision;
-            selectedConnection = selected(authority, id, revision);
-          }
-        }
-        const { row, prepared } = configured(id);
-        if (alternative) {
-          if (alternative.authentication.type !== "oauth-code") {
-            throw oauthInput();
-          }
-          assertCatalogOAuthSetup(
-            alternative.authentication.setup,
-            prepared.setup,
-          );
-        }
-        if (
-          selectedConnection.adapter === "remote-mcp" &&
-          row.resource !==
-            mcpOAuthResource(
-              selectedConnection.endpoint,
-              prepared.setup.resource,
             )
-        ) {
-          throw oauthInput();
+            revision = configuredStatus.revision
+            selectedConnection = selected(authority, id, revision)
+          }
         }
+        const { row, prepared } = configured(id)
+        if (alternative) {
+          if (alternative.authentication.type !== 'oauth-code') {
+            throw oauthInput()
+          }
+
+          assertCatalogOAuthSetup(alternative.authentication.setup, prepared.setup)
+        }
+
+        if (
+          selectedConnection.adapter === 'remote-mcp' &&
+          row.resource !== mcpOAuthResource(selectedConnection.endpoint, prepared.setup.resource)
+        ) {
+          throw oauthInput()
+        }
+
         if (
           prepared.origin !== origin ||
           prepared.callback !==
-            callback(
-              origin,
-              row.issuer,
-              row.appId,
-              selectedConnection.workspaceId,
-            )
+            callback(origin, row.issuer, row.appId, selectedConnection.workspaceId)
         ) {
-          throw oauthInput();
+          throw oauthInput()
         }
-        return startPrepared(
-          authority,
-          id,
-          revision,
-          row,
-          prepared,
-          dev,
-          () => {
-            assertConnectionAuthority(authority);
-            selected(authority, id, revision);
-          },
-        );
-      });
+
+        return startPrepared(authority, id, revision, row, prepared, dev, () => {
+          assertConnectionAuthority(authority)
+          selected(authority, id, revision)
+        })
+      })
     },
     async complete(
       authority: UpstreamConnectionAuthority,
@@ -1262,103 +1176,96 @@ export function createUpstreamOAuthService(
       input: unknown,
     ) {
       return work.run(async () => {
-        assertConnectionAuthority(authority);
-        const parsed = upstreamOAuthCompleteSchema.safeParse(input);
+        assertConnectionAuthority(authority)
+        const parsed = upstreamOAuthCompleteSchema.safeParse(input)
+
         if (!parsed.success) {
-          throw callbackFailed();
+          throw callbackFailed()
         }
-        const params = new URLSearchParams(parsed.data.query);
-        const state = params.get("state");
+
+        const params = new URLSearchParams(parsed.data.query)
+        const state = params.get('state')
+
         if (!state || !/^[A-Za-z0-9_-]{43}$/.test(state)) {
-          throw callbackFailed();
+          throw callbackFailed()
         }
+
         const row = db
           .select()
           .from(upstreamOAuthAttempt)
           .where(eq(upstreamOAuthAttempt.stateDigest, digest(state)))
-          .get();
+          .get()
+
         if (!row || row.bindingId !== bindingId) {
-          throw callbackFailed();
+          throw callbackFailed()
         }
-        const attempt = currentAttempt(
-          authority,
-          row.id,
-          flowBindings,
-          "pending",
-        );
+
+        const attempt = currentAttempt(authority, row.id, flowBindings, 'pending')
         const payload = attemptPayloadSchema.parse(
-          secrets.decrypt(
-            `attempt:${row.id}`,
-            attemptBinding(attempt),
-            attempt.encrypted,
-          ),
-        );
-        const { prepared, codeVerifier } = payload;
-        assertWorkspaceOAuthNetwork(attempt.workspaceId, prepared.setup);
-        assertUpstreamOAuthOrigin(origin);
+          secrets.decrypt(`attempt:${row.id}`, attemptBinding(attempt), attempt.encrypted),
+        )
+        const { prepared, codeVerifier } = payload
+        assertWorkspaceOAuthNetwork(attempt.workspaceId, prepared.setup)
+        assertUpstreamOAuthOrigin(origin)
+
         if (prepared.origin !== origin) {
-          throw callbackFailed();
+          throw callbackFailed()
         }
+
         const allowed = new Set([
-          "state",
-          "code",
-          "iss",
-          "error",
-          "error_description",
-          "error_uri",
+          'state',
+          'code',
+          'iss',
+          'error',
+          'error_description',
+          'error_uri',
           ...prepared.setup.ignoredCallbackParameters,
-        ]);
+        ])
         for (const [name, value] of params) {
-          if (
-            !allowed.has(name) ||
-            params.getAll(name).length !== 1 ||
-            value.length > 4096
-          ) {
-            throw callbackFailed();
+          if (!allowed.has(name) || params.getAll(name).length !== 1 || value.length > 4096) {
+            throw callbackFailed()
           }
         }
         const [issuerError] = await tryCatch(() => {
           return validateAuthorizationResponseIssuer({
-            iss: params.get("iss") ?? undefined,
+            iss: params.get('iss') ?? undefined,
             expectedIssuer: prepared.setup.issuer,
             issParameterSupported:
-              prepared.metadata
-                .authorization_response_iss_parameter_supported === true,
-          });
-        });
+              prepared.metadata.authorization_response_iss_parameter_supported === true,
+          })
+        })
+
         if (
           issuerError ||
           prepared.client.issuer !== attempt.issuer ||
           prepared.metadata.issuer !== attempt.issuer ||
           prepared.callback !==
-            callback(
-              origin,
-              attempt.issuer,
-              attempt.appId,
-              attempt.workspaceId,
-            ) ||
-          (params.has("error") && params.has("code")) ||
-          (!params.has("error") && !params.get("code"))
+            callback(origin, attempt.issuer, attempt.appId, attempt.workspaceId) ||
+          (params.has('error') && params.has('code')) ||
+          (!params.has('error') && !params.get('code'))
         ) {
-          throw callbackFailed();
+          throw callbackFailed()
         }
+
         await coordinator.run(() => {
-          currentAttempt(authority, row.id, flowBindings, "pending");
+          currentAttempt(authority, row.id, flowBindings, 'pending')
           db.update(upstreamOAuthAttempt)
-            .set({ status: "consumed", encrypted: "" })
+            .set({ status: 'consumed', encrypted: '' })
             .where(eq(upstreamOAuthAttempt.id, row.id))
-            .run();
-        });
-        if (params.has("error")) {
-          throw callbackFailed();
+            .run()
+        })
+
+        if (params.has('error')) {
+          throw callbackFailed()
         }
+
         const [error, grant] = await tryCatch(async () => {
-          let providerIdentity: typeof grantSchema._output.providerIdentity;
+          let providerIdentity: typeof grantSchema._output.providerIdentity
           const tokens = await exchangeAuthorization(attempt.issuer, {
             metadata: prepared.metadata,
             clientInformation: prepared.client,
-            authorizationCode: params.get("code") ?? "",
-            ...(params.has("iss") ? { iss: params.get("iss") ?? "" } : {}),
+            authorizationCode: params.get('code') ?? '',
+            ...(params.has('iss') ? { iss: params.get('iss') ?? '' } : {}),
             codeVerifier,
             redirectUri: prepared.callback,
             ...(prepared.resource ? { resource: prepared.resource } : {}),
@@ -1368,42 +1275,40 @@ export function createUpstreamOAuthService(
               dev,
               budget(),
               () => {
-                currentAttempt(authority, row.id, flowBindings, "consumed");
+                currentAttempt(authority, row.id, flowBindings, 'consumed')
               },
               (identity) => {
-                providerIdentity = identity;
+                providerIdentity = identity
               },
             ),
-          });
+          })
+
           return {
             ...checkedGrant(prepared, { ...tokens, issuer: attempt.issuer }),
             providerIdentity,
-          };
-        });
+          }
+        })
+
         if (error) {
-          throw callbackFailed();
+          throw callbackFailed()
         }
+
         return coordinator.run(() => {
-          currentAttempt(authority, row.id, flowBindings, "consumed");
+          currentAttempt(authority, row.id, flowBindings, 'consumed')
           db.update(upstreamOAuthAttempt)
             .set({
-              status: "staged",
-              encrypted: secrets.encrypt(
-                `staged:${row.id}`,
-                attemptBinding(attempt),
-                grant,
-              ),
+              status: 'staged',
+              encrypted: secrets.encrypt(`staged:${row.id}`, attemptBinding(attempt), grant),
             })
             .where(eq(upstreamOAuthAttempt.id, row.id))
-            .run();
+            .run()
+
           return {
             ...preview(attempt, grant),
-            ...(attempt.workspaceId
-              ? { workspaceId: attempt.workspaceId }
-              : {}),
-          };
-        });
-      });
+            ...(attempt.workspaceId ? { workspaceId: attempt.workspaceId } : {}),
+          }
+        })
+      })
     },
     preview(
       authority: UpstreamConnectionAuthority,
@@ -1411,14 +1316,17 @@ export function createUpstreamOAuthService(
       attemptId: string,
       flowBindings: ReadonlyMap<string, readonly string[]>,
     ) {
-      const row = currentAttempt(authority, attemptId, flowBindings, "staged");
+      const row = currentAttempt(authority, attemptId, flowBindings, 'staged')
+
       if (row.connectionId !== id) {
-        throw callbackFailed();
+        throw callbackFailed()
       }
+
       const grant = grantSchema.parse(
         secrets.decrypt(`staged:${row.id}`, attemptBinding(row), row.encrypted),
-      );
-      return preview(row, grant);
+      )
+
+      return preview(row, grant)
     },
     async confirm(
       authority: UpstreamConnectionAuthority,
@@ -1426,47 +1334,41 @@ export function createUpstreamOAuthService(
       input: unknown,
     ) {
       return work.run(async () => {
-        const parsed = upstreamOAuthConfirmSchema.safeParse(input);
+        const parsed = upstreamOAuthConfirmSchema.safeParse(input)
+
         if (!parsed.success) {
-          throw callbackFailed();
+          throw callbackFailed()
         }
+
         return coordinator.run(() => {
-          const { id, revision, attemptId } = parsed.data;
-          const attempt = currentAttempt(
-            authority,
-            attemptId,
-            flowBindings,
-            "staged",
-          );
+          const { id, revision, attemptId } = parsed.data
+          const attempt = currentAttempt(authority, attemptId, flowBindings, 'staged')
+
           if (
             attempt.catalogUpdateId !== null ||
             attempt.connectionId !== id ||
             attempt.connectionRevision !== revision
           ) {
-            throw callbackFailed();
+            throw callbackFailed()
           }
-          const saved = selected(authority, id, revision);
-          restoreConnectionGate(db, id, "consent");
+
+          const saved = selected(authority, id, revision)
+          restoreConnectionGate(db, id, 'consent')
           const grant = grantSchema.parse(
-            secrets.decrypt(
-              `staged:${attemptId}`,
-              attemptBinding(attempt),
-              attempt.encrypted,
-            ),
-          );
-          assertWorkspaceOAuthNetwork(
-            attempt.workspaceId,
-            grant.prepared.setup,
-          );
+            secrets.decrypt(`staged:${attemptId}`, attemptBinding(attempt), attempt.encrypted),
+          )
+          assertWorkspaceOAuthNetwork(attempt.workspaceId, grant.prepared.setup)
+
           if (preview(attempt, grant).requiredScopesMissing) {
             throw new OperationError(
-              "UPSTREAM_OAUTH_SCOPES_MISSING",
-              "Required upstream scopes are missing. Cancel this attempt and authorize again; previous working credentials remain in place.",
-            );
+              'UPSTREAM_OAUTH_SCOPES_MISSING',
+              'Required upstream scopes are missing. Cancel this attempt and authorize again; previous working credentials remain in place.',
+            )
           }
-          const generation = saved.credentialGeneration + 1;
+
+          const generation = saved.credentialGeneration + 1
           const encrypted = secrets.encrypt(
-            "grant",
+            'grant',
             {
               connectionId: id,
               issuer: attempt.issuer,
@@ -1475,28 +1377,20 @@ export function createUpstreamOAuthService(
               generation,
             },
             grant,
-          );
-          const providerResource =
-            grant.providerIdentity?.resource ?? attempt.resource;
-          const subject = grant.providerIdentity?.subject;
-          const provenance = workspaceCredentialProvenance(
-            db,
-            authority,
-            saved,
-            null,
-            generation,
-            {
-              issuer: attempt.issuer,
-              ...(providerResource ? { resource: providerResource } : {}),
-              ...(subject ? { subject } : {}),
-            },
-          );
+          )
+          const providerResource = grant.providerIdentity?.resource ?? attempt.resource
+          const subject = grant.providerIdentity?.subject
+          const provenance = workspaceCredentialProvenance(db, authority, saved, null, generation, {
+            issuer: attempt.issuer,
+            ...(providerResource ? { resource: providerResource } : {}),
+            ...(subject ? { subject } : {}),
+          })
           db.transaction(() => {
-            restoredConnectionVerified(db, id, "consent");
+            restoredConnectionVerified(db, id, 'consent')
             db.update(connection)
               .set({
                 encryptedCredential: encrypted,
-                credentialStatus: "ready",
+                credentialStatus: 'ready',
                 workspaceCredentialProvenance: provenance,
                 workspaceCredentialPaused: false,
                 oauthBinding: {
@@ -1511,35 +1405,36 @@ export function createUpstreamOAuthService(
                 revision: revision + 1,
               })
               .where(eq(connection.id, id))
-              .run();
-            db.delete(upstreamOAuthAttempt)
-              .where(eq(upstreamOAuthAttempt.id, attemptId))
-              .run();
+              .run()
+            db.delete(upstreamOAuthAttempt).where(eq(upstreamOAuthAttempt.id, attemptId)).run()
             db.update(connectionTool)
               .set({
                 available: false,
-                reason: "OAuth grant changed. Probe this Connection again.",
+                reason: 'OAuth grant changed. Probe this Connection again.',
               })
               .where(eq(connectionTool.connectionId, id))
-              .run();
-          });
+              .run()
+          })
+
           return {
             connectionId: id,
             revision: revision + 1,
             applied: true as const,
-          };
-        });
-      });
+          }
+        })
+      })
     },
     cancel(authority: ConnectionAuthority, input: unknown) {
-      assertConnectionAuthority(authority);
-      const parsed = upstreamOAuthCancelSchema.safeParse(input);
+      assertConnectionAuthority(authority)
+      const parsed = upstreamOAuthCancelSchema.safeParse(input)
+
       if (!parsed.success) {
-        throw callbackFailed();
+        throw callbackFailed()
       }
+
       return coordinator.run(() => {
-        assertConnectionAuthority(authority);
-        selected(authority, parsed.data.id);
+        assertConnectionAuthority(authority)
+        selected(authority, parsed.data.id)
         db.delete(upstreamOAuthAttempt)
           .where(
             and(
@@ -1547,18 +1442,21 @@ export function createUpstreamOAuthService(
               eq(upstreamOAuthAttempt.connectionId, parsed.data.id),
             ),
           )
-          .run();
-        return { cancelled: true as const };
-      });
+          .run()
+
+        return { cancelled: true as const }
+      })
     },
     disconnect(authority: ConnectionAuthority, input: unknown) {
-      const parsed = upstreamOAuthStartSchema.safeParse(input);
+      const parsed = upstreamOAuthStartSchema.safeParse(input)
+
       if (!parsed.success) {
-        throw oauthInput();
+        throw oauthInput()
       }
+
       return coordinator.run(() => {
-        assertConnectionAuthority(authority);
-        const saved = selected(authority, parsed.data.id, parsed.data.revision);
+        assertConnectionAuthority(authority)
+        const saved = selected(authority, parsed.data.id, parsed.data.revision)
         db.transaction(() => {
           db.update(connection)
             .set({
@@ -1567,56 +1465,51 @@ export function createUpstreamOAuthService(
               workspaceCredentialPaused: workspaceConnectionIsPaused(db, saved),
               oauthBinding: null,
               oauthRefreshPending: false,
-              credentialStatus: "reauth-required",
+              credentialStatus: 'reauth-required',
               credentialGeneration: saved.credentialGeneration + 1,
               credentialRevision: saved.credentialRevision + 1,
               targetRevision: saved.targetRevision + 1,
               revision: saved.revision + 1,
             })
             .where(eq(connection.id, saved.id))
-            .run();
+            .run()
           db.delete(upstreamOAuthAttempt)
             .where(eq(upstreamOAuthAttempt.connectionId, saved.id))
-            .run();
-          db.delete(upstreamOAuthSetup)
-            .where(eq(upstreamOAuthSetup.connectionId, saved.id))
-            .run();
+            .run()
+          db.delete(upstreamOAuthSetup).where(eq(upstreamOAuthSetup.connectionId, saved.id)).run()
           db.update(connectionTool)
             .set({
               available: false,
-              reason: "Connection disconnected. Authorize again.",
+              reason: 'Connection disconnected. Authorize again.',
             })
             .where(eq(connectionTool.connectionId, saved.id))
-            .run();
-        });
+            .run()
+        })
+
         return {
           disconnected: true as const,
-          remoteRevocation: "not-requested" as const,
+          remoteRevocation: 'not-requested' as const,
           revision: saved.revision + 1,
-        };
-      });
+        }
+      })
     },
     acquire: credentials.acquire,
     profile: credentials.profile,
     appliedSetup: credentials.publicSetup,
-  };
+  }
 }
 function digest(value: string) {
-  return createHash("sha256").update(value).digest("hex");
+  return createHash('sha256').update(value).digest('hex')
 }
 function callbackFailed() {
   return new OperationError(
-    "UPSTREAM_OAUTH_CALLBACK_FAILED",
-    "Upstream authorization could not be completed. Return to Connections and start a new authorization. Previous working credentials remain in place.",
-  );
+    'UPSTREAM_OAUTH_CALLBACK_FAILED',
+    'Upstream authorization could not be completed. Return to Connections and start a new authorization. Previous working credentials remain in place.',
+  )
 }
 
-function authorizationPage(
-  origin: string,
-  id: string,
-  workspaceId: string | null,
-) {
+function authorizationPage(origin: string, id: string, workspaceId: string | null) {
   return workspaceId
     ? `${origin}/workspaces/${workspaceId}/connections/${id}/authentication`
-    : `${origin}/connections?connection=${id}`;
+    : `${origin}/connections?connection=${id}`
 }

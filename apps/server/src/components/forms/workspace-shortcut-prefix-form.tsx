@@ -1,13 +1,13 @@
-import { useForm } from "@tanstack/react-form";
-import { ClientOnly } from "@tanstack/react-router";
-import { inputValidators } from "../../server-fns";
-import { FieldError, FieldGroup } from "../ui/field";
-import { OwnerInput } from "./owner-input";
+import { useForm } from '@tanstack/react-form'
+import { ClientOnly } from '@tanstack/react-router'
+import { inputValidators } from '../../server-fns'
+import { FieldError, FieldGroup } from '../ui/field'
+import { OwnerInput } from './owner-input'
 
 const prefixSchema = inputValidators.workspaces.editShortcutPrefix.pick({
   prefix: true,
   observedPrefix: true,
-});
+})
 
 export function WorkspaceShortcutPrefixForm({
   id,
@@ -16,24 +16,19 @@ export function WorkspaceShortcutPrefixForm({
   error,
   onSubmit,
 }: {
-  id: string;
-  prefix: string;
-  pending: boolean;
-  error: string | undefined;
-  onSubmit: (
-    input: typeof prefixSchema._input,
-    onSaved: (prefix: string) => void,
-  ) => void;
+  id: string
+  prefix: string
+  pending: boolean
+  error: string | undefined
+  onSubmit: (input: typeof prefixSchema._input, onSaved: (prefix: string) => void) => void
 }) {
   const form = useForm({
     defaultValues: { prefix, observedPrefix: prefix },
     validators: { onSubmit: prefixSchema },
     onSubmit: ({ value, formApi }) => {
-      onSubmit(value, (saved) =>
-        formApi.reset({ prefix: saved, observedPrefix: saved }),
-      );
+      onSubmit(value, (saved) => formApi.reset({ prefix: saved, observedPrefix: saved }))
     },
-  });
+  })
 
   return (
     <ClientOnly fallback={<p role="status">Loading Shortcut Prefix form…</p>}>
@@ -41,9 +36,9 @@ export function WorkspaceShortcutPrefixForm({
         id={id}
         noValidate
         onSubmit={(event) => {
-          event.preventDefault();
+          event.preventDefault()
           if (!pending) {
-            void form.handleSubmit();
+            void form.handleSubmit()
           }
         }}
       >
@@ -61,16 +56,16 @@ export function WorkspaceShortcutPrefixForm({
                   pending={pending}
                   descriptionId={`${id}-description`}
                 />
-              );
+              )
             }}
           </form.Field>
           <p id={`${id}-description`} className="text-sm text-muted-foreground">
-            Saving changes the names of this Workspace’s Connection Shortcuts on
-            the next skill sync.
+            Saving changes the names of this Workspace’s Connection Shortcuts on the next skill
+            sync.
           </p>
           {error && <FieldError>{error}</FieldError>}
         </FieldGroup>
       </form>
     </ClientOnly>
-  );
+  )
 }

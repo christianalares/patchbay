@@ -1,114 +1,100 @@
-import { parseArgs } from "node:util";
-import { openInstallation } from "@patchbay/services";
-import { OperationError, tryCatch } from "@patchbay/utils";
-import {
-  openPrivateOutput,
-  writeOutput,
-  writePrivateFile,
-} from "./secret-output.js";
+import { parseArgs } from 'node:util'
+import { openInstallation } from '@patchbay/services'
+import { OperationError, tryCatch } from '@patchbay/utils'
+import { openPrivateOutput, writeOutput, writePrivateFile } from './secret-output.js'
 
 export async function operatorCommand(args: string[]) {
-  const [operation, ...flags] = args;
+  const [operation, ...flags] = args
   const { values } = parseArgs({
     args: flags,
     options: {
-      "data-dir": { type: "string" },
-      output: { type: "string" },
-      "public-signup": { type: "string" },
-      json: { type: "boolean" },
+      'data-dir': { type: 'string' },
+      output: { type: 'string' },
+      'public-signup': { type: 'string' },
+      json: { type: 'boolean' },
     },
-  });
-  const directory = values["data-dir"];
-  const publicSignup = values["public-signup"];
+  })
+  const directory = values['data-dir']
+  const publicSignup = values['public-signup']
+
   if (
     !directory?.trim() ||
-    (operation !== "setup" &&
-      operation !== "recover" &&
-      operation !== "signup") ||
-    (operation !== "signup" && publicSignup !== undefined) ||
-    (operation === "signup" &&
-      (values.output !== undefined ||
-        (publicSignup !== "on" && publicSignup !== "off")))
+    (operation !== 'setup' && operation !== 'recover' && operation !== 'signup') ||
+    (operation !== 'signup' && publicSignup !== undefined) ||
+    (operation === 'signup' &&
+      (values.output !== undefined || (publicSignup !== 'on' && publicSignup !== 'off')))
   ) {
     throw new OperationError(
-      "COMMAND_INVALID",
-      "Stop Patchbay and use operator setup or operator recover with --data-dir PATH [--output PRIVATE_FILE], or operator signup --data-dir PATH --public-signup on|off.",
-    );
+      'COMMAND_INVALID',
+      'Stop Patchbay and use operator setup or operator recover with --data-dir PATH [--output PRIVATE_FILE], or operator signup --data-dir PATH --public-signup on|off.',
+    )
   }
-  if (
-    operation !== "signup" &&
-    !values.output &&
-    (!process.stdout.isTTY || values.json)
-  ) {
+
+  if (operation !== 'signup' && !values.output && (!process.stdout.isTTY || values.json)) {
     throw new OperationError(
-      "SECRET_OUTPUT_REQUIRED",
-      "Choose a new private --output PATH file for the code. Ordinary JSON never includes secrets.",
-    );
+      'SECRET_OUTPUT_REQUIRED',
+      'Choose a new private --output PATH file for the code. Ordinary JSON never includes secrets.',
+    )
   }
 
   const installation = await openInstallation(directory, {
-    collaborative: operation === "setup" ? "initialize" : "existing",
-  });
+    collaborative: operation === 'setup' ? 'initialize' : 'existing',
+  })
   try {
     if (!installation.operatorSetup) {
       throw new OperationError(
-        "INSTALLATION_MODE",
-        "Select a collaborative installation data directory.",
-      );
+        'INSTALLATION_MODE',
+        'Select a collaborative installation data directory.',
+      )
     }
 
-    if (operation === "signup") {
+    if (operation === 'signup') {
       const settings = installation.operatorSetup.configurePublicSignup({
-        publicSignup: publicSignup === "on",
-      });
+        publicSignup: publicSignup === 'on',
+      })
       process.stdout.write(
         values.json
           ? `${JSON.stringify(settings)}\n`
           : `Public signup is ${publicSignup}. Start Patchbay to apply the setting.\n`,
-      );
-      return;
+      )
+
+      return
     }
 
-    const purpose = operation === "setup" ? "setup" : "recovery";
-    const result = await installation.operatorSetup.issue(
-      purpose,
-      async (code) => {
-        const [error] = await tryCatch(async () => {
-          const file = await openPrivateOutput(values.output);
-          try {
-            if (file) {
-              await writePrivateFile(file, code);
-            } else {
-              await writeOutput(
-                `Private ${purpose} code (shown once): ${code}\n`,
-              );
-            }
-          } finally {
-            await file?.close();
+    const purpose = operation === 'setup' ? 'setup' : 'recovery'
+    const result = await installation.operatorSetup.issue(purpose, async (code) => {
+      const [error] = await tryCatch(async () => {
+        const file = await openPrivateOutput(values.output)
+        try {
+          if (file) {
+            await writePrivateFile(file, code)
+          } else {
+            await writeOutput(`Private ${purpose} code (shown once): ${code}\n`)
           }
-        });
-        if (error) {
-          throw new OperationError(
-            purpose === "setup"
-              ? "SETUP_OUTPUT_FAILED"
-              : "RECOVERY_OUTPUT_FAILED",
-            `The private ${purpose} code could not be delivered. The previous ${purpose} proof was preserved. Retry with a new private output file.`,
-          );
+        } finally {
+          await file?.close()
         }
-      },
-    );
+      })
+
+      if (error) {
+        throw new OperationError(
+          purpose === 'setup' ? 'SETUP_OUTPUT_FAILED' : 'RECOVERY_OUTPUT_FAILED',
+          `The private ${purpose} code could not be delivered. The previous ${purpose} proof was preserved. Retry with a new private output file.`,
+        )
+      }
+    })
 
     const metadata = {
-      mode: "collaborative",
-      setup: purpose === "setup" ? "required" : "complete",
+      mode: 'collaborative',
+      setup: purpose === 'setup' ? 'required' : 'complete',
       expiresAt: result.expiresAt,
-    };
+    }
     process.stdout.write(
       values.json
         ? `${JSON.stringify(metadata)}\n`
         : `Start Patchbay, then open /${purpose} on its configured origin. The private code expires at ${result.expiresAt}.\n`,
-    );
+    )
   } finally {
-    await installation.close();
+    await installation.close()
   }
 }

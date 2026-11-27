@@ -1,16 +1,16 @@
-import type { QueryClient } from "@tanstack/react-query";
+import type { QueryClient } from '@tanstack/react-query'
 
-import { alerts, modals, sheets } from "../overlays";
-import { queryOptions } from "../queries";
-import { connectionQueryKey } from "./connection-workspace";
+import { alerts, modals, sheets } from '../overlays'
+import { queryOptions } from '../queries'
+import { connectionQueryKey } from './connection-workspace'
 
 export function clearProtectedQueries(queryClient: QueryClient) {
-  modals.popAllModals();
-  alerts.popAllModals();
-  sheets.popAllModals();
+  modals.popAllModals()
+  alerts.popAllModals()
+  sheets.popAllModals()
   queryClient.removeQueries({
     predicate: (query) => query.meta?.protected === true,
-  });
+  })
 }
 
 export function clearDeniedWorkspaceQueries(
@@ -20,15 +20,9 @@ export function clearDeniedWorkspaceQueries(
 ) {
   queryClient.removeQueries({
     queryKey: connectionQueryKey({ personalId, workspaceId }),
-  });
-  queryClient.removeQueries(
-    queryOptions.bots.list({ personalId, workspaceId }),
-  );
-  queryClient.removeQueries(
-    queryOptions.workspaces.inspect(personalId, workspaceId),
-  );
-  queryClient.removeQueries(
-    queryOptions.workspaces.members(personalId, workspaceId),
-  );
-  void queryClient.resetQueries(queryOptions.workspaces.list(personalId));
+  })
+  queryClient.removeQueries(queryOptions.bots.list({ personalId, workspaceId }))
+  queryClient.removeQueries(queryOptions.workspaces.inspect(personalId, workspaceId))
+  queryClient.removeQueries(queryOptions.workspaces.members(personalId, workspaceId))
+  void queryClient.resetQueries(queryOptions.workspaces.list(personalId))
 }

@@ -1,4 +1,4 @@
-import { shortcutBootstrapQuery } from "@patchbay/contracts";
+import { shortcutBootstrapQuery } from '@patchbay/contracts'
 
 export const shortcutSyncInstructions = `# Sync ${shortcutBootstrapQuery}
 
@@ -95,4 +95,4 @@ If you find a pending journal, recover only after obtaining a fresh complete cat
 
 For file recovery, also compare directory and stage identities and check for unexpected occupants. A verified empty directory can be ready to install or ready to remove after its old file was unlinked. Remove it only while it is still empty and its recorded identity matches. A verified empty stage can be filled with fresh verified bytes, and a verified complete stage can be published. Recognize a published file only when its identity matches the recorded stage and its hash matches the after state. Remove a leftover stage only after verifying its identity and bytes against the record. If work stops before the directory or stage identity is durably recorded, preserve the occupant and report a conflict, even when it is empty or has matching bytes.
 
-Report installed, updated, removed and conflicting shortcuts, bundle failures, unavailable endpoints, and endpoints retained because their removal could not be verified.`;
+Report installed, updated, removed and conflicting shortcuts, bundle failures, unavailable endpoints, and endpoints retained because their removal could not be verified.`

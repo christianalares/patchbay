@@ -1,17 +1,19 @@
-import type { RestoreReport } from "@patchbay/contracts";
-import { OperationError } from "@patchbay/utils";
-import { z } from "zod";
-import { parseStrictJson } from "./strict-json.js";
+import type { RestoreReport } from '@patchbay/contracts'
+import { OperationError } from '@patchbay/utils'
+import { z } from 'zod'
+import { parseStrictJson } from './strict-json.js'
 
 // Policy evidence aggregates many bounded roster, grant and observation rows.
-export const maxRestoreReportBytes = 16 * 1024 * 1024;
+export const maxRestoreReportBytes = 16 * 1024 * 1024
 
 export function serializeRestoreReport(report: RestoreReport) {
-  const text = JSON.stringify(report);
+  const text = JSON.stringify(report)
+
   if (Buffer.byteLength(text) > maxRestoreReportBytes) {
-    throw restoreFailure();
+    throw restoreFailure()
   }
-  return text;
+
+  return text
 }
 
 export const restoreComponentSchema = z.strictObject({
@@ -20,7 +22,7 @@ export const restoreComponentSchema = z.strictObject({
     .nonnegative()
     .max(1024 ** 3),
   sha256: z.string().regex(/^[a-f0-9]{64}$/),
-});
+})
 export const restoreManifestSchema = z.strictObject({
   version: z.literal(1),
   producerVersion: z.string().min(1).max(64),
@@ -37,53 +39,51 @@ export const restoreManifestSchema = z.strictObject({
   createdAt: z.iso.datetime(),
   exportTime: z.iso.datetime(),
   canonicalOrigin: z.string().max(2048),
-  restorePolicy: z.literal("reauthorize-v1"),
+  restorePolicy: z.literal('reauthorize-v1'),
   components: z.strictObject({
     key: restoreComponentSchema,
     publication: restoreComponentSchema,
     database: restoreComponentSchema,
   }),
-});
-export type RestoreManifest = z.infer<typeof restoreManifestSchema>;
-export function restoreFailure(code = "BACKUP_INVALID") {
+})
+export type RestoreManifest = z.infer<typeof restoreManifestSchema>
+export function restoreFailure(code = 'BACKUP_INVALID') {
   return new OperationError(
     code,
-    code === "BACKUP_INCOMPATIBLE" || code === "BACKUP_UNSUPPORTED"
-      ? "This backup is unsupported or incompatible. Use a release supporting its exact format, schema and credential profiles; no downgrade or replacement was attempted."
-      : "The backup could not be authenticated or validated. Check the backup secret and complete artifact; no destination was published.",
-  );
+    code === 'BACKUP_INCOMPATIBLE' || code === 'BACKUP_UNSUPPORTED'
+      ? 'This backup is unsupported or incompatible. Use a release supporting its exact format, schema and credential profiles; no downgrade or replacement was attempted.'
+      : 'The backup could not be authenticated or validated. Check the backup secret and complete artifact; no destination was published.',
+  )
 }
 export function restoreJson(bytes: Buffer, depth = 32): unknown {
-  const text = new TextDecoder("utf-8", {
+  const text = new TextDecoder('utf-8', {
     fatal: true,
     ignoreBOM: true,
-  }).decode(bytes);
-  const parsed = parseStrictJson(text, depth);
+  }).decode(bytes)
+  const parsed = parseStrictJson(text, depth)
   function numbers(value: unknown) {
     if (
-      typeof value === "number" &&
-      (!Number.isFinite(value) ||
-        (Number.isInteger(value) && !Number.isSafeInteger(value)))
+      typeof value === 'number' &&
+      (!Number.isFinite(value) || (Number.isInteger(value) && !Number.isSafeInteger(value)))
     ) {
-      throw restoreFailure();
+      throw restoreFailure()
     }
-    if (value && typeof value === "object") {
+
+    if (value && typeof value === 'object') {
       for (const item of Object.values(value)) {
-        numbers(item);
+        numbers(item)
       }
     }
   }
-  numbers(parsed);
-  return parsed;
+  numbers(parsed)
+
+  return parsed
 }
 
-export function assertRestoreVersion(input: unknown, field = "version") {
-  const parsed = z.record(z.string(), z.unknown()).safeParse(input);
-  if (
-    parsed.success &&
-    typeof parsed.data[field] === "number" &&
-    parsed.data[field] !== 1
-  ) {
-    throw restoreFailure("BACKUP_INCOMPATIBLE");
+export function assertRestoreVersion(input: unknown, field = 'version') {
+  const parsed = z.record(z.string(), z.unknown()).safeParse(input)
+
+  if (parsed.success && typeof parsed.data[field] === 'number' && parsed.data[field] !== 1) {
+    throw restoreFailure('BACKUP_INCOMPATIBLE')
   }
 }

@@ -28,7 +28,7 @@ The [Slack Web API contract](../design/slack-web-api-contract.md) selects the de
 
 ## Organize by responsibility
 
-Use pnpm workspaces with Turborepo for build, type, lint, and test orchestration. The accepted initial boundaries are server and CLI applications, shared backend services, and browser-safe contracts. Extract a small utility library when code such as `tryCatch` has concrete consumers across packages. See [ADR 0011](../adr/0011-pnpm-workspaces-and-turborepo.md).
+Use pnpm workspaces and Turborepo to orchestrate package builds, type checks, and tests. The workspace boundaries are server and CLI applications, shared backend services, and browser-safe contracts. Extract a small utility library when code such as `tryCatch` has concrete consumers across packages. See [ADR 0011](../adr/0011-pnpm-workspaces-and-turborepo.md) and the [quality commands](code-style.md#enforcement).
 
 Keep workspace dependencies linked (`injectWorkspacePackages: false`). Turbo restores build outputs on cache hits without running package build scripts, so script-triggered synchronization of injected copies cannot establish runtime correctness. The pinned pnpm supports ordinary linked workspaces in `deploy`; release assembly uses that default implementation. The root test command verifies a public Owner journey after both a cold build and a fresh frozen install whose builds all restore from cache. See [pnpm deploy](https://pnpm.io/cli/deploy), [pnpm 12.2 release notes](https://github.com/pnpm/pnpm/releases/tag/v12.2.0), and [Turbo caching](https://turborepo.dev/docs/crafting-your-repository/caching).
 
@@ -41,7 +41,7 @@ Keep workspace dependencies linked (`injectWorkspacePackages: false`). Turbo res
 
 The [backup and restore contract](../design/backup-restore-contract.md) is authoritative for consistent encrypted export, stopped-server validation/publication, fresh restore authority, provider/catalog repair and same-origin/changed-origin limits. Ordinary restart continuity does not imply continuity across restore.
 
-The [installation contract](../design/installation-contract.md) records the initial app/package tree, CLI/server release assembly, and startup boundary. Keep one root domain glossary across the workspace. Do not copy Kodiak's independently deployed applications or impose another project's issue tracker, hosting setup, or environment-generation workflow.
+The [installation contract](../design/installation-contract.md) records the initial app/package tree, CLI/server release assembly, and startup boundary. Keep one root domain glossary across the workspace.
 
 ## Native service management
 

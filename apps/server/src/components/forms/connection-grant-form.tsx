@@ -1,23 +1,17 @@
-import { useForm } from "@tanstack/react-form";
-import type { MutationInput } from "../../mutations";
-import type { QueryOutput } from "../../queries";
-import { inputValidators } from "../../server-fns";
-import {
-  ConnectionGrantMode,
-  ConnectionGrantToolSelections,
-} from "./connection-grant-fields";
+import { useForm } from '@tanstack/react-form'
+import type { MutationInput } from '../../mutations'
+import type { QueryOutput } from '../../queries'
+import { inputValidators } from '../../server-fns'
+import { ConnectionGrantMode, ConnectionGrantToolSelections } from './connection-grant-fields'
 
-type Matrix = QueryOutput["memberConnectionGrants"]["matrix"];
-type SaveInput = Omit<
-  MutationInput["memberConnectionGrants"]["save"],
-  "memberId"
->;
+type Matrix = QueryOutput['memberConnectionGrants']['matrix']
+type SaveInput = Omit<MutationInput['memberConnectionGrants']['save'], 'memberId'>
 const validator = inputValidators.memberConnectionGrants.save.omit({
   memberId: true,
-});
+})
 
 function grantSubmission(draft: SaveInput): SaveInput {
-  return draft.mode === "selected" ? draft : { ...draft, changes: [] };
+  return draft.mode === 'selected' ? draft : { ...draft, changes: [] }
 }
 
 export function ConnectionGrantForm({
@@ -29,13 +23,13 @@ export function ConnectionGrantForm({
   error,
   onSave,
 }: {
-  id: string;
-  defaults: SaveInput;
-  grant: Matrix["members"][number]["grant"];
-  tools: Matrix["tools"];
-  pending: boolean;
-  error: string | undefined;
-  onSave: (input: SaveInput) => void;
+  id: string
+  defaults: SaveInput
+  grant: Matrix['members'][number]['grant']
+  tools: Matrix['tools']
+  pending: boolean
+  error: string | undefined
+  onSave: (input: SaveInput) => void
 }) {
   const form = useForm({
     defaultValues: defaults,
@@ -43,11 +37,11 @@ export function ConnectionGrantForm({
       onSubmit: ({ value }) => {
         return validator.safeParse(grantSubmission(value)).success
           ? undefined
-          : "Save up to 50 tool selection changes at a time.";
+          : 'Save up to 50 tool selection changes at a time.'
       },
     },
     onSubmit: ({ value }) => onSave(grantSubmission(value)),
-  });
+  })
 
   return (
     <form
@@ -56,9 +50,9 @@ export function ConnectionGrantForm({
       className="space-y-4"
       aria-describedby={error ? `${id}-error` : undefined}
       onSubmit={(event) => {
-        event.preventDefault();
+        event.preventDefault()
         if (!pending) {
-          void form.handleSubmit();
+          void form.handleSubmit()
         }
       }}
     >
@@ -73,16 +67,15 @@ export function ConnectionGrantForm({
               onChange={field.handleChange}
               onBlur={field.handleBlur}
             />
-          );
+          )
         }}
       </form.Field>
-      <form.Subscribe
-        selector={(state) => [state.values.mode, state.errors] as const}
-      >
+      <form.Subscribe selector={(state) => [state.values.mode, state.errors] as const}>
         {([mode, errors]) => {
-          if (mode !== "selected") {
-            return null;
+          if (mode !== 'selected') {
+            return null
           }
+
           return (
             <form.Field name="changes">
               {(field) => {
@@ -96,10 +89,10 @@ export function ConnectionGrantForm({
                     errors={errors}
                     onChange={field.handleChange}
                   />
-                );
+                )
               }}
             </form.Field>
-          );
+          )
         }}
       </form.Subscribe>
       {error && (
@@ -108,5 +101,5 @@ export function ConnectionGrantForm({
         </p>
       )}
     </form>
-  );
+  )
 }

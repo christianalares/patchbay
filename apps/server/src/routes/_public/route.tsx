@@ -1,9 +1,9 @@
-import { createFileRoute, Outlet } from "@tanstack/react-router";
+import { createFileRoute, Outlet } from '@tanstack/react-router'
 
-import { Icon } from "../../components/icon";
-import { ThemeSwitcher } from "../../components/theme-switcher";
+import { Icon } from '../../components/icon'
+import { ThemeSwitcher } from '../../components/theme-switcher'
 
-export const Route = createFileRoute("/_public")({ component: PublicLayout });
+export const Route = createFileRoute('/_public')({ component: PublicLayout })
 
 function PublicLayout() {
   return (
@@ -14,13 +14,11 @@ function PublicLayout() {
             <Icon name="cable" className="size-5 text-primary" />
             Patchbay
           </p>
-          <p className="text-sm text-muted-foreground">
-            Your connections, shared on your terms.
-          </p>
+          <p className="text-sm text-muted-foreground">Your connections, shared on your terms.</p>
         </div>
         <ThemeSwitcher />
       </header>
       <Outlet />
     </div>
-  );
+  )
 }

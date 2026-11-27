@@ -1,52 +1,42 @@
-import { tryCatch } from "@patchbay/utils";
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { Link, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
-import { mutationOptions } from "../../mutations";
-import { alerts, modals } from "../../overlays";
-import { queryOptions } from "../../queries";
-import { ActivityTable } from "../activity/activity-table";
-import { MetricCard } from "../dashboard/metric-card";
-import { PageHeading } from "../dashboard/page-heading";
-import { EmptyState, LoadingRows, QueryError } from "../dashboard/query-state";
-import { StatusBadge } from "../dashboard/status-badge";
-import { AccessGroupGrantForm } from "../forms/access-group-grant-form";
-import { Icon } from "../icon";
-import { Button, buttonVariants } from "../ui/button";
-import { Card, CardContent } from "../ui/card";
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "../ui/collapsible";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs";
-import { ClientAuthorizationsTable } from "./client-authorizations-table";
-import { GroupConnectionsTable } from "./group-connections-table";
+import { tryCatch } from '@patchbay/utils'
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { Link, useNavigate } from '@tanstack/react-router'
+import { useState } from 'react'
+import { mutationOptions } from '../../mutations'
+import { alerts, modals } from '../../overlays'
+import { queryOptions } from '../../queries'
+import { ActivityTable } from '../activity/activity-table'
+import { MetricCard } from '../dashboard/metric-card'
+import { PageHeading } from '../dashboard/page-heading'
+import { EmptyState, LoadingRows, QueryError } from '../dashboard/query-state'
+import { StatusBadge } from '../dashboard/status-badge'
+import { AccessGroupGrantForm } from '../forms/access-group-grant-form'
+import { Icon } from '../icon'
+import { Button, buttonVariants } from '../ui/button'
+import { Card, CardContent } from '../ui/card'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../ui/collapsible'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '../ui/tabs'
+import { ClientAuthorizationsTable } from './client-authorizations-table'
+import { GroupConnectionsTable } from './group-connections-table'
 
 export function AccessGroupInspector({ id }: { id: string }) {
-  const navigate = useNavigate();
-  const [copyStatus, setCopyStatus] = useState("");
-  const [grantFormVersion, setGrantFormVersion] = useState(0);
-  const groupsQuery = useQuery(queryOptions.accessGroups.list());
-  const groupQuery = useQuery(queryOptions.accessGroups.inspect(id));
-  const connectionsQuery = useQuery(queryOptions.connections.list());
-  const grantMutation = useMutation(mutationOptions.accessGroups.grant());
-  const removeGrantMutation = useMutation(
-    mutationOptions.accessGroups.removeGrant(),
-  );
-  const authorizationsQuery = useQuery(
-    queryOptions.accessGroups.authorizations(id),
-  );
-  const activityQuery = useQuery(
-    queryOptions.activity.list({ groupId: id, limit: 8 }),
-  );
-  const group = groupQuery.data;
-  const pending = grantMutation.isPending || removeGrantMutation.isPending;
+  const navigate = useNavigate()
+  const [copyStatus, setCopyStatus] = useState('')
+  const [grantFormVersion, setGrantFormVersion] = useState(0)
+  const groupsQuery = useQuery(queryOptions.accessGroups.list())
+  const groupQuery = useQuery(queryOptions.accessGroups.inspect(id))
+  const connectionsQuery = useQuery(queryOptions.connections.list())
+  const grantMutation = useMutation(mutationOptions.accessGroups.grant())
+  const removeGrantMutation = useMutation(mutationOptions.accessGroups.removeGrant())
+  const authorizationsQuery = useQuery(queryOptions.accessGroups.authorizations(id))
+  const activityQuery = useQuery(queryOptions.activity.list({ groupId: id, limit: 8 }))
+  const group = groupQuery.data
+  const pending = grantMutation.isPending || removeGrantMutation.isPending
 
   return (
     <section className="min-w-0">
       <PageHeading
-        title={group?.name ?? "Access Group"}
+        title={group?.name ?? 'Access Group'}
         section="Access Groups"
         description="Choose the connections and tools this group can reach. Its permissions apply to every client authorized to use it."
         badge={group && <StatusBadge>Active</StatusBadge>}
@@ -56,7 +46,7 @@ export function AccessGroupInspector({ id }: { id: string }) {
               variant="outline"
               className="h-9 gap-2 px-3"
               disabled={!group}
-              onClick={() => modals.pushModal("enrollmentReveal", { id })}
+              onClick={() => modals.pushModal('enrollmentReveal', { id })}
             >
               <Icon name="key" />
               Reveal Enrollment Password
@@ -64,17 +54,15 @@ export function AccessGroupInspector({ id }: { id: string }) {
             <Button
               variant="outline"
               className="h-9 px-3"
-              disabled={
-                pending || groupQuery.isFetching || connectionsQuery.isFetching
-              }
+              disabled={pending || groupQuery.isFetching || connectionsQuery.isFetching}
               onClick={async () => {
-                const groupResult = await groupQuery.refetch();
-                await connectionsQuery.refetch();
-                await authorizationsQuery.refetch();
-                await activityQuery.refetch();
+                const groupResult = await groupQuery.refetch()
+                await connectionsQuery.refetch()
+                await authorizationsQuery.refetch()
+                await activityQuery.refetch()
                 if (!groupResult.error) {
-                  grantMutation.reset();
-                  setGrantFormVersion((version) => version + 1);
+                  grantMutation.reset()
+                  setGrantFormVersion((version) => version + 1)
                 }
               }}
             >
@@ -90,14 +78,11 @@ export function AccessGroupInspector({ id }: { id: string }) {
           value={id}
           className="gap-6"
           onValueChange={(value) => {
-            if (
-              typeof value === "string" &&
-              groupsQuery.data?.some((item) => item.id === value)
-            ) {
+            if (typeof value === 'string' && groupsQuery.data?.some((item) => item.id === value)) {
               void navigate({
-                to: "/access-groups/$groupId",
+                to: '/access-groups/$groupId',
                 params: { groupId: value },
-              });
+              })
             }
           }}
         >
@@ -118,7 +103,7 @@ export function AccessGroupInspector({ id }: { id: string }) {
                     {item.grants.length}
                   </span>
                 </TabsTrigger>
-              );
+              )
             })}
           </TabsList>
           <TabsContent value={id} className="min-w-0 space-y-6">
@@ -126,17 +111,13 @@ export function AccessGroupInspector({ id }: { id: string }) {
               <div>
                 <h2 className="text-sm font-semibold">Connected apps</h2>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  What clients in this group can reach. Tool counts reflect last
-                  observed definitions.
+                  What clients in this group can reach. Tool counts reflect last observed
+                  definitions.
                 </p>
               </div>
-              {connectionsQuery.isPending && (
-                <LoadingRows label="Loading shared Connections…" />
-              )}
+              {connectionsQuery.isPending && <LoadingRows label="Loading shared Connections…" />}
               {connectionsQuery.error && (
-                <QueryError
-                  message={`${connectionsQuery.error.message} Refresh to retry.`}
-                />
+                <QueryError message={`${connectionsQuery.error.message} Refresh to retry.`} />
               )}
               {connectionsQuery.data &&
                 (connectionsQuery.data.length ? (
@@ -149,7 +130,7 @@ export function AccessGroupInspector({ id }: { id: string }) {
                         id,
                         revision: group.revision,
                         connectionId,
-                      });
+                      })
                     }}
                   />
                 ) : (
@@ -162,9 +143,7 @@ export function AccessGroupInspector({ id }: { id: string }) {
                 <QueryError message={removeGrantMutation.error.message} />
               )}
               <Collapsible defaultOpen={group.grants.length === 0}>
-                <CollapsibleTrigger
-                  render={<Button className="h-9 gap-2 px-3" />}
-                >
+                <CollapsibleTrigger render={<Button className="h-9 gap-2 px-3" />}>
                   <Icon name="plus" />
                   Connect app
                 </CollapsibleTrigger>
@@ -178,17 +157,15 @@ export function AccessGroupInspector({ id }: { id: string }) {
                       id="access-group-grant"
                       policy={{ id, revision: group.revision }}
                       connections={connectionsQuery.data}
-                      grantedConnectionIds={group.grants.map(
-                        (grant) => grant.connectionId,
-                      )}
+                      grantedConnectionIds={group.grants.map((grant) => grant.connectionId)}
                       pending={pending}
                       error={grantMutation.error?.message}
                       onSubmit={(input) => {
                         grantMutation.mutate(input, {
                           onSuccess: () => {
-                            setGrantFormVersion((version) => version + 1);
+                            setGrantFormVersion((version) => version + 1)
                           },
-                        });
+                        })
                       }}
                     />
                   )}
@@ -200,13 +177,10 @@ export function AccessGroupInspector({ id }: { id: string }) {
                 <Card className="border py-4 shadow-none ring-0 lg:col-span-2">
                   <CardContent className="px-4">
                     <p className="mb-2 text-xs text-muted-foreground">
-                      {group.privateResource ? "Public MCP URL" : "MCP URL"}
+                      {group.privateResource ? 'Public MCP URL' : 'MCP URL'}
                     </p>
                     <div className="flex min-w-0 items-center gap-2">
-                      <code
-                        className="min-w-0 flex-1 truncate text-xs"
-                        title={group.resource}
-                      >
+                      <code className="min-w-0 flex-1 truncate text-xs" title={group.resource}>
                         {group.resource}
                       </code>
                       <Button
@@ -215,15 +189,11 @@ export function AccessGroupInspector({ id }: { id: string }) {
                         aria-label="Copy MCP URL"
                         onClick={async () => {
                           const [error] = await tryCatch(() => {
-                            return navigator.clipboard.writeText(
-                              group.resource,
-                            );
-                          });
+                            return navigator.clipboard.writeText(group.resource)
+                          })
                           setCopyStatus(
-                            error
-                              ? "Select and copy the MCP URL above."
-                              : "MCP URL copied.",
-                          );
+                            error ? 'Select and copy the MCP URL above.' : 'MCP URL copied.',
+                          )
                         }}
                       >
                         <Icon name="copy" />
@@ -231,12 +201,8 @@ export function AccessGroupInspector({ id }: { id: string }) {
                     </div>
                     {group.privateResource && (
                       <details className="mt-3 text-xs text-muted-foreground">
-                        <summary className="cursor-pointer">
-                          Private MCP URL
-                        </summary>
-                        <code className="mt-2 block break-all">
-                          {group.privateResource}
-                        </code>
+                        <summary className="cursor-pointer">Private MCP URL</summary>
+                        <code className="mt-2 block break-all">{group.privateResource}</code>
                       </details>
                     )}
                   </CardContent>
@@ -244,9 +210,8 @@ export function AccessGroupInspector({ id }: { id: string }) {
                 <MetricCard
                   title="Clients · active"
                   value={
-                    authorizationsQuery.data?.filter(
-                      (item) => item.status === "active",
-                    ).length ?? "–"
+                    authorizationsQuery.data?.filter((item) => item.status === 'active').length ??
+                    '–'
                   }
                 />
               </div>
@@ -254,23 +219,22 @@ export function AccessGroupInspector({ id }: { id: string }) {
                 {copyStatus}
               </p>
               <p className="text-xs text-muted-foreground">
-                Add this MCP URL in your client. During OAuth sign-in, enter
-                this group’s Enrollment Password. The URL uses the configured
-                consumer origin.
+                Add this MCP URL in your client. During OAuth sign-in, enter this group’s Enrollment
+                Password. The URL uses the configured consumer origin.
               </p>
               <div className="flex items-center justify-between gap-3">
                 <h2 className="text-sm font-semibold">Connected clients</h2>
                 <Button
                   variant="outline"
                   onClick={() => {
-                    modals.pushModal("enrollmentReveal", {
+                    modals.pushModal('enrollmentReveal', {
                       id,
                       resetGroup: {
                         name: group.name,
                         revision: group.revision,
                         generation: group.generation,
                       },
-                    });
+                    })
                   }}
                 >
                   Reset access
@@ -279,9 +243,7 @@ export function AccessGroupInspector({ id }: { id: string }) {
               <p className="text-xs text-muted-foreground">
                 Labels are supplied by clients, not verified people or devices.
               </p>
-              {authorizationsQuery.isPending && (
-                <LoadingRows label="Loading authorizations…" />
-              )}
+              {authorizationsQuery.isPending && <LoadingRows label="Loading authorizations…" />}
               {authorizationsQuery.error && (
                 <QueryError message={authorizationsQuery.error.message} />
               )}
@@ -289,7 +251,7 @@ export function AccessGroupInspector({ id }: { id: string }) {
                 (authorizationsQuery.data.length ? (
                   <ClientAuthorizationsTable
                     items={authorizationsQuery.data.map((authorization) => {
-                      return { group, authorization };
+                      return { group, authorization }
                     })}
                   />
                 ) : (
@@ -303,17 +265,14 @@ export function AccessGroupInspector({ id }: { id: string }) {
             <section className="space-y-3">
               <h2 className="text-sm font-semibold">Recent calls</h2>
               <p className="text-xs text-muted-foreground">
-                Latest calls from this Access Group within the 30-day retention
-                window.
+                Latest calls from this Access Group within the 30-day retention window.
               </p>
-              {activityQuery.isPending && (
-                <LoadingRows label="Loading recent calls…" />
-              )}
+              {activityQuery.isPending && <LoadingRows label="Loading recent calls…" />}
               {activityQuery.error && (
                 <QueryError
                   message={activityQuery.error.message}
                   onRetry={() => {
-                    void activityQuery.refetch();
+                    void activityQuery.refetch()
                   }}
                 />
               )}
@@ -330,7 +289,7 @@ export function AccessGroupInspector({ id }: { id: string }) {
             </section>
             <div className="flex flex-wrap items-center gap-2 border-t pt-5">
               <Link
-                className={buttonVariants({ variant: "outline" })}
+                className={buttonVariants({ variant: 'outline' })}
                 to="/access-groups/$groupId/rename"
                 params={{ groupId: id }}
               >
@@ -339,7 +298,7 @@ export function AccessGroupInspector({ id }: { id: string }) {
               <Button
                 variant="destructive"
                 disabled={pending}
-                onClick={() => alerts.pushModal("removeAccessGroup", { group })}
+                onClick={() => alerts.pushModal('removeAccessGroup', { group })}
               >
                 Delete Access Group
               </Button>
@@ -348,5 +307,5 @@ export function AccessGroupInspector({ id }: { id: string }) {
         </Tabs>
       )}
     </section>
-  );
+  )
 }

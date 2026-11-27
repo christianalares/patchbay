@@ -1,137 +1,132 @@
-import { connectionRemoveSchema } from "@patchbay/contracts";
-import type {
-  CollaborativeAuthentication,
-  Installation,
-} from "@patchbay/services";
-import { OperationError, tryCatch } from "@patchbay/utils";
-import { Hono } from "hono";
-import { assertCollaborativeMutation } from "./collaborative-request.js";
+import { connectionRemoveSchema } from '@patchbay/contracts'
+import type { CollaborativeAuthentication, Installation } from '@patchbay/services'
+import { OperationError, tryCatch } from '@patchbay/utils'
+import { Hono } from 'hono'
+import { assertCollaborativeMutation } from './collaborative-request.js'
 
 export function createWorkspaceConnectionAdapter(
   installation: Installation,
   identity: CollaborativeAuthentication,
   origin: string,
 ) {
-  const app = new Hono();
-  const { connections } = installation;
-  const collection = "/api/workspaces/:workspaceId/connections";
-  const detail = `${collection}/:id` as const;
+  const app = new Hono()
+  const { connections } = installation
+  const collection = '/api/workspaces/:workspaceId/connections'
+  const detail = `${collection}/:id` as const
 
   async function mutationInput(request: Request) {
-    assertCollaborativeMutation(request.headers, origin);
-    const [error, input] = await tryCatch(
-      (): Promise<unknown> => request.json(),
-    );
-    if (
-      error ||
-      typeof input !== "object" ||
-      input === null ||
-      Array.isArray(input)
-    ) {
-      throw new OperationError("INPUT_INVALID", "Submit a JSON object.");
+    assertCollaborativeMutation(request.headers, origin)
+    const [error, input] = await tryCatch((): Promise<unknown> => request.json())
+
+    if (error || typeof input !== 'object' || input === null || Array.isArray(input)) {
+      throw new OperationError('INPUT_INVALID', 'Submit a JSON object.')
     }
-    return input;
+
+    return input
   }
 
   app.get(collection, async (c) => {
     const authority = await identity.connectionAuthority(
-      c.req.param("workspaceId"),
+      c.req.param('workspaceId'),
       c.req.raw.headers,
-    );
-    return c.json(connections.list(authority));
-  });
+    )
+
+    return c.json(connections.list(authority))
+  })
 
   app.get(detail, async (c) => {
     const authority = await identity.connectionAuthority(
-      c.req.param("workspaceId"),
+      c.req.param('workspaceId'),
       c.req.raw.headers,
-    );
-    return c.json(connections.inspect(authority, c.req.param("id")));
-  });
+    )
+
+    return c.json(connections.inspect(authority, c.req.param('id')))
+  })
 
   app.post(collection, async (c) => {
-    const input = await mutationInput(c.req.raw);
+    const input = await mutationInput(c.req.raw)
     const authority = await identity.connectionAuthority(
-      c.req.param("workspaceId"),
+      c.req.param('workspaceId'),
       c.req.raw.headers,
-    );
-    const created = await connections.create(authority, input);
-    return c.json(created, 201);
-  });
+    )
+    const created = await connections.create(authority, input)
+
+    return c.json(created, 201)
+  })
 
   app.patch(detail, async (c) => {
-    const input = await mutationInput(c.req.raw);
+    const input = await mutationInput(c.req.raw)
     const authority = await identity.connectionAuthority(
-      c.req.param("workspaceId"),
+      c.req.param('workspaceId'),
       c.req.raw.headers,
-    );
+    )
     const saved = await connections.edit(authority, {
       ...input,
-      id: c.req.param("id"),
-    });
-    return c.json(saved);
-  });
+      id: c.req.param('id'),
+    })
+
+    return c.json(saved)
+  })
 
   app.delete(detail, async (c) => {
-    const input = await mutationInput(c.req.raw);
+    const input = await mutationInput(c.req.raw)
     const authority = await identity.connectionAuthority(
-      c.req.param("workspaceId"),
+      c.req.param('workspaceId'),
       c.req.raw.headers,
-    );
+    )
     const parsed = connectionRemoveSchema.safeParse({
       ...input,
-      id: c.req.param("id"),
-    });
+      id: c.req.param('id'),
+    })
+
     if (!parsed.success) {
-      throw new OperationError(
-        "INPUT_INVALID",
-        "Supply the current Connection revision.",
-      );
+      throw new OperationError('INPUT_INVALID', 'Supply the current Connection revision.')
     }
-    const removed = await connections.remove(
-      authority,
-      parsed.data.id,
-      parsed.data.revision,
-    );
-    return c.json(removed);
-  });
+
+    const removed = await connections.remove(authority, parsed.data.id, parsed.data.revision)
+
+    return c.json(removed)
+  })
 
   app.post(`${detail}/scopes`, async (c) => {
-    const input = await mutationInput(c.req.raw);
+    const input = await mutationInput(c.req.raw)
     const authority = await identity.connectionAuthority(
-      c.req.param("workspaceId"),
+      c.req.param('workspaceId'),
       c.req.raw.headers,
-    );
+    )
     const saved = await connections.addScope(authority, {
       ...input,
-      id: c.req.param("id"),
-    });
-    return c.json(saved);
-  });
+      id: c.req.param('id'),
+    })
+
+    return c.json(saved)
+  })
 
   app.patch(`${detail}/scopes/:scopeId`, async (c) => {
-    const input = await mutationInput(c.req.raw);
+    const input = await mutationInput(c.req.raw)
     const authority = await identity.connectionAuthority(
-      c.req.param("workspaceId"),
+      c.req.param('workspaceId'),
       c.req.raw.headers,
-    );
+    )
     const saved = await connections.replaceScope(authority, {
       ...input,
-      id: c.req.param("id"),
-      scopeId: c.req.param("scopeId"),
-    });
-    return c.json(saved);
-  });
+      id: c.req.param('id'),
+      scopeId: c.req.param('scopeId'),
+    })
+
+    return c.json(saved)
+  })
 
   app.post(`${detail}/probe`, async (c) => {
-    assertCollaborativeMutation(c.req.raw.headers, origin);
+    assertCollaborativeMutation(c.req.raw.headers, origin)
     const authority = await identity.connectionAuthority(
-      c.req.param("workspaceId"),
+      c.req.param('workspaceId'),
       c.req.raw.headers,
-    );
-    const observed = await connections.probe(authority, c.req.param("id"));
-    return c.json(observed);
-  });
+    )
+    const observed = await connections.probe(authority, c.req.param('id'))
 
-  return app;
+    return c.json(observed)
+  })
+
+  return app
 }
