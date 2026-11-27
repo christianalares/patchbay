@@ -7,17 +7,14 @@ import type {
   accessGroupWriteSchema,
   clientAuthorizationRevokeSchema,
   enrollmentRevealSchema,
-} from "@patchbay/contracts";
-import { tryCatch } from "@patchbay/utils";
-import {
-  type MutationFunctionContext,
-  mutationOptions,
-} from "@tanstack/react-query";
-import { unwrapOwnerResult } from "../lib/owner-client";
-import { queryOptions } from "../queries";
-import { serverFns } from "../server-fns";
+} from '@patchbay/contracts'
+import { tryCatch } from '@patchbay/utils'
+import { type MutationFunctionContext, mutationOptions } from '@tanstack/react-query'
+import { unwrapOwnerResult } from '../lib/owner-client'
+import { queryOptions } from '../queries'
+import { serverFns } from '../server-fns'
 
-const headers = { "X-Patchbay-Request": "1" };
+const headers = { 'X-Patchbay-Request': '1' }
 const defaults = {
   gcTime: 0,
   onSuccess: async (
@@ -26,12 +23,10 @@ const defaults = {
     _result: unknown,
     context: MutationFunctionContext,
   ) => {
-    await context.client.invalidateQueries(queryOptions.accessGroups.list());
-    await context.client.invalidateQueries(
-      queryOptions.toolPolicies.inventory(),
-    );
+    await context.client.invalidateQueries(queryOptions.accessGroups.list())
+    await context.client.invalidateQueries(queryOptions.toolPolicies.inventory())
   },
-};
+}
 
 export function create() {
   return mutationOptions({
@@ -40,10 +35,10 @@ export function create() {
       const result = await serverFns.accessGroups.create({
         data: input,
         headers,
-      });
-      return unwrapOwnerResult(result);
+      })
+      return unwrapOwnerResult(result)
     },
-  });
+  })
 }
 export function rename() {
   return mutationOptions({
@@ -52,10 +47,10 @@ export function rename() {
       const result = await serverFns.accessGroups.rename({
         data: input,
         headers,
-      });
-      return unwrapOwnerResult(result);
+      })
+      return unwrapOwnerResult(result)
     },
-  });
+  })
 }
 export function remove() {
   return mutationOptions({
@@ -64,10 +59,10 @@ export function remove() {
       const result = await serverFns.accessGroups.remove({
         data: input,
         headers,
-      });
-      return unwrapOwnerResult(result);
+      })
+      return unwrapOwnerResult(result)
     },
-  });
+  })
 }
 export function grant() {
   return mutationOptions({
@@ -76,10 +71,10 @@ export function grant() {
       const result = await serverFns.accessGroups.grant({
         data: input,
         headers,
-      });
-      return unwrapOwnerResult(result);
+      })
+      return unwrapOwnerResult(result)
     },
-  });
+  })
 }
 export function removeGrant() {
   return mutationOptions({
@@ -88,10 +83,10 @@ export function removeGrant() {
       const result = await serverFns.accessGroups.removeGrant({
         data: input,
         headers,
-      });
-      return unwrapOwnerResult(result);
+      })
+      return unwrapOwnerResult(result)
     },
-  });
+  })
 }
 
 export function reveal() {
@@ -101,29 +96,25 @@ export function reveal() {
       const result = await serverFns.accessGroups.reveal({
         data: input,
         headers,
-      });
-      return unwrapOwnerResult(result);
+      })
+      return unwrapOwnerResult(result)
     },
-  });
+  })
 }
 export function revokeAuthorization() {
   return mutationOptions({
     gcTime: 0,
-    mutationFn: async (
-      input: typeof clientAuthorizationRevokeSchema._input,
-    ) => {
+    mutationFn: async (input: typeof clientAuthorizationRevokeSchema._input) => {
       const result = await serverFns.accessGroups.revokeAuthorization({
         data: input,
         headers,
-      });
-      return unwrapOwnerResult(result);
+      })
+      return unwrapOwnerResult(result)
     },
     onSuccess: async (_data, input, _result, context) => {
-      await context.client.invalidateQueries(
-        queryOptions.accessGroups.authorizations(input.id),
-      );
+      await context.client.invalidateQueries(queryOptions.accessGroups.authorizations(input.id))
     },
-  });
+  })
 }
 
 export function resetAccess() {
@@ -133,22 +124,18 @@ export function resetAccess() {
     mutationFn: async (input: typeof accessGroupResetSchema._input) => {
       const [error, result] = await tryCatch(() =>
         serverFns.accessGroups.resetAccess({ data: input, headers }),
-      );
+      )
       if (error) {
         throw new Error(
-          "Reset outcome is unconfirmed. Do not reset again. Dismiss this dialog and reveal the current Enrollment Password with current-password proof.",
-        );
+          'Reset outcome is unconfirmed. Do not reset again. Dismiss this dialog and reveal the current Enrollment Password with current-password proof.',
+        )
       }
-      return unwrapOwnerResult(result);
+      return unwrapOwnerResult(result)
     },
     onSuccess: async (_data, input, _result, context) => {
-      await context.client.invalidateQueries(
-        queryOptions.accessGroups.inspect(input.id),
-      );
-      await context.client.invalidateQueries(queryOptions.accessGroups.list());
-      await context.client.invalidateQueries(
-        queryOptions.accessGroups.authorizations(input.id),
-      );
+      await context.client.invalidateQueries(queryOptions.accessGroups.inspect(input.id))
+      await context.client.invalidateQueries(queryOptions.accessGroups.list())
+      await context.client.invalidateQueries(queryOptions.accessGroups.authorizations(input.id))
     },
-  });
+  })
 }

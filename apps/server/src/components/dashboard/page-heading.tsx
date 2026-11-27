@@ -1,24 +1,24 @@
-import type { ReactNode } from "react";
+import type { ReactNode } from 'react'
 import {
   Breadcrumb,
   BreadcrumbItem,
   BreadcrumbList,
   BreadcrumbPage,
   BreadcrumbSeparator,
-} from "../ui/breadcrumb";
+} from '../ui/breadcrumb'
 
 export function PageHeading({
   title,
   description,
-  section = "Workspace",
+  section = 'Workspace',
   actions,
   badge,
 }: {
-  title: string;
-  description: string;
-  section?: string;
-  actions?: ReactNode;
-  badge?: ReactNode;
+  title: string
+  description: string
+  section?: string
+  actions?: ReactNode
+  badge?: ReactNode
 }) {
   return (
     <header className="mb-6 space-y-3">
@@ -37,14 +37,10 @@ export function PageHeading({
             <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
             {badge}
           </div>
-          <p className="mt-2 max-w-3xl text-sm text-muted-foreground">
-            {description}
-          </p>
+          <p className="mt-2 max-w-3xl text-sm text-muted-foreground">{description}</p>
         </div>
-        {actions && (
-          <div className="flex flex-wrap items-center gap-2">{actions}</div>
-        )}
+        {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
       </div>
     </header>
-  );
+  )
 }

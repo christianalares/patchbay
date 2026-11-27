@@ -1,12 +1,12 @@
-import { personalWorkspaceName } from "@patchbay/contracts";
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { Link, Outlet, useParams } from "@tanstack/react-router";
-import { mutationOptions } from "../../mutations";
-import { queryOptions } from "../../queries";
-import { QueryError } from "../dashboard/query-state";
-import { Icon } from "../icon";
-import { ThemeSwitcher } from "../theme-switcher";
-import { Button } from "../ui/button";
+import { personalWorkspaceName } from '@patchbay/contracts'
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { Link, Outlet, useParams } from '@tanstack/react-router'
+import { mutationOptions } from '../../mutations'
+import { queryOptions } from '../../queries'
+import { QueryError } from '../dashboard/query-state'
+import { Icon } from '../icon'
+import { ThemeSwitcher } from '../theme-switcher'
+import { Button } from '../ui/button'
 import {
   Sidebar,
   SidebarContent,
@@ -21,7 +21,7 @@ import {
   SidebarProvider,
   SidebarTrigger,
   useSidebar,
-} from "../ui/sidebar";
+} from '../ui/sidebar'
 
 export function WorkspaceLayout({ personalId }: { personalId: string }) {
   return (
@@ -41,30 +41,27 @@ export function WorkspaceLayout({ personalId }: { personalId: string }) {
             <ThemeSwitcher />
           </div>
         </header>
-        <div
-          id="workspace-content"
-          className="mx-auto max-w-3xl px-6 py-8 md:py-12"
-        >
+        <div id="workspace-content" className="mx-auto max-w-3xl px-6 py-8 md:py-12">
           <Outlet />
         </div>
       </div>
     </SidebarProvider>
-  );
+  )
 }
 
 function WorkspaceSidebar({ personalId }: { personalId: string }) {
-  const { setOpenMobile } = useSidebar();
+  const { setOpenMobile } = useSidebar()
   const selectedId = useParams({
     strict: false,
     select: (params) => params.workspaceId,
-  });
-  const workspaces = useQuery(queryOptions.workspaces.list(personalId));
-  const logoutMutation = useMutation(mutationOptions.identity.logout());
-  const shared = workspaces.error ? [] : (workspaces.data?.shared ?? []);
+  })
+  const workspaces = useQuery(queryOptions.workspaces.list(personalId))
+  const logoutMutation = useMutation(mutationOptions.identity.logout())
+  const shared = workspaces.error ? [] : (workspaces.data?.shared ?? [])
   const choices = [
-    { id: personalId, name: personalWorkspaceName, kind: "Personal" },
-    ...shared.map(({ id, name }) => ({ id, name, kind: "Shared" })),
-  ];
+    { id: personalId, name: personalWorkspaceName, kind: 'Personal' },
+    ...shared.map(({ id, name }) => ({ id, name, kind: 'Shared' })),
+  ]
 
   return (
     <Sidebar collapsible="offcanvas" className="border-r">
@@ -104,21 +101,14 @@ function WorkspaceSidebar({ personalId }: { personalId: string }) {
                         }
                       >
                         <span className="min-w-0 flex-1 truncate">{name}</span>
-                        <span className="shrink-0 text-muted-foreground">
-                          {kind}
-                        </span>
+                        <span className="shrink-0 text-muted-foreground">{kind}</span>
                       </SidebarMenuButton>
                     </SidebarMenuItem>
-                  );
+                  )
                 })}
                 <SidebarMenuItem>
                   <SidebarMenuButton
-                    render={
-                      <Link
-                        to="/workspaces/new"
-                        onClick={() => setOpenMobile(false)}
-                      />
-                    }
+                    render={<Link to="/workspaces/new" onClick={() => setOpenMobile(false)} />}
                   >
                     <Icon name="plus" />
                     <span>Create Shared Workspace</span>
@@ -133,9 +123,7 @@ function WorkspaceSidebar({ personalId }: { personalId: string }) {
             <SidebarMenu>
               <SidebarMenuItem>
                 <SidebarMenuButton
-                  render={
-                    <Link to="/clients" onClick={() => setOpenMobile(false)} />
-                  }
+                  render={<Link to="/clients" onClick={() => setOpenMobile(false)} />}
                 >
                   <Icon name="terminal" />
                   <span>Clients</span>
@@ -159,16 +147,16 @@ function WorkspaceSidebar({ personalId }: { personalId: string }) {
             disabled={logoutMutation.isPending}
             onClick={() => {
               logoutMutation.mutate(undefined, {
-                onSuccess: () => window.location.assign("/login"),
-              });
+                onSuccess: () => window.location.assign('/login'),
+              })
             }}
           >
             <Icon name="logout" />
-            {logoutMutation.isPending ? "Signing out…" : "Sign out"}
+            {logoutMutation.isPending ? 'Signing out…' : 'Sign out'}
           </Button>
           <ThemeSwitcher />
         </div>
       </SidebarFooter>
     </Sidebar>
-  );
+  )
 }

@@ -2,39 +2,33 @@ import {
   connectionAccessMatrixSchema,
   memberConnectionGrantSaveSchema,
   memberConnectionGrantTargetSchema,
-} from "@patchbay/contracts";
-import { OperationError } from "@patchbay/utils";
-import { and, asc, eq } from "drizzle-orm";
-import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
-import {
-  type ConnectionAuthority,
-  requireSharedConnectionManager,
-} from "./connection-authority.js";
+} from '@patchbay/contracts'
+import { OperationError } from '@patchbay/utils'
+import { and, asc, eq } from 'drizzle-orm'
+import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
+import { type ConnectionAuthority, requireSharedConnectionManager } from './connection-authority.js'
 import {
   assertGrantRevision,
   connectionGrantInventory,
   summarizeGrant,
   summarizeGrantTool,
   updateGrantPolicy,
-} from "./connection-grant-policy.js";
-import type { createConsumerCoordinator } from "./consumer-coordinator.js";
+} from './connection-grant-policy.js'
+import type { createConsumerCoordinator } from './consumer-coordinator.js'
 import {
   collaborativeMember,
   collaborativeUser,
   connection,
   memberConnectionGrant,
   workspace,
-} from "./schema.js";
+} from './schema.js'
 
 // A grant follows one membership, so leaving and joining again cannot restore it.
 function currentMemberGrants(db: BetterSQLite3Database) {
   return db
     .select({ grant: memberConnectionGrant })
     .from(memberConnectionGrant)
-    .innerJoin(
-      connection,
-      eq(connection.id, memberConnectionGrant.connectionId),
-    )
+    .innerJoin(connection, eq(connection.id, memberConnectionGrant.connectionId))
     .innerJoin(workspace, eq(workspace.id, connection.workspaceId))
     .innerJoin(
       collaborativeMember,
@@ -42,7 +36,7 @@ function currentMemberGrants(db: BetterSQLite3Database) {
         eq(collaborativeMember.id, memberConnectionGrant.memberId),
         eq(collaborativeMember.organizationId, workspace.organizationId),
       ),
-    );
+    )
 }
 
 export function currentMemberConnectionGrant(
@@ -51,23 +45,15 @@ export function currentMemberConnectionGrant(
   connectionId: string,
 ) {
   return currentMemberGrants(db)
-    .where(
-      and(
-        eq(collaborativeMember.userId, userId),
-        eq(connection.id, connectionId),
-      ),
-    )
-    .get()?.grant;
+    .where(and(eq(collaborativeMember.userId, userId), eq(connection.id, connectionId)))
+    .get()?.grant
 }
 
-export function memberGrantedConnections(
-  db: BetterSQLite3Database,
-  userId: string,
-) {
+export function memberGrantedConnections(db: BetterSQLite3Database, userId: string) {
   return currentMemberGrants(db)
     .where(eq(collaborativeMember.userId, userId))
     .all()
-    .map(({ grant }) => ({ id: grant.connectionId }));
+    .map(({ grant }) => ({ id: grant.connectionId }))
 }
 
 export function createMemberConnectionGrants(
@@ -78,18 +64,14 @@ export function createMemberConnectionGrants(
     return and(
       eq(memberConnectionGrant.memberId, memberId),
       eq(memberConnectionGrant.connectionId, connectionId),
-    );
+    )
   }
 
   function requireGrantTarget(
     authority: ConnectionAuthority,
     args: typeof memberConnectionGrantTargetSchema._output,
   ) {
-    const organizationId = requireSharedConnectionManager(
-      db,
-      authority,
-      args.connectionId,
-    );
+    const organizationId = requireSharedConnectionManager(db, authority, args.connectionId)
     const member = db
       .select({ id: collaborativeMember.id })
       .from(collaborativeMember)
@@ -99,34 +81,30 @@ export function createMemberConnectionGrants(
           eq(collaborativeMember.organizationId, organizationId),
         ),
       )
-      .get();
+      .get()
     if (!member) {
       throw new OperationError(
-        "WORKSPACE_MEMBER_UNAVAILABLE",
-        "Refresh access to see current Workspace Members.",
-      );
+        'WORKSPACE_MEMBER_UNAVAILABLE',
+        'Refresh access to see current Workspace Members.',
+      )
     }
     const grant = db
       .select()
       .from(memberConnectionGrant)
       .where(grantFilter(args.memberId, args.connectionId))
-      .get();
-    assertGrantRevision(grant, args.revision);
-    return grant;
+      .get()
+    assertGrantRevision(grant, args.revision)
+    return grant
   }
 
   return {
     matrix(authority: ConnectionAuthority, input: unknown) {
-      const parsed = connectionAccessMatrixSchema.safeParse(input);
+      const parsed = connectionAccessMatrixSchema.safeParse(input)
       if (!parsed.success) {
-        throw invalidGrant();
+        throw invalidGrant()
       }
-      const { connectionId } = parsed.data;
-      const organizationId = requireSharedConnectionManager(
-        db,
-        authority,
-        connectionId,
-      );
+      const { connectionId } = parsed.data
+      const organizationId = requireSharedConnectionManager(db, authority, connectionId)
       const rows = db
         .select({
           id: collaborativeMember.id,
@@ -136,10 +114,7 @@ export function createMemberConnectionGrants(
           grant: memberConnectionGrant,
         })
         .from(collaborativeMember)
-        .innerJoin(
-          collaborativeUser,
-          eq(collaborativeUser.id, collaborativeMember.userId),
-        )
+        .innerJoin(collaborativeUser, eq(collaborativeUser.id, collaborativeMember.userId))
         .leftJoin(
           memberConnectionGrant,
           and(
@@ -149,11 +124,8 @@ export function createMemberConnectionGrants(
         )
         .where(eq(collaborativeMember.organizationId, organizationId))
         .orderBy(asc(collaborativeUser.email), asc(collaborativeMember.id))
-        .all();
-      const { tools, paused, recoveryRequired } = connectionGrantInventory(
-        db,
-        connectionId,
-      );
+        .all()
+      const { tools, paused, recoveryRequired } = connectionGrantInventory(db, connectionId)
       return {
         paused,
         recoveryRequired,
@@ -162,18 +134,18 @@ export function createMemberConnectionGrants(
           grant: summarizeGrant(grant, tools, paused || recoveryRequired),
         })),
         tools: tools.map(summarizeGrantTool),
-      };
+      }
     },
     save(authority: ConnectionAuthority, input: unknown) {
-      const parsed = memberConnectionGrantSaveSchema.safeParse(input);
+      const parsed = memberConnectionGrantSaveSchema.safeParse(input)
       if (!parsed.success) {
-        throw invalidGrant();
+        throw invalidGrant()
       }
-      const args = parsed.data;
+      const args = parsed.data
       return coordinator.run(() => {
         return db.transaction(() => {
-          const current = requireGrantTarget(authority, args);
-          const policy = updateGrantPolicy(db, args, current);
+          const current = requireGrantTarget(authority, args)
+          const policy = updateGrantPolicy(db, args, current)
           db.insert(memberConnectionGrant)
             .values({
               memberId: args.memberId,
@@ -181,39 +153,34 @@ export function createMemberConnectionGrants(
               ...policy,
             })
             .onConflictDoUpdate({
-              target: [
-                memberConnectionGrant.memberId,
-                memberConnectionGrant.connectionId,
-              ],
+              target: [memberConnectionGrant.memberId, memberConnectionGrant.connectionId],
               set: policy,
             })
-            .run();
-          return { saved: true };
-        });
-      });
+            .run()
+          return { saved: true }
+        })
+      })
     },
     remove(authority: ConnectionAuthority, input: unknown) {
-      const parsed = memberConnectionGrantTargetSchema.safeParse(input);
+      const parsed = memberConnectionGrantTargetSchema.safeParse(input)
       if (!parsed.success) {
-        throw invalidGrant();
+        throw invalidGrant()
       }
-      const { memberId, connectionId } = parsed.data;
+      const { memberId, connectionId } = parsed.data
       return coordinator.run(() => {
         return db.transaction(() => {
-          requireGrantTarget(authority, parsed.data);
-          db.delete(memberConnectionGrant)
-            .where(grantFilter(memberId, connectionId))
-            .run();
-          return { removed: true };
-        });
-      });
+          requireGrantTarget(authority, parsed.data)
+          db.delete(memberConnectionGrant).where(grantFilter(memberId, connectionId)).run()
+          return { removed: true }
+        })
+      })
     },
-  };
+  }
 }
 
 function invalidGrant() {
   return new OperationError(
-    "INPUT_INVALID",
-    "Supply a current Workspace Member, access mode and any tool selections.",
-  );
+    'INPUT_INVALID',
+    'Supply a current Workspace Member, access mode and any tool selections.',
+  )
 }

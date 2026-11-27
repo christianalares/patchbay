@@ -1,26 +1,23 @@
-import { z } from "zod";
-import {
-  oauthGuidanceResolvedItemSchema,
-  oauthGuidanceSchema,
-} from "./oauth-guidance.js";
+import { z } from 'zod'
+import { oauthGuidanceResolvedItemSchema, oauthGuidanceSchema } from './oauth-guidance.js'
 
 export const upstreamOAuthSecretValueSchema = z.string().refine((value) => {
   return [...value].every((character) => {
-    return character.charCodeAt(0) > 31 && character.charCodeAt(0) !== 127;
-  });
-}, "OAuth values cannot contain control characters.");
+    return character.charCodeAt(0) > 31 && character.charCodeAt(0) !== 127
+  })
+}, 'OAuth values cannot contain control characters.')
 export const upstreamOAuthProtocolValueSchema = upstreamOAuthSecretValueSchema
   .min(1)
   .max(4096)
   .refine((value) => {
-    return !value.includes(" ");
-  });
-const text = upstreamOAuthProtocolValueSchema;
+    return !value.includes(' ')
+  })
+const text = upstreamOAuthProtocolValueSchema
 export const upstreamOAuthEndpointSchema = z.strictObject({
   url: z.url().max(2048),
-  network: z.enum(["public", "internal"]).default("public"),
+  network: z.enum(['public', 'internal']).default('public'),
   allowLoopbackHttp: z.boolean().default(false),
-});
+})
 export const upstreamOAuthSetupSchema = z.strictObject({
   guidance: oauthGuidanceSchema.optional(),
   appId: text,
@@ -32,16 +29,12 @@ export const upstreamOAuthSetupSchema = z.strictObject({
   authorizationEndpoint: upstreamOAuthEndpointSchema,
   tokenEndpoint: upstreamOAuthEndpointSchema,
   registrationEndpoint: upstreamOAuthEndpointSchema.optional(),
-  registration: z.enum(["preregistered", "dynamic"]).default("preregistered"),
+  registration: z.enum(['preregistered', 'dynamic']).default('preregistered'),
   clientId: text.optional(),
   clientSecret: text.optional(),
-  clientAuthMethod: z.enum([
-    "none",
-    "client_secret_basic",
-    "client_secret_post",
-  ]),
+  clientAuthMethod: z.enum(['none', 'client_secret_basic', 'client_secret_post']),
   scopes: z.array(text.max(256)).max(64),
-  tokenResponseProfile: z.enum(["slack-user", "slack-user-rfc"]).optional(),
+  tokenResponseProfile: z.enum(['slack-user', 'slack-user-rfc']).optional(),
   resource: z.url().max(2048).optional(),
   authorizationParameters: z
     .record(
@@ -53,60 +46,55 @@ export const upstreamOAuthSetupSchema = z.strictObject({
     .array(z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/))
     .max(8)
     .default([]),
-});
+})
 export function supportsOAuthSetupValues(
   setup: Pick<
     z.infer<typeof upstreamOAuthSetupSchema>,
-    "authorizationParameters" | "ignoredCallbackParameters" | "scopes"
+    'authorizationParameters' | 'ignoredCallbackParameters' | 'scopes'
   >,
 ) {
   const reserved =
-    /^(response_type|client_id|redirect_uri|scope|state|code_challenge|code_challenge_method|resource|iss|code|error|error_description|error_uri)$/i;
+    /^(response_type|client_id|redirect_uri|scope|state|code_challenge|code_challenge_method|resource|iss|code|error|error_description|error_uri)$/i
   return (
-    !Object.keys(setup.authorizationParameters).some((name) =>
-      reserved.test(name),
-    ) &&
+    !Object.keys(setup.authorizationParameters).some((name) => reserved.test(name)) &&
     // A provider may explicitly allow a scope annotation on its callback.
     // Token-response evidence remains authoritative; authorization overrides stay forbidden.
-    !setup.ignoredCallbackParameters.some(
-      (name) => name !== "scope" && reserved.test(name),
-    ) &&
+    !setup.ignoredCallbackParameters.some((name) => name !== 'scope' && reserved.test(name)) &&
     new Set(setup.scopes).size === setup.scopes.length &&
     !setup.scopes.some((scope) => /["\\]/.test(scope))
-  );
+  )
 }
 export const slackAppRegistrationSchema = z.strictObject({
   clientId: upstreamOAuthProtocolValueSchema,
   revision: z.int().positive(),
-});
-export const slackAppRegistrationWriteSchema =
-  slackAppRegistrationSchema.extend({
-    revision: z.int().nonnegative(),
-  });
+})
+export const slackAppRegistrationWriteSchema = slackAppRegistrationSchema.extend({
+  revision: z.int().nonnegative(),
+})
 
 export const upstreamOAuthConfigureSchema = z.strictObject({
   id: z.uuid(),
   revision: z.int().positive(),
   setup: upstreamOAuthSetupSchema,
-});
+})
 export const upstreamOAuthStartSchema = z.strictObject({
   id: z.uuid(),
   revision: z.int().positive(),
   appRegistrationRevision: z.int().positive().optional(),
-});
+})
 export const upstreamOAuthConfirmSchema = upstreamOAuthStartSchema
   .omit({ appRegistrationRevision: true })
   .extend({
     attemptId: z.uuid(),
     confirmUnverifiedAccount: z.literal(true),
-  });
+  })
 export const upstreamOAuthCancelSchema = z.strictObject({
   id: z.uuid(),
   attemptId: z.uuid(),
-});
+})
 export const upstreamOAuthCompleteSchema = z.strictObject({
   query: z.string().max(8192),
-});
+})
 export const upstreamOAuthPreviewSchema = z.strictObject({
   catalogUpdateId: z.uuid().optional(),
   binding: upstreamOAuthSetupSchema.omit({
@@ -117,58 +105,57 @@ export const upstreamOAuthPreviewSchema = z.strictObject({
   attemptId: z.uuid(),
   connectionId: z.uuid(),
   accountVerified: z.literal(false),
-  account: z.literal("Unverified account"),
+  account: z.literal('Unverified account'),
   resource: z.string().nullable(),
   scopes: z.array(z.string()).nullable(),
   requiredScopesMissing: z.boolean(),
   expiresAt: z.number().nullable(),
   refreshTokenAvailable: z.boolean(),
-});
+})
 export const upstreamOAuthStartReceiptSchema = z.strictObject({
   attemptId: z.uuid(),
   authorizationUrl: z.url(),
   expiresAt: z.number(),
-});
-export type UpstreamOAuthSetup = z.infer<typeof upstreamOAuthSetupSchema>;
+})
+export type UpstreamOAuthSetup = z.infer<typeof upstreamOAuthSetupSchema>
 
 export const upstreamOAuthFormSchema = z
   .strictObject({ setupJson: z.string().min(2).max(14_000) })
   .superRefine((value, context) => {
     // Synchronous Zod refinement reports JSON parser failures through its context.
-    let setup: unknown;
+    let setup: unknown
     try {
-      setup = JSON.parse(value.setupJson);
+      setup = JSON.parse(value.setupJson)
     } catch {
       context.addIssue({
-        code: "custom",
-        path: ["setupJson"],
-        message: "Enter valid OAuth setup JSON.",
-      });
-      return;
+        code: 'custom',
+        path: ['setupJson'],
+        message: 'Enter valid OAuth setup JSON.',
+      })
+      return
     }
     if (!upstreamOAuthSetupSchema.safeParse(setup).success) {
       context.addIssue({
-        code: "custom",
-        path: ["setupJson"],
-        message:
-          "Check the issuer, exact endpoints, app credentials and required scopes.",
-      });
+        code: 'custom',
+        path: ['setupJson'],
+        message: 'Check the issuer, exact endpoints, app credentials and required scopes.',
+      })
     }
-  });
+  })
 
 export const upstreamOAuthConfirmReceiptSchema = z.strictObject({
   connectionId: z.uuid(),
   revision: z.int().positive(),
   applied: z.literal(true),
-});
+})
 export const upstreamOAuthCancelReceiptSchema = z.strictObject({
   cancelled: z.literal(true),
-});
+})
 export const upstreamOAuthDisconnectReceiptSchema = z.strictObject({
   revision: z.int().positive(),
   disconnected: z.literal(true),
-  remoteRevocation: z.literal("not-requested"),
-});
+  remoteRevocation: z.literal('not-requested'),
+})
 
 // An explicit public projection: prompt compilation never accepts credential objects.
 export const upstreamOAuthPublicSetupSchema = upstreamOAuthSetupSchema.pick({
@@ -188,48 +175,46 @@ export const upstreamOAuthPublicSetupSchema = upstreamOAuthSetupSchema.pick({
   tokenResponseProfile: true,
   resource: true,
   guidance: true,
-});
-export type UpstreamOAuthPublicSetup = z.infer<
-  typeof upstreamOAuthPublicSetupSchema
->;
+})
+export type UpstreamOAuthPublicSetup = z.infer<typeof upstreamOAuthPublicSetupSchema>
 export function canAutomaticallyConfigureOAuth(
   adapter: string | undefined,
   setup:
     | Pick<
         UpstreamOAuthPublicSetup,
-        | "registration"
-        | "clientAuthMethod"
-        | "metadataEndpoint"
-        | "resourceMetadataEndpoint"
-        | "registrationEndpoint"
+        | 'registration'
+        | 'clientAuthMethod'
+        | 'metadataEndpoint'
+        | 'resourceMetadataEndpoint'
+        | 'registrationEndpoint'
       >
     | null
     | undefined,
 ) {
   return (
-    adapter === "remote-mcp" &&
-    setup?.registration === "dynamic" &&
-    setup.clientAuthMethod === "none" &&
+    adapter === 'remote-mcp' &&
+    setup?.registration === 'dynamic' &&
+    setup.clientAuthMethod === 'none' &&
     !!setup.metadataEndpoint &&
     !!setup.resourceMetadataEndpoint &&
     !!setup.registrationEndpoint
-  );
+  )
 }
 export const upstreamOAuthGuidanceInputSchema = z.strictObject({
   id: z.uuid(),
   revision: z.int().positive(),
   setup: upstreamOAuthPublicSetupSchema,
-});
+})
 export const upstreamOAuthGuidanceReceiptSchema = z.strictObject({
-  mode: z.enum(["draft-preview", "saved-setup", "applied"]),
+  mode: z.enum(['draft-preview', 'saved-setup', 'applied']),
   state: z.enum([
-    "registration-needed",
-    "registration-available",
-    "authorization-needed",
-    "authorization-pending",
-    "connected",
-    "reconnect-required",
-    "origin-repair",
+    'registration-needed',
+    'registration-available',
+    'authorization-needed',
+    'authorization-pending',
+    'connected',
+    'reconnect-required',
+    'origin-repair',
   ]),
   provider: z.string(),
   origin: z.string(),
@@ -245,7 +230,7 @@ export const upstreamOAuthGuidanceReceiptSchema = z.strictObject({
     authorizationEndpoint: z.string(),
     tokenEndpoint: z.string(),
     registrationEndpoint: z.string().nullable(),
-    registration: z.enum(["preregistered", "dynamic"]),
+    registration: z.enum(['preregistered', 'dynamic']),
     clientAuthMethod: z.string(),
   }),
   provenance: z.strictObject({
@@ -258,21 +243,17 @@ export const upstreamOAuthGuidanceReceiptSchema = z.strictObject({
   steps: z.array(oauthGuidanceResolvedItemSchema),
   referenceSteps: z.array(oauthGuidanceResolvedItemSchema),
   caveats: z.array(z.string()),
-  documentation: z.array(
-    z.strictObject({ label: z.string(), url: z.string() }),
-  ),
+  documentation: z.array(z.strictObject({ label: z.string(), url: z.string() })),
   operations: z.array(z.string()),
   prompt: z.string(),
-});
+})
 export const upstreamOAuthGuidanceStatusSchema = z.strictObject({
-  state: z.enum(["missing-app-details", "configured"]),
+  state: z.enum(['missing-app-details', 'configured']),
   applied: upstreamOAuthGuidanceReceiptSchema.nullable(),
   saved: upstreamOAuthGuidanceReceiptSchema.nullable(),
-});
+})
 
-export function publicOAuthSetup(
-  setup: UpstreamOAuthSetup,
-): UpstreamOAuthPublicSetup {
+export function publicOAuthSetup(setup: UpstreamOAuthSetup): UpstreamOAuthPublicSetup {
   return {
     appId: setup.appId,
     issuer: setup.issuer,
@@ -287,14 +268,10 @@ export function publicOAuthSetup(
     clientId: setup.clientId,
     clientAuthMethod: setup.clientAuthMethod,
     scopes: setup.scopes,
-    ...(setup.tokenResponseProfile
-      ? { tokenResponseProfile: setup.tokenResponseProfile }
-      : {}),
+    ...(setup.tokenResponseProfile ? { tokenResponseProfile: setup.tokenResponseProfile } : {}),
     resource: setup.resource,
     guidance: setup.guidance,
-  };
+  }
 }
 
-export type UpstreamOAuthGuidance = z.infer<
-  typeof upstreamOAuthGuidanceReceiptSchema
->;
+export type UpstreamOAuthGuidance = z.infer<typeof upstreamOAuthGuidanceReceiptSchema>

@@ -78,25 +78,25 @@ import {
   workspaceMemberRemovalRequestSchema,
   workspaceMembersRequestSchema,
   workspaceShortcutPrefixEditSchema,
-} from "@patchbay/contracts";
-import * as accessGroups from "./access-groups";
-import * as activity from "./activity";
-import * as backup from "./backup";
-import * as botConnectionGrants from "./bot-connection-grants";
-import * as bots from "./bots";
-import * as catalog from "./catalog";
-import * as connections from "./connections";
-import * as consumer from "./consumer";
-import * as identity from "./identity";
-import { status } from "./installation";
-import * as invitations from "./invitations";
-import * as management from "./management";
-import * as memberConnectionGrants from "./member-connection-grants";
-import { current, setup } from "./owner";
-import * as restore from "./restore";
-import * as slackLogin from "./slack-login";
-import * as toolPolicies from "./tool-policies";
-import * as workspaces from "./workspaces";
+} from '@patchbay/contracts'
+import * as accessGroups from './access-groups'
+import * as activity from './activity'
+import * as backup from './backup'
+import * as botConnectionGrants from './bot-connection-grants'
+import * as bots from './bots'
+import * as catalog from './catalog'
+import * as connections from './connections'
+import * as consumer from './consumer'
+import * as identity from './identity'
+import { status } from './installation'
+import * as invitations from './invitations'
+import * as management from './management'
+import * as memberConnectionGrants from './member-connection-grants'
+import { current, setup } from './owner'
+import * as restore from './restore'
+import * as slackLogin from './slack-login'
+import * as toolPolicies from './tool-policies'
+import * as workspaces from './workspaces'
 
 export const serverFns = {
   identity,
@@ -117,7 +117,7 @@ export const serverFns = {
   management,
   installation: { status },
   owner: { current, setup },
-};
+}
 
 export const inputValidators = {
   bots: {
@@ -232,4 +232,4 @@ export const inputValidators = {
     securityChoice: openapiSecurityChoiceSchema,
   },
   owner: { setup: browserOwnerSetupSchema, login: ownerLoginSchema },
-};
+}

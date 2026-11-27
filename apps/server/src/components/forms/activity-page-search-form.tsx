@@ -1,50 +1,37 @@
-import { useForm } from "@tanstack/react-form";
-import { useEffect, useRef } from "react";
-import { Icon } from "../icon";
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupInput,
-} from "../ui/input-group";
-import { Kbd } from "../ui/kbd";
+import { useForm } from '@tanstack/react-form'
+import { useEffect, useRef } from 'react'
+import { Icon } from '../icon'
+import { InputGroup, InputGroupAddon, InputGroupInput } from '../ui/input-group'
+import { Kbd } from '../ui/kbd'
 
-export function ActivityPageSearchForm({
-  onChange,
-}: {
-  onChange: (query: string) => void;
-}) {
-  const searchRef = useRef<HTMLInputElement>(null);
+export function ActivityPageSearchForm({ onChange }: { onChange: (query: string) => void }) {
+  const searchRef = useRef<HTMLInputElement>(null)
   const form = useForm({
-    defaultValues: { query: "" },
+    defaultValues: { query: '' },
     listeners: {
       onChange: ({ formApi }) => onChange(formApi.state.values.query),
     },
-  });
+  })
   useEffect(() => {
     const focusSearch = (event: KeyboardEvent) => {
       if (
-        event.key !== "/" ||
+        event.key !== '/' ||
         event.metaKey ||
         event.ctrlKey ||
         event.altKey ||
         !(event.target instanceof HTMLElement) ||
-        event.target.closest(
-          "input, textarea, select, [role=combobox], [contenteditable=true]",
-        )
+        event.target.closest('input, textarea, select, [role=combobox], [contenteditable=true]')
       ) {
-        return;
+        return
       }
-      event.preventDefault();
-      searchRef.current?.focus();
-    };
-    document.addEventListener("keydown", focusSearch);
-    return () => document.removeEventListener("keydown", focusSearch);
-  }, []);
+      event.preventDefault()
+      searchRef.current?.focus()
+    }
+    document.addEventListener('keydown', focusSearch)
+    return () => document.removeEventListener('keydown', focusSearch)
+  }, [])
   return (
-    <form
-      className="w-full sm:max-w-sm"
-      onSubmit={(event) => event.preventDefault()}
-    >
+    <form className="w-full sm:max-w-sm" onSubmit={(event) => event.preventDefault()}>
       <form.Field name="query">
         {(field) => {
           return (
@@ -64,9 +51,9 @@ export function ActivityPageSearchForm({
                 <Kbd>/</Kbd>
               </InputGroupAddon>
             </InputGroup>
-          );
+          )
         }}
       </form.Field>
     </form>
-  );
+  )
 }

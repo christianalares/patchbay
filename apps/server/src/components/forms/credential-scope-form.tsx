@@ -1,10 +1,10 @@
-import { useForm } from "@tanstack/react-form";
-import { inputValidators } from "../../server-fns";
-import { Checkbox } from "../ui/checkbox";
-import { Field, FieldError, FieldLabel } from "../ui/field";
-import { OwnerInput } from "./owner-input";
+import { useForm } from '@tanstack/react-form'
+import { inputValidators } from '../../server-fns'
+import { Checkbox } from '../ui/checkbox'
+import { Field, FieldError, FieldLabel } from '../ui/field'
+import { OwnerInput } from './owner-input'
 
-type Input = typeof inputValidators.connections.scopeForm._input;
+type Input = typeof inputValidators.connections.scopeForm._input
 export function CredentialScopeForm({
   id,
   sourceIdentity,
@@ -12,39 +12,39 @@ export function CredentialScopeForm({
   error,
   onSubmit,
 }: {
-  id: string;
-  sourceIdentity: string | null;
-  pending: boolean;
-  error: string | undefined;
-  onSubmit: (input: Input) => void;
+  id: string
+  sourceIdentity: string | null
+  pending: boolean
+  error: string | undefined
+  onSubmit: (input: Input) => void
 }) {
   const form = useForm({
     defaultValues: {
-      label: "",
-      sourceIdentity: sourceIdentity ?? "",
-      secret: "",
+      label: '',
+      sourceIdentity: sourceIdentity ?? '',
+      secret: '',
       confirmSameSource: false,
     },
     validators: { onSubmit: inputValidators.connections.scopeForm },
     onSubmit: ({ value }) => onSubmit(value),
-  });
+  })
   return (
     <form
       id={id}
       className="space-y-3"
       noValidate
       onSubmit={(event) => {
-        event.preventDefault();
+        event.preventDefault()
         if (!pending) {
-          void form.handleSubmit();
+          void form.handleSubmit()
         }
       }}
     >
       {(
         [
-          ["label", "Credential name"],
-          ["sourceIdentity", "Source account or resource"],
-          ["secret", "Bearer token"],
+          ['label', 'Credential name'],
+          ['sourceIdentity', 'Source account or resource'],
+          ['secret', 'Bearer token'],
         ] as const
       ).map(([name, label]) => {
         return (
@@ -59,19 +59,18 @@ export function CredentialScopeForm({
                   onBlur={field.handleBlur}
                   errors={field.state.meta.errors}
                   pending={pending}
-                  type={name === "secret" ? "password" : "text"}
-                  autoComplete={name === "secret" ? "new-password" : "off"}
+                  type={name === 'secret' ? 'password' : 'text'}
+                  autoComplete={name === 'secret' ? 'new-password' : 'off'}
                 />
-              );
+              )
             }}
           </form.Field>
-        );
+        )
       })}
       <p className="text-xs leading-relaxed text-muted-foreground">
-        Name this credential for its purpose, such as “Bookkeeping” or “Bank
-        statements”. Use a non-secret account label. Credentials for different
-        accounts belong in separate Connections. Existing All tools and
-        Read-only grants must be changed to Selected tools before adding a
+        Name this credential for its purpose, such as “Bookkeeping” or “Bank statements”. Use a
+        non-secret account label. Credentials for different accounts belong in separate Connections.
+        Existing All tools and Read-only grants must be changed to Selected tools before adding a
         scope.
       </p>
       <form.Field name="confirmSameSource">
@@ -85,24 +84,20 @@ export function CredentialScopeForm({
                   aria-describedby={`${id}-same-source-error`}
                   checked={field.state.value}
                   onCheckedChange={(value) => {
-                    return field.handleChange(value === true);
+                    return field.handleChange(value === true)
                   }}
                   disabled={pending}
                 />
                 <FieldLabel htmlFor={`${id}-same-source`}>
-                  This token belongs to the same source account or resource as
-                  the primary token
+                  This token belongs to the same source account or resource as the primary token
                 </FieldLabel>
               </div>
-              <FieldError
-                id={`${id}-same-source-error`}
-                errors={field.state.meta.errors}
-              />
+              <FieldError id={`${id}-same-source-error`} errors={field.state.meta.errors} />
             </Field>
-          );
+          )
         }}
       </form.Field>
       {error && <p role="alert">{error}</p>}
     </form>
-  );
+  )
 }

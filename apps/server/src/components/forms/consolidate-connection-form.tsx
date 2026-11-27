@@ -1,17 +1,11 @@
-import { useForm } from "@tanstack/react-form";
-import { inputValidators } from "../../server-fns";
-import { Checkbox } from "../ui/checkbox";
-import { Field, FieldError, FieldLabel } from "../ui/field";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "../ui/select";
-import { OwnerInput } from "./owner-input";
+import { useForm } from '@tanstack/react-form'
+import { inputValidators } from '../../server-fns'
+import { Checkbox } from '../ui/checkbox'
+import { Field, FieldError, FieldLabel } from '../ui/field'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select'
+import { OwnerInput } from './owner-input'
 
-type Input = typeof inputValidators.connections.consolidateForm._input;
+type Input = typeof inputValidators.connections.consolidateForm._input
 export function ConsolidateConnectionForm({
   id,
   sourceIdentity,
@@ -20,36 +14,36 @@ export function ConsolidateConnectionForm({
   error,
   onSubmit,
 }: {
-  id: string;
-  sourceIdentity: string | null;
+  id: string
+  sourceIdentity: string | null
   candidates: {
-    id: string;
-    name: string;
-  }[];
-  pending: boolean;
-  error: string | undefined;
-  onSubmit: (input: Input) => void;
+    id: string
+    name: string
+  }[]
+  pending: boolean
+  error: string | undefined
+  onSubmit: (input: Input) => void
 }) {
   const form = useForm({
     defaultValues: {
-      sourceId: "",
-      label: "",
-      sourceIdentity: sourceIdentity ?? "",
+      sourceId: '',
+      label: '',
+      sourceIdentity: sourceIdentity ?? '',
       confirmSameSource: false,
       confirmFreezeAccess: false,
     },
     validators: { onSubmit: inputValidators.connections.consolidateForm },
     onSubmit: ({ value }) => onSubmit(value),
-  });
+  })
   return (
     <form
       id={id}
       className="space-y-3"
       noValidate
       onSubmit={(event) => {
-        event.preventDefault();
+        event.preventDefault()
         if (!pending) {
-          void form.handleSubmit();
+          void form.handleSubmit()
         }
       }}
     >
@@ -57,17 +51,15 @@ export function ConsolidateConnectionForm({
         {(field) => {
           return (
             <Field>
-              <FieldLabel htmlFor={`${id}-source`}>
-                Saved Connection to consolidate
-              </FieldLabel>
+              <FieldLabel htmlFor={`${id}-source`}>Saved Connection to consolidate</FieldLabel>
               <Select
                 items={candidates.map((candidate) => {
-                  return { value: candidate.id, label: candidate.name };
+                  return { value: candidate.id, label: candidate.name }
                 })}
                 value={field.state.value}
                 onValueChange={(value) => {
                   if (value) {
-                    field.handleChange(value);
+                    field.handleChange(value)
                   }
                 }}
                 disabled={pending}
@@ -86,25 +78,19 @@ export function ConsolidateConnectionForm({
                       <SelectItem key={candidate.id} value={candidate.id}>
                         {candidate.name}
                       </SelectItem>
-                    );
+                    )
                   })}
                 </SelectContent>
               </Select>
-              <FieldError
-                id={`${id}-source-error`}
-                errors={field.state.meta.errors}
-              />
+              <FieldError id={`${id}-source-error`} errors={field.state.meta.errors} />
             </Field>
-          );
+          )
         }}
       </form.Field>
       {(
         [
-          ["label", "Scope name"],
-          [
-            "sourceIdentity",
-            "Source account, service installation or resource",
-          ],
+          ['label', 'Scope name'],
+          ['sourceIdentity', 'Source account, service installation or resource'],
         ] as const
       ).map(([name, label]) => {
         return (
@@ -120,18 +106,17 @@ export function ConsolidateConnectionForm({
                   errors={field.state.meta.errors}
                   pending={pending}
                 />
-              );
+              )
             }}
           </form.Field>
-        );
+        )
       })}
       <p className="text-sm text-muted-foreground">
-        The saved token moves into this Connection without displaying it. The
-        old Connection is removed. Current effective access is preserved as
-        Selected tools; future tools require explicit selection. If a group
-        relies on a different credential route for an overlapping tool,
-        consolidation stops for policy review. The declared source is your
-        assertion and is not verified by the provider.
+        The saved token moves into this Connection without displaying it. The old Connection is
+        removed. Current effective access is preserved as Selected tools; future tools require
+        explicit selection. If a group relies on a different credential route for an overlapping
+        tool, consolidation stops for policy review. The declared source is your assertion and is
+        not verified by the provider.
       </p>
       <form.Field name="confirmSameSource">
         {(field) => {
@@ -144,21 +129,18 @@ export function ConsolidateConnectionForm({
                   aria-describedby={`${id}-same-error`}
                   checked={field.state.value}
                   onCheckedChange={(value) => {
-                    return field.handleChange(value === true);
+                    return field.handleChange(value === true)
                   }}
                   disabled={pending}
                 />
                 <FieldLabel htmlFor={`${id}-same`}>
-                  Both credentials belong to the same source account, service
-                  installation or resource
+                  Both credentials belong to the same source account, service installation or
+                  resource
                 </FieldLabel>
               </div>
-              <FieldError
-                id={`${id}-same-error`}
-                errors={field.state.meta.errors}
-              />
+              <FieldError id={`${id}-same-error`} errors={field.state.meta.errors} />
             </Field>
-          );
+          )
         }}
       </form.Field>
       <form.Field name="confirmFreezeAccess">
@@ -172,7 +154,7 @@ export function ConsolidateConnectionForm({
                   aria-invalid={field.state.meta.errors.length > 0}
                   aria-describedby={`${id}-freeze-error`}
                   onCheckedChange={(value) => {
-                    field.handleChange(value === true);
+                    field.handleChange(value === true)
                   }}
                   disabled={pending}
                 />
@@ -180,15 +162,12 @@ export function ConsolidateConnectionForm({
                   Keep current access and require selection for future tools
                 </FieldLabel>
               </div>
-              <FieldError
-                id={`${id}-freeze-error`}
-                errors={field.state.meta.errors}
-              />
+              <FieldError id={`${id}-freeze-error`} errors={field.state.meta.errors} />
             </Field>
-          );
+          )
         }}
       </form.Field>
       {error && <p role="alert">{error}</p>}
     </form>
-  );
+  )
 }

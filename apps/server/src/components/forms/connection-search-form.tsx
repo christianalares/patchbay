@@ -1,26 +1,22 @@
-import { useForm } from "@tanstack/react-form";
-import { Icon } from "../icon";
-import { Button } from "../ui/button";
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupInput,
-} from "../ui/input-group";
+import { useForm } from '@tanstack/react-form'
+import { Icon } from '../icon'
+import { Button } from '../ui/button'
+import { InputGroup, InputGroupAddon, InputGroupInput } from '../ui/input-group'
 
-const defaults = { query: "", attentionOnly: false };
+const defaults = { query: '', attentionOnly: false }
 export function ConnectionSearchForm({
   total,
   attentionCount,
   onChange,
 }: {
-  total: number;
-  attentionCount: number;
-  onChange: (value: typeof defaults) => void;
+  total: number
+  attentionCount: number
+  onChange: (value: typeof defaults) => void
 }) {
   const form = useForm({
     defaultValues: defaults,
     listeners: { onChange: ({ formApi }) => onChange(formApi.state.values) },
-  });
+  })
   return (
     <form
       className="flex flex-wrap items-center justify-between gap-3"
@@ -41,7 +37,7 @@ export function ConnectionSearchForm({
                 onBlur={field.handleBlur}
               />
             </InputGroup>
-          );
+          )
         }}
       </form.Field>
       <form.Field name="attentionOnly">
@@ -50,7 +46,7 @@ export function ConnectionSearchForm({
             <div className="flex items-center gap-1 rounded-lg border bg-card p-1">
               <Button
                 size="sm"
-                variant={field.state.value ? "ghost" : "secondary"}
+                variant={field.state.value ? 'ghost' : 'secondary'}
                 aria-pressed={!field.state.value}
                 onClick={() => field.handleChange(false)}
               >
@@ -58,19 +54,17 @@ export function ConnectionSearchForm({
               </Button>
               <Button
                 size="sm"
-                variant={field.state.value ? "secondary" : "ghost"}
+                variant={field.state.value ? 'secondary' : 'ghost'}
                 aria-pressed={field.state.value}
                 onClick={() => field.handleChange(true)}
               >
                 Needs attention
-                <span className="ml-1 text-muted-foreground">
-                  {attentionCount}
-                </span>
+                <span className="ml-1 text-muted-foreground">{attentionCount}</span>
               </Button>
             </div>
-          );
+          )
         }}
       </form.Field>
     </form>
-  );
+  )
 }

@@ -1,33 +1,24 @@
-import { botIdSchema } from "@patchbay/contracts";
-import { createFileRoute, notFound } from "@tanstack/react-router";
-import { BotDetails } from "../../../../../../components/workspaces/bot-details";
+import { botIdSchema } from '@patchbay/contracts'
+import { createFileRoute, notFound } from '@tanstack/react-router'
+import { BotDetails } from '../../../../../../components/workspaces/bot-details'
 
-export const Route = createFileRoute(
-  "/_protected/workspaces/$workspaceId/bots/$botId/",
-)({
+export const Route = createFileRoute('/_protected/workspaces/$workspaceId/bots/$botId/')({
   beforeLoad: ({ params }) => {
     if (!botIdSchema.safeParse({ botId: params.botId }).success) {
-      throw notFound();
+      throw notFound()
     }
   },
   component: Screen,
-});
+})
 
 function Screen() {
-  const { botId } = Route.useParams();
-  const { personalId, selectedWorkspace } = Route.useRouteContext();
-  if (
-    selectedWorkspace.kind === "shared" &&
-    selectedWorkspace.role === "member"
-  ) {
-    return <p role="alert">Workspace Owners and Admins manage Shared Bots.</p>;
+  const { botId } = Route.useParams()
+  const { personalId, selectedWorkspace } = Route.useRouteContext()
+  if (selectedWorkspace.kind === 'shared' && selectedWorkspace.role === 'member') {
+    return <p role="alert">Workspace Owners and Admins manage Shared Bots.</p>
   }
-  const scope = { personalId, workspaceId: selectedWorkspace.id };
+  const scope = { personalId, workspaceId: selectedWorkspace.id }
   return (
-    <BotDetails
-      key={`${personalId}:${scope.workspaceId}:${botId}`}
-      scope={scope}
-      botId={botId}
-    />
-  );
+    <BotDetails key={`${personalId}:${scope.workspaceId}:${botId}`} scope={scope} botId={botId} />
+  )
 }

@@ -1,35 +1,35 @@
-import { randomUUID } from "node:crypto";
+import { randomUUID } from 'node:crypto'
 import {
   connectionConsolidateSchema,
   connectionScopeAddSchema,
   connectionScopeRemoveSchema,
   connectionScopeReplaceSchema,
   isReservedUpstreamHeader,
-} from "@patchbay/contracts";
-import { OperationError } from "@patchbay/utils";
-import { and, eq, inArray, sql } from "drizzle-orm";
-import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
-import type { z } from "zod";
-import type { BackupFence } from "./backup-fence.js";
+} from '@patchbay/contracts'
+import { OperationError } from '@patchbay/utils'
+import { and, eq, inArray, sql } from 'drizzle-orm'
+import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
+import type { z } from 'zod'
+import type { BackupFence } from './backup-fence.js'
 import {
   assertConnectionAuthority,
   type ConnectionAuthority,
   connectionWorkspaceFilter,
   connectionWorkspaceId,
   requireSharedConnectionManager,
-} from "./connection-authority.js";
-import type { connectionSecretStore } from "./connection-secret.js";
-import { consolidateConnectionPolicy } from "./consolidation-policy.js";
-import type { createConsumerCoordinator } from "./consumer-coordinator.js";
+} from './connection-authority.js'
+import type { connectionSecretStore } from './connection-secret.js'
+import { consolidateConnectionPolicy } from './consolidation-policy.js'
+import type { createConsumerCoordinator } from './consumer-coordinator.js'
 import {
   discoverCredentialScopeInventories,
   mergeCredentialInventories,
   scopeBinding,
   scopedSettings,
-} from "./credential-scopes.js";
-import type { OwnerAuthority } from "./owner.js";
-import { discoverRemoteTools } from "./remote-mcp.js";
-import { restoreConnectionGate } from "./restore-repairs.js";
+} from './credential-scopes.js'
+import type { OwnerAuthority } from './owner.js'
+import { discoverRemoteTools } from './remote-mcp.js'
+import { restoreConnectionGate } from './restore-repairs.js'
 import {
   accessGroupGrant,
   botConnectionGrant,
@@ -38,18 +38,18 @@ import {
   connectionTool,
   memberConnectionGrant,
   type SavedCredentialScope,
-} from "./schema.js";
+} from './schema.js'
 import {
   assertWorkspaceConnectionActive,
   hasUnownedWorkspaceCredential,
   workspaceConnectionIsPaused,
   workspaceConnectionPaused,
   workspaceCredentialProvenance,
-} from "./shared-connection-credentials.js";
-import { prepareTools } from "./tool-preparation.js";
-import { assertWorkspaceConnectionNetwork } from "./workspace-connection-network.js";
+} from './shared-connection-credentials.js'
+import { prepareTools } from './tool-preparation.js'
+import { assertWorkspaceConnectionNetwork } from './workspace-connection-network.js'
 
-type Saved = typeof connection.$inferSelect;
+type Saved = typeof connection.$inferSelect
 export function createConnectionScopeManagement<T>(
   db: BetterSQLite3Database,
   secrets: ReturnType<typeof connectionSecretStore>,
@@ -62,76 +62,64 @@ export function createConnectionScopeManagement<T>(
     schema: {
       safeParse: (input: unknown) =>
         | {
-            success: true;
-            data: T;
+            success: true
+            data: T
           }
         | {
-            success: false;
-          };
+            success: false
+          }
     },
     input: unknown,
   ) {
-    const parsed = schema.safeParse(input);
+    const parsed = schema.safeParse(input)
     if (!parsed.success) {
       throw new OperationError(
-        "INPUT_INVALID",
-        "Supply valid credential scope settings and confirm the declared source.",
-      );
+        'INPUT_INVALID',
+        'Supply valid credential scope settings and confirm the declared source.',
+      )
     }
-    return parsed.data;
+    return parsed.data
   }
-  function selected(
-    authority: ConnectionAuthority,
-    id: string,
-    revision: number,
-  ) {
-    const workspaceId = connectionWorkspaceId(authority);
+  function selected(authority: ConnectionAuthority, id: string, revision: number) {
+    const workspaceId = connectionWorkspaceId(authority)
     if (workspaceId) {
-      requireSharedConnectionManager(db, authority, id);
+      requireSharedConnectionManager(db, authority, id)
     } else {
-      assertConnectionAuthority(authority);
+      assertConnectionAuthority(authority)
     }
     const saved = db
       .select()
       .from(connection)
       .where(and(eq(connection.id, id), connectionWorkspaceFilter(workspaceId)))
-      .get();
+      .get()
     if (!saved || saved.revision !== revision) {
       throw new OperationError(
-        "CONNECTION_CHANGED",
-        "The Connection changed. Refresh and try again.",
-      );
+        'CONNECTION_CHANGED',
+        'The Connection changed. Refresh and try again.',
+      )
     }
-    restoreConnectionGate(db, id, "setup");
+    restoreConnectionGate(db, id, 'setup')
     if (
-      saved.adapter !== "remote-mcp" ||
-      !["bearer", "header"].includes(saved.credentialType) ||
-      db
-        .select()
-        .from(connectionCatalog)
-        .where(eq(connectionCatalog.connectionId, id))
-        .get()
+      saved.adapter !== 'remote-mcp' ||
+      !['bearer', 'header'].includes(saved.credentialType) ||
+      db.select().from(connectionCatalog).where(eq(connectionCatalog.connectionId, id)).get()
     ) {
       throw new OperationError(
-        "INPUT_INVALID",
-        "Credential scopes require an unpinned static MCP Connection.",
-      );
+        'INPUT_INVALID',
+        'Credential scopes require an unpinned static MCP Connection.',
+      )
     }
-    return saved;
+    return saved
   }
-  function permitAddition(
-    saved: Saved,
-    sourceIdentity: string,
-    consolidating = false,
-  ) {
+  function permitAddition(saved: Saved, sourceIdentity: string, consolidating = false) {
     if (
       saved.credentialScopes.length >= 7 ||
       (saved.sourceIdentity !== null && saved.sourceIdentity !== sourceIdentity)
     ) {
       throw new OperationError(
-        "INPUT_INVALID",
-        "Use one declared source account and at most eight credential scopes per Connection.",
-      );
+        'INPUT_INVALID',
+        'Use one declared source account and at most eight credential scopes per Connection.',
+      )
     }
     const grants = saved.workspaceId
       ? [
@@ -150,42 +138,41 @@ export function createConnectionScopeManagement<T>(
           .select({ mode: accessGroupGrant.mode })
           .from(accessGroupGrant)
           .where(eq(accessGroupGrant.connectionId, saved.id))
-          .all();
-    if (!consolidating && grants.some((grant) => grant.mode !== "selected")) {
+          .all()
+    if (!consolidating && grants.some((grant) => grant.mode !== 'selected')) {
       throw new OperationError(
-        "CONNECTION_GRANTED",
-        "Change existing grants to Selected tools before adding authority. Existing clients must not gain new scope silently.",
-      );
+        'CONNECTION_GRANTED',
+        'Change existing grants to Selected tools before adding authority. Existing clients must not gain new scope silently.',
+      )
     }
   }
   function scope(
     authority: ConnectionAuthority,
     saved: Saved,
     label: string,
-    credential: z.infer<typeof connectionScopeAddSchema>["credential"],
+    credential: z.infer<typeof connectionScopeAddSchema>['credential'],
     existing?: SavedCredentialScope,
   ): SavedCredentialScope {
     if (
-      (credential.type !== "bearer" && credential.type !== "header") ||
+      (credential.type !== 'bearer' && credential.type !== 'header') ||
       !credential.secret ||
-      (credential.type === "header" &&
-        isReservedUpstreamHeader(credential.headerName))
+      (credential.type === 'header' && isReservedUpstreamHeader(credential.headerName))
     ) {
       throw new OperationError(
-        "CREDENTIAL_REQUIRED",
-        "Supply one Bearer token or a non-reserved API key header for this scope.",
-      );
+        'CREDENTIAL_REQUIRED',
+        'Supply one Bearer token or a non-reserved API key header for this scope.',
+      )
     }
     const record: SavedCredentialScope = {
       id: existing?.id ?? randomUUID(),
       label,
-      credentialType: credential.type === "header" ? "header" : "bearer",
-      headerName: credential.type === "header" ? credential.headerName : null,
-      encryptedCredential: "",
+      credentialType: credential.type === 'header' ? 'header' : 'bearer',
+      headerName: credential.type === 'header' ? credential.headerName : null,
+      encryptedCredential: '',
       credentialGeneration: (existing?.credentialGeneration ?? 0) + 1,
       credentialRevision: (existing?.credentialRevision ?? 0) + 1,
-      credentialStatus: "ready",
-    };
+      credentialStatus: 'ready',
+    }
     const provenance = workspaceCredentialProvenance(
       db,
       authority,
@@ -194,15 +181,12 @@ export function createConnectionScopeManagement<T>(
       record.credentialGeneration,
       { issuer: saved.endpoint },
       credential.teamControl,
-    );
+    )
     if (provenance) {
-      record.provenance = provenance;
+      record.provenance = provenance
     }
-    record.encryptedCredential = secrets.encrypt(
-      scopeBinding(saved, record),
-      credential.secret,
-    );
-    return record;
+    record.encryptedCredential = secrets.encrypt(scopeBinding(saved, record), credential.secret)
+    return record
   }
   function publish(
     saved: Saved,
@@ -212,22 +196,18 @@ export function createConnectionScopeManagement<T>(
     const changedScopes = saved.credentialScopes
       .filter((old) => {
         return !scopes.some((current) => {
-          return (
-            current.id === old.id &&
-            current.credentialGeneration === old.credentialGeneration
-          );
-        });
+          return current.id === old.id && current.credentialGeneration === old.credentialGeneration
+        })
       })
-      .map((scope) => scope.id);
+      .map((scope) => scope.id)
     const updated = {
       ...saved,
       credentialScopes: scopes,
       sourceIdentity,
       revision: saved.revision + 1,
-    };
+    }
     updated.workspaceCredentialPaused =
-      saved.workspaceCredentialPaused &&
-      hasUnownedWorkspaceCredential(db, updated);
+      saved.workspaceCredentialPaused && hasUnownedWorkspaceCredential(db, updated)
     db.update(connection)
       .set({
         credentialScopes: scopes,
@@ -236,7 +216,7 @@ export function createConnectionScopeManagement<T>(
         workspaceCredentialPaused: updated.workspaceCredentialPaused,
       })
       .where(eq(connection.id, saved.id))
-      .run();
+      .run()
     if (changedScopes.length > 0) {
       db.update(connectionTool)
         .set({
@@ -245,8 +225,7 @@ export function createConnectionScopeManagement<T>(
           definition: null,
           credentialId: null,
           observationRevision: sql`${connectionTool.observationRevision}+1`,
-          reason:
-            "Credential scopes changed. Refresh tools and review permissions.",
+          reason: 'Credential scopes changed. Refresh tools and review permissions.',
         })
         .where(
           and(
@@ -254,237 +233,198 @@ export function createConnectionScopeManagement<T>(
             inArray(connectionTool.credentialId, changedScopes),
           ),
         )
-        .run();
+        .run()
     }
-    return summary(updated);
+    return summary(updated)
   }
   return {
     addScope(authority: ConnectionAuthority, input: unknown) {
       return work.run(async () => {
         return coordinator.run(() => {
-          const data = parse(connectionScopeAddSchema, input);
-          const saved = selected(authority, data.id, data.revision);
-          assertWorkspaceConnectionActive(db, saved);
-          permitAddition(saved, data.sourceIdentity);
+          const data = parse(connectionScopeAddSchema, input)
+          const saved = selected(authority, data.id, data.revision)
+          assertWorkspaceConnectionActive(db, saved)
+          permitAddition(saved, data.sourceIdentity)
           return db.transaction(() => {
             return publish(
               saved,
-              [
-                ...saved.credentialScopes,
-                scope(authority, saved, data.label, data.credential),
-              ],
+              [...saved.credentialScopes, scope(authority, saved, data.label, data.credential)],
               data.sourceIdentity,
-            );
-          });
-        });
-      });
+            )
+          })
+        })
+      })
     },
     replaceScope(authority: ConnectionAuthority, input: unknown) {
       return work.run(async () => {
-        const data = parse(connectionScopeReplaceSchema, input);
-        const saved = selected(authority, data.id, data.revision);
-        const old = saved.credentialScopes.find(
-          (item) => item.id === data.scopeId,
-        );
+        const data = parse(connectionScopeReplaceSchema, input)
+        const saved = selected(authority, data.id, data.revision)
+        const old = saved.credentialScopes.find((item) => item.id === data.scopeId)
         if (!old) {
-          throw new OperationError(
-            "INPUT_INVALID",
-            "Credential scope is unavailable.",
-          );
+          throw new OperationError('INPUT_INVALID', 'Credential scope is unavailable.')
         }
-        const replacement = scope(
-          authority,
-          saved,
-          old.label,
-          data.credential,
-          old,
-        );
+        const replacement = scope(authority, saved, old.label, data.credential, old)
         const assertCurrent = () => {
-          const current = selected(authority, saved.id, saved.revision);
-          const currentScope = current.credentialScopes.find(
-            (item) => item.id === old.id,
-          );
+          const current = selected(authority, saved.id, saved.revision)
+          const currentScope = current.credentialScopes.find((item) => item.id === old.id)
           if (
             current.targetRevision !== saved.targetRevision ||
             currentScope?.credentialGeneration !== old.credentialGeneration ||
             currentScope.credentialRevision !== old.credentialRevision
           ) {
             throw new OperationError(
-              "CONNECTION_CHANGED",
-              "The credential scope changed. Refresh and try again.",
-            );
+              'CONNECTION_CHANGED',
+              'The credential scope changed. Refresh and try again.',
+            )
           }
-          return current;
-        };
+          return current
+        }
 
         if (workspaceConnectionIsPaused(db, saved)) {
-          assertWorkspaceConnectionNetwork(saved.workspaceId, saved, true);
+          assertWorkspaceConnectionNetwork(saved.workspaceId, saved, true)
           if (
             replacement.credentialType !== old.credentialType ||
             replacement.headerName !== old.headerName
           ) {
-            throw workspaceConnectionPaused();
+            throw workspaceConnectionPaused()
           }
-          const discovery = beginDiscovery();
+          const discovery = beginDiscovery()
           try {
-            const binding = scopeBinding(saved, replacement);
-            const secret = await secrets.decrypt(
-              binding,
-              replacement.encryptedCredential,
-            );
-            assertCurrent();
+            const binding = scopeBinding(saved, replacement)
+            const secret = await secrets.decrypt(binding, replacement.encryptedCredential)
+            assertCurrent()
             await discoverRemoteTools(
               scopedSettings(binding),
               secret,
               saved.targetRevision,
               discovery.controller.signal,
               assertCurrent,
-            );
+            )
           } finally {
-            discovery.finish();
+            discovery.finish()
           }
         }
         return coordinator.run(() => {
-          const current = assertCurrent();
+          const current = assertCurrent()
           return db.transaction(() => {
             return publish(
               current,
               current.credentialScopes.map((item) => {
-                return item.id === old.id ? replacement : item;
+                return item.id === old.id ? replacement : item
               }),
-            );
-          });
-        });
-      });
+            )
+          })
+        })
+      })
     },
     removeScope(authority: OwnerAuthority, input: unknown) {
       return work.run(async () => {
         return coordinator.run(() => {
-          authority.assert();
-          const data = parse(connectionScopeRemoveSchema, input);
-          const saved = selected(authority, data.id, data.revision);
-          if (
-            !saved.credentialScopes.some((scope) => scope.id === data.scopeId)
-          ) {
-            throw new OperationError(
-              "INPUT_INVALID",
-              "Credential scope is unavailable.",
-            );
+          authority.assert()
+          const data = parse(connectionScopeRemoveSchema, input)
+          const saved = selected(authority, data.id, data.revision)
+          if (!saved.credentialScopes.some((scope) => scope.id === data.scopeId)) {
+            throw new OperationError('INPUT_INVALID', 'Credential scope is unavailable.')
           }
           return db.transaction(() => {
             return publish(
               saved,
               saved.credentialScopes.filter((item) => item.id !== data.scopeId),
-            );
-          });
-        });
-      });
+            )
+          })
+        })
+      })
     },
     consolidate(authority: OwnerAuthority, input: unknown) {
       return work.run(async () => {
-        authority.assert();
-        const data = parse(connectionConsolidateSchema, input);
-        const saved = selected(authority, data.id, data.revision);
-        const source = selected(authority, data.sourceId, data.sourceRevision);
-        permitAddition(saved, data.sourceIdentity, true);
+        authority.assert()
+        const data = parse(connectionConsolidateSchema, input)
+        const saved = selected(authority, data.id, data.revision)
+        const source = selected(authority, data.sourceId, data.sourceRevision)
+        permitAddition(saved, data.sourceIdentity, true)
         if (
           saved.id === source.id ||
           source.credentialScopes.length > 0 ||
           source.endpoint !== saved.endpoint ||
           source.network !== saved.network ||
           source.protocolVersion !== saved.protocolVersion ||
-          (source.sourceIdentity !== null &&
-            source.sourceIdentity !== data.sourceIdentity) ||
+          (source.sourceIdentity !== null && source.sourceIdentity !== data.sourceIdentity) ||
           !source.encryptedCredential
         ) {
           throw new OperationError(
-            "INPUT_INVALID",
-            "Consolidation requires a single credential for the exact same endpoint, protocol and declared source account or service installation.",
-          );
+            'INPUT_INVALID',
+            'Consolidation requires a single credential for the exact same endpoint, protocol and declared source account or service installation.',
+          )
         }
-        const discovery = beginDiscovery();
+        const discovery = beginDiscovery()
         try {
-          const secret = await secrets.decrypt(
-            source,
-            source.encryptedCredential,
-          );
+          const secret = await secrets.decrypt(source, source.encryptedCredential)
           const credential =
-            source.credentialType === "header"
+            source.credentialType === 'header'
               ? {
-                  type: "header" as const,
-                  headerName: source.headerName ?? "",
+                  type: 'header' as const,
+                  headerName: source.headerName ?? '',
                   secret,
                 }
-              : { type: "bearer" as const, secret };
-          const added = scope(authority, saved, data.label, credential);
+              : { type: 'bearer' as const, secret }
+          const added = scope(authority, saved, data.label, credential)
           const candidate = {
             ...saved,
             credentialScopes: [...saved.credentialScopes, added],
-          };
-          const signal = discovery.controller.signal;
+          }
+          const signal = discovery.controller.signal
           const assertCurrent = () => {
-            authority.assert();
-            signal.throwIfAborted();
-            const current = selected(authority, data.id, data.revision);
-            const currentSource = selected(
-              authority,
-              data.sourceId,
-              data.sourceRevision,
-            );
+            authority.assert()
+            signal.throwIfAborted()
+            const current = selected(authority, data.id, data.revision)
+            const currentSource = selected(authority, data.sourceId, data.sourceRevision)
             if (
-              current.credentialStatus !== "ready" ||
-              currentSource.credentialStatus !== "ready" ||
+              current.credentialStatus !== 'ready' ||
+              currentSource.credentialStatus !== 'ready' ||
               current.credentialGeneration !== saved.credentialGeneration ||
               current.credentialRevision !== saved.credentialRevision ||
-              currentSource.credentialGeneration !==
-                source.credentialGeneration ||
+              currentSource.credentialGeneration !== source.credentialGeneration ||
               currentSource.credentialRevision !== source.credentialRevision ||
-              JSON.stringify(current.credentialScopes) !==
-                JSON.stringify(saved.credentialScopes)
+              JSON.stringify(current.credentialScopes) !== JSON.stringify(saved.credentialScopes)
             ) {
               throw new OperationError(
-                "CONNECTION_CHANGED",
-                "A credential changed during consolidation. Refresh and try again.",
-              );
+                'CONNECTION_CHANGED',
+                'A credential changed during consolidation. Refresh and try again.',
+              )
             }
-          };
+          }
           const inventories = await discoverCredentialScopeInventories(
             candidate,
             secrets,
             signal,
             assertCurrent,
-          );
-          const sourceInventory = inventories.find(
-            (inventory) => inventory.scope?.id === added.id,
-          );
+          )
+          const sourceInventory = inventories.find((inventory) => inventory.scope?.id === added.id)
           if (!sourceInventory) {
-            throw new OperationError(
-              "INTERNAL_ERROR",
-              "Consolidation inventory is unavailable.",
-            );
+            throw new OperationError('INTERNAL_ERROR', 'Consolidation inventory is unavailable.')
           }
           const sourceTools = await prepareTools(
             sourceInventory.tools.map((tool) => {
               return (
                 tool.definition ?? {
                   name: tool.name,
-                  unavailableReason: tool.reason ?? "Unavailable definition",
+                  unavailableReason: tool.reason ?? 'Unavailable definition',
                 }
-              );
+              )
             }),
             source.targetRevision,
             signal,
-            source.headerName ?? "Authorization",
-          );
+            source.headerName ?? 'Authorization',
+          )
           const targetTools = mergeCredentialInventories(
             inventories.filter((inventory) => inventory.scope?.id !== added.id),
-          );
-          const mergedTools = mergeCredentialInventories(inventories);
+          )
+          const mergedTools = mergeCredentialInventories(inventories)
           return await coordinator.run(() => {
-            assertCurrent();
-            permitAddition(saved, data.sourceIdentity, true);
+            assertCurrent()
+            permitAddition(saved, data.sourceIdentity, true)
             return db.transaction(() => {
-              publish(saved, candidate.credentialScopes, data.sourceIdentity);
+              publish(saved, candidate.credentialScopes, data.sourceIdentity)
               const policy = consolidateConnectionPolicy(
                 db,
                 saved.id,
@@ -493,8 +433,8 @@ export function createConnectionScopeManagement<T>(
                 sourceTools,
                 mergedTools,
                 added.id,
-              );
-              db.delete(connection).where(eq(connection.id, source.id)).run();
+              )
+              db.delete(connection).where(eq(connection.id, source.id)).run()
               return {
                 ...summary({
                   ...candidate,
@@ -502,13 +442,13 @@ export function createConnectionScopeManagement<T>(
                   revision: saved.revision + 1,
                 }),
                 consolidation: policy,
-              };
-            });
-          });
+              }
+            })
+          })
         } finally {
-          discovery.finish();
+          discovery.finish()
         }
-      });
+      })
     },
-  };
+  }
 }

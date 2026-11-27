@@ -1,24 +1,17 @@
-import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { type QueryOutput, queryOptions } from "../../queries";
-import { StatusBadge } from "../dashboard/status-badge";
-import { accessModeLabels } from "../forms/access-mode-choices";
-import { Icon } from "../icon";
-import { ProviderLogo } from "../provider-logo";
-import { Button } from "../ui/button";
-import { Progress } from "../ui/progress";
-import { Skeleton } from "../ui/skeleton";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "../ui/table";
+import { useQuery } from '@tanstack/react-query'
+import { Link } from '@tanstack/react-router'
+import { type QueryOutput, queryOptions } from '../../queries'
+import { StatusBadge } from '../dashboard/status-badge'
+import { accessModeLabels } from '../forms/access-mode-choices'
+import { Icon } from '../icon'
+import { ProviderLogo } from '../provider-logo'
+import { Button } from '../ui/button'
+import { Progress } from '../ui/progress'
+import { Skeleton } from '../ui/skeleton'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/table'
 
-type Group = QueryOutput["accessGroups"]["inspect"];
-type Connection = QueryOutput["connections"]["list"][number];
+type Group = QueryOutput['accessGroups']['inspect']
+type Connection = QueryOutput['connections']['list'][number]
 
 export function GroupConnectionsTable({
   group,
@@ -26,10 +19,10 @@ export function GroupConnectionsTable({
   pending,
   onRemove,
 }: {
-  group: Group;
-  connections: Connection[];
-  pending: boolean;
-  onRemove: (connectionId: string) => void;
+  group: Group
+  connections: Connection[]
+  pending: boolean
+  onRemove: (connectionId: string) => void
 }) {
   return (
     <div className="overflow-hidden rounded-xl border bg-card">
@@ -58,12 +51,12 @@ export function GroupConnectionsTable({
                 pending={pending}
                 onRemove={onRemove}
               />
-            );
+            )
           })}
         </TableBody>
       </Table>
     </div>
-  );
+  )
 }
 
 function ConnectionGrantRow({
@@ -72,29 +65,25 @@ function ConnectionGrantRow({
   pending,
   onRemove,
 }: {
-  group: Group;
-  connection: Connection;
-  pending: boolean;
-  onRemove: (connectionId: string) => void;
+  group: Group
+  connection: Connection
+  pending: boolean
+  onRemove: (connectionId: string) => void
 }) {
-  const grant = group.grants.find(
-    (item) => item.connectionId === connection.id,
-  );
+  const grant = group.grants.find((item) => item.connectionId === connection.id)
   const inventory = useQuery({
     ...queryOptions.toolPolicies.inventory(group.id, connection.id),
     enabled: !!grant,
-  });
-  const allowed = inventory.data?.tools.filter(
-    (tool) => tool.effective.allowed,
-  ).length;
-  const blocked = inventory.data?.tools.filter((tool) => tool.blocked) ?? [];
+  })
+  const allowed = inventory.data?.tools.filter((tool) => tool.effective.allowed).length
+  const blocked = inventory.data?.tools.filter((tool) => tool.blocked) ?? []
   return (
     <TableRow>
       <TableCell>
         <div className="flex items-center gap-3">
           <ProviderLogo
             providerId={
-              connection.catalog?.applied.origin === "bundled"
+              connection.catalog?.applied.origin === 'bundled'
                 ? connection.catalog.applied.providerId
                 : undefined
             }
@@ -103,9 +92,7 @@ function ConnectionGrantRow({
           />
           <div>
             <p className="text-sm">{connection.name}</p>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              {connection.providerName}
-            </p>
+            <p className="mt-0.5 text-xs text-muted-foreground">{connection.providerName}</p>
           </div>
         </div>
       </TableCell>
@@ -113,25 +100,23 @@ function ConnectionGrantRow({
         <StatusBadge
           tone={
             !grant
-              ? "muted"
-              : grant.mode === "all"
-                ? "success"
-                : grant.mode === "read-only"
-                  ? "info"
-                  : "warning"
+              ? 'muted'
+              : grant.mode === 'all'
+                ? 'success'
+                : grant.mode === 'read-only'
+                  ? 'info'
+                  : 'warning'
           }
           dot={!!grant}
         >
-          {grant ? accessModeLabels[grant.mode] : "No access"}
+          {grant ? accessModeLabels[grant.mode] : 'No access'}
         </StatusBadge>
       </TableCell>
       <TableCell>
         {!grant ? (
           <span className="text-muted-foreground">–</span>
         ) : inventory.error ? (
-          <span className="text-xs text-destructive">
-            Could not refresh tools
-          </span>
+          <span className="text-xs text-destructive">Could not refresh tools</span>
         ) : inventory.isPending ? (
           <Skeleton className="h-4 w-20" />
         ) : (
@@ -152,16 +137,16 @@ function ConnectionGrantRow({
       </TableCell>
       <TableCell className="max-w-60 whitespace-normal font-mono text-xs text-muted-foreground">
         {!grant ? (
-          "Not connected to this group"
+          'Not connected to this group'
         ) : blocked.length ? (
           <div className="flex flex-wrap items-center gap-2">
-            <span>{blocked.map((tool) => tool.name).join(", ")}</span>
+            <span>{blocked.map((tool) => tool.name).join(', ')}</span>
             <StatusBadge tone="danger" dot={false}>
               blocked
             </StatusBadge>
           </div>
         ) : (
-          "–"
+          '–'
         )}
       </TableCell>
       <TableCell className="text-right">
@@ -189,5 +174,5 @@ function ConnectionGrantRow({
         )}
       </TableCell>
     </TableRow>
-  );
+  )
 }

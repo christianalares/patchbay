@@ -1,17 +1,13 @@
-import { AsyncLocalStorage } from "node:async_hooks";
-import { hkdfSync } from "node:crypto";
-import { drizzleAdapter } from "@better-auth/drizzle-adapter";
-import { ownerLoginSchema } from "@patchbay/contracts";
-import { betterAuth } from "better-auth";
-import { eq } from "drizzle-orm";
-import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
-import type { BackupFence } from "./backup-fence.js";
-import {
-  type createOwnerService,
-  invalidCredentials,
-  OwnerFailure,
-} from "./owner.js";
-import * as schema from "./schema.js";
+import { AsyncLocalStorage } from 'node:async_hooks'
+import { hkdfSync } from 'node:crypto'
+import { drizzleAdapter } from '@better-auth/drizzle-adapter'
+import { ownerLoginSchema } from '@patchbay/contracts'
+import { betterAuth } from 'better-auth'
+import { eq } from 'drizzle-orm'
+import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
+import type { BackupFence } from './backup-fence.js'
+import { type createOwnerService, invalidCredentials, OwnerFailure } from './owner.js'
+import * as schema from './schema.js'
 
 export function createOwnerAuthentication(
   db: BetterSQLite3Database,
@@ -22,40 +18,38 @@ export function createOwnerAuthentication(
   work: BackupFence,
 ) {
   function binding() {
-    const currentOwner = db.select().from(schema.owner).get();
-    const currentInstallation = db.select().from(schema.installation).get();
+    const currentOwner = db.select().from(schema.owner).get()
+    const currentInstallation = db.select().from(schema.installation).get()
     if (!currentOwner || !currentInstallation?.authorityEpoch) {
-      return null;
+      return null
     }
-    return { ...currentOwner, epoch: currentInstallation.authorityEpoch };
+    return { ...currentOwner, epoch: currentInstallation.authorityEpoch }
   }
 
-  const epoch = db.select().from(schema.installation).get()?.authorityEpoch;
+  const epoch = db.select().from(schema.installation).get()?.authorityEpoch
   if (!epoch) {
     throw new OwnerFailure(
-      "AUTHORITY_UNAVAILABLE",
-      "Owner authority is unavailable. Check the installation state.",
-    );
+      'AUTHORITY_UNAVAILABLE',
+      'Owner authority is unavailable. Check the installation state.',
+    )
   }
   const secret = Buffer.from(
     hkdfSync(
-      "sha256",
+      'sha256',
       key,
       Buffer.from(`${installationId}\0${epoch}`),
-      "patchbay-owner-auth-v1",
+      'patchbay-owner-auth-v1',
       32,
     ),
-  ).toString("base64url");
-  const loginBinding = new AsyncLocalStorage<
-    NonNullable<ReturnType<typeof binding>>
-  >();
+  ).toString('base64url')
+  const loginBinding = new AsyncLocalStorage<NonNullable<ReturnType<typeof binding>>>()
   const auth = betterAuth({
-    appName: "Patchbay Owner",
+    appName: 'Patchbay Owner',
     baseURL: origin,
-    basePath: "/api/auth",
+    basePath: '/api/auth',
     secret,
     trustedOrigins: [origin],
-    database: drizzleAdapter(db, { provider: "sqlite", schema }),
+    database: drizzleAdapter(db, { provider: 'sqlite', schema }),
     emailAndPassword: {
       enabled: true,
       disableSignUp: true,
@@ -68,24 +62,24 @@ export function createOwnerAuthentication(
       deferSessionRefresh: true,
       cookieCache: { enabled: false },
       additionalFields: {
-        ownerGeneration: { type: "number", required: true, input: false },
-        authorityEpoch: { type: "string", required: true, input: false },
+        ownerGeneration: { type: 'number', required: true, input: false },
+        authorityEpoch: { type: 'string', required: true, input: false },
       },
     },
     advanced: {
-      cookiePrefix: "patchbay-owner",
-      useSecureCookies: new URL(origin).protocol === "https:",
+      cookiePrefix: 'patchbay-owner',
+      useSecureCookies: new URL(origin).protocol === 'https:',
       trustedProxyHeaders: false,
       ipAddress: { disableIpTracking: true },
-      defaultCookieAttributes: { httpOnly: true, sameSite: "lax", path: "/" },
+      defaultCookieAttributes: { httpOnly: true, sameSite: 'lax', path: '/' },
     },
     logger: { disabled: true },
     databaseHooks: {
       session: {
         create: {
           before: async (session) => {
-            const observed = loginBinding.getStore();
-            const current = binding();
+            const observed = loginBinding.getStore()
+            const current = binding()
             if (
               !observed ||
               !current ||
@@ -93,7 +87,7 @@ export function createOwnerAuthentication(
               current.generation !== observed.generation ||
               current.epoch !== observed.epoch
             ) {
-              return false;
+              return false
             }
             return {
               data: {
@@ -101,57 +95,51 @@ export function createOwnerAuthentication(
                 ownerGeneration: observed.generation,
                 authorityEpoch: observed.epoch,
               },
-            };
+            }
           },
         },
       },
     },
-  });
+  })
 
   return {
     auth,
     async login<T>(
       input: unknown,
       peer: string,
-      authenticate: (
-        credentials: typeof ownerLoginSchema._output,
-      ) => Promise<T>,
+      authenticate: (credentials: typeof ownerLoginSchema._output) => Promise<T>,
     ) {
       return work.run(async () => {
-        ownerService.reserveAttempt("password", peer);
-        const parsed = ownerLoginSchema.safeParse(input);
+        ownerService.reserveAttempt('password', peer)
+        const parsed = ownerLoginSchema.safeParse(input)
         if (!parsed.success) {
-          throw invalidCredentials();
+          throw invalidCredentials()
         }
-        const observed = binding();
+        const observed = binding()
         if (!observed) {
-          throw invalidCredentials();
+          throw invalidCredentials()
         }
-        return loginBinding.run(observed, () => authenticate(parsed.data));
-      });
+        return loginBinding.run(observed, () => authenticate(parsed.data))
+      })
     },
     sessionBinding(proof: Awaited<ReturnType<typeof auth.api.getSession>>) {
-      this.currentOwner(proof);
-      const current = binding();
+      this.currentOwner(proof)
+      const current = binding()
       if (!proof || !current) {
-        throw unauthorized();
+        throw unauthorized()
       }
       return {
         ownerId: current.userId,
         generation: current.generation,
         sessionId: proof.session.id,
         epoch: current.epoch,
-      };
+      }
     },
     currentOwner(proof: Awaited<ReturnType<typeof auth.api.getSession>>) {
-      const current = binding();
+      const current = binding()
       const session = proof
-        ? db
-            .select()
-            .from(schema.session)
-            .where(eq(schema.session.id, proof.session.id))
-            .get()
-        : null;
+        ? db.select().from(schema.session).where(eq(schema.session.id, proof.session.id)).get()
+        : null
       if (
         !proof ||
         !session ||
@@ -163,26 +151,26 @@ export function createOwnerAuthentication(
         session.expiresAt.getTime() <= Date.now() ||
         session.token !== proof.session.token
       ) {
-        throw unauthorized();
+        throw unauthorized()
       }
       const savedUser = db
         .select()
         .from(schema.user)
         .where(eq(schema.user.id, current.userId))
-        .get();
+        .get()
       if (!savedUser) {
-        throw unauthorized();
+        throw unauthorized()
       }
       return {
         installationId,
         ownerId: current.userId,
         identifier: savedUser.email,
-      };
+      }
     },
-  };
+  }
 }
 
 function unauthorized() {
-  return new OwnerFailure("UNAUTHORIZED", "Sign in as the Owner to continue.");
+  return new OwnerFailure('UNAUTHORIZED', 'Sign in as the Owner to continue.')
 }
-export type OwnerAuthentication = ReturnType<typeof createOwnerAuthentication>;
+export type OwnerAuthentication = ReturnType<typeof createOwnerAuthentication>

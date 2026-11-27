@@ -1,33 +1,30 @@
-import { OperationError } from "@patchbay/utils";
-import { and, eq, gt, isNull, lt, or } from "drizzle-orm";
-import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
-import { z } from "zod";
-import type { BackupFence } from "./backup-fence.js";
-import type { consumerSecrets } from "./consumer-secrets.js";
-import { consumerRecord } from "./schema.js";
+import { OperationError } from '@patchbay/utils'
+import { and, eq, gt, isNull, lt, or } from 'drizzle-orm'
+import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
+import { z } from 'zod'
+import type { BackupFence } from './backup-fence.js'
+import type { consumerSecrets } from './consumer-secrets.js'
+import { consumerRecord } from './schema.js'
 
-const object = z.record(z.string(), z.unknown());
+const object = z.record(z.string(), z.unknown())
 export function consumerRecords(
   db: BetterSQLite3Database,
   secrets: ReturnType<typeof consumerSecrets>,
   namespace: () => string,
-  work: Pick<BackupFence, "assertWritable">,
+  work: Pick<BackupFence, 'assertWritable'>,
 ) {
-  const lookup = (model: string, id: string) =>
-    secrets.index(`model:${namespace()}:${model}`, id);
+  const lookup = (model: string, id: string) => secrets.index(`model:${namespace()}:${model}`, id)
   function read(
     saved: typeof consumerRecord.$inferSelect | undefined,
   ): Record<string, unknown> | undefined {
     if (!saved || (saved.expiresAt !== null && saved.expiresAt <= Date.now())) {
-      return undefined;
+      return undefined
     }
-    const payload = object.parse(
-      secrets.open(`model:${saved.model}`, saved.id, saved.payload),
-    );
+    const payload = object.parse(secrets.open(`model:${saved.model}`, saved.id, saved.payload))
     return {
       ...payload,
       ...(saved.consumedAt === null ? {} : { consumed: saved.consumedAt }),
-    };
+    }
   }
   return {
     get(model: string, id: string) {
@@ -37,7 +34,7 @@ export function consumerRecords(
           .from(consumerRecord)
           .where(eq(consumerRecord.id, lookup(model, id)))
           .get(),
-      );
+      )
     },
     byUid(model: string, uid: string) {
       return read(
@@ -47,31 +44,17 @@ export function consumerRecords(
           .where(
             and(
               eq(consumerRecord.model, `${namespace()}:${model}`),
-              eq(
-                consumerRecord.uid,
-                secrets.index(`uid:${namespace()}:${model}`, uid),
-              ),
+              eq(consumerRecord.uid, secrets.index(`uid:${namespace()}:${model}`, uid)),
             ),
           )
           .get(),
-      );
+      )
     },
-    set(
-      model: string,
-      id: string,
-      payload: Record<string, unknown>,
-      seconds?: number,
-    ) {
-      work.assertWritable();
-      db.delete(consumerRecord)
-        .where(lt(consumerRecord.expiresAt, Date.now()))
-        .run();
-      const key = lookup(model, id);
-      const saved = db
-        .select()
-        .from(consumerRecord)
-        .where(eq(consumerRecord.id, key))
-        .get();
+    set(model: string, id: string, payload: Record<string, unknown>, seconds?: number) {
+      work.assertWritable()
+      db.delete(consumerRecord).where(lt(consumerRecord.expiresAt, Date.now())).run()
+      const key = lookup(model, id)
+      const saved = db.select().from(consumerRecord).where(eq(consumerRecord.id, key)).get()
       const data = {
         id: key,
         model: `${namespace()}:${model}`,
@@ -79,21 +62,21 @@ export function consumerRecords(
         expiresAt: seconds === undefined ? null : Date.now() + seconds * 1000,
         consumedAt: saved?.consumedAt ?? null,
         grantId:
-          typeof payload.grantId === "string"
+          typeof payload.grantId === 'string'
             ? secrets.index(`grant:${namespace()}`, payload.grantId)
             : null,
         uid:
-          typeof payload.uid === "string"
+          typeof payload.uid === 'string'
             ? secrets.index(`uid:${namespace()}:${model}`, payload.uid)
             : null,
-      };
+      }
       db.insert(consumerRecord)
         .values(data)
         .onConflictDoUpdate({ target: consumerRecord.id, set: data })
-        .run();
+        .run()
     },
     consume(model: string, id: string) {
-      work.assertWritable();
+      work.assertWritable()
       const result = db
         .update(consumerRecord)
         .set({ consumedAt: Math.floor(Date.now() / 1000) })
@@ -104,36 +87,30 @@ export function consumerRecords(
             gt(consumerRecord.expiresAt, Date.now()),
           ),
         )
-        .run();
+        .run()
       if (result.changes !== 1) {
         throw new OperationError(
-          "CONSUMER_ALREADY_CONSUMED",
-          "This credential is no longer usable. Enroll the client again.",
-        );
+          'CONSUMER_ALREADY_CONSUMED',
+          'This credential is no longer usable. Enroll the client again.',
+        )
       }
     },
     remove(model: string, id: string) {
-      work.assertWritable();
+      work.assertWritable()
       db.delete(consumerRecord)
         .where(eq(consumerRecord.id, lookup(model, id)))
-        .run();
+        .run()
     },
     revoke(grantId: string) {
-      work.assertWritable();
+      work.assertWritable()
       db.delete(consumerRecord)
         .where(
           and(
-            eq(
-              consumerRecord.grantId,
-              secrets.index(`grant:${namespace()}`, grantId),
-            ),
-            or(
-              isNull(consumerRecord.consumedAt),
-              lt(consumerRecord.expiresAt, Date.now()),
-            ),
+            eq(consumerRecord.grantId, secrets.index(`grant:${namespace()}`, grantId)),
+            or(isNull(consumerRecord.consumedAt), lt(consumerRecord.expiresAt, Date.now())),
           ),
         )
-        .run();
+        .run()
     },
     list(model: string) {
       return db
@@ -142,56 +119,41 @@ export function consumerRecords(
         .where(eq(consumerRecord.model, `${namespace()}:${model}`))
         .all()
         .map(read)
-        .filter((value) => value !== undefined);
+        .filter((value) => value !== undefined)
     },
-  };
+  }
 }
 
 export function pruneClientRegistrations(
   store: ReturnType<typeof consumerRecords>,
   references: ReadonlyArray<{
-    id: string;
-    clientId: string;
-    expiresAt: number;
-    revokedAt: number | null;
+    id: string
+    clientId: string
+    expiresAt: number
+    revokedAt: number | null
   }>,
   activeBinding: (id: string) => boolean,
 ) {
-  const active = new Set<string>();
-  const ended = new Map<string, number>();
+  const active = new Set<string>()
+  const ended = new Map<string, number>()
   for (const reference of references) {
     if (activeBinding(reference.id)) {
-      active.add(reference.clientId);
+      active.add(reference.clientId)
     } else {
-      const endedAt = Math.min(
-        reference.expiresAt,
-        reference.revokedAt ?? reference.expiresAt,
-      );
-      ended.set(
-        reference.clientId,
-        Math.max(ended.get(reference.clientId) ?? 0, endedAt),
-      );
+      const endedAt = Math.min(reference.expiresAt, reference.revokedAt ?? reference.expiresAt)
+      ended.set(reference.clientId, Math.max(ended.get(reference.clientId) ?? 0, endedAt))
     }
   }
-  for (const client of store.list("Client")) {
-    if (
-      typeof client.client_id !== "string" ||
-      typeof client.patchbayCreatedAt !== "number"
-    ) {
+  for (const client of store.list('Client')) {
+    if (typeof client.client_id !== 'string' || typeof client.patchbayCreatedAt !== 'number') {
       throw new OperationError(
-        "CONSUMER_STORAGE_UNAVAILABLE",
-        "Consumer registration state is incomplete. Restore matching installation state.",
-      );
+        'CONSUMER_STORAGE_UNAVAILABLE',
+        'Consumer registration state is incomplete. Restore matching installation state.',
+      )
     }
-    const unreferencedAt = Math.max(
-      client.patchbayCreatedAt,
-      ended.get(client.client_id) ?? 0,
-    );
-    if (
-      !active.has(client.client_id) &&
-      unreferencedAt + 30 * 86400_000 <= Date.now()
-    ) {
-      store.remove("Client", client.client_id);
+    const unreferencedAt = Math.max(client.patchbayCreatedAt, ended.get(client.client_id) ?? 0)
+    if (!active.has(client.client_id) && unreferencedAt + 30 * 86400_000 <= Date.now()) {
+      store.remove('Client', client.client_id)
     }
   }
 }

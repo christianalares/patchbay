@@ -1,33 +1,30 @@
-import { refreshAuthorization } from "@modelcontextprotocol/client";
-import { publicOAuthSetup } from "@patchbay/contracts";
-import { tryCatch } from "@patchbay/utils";
-import { and, eq } from "drizzle-orm";
-import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
-import type { BackupFence } from "./backup-fence.js";
-import type { createConsumerCoordinator } from "./consumer-coordinator.js";
-import { restoreConnectionGate } from "./restore-repairs.js";
-import { connection } from "./schema.js";
-import { assertWorkspaceConnectionActive } from "./shared-connection-credentials.js";
+import { refreshAuthorization } from '@modelcontextprotocol/client'
+import { publicOAuthSetup } from '@patchbay/contracts'
+import { tryCatch } from '@patchbay/utils'
+import { and, eq } from 'drizzle-orm'
+import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
+import type { BackupFence } from './backup-fence.js'
+import type { createConsumerCoordinator } from './consumer-coordinator.js'
+import { restoreConnectionGate } from './restore-repairs.js'
+import { connection } from './schema.js'
+import { assertWorkspaceConnectionActive } from './shared-connection-credentials.js'
 import {
   assertUpstreamOAuthOrigin,
   checkedGrant,
   endpointSettings,
   exactClientAuthentication,
   grantSchema,
-} from "./upstream-oauth-profile.js";
-import {
-  upstreamOAuthSecretStore,
-  upstreamReconnect,
-} from "./upstream-oauth-secret.js";
+} from './upstream-oauth-profile.js'
+import { upstreamOAuthSecretStore, upstreamReconnect } from './upstream-oauth-secret.js'
 
-import { oauthTokenFetch } from "./upstream-oauth-token.js";
+import { oauthTokenFetch } from './upstream-oauth-token.js'
 import {
   assertWorkspaceConnectionNetwork,
   assertWorkspaceOAuthNetwork,
-} from "./workspace-connection-network.js";
+} from './workspace-connection-network.js'
 
-type SavedConnection = typeof connection.$inferSelect;
-type WithdrawnRefresh = { error: unknown };
+type SavedConnection = typeof connection.$inferSelect
+type WithdrawnRefresh = { error: unknown }
 
 export function createUpstreamOAuthCredentials(
   db: BetterSQLite3Database,
@@ -38,124 +35,112 @@ export function createUpstreamOAuthCredentials(
   shutdown: AbortSignal,
   work: BackupFence,
 ) {
-  const secrets = upstreamOAuthSecretStore(key, installationId);
-  const refreshing = new Map<string, Promise<WithdrawnRefresh | undefined>>();
+  const secrets = upstreamOAuthSecretStore(key, installationId)
+  const refreshing = new Map<string, Promise<WithdrawnRefresh | undefined>>()
   function current(observed: SavedConnection, assertCurrent: () => void) {
-    assertCurrent();
-    restoreConnectionGate(db, observed.id, "test");
-    const saved = db
-      .select()
-      .from(connection)
-      .where(eq(connection.id, observed.id))
-      .get();
+    assertCurrent()
+    restoreConnectionGate(db, observed.id, 'test')
+    const saved = db.select().from(connection).where(eq(connection.id, observed.id)).get()
     if (
-      saved?.credentialType !== "oauth" ||
+      saved?.credentialType !== 'oauth' ||
       saved.credentialGeneration !== observed.credentialGeneration ||
-      saved.credentialStatus !== "ready" ||
+      saved.credentialStatus !== 'ready' ||
       !saved.encryptedCredential ||
       !saved.oauthBinding
     ) {
-      throw upstreamReconnect();
+      throw upstreamReconnect()
     }
-    assertWorkspaceConnectionActive(db, saved);
-    return saved;
+    assertWorkspaceConnectionActive(db, saved)
+    return saved
   }
   function binding(saved: SavedConnection) {
     if (!saved.oauthBinding) {
-      throw upstreamReconnect();
+      throw upstreamReconnect()
     }
     return {
       connectionId: saved.id,
       ...saved.oauthBinding,
       generation: saved.credentialGeneration,
-    };
+    }
   }
   function grant(saved: SavedConnection) {
     const checked = grantSchema.parse(
-      secrets.decrypt("grant", binding(saved), saved.encryptedCredential ?? ""),
-    );
+      secrets.decrypt('grant', binding(saved), saved.encryptedCredential ?? ''),
+    )
     if (
       checked.tokens.issuer !== saved.oauthBinding?.issuer ||
       checked.prepared.client.issuer !== checked.tokens.issuer ||
       checked.prepared.metadata.issuer !== checked.tokens.issuer ||
       checked.prepared.setup.issuer !== checked.tokens.issuer ||
       checked.prepared.setup.appId !== saved.oauthBinding.appId ||
-      (checked.prepared.resource ?? "") !== saved.oauthBinding.resource
+      (checked.prepared.resource ?? '') !== saved.oauthBinding.resource
     ) {
-      throw upstreamReconnect();
+      throw upstreamReconnect()
     }
-    const scopes = checked.scopeEvidence;
+    const scopes = checked.scopeEvidence
     if (
       scopes &&
       checked.prepared.setup.scopes.some((scope) => {
-        return !scopes.includes(scope);
+        return !scopes.includes(scope)
       })
     ) {
-      throw upstreamReconnect();
+      throw upstreamReconnect()
     }
-    return checked;
+    return checked
   }
-  async function rotate(
-    saved: SavedConnection,
-    signal: AbortSignal,
-    assertCurrent: () => void,
-  ) {
+  async function rotate(saved: SavedConnection, signal: AbortSignal, assertCurrent: () => void) {
     return work.run(async () => {
-      const { oauthBinding, encryptedCredential } = saved;
+      const { oauthBinding, encryptedCredential } = saved
       if (!oauthBinding || !encryptedCredential) {
-        throw upstreamReconnect();
+        throw upstreamReconnect()
       }
       const exactCredential = and(
         eq(connection.id, saved.id),
-        eq(connection.credentialType, "oauth"),
-        eq(connection.credentialStatus, "ready"),
+        eq(connection.credentialType, 'oauth'),
+        eq(connection.credentialStatus, 'ready'),
         eq(connection.workspaceCredentialPaused, false),
         eq(connection.oauthBinding, oauthBinding),
         eq(connection.encryptedCredential, encryptedCredential),
         eq(connection.credentialGeneration, saved.credentialGeneration),
         eq(connection.credentialRevision, saved.credentialRevision),
-      );
+      )
       const refreshState = (pending: boolean) =>
-        and(exactCredential, eq(connection.oauthRefreshPending, pending));
+        and(exactCredential, eq(connection.oauthRefreshPending, pending))
       const attempt: {
-        ownsMarker: boolean;
-        handedOff: boolean;
-        withdrawn?: WithdrawnRefresh;
-      } = { ownsMarker: false, handedOff: false };
+        ownsMarker: boolean
+        handedOff: boolean
+        withdrawn?: WithdrawnRefresh
+      } = { ownsMarker: false, handedOff: false }
       function checkCaller() {
         try {
-          assertCurrent();
+          assertCurrent()
         } catch (error) {
-          attempt.withdrawn = { error };
-          throw error;
+          attempt.withdrawn = { error }
+          throw error
         }
       }
       const [error] = await tryCatch(async () => {
-        const prior = grant(saved);
-        assertWorkspaceConnectionNetwork(saved.workspaceId, saved);
-        assertWorkspaceOAuthNetwork(saved.workspaceId, prior.prepared.setup);
+        const prior = grant(saved)
+        assertWorkspaceConnectionNetwork(saved.workspaceId, saved)
+        assertWorkspaceOAuthNetwork(saved.workspaceId, prior.prepared.setup)
         if (saved.oauthRefreshPending || !prior.tokens.refresh_token) {
-          throw upstreamReconnect();
+          throw upstreamReconnect()
         }
         await coordinator.run(() => {
-          checkCaller();
-          restoreConnectionGate(db, saved.id, "test");
+          checkCaller()
+          restoreConnectionGate(db, saved.id, 'test')
           const marked = db
             .update(connection)
             .set({ oauthRefreshPending: true })
             .where(refreshState(false))
-            .run();
+            .run()
           if (marked.changes !== 1) {
-            throw upstreamReconnect();
+            throw upstreamReconnect()
           }
-          attempt.ownsMarker = true;
-        });
-        const prepared = prior.prepared;
-        const budget = AbortSignal.any([
-          signal,
-          shutdown,
-          AbortSignal.timeout(10_000),
-        ]);
+          attempt.ownsMarker = true
+        })
+        const prepared = prior.prepared
+        const budget = AbortSignal.any([signal, shutdown, AbortSignal.timeout(10_000)])
         const tokens = await refreshAuthorization(prepared.setup.issuer, {
           metadata: prepared.metadata,
           clientInformation: prepared.client,
@@ -163,52 +148,49 @@ export function createUpstreamOAuthCredentials(
           ...(prepared.resource ? { resource: prepared.resource } : {}),
           addClientAuthentication: exactClientAuthentication(prepared),
           fetchFn: oauthTokenFetch(prepared, development, budget, () => {
-            checkCaller();
-            restoreConnectionGate(db, saved.id, "test");
+            checkCaller()
+            restoreConnectionGate(db, saved.id, 'test')
             const marked = db
               .select({ id: connection.id })
               .from(connection)
               .where(refreshState(true))
-              .get();
+              .get()
             if (!marked) {
-              throw upstreamReconnect();
+              throw upstreamReconnect()
             }
             // The guarded fetch starts the native request synchronously after this check.
-            attempt.handedOff = true;
+            attempt.handedOff = true
           }),
-        });
+        })
         const replacement = checkedGrant(prepared, {
           ...tokens,
           issuer: prepared.setup.issuer,
-        });
-        const scopes = replacement.tokens.scope?.split(" ").filter(Boolean);
-        const reviewedScopes = prior.scopeEvidence ?? prepared.setup.scopes;
+        })
+        const scopes = replacement.tokens.scope?.split(' ').filter(Boolean)
+        const reviewedScopes = prior.scopeEvidence ?? prepared.setup.scopes
         if (
           scopes &&
           JSON.stringify([...new Set(scopes)].sort()) !==
             JSON.stringify([...new Set(reviewedScopes)].sort())
         ) {
-          throw upstreamReconnect();
+          throw upstreamReconnect()
         }
         // Keep scope evidence separate so the SDK token object stays verbatim.
         if (replacement.tokens.scope === undefined) {
-          replacement.scopeEvidence = prior.scopeEvidence;
+          replacement.scopeEvidence = prior.scopeEvidence
         }
-        if (
-          replacement.expiresAt !== null &&
-          replacement.expiresAt <= Date.now()
-        ) {
-          throw upstreamReconnect();
+        if (replacement.expiresAt !== null && replacement.expiresAt <= Date.now()) {
+          throw upstreamReconnect()
         }
         if (
           scopes &&
           prepared.setup.scopes.some((scope) => {
-            return !scopes.includes(scope);
+            return !scopes.includes(scope)
           })
         ) {
-          throw upstreamReconnect();
+          throw upstreamReconnect()
         }
-        const encrypted = secrets.encrypt("grant", binding(saved), replacement);
+        const encrypted = secrets.encrypt('grant', binding(saved), replacement)
         await coordinator.run(() => {
           // A verified provider rotation belongs to the Connection. Each caller
           // must still prove its own authority before receiving the replacement.
@@ -220,14 +202,14 @@ export function createUpstreamOAuthCredentials(
               oauthRefreshPending: false,
             })
             .where(refreshState(true))
-            .run();
+            .run()
           if (committed.changes !== 1) {
-            throw upstreamReconnect();
+            throw upstreamReconnect()
           }
-        });
-      });
+        })
+      })
       if (!error) {
-        return undefined;
+        return undefined
       }
       if (attempt.withdrawn && !attempt.handedOff) {
         if (attempt.ownsMarker) {
@@ -235,27 +217,27 @@ export function createUpstreamOAuthCredentials(
             db.update(connection)
               .set({ oauthRefreshPending: false })
               .where(refreshState(true))
-              .run();
-          });
+              .run()
+          })
         }
-        return attempt.withdrawn;
+        return attempt.withdrawn
       }
       // If even this commit fails, the preflight marker still prevents replay after restart.
       await coordinator.run(() => {
         db.update(connection)
-          .set({ credentialStatus: "reauth-required" })
+          .set({ credentialStatus: 'reauth-required' })
           .where(refreshState(attempt.ownsMarker || saved.oauthRefreshPending))
-          .run();
-      });
-      throw upstreamReconnect();
-    });
+          .run()
+      })
+      throw upstreamReconnect()
+    })
   }
   return {
     publicSetup(saved: SavedConnection) {
       if (!saved.encryptedCredential) {
-        return null;
+        return null
       }
-      const value = grant(saved);
+      const value = grant(saved)
       return {
         setup: {
           ...publicOAuthSetup(value.prepared.setup),
@@ -264,13 +246,13 @@ export function createUpstreamOAuthCredentials(
         },
         origin: value.prepared.origin,
         registeredCallback: value.prepared.callback,
-      };
+      }
     },
     profile(saved: SavedConnection) {
-      if (!saved.encryptedCredential || saved.credentialStatus !== "ready") {
-        return undefined;
+      if (!saved.encryptedCredential || saved.credentialStatus !== 'ready') {
+        return undefined
       }
-      const value = grant(saved);
+      const value = grant(saved)
       return {
         issuer: value.prepared.setup.issuer,
         authorizationEndpoint: value.prepared.setup.authorizationEndpoint.url,
@@ -280,63 +262,57 @@ export function createUpstreamOAuthCredentials(
         expiresAt: value.expiresAt,
         refreshTokenAvailable: !!value.tokens.refresh_token,
         resource: value.prepared.resource ?? null,
-      };
+      }
     },
-    async acquire(
-      observed: SavedConnection,
-      signal: AbortSignal,
-      assertCurrent: () => void,
-    ) {
+    async acquire(observed: SavedConnection, signal: AbortSignal, assertCurrent: () => void) {
       while (true) {
-        const saved = current(observed, assertCurrent);
+        const saved = current(observed, assertCurrent)
         const lock = JSON.stringify([
           saved.id,
           saved.oauthBinding?.issuer,
           saved.credentialGeneration,
-        ]);
-        let pending = refreshing.get(lock);
-        const startedRefresh = !pending;
+        ])
+        let pending = refreshing.get(lock)
+        const startedRefresh = !pending
         if (!pending) {
-          const prior = grant(saved);
-          assertWorkspaceConnectionNetwork(saved.workspaceId, saved);
-          assertWorkspaceOAuthNetwork(saved.workspaceId, prior.prepared.setup);
-          assertUpstreamOAuthOrigin(prior.prepared.origin);
-          endpointSettings(prior.prepared.setup.tokenEndpoint, development);
+          const prior = grant(saved)
+          assertWorkspaceConnectionNetwork(saved.workspaceId, saved)
+          assertWorkspaceOAuthNetwork(saved.workspaceId, prior.prepared.setup)
+          assertUpstreamOAuthOrigin(prior.prepared.origin)
+          endpointSettings(prior.prepared.setup.tokenEndpoint, development)
           if (
             !saved.oauthRefreshPending &&
             (prior.expiresAt === null || prior.expiresAt > Date.now() + 60_000)
           ) {
-            return { saved, secret: prior.tokens.access_token };
+            return { saved, secret: prior.tokens.access_token }
           }
-          pending = Promise.resolve().then(() =>
-            rotate(saved, signal, assertCurrent),
-          );
-          refreshing.set(lock, pending);
+          pending = Promise.resolve().then(() => rotate(saved, signal, assertCurrent))
+          refreshing.set(lock, pending)
           const cleanup = pending.finally(() => {
             if (refreshing.get(lock) === pending) {
-              refreshing.delete(lock);
+              refreshing.delete(lock)
             }
-          });
-          void cleanup.catch(() => {});
+          })
+          void cleanup.catch(() => {})
         }
-        const withdrawn = await pending;
+        const withdrawn = await pending
         if (withdrawn) {
           if (startedRefresh) {
-            throw withdrawn.error;
+            throw withdrawn.error
           }
           // A sibling's local denial did not consume the refresh token.
-          signal.throwIfAborted();
-          continue;
+          signal.throwIfAborted()
+          continue
         }
-        const refreshed = current(observed, assertCurrent);
+        const refreshed = current(observed, assertCurrent)
         if (refreshed.oauthRefreshPending) {
-          throw upstreamReconnect();
+          throw upstreamReconnect()
         }
         return {
           saved: refreshed,
           secret: grant(refreshed).tokens.access_token,
-        };
+        }
       }
     },
-  };
+  }
 }

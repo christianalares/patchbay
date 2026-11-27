@@ -1,55 +1,53 @@
-import { createHash, randomBytes } from "node:crypto";
-import { once } from "node:events";
-import { createServer } from "node:http";
-import type { Page } from "@playwright/test";
-import { expect } from "./installation.js";
+import { createHash, randomBytes } from 'node:crypto'
+import { once } from 'node:events'
+import { createServer } from 'node:http'
+import type { Page } from '@playwright/test'
+import { expect } from './installation.js'
 
 export async function controlledClient(
   origin: string,
-  name = "Controlled MCP client",
-  authMethod: "none" | "client_secret_basic" | "client_secret_post" = "none",
+  name = 'Controlled MCP client',
+  authMethod: 'none' | 'client_secret_basic' | 'client_secret_post' = 'none',
   refresh = true,
-  scope = "mcp",
+  scope = 'mcp',
   send: typeof fetch = fetch,
-  callbackHostname = "127.0.0.1",
+  callbackHostname = '127.0.0.1',
 ) {
-  const callbacks: URL[] = [];
-  const callbackCookies: (string | undefined)[] = [];
+  const callbacks: URL[] = []
+  const callbackCookies: (string | undefined)[] = []
   const listener = createServer((request, response) => {
-    callbacks.push(new URL(request.url ?? "/", "http://127.0.0.1"));
-    callbackCookies.push(request.headers.cookie);
+    callbacks.push(new URL(request.url ?? '/', 'http://127.0.0.1'))
+    callbackCookies.push(request.headers.cookie)
     response
-      .writeHead(200, { "Content-Type": "text/html" })
-      .end("<!doctype html><h1>Client callback received</h1>");
-  });
-  listener.listen(0, "127.0.0.1");
-  await once(listener, "listening");
-  const address = listener.address();
-  if (!address || typeof address === "string") {
-    throw new Error("No callback listener");
+      .writeHead(200, { 'Content-Type': 'text/html' })
+      .end('<!doctype html><h1>Client callback received</h1>')
+  })
+  listener.listen(0, '127.0.0.1')
+  await once(listener, 'listening')
+  const address = listener.address()
+  if (!address || typeof address === 'string') {
+    throw new Error('No callback listener')
   }
-  const redirect = `http://${callbackHostname}:${address.port}/callback`;
+  const redirect = `http://${callbackHostname}:${address.port}/callback`
   const registration = await send(`${origin}/oauth/register`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      application_type: "native",
+      application_type: 'native',
       redirect_uris: [redirect],
       client_name: name,
-      grant_types: refresh
-        ? ["authorization_code", "refresh_token"]
-        : ["authorization_code"],
-      response_types: ["code"],
+      grant_types: refresh ? ['authorization_code', 'refresh_token'] : ['authorization_code'],
+      response_types: ['code'],
       token_endpoint_auth_method: authMethod,
       scope,
     }),
-  });
-  expect(registration.status).toBe(201);
-  const responseBody = await registration.json();
+  })
+  expect(registration.status).toBe(201)
+  const responseBody = await registration.json()
   const metadata = responseBody as {
-    client_id: string;
-    client_secret?: string;
-  };
+    client_id: string
+    client_secret?: string
+  }
   return {
     id: metadata.client_id,
     secret: metadata.client_secret,
@@ -57,27 +55,25 @@ export async function controlledClient(
     callbacks,
     callbackCookies,
     authorization(resource: string, overrides: Record<string, string> = {}) {
-      const verifier = randomBytes(32).toString("base64url");
-      const state = randomBytes(32).toString("base64url");
+      const verifier = randomBytes(32).toString('base64url')
+      const state = randomBytes(32).toString('base64url')
       const params = new URLSearchParams({
         client_id: metadata.client_id,
         redirect_uri: redirect,
-        response_type: "code",
+        response_type: 'code',
         resource,
-        scope: "mcp",
+        scope: 'mcp',
         state,
-        code_challenge: createHash("sha256")
-          .update(verifier)
-          .digest("base64url"),
-        code_challenge_method: "S256",
+        code_challenge: createHash('sha256').update(verifier).digest('base64url'),
+        code_challenge_method: 'S256',
         ...overrides,
-      });
+      })
       return {
         url: `${origin}/oauth/authorize?${params}`,
         verifier,
         state,
         resource,
-      };
+      }
     },
     async exchange(
       code: string,
@@ -86,20 +82,20 @@ export async function controlledClient(
       overrides: Record<string, string> = {},
     ) {
       return send(`${origin}/oauth/token`, {
-        method: "POST",
+        method: 'POST',
         headers: {
-          "Content-Type": "application/x-www-form-urlencoded",
-          ...(authMethod === "client_secret_basic"
+          'Content-Type': 'application/x-www-form-urlencoded',
+          ...(authMethod === 'client_secret_basic'
             ? {
-                Authorization: `Basic ${Buffer.from(`${metadata.client_id}:${metadata.client_secret}`).toString("base64")}`,
+                Authorization: `Basic ${Buffer.from(`${metadata.client_id}:${metadata.client_secret}`).toString('base64')}`,
               }
             : {}),
         },
         body: new URLSearchParams({
-          ...(authMethod === "client_secret_post"
-            ? { client_secret: metadata.client_secret ?? "" }
+          ...(authMethod === 'client_secret_post'
+            ? { client_secret: metadata.client_secret ?? '' }
             : {}),
-          grant_type: "authorization_code",
+          grant_type: 'authorization_code',
           client_id: metadata.client_id,
           redirect_uri: redirect,
           code,
@@ -107,90 +103,73 @@ export async function controlledClient(
           resource,
           ...overrides,
         }),
-      });
+      })
     },
-    async refresh(
-      refreshToken: string,
-      resource: string,
-      overrides: Record<string, string> = {},
-    ) {
+    async refresh(refreshToken: string, resource: string, overrides: Record<string, string> = {}) {
       return send(`${origin}/oauth/token`, {
-        method: "POST",
+        method: 'POST',
         headers: {
-          "Content-Type": "application/x-www-form-urlencoded",
-          ...(authMethod === "client_secret_basic"
+          'Content-Type': 'application/x-www-form-urlencoded',
+          ...(authMethod === 'client_secret_basic'
             ? {
-                Authorization: `Basic ${Buffer.from(`${metadata.client_id}:${metadata.client_secret}`).toString("base64")}`,
+                Authorization: `Basic ${Buffer.from(`${metadata.client_id}:${metadata.client_secret}`).toString('base64')}`,
               }
             : {}),
         },
         body: new URLSearchParams({
-          ...(authMethod === "client_secret_post"
-            ? { client_secret: metadata.client_secret ?? "" }
+          ...(authMethod === 'client_secret_post'
+            ? { client_secret: metadata.client_secret ?? '' }
             : {}),
-          grant_type: "refresh_token",
+          grant_type: 'refresh_token',
           client_id: metadata.client_id,
           refresh_token: refreshToken,
           resource,
           ...overrides,
         }),
-      });
+      })
     },
     async authorize(page: Page, resource: string, password?: string) {
-      const request = this.authorization(resource);
-      await page.goto(request.url);
+      const request = this.authorization(resource)
+      await page.goto(request.url)
       if (password) {
-        await page
-          .getByLabel("Enrollment Password", { exact: true })
-          .fill(password);
-        await page
-          .getByRole("button", { name: "Continue", exact: true })
-          .click();
+        await page.getByLabel('Enrollment Password', { exact: true }).fill(password)
+        await page.getByRole('button', { name: 'Continue', exact: true }).click()
       }
       await expect(
-        page.getByText(
-          "This client can use this Access Group's current permissions.",
-          { exact: false },
-        ),
-      ).toBeVisible();
-      await page
-        .getByRole("button", { name: "Authorize client", exact: true })
-        .click();
-      await expect(
-        page.getByRole("heading", { name: "Client callback received" }),
-      ).toBeVisible();
-      const callback = callbacks.at(-1);
-      expect(callback?.searchParams.get("state")).toBe(request.state);
-      expect(callback?.searchParams.get("iss")).toBe(`${origin}/oauth`);
-      const code = callback?.searchParams.get("code");
-      expect(code).toBeTruthy();
-      return { ...request, code: code ?? "" };
+        page.getByText("This client can use this Access Group's current permissions.", {
+          exact: false,
+        }),
+      ).toBeVisible()
+      await page.getByRole('button', { name: 'Authorize client', exact: true }).click()
+      await expect(page.getByRole('heading', { name: 'Client callback received' })).toBeVisible()
+      const callback = callbacks.at(-1)
+      expect(callback?.searchParams.get('state')).toBe(request.state)
+      expect(callback?.searchParams.get('iss')).toBe(`${origin}/oauth`)
+      const code = callback?.searchParams.get('code')
+      expect(code).toBeTruthy()
+      return { ...request, code: code ?? '' }
     },
     async enroll(page: Page, resource: string, password?: string) {
-      const approved = await this.authorize(page, resource, password);
-      const response = await this.exchange(
-        approved.code,
-        approved.verifier,
-        resource,
-      );
-      expect(response.status).toBe(200);
-      const responseBody2 = await response.json();
+      const approved = await this.authorize(page, resource, password)
+      const response = await this.exchange(approved.code, approved.verifier, resource)
+      expect(response.status).toBe(200)
+      const responseBody2 = await response.json()
       const tokens = responseBody2 as {
-        access_token: string;
-        refresh_token: string;
-        expires_in: number;
-        id_token?: string;
-      };
-      expect(tokens.id_token).toBeUndefined();
-      expect(tokens.expires_in).toBeGreaterThan(0);
-      expect(tokens.expires_in).toBeLessThanOrEqual(300);
-      expect(tokens.refresh_token).toBeTruthy();
-      return tokens;
+        access_token: string
+        refresh_token: string
+        expires_in: number
+        id_token?: string
+      }
+      expect(tokens.id_token).toBeUndefined()
+      expect(tokens.expires_in).toBeGreaterThan(0)
+      expect(tokens.expires_in).toBeLessThanOrEqual(300)
+      expect(tokens.refresh_token).toBeTruthy()
+      return tokens
     },
     async close() {
-      listener.closeAllConnections();
-      listener.close();
-      await once(listener, "close");
+      listener.closeAllConnections()
+      listener.close()
+      await once(listener, 'close')
     },
-  };
+  }
 }

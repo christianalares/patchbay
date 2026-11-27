@@ -1,29 +1,23 @@
-import { useForm } from "@tanstack/react-form";
-import { useQuery } from "@tanstack/react-query";
-import { ClientOnly } from "@tanstack/react-router";
-import { queryOptions } from "../../queries";
-import { inputValidators } from "../../server-fns";
-import { Button } from "../ui/button";
-import { Field, FieldError, FieldLabel } from "../ui/field";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "../ui/select";
-import { OwnerInput } from "./owner-input";
+import { useForm } from '@tanstack/react-form'
+import { useQuery } from '@tanstack/react-query'
+import { ClientOnly } from '@tanstack/react-router'
+import { queryOptions } from '../../queries'
+import { inputValidators } from '../../server-fns'
+import { Button } from '../ui/button'
+import { Field, FieldError, FieldLabel } from '../ui/field'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select'
+import { OwnerInput } from './owner-input'
 
-type FormInput = typeof inputValidators.activity.filters._input;
+type FormInput = typeof inputValidators.activity.filters._input
 const fields = [
-  ["groupId", "Access Group ID"],
-  ["authorizationId", "Client Authorization ID"],
-  ["connectionId", "Connection ID"],
-  ["toolId", "Tool ID"],
-  ["correlationId", "Correlation ID"],
-  ["from", "From (UTC ISO time)"],
-  ["to", "To (UTC ISO time)"],
-] as const;
+  ['groupId', 'Access Group ID'],
+  ['authorizationId', 'Client Authorization ID'],
+  ['connectionId', 'Connection ID'],
+  ['toolId', 'Tool ID'],
+  ['correlationId', 'Correlation ID'],
+  ['from', 'From (UTC ISO time)'],
+  ['to', 'To (UTC ISO time)'],
+] as const
 
 export function ActivityFilterForm({
   id,
@@ -31,27 +25,27 @@ export function ActivityFilterForm({
   pending,
   onSubmit,
 }: {
-  id: string;
-  defaults: FormInput;
-  pending: boolean;
-  onSubmit: (input: FormInput) => void;
+  id: string
+  defaults: FormInput
+  pending: boolean
+  onSubmit: (input: FormInput) => void
 }) {
-  const groupsQuery = useQuery(queryOptions.accessGroups.list());
-  const connectionsQuery = useQuery(queryOptions.connections.list());
+  const groupsQuery = useQuery(queryOptions.accessGroups.list())
+  const connectionsQuery = useQuery(queryOptions.connections.list())
   const form = useForm({
     defaultValues: defaults,
     validators: { onSubmit: inputValidators.activity.filters },
     onSubmit: ({ value }) => onSubmit(value),
-  });
+  })
   return (
     <ClientOnly fallback={<p>Loading Activity filters…</p>}>
       <form
         id={id}
         noValidate
         onSubmit={(event) => {
-          event.preventDefault();
+          event.preventDefault()
           if (!pending) {
-            void form.handleSubmit();
+            void form.handleSubmit()
           }
         }}
         className="grid gap-4 rounded-lg border p-4 sm:grid-cols-2"
@@ -63,7 +57,7 @@ export function ActivityFilterForm({
                 <FieldLabel htmlFor={`${id}-outcome`}>Outcome</FieldLabel>
                 <Select
                   value={field.state.value}
-                  onValueChange={(value) => field.handleChange(value ?? "")}
+                  onValueChange={(value) => field.handleChange(value ?? '')}
                   disabled={pending}
                 >
                   <SelectTrigger
@@ -73,9 +67,7 @@ export function ActivityFilterForm({
                     aria-describedby={`${id}-outcome-error`}
                     className="w-full"
                   >
-                    <SelectValue>
-                      {field.state.value || "All outcomes"}
-                    </SelectValue>
+                    <SelectValue>{field.state.value || 'All outcomes'}</SelectValue>
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="">All outcomes</SelectItem>
@@ -84,32 +76,29 @@ export function ActivityFilterForm({
                         <SelectItem key={outcome} value={outcome}>
                           {outcome}
                         </SelectItem>
-                      );
+                      )
                     })}
                   </SelectContent>
                 </Select>
-                <FieldError
-                  id={`${id}-outcome-error`}
-                  errors={field.state.meta.errors}
-                />
+                <FieldError id={`${id}-outcome-error`} errors={field.state.meta.errors} />
               </Field>
-            );
+            )
           }}
         </form.Field>
-        {(["groupId", "connectionId"] as const).map((name) => {
-          const query = name === "groupId" ? groupsQuery : connectionsQuery;
+        {(['groupId', 'connectionId'] as const).map((name) => {
+          const query = name === 'groupId' ? groupsQuery : connectionsQuery
           return (
             <form.Field key={name} name={name}>
               {(field) => {
                 return (
                   <Field data-invalid={field.state.meta.errors.length > 0}>
                     <FieldLabel htmlFor={`${id}-${name}-choice`}>
-                      {name === "groupId" ? "Access Group" : "Connection"}
+                      {name === 'groupId' ? 'Access Group' : 'Connection'}
                     </FieldLabel>
                     <Select
                       value={field.state.value}
                       disabled={pending}
-                      onValueChange={(value) => field.handleChange(value ?? "")}
+                      onValueChange={(value) => field.handleChange(value ?? '')}
                     >
                       <SelectTrigger
                         id={`${id}-${name}-choice`}
@@ -119,10 +108,8 @@ export function ActivityFilterForm({
                         className="w-full"
                       >
                         <SelectValue>
-                          {query.data?.find(
-                            (item) => item.id === field.state.value,
-                          )?.name ??
-                            (field.state.value || "All")}
+                          {query.data?.find((item) => item.id === field.state.value)?.name ??
+                            (field.state.value || 'All')}
                         </SelectValue>
                       </SelectTrigger>
                       <SelectContent>
@@ -132,7 +119,7 @@ export function ActivityFilterForm({
                             <SelectItem key={item.id} value={item.id}>
                               {item.name}
                             </SelectItem>
-                          );
+                          )
                         })}
                       </SelectContent>
                     </Select>
@@ -141,15 +128,13 @@ export function ActivityFilterForm({
                       errors={field.state.meta.errors}
                     />
                     {query.error && (
-                      <p role="alert">
-                        Names could not be loaded. You can filter by ID below.
-                      </p>
+                      <p role="alert">Names could not be loaded. You can filter by ID below.</p>
                     )}
                   </Field>
-                );
+                )
               }}
             </form.Field>
-          );
+          )
         })}
         <details className="space-y-4 sm:col-span-2">
           <summary className="cursor-pointer text-sm text-muted-foreground">
@@ -169,21 +154,18 @@ export function ActivityFilterForm({
                         onBlur={field.handleBlur}
                         errors={field.state.meta.errors}
                         pending={pending}
-                        {...(name === "from" || name === "to"
+                        {...(name === 'from' || name === 'to'
                           ? { descriptionId: `${id}-time-help` }
                           : {})}
                       />
-                    );
+                    )
                   }}
                 </form.Field>
-              );
+              )
             })}
-            <p
-              id={`${id}-time-help`}
-              className="text-sm text-muted-foreground sm:col-span-2"
-            >
-              Times include both endpoints, for example 2026-10-24T12:00:00Z.
-              Leave fields blank to include all retained calls.
+            <p id={`${id}-time-help`} className="text-sm text-muted-foreground sm:col-span-2">
+              Times include both endpoints, for example 2026-10-24T12:00:00Z. Leave fields blank to
+              include all retained calls.
             </p>
           </div>
         </details>
@@ -191,16 +173,15 @@ export function ActivityFilterForm({
           {(errors) => {
             return errors.length > 0 ? (
               <p role="alert" className="sm:col-span-2">
-                Check Activity filters and use a start time at or before the end
-                time.
+                Check Activity filters and use a start time at or before the end time.
               </p>
-            ) : null;
+            ) : null
           }}
         </form.Subscribe>
         <Button type="submit" disabled={pending}>
-          {pending ? "Loading…" : "Apply filters"}
+          {pending ? 'Loading…' : 'Apply filters'}
         </Button>
       </form>
     </ClientOnly>
-  );
+  )
 }

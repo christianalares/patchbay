@@ -2,40 +2,31 @@ import {
   assignableInvitationRoles,
   personalShortcutPrefix,
   workspaceRoleLabels,
-} from "@patchbay/contracts";
-import { useMutation } from "@tanstack/react-query";
-import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
-import { WorkspaceNameForm } from "../../../../components/forms/workspace-name-form";
-import { WorkspaceShortcutPrefixForm } from "../../../../components/forms/workspace-shortcut-prefix-form";
-import { Badge } from "../../../../components/ui/badge";
-import { Button } from "../../../../components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "../../../../components/ui/card";
-import { WorkspaceMembers } from "../../../../components/workspaces/workspace-members";
-import { RequestResultError } from "../../../../lib/request-result";
-import { mutationOptions } from "../../../../mutations";
-import type { QueryOutput } from "../../../../queries";
+} from '@patchbay/contracts'
+import { useMutation } from '@tanstack/react-query'
+import { createFileRoute, Link, useRouter } from '@tanstack/react-router'
+import { WorkspaceNameForm } from '../../../../components/forms/workspace-name-form'
+import { WorkspaceShortcutPrefixForm } from '../../../../components/forms/workspace-shortcut-prefix-form'
+import { Badge } from '../../../../components/ui/badge'
+import { Button } from '../../../../components/ui/button'
+import { Card, CardContent, CardHeader, CardTitle } from '../../../../components/ui/card'
+import { WorkspaceMembers } from '../../../../components/workspaces/workspace-members'
+import { RequestResultError } from '../../../../lib/request-result'
+import { mutationOptions } from '../../../../mutations'
+import type { QueryOutput } from '../../../../queries'
 
-export const Route = createFileRoute("/_protected/workspaces/$workspaceId/")({
+export const Route = createFileRoute('/_protected/workspaces/$workspaceId/')({
   component: Workspace,
-});
+})
 
 function Workspace() {
-  const { personalId, personalWorkspace, selectedWorkspace } =
-    Route.useRouteContext();
+  const { personalId, personalWorkspace, selectedWorkspace } = Route.useRouteContext()
   return (
     <main>
       <p id="workspace-kind" className="mb-1 text-sm text-muted-foreground">
-        {selectedWorkspace.kind === "personal" ? "Personal" : "Shared"}
+        {selectedWorkspace.kind === 'personal' ? 'Personal' : 'Shared'}
       </p>
-      <h1
-        aria-describedby="workspace-kind"
-        className="text-3xl font-semibold tracking-tight"
-      >
+      <h1 aria-describedby="workspace-kind" className="text-3xl font-semibold tracking-tight">
         {selectedWorkspace.name}
       </h1>
       <nav
@@ -48,50 +39,44 @@ function Workspace() {
         >
           Connections
         </Link>
-        {(selectedWorkspace.kind === "personal" ||
-          selectedWorkspace.role !== "member") && (
-          <Link
-            to="/workspaces/$workspaceId/bots"
-            params={{ workspaceId: selectedWorkspace.id }}
-          >
+        {(selectedWorkspace.kind === 'personal' || selectedWorkspace.role !== 'member') && (
+          <Link to="/workspaces/$workspaceId/bots" params={{ workspaceId: selectedWorkspace.id }}>
             Bots
           </Link>
         )}
       </nav>
-      {selectedWorkspace.kind === "shared" && (
+      {selectedWorkspace.kind === 'shared' && (
         <SharedWorkspace
           key={selectedWorkspace.id}
           personalId={personalId}
           workspace={selectedWorkspace}
         />
       )}
-      {selectedWorkspace.kind === "personal" && personalWorkspace && (
+      {selectedWorkspace.kind === 'personal' && personalWorkspace && (
         <PersonalWorkspace workspace={personalWorkspace} />
       )}
     </main>
-  );
+  )
 }
 
 function SharedWorkspace({
   personalId,
   workspace,
 }: {
-  personalId: string;
-  workspace: Extract<QueryOutput["workspaces"]["inspect"], { kind: "shared" }>;
+  personalId: string
+  workspace: Extract<QueryOutput['workspaces']['inspect'], { kind: 'shared' }>
 }) {
-  const router = useRouter();
-  const renameWorkspaceMutation = useMutation(
-    mutationOptions.workspaces.rename(personalId),
-  );
+  const router = useRouter()
+  const renameWorkspaceMutation = useMutation(mutationOptions.workspaces.rename(personalId))
   const editShortcutPrefixMutation = useMutation(
     mutationOptions.workspaces.editShortcutPrefix(personalId),
-  );
+  )
   return (
     <>
       <Badge className="mt-3" variant="secondary">
         {workspaceRoleLabels[workspace.role]}
       </Badge>
-      {workspace.role !== "member" && (
+      {workspace.role !== 'member' && (
         <Card className="mt-6">
           <CardHeader>
             <CardTitle>Workspace settings</CardTitle>
@@ -120,13 +105,13 @@ function SharedWorkspace({
                     onError: (error) => {
                       if (
                         error instanceof RequestResultError &&
-                        error.code === "WORKSPACE_UNAVAILABLE"
+                        error.code === 'WORKSPACE_UNAVAILABLE'
                       ) {
-                        void router.invalidate();
+                        void router.invalidate()
                       }
                     },
                   },
-                );
+                )
               }}
             />
             <Button
@@ -134,13 +119,11 @@ function SharedWorkspace({
               form="rename-workspace"
               disabled={renameWorkspaceMutation.isPending}
             >
-              {renameWorkspaceMutation.isPending
-                ? "Saving…"
-                : "Save Workspace name"}
+              {renameWorkspaceMutation.isPending ? 'Saving…' : 'Save Workspace name'}
             </Button>
             <WorkspaceShortcutPrefixForm
               id="edit-shortcut-prefix"
-              prefix={workspace.shortcutPrefix ?? ""}
+              prefix={workspace.shortcutPrefix ?? ''}
               pending={editShortcutPrefixMutation.isPending}
               error={editShortcutPrefixMutation.error?.message}
               onSubmit={(input, onSaved) => {
@@ -148,19 +131,19 @@ function SharedWorkspace({
                   { ...input, id: workspace.id },
                   {
                     onSuccess: (saved) => {
-                      onSaved(saved.shortcutPrefix);
-                      return router.invalidate();
+                      onSaved(saved.shortcutPrefix)
+                      return router.invalidate()
                     },
                     onError: (error) => {
                       if (
                         error instanceof RequestResultError &&
-                        error.code === "WORKSPACE_UNAVAILABLE"
+                        error.code === 'WORKSPACE_UNAVAILABLE'
                       ) {
-                        void router.invalidate();
+                        void router.invalidate()
                       }
                     },
                   },
-                );
+                )
               }}
             />
             <Button
@@ -168,24 +151,22 @@ function SharedWorkspace({
               form="edit-shortcut-prefix"
               disabled={editShortcutPrefixMutation.isPending}
             >
-              {editShortcutPrefixMutation.isPending
-                ? "Saving…"
-                : "Save Shortcut Prefix"}
+              {editShortcutPrefixMutation.isPending ? 'Saving…' : 'Save Shortcut Prefix'}
             </Button>
           </CardContent>
         </Card>
       )}
-      {workspace.role !== "member" && (
+      {workspace.role !== 'member' && (
         <WorkspaceMembers scope={{ personalId, workspaceId: workspace.id }} />
       )}
     </>
-  );
+  )
 }
 
 function PersonalWorkspace({
   workspace,
 }: {
-  workspace: NonNullable<QueryOutput["identity"]["workspace"]>;
+  workspace: NonNullable<QueryOutput['identity']['workspace']>
 }) {
   return (
     <Card className="mt-6">
@@ -204,10 +185,8 @@ function PersonalWorkspace({
             <dd>{personalShortcutPrefix}</dd>
           </div>
         </dl>
-        {workspace.installationOperator && (
-          <Badge variant="secondary">Installation Operator</Badge>
-        )}
+        {workspace.installationOperator && <Badge variant="secondary">Installation Operator</Badge>}
       </CardContent>
     </Card>
-  );
+  )
 }

@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomUUID } from 'node:crypto'
 import {
   assignableInvitationRoles,
   personalShortcutPrefix,
@@ -9,11 +9,11 @@ import {
   workspaceMemberRemovalSchema,
   workspaceRenameSchema,
   workspaceShortcutPrefixEditSchema,
-} from "@patchbay/contracts";
-import { OperationError } from "@patchbay/utils";
-import { and, asc, eq, inArray } from "drizzle-orm";
-import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
-import type { createCollaborativeAuthDatabase } from "./collaborative-auth-database.js";
+} from '@patchbay/contracts'
+import { OperationError } from '@patchbay/utils'
+import { and, asc, eq, inArray } from 'drizzle-orm'
+import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
+import type { createCollaborativeAuthDatabase } from './collaborative-auth-database.js'
 import {
   collaborativeAccount,
   collaborativeInvitation,
@@ -22,46 +22,37 @@ import {
   collaborativeUser,
   workspace,
   workspaceInvitationConsent,
-} from "./collaborative-schema.js";
-import { renameWorkspaceShortcuts } from "./connection-shortcut-name.js";
-import { restrictedRestoredWorkspaces } from "./restore-repairs.js";
-import { upstreamOAuthAttempt } from "./schema.js";
-import { pauseConnectionsWithoutCredentialAuthority } from "./shared-connection-credentials.js";
+} from './collaborative-schema.js'
+import { renameWorkspaceShortcuts } from './connection-shortcut-name.js'
+import { restrictedRestoredWorkspaces } from './restore-repairs.js'
+import { upstreamOAuthAttempt } from './schema.js'
+import { pauseConnectionsWithoutCredentialAuthority } from './shared-connection-credentials.js'
 
-export function githubPersonalWorkspace(
-  db: BetterSQLite3Database,
-  userId: string,
-) {
+export function githubPersonalWorkspace(db: BetterSQLite3Database, userId: string) {
   const github = db
     .select({ id: collaborativeAccount.id })
     .from(collaborativeAccount)
     .where(
-      and(
-        eq(collaborativeAccount.userId, userId),
-        eq(collaborativeAccount.providerId, "github"),
-      ),
+      and(eq(collaborativeAccount.userId, userId), eq(collaborativeAccount.providerId, 'github')),
     )
-    .get();
-  return github && findPersonalWorkspace(db, userId);
+    .get()
+  return github && findPersonalWorkspace(db, userId)
 }
 
-export function findPersonalWorkspace(
-  db: BetterSQLite3Database,
-  userId: string,
-) {
+export function findPersonalWorkspace(db: BetterSQLite3Database, userId: string) {
   const personal = db
     .select({ id: workspace.id })
     .from(workspace)
     .where(eq(workspace.personalOwnerId, userId))
-    .get();
+    .get()
   return (
     personal && {
       ...personal,
-      kind: "personal" as const,
+      kind: 'personal' as const,
       name: personalWorkspaceName,
       shortcutPrefix: personalShortcutPrefix,
     }
-  );
+  )
 }
 
 function sharedWorkspaces(db: BetterSQLite3Database, userId: string) {
@@ -87,112 +78,93 @@ function sharedWorkspaces(db: BetterSQLite3Database, userId: string) {
         eq(collaborativeMember.organizationId, collaborativeOrganization.id),
         eq(collaborativeMember.userId, userId),
       ),
-    );
+    )
 }
 
-export function listSharedWorkspaces(
-  db: BetterSQLite3Database,
-  userId: string,
-) {
-  const restricted = restrictedRestoredWorkspaces(db);
+export function listSharedWorkspaces(db: BetterSQLite3Database, userId: string) {
+  const restricted = restrictedRestoredWorkspaces(db)
   return sharedWorkspaces(db, userId)
     .orderBy(asc(collaborativeOrganization.name), asc(workspace.id))
     .all()
     .filter(({ summary }) => !restricted.has(summary.id))
-    .map(({ summary }) => summary);
+    .map(({ summary }) => summary)
 }
 
-function requireSharedWorkspace(
-  db: BetterSQLite3Database,
-  id: string,
-  userId: string,
-) {
+function requireSharedWorkspace(db: BetterSQLite3Database, id: string, userId: string) {
   if (restrictedRestoredWorkspaces(db).has(id)) {
-    throw workspaceUnavailable();
+    throw workspaceUnavailable()
   }
-  const shared = sharedWorkspaces(db, userId).where(eq(workspace.id, id)).get();
+  const shared = sharedWorkspaces(db, userId).where(eq(workspace.id, id)).get()
   if (!shared) {
-    throw workspaceUnavailable();
+    throw workspaceUnavailable()
   }
   return {
     ...shared,
-    summary: { ...shared.summary, kind: "shared" as const },
-  };
+    summary: { ...shared.summary, kind: 'shared' as const },
+  }
 }
 
 export function requireWorkspaceAccess(
   db: BetterSQLite3Database,
   id: string,
   userId: string,
-  access: "read" | "manage",
+  access: 'read' | 'manage',
 ) {
   if (!workspaceIdSchema.safeParse({ id }).success) {
-    throw workspaceUnavailable();
+    throw workspaceUnavailable()
   }
   if (findPersonalWorkspace(db, userId)?.id === id) {
-    return null;
+    return null
   }
 
-  const { summary, memberId } = requireSharedWorkspace(db, id, userId);
-  if (
-    access === "manage" &&
-    summary.role !== "owner" &&
-    summary.role !== "admin"
-  ) {
+  const { summary, memberId } = requireSharedWorkspace(db, id, userId)
+  if (access === 'manage' && summary.role !== 'owner' && summary.role !== 'admin') {
     throw new OperationError(
-      "FORBIDDEN",
+      'FORBIDDEN',
       "Only Workspace Owners and Admins can manage this Workspace's resources.",
-    );
+    )
   }
-  return memberId;
+  return memberId
 }
 
 export function createCollaborativeWorkspaces(
   db: BetterSQLite3Database,
   persistence: ReturnType<typeof createCollaborativeAuthDatabase>,
   identity: {
-    requireUser: () => Promise<string>;
-    createOrganization: (name: string, slug: string) => Promise<{ id: string }>;
-    renameOrganization: (
-      id: string,
-      name: string,
-    ) => Promise<{ name: string } | null>;
+    requireUser: () => Promise<string>
+    createOrganization: (name: string, slug: string) => Promise<{ id: string }>
+    renameOrganization: (id: string, name: string) => Promise<{ name: string } | null>
   },
 ) {
   function manageMembership(id: string, userId: string) {
-    const shared = requireSharedWorkspace(db, id, userId);
-    if (shared.summary.role === "member") {
-      throw new OperationError(
-        "FORBIDDEN",
-        "Only Workspace Owners and Admins can manage members.",
-      );
+    const shared = requireSharedWorkspace(db, id, userId)
+    if (shared.summary.role === 'member') {
+      throw new OperationError('FORBIDDEN', 'Only Workspace Owners and Admins can manage members.')
     }
-    return { organizationId: shared.organizationId, role: shared.summary.role };
+    return { organizationId: shared.organizationId, role: shared.summary.role }
   }
 
   function canRemove(
-    actor: "owner" | "admin",
+    actor: 'owner' | 'admin',
     target: typeof collaborativeMember.$inferSelect.role,
   ) {
-    return (
-      target !== "owner" && assignableInvitationRoles(actor).includes(target)
-    );
+    return target !== 'owner' && assignableInvitationRoles(actor).includes(target)
   }
 
   return {
     async members(id: string, expectedPersonalId?: string) {
       if (!workspaceIdSchema.safeParse({ id }).success) {
-        throw workspaceUnavailable();
+        throw workspaceUnavailable()
       }
-      const userId = await identity.requireUser();
+      const userId = await identity.requireUser()
       return persistence.serialize(() => {
         if (
           expectedPersonalId !== undefined &&
           findPersonalWorkspace(db, userId)?.id !== expectedPersonalId
         ) {
-          throw workspaceUnavailable();
+          throw workspaceUnavailable()
         }
-        const { organizationId, role } = manageMembership(id, userId);
+        const { organizationId, role } = manageMembership(id, userId)
         const members = db
           .select({
             id: collaborativeMember.id,
@@ -201,36 +173,33 @@ export function createCollaborativeWorkspaces(
             userId: collaborativeMember.userId,
           })
           .from(collaborativeMember)
-          .innerJoin(
-            collaborativeUser,
-            eq(collaborativeUser.id, collaborativeMember.userId),
-          )
+          .innerJoin(collaborativeUser, eq(collaborativeUser.id, collaborativeMember.userId))
           .where(eq(collaborativeMember.organizationId, organizationId))
           .orderBy(asc(collaborativeUser.name), asc(collaborativeMember.id))
-          .all();
+          .all()
         return {
           members: members.map(({ userId: memberUserId, ...member }) => ({
             ...member,
             canRemove: memberUserId !== userId && canRemove(role, member.role),
           })),
-        };
-      });
+        }
+      })
     },
     removeMember(input: unknown, expectedPersonalId?: string) {
-      const parsed = workspaceMemberRemovalSchema.safeParse(input);
+      const parsed = workspaceMemberRemovalSchema.safeParse(input)
       if (!parsed.success) {
-        throw workspaceUnavailable();
+        throw workspaceUnavailable()
       }
-      const { id, memberId } = parsed.data;
+      const { id, memberId } = parsed.data
       return persistence.transaction(async () => {
-        const userId = await identity.requireUser();
+        const userId = await identity.requireUser()
         if (
           expectedPersonalId !== undefined &&
           findPersonalWorkspace(db, userId)?.id !== expectedPersonalId
         ) {
-          throw workspaceUnavailable();
+          throw workspaceUnavailable()
         }
-        const { organizationId, role } = manageMembership(id, userId);
+        const { organizationId, role } = manageMembership(id, userId)
         const member = db
           .select()
           .from(collaborativeMember)
@@ -240,25 +209,22 @@ export function createCollaborativeWorkspaces(
               eq(collaborativeMember.organizationId, organizationId),
             ),
           )
-          .get();
+          .get()
         if (!member) {
           throw new OperationError(
-            "WORKSPACE_MEMBER_UNAVAILABLE",
-            "Refresh the Workspace to see its current members.",
-          );
+            'WORKSPACE_MEMBER_UNAVAILABLE',
+            'Refresh the Workspace to see its current members.',
+          )
         }
         if (member.userId === userId || !canRemove(role, member.role)) {
-          throw new OperationError(
-            "FORBIDDEN",
-            "You cannot remove this Workspace Member.",
-          );
+          throw new OperationError('FORBIDDEN', 'You cannot remove this Workspace Member.')
         }
 
         const pending = and(
           eq(collaborativeInvitation.organizationId, organizationId),
           eq(collaborativeInvitation.inviterId, member.userId),
-          eq(collaborativeInvitation.status, "pending"),
-        );
+          eq(collaborativeInvitation.status, 'pending'),
+        )
         db.delete(workspaceInvitationConsent)
           .where(
             inArray(
@@ -269,11 +235,8 @@ export function createCollaborativeWorkspaces(
                 .where(pending),
             ),
           )
-          .run();
-        db.update(collaborativeInvitation)
-          .set({ status: "canceled" })
-          .where(pending)
-          .run();
+          .run()
+        db.update(collaborativeInvitation).set({ status: 'canceled' }).where(pending).run()
         db.delete(upstreamOAuthAttempt)
           .where(
             and(
@@ -281,139 +244,128 @@ export function createCollaborativeWorkspaces(
               eq(upstreamOAuthAttempt.ownerId, member.userId),
             ),
           )
-          .run();
-        db.delete(collaborativeMember)
-          .where(eq(collaborativeMember.id, member.id))
-          .run();
-        pauseConnectionsWithoutCredentialAuthority(db, id, organizationId);
-        return { removed: true as const, memberId };
-      });
+          .run()
+        db.delete(collaborativeMember).where(eq(collaborativeMember.id, member.id)).run()
+        pauseConnectionsWithoutCredentialAuthority(db, id, organizationId)
+        return { removed: true as const, memberId }
+      })
     },
     async list() {
-      const userId = await identity.requireUser();
+      const userId = await identity.requireUser()
       return persistence.serialize(() => {
-        const personal = findPersonalWorkspace(db, userId);
+        const personal = findPersonalWorkspace(db, userId)
         if (!personal) {
-          throw workspaceUnavailable();
+          throw workspaceUnavailable()
         }
-        const shared = listSharedWorkspaces(db, userId);
-        return { personal, shared };
-      });
+        const shared = listSharedWorkspaces(db, userId)
+        return { personal, shared }
+      })
     },
     async inspect(input: unknown, expectedPersonalId?: string) {
-      const userId = await identity.requireUser();
-      const parsed = workspaceIdSchema.safeParse(input);
+      const userId = await identity.requireUser()
+      const parsed = workspaceIdSchema.safeParse(input)
       if (!parsed.success) {
-        throw workspaceUnavailable();
+        throw workspaceUnavailable()
       }
       return persistence.serialize(() => {
-        const personal = findPersonalWorkspace(db, userId);
-        if (
-          expectedPersonalId !== undefined &&
-          personal?.id !== expectedPersonalId
-        ) {
-          throw workspaceUnavailable();
+        const personal = findPersonalWorkspace(db, userId)
+        if (expectedPersonalId !== undefined && personal?.id !== expectedPersonalId) {
+          throw workspaceUnavailable()
         }
         return personal?.id === parsed.data.id
           ? personal
-          : requireSharedWorkspace(db, parsed.data.id, userId).summary;
-      });
+          : requireSharedWorkspace(db, parsed.data.id, userId).summary
+      })
     },
     async create(input: unknown) {
       return persistence.transaction(async () => {
-        const userId = await identity.requireUser();
-        const parsed = workspaceCreateSchema.safeParse(input);
+        const userId = await identity.requireUser()
+        const parsed = workspaceCreateSchema.safeParse(input)
         if (!parsed.success) {
           throw new OperationError(
-            "INPUT_INVALID",
-            parsed.error.issues[0]?.message ?? "Enter Workspace settings.",
-          );
+            'INPUT_INVALID',
+            parsed.error.issues[0]?.message ?? 'Enter Workspace settings.',
+          )
         }
-        const { name, prefix } = parsed.data;
-        const id = randomUUID();
-        const organization = await identity.createOrganization(name, id);
+        const { name, prefix } = parsed.data
+        const id = randomUUID()
+        const organization = await identity.createOrganization(name, id)
         db.insert(workspace)
           .values({
             id,
             organizationId: organization.id,
             shortcutPrefix: prefix || suggestShortcutPrefix(name),
           })
-          .run();
-        return requireSharedWorkspace(db, id, userId).summary;
-      });
+          .run()
+        return requireSharedWorkspace(db, id, userId).summary
+      })
     },
     async rename(id: string, input: unknown) {
       return persistence.transaction(async () => {
-        const userId = await identity.requireUser();
+        const userId = await identity.requireUser()
         if (!workspaceIdSchema.safeParse({ id }).success) {
-          throw workspaceUnavailable();
+          throw workspaceUnavailable()
         }
-        const shared = requireSharedWorkspace(db, id, userId);
-        if (shared.summary.role === "member") {
+        const shared = requireSharedWorkspace(db, id, userId)
+        if (shared.summary.role === 'member') {
           throw new OperationError(
-            "FORBIDDEN",
-            "Only Workspace Owners and Admins can change the name.",
-          );
+            'FORBIDDEN',
+            'Only Workspace Owners and Admins can change the name.',
+          )
         }
 
-        const name = workspaceName(input);
-        const organization = await identity.renameOrganization(
-          shared.organizationId,
-          name,
-        );
+        const name = workspaceName(input)
+        const organization = await identity.renameOrganization(shared.organizationId, name)
         if (!organization) {
-          throw workspaceUnavailable();
+          throw workspaceUnavailable()
         }
         return {
           ...shared.summary,
           name: organization.name,
-        };
-      });
+        }
+      })
     },
     async editShortcutPrefix(input: unknown) {
-      const parsed = workspaceShortcutPrefixEditSchema.safeParse(input);
+      const parsed = workspaceShortcutPrefixEditSchema.safeParse(input)
       if (!parsed.success) {
         throw new OperationError(
-          "INPUT_INVALID",
-          parsed.error.issues[0]?.message ?? "Enter a Shortcut Prefix.",
-        );
+          'INPUT_INVALID',
+          parsed.error.issues[0]?.message ?? 'Enter a Shortcut Prefix.',
+        )
       }
-      const { id, prefix, observedPrefix } = parsed.data;
+      const { id, prefix, observedPrefix } = parsed.data
       return persistence.transaction(async () => {
-        const userId = await identity.requireUser();
-        const { summary } = requireSharedWorkspace(db, id, userId);
-        if (summary.role !== "owner" && summary.role !== "admin") {
+        const userId = await identity.requireUser()
+        const { summary } = requireSharedWorkspace(db, id, userId)
+        if (summary.role !== 'owner' && summary.role !== 'admin') {
           throw new OperationError(
-            "FORBIDDEN",
-            "Only Workspace Owners and Admins can change the Shortcut Prefix.",
-          );
+            'FORBIDDEN',
+            'Only Workspace Owners and Admins can change the Shortcut Prefix.',
+          )
         }
         if (summary.shortcutPrefix !== observedPrefix) {
           throw new OperationError(
-            "WORKSPACE_SHORTCUT_PREFIX_CHANGED",
-            "The saved Shortcut Prefix changed. Reload the Workspace to review the current prefix before saving again.",
-          );
+            'WORKSPACE_SHORTCUT_PREFIX_CHANGED',
+            'The saved Shortcut Prefix changed. Reload the Workspace to review the current prefix before saving again.',
+          )
         }
         if (summary.shortcutPrefix !== prefix) {
-          renameWorkspaceShortcuts(db, id, prefix);
+          renameWorkspaceShortcuts(db, id, prefix)
         }
-        return { ...summary, shortcutPrefix: prefix };
-      });
+        return { ...summary, shortcutPrefix: prefix }
+      })
     },
-  };
+  }
 }
 
 function workspaceName(input: unknown) {
-  const parsed = workspaceRenameSchema.omit({ id: true }).safeParse(input);
+  const parsed = workspaceRenameSchema.omit({ id: true }).safeParse(input)
   if (!parsed.success) {
-    throw new OperationError(
-      "INPUT_INVALID",
-      "Enter a Workspace name of 1 to 100 characters.",
-    );
+    throw new OperationError('INPUT_INVALID', 'Enter a Workspace name of 1 to 100 characters.')
   }
-  return parsed.data.name;
+  return parsed.data.name
 }
 
 function workspaceUnavailable() {
-  return new OperationError("WORKSPACE_UNAVAILABLE", "Workspace not found.");
+  return new OperationError('WORKSPACE_UNAVAILABLE', 'Workspace not found.')
 }

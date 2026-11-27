@@ -23,8 +23,8 @@ import {
   Sun,
   Terminal,
   Users,
-} from "lucide-react";
-import type { ComponentProps } from "react";
+} from 'lucide-react'
+import type { ComponentProps } from 'react'
 
 const icons = {
   plus: Plus,
@@ -51,12 +51,9 @@ const icons = {
   settings: Settings,
   sun: Sun,
   users: Users,
-};
-export type IconName = keyof typeof icons;
-export function Icon({
-  name,
-  ...props
-}: { name: IconName } & ComponentProps<typeof KeyRound>) {
-  const Component = icons[name];
-  return <Component aria-hidden="true" {...props} />;
+}
+export type IconName = keyof typeof icons
+export function Icon({ name, ...props }: { name: IconName } & ComponentProps<typeof KeyRound>) {
+  const Component = icons[name]
+  return <Component aria-hidden="true" {...props} />
 }

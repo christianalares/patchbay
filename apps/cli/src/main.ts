@@ -1,35 +1,30 @@
 #!/usr/bin/env node
-import { spawn } from "node:child_process";
-import { once } from "node:events";
-import { fileURLToPath } from "node:url";
-import { parseArgs } from "node:util";
-import { installationStatusSchema } from "@patchbay/contracts";
-import { defaultServerPort } from "@patchbay/services";
-import { isOperationError, OperationError, tryCatch } from "@patchbay/utils";
-import { accessGroupCommand } from "./access-group-command.js";
-import { activityCommand } from "./activity-command.js";
-import { authCommand } from "./auth-command.js";
-import { backupCommand } from "./backup-command.js";
-import { catalogCommand } from "./catalog-command.js";
-import { connectionCommand } from "./connection-command.js";
-import { consumerCommand } from "./consumer-command.js";
-import { credentialCommand } from "./credential-command.js";
-import { oauthClientCommand } from "./oauth-client-command.js";
-import { operatorCommand } from "./operator-command.js";
-import { ownerCommand } from "./owner-command.js";
-import { serviceCommand } from "./service-command.js";
-import { slackCommand } from "./slack-command.js";
-import { toolPolicyCommand } from "./tool-policy-command.js";
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { fileURLToPath } from 'node:url'
+import { parseArgs } from 'node:util'
+import { installationStatusSchema } from '@patchbay/contracts'
+import { defaultServerPort } from '@patchbay/services'
+import { isOperationError, OperationError, tryCatch } from '@patchbay/utils'
+import { accessGroupCommand } from './access-group-command.js'
+import { activityCommand } from './activity-command.js'
+import { authCommand } from './auth-command.js'
+import { backupCommand } from './backup-command.js'
+import { catalogCommand } from './catalog-command.js'
+import { connectionCommand } from './connection-command.js'
+import { consumerCommand } from './consumer-command.js'
+import { credentialCommand } from './credential-command.js'
+import { oauthClientCommand } from './oauth-client-command.js'
+import { operatorCommand } from './operator-command.js'
+import { ownerCommand } from './owner-command.js'
+import { serviceCommand } from './service-command.js'
+import { slackCommand } from './slack-command.js'
+import { toolPolicyCommand } from './tool-policy-command.js'
 
 async function main() {
-  const [command, ...args] = process.argv.slice(2);
+  const [command, ...args] = process.argv.slice(2)
 
-  if (
-    !command ||
-    command === "--help" ||
-    command === "-h" ||
-    args.includes("--help")
-  ) {
+  if (!command || command === '--help' || command === '-h' || args.includes('--help')) {
     process.stdout.write(`Patchbay — start and inspect one installation
 
   patchbay backup export --url URL|--profile NAME --output NEW_PRIVATE_FILE [--backup-secret-stdin|--backup-secret-file PATH] [--password-stdin|--password-file PATH] [--json]
@@ -251,152 +246,146 @@ repeating. status shows safe local metadata. logout revokes the authorization
 and erases locally; an outage reports unconfirmed remote revocation. After a
 crashed process, inspect its private .PROFILE.lock file before removing that
 lock; an uncertain refresh requires consumer logout/login, never token replay.
-`);
-    return;
+`)
+    return
   }
 
-  if (command === "service") {
-    await serviceCommand(args);
-    return;
+  if (command === 'service') {
+    await serviceCommand(args)
+    return
   }
 
-  if (command === "backup") {
-    await backupCommand(args);
-    return;
+  if (command === 'backup') {
+    await backupCommand(args)
+    return
   }
 
-  if (command === "slack") {
-    await slackCommand(args);
-    return;
+  if (command === 'slack') {
+    await slackCommand(args)
+    return
   }
 
-  if (command === "activity") {
-    await activityCommand(args);
-    return;
+  if (command === 'activity') {
+    await activityCommand(args)
+    return
   }
 
-  if (command === "consumer") {
-    await consumerCommand(args);
-    return;
+  if (command === 'consumer') {
+    await consumerCommand(args)
+    return
   }
 
-  if (command === "tool-policy") {
-    await toolPolicyCommand(args);
-    return;
+  if (command === 'tool-policy') {
+    await toolPolicyCommand(args)
+    return
   }
 
-  if (command === "oauth-client") {
-    await oauthClientCommand(args);
-    return;
+  if (command === 'oauth-client') {
+    await oauthClientCommand(args)
+    return
   }
 
-  if (command === "credential") {
-    await credentialCommand(args);
-    return;
+  if (command === 'credential') {
+    await credentialCommand(args)
+    return
   }
-  if (command === "access-group") {
-    await accessGroupCommand(args);
-    return;
-  }
-
-  if (command === "auth") {
-    await authCommand(args);
-    return;
+  if (command === 'access-group') {
+    await accessGroupCommand(args)
+    return
   }
 
-  if (command === "catalog") {
-    await catalogCommand(args);
-    return;
+  if (command === 'auth') {
+    await authCommand(args)
+    return
   }
 
-  if (command === "connection") {
-    await connectionCommand(args);
-    return;
+  if (command === 'catalog') {
+    await catalogCommand(args)
+    return
   }
 
-  if (command === "operator") {
-    await operatorCommand(args);
-    return;
+  if (command === 'connection') {
+    await connectionCommand(args)
+    return
   }
 
-  if (command === "owner") {
-    await ownerCommand(args);
-    return;
+  if (command === 'operator') {
+    await operatorCommand(args)
+    return
   }
 
-  if (command === "serve") {
-    const entry = fileURLToPath(
-      new URL("../../server/dist/runtime/start.js", import.meta.url),
-    );
+  if (command === 'owner') {
+    await ownerCommand(args)
+    return
+  }
+
+  if (command === 'serve') {
+    const entry = fileURLToPath(new URL('../../server/dist/runtime/start.js', import.meta.url))
     const child = spawn(process.execPath, [entry, ...args], {
-      stdio: "inherit",
-    });
+      stdio: 'inherit',
+    })
 
-    for (const signal of ["SIGINT", "SIGTERM"] as const) {
+    for (const signal of ['SIGINT', 'SIGTERM'] as const) {
       process.once(signal, () => {
-        child.kill(signal);
-      });
+        child.kill(signal)
+      })
     }
 
-    const [code] = await once(child, "exit");
-    process.exitCode = typeof code === "number" ? code : 1;
-    return;
+    const [code] = await once(child, 'exit')
+    process.exitCode = typeof code === 'number' ? code : 1
+    return
   }
 
-  if (command === "status") {
+  if (command === 'status') {
     const { values } = parseArgs({
       args,
-      options: { url: { type: "string" }, json: { type: "boolean" } },
-    });
+      options: { url: { type: 'string' }, json: { type: 'boolean' } },
+    })
     const [error, status] = await tryCatch(async () => {
       const response = await fetch(
-        new URL(
-          "/api/installation/status",
-          values.url ?? `http://localhost:${defaultServerPort}`,
-        ),
+        new URL('/api/installation/status', values.url ?? `http://localhost:${defaultServerPort}`),
         { signal: AbortSignal.timeout(5_000) },
-      );
+      )
 
       if (!response.ok) {
-        throw new Error("Status request failed");
+        throw new Error('Status request failed')
       }
 
-      const body: unknown = await response.json();
-      return installationStatusSchema.parse(body);
-    });
+      const body: unknown = await response.json()
+      return installationStatusSchema.parse(body)
+    })
 
     if (error) {
       throw new OperationError(
-        "STATUS_UNAVAILABLE",
-        "Could not read installation status. Start the server and check --url, network reachability, and the server version.",
-      );
+        'STATUS_UNAVAILABLE',
+        'Could not read installation status. Start the server and check --url, network reachability, and the server version.',
+      )
     }
-    const setupLabel =
-      status.mode === "collaborative" ? "Installation Operator" : "Owner";
+    const setupLabel = status.mode === 'collaborative' ? 'Installation Operator' : 'Owner'
     process.stdout.write(
       values.json
         ? `${JSON.stringify(status)}\n`
         : `Ready\n${setupLabel} setup ${status.setup}\nInstallation: ${status.installationId}\nCreated: ${status.createdAt}\n`,
-    );
-    return;
+    )
+    return
   }
 
   throw new OperationError(
-    "COMMAND_INVALID",
-    "Run patchbay --help for serving, status, operator setup, Owner access, auth profiles, credentials, Connection and Access Group commands.",
-  );
+    'COMMAND_INVALID',
+    'Run patchbay --help for serving, status, operator setup, Owner access, auth profiles, credentials, Connection and Access Group commands.',
+  )
 }
 
-const [error] = await tryCatch(main);
+const [error] = await tryCatch(main)
 if (error) {
   const failure = isOperationError(error)
     ? error
     : new OperationError(
-        "COMMAND_FAILED",
-        "Patchbay could not complete the command. Check that the server is running and the options are valid.",
-      );
+        'COMMAND_FAILED',
+        'Patchbay could not complete the command. Check that the server is running and the options are valid.',
+      )
   process.stderr.write(
     `${JSON.stringify({ error: { code: failure.code, message: failure.message } })}\n`,
-  );
-  process.exitCode = 1;
+  )
+  process.exitCode = 1
 }

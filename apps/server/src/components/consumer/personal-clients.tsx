@@ -1,28 +1,19 @@
-import { useQuery } from "@tanstack/react-query";
-import { workspaceAccessDenied } from "../../lib/connection-workspace";
-import { alerts } from "../../overlays";
-import { queryOptions } from "../../queries";
-import { ClientLabel } from "../dashboard/client-label";
-import { PageHeading } from "../dashboard/page-heading";
-import { EmptyState, LoadingRows, QueryError } from "../dashboard/query-state";
-import { StatusBadge } from "../dashboard/status-badge";
-import { Button } from "../ui/button";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "../ui/table";
-import { ClientWorkspaceAccess } from "./client-workspace-access";
+import { useQuery } from '@tanstack/react-query'
+import { workspaceAccessDenied } from '../../lib/connection-workspace'
+import { alerts } from '../../overlays'
+import { queryOptions } from '../../queries'
+import { ClientLabel } from '../dashboard/client-label'
+import { PageHeading } from '../dashboard/page-heading'
+import { EmptyState, LoadingRows, QueryError } from '../dashboard/query-state'
+import { StatusBadge } from '../dashboard/status-badge'
+import { Button } from '../ui/button'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/table'
+import { ClientWorkspaceAccess } from './client-workspace-access'
 
 export function PersonalClients({ personalId }: { personalId: string }) {
-  const clients = useQuery(
-    queryOptions.consumer.personalAuthorizations(personalId),
-  );
-  const accessDenied = workspaceAccessDenied(clients.error);
-  const data = accessDenied ? undefined : clients.data;
+  const clients = useQuery(queryOptions.consumer.personalAuthorizations(personalId))
+  const accessDenied = workspaceAccessDenied(clients.error)
+  const data = accessDenied ? undefined : clients.data
   return (
     <main className="min-w-0 space-y-5">
       <PageHeading
@@ -32,19 +23,15 @@ export function PersonalClients({ personalId }: { personalId: string }) {
       {clients.isPending && <LoadingRows label="Loading Clients…" />}
       {clients.error && (
         <QueryError
-          title={
-            data
-              ? "Clients could not be refreshed"
-              : "Clients could not be loaded"
-          }
+          title={data ? 'Clients could not be refreshed' : 'Clients could not be loaded'}
           message={
             data
-              ? "Showing the last loaded settings. Retry to see any recent changes."
+              ? 'Showing the last loaded settings. Retry to see any recent changes.'
               : clients.error.message
           }
           {...(!accessDenied && {
             onRetry: () => {
-              void clients.refetch();
+              void clients.refetch()
             },
           })}
         />
@@ -78,7 +65,7 @@ export function PersonalClients({ personalId }: { personalId: string }) {
                 </TableHeader>
                 <TableBody>
                   {data.items.map((item) => {
-                    const authorized = item.status === "active";
+                    const authorized = item.status === 'active'
                     return (
                       <TableRow key={item.id}>
                         <TableCell className="whitespace-normal">
@@ -92,8 +79,8 @@ export function PersonalClients({ personalId }: { personalId: string }) {
                           )}
                         </TableCell>
                         <TableCell>
-                          <StatusBadge tone={authorized ? "success" : "muted"}>
-                            {authorized ? "Authorized" : "Inactive"}
+                          <StatusBadge tone={authorized ? 'success' : 'muted'}>
+                            {authorized ? 'Authorized' : 'Inactive'}
                           </StatusBadge>
                         </TableCell>
                         <TableCell className="text-muted-foreground">
@@ -106,10 +93,10 @@ export function PersonalClients({ personalId }: { personalId: string }) {
                             <Button
                               variant="outline"
                               onClick={() => {
-                                alerts.pushModal(
-                                  "revokePersonalAuthorization",
-                                  { personalId, item },
-                                );
+                                alerts.pushModal('revokePersonalAuthorization', {
+                                  personalId,
+                                  item,
+                                })
                               }}
                             >
                               Revoke authorization
@@ -117,7 +104,7 @@ export function PersonalClients({ personalId }: { personalId: string }) {
                           )}
                         </TableCell>
                       </TableRow>
-                    );
+                    )
                   })}
                 </TableBody>
               </Table>
@@ -126,5 +113,5 @@ export function PersonalClients({ personalId }: { personalId: string }) {
         </>
       )}
     </main>
-  );
+  )
 }

@@ -1,20 +1,14 @@
-import { useForm } from "@tanstack/react-form";
-import { inputValidators } from "../../server-fns";
-import { Checkbox } from "../ui/checkbox";
-import { Field, FieldError, FieldGroup, FieldLabel } from "../ui/field";
-import { Input } from "../ui/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "../ui/select";
+import { useForm } from '@tanstack/react-form'
+import { inputValidators } from '../../server-fns'
+import { Checkbox } from '../ui/checkbox'
+import { Field, FieldError, FieldGroup, FieldLabel } from '../ui/field'
+import { Input } from '../ui/input'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select'
 
-import { TeamCredentialResource } from "./team-credential-resource";
+import { TeamCredentialResource } from './team-credential-resource'
 
-const schema = inputValidators.catalog.createForm;
-type InputValue = typeof schema._input;
+const schema = inputValidators.catalog.createForm
+type InputValue = typeof schema._input
 export function CatalogCreateForm({
   id,
   pending,
@@ -23,94 +17,82 @@ export function CatalogCreateForm({
   simple = false,
   allowInternal = true,
   allowTeamCredential = false,
-  providerName = "",
+  providerName = '',
   authentication,
   endpoint,
   stale = false,
   bundled = false,
 }: {
-  simple?: boolean;
-  allowInternal?: boolean;
-  allowTeamCredential?: boolean;
-  providerName?: string;
-  authentication?: string | undefined;
-  endpoint?: string | undefined;
-  stale?: boolean;
-  bundled?: boolean;
-  id: string;
-  pending: boolean;
-  error: string | undefined;
-  onSubmit: (input: InputValue) => void;
+  simple?: boolean
+  allowInternal?: boolean
+  allowTeamCredential?: boolean
+  providerName?: string
+  authentication?: string | undefined
+  endpoint?: string | undefined
+  stale?: boolean
+  bundled?: boolean
+  id: string
+  pending: boolean
+  error: string | undefined
+  onSubmit: (input: InputValue) => void
 }) {
   const form = useForm({
     defaultValues: {
-      name: simple ? providerName : "",
+      name: simple ? providerName : '',
       account:
-        simple && bundled
-          ? "Account determined by the saved credential or provider sign-in"
-          : "",
-      resource:
-        simple && bundled
-          ? "Resources shared with this integration in the provider"
-          : "",
-      network: "public",
+        simple && bundled ? 'Account determined by the saved credential or provider sign-in' : '',
+      resource: simple && bundled ? 'Resources shared with this integration in the provider' : '',
+      network: 'public',
       allowPlaintextCredentials: false,
       acknowledgeStale: false,
-      secret: "",
-      teamResource: "",
+      secret: '',
+      teamResource: '',
     } as InputValue,
     validators: { onSubmit: schema },
     onSubmit: ({ value }) => onSubmit(value),
-  });
-  const tokenRequired =
-    authentication === "bearer" || authentication === "header-key";
+  })
+  const tokenRequired = authentication === 'bearer' || authentication === 'header-key'
   return (
     <form
       id={id}
       noValidate
       onSubmit={(event) => {
-        event.preventDefault();
+        event.preventDefault()
         if (!pending) {
-          void form.handleSubmit();
+          void form.handleSubmit()
         }
       }}
     >
       <FieldGroup>
         {(
           [
-            ["name", "Connection name"],
-            ["account", simple ? "Account or workspace" : "Account decision"],
+            ['name', 'Connection name'],
+            ['account', simple ? 'Account or workspace' : 'Account decision'],
+            ['resource', simple ? 'Pages or resources to share' : 'Resource decision'],
             [
-              "resource",
-              simple ? "Pages or resources to share" : "Resource decision",
-            ],
-            [
-              "secret",
+              'secret',
               simple
-                ? "Integration token"
-                : "Credential (protected input; optional for no auth or OAuth)",
+                ? 'Integration token'
+                : 'Credential (protected input; optional for no auth or OAuth)',
             ],
           ] as const
         ).map(([name, label]) => {
           if (
             simple &&
-            ((bundled && (name === "account" || name === "resource")) ||
-              (name === "secret" &&
-                (authentication === "oauth-code" || authentication === "none")))
+            ((bundled && (name === 'account' || name === 'resource')) ||
+              (name === 'secret' && (authentication === 'oauth-code' || authentication === 'none')))
           ) {
-            return null;
+            return null
           }
           return (
             <form.Field
               key={name}
               name={name}
               validators={
-                name === "secret" && tokenRequired
+                name === 'secret' && tokenRequired
                   ? {
                       onSubmit: ({ value }) => {
-                        return value.trim()
-                          ? undefined
-                          : { message: "Enter an API key or token." };
+                        return value.trim() ? undefined : { message: 'Enter an API key or token.' }
                       },
                     }
                   : {}
@@ -122,29 +104,22 @@ export function CatalogCreateForm({
                     <FieldLabel htmlFor={`${id}-${name}`}>{label}</FieldLabel>
                     <Input
                       id={`${id}-${name}`}
-                      type={name === "secret" ? "password" : "text"}
-                      autoComplete={
-                        name === "secret" ? "new-password" : undefined
-                      }
-                      required={name === "secret" && tokenRequired}
+                      type={name === 'secret' ? 'password' : 'text'}
+                      autoComplete={name === 'secret' ? 'new-password' : undefined}
+                      required={name === 'secret' && tokenRequired}
                       value={field.state.value}
                       disabled={pending}
-                      onChange={(event) =>
-                        field.handleChange(event.target.value)
-                      }
+                      onChange={(event) => field.handleChange(event.target.value)}
                       onBlur={field.handleBlur}
                       aria-invalid={field.state.meta.errors.length > 0}
                       aria-describedby={`${id}-${name}-error`}
                     />
-                    <FieldError
-                      id={`${id}-${name}-error`}
-                      errors={field.state.meta.errors}
-                    />
+                    <FieldError id={`${id}-${name}-error`} errors={field.state.meta.errors} />
                   </Field>
-                );
+                )
               }}
             </form.Field>
-          );
+          )
         })}
         {allowTeamCredential && tokenRequired && (
           <form.Field name="teamResource">
@@ -158,7 +133,7 @@ export function CatalogCreateForm({
                   onBlur={field.handleBlur}
                   errors={field.state.meta.errors}
                 />
-              );
+              )
             }}
           </form.Field>
         )}
@@ -172,35 +147,26 @@ export function CatalogCreateForm({
                 {(field) => {
                   return (
                     <Field>
-                      <FieldLabel htmlFor={`${id}-network`}>
-                        Network permission
-                      </FieldLabel>
+                      <FieldLabel htmlFor={`${id}-network`}>Network permission</FieldLabel>
                       <Select
                         value={field.state.value}
                         disabled={pending}
                         onValueChange={(value) => {
-                          return field.handleChange(
-                            value === "internal" ? "internal" : "public",
-                          );
+                          return field.handleChange(value === 'internal' ? 'internal' : 'public')
                         }}
                       >
-                        <SelectTrigger
-                          id={`${id}-network`}
-                          onBlur={field.handleBlur}
-                        >
+                        <SelectTrigger id={`${id}-network`} onBlur={field.handleBlur}>
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="public">
-                            Public addresses
-                          </SelectItem>
+                          <SelectItem value="public">Public addresses</SelectItem>
                           <SelectItem value="internal">
                             Explicit internal destination permission
                           </SelectItem>
                         </SelectContent>
                       </Select>
                     </Field>
-                  );
+                  )
                 }}
               </form.Field>
             )}
@@ -211,26 +177,23 @@ export function CatalogCreateForm({
                     {(
                       [
                         [
-                          "allowPlaintextCredentials",
-                          "Allow sending this token over unencrypted HTTP",
+                          'allowPlaintextCredentials',
+                          'Allow sending this token over unencrypted HTTP',
                         ],
-                        [
-                          "acknowledgeStale",
-                          "Acknowledge this stale cached revision",
-                        ],
+                        ['acknowledgeStale', 'Acknowledge this stale cached revision'],
                       ] as const
                     ).map(([name, label]) => {
-                      if (simple && name === "acknowledgeStale" && !stale) {
-                        return null;
+                      if (simple && name === 'acknowledgeStale' && !stale) {
+                        return null
                       }
                       if (
-                        name === "allowPlaintextCredentials" &&
+                        name === 'allowPlaintextCredentials' &&
                         (!allowInternal ||
-                          network !== "internal" ||
-                          !endpoint?.startsWith("http:") ||
-                          authentication === "none")
+                          network !== 'internal' ||
+                          !endpoint?.startsWith('http:') ||
+                          authentication === 'none')
                       ) {
-                        return null;
+                        return null
                       }
                       return (
                         <form.Field key={name} name={name}>
@@ -244,17 +207,15 @@ export function CatalogCreateForm({
                                   onCheckedChange={field.handleChange}
                                   onBlur={field.handleBlur}
                                 />
-                                <FieldLabel htmlFor={`${id}-${name}`}>
-                                  {label}
-                                </FieldLabel>
+                                <FieldLabel htmlFor={`${id}-${name}`}>{label}</FieldLabel>
                               </Field>
-                            );
+                            )
                           }}
                         </form.Field>
-                      );
+                      )
                     })}
                   </>
-                );
+                )
               }}
             </form.Subscribe>
           </details>
@@ -262,5 +223,5 @@ export function CatalogCreateForm({
         {error && <FieldError role="alert">{error}</FieldError>}
       </FieldGroup>
     </form>
-  );
+  )
 }

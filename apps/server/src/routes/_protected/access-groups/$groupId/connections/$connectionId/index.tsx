@@ -1,10 +1,10 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
-import { ToolPolicyInspector } from "../../../../../../components/tool-policies/tool-policy-inspector";
+import { createFileRoute, Link } from '@tanstack/react-router'
+import { ToolPolicyInspector } from '../../../../../../components/tool-policies/tool-policy-inspector'
 export const Route = createFileRoute(
-  "/_protected/access-groups/$groupId/connections/$connectionId/",
-)({ component: Screen });
+  '/_protected/access-groups/$groupId/connections/$connectionId/',
+)({ component: Screen })
 function Screen() {
-  const { groupId, connectionId } = Route.useParams();
+  const { groupId, connectionId } = Route.useParams()
   return (
     <div className="space-y-6">
       <Link
@@ -20,5 +20,5 @@ function Screen() {
         connectionId={connectionId}
       />
     </div>
-  );
+  )
 }

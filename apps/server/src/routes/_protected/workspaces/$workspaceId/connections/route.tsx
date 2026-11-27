@@ -1,13 +1,13 @@
-import { createFileRoute, Outlet } from "@tanstack/react-router";
-import { ConnectionWorkspaceContext } from "../../../../../components/connections/connection-workspace";
-import { canManageConnections } from "../../../../../components/workspaces/workspace-connections";
+import { createFileRoute, Outlet } from '@tanstack/react-router'
+import { ConnectionWorkspaceContext } from '../../../../../components/connections/connection-workspace'
+import { canManageConnections } from '../../../../../components/workspaces/workspace-connections'
 
-export const Route = createFileRoute(
-  "/_protected/workspaces/$workspaceId/connections",
-)({ component: ConnectionsLayout });
+export const Route = createFileRoute('/_protected/workspaces/$workspaceId/connections')({
+  component: ConnectionsLayout,
+})
 
 function ConnectionsLayout() {
-  const { personalId, selectedWorkspace } = Route.useRouteContext();
+  const { personalId, selectedWorkspace } = Route.useRouteContext()
   return (
     <ConnectionWorkspaceContext.Provider
       key={`${personalId}:${selectedWorkspace.id}`}
@@ -21,5 +21,5 @@ function ConnectionsLayout() {
     >
       <Outlet />
     </ConnectionWorkspaceContext.Provider>
-  );
+  )
 }

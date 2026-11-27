@@ -1,34 +1,31 @@
-import type { UpstreamOAuthSetup } from "@patchbay/contracts";
-import { OperationError } from "@patchbay/utils";
-import { validateTarget } from "./upstream-target.js";
+import type { UpstreamOAuthSetup } from '@patchbay/contracts'
+import { OperationError } from '@patchbay/utils'
+import { validateTarget } from './upstream-target.js'
 
 export function assertWorkspaceConnectionNetwork(
   workspaceId: string | null,
   settings: {
-    endpoint: string;
-    network: string;
-    allowPlaintextCredentials: boolean;
+    endpoint: string
+    network: string
+    allowPlaintextCredentials: boolean
   },
   hasCredentials = false,
 ) {
   if (!workspaceId) {
-    return;
+    return
   }
-  if (settings.network !== "public" || settings.allowPlaintextCredentials) {
+  if (settings.network !== 'public' || settings.allowPlaintextCredentials) {
     throw new OperationError(
-      "WORKSPACE_NETWORK_FORBIDDEN",
-      "Workspace Connections can use only public destinations.",
-    );
+      'WORKSPACE_NETWORK_FORBIDDEN',
+      'Workspace Connections can use only public destinations.',
+    )
   }
-  validateTarget({ ...settings, network: "public" }, hasCredentials);
+  validateTarget({ ...settings, network: 'public' }, hasCredentials)
 }
 
-export function assertWorkspaceOAuthNetwork(
-  workspaceId: string | null,
-  setup: UpstreamOAuthSetup,
-) {
+export function assertWorkspaceOAuthNetwork(workspaceId: string | null, setup: UpstreamOAuthSetup) {
   if (!workspaceId) {
-    return;
+    return
   }
 
   for (const target of [
@@ -47,15 +44,15 @@ export function assertWorkspaceOAuthNetwork(
           allowPlaintextCredentials: target.allowLoopbackHttp,
         },
         true,
-      );
+      )
     }
   }
   validateTarget(
     {
       endpoint: setup.issuer,
-      network: "public",
+      network: 'public',
       allowPlaintextCredentials: false,
     },
     true,
-  );
+  )
 }

@@ -1,23 +1,23 @@
-import { z } from "zod";
+import { z } from 'zod'
 
 export const activityOutcomeSchema = z.enum([
-  "success",
-  "denied",
-  "tool-error",
-  "provider-error",
-  "cancelled",
-  "timed-out",
-  "unknown-after-dispatch",
-]);
+  'success',
+  'denied',
+  'tool-error',
+  'provider-error',
+  'cancelled',
+  'timed-out',
+  'unknown-after-dispatch',
+])
 export const activityClientMetadataSchema = z.object({
   clientIpAddress: z.union([z.ipv4(), z.ipv6()]).nullable().default(null),
   clientUserAgent: z.string().max(1024).nullable().default(null),
-});
+})
 const authorizationIdSchema = z
   .string()
   .min(1)
   .max(128)
-  .regex(/^[A-Za-z0-9_-]+$/);
+  .regex(/^[A-Za-z0-9_-]+$/)
 export const activityListSchema = z
   .strictObject({
     groupId: z.uuid().optional(),
@@ -42,16 +42,12 @@ export const activityListSchema = z
   })
   .refine(
     (input) => {
-      return (
-        !input.from ||
-        !input.to ||
-        Date.parse(input.from) <= Date.parse(input.to)
-      );
+      return !input.from || !input.to || Date.parse(input.from) <= Date.parse(input.to)
     },
     {
-      message: "Use a start time at or before the end time.",
+      message: 'Use a start time at or before the end time.',
     },
-  );
+  )
 export const activityItemSchema = z.strictObject({
   ...activityClientMetadataSchema.shape,
   id: z.uuid(),
@@ -68,11 +64,11 @@ export const activityItemSchema = z.strictObject({
   code: z.string().nullable(),
   durationMs: z.number().int().nonnegative(),
   mayHaveExecuted: z.boolean(),
-});
+})
 export const activityPageSchema = z.strictObject({
   items: z.array(activityItemSchema).max(100),
   nextCursor: z.string().max(2048).optional(),
-});
+})
 
 export const activityFilterFormSchema = z
   .strictObject({
@@ -87,19 +83,17 @@ export const activityFilterFormSchema = z
   })
   .transform((input, context) => {
     const parsed = activityListSchema.safeParse(
-      Object.fromEntries(
-        Object.entries(input).filter(([, value]) => value !== ""),
-      ),
-    );
+      Object.fromEntries(Object.entries(input).filter(([, value]) => value !== '')),
+    )
     if (!parsed.success) {
       for (const issue of parsed.error.issues) {
         context.addIssue({
-          code: "custom",
+          code: 'custom',
           path: issue.path,
           message: issue.message,
-        });
+        })
       }
-      return z.NEVER;
+      return z.NEVER
     }
-    return parsed.data;
-  });
+    return parsed.data
+  })

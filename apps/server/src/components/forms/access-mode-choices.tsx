@@ -1,12 +1,12 @@
-import { accessModeSchema as modeSchema } from "@patchbay/contracts";
-import { Field, FieldLabel } from "../ui/field";
-import { RadioGroup, RadioGroupItem } from "../ui/radio-group";
+import { accessModeSchema as modeSchema } from '@patchbay/contracts'
+import { Field, FieldLabel } from '../ui/field'
+import { RadioGroup, RadioGroupItem } from '../ui/radio-group'
 
 export const accessModeLabels = {
-  all: "All tools",
-  selected: "Selected tools",
-  "read-only": "Read-only",
-};
+  all: 'All tools',
+  selected: 'Selected tools',
+  'read-only': 'Read-only',
+}
 
 export function AccessModeChoices({
   id,
@@ -17,13 +17,13 @@ export function AccessModeChoices({
   onChange,
   onBlur,
 }: {
-  id: string;
-  value: typeof modeSchema._input;
-  pending: boolean;
-  invalid: boolean;
-  descriptionId: string;
-  onChange: (value: typeof modeSchema._input) => void;
-  onBlur: () => void;
+  id: string
+  value: typeof modeSchema._input
+  pending: boolean
+  invalid: boolean
+  descriptionId: string
+  onChange: (value: typeof modeSchema._input) => void
+  onBlur: () => void
 }) {
   return (
     <>
@@ -34,9 +34,9 @@ export function AccessModeChoices({
         value={value}
         disabled={pending}
         onValueChange={(value) => {
-          const parsed = modeSchema.safeParse(value);
+          const parsed = modeSchema.safeParse(value)
           if (parsed.success) {
-            onChange(parsed.data);
+            onChange(parsed.data)
           }
         }}
         onBlur={onBlur}
@@ -47,17 +47,13 @@ export function AccessModeChoices({
       >
         {Object.entries(accessModeLabels).map(([value, label]) => {
           return (
-            <Field
-              key={value}
-              orientation="horizontal"
-              className="rounded-md border p-3"
-            >
+            <Field key={value} orientation="horizontal" className="rounded-md border p-3">
               <RadioGroupItem id={`${id}-mode-${value}`} value={value} />
               <FieldLabel htmlFor={`${id}-mode-${value}`}>{label}</FieldLabel>
             </Field>
-          );
+          )
         })}
       </RadioGroup>
     </>
-  );
+  )
 }

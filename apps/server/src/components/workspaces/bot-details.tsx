@@ -1,82 +1,57 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
-import {
-  type ConnectionWorkspace,
-  workspaceAccessDenied,
-} from "../../lib/connection-workspace";
-import { RequestResultError } from "../../lib/request-result";
-import { mutationOptions } from "../../mutations";
-import { alerts } from "../../overlays";
-import { type QueryOutput, queryOptions } from "../../queries";
-import { QueryError } from "../dashboard/query-state";
-import { BotTokenForm } from "../forms/bot-token-form";
-import { Button } from "../ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "../ui/card";
-import { Input } from "../ui/input";
-import { useBotTokenDelivery } from "./bot-token-delivery";
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { Link } from '@tanstack/react-router'
+import { useEffect, useState } from 'react'
+import { type ConnectionWorkspace, workspaceAccessDenied } from '../../lib/connection-workspace'
+import { RequestResultError } from '../../lib/request-result'
+import { mutationOptions } from '../../mutations'
+import { alerts } from '../../overlays'
+import { type QueryOutput, queryOptions } from '../../queries'
+import { QueryError } from '../dashboard/query-state'
+import { BotTokenForm } from '../forms/bot-token-form'
+import { Button } from '../ui/button'
+import { Card, CardContent, CardHeader, CardTitle } from '../ui/card'
+import { Input } from '../ui/input'
+import { useBotTokenDelivery } from './bot-token-delivery'
 
-type BotToken = QueryOutput["bots"]["inspect"]["tokens"][number];
+type BotToken = QueryOutput['bots']['inspect']['tokens'][number]
 
-export function BotDetails({
-  botId,
-  scope,
-}: {
-  botId: string;
-  scope: ConnectionWorkspace;
-}) {
-  const botQuery = useQuery(queryOptions.bots.inspect(botId, scope));
-  const [formVersion, setFormVersion] = useState(0);
-  const [rotation, setRotation] = useState<BotToken>();
-  const {
-    beginDelivery,
-    revealed,
-    awaitingReveal,
-    showPending,
-    abandon,
-    dismiss,
-  } = useBotTokenDelivery(botQuery.refetch);
-  const issueMutation = useMutation(
-    mutationOptions.bots.issue(scope, beginDelivery),
-  );
-  const rotateMutation = useMutation(
-    mutationOptions.bots.rotate(scope, beginDelivery),
-  );
-  const mutationError = issueMutation.error ?? rotateMutation.error;
+export function BotDetails({ botId, scope }: { botId: string; scope: ConnectionWorkspace }) {
+  const botQuery = useQuery(queryOptions.bots.inspect(botId, scope))
+  const [formVersion, setFormVersion] = useState(0)
+  const [rotation, setRotation] = useState<BotToken>()
+  const { beginDelivery, revealed, awaitingReveal, showPending, abandon, dismiss } =
+    useBotTokenDelivery(botQuery.refetch)
+  const issueMutation = useMutation(mutationOptions.bots.issue(scope, beginDelivery))
+  const rotateMutation = useMutation(mutationOptions.bots.rotate(scope, beginDelivery))
+  const mutationError = issueMutation.error ?? rotateMutation.error
   const unavailable = [botQuery.error, mutationError].some(
     (error) =>
       workspaceAccessDenied(error) ||
-      (error instanceof RequestResultError && error.code === "BOT_UNAVAILABLE"),
-  );
+      (error instanceof RequestResultError && error.code === 'BOT_UNAVAILABLE'),
+  )
   const revoked =
     revealed &&
-    botQuery.data?.tokens.some(
-      (token) => token.id === revealed.tokenId && token.revokedAt !== null,
-    );
+    botQuery.data?.tokens.some((token) => token.id === revealed.tokenId && token.revokedAt !== null)
   useEffect(() => {
     if (unavailable) {
-      abandon();
+      abandon()
     } else if (revoked) {
-      dismiss();
+      dismiss()
     }
-  }, [unavailable, revoked, abandon, dismiss]);
+  }, [unavailable, revoked, abandon, dismiss])
 
   if (botQuery.isPending) {
-    return <p role="status">Loading Bot…</p>;
+    return <p role="status">Loading Bot…</p>
   }
   if (!botQuery.data || unavailable) {
     return (
       <QueryError
         title="Bot unavailable"
-        message={
-          botQuery.error?.message ??
-          mutationError?.message ??
-          "Could not load the Bot."
-        }
+        message={botQuery.error?.message ?? mutationError?.message ?? 'Could not load the Bot.'}
       />
-    );
+    )
   }
-  const bot = botQuery.data;
+  const bot = botQuery.data
   return (
     <main className="space-y-5">
       <Link
@@ -89,11 +64,11 @@ export function BotDetails({
       <h1 className="text-2xl font-semibold">{bot.name}</h1>
       {botQuery.error && <p role="alert">{botQuery.error.message}</p>}
       <p className="text-sm text-muted-foreground">
-        Use <code className="break-all">{bot.resource}</code> as the MCP URL and
-        send <code>Authorization: Bearer &lt;token&gt;</code>.
+        Use <code className="break-all">{bot.resource}</code> as the MCP URL and send{' '}
+        <code>Authorization: Bearer &lt;token&gt;</code>.
       </p>
       <p className="text-sm text-muted-foreground">
-        Grant tools from the Access page of a{" "}
+        Grant tools from the Access page of a{' '}
         <Link
           to="/workspaces/$workspaceId/connections"
           params={{ workspaceId: scope.workspaceId }}
@@ -110,11 +85,7 @@ export function BotDetails({
         <CardContent className="space-y-4">
           {awaitingReveal && (
             <div className="flex flex-wrap gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => void showPending()}
-              >
+              <Button type="button" variant="outline" onClick={() => void showPending()}>
                 Show new token
               </Button>
               <Button type="button" variant="ghost" onClick={abandon}>
@@ -123,10 +94,7 @@ export function BotDetails({
             </div>
           )}
           {revealed && !revoked && (
-            <section
-              aria-label="New Bot token"
-              className="space-y-3 rounded-md border p-3"
-            >
+            <section aria-label="New Bot token" className="space-y-3 rounded-md border p-3">
               <p role="status">Save this token now. It is shown only once.</p>
               <Input
                 aria-label="Bot token"
@@ -156,13 +124,11 @@ export function BotDetails({
                           variant="outline"
                           size="sm"
                           disabled={
-                            issueMutation.isPending ||
-                            rotation !== undefined ||
-                            awaitingReveal
+                            issueMutation.isPending || rotation !== undefined || awaitingReveal
                           }
                           onClick={() => {
-                            rotateMutation.reset();
-                            setRotation(token);
+                            rotateMutation.reset()
+                            setRotation(token)
                           }}
                         >
                           Rotate token
@@ -170,15 +136,13 @@ export function BotDetails({
                         <Button
                           variant="outline"
                           size="sm"
-                          disabled={
-                            issueMutation.isPending || rotation !== undefined
-                          }
+                          disabled={issueMutation.isPending || rotation !== undefined}
                           onClick={() => {
-                            alerts.pushModal("revokeBotToken", {
+                            alerts.pushModal('revokeBotToken', {
                               scope,
                               botId,
                               token,
-                            });
+                            })
                           }}
                         >
                           Revoke token
@@ -214,16 +178,12 @@ export function BotDetails({
                     {
                       onSuccess: () => setRotation(undefined),
                     },
-                  );
+                  )
                 }}
               />
               <div className="flex gap-2">
-                <Button
-                  type="submit"
-                  form="rotate-bot-token"
-                  disabled={rotateMutation.isPending}
-                >
-                  {rotateMutation.isPending ? "Rotating…" : "Rotate token"}
+                <Button type="submit" form="rotate-bot-token" disabled={rotateMutation.isPending}>
+                  {rotateMutation.isPending ? 'Rotating…' : 'Rotate token'}
                 </Button>
                 <Button
                   type="button"
@@ -248,7 +208,7 @@ export function BotDetails({
                   {
                     onSuccess: () => setFormVersion((version) => version + 1),
                   },
-                );
+                )
               }}
             />
             <Button
@@ -256,29 +216,29 @@ export function BotDetails({
               form="new-bot-token"
               disabled={issueMutation.isPending || awaitingReveal}
             >
-              {issueMutation.isPending ? "Creating…" : "Create token"}
+              {issueMutation.isPending ? 'Creating…' : 'Create token'}
             </Button>
           </div>
         </CardContent>
       </Card>
     </main>
-  );
+  )
 }
 
 function TokenExpiry({ token }: { token: BotToken }) {
   if (token.revokedAt !== null) {
-    return <span className="text-muted-foreground">Revoked</span>;
+    return <span className="text-muted-foreground">Revoked</span>
   }
   if (token.expiresAt === null) {
-    return <span className="text-muted-foreground">Never expires</span>;
+    return <span className="text-muted-foreground">Never expires</span>
   }
-  const expiry = new Date(token.expiresAt).toISOString();
+  const expiry = new Date(token.expiresAt).toISOString()
   return (
     <span className="text-muted-foreground">
-      Expires{" "}
+      Expires{' '}
       <time dateTime={expiry} title={expiry}>
         {expiry.slice(0, 10)} UTC
       </time>
     </span>
-  );
+  )
 }

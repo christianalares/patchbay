@@ -1,60 +1,56 @@
-import type { ConnectionSettings } from "@patchbay/contracts";
-import { OperationError } from "@patchbay/utils";
-import { and, eq, inArray, sql } from "drizzle-orm";
-import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
-import type { ConnectionAuthority } from "./connection-authority.js";
+import type { ConnectionSettings } from '@patchbay/contracts'
+import { OperationError } from '@patchbay/utils'
+import { and, eq, inArray, sql } from 'drizzle-orm'
+import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
+import type { ConnectionAuthority } from './connection-authority.js'
 import {
   collaborativeMember,
   connection,
   upstreamOAuthAttempt,
   type WorkspaceCredentialProvenance,
   workspace,
-} from "./schema.js";
+} from './schema.js'
 
-type Saved = typeof connection.$inferSelect;
+type Saved = typeof connection.$inferSelect
 type StaticCredential = Extract<
-  ConnectionSettings["credential"],
+  ConnectionSettings['credential'],
   {
-    type: "bearer" | "header";
+    type: 'bearer' | 'header'
   }
->;
+>
 
-export function sharedWorkspaceOrganizationId(
-  db: BetterSQLite3Database,
-  workspaceId: string,
-) {
+export function sharedWorkspaceOrganizationId(db: BetterSQLite3Database, workspaceId: string) {
   return db
     .select({ id: workspace.organizationId })
     .from(workspace)
     .where(eq(workspace.id, workspaceId))
-    .get()?.id;
+    .get()?.id
 }
 
 export function workspaceCredentialProvenance(
   db: BetterSQLite3Database,
   authority: ConnectionAuthority,
-  saved: Pick<Saved, "id" | "workspaceId" | "endpoint">,
+  saved: Pick<Saved, 'id' | 'workspaceId' | 'endpoint'>,
   scopeId: string | null,
   generation: number,
-  provider: WorkspaceCredentialProvenance["provider"],
-  teamControl?: StaticCredential["teamControl"],
+  provider: WorkspaceCredentialProvenance['provider'],
+  teamControl?: StaticCredential['teamControl'],
 ): WorkspaceCredentialProvenance | null {
-  const workspaceId = saved.workspaceId;
-  const organizationId =
-    workspaceId && sharedWorkspaceOrganizationId(db, workspaceId);
+  const workspaceId = saved.workspaceId
+  const organizationId = workspaceId && sharedWorkspaceOrganizationId(db, workspaceId)
   if (!organizationId) {
     if (teamControl) {
       throw new OperationError(
-        "INPUT_INVALID",
-        "Team control can only be confirmed in a Shared Workspace.",
-      );
+        'INPUT_INVALID',
+        'Team control can only be confirmed in a Shared Workspace.',
+      )
     }
-    return null;
+    return null
   }
-  if (!("workspaceId" in authority) || authority.workspaceId !== workspaceId) {
-    throw workspaceConnectionPaused();
+  if (!('workspaceId' in authority) || authority.workspaceId !== workspaceId) {
+    throw workspaceConnectionPaused()
   }
-  authority.assertWorkspace("manage");
+  authority.assertWorkspace('manage')
   const member = db
     .select({ id: collaborativeMember.id, role: collaborativeMember.role })
     .from(collaborativeMember)
@@ -64,9 +60,9 @@ export function workspaceCredentialProvenance(
         eq(collaborativeMember.userId, authority.userId),
       ),
     )
-    .get();
-  if (!member || (member.role !== "owner" && member.role !== "admin")) {
-    throw workspaceConnectionPaused();
+    .get()
+  if (!member || (member.role !== 'owner' && member.role !== 'admin')) {
+    throw workspaceConnectionPaused()
   }
   const binding = {
     connectionId: saved.id,
@@ -75,22 +71,18 @@ export function workspaceCredentialProvenance(
     memberId: member.id,
     userId: authority.userId,
     provider,
-  };
+  }
   if (teamControl) {
     return {
       ...binding,
-      authority: "team",
+      authority: 'team',
       attestation: { endpoint: saved.endpoint, ...teamControl },
-    };
+    }
   }
-  return { ...binding, authority: "member" };
+  return { ...binding, authority: 'member' }
 }
 
-function hasUnownedCredential(
-  db: BetterSQLite3Database,
-  saved: Saved,
-  organizationId: string,
-) {
+function hasUnownedCredential(db: BetterSQLite3Database, saved: Saved, organizationId: string) {
   function hasAuthority(
     provenance: WorkspaceCredentialProvenance | null | undefined,
     scopeId: string | null,
@@ -102,21 +94,17 @@ function hasUnownedCredential(
       provenance.scopeId !== scopeId ||
       provenance.generation !== generation
     ) {
-      return false;
+      return false
     }
-    if (provenance.authority === "team") {
+    if (provenance.authority === 'team') {
       return (
         provenance.attestation?.independent === true &&
         provenance.attestation.endpoint === saved.endpoint &&
         provenance.attestation.resource.length > 0
-      );
+      )
     }
-    if (
-      provenance.authority !== "member" ||
-      !provenance.memberId ||
-      !provenance.userId
-    ) {
-      return false;
+    if (provenance.authority !== 'member' || !provenance.memberId || !provenance.userId) {
+      return false
     }
     return !!db
       .select({ id: collaborativeMember.id })
@@ -128,47 +116,28 @@ function hasUnownedCredential(
           eq(collaborativeMember.organizationId, organizationId),
         ),
       )
-      .get();
+      .get()
   }
 
   return (
     (!!saved.encryptedCredential &&
-      !hasAuthority(
-        saved.workspaceCredentialProvenance,
-        null,
-        saved.credentialGeneration,
-      )) ||
+      !hasAuthority(saved.workspaceCredentialProvenance, null, saved.credentialGeneration)) ||
     saved.credentialScopes.some((scope) => {
-      return !hasAuthority(
-        scope.provenance,
-        scope.id,
-        scope.credentialGeneration,
-      );
+      return !hasAuthority(scope.provenance, scope.id, scope.credentialGeneration)
     })
-  );
+  )
 }
 
-export function workspaceConnectionIsPaused(
-  db: BetterSQLite3Database,
-  saved: Saved,
-) {
-  return (
-    saved.workspaceCredentialPaused || hasUnownedWorkspaceCredential(db, saved)
-  );
+export function workspaceConnectionIsPaused(db: BetterSQLite3Database, saved: Saved) {
+  return saved.workspaceCredentialPaused || hasUnownedWorkspaceCredential(db, saved)
 }
 
-export function hasUnownedWorkspaceCredential(
-  db: BetterSQLite3Database,
-  saved: Saved,
-) {
-  if (
-    !saved.workspaceId ||
-    (!saved.encryptedCredential && saved.credentialScopes.length === 0)
-  ) {
-    return false;
+export function hasUnownedWorkspaceCredential(db: BetterSQLite3Database, saved: Saved) {
+  if (!saved.workspaceId || (!saved.encryptedCredential && saved.credentialScopes.length === 0)) {
+    return false
   }
-  const organizationId = sharedWorkspaceOrganizationId(db, saved.workspaceId);
-  return !!organizationId && hasUnownedCredential(db, saved, organizationId);
+  const organizationId = sharedWorkspaceOrganizationId(db, saved.workspaceId)
+  return !!organizationId && hasUnownedCredential(db, saved, organizationId)
 }
 
 export function pauseConnectionsWithoutCredentialAuthority(
@@ -183,37 +152,31 @@ export function pauseConnectionsWithoutCredentialAuthority(
     .all()
     .filter(
       (saved) =>
-        !saved.workspaceCredentialPaused &&
-        hasUnownedCredential(db, saved, organizationId),
-    );
+        !saved.workspaceCredentialPaused && hasUnownedCredential(db, saved, organizationId),
+    )
   if (affected.length === 0) {
-    return;
+    return
   }
-  const ids = affected.map(({ id }) => id);
+  const ids = affected.map(({ id }) => id)
   db.update(connection)
     .set({
       workspaceCredentialPaused: true,
       revision: sql`${connection.revision} + 1`,
     })
     .where(inArray(connection.id, ids))
-    .run();
-  db.delete(upstreamOAuthAttempt)
-    .where(inArray(upstreamOAuthAttempt.connectionId, ids))
-    .run();
+    .run()
+  db.delete(upstreamOAuthAttempt).where(inArray(upstreamOAuthAttempt.connectionId, ids)).run()
 }
 
-export function assertWorkspaceConnectionActive(
-  db: BetterSQLite3Database,
-  saved: Saved,
-) {
+export function assertWorkspaceConnectionActive(db: BetterSQLite3Database, saved: Saved) {
   if (workspaceConnectionIsPaused(db, saved)) {
-    throw workspaceConnectionPaused();
+    throw workspaceConnectionPaused()
   }
 }
 
 export function workspaceConnectionPaused() {
   return new OperationError(
-    "WORKSPACE_CONNECTION_PAUSED",
-    "This Shared Connection is paused. A Workspace Owner or Admin must replace its provider credential.",
-  );
+    'WORKSPACE_CONNECTION_PAUSED',
+    'This Shared Connection is paused. A Workspace Owner or Admin must replace its provider credential.',
+  )
 }
