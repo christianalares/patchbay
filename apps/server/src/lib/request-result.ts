@@ -13,5 +13,6 @@ export function unwrapRequestResult<T>(
   if (!result.ok) {
     throw new RequestResultError(result.error.code, result.error.message)
   }
+
   return result.data
 }

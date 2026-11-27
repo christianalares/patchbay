@@ -210,9 +210,11 @@ for (const { label, variable } of [
       'Requires the independently retained release launcher for this migration profile.',
     )
     test.setTimeout(90_000)
+
     if (!launcher) {
       return
     }
+
     await retainedRestore(installation, launcher)
   })
 }

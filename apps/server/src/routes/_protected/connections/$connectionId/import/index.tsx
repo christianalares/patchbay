@@ -8,6 +8,7 @@ export const Route = createFileRoute('/_protected/connections/$connectionId/impo
 function Screen() {
   const { connectionId } = Route.useParams()
   const search = Route.useSearch()
+
   return (
     <ConnectionEditPage id={connectionId} view="import" operationKey={search.operation ?? ''} />
   )

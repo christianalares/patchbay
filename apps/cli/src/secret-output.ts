@@ -25,13 +25,16 @@ export async function secretOutput<T>(
       'Choose a new private --output PATH file. Ordinary JSON excludes secrets.',
     )
   }
+
   const [error, file] = await tryCatch(() => openPrivateOutput(options.output))
+
   if (error) {
     throw new OperationError(
       'OUTPUT_UNAVAILABLE',
       'Choose a new private output file. An existing path is never replaced.',
     )
   }
+
   let written = false
   let issued = false
   const [operationError] = await tryCatch(async () => {
@@ -52,6 +55,7 @@ export async function secretOutput<T>(
     }
   })
   const failure = operationError ?? closeError ?? cleanupError
+
   if (failure) {
     throw issued && options.deliveryFailure
       ? new OperationError('RESET_OUTPUT_UNCONFIRMED', options.deliveryFailure)

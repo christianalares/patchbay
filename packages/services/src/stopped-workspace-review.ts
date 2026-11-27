@@ -23,22 +23,27 @@ const migrationsFolder = fileURLToPath(new URL('../drizzle', import.meta.url))
 
 export async function reviewStoppedWorkspace(directory: string, input: unknown) {
   const parsed = restoreStoppedWorkspaceReviewSchema.safeParse(input)
+
   if (!parsed.success) {
     throw new OperationError(
       'INPUT_INVALID',
       'Use backup review-workspace with a Shared Workspace ID and its exact optional acknowledgment digest.',
     )
   }
+
   if (!existsSync(directory)) {
     throw incompleteState()
   }
+
   const dataDir = prepareStorage(directory, { create: false })
   const databasePath = join(dataDir, 'patchbay.sqlite')
   const keyPath = join(dataDir, 'installation.key')
   const markerPath = join(dataDir, publicationName)
+
   if (![databasePath, keyPath, markerPath].every((path) => existsSync(path))) {
     throw incompleteState()
   }
+
   const release = await acquireInstallationLock(dataDir)
   let reader: Database.Database | undefined
   let writer: Database.Database | undefined
@@ -46,6 +51,7 @@ export async function reviewStoppedWorkspace(directory: string, input: unknown) 
     if (statSync(keyPath).size !== 32 || statSync(markerPath).size > 4096) {
       throw incompleteState()
     }
+
     const key = readFileSync(keyPath)
     try {
       reader = new Database(databasePath, {
@@ -66,29 +72,37 @@ export async function reviewStoppedWorkspace(directory: string, input: unknown) 
         .limit(2)
         .all()
       const identity = identities[0]
+
       if (identities.length !== 1 || identity?.singleton !== 1) {
         throw incompleteState()
       }
+
       verifyInstallationKey(key, identity.installationId, identity.keyVerifier)
       const marker = await readPublication(dataDir, key)
+
       if (marker?.phase !== 'published') {
         throw incompleteState()
       }
+
       verifyPublicationIdentity(marker, identity)
       const modeTable = db.get(
         sql`SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'collaborative_mode'`,
       )
+
       if (!modeTable || !db.select().from(collaborativeMode).get()) {
         throw new OperationError(
           'INSTALLATION_MODE',
           'This data directory belongs to an Owner installation. Choose a restored collaborative installation.',
         )
       }
+
       const { workspaceId, acknowledgment } = parsed.data
       const { receipt, index } = inspectRestoredWorkspacePolicy(db, workspaceId, acknowledgment)
+
       if (receipt.installationId !== identity.installationId) {
         throw incompleteState()
       }
+
       if (acknowledgment !== undefined) {
         writer = new Database(databasePath, { fileMustExist: true })
         writer.pragma('trusted_schema = OFF')
@@ -102,10 +116,12 @@ export async function reviewStoppedWorkspace(directory: string, input: unknown) 
           WHERE singleton = 1 AND json_extract(value, ${idPath}) = ${workspaceId}
             AND json_extract(value, ${state}) = 'review-required'
         `)
+
         if (updated.changes !== 1) {
           throw incompleteState()
         }
       }
+
       return receipt
     } finally {
       key.fill(0)

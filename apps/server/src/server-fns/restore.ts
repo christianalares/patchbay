@@ -10,9 +10,11 @@ export const review = createServerFn({ method: 'POST' })
       context.ownerAuth.assertBrowserMutation(getRequest().headers)
       const authority = await context.ownerAuth.authorize(getRequest().headers)
       const { kind, ...input } = data
+
       if (kind === 'catalog') {
         return context.installation.catalog.reviewRestore(authority, input, context.peer)
       }
+
       return context.installation.restore[kind](authority, input, context.peer)
     })
   })

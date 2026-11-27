@@ -18,6 +18,7 @@ export function createBackupFence() {
     if (stopping) {
       throw serverStoppingFailure()
     }
+
     if (phase !== 'open') {
       throw backupFailure('BACKUP_BUSY')
     }
@@ -47,6 +48,7 @@ export function createBackupFence() {
       release()
     }
   }
+
   return {
     assertAdmission,
     assertWritable,
@@ -62,11 +64,14 @@ export function createBackupFence() {
     async completeActivity(commit: () => void) {
       if (phase === 'open') {
         commit()
+
         return
       }
+
       if (deferred.length >= 16) {
         throw backupFailure('BACKUP_BUSY')
       }
+
       await new Promise<void>((resolve, reject) => {
         deferred.push(() => {
           try {
@@ -86,11 +91,14 @@ export function createBackupFence() {
     },
     reserveCompletion() {
       assertAdmission()
+
       if (completions >= 16) {
         throw toolCapacityFailure()
       }
+
       completions++
       let held = true
+
       return () => {
         if (held) {
           held = false
@@ -114,16 +122,20 @@ export function createBackupFence() {
         const deadline = performance.now() + 10_000
         while (writers > 0) {
           signal.throwIfAborted()
+
           if (performance.now() >= deadline) {
             throw backupFailure('BACKUP_DRAIN_TIMEOUT')
           }
+
           await delay(5, undefined, { signal })
         }
         signal.throwIfAborted()
         phase = 'capturing'
+
         return resume
       } catch (error) {
         await resume()
+
         throw error
       }
     },

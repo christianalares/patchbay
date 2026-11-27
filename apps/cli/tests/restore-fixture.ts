@@ -40,6 +40,7 @@ export async function restoreFixture(
   expect(exported.code, exported.stderr).toBe(0)
   const passwordFile = join(installation.directory, 'new-password')
   await writeFile(passwordFile, restoreOwnerPassword, { mode: 0o600 })
+
   return {
     archive,
     identity,

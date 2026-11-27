@@ -75,6 +75,7 @@ export function ConnectionGrantForm({
           if (mode !== 'selected') {
             return null
           }
+
           return (
             <form.Field name="changes">
               {(field) => {

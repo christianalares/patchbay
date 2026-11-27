@@ -12,6 +12,7 @@ export const Route = createFileRoute('/_protected/clients/')({
 
 function Clients() {
   const { personalWorkspace } = Route.useRouteContext()
+
   return personalWorkspace ? (
     <PersonalClients key={personalWorkspace.id} personalId={personalWorkspace.id} />
   ) : (
@@ -34,6 +35,7 @@ function GroupClients() {
         return { group, authorization }
       })
     }) ?? []
+
   return (
     <main className="min-w-0 space-y-5">
       <PageHeading

@@ -339,6 +339,7 @@ async function upstreamRpc(resource: string, token: string, name: string, args: 
         })
         .join('\n')
     : text
+
   return JSON.parse(payload)
 }
 
@@ -523,6 +524,7 @@ async function beginAttempt(
     .join('; ')
   const callback = await upstream.callback(receipt.authorizationUrl)
   const bound = { ...headers, Cookie: `${headers.Cookie}; ${cookie}` }
+
   return {
     ...receipt,
     callback,
@@ -1309,6 +1311,7 @@ dns.lookup = async (hostname, options) => {
     await expect
       .poll(async () => {
         const resolutions = await readFile(counter, 'utf8')
+
         return Number(resolutions)
       })
       .toBe(4)

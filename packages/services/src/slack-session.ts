@@ -166,11 +166,13 @@ export function slackWorkspaceOrigin(endpoint: string, allowLoopback = false) {
   if (!URL.canParse(endpoint)) {
     return null
   }
+
   const url = new URL(endpoint)
   const fixture =
     allowLoopback &&
     url.protocol === 'http:' &&
     ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)
+
   if (
     url.username ||
     url.password ||
@@ -185,6 +187,7 @@ export function slackWorkspaceOrigin(endpoint: string, allowLoopback = false) {
   ) {
     return null
   }
+
   return url.origin
 }
 export function validateSlackWorkspace(settings: ConnectionSettings, development = false) {
@@ -192,6 +195,7 @@ export function validateSlackWorkspace(settings: ConnectionSettings, development
     settings.endpoint,
     development && settings.network === 'internal' && settings.allowPlaintextCredentials,
   )
+
   if (
     !origin ||
     settings.adapter !== 'slack-browser' ||
@@ -199,6 +203,7 @@ export function validateSlackWorkspace(settings: ConnectionSettings, development
   ) {
     throw targetDenied()
   }
+
   return origin
 }
 
@@ -208,19 +213,23 @@ export async function parseSlackSession(
   development = false,
 ) {
   const origin = validateSlackWorkspace(settings, development)
+
   if (!secret || secret.length > 4096 || exceedsJsonDepth(secret, 4)) {
     throw new OperationError(
       'CREDENTIAL_REQUIRED',
       'Import a valid Slack browser session for this exact workspace.',
     )
   }
+
   const [error, parsed] = await tryCatch(() => slackSessionSchema.parse(JSON.parse(secret)))
+
   if (error || !parsed || parsed.workspaceUrl !== origin) {
     throw new OperationError(
       'CREDENTIAL_REQUIRED',
       'Import a valid Slack browser session for this exact workspace. Reconnect through SlackCLI; never paste your Slack password here.',
     )
   }
+
   return parsed
 }
 
@@ -259,6 +268,7 @@ async function request(
       signal,
     })
   })
+
   if (error) {
     throw isOperationError(error)
       ? error
@@ -267,7 +277,9 @@ async function request(
           'Slack could not complete the request. Check Slack before explicitly retrying a write.',
         )
   }
+
   const text = await response.text()
+
   if (
     response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() !==
       'application/json' ||
@@ -275,7 +287,9 @@ async function request(
   ) {
     throw invalid()
   }
+
   const [parseError, result] = await tryCatch((): unknown => JSON.parse(text))
+
   if (
     parseError ||
     typeof result !== 'object' ||
@@ -286,8 +300,10 @@ async function request(
   ) {
     throw invalid()
   }
+
   if (!result.ok) {
     const code = 'error' in result && typeof result.error === 'string' ? result.error : ''
+
     if (
       [
         'invalid_auth',
@@ -304,6 +320,7 @@ async function request(
         'The Slack browser session is no longer valid for this workspace. Sign in with SlackCLI and explicitly reconnect this Connection.',
       )
     }
+
     throw new OperationError(
       code === 'ratelimited' ? 'UPSTREAM_RATE_LIMITED' : 'SLACK_REQUEST_FAILED',
       'Slack declined the request. Check channel access and arguments before explicitly retrying.',
@@ -332,6 +349,7 @@ export async function verifySlackSession(
   const session = await parseSlackSession(settings, secret, development)
   const result = await request(settings, session, 'auth.test', {}, signal, assertCurrent)
   const identity = identitySchema.safeParse(result)
+
   if (
     !identity.success ||
     identity.data.team_id !== session.teamId ||
@@ -352,6 +370,7 @@ export async function discoverSlackTools(
   development = false,
 ) {
   await verifySlackSession(settings, secret, signal, assertCurrent, development)
+
   return prepareTools(
     tools.map((entry) => entry.definition),
     targetRevision,
@@ -374,9 +393,11 @@ export async function invokeSlackTool(
   development = false,
 ) {
   const selected = tools.find((entry) => entry.definition.name === definition.name)
+
   if (!selected) {
     throw invalid()
   }
+
   const session = await parseSlackSession(settings, secret, development)
   const result = await request(
     settings,
@@ -387,6 +408,7 @@ export async function invokeSlackTool(
     assertPrepared,
     handoff,
   )
+
   return {
     content: [{ type: 'text' as const, text: JSON.stringify(result) }],
     structuredContent: result,

@@ -22,6 +22,7 @@ export function RevokeClientAuthorization({
   const revokeAuthorizationMutation = useMutation(
     mutationOptions.accessGroups.revokeAuthorization(),
   )
+
   return (
     <AlertDialogContent>
       <AlertDialogHeader>

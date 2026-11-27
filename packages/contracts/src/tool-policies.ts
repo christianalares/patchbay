@@ -19,8 +19,12 @@ const toolPolicyChangeFields = {
   selected: toolPolicyRulesSchema.shape.selected.optional(),
   blocked: toolPolicyRulesSchema.shape.blocked.optional(),
 }
-const hasRuleChange = (value: { selected?: boolean | undefined; blocked?: boolean | undefined }) =>
-  value.selected !== undefined || value.blocked !== undefined
+const hasRuleChange = (value: {
+  selected?: boolean | undefined
+  blocked?: boolean | undefined
+}) => {
+  return value.selected !== undefined || value.blocked !== undefined
+}
 
 export const toolPolicyWriteSchema = toolPolicyInventorySchema
   .extend({ ...toolPolicyChangeFields, revision: z.int().positive() })

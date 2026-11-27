@@ -49,20 +49,24 @@ export function createWorkspaceInvitations(
         .from(connection)
         .where(and(eq(connection.id, grant.connectionId), eq(connection.workspaceId, workspaceId)))
         .get()
+
       if (!target) {
         return null
       }
 
       const selections = resolveConnectionGrantSelections(db, grant)
+
       if (!selections) {
         return null
       }
+
       policies.push({
         connectionId: grant.connectionId,
         mode: grant.mode,
         selections,
       })
     }
+
     return policies
   }
 
@@ -95,17 +99,22 @@ export function createWorkspaceInvitations(
         ),
       )
       .get()
+
     if (!pending || restrictedRestoredWorkspaces(db).has(pending.workspaceId)) {
       return null
     }
+
     const role = assignableInvitationRoles(pending.inviterRole).find(
       (role) => role === pending.invitation.role,
     )
+
     if (!role) {
       return null
     }
+
     const grants = workspaceInvitationGrantsSchema.safeParse(pending.invitation.initialGrants)
     const policies = grants.success ? currentGrants(pending.workspaceId, grants.data) : null
+
     return policies ? { ...pending, role, policies } : null
   }
 
@@ -124,6 +133,7 @@ export function createWorkspaceInvitations(
 
   function isCurrentMatch(match: InvitationMatch) {
     const pending = eligibleInvitation(match.invitationId)
+
     return pending !== null && matchesPending(match, pending)
   }
 
@@ -151,24 +161,30 @@ export function createWorkspaceInvitations(
   return {
     async issue(input: unknown, readSession: ReadSession) {
       const parsed = workspaceInvitationCreateSchema.safeParse(input)
+
       if (!parsed.success) {
         throw new OperationError(
           'INPUT_INVALID',
           'Check the recipient email, Workspace role, and initial grants.',
         )
       }
+
       const { workspaceId, personalId, email, role, grants } = parsed.data
+
       return persistence.transaction(async () => {
         const proof = await readSession()
+
         if (!proof) {
           throw new OperationError('UNAUTHORIZED', 'Sign in with GitHub to continue.')
         }
+
         if (findPersonalWorkspace(db, proof.user.id)?.id !== personalId) {
           throw new OperationError(
             'WORKSPACE_SESSION_CHANGED',
             'Your GitHub session changed. Reopen the invitation form.',
           )
         }
+
         const actor = db
           .select({
             organizationId: collaborativeMember.organizationId,
@@ -184,12 +200,15 @@ export function createWorkspaceInvitations(
           )
           .where(eq(workspace.id, workspaceId))
           .get()
+
         if (!actor || restrictedRestoredWorkspaces(db).has(workspaceId)) {
           throw new OperationError('WORKSPACE_UNAVAILABLE', 'Shared Workspace not found.')
         }
+
         if (!assignableInvitationRoles(actor.role).includes(role)) {
           throw new OperationError('FORBIDDEN', 'You cannot invite someone to this Workspace role.')
         }
+
         if (!currentGrants(workspaceId, grants)) {
           throw new OperationError(
             'TOOL_POLICY_CHANGED',
@@ -212,22 +231,29 @@ export function createWorkspaceInvitations(
             initialGrants: grants,
           })
           .run()
+
         return { invitationId: id }
       })
     },
     async inspect(input: unknown, readSession: ReadSession) {
       const parsed = workspaceInvitationIdSchema.safeParse(input)
+
       if (!parsed.success) {
         return null
       }
+
       const { invitationId } = parsed.data
       const proof = await readSession()
+
       return persistence.serialize(() => {
         const pending = eligibleInvitation(invitationId)
+
         if (!pending) {
           return null
         }
+
         const consent = proof && readConsent(invitationId, proof)
+
         return {
           recipient:
             proof && consent && matchesPending(consent, pending)
@@ -244,22 +270,28 @@ export function createWorkspaceInvitations(
     },
     async begin(input: unknown) {
       const parsed = workspaceInvitationIdSchema.safeParse(input)
+
       if (!parsed.success) {
         throw invitationUnavailable()
       }
+
       const { invitationId } = parsed.data
       const pending = await persistence.serialize(() => eligibleInvitation(invitationId))
+
       if (!pending) {
         throw invitationUnavailable()
       }
+
       return invitationId
     },
     match(id: string, identity: { id: string; verifiedEmails: string[] }) {
       return persistence.serialize(() => {
         const pending = eligibleInvitation(id)
+
         if (!pending || !identity.verifiedEmails.includes(pending.invitation.email)) {
           return null
         }
+
         return {
           invitationId: id,
           workspaceId: pending.workspaceId,
@@ -281,6 +313,7 @@ export function createWorkspaceInvitations(
         if (!isCurrentMatch(match)) {
           return
         }
+
         db.delete(workspaceInvitationConsent)
           .where(lte(workspaceInvitationConsent.expiresAt, new Date()))
           .run()
@@ -291,20 +324,27 @@ export function createWorkspaceInvitations(
     },
     async accept(input: unknown, readSession: ReadSession) {
       const parsed = workspaceInvitationAcceptSchema.safeParse(input)
+
       if (!parsed.success) {
         throw consentRequired()
       }
+
       const { invitationId, consentId } = parsed.data
+
       return persistence.transaction(async () => {
         const proof = await readSession()
         const pending = eligibleInvitation(invitationId)
+
         if (!pending) {
           throw invitationUnavailable()
         }
+
         if (!proof) {
           throw consentRequired()
         }
+
         const consent = readConsent(invitationId, proof)
+
         if (consent?.id !== consentId || !matchesPending(consent, pending)) {
           throw consentRequired()
         }
@@ -320,6 +360,7 @@ export function createWorkspaceInvitations(
             ),
           )
           .get()
+
         if (existing) {
           throw new OperationError(
             'INVITATION_ALREADY_MEMBER',
@@ -349,6 +390,7 @@ export function createWorkspaceInvitations(
         db.delete(workspaceInvitationConsent)
           .where(eq(workspaceInvitationConsent.sessionId, proof.session.id))
           .run()
+
         return { workspaceId: pending.workspaceId }
       })
     },

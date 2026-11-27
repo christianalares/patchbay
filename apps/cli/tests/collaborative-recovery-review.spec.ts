@@ -17,16 +17,19 @@ import { restoreBackupSecret } from './restore-fixture.js'
 import { upstreamOAuthFixture } from './upstream-oauth.js'
 
 function backupCommands(installation: Awaited<ReturnType<typeof createInstallation>>) {
-  const launch = (args: string[], input?: string) =>
-    installation.launch(args, false, input).result()
+  const launch = (args: string[], input?: string) => {
+    return installation.launch(args, false, input).result()
+  }
+
   return {
-    export: (dataDir: string, file: string) =>
-      launch(
+    export: (dataDir: string, file: string) => {
+      return launch(
         ['backup', 'export', '--data-dir', dataDir, '--output', file, '--backup-secret-stdin'],
         restoreBackupSecret,
-      ),
-    restore: (dataDir: string, file: string) =>
-      launch(
+      )
+    },
+    restore: (dataDir: string, file: string) => {
+      return launch(
         [
           'backup',
           'restore',
@@ -41,9 +44,10 @@ function backupCommands(installation: Awaited<ReturnType<typeof createInstallati
           '--json',
         ],
         restoreBackupSecret,
-      ),
-    review: (dataDir: string, workspace: string, digest?: string) =>
-      launch([
+      )
+    },
+    review: (dataDir: string, workspace: string, digest?: string) => {
+      return launch([
         'backup',
         'review-workspace',
         '--data-dir',
@@ -52,7 +56,8 @@ function backupCommands(installation: Awaited<ReturnType<typeof createInstallati
         workspace.split('/').at(-1) ?? '',
         '--json',
         ...(digest ? ['--acknowledge', digest] : []),
-      ]),
+      ])
+    },
   }
 }
 
@@ -75,6 +80,7 @@ function privateReport(dataDir: string) {
         JSON.stringify(database.prepare(`SELECT * FROM "${table}" ORDER BY rowid`).all()),
       )
     }
+
     return {
       policy: restoreReportSchema.parse(JSON.parse(String(state))),
       otherState: unchanged.digest('hex'),
@@ -95,16 +101,18 @@ async function signIn(page: Page, url: string, email: string) {
   await page.goto(`${url}/login`)
   await page.getByRole('button', { name: 'Sign in with GitHub' }).click()
   await expect(page.getByText(email, { exact: true })).toBeVisible()
+
   return new URL(page.url()).pathname
 }
 
 async function archivedBinding(page: Page, url: string) {
-  const reply = page.waitForResponse(
-    async (response) =>
+  const reply = page.waitForResponse(async (response) => {
+    return (
       response.url().includes('/_serverFn/') &&
       response.ok() &&
-      (await response.text()).includes('bindingDigest'),
-  )
+      (await response.text()).includes('bindingDigest')
+    )
+  })
   await page.goto(url)
   const response = await reply
   const {
@@ -112,6 +120,7 @@ async function archivedBinding(page: Page, url: string) {
     authorization: _auth,
     ...headers
   } = await response.request().allHeaders()
+
   return { url: response.url(), body: await response.text(), headers }
 }
 
@@ -136,6 +145,7 @@ test('Workspace recovery shows scoped archived provider and Personal Bot evidenc
       data: { name },
     })
     expect(response.status(), await response.text()).toBe(201)
+
     return `/workspaces/${(await response.json()).id}`
   }
   async function connect(actor: Page, ws: string, name: string, subject = '', team = '') {
@@ -153,10 +163,12 @@ test('Workspace recovery shows scoped archived provider and Personal Bot evidenc
     })
     expect(created.status(), await created.text()).toBe(201)
     const { id, revision } = await created.json()
-    const endpoint = (path: string) => ({
-      url: delegated.origin + path,
-      network: 'public',
-    })
+    const endpoint = (path: string) => {
+      return {
+        url: delegated.origin + path,
+        network: 'public',
+      }
+    }
     const oauth = `${url}/api${ws}/connections/${id}/oauth`
     const configured = await actor.request.post(`${oauth}/setup`, {
       headers,
@@ -197,6 +209,7 @@ test('Workspace recovery shows scoped archived provider and Personal Bot evidenc
       },
     })
     expect(applied.status(), await applied.text()).toBe(200)
+
     return String(id)
   }
   try {
@@ -347,10 +360,12 @@ for (const inventory of [1, 3000]) {
       )
       const wave = Math.min(inventory, 1000)
       for (let batch = 0; batch < inventory / wave; batch += 1) {
-        app.upstream.controls.tools = Array.from({ length: wave }, (_, index) => ({
-          name: `tool_${batch}_${index}_${'a'.repeat(108)}`,
-          inputSchema: { type: 'object' },
-        }))
+        app.upstream.controls.tools = Array.from({ length: wave }, (_, index) => {
+          return {
+            name: `tool_${batch}_${index}_${'a'.repeat(108)}`,
+            inputSchema: { type: 'object' },
+          }
+        })
         expect(await app.probe(page, studio, connectionId)).toHaveLength(wave)
       }
       app.upstream.controls.tools = []
@@ -385,9 +400,9 @@ for (const inventory of [1, 3000]) {
         ...before.policy,
         collaborative: {
           ...before.policy.collaborative,
-          workspaces: before.policy.collaborative?.workspaces.map((policy) =>
-            policy.id === inspected.policy.id ? { ...policy, state: 'reviewed' } : policy,
-          ),
+          workspaces: before.policy.collaborative?.workspaces.map((policy) => {
+            return policy.id === inspected.policy.id ? { ...policy, state: 'reviewed' } : policy
+          }),
         },
       })
       const second = join(installation.directory, 'large-restored-again')
@@ -400,8 +415,8 @@ for (const inventory of [1, 3000]) {
           secondArchive,
           legacyArchive,
           restoreBackupSecret,
-          ({ components }) =>
-            damageSnapshot(
+          ({ components }) => {
+            return damageSnapshot(
               components,
               join(installation.directory, 'legacy-report.sqlite'),
               (database) => {
@@ -414,7 +429,8 @@ for (const inventory of [1, 3000]) {
                   .prepare('UPDATE restore_state SET value = ?')
                   .run(JSON.stringify(oldReport))
               },
-            ),
+            )
+          },
         )
       }
       const restored = await commands.restore(

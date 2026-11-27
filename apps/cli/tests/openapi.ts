@@ -53,9 +53,11 @@ export async function openapiFixture() {
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   const address = server.address()
+
   if (!address || typeof address === 'string') {
     throw new Error('Missing fixture address')
   }
+
   return {
     endpoint: `http://127.0.0.1:${address.port}/api/v1`,
     requests,
@@ -133,6 +135,7 @@ export async function openapiHarness(
       ...(input === undefined ? {} : { body: JSON.stringify(input) }),
     })
     const body = await response.json()
+
     return { status: response.status, body }
   }
   async function rpc(name: string, args: unknown = {}) {
@@ -160,6 +163,7 @@ export async function openapiHarness(
           .map((line) => line.slice(5))
           .join('\n')
       : text
+
     return JSON.parse(payload)
   }
   const created = await request('connections', 'POST', {
@@ -183,6 +187,7 @@ export async function openapiHarness(
     if (response.status === 200) {
       work = body
     }
+
     return { status: response.status, body }
   }
   const imported = await upload(JSON.stringify(description(upstream.endpoint)))
@@ -194,6 +199,7 @@ export async function openapiHarness(
   })
   expect(granted.status).toBe(200)
   const tokens = await client.enroll(page, group.resource, group.password)
+
   return {
     ...app,
     upstream,
@@ -207,6 +213,7 @@ export async function openapiHarness(
     async item() {
       const result = await rpc('patchbay.search', { connectionId: work.id })
       expect(result.result, JSON.stringify(result)).toBeDefined()
+
       return result.result.structuredContent.items[0]
     },
     call(

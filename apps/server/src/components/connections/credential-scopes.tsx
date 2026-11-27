@@ -15,6 +15,7 @@ export function CredentialScopes({
   workspaceId?: string
 }) {
   const credentials = credentialInventory(connection)
+
   return (
     <section className="space-y-5" aria-label="Credential scopes">
       <div className="flex flex-wrap items-start justify-between gap-4">
@@ -46,6 +47,7 @@ export function CredentialScopes({
       <div className="grid items-start gap-4 lg:grid-cols-2">
         {credentials.map((credential) => {
           const primary = credential.id === 'primary'
+
           return (
             <article
               key={credential.id}

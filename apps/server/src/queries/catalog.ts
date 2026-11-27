@@ -13,6 +13,7 @@ export function providerOptions(scope?: ConnectionWorkspace) {
     retry: false,
     queryFn: async () => {
       const response = await serverFns.catalog.providerOptions({ data: scope })
+
       return unwrapOwnerResult(response)
     },
   })
@@ -25,6 +26,7 @@ export function browse() {
     retry: false,
     queryFn: async () => {
       const response = await serverFns.catalog.browse()
+
       return unwrapOwnerResult(response)
     },
   })
@@ -40,6 +42,7 @@ export function updateAttempt(id: string, attemptId: string) {
       const response = await serverFns.catalog.updateAttempt({
         data: { id, attemptId },
       })
+
       return unwrapOwnerResult(response)
     },
   })

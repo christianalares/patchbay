@@ -39,18 +39,23 @@ export function MemberConnectionAccess({
 }) {
   const matrixQuery = useQuery({
     ...queryOptions.memberConnectionGrants.matrix(connectionId, scope),
-    select: ({ members, tools, paused, recoveryRequired }): Matrix => ({
-      subjects: members.map(({ role, ...member }) => ({
-        ...member,
-        details: `${member.email} · ${workspaceRoleLabels[role]}`,
-      })),
-      tools,
-      paused,
-      recoveryRequired,
-    }),
+    select: ({ members, tools, paused, recoveryRequired }): Matrix => {
+      return {
+        subjects: members.map(({ role, ...member }) => {
+          return {
+            ...member,
+            details: `${member.email} · ${workspaceRoleLabels[role]}`,
+          }
+        }),
+        tools,
+        paused,
+        recoveryRequired,
+      }
+    },
   })
   const saveGrantMutation = useMutation(mutationOptions.memberConnectionGrants.save(scope))
   const removeGrantMutation = useMutation(mutationOptions.memberConnectionGrants.remove(scope))
+
   return (
     <ConnectionAccessMatrix
       subjectType="Member"
@@ -64,12 +69,12 @@ export function MemberConnectionAccess({
         saveGrantMutation.reset()
         removeGrantMutation.reset()
       }}
-      save={(memberId, input, onSuccess) =>
-        saveGrantMutation.mutate({ ...input, memberId }, { onSuccess })
-      }
-      remove={(memberId, input, onSuccess) =>
-        removeGrantMutation.mutate({ ...input, memberId }, { onSuccess })
-      }
+      save={(memberId, input, onSuccess) => {
+        return saveGrantMutation.mutate({ ...input, memberId }, { onSuccess })
+      }}
+      remove={(memberId, input, onSuccess) => {
+        return removeGrantMutation.mutate({ ...input, memberId }, { onSuccess })
+      }}
     />
   )
 }
@@ -83,15 +88,18 @@ export function BotConnectionAccess({
 }) {
   const matrixQuery = useQuery({
     ...queryOptions.botConnectionGrants.matrix(connectionId, scope),
-    select: ({ bots, tools, paused, recoveryRequired }): Matrix => ({
-      subjects: bots,
-      tools,
-      paused,
-      recoveryRequired,
-    }),
+    select: ({ bots, tools, paused, recoveryRequired }): Matrix => {
+      return {
+        subjects: bots,
+        tools,
+        paused,
+        recoveryRequired,
+      }
+    },
   })
   const saveGrantMutation = useMutation(mutationOptions.botConnectionGrants.save(scope))
   const removeGrantMutation = useMutation(mutationOptions.botConnectionGrants.remove(scope))
+
   return (
     <ConnectionAccessMatrix
       subjectType="Bot"
@@ -105,12 +113,12 @@ export function BotConnectionAccess({
         saveGrantMutation.reset()
         removeGrantMutation.reset()
       }}
-      save={(botId, input, onSuccess) =>
-        saveGrantMutation.mutate({ ...input, botId }, { onSuccess })
-      }
-      remove={(botId, input, onSuccess) =>
-        removeGrantMutation.mutate({ ...input, botId }, { onSuccess })
-      }
+      save={(botId, input, onSuccess) => {
+        return saveGrantMutation.mutate({ ...input, botId }, { onSuccess })
+      }}
+      remove={(botId, input, onSuccess) => {
+        return removeGrantMutation.mutate({ ...input, botId }, { onSuccess })
+      }}
     />
   )
 }
@@ -152,6 +160,7 @@ function ConnectionAccessMatrix({
   if (query.isPending) {
     return <p role="status">Loading {subjectType} access…</p>
   }
+
   if (!query.data || connectionAccessDenied(query.error) || connectionAccessDenied(error)) {
     return (
       <QueryError
@@ -161,6 +170,7 @@ function ConnectionAccessMatrix({
       />
     )
   }
+
   const { subjects, tools, paused, recoveryRequired } = query.data
   const formId = `${subjectType.toLowerCase()}-connection-grant`
   const target = draft && {

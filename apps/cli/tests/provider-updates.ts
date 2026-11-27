@@ -36,6 +36,7 @@ export async function updateHarness(installation: Parameters<typeof catalogHarne
       ...(input === undefined ? {} : { body: JSON.stringify(input) }),
     })
     const responseBody = await response.json()
+
     return { status: response.status, body: responseBody }
   }
   async function create(name: string) {
@@ -49,6 +50,7 @@ export async function updateHarness(installation: Parameters<typeof catalogHarne
       confirmation: preview.body.confirmation,
     })
     expect(created.status).toBe(200)
+
     return created.body
   }
   const work = await create('Work')
@@ -60,6 +62,7 @@ export async function updateHarness(installation: Parameters<typeof catalogHarne
     )
     expect(result.status, JSON.stringify(result.body)).toBe(200)
     provider = result.body
+
     return provider
   }
   async function stage(connection = work, candidate = provider) {
@@ -73,6 +76,7 @@ export async function updateHarness(installation: Parameters<typeof catalogHarne
       confirmation: preview.body.confirmation,
     })
     expect(prepared.status, JSON.stringify(prepared.body)).toBe(200)
+
     return {
       preview: preview.body,
       receipt: prepared.body,
@@ -95,8 +99,10 @@ export async function updateHarness(installation: Parameters<typeof catalogHarne
       'PUT',
     )
     expect(result.status).toBe(200)
+
     return result.body
   }
+
   return {
     ...app,
     upstream,
@@ -140,5 +146,6 @@ export async function updateRpc(resource: string, token: string, name: string, a
         .map((l) => l.slice(5))
         .join('\n')
     : text
+
   return JSON.parse(payload)
 }

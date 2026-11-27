@@ -54,6 +54,7 @@ function failure(
 }
 async function catalogJob<T>(work: unknown, signal: AbortSignal): Promise<T> {
   const result = await runBoundedPreparation({ catalog: work }, signal)
+
   if (!result || typeof result !== 'object' || 'catalogError' in result) {
     throw failure()
   }
@@ -62,6 +63,7 @@ async function catalogJob<T>(work: unknown, signal: AbortSignal): Promise<T> {
 }
 function publicProvider(provider: CatalogProvider) {
   const { definition, definitionJson, ...details } = provider
+
   return {
     ...details,
     name: definition?.name ?? provider.providerId,
@@ -118,23 +120,27 @@ export function createCatalogService(
   function sourcePreview(authority: OwnerAuthority, input: unknown) {
     authority.assert()
     const parsed = catalogSourcePreviewSchema.safeParse(input)
+
     if (!parsed.success) {
       throw failure(
         'INPUT_INVALID',
         'Supply the current configuration revision, exact source URL/catalog identity and one or two DER-SPKI Ed25519 public keys encoded as unpadded base64url.',
       )
     }
+
     if (parsed.data.revision !== state.revision) {
       throw failure(
         'CATALOG_SOURCE_CHANGED',
         'Source configuration changed. Preview current settings again.',
       )
     }
+
     const { source } = parsed.data
     const keyIds = source ? pinnedKeys(source.publicKeys).map(({ keyId }) => keyId) : []
     if (source) {
       validateCatalogUrl(source.url, source.development, development)
     }
+
     return {
       ...parsed.data,
       keyIds,
@@ -143,6 +149,7 @@ export function createCatalogService(
   }
   function schedule() {
     clearTimeout(timer)
+
     if (
       work.isPaused() ||
       shutdown.signal.aborted ||
@@ -152,10 +159,12 @@ export function createCatalogService(
     ) {
       return
     }
+
     const delay = Math.max(0, (state.nextAttemptAt ?? Date.now()) - Date.now())
     timer = setTimeout(
       async () => {
         const [error] = await tryCatch(() => refresh(undefined, false))
+
         if (error) {
           // The refresh operation records its safe failure and schedules the next check.
           return
@@ -168,15 +177,18 @@ export function createCatalogService(
   async function refresh(authority?: OwnerAuthority, manual = true, cancellation?: AbortSignal) {
     return work.run(async () => {
       authority?.assert()
+
       if (!state.source) {
         throw failure(
           'CATALOG_UNCONFIGURED',
           'Configure an explicitly trusted catalog source before refreshing.',
         )
       }
+
       const repair = restoreReport(db)?.catalog
       const reviewedRestore =
         manual && repair?.state === 'refresh-required' && repair.reviewedRevision === state.revision
+
       if (
         !state.source.enabled ||
         ((history()?.restoredUnverifiedCurrent ||
@@ -188,9 +200,11 @@ export function createCatalogService(
           'Review and enable this source before ingestion. Restored source trust requires fresh verification.',
         )
       }
+
       if (running) {
         return running
       }
+
       const now = Date.now()
       const acceptedClock = history()?.acceptedAt
       const clockFailure =
@@ -200,21 +214,26 @@ export function createCatalogService(
               'The local clock is behind the last acceptance. Repair the clock; replay history has been retained.',
             )
           : null
+
       if (manual && clockFailure) {
         throw clockFailure
       }
+
       if (manual && state.lastManualAt !== null && now - state.lastManualAt < 60_000) {
         throw failure(
           'CATALOG_RATE_LIMITED',
           'Manual refresh is limited to once per minute. Read current status before retrying.',
         )
       }
+
       const source = state.source
       const generation = state.revision
       const prior = history()
+
       if (!prior) {
         throw failure()
       }
+
       write({
         ...state,
         lastAttemptAt: now,
@@ -234,11 +253,14 @@ export function createCatalogService(
           if (clockFailure) {
             throw clockFailure
           }
+
           const downloaded = await fetchCatalog(source.url, source.development, development, signal)
           const envelope = downloaded ?? prior.envelope
+
           if (!envelope) {
             throw failure()
           }
+
           const snapshot = await catalogJob<VerifiedCatalog>(
             { kind: 'snapshot', envelope, publicKeys: source.publicKeys },
             signal,
@@ -246,15 +268,18 @@ export function createCatalogService(
           const acceptedAt = Date.now()
           const issuedAt = Date.parse(snapshot.issuedAt)
           const expiresAt = Date.parse(snapshot.expiresAt)
+
           if (snapshot.catalogId !== source.catalogId) {
             throw failure()
           }
+
           if (prior.acceptedAt !== null && acceptedAt < prior.acceptedAt - 300_000) {
             throw failure(
               'CATALOG_CLOCK',
               'The local clock is behind the last acceptance. Repair the clock; replay history has been retained.',
             )
           }
+
           if (
             issuedAt > acceptedAt + 300_000 ||
             expiresAt <= acceptedAt ||
@@ -267,12 +292,14 @@ export function createCatalogService(
               'New catalog data is expired or has invalid timestamps. Repair the source or local clock; cached choices remain available with acknowledgement.',
             )
           }
+
           if (snapshot.sequence < prior.sequence) {
             throw failure(
               'CATALOG_ROLLBACK',
               'The source sequence is older than retained history. A corrected greater sequence is required.',
             )
           }
+
           if (
             snapshot.sequence === prior.sequence &&
             snapshot.payloadDigest !== prior.payloadDigest
@@ -282,6 +309,7 @@ export function createCatalogService(
               'The source reused a sequence with different bytes. A corrected greater sequence is required.',
             )
           }
+
           const providers: Record<string, CatalogProvider> = {
             ...prior.providers,
           }
@@ -292,6 +320,7 @@ export function createCatalogService(
               signal,
             )
             const floor = catalogEntry(prior.providers, received.providerId)
+
             if (
               floor &&
               (received.revision < floor.revision ||
@@ -303,6 +332,7 @@ export function createCatalogService(
                 'A Provider revision was rolled back, changed or reused after withdrawal. Publish a greater revision.',
               )
             }
+
             providers[received.providerId] = {
               ...received,
               status: received.definition ? 'compatible' : 'quarantined',
@@ -319,6 +349,7 @@ export function createCatalogService(
           for (const tombstone of snapshot.tombstones) {
             const floor = catalogEntry(prior.providers, tombstone.providerId)
             const tombstoneDigest = tombstone.digest
+
             if (
               floor &&
               (tombstone.revision < floor.revision ||
@@ -326,6 +357,7 @@ export function createCatalogService(
             ) {
               throw failure('CATALOG_ROLLBACK', 'A withdrawal must advance the Provider revision.')
             }
+
             providers[tombstone.providerId] = {
               ...tombstone,
               digest: tombstoneDigest,
@@ -354,6 +386,7 @@ export function createCatalogService(
           }
           signal.throwIfAborted()
           authority?.assert()
+
           if (
             state.revision !== generation ||
             state.source?.catalogId !== source.catalogId ||
@@ -365,7 +398,9 @@ export function createCatalogService(
               'Source changed during refresh. Read current status and refresh explicitly.',
             )
           }
+
           const currentRepair = restoreReport(db)?.catalog
+
           if (
             reviewedRestore &&
             (currentRepair?.state !== 'refresh-required' ||
@@ -373,6 +408,7 @@ export function createCatalogService(
           ) {
             throw failure('CATALOG_SOURCE_CHANGED')
           }
+
           if (
             currentRepair &&
             (snapshot.sequence < currentRepair.minimumSequence ||
@@ -393,6 +429,7 @@ export function createCatalogService(
               'This snapshot is below independently supplied recovery floors. Retain the floors and publish a greater current-key snapshot.',
             )
           }
+
           const nextHistory: CatalogHistory = {
             ...prior,
             sequence: snapshot.sequence,
@@ -417,6 +454,7 @@ export function createCatalogService(
               report.catalog.state = 'repaired'
             })
           }
+
           return { result, sequence: snapshot.sequence }
         } catch (error) {
           const safe =
@@ -438,6 +476,7 @@ export function createCatalogService(
                 : state.histories,
             })
           }
+
           throw safe
         } finally {
           clearTimeout(budget)
@@ -447,11 +486,13 @@ export function createCatalogService(
         }
       }
       running = Promise.resolve().then(attempt)
+
       return running
     })
   }
   function select(input: typeof catalogSelectionSchema._output, acknowledgeStale: boolean) {
     const { remote, provider } = catalogCandidate(state, input)
+
     if (
       !provider?.definition ||
       provider.status !== 'compatible' ||
@@ -463,6 +504,7 @@ export function createCatalogService(
         'The selected revision is unavailable or changed. Browse current compatible definitions.',
       )
     }
+
     if (
       remote &&
       (!remote[1].trusted ||
@@ -476,34 +518,42 @@ export function createCatalogService(
         'This source revision is historical or no longer trusted for new setup.',
       )
     }
+
     const isStale = !!remote && stale(remote[1])
+
     if (isStale && !acknowledgeStale) {
       throw failure(
         'CATALOG_STALE',
         'The cached revision is stale. Explicitly acknowledge this revision before creating a Connection.',
       )
     }
+
     return { provider, stale: isStale }
   }
   function createPreview(authority: ConnectionAuthority, input: unknown) {
     assertConnectionAuthority(authority)
     const parsed = catalogCreateSchema.safeParse(input)
+
     if (!parsed.success) {
       throw failure(
         'INPUT_INVALID',
         'Choose an exact catalog revision/setup, Connection name, network permission and account/resource decisions.',
       )
     }
+
     const { secret, ...selection } = parsed.data
     const { provider, stale } = select(selection, selection.acknowledgeStale)
     const definition = provider.definition
     const setup = definition?.setups.find((setup) => setup.id === selection.setupId)
+
     if (!definition || !setup) {
       throw failure('CATALOG_INCOMPATIBLE', 'Choose a complete supported setup alternative.')
     }
+
     const auth = setup.authentication
     const teamControl = selection.teamControl
     const workspaceId = connectionWorkspaceId(authority)
+
     if (
       teamControl &&
       (!workspaceId ||
@@ -517,6 +567,7 @@ export function createCatalogService(
         'Confirm team control for the selected resource and supply its static credential.',
       )
     }
+
     const resolved = {
       name: selection.name,
       providerName: definition.name,
@@ -540,6 +591,7 @@ export function createCatalogService(
       resource: selection.resource,
     }
     assertWorkspaceConnectionNetwork(connectionWorkspaceId(authority), resolved)
+
     return {
       selection,
       resolved,
@@ -615,15 +667,18 @@ export function createCatalogService(
       } = input
       const reviewed = createPreview(authority, selection)
       const { provider } = select(selection, selection.acknowledgeStale)
+
       if (!provider.definition) {
         throw failure('CATALOG_INCOMPATIBLE')
       }
+
       const {
         oauth: _oauth,
         account: _account,
         resource: _resource,
         ...resolved
       } = reviewed.resolved
+
       return {
         resolved,
         stale: reviewed.stale,
@@ -648,19 +703,23 @@ export function createCatalogService(
     work,
   )
   work.onResume(schedule)
+
   return {
     async reviewRestore(authority: OwnerAuthority, input: unknown, peer: string) {
       return work.run(async () => {
         const checked = restoreCatalogReviewSchema.safeParse(input)
+
         if (!checked.success) {
           throw failure(
             'INPUT_INVALID',
             'Independently confirm the exact source, key fingerprints, retained/higher floors and unknown post-backup revocation uncertainty.',
           )
         }
+
         const parsed = checked.data
         const proof = await owner.verifyCurrentPassword(parsed.currentPassword, peer, authority)
         proof.assert()
+
         if (
           parsed.revision !== state.revision ||
           canonical(parsed.source) !== canonical(state.source) ||
@@ -673,6 +732,7 @@ export function createCatalogService(
         ) {
           throw failure('CATALOG_SOURCE_CHANGED')
         }
+
         updateRestoreReport(db, (report) => {
           const catalogId = parsed.source.catalogId
           const retained = report.catalog.retainedFloors[catalogId] ?? {
@@ -702,6 +762,7 @@ export function createCatalogService(
             providerFloors: { ...report.catalog.providerFloors },
           }
         })
+
         return { reviewed: true, required: 'fresh-current-key-refresh' }
       })
     },
@@ -717,16 +778,20 @@ export function createCatalogService(
           if (!provider.definitionJson || provider.status === 'withdrawn') {
             continue
           }
+
           const [error, received] = await tryCatch(async () => {
             const cached = validatedDefinitions.get(provider.definitionJson)
+
             if (cached) {
               return cached
             }
+
             const received = await catalogJob<ValidatedDefinition>(
               { kind: 'definition', document: provider.definitionJson },
               signal,
             )
             validatedDefinitions.set(provider.definitionJson, received)
+
             return received
           })
           checked[id] = error
@@ -744,6 +809,7 @@ export function createCatalogService(
                 status: received.definition ? 'compatible' : 'quarantined',
               }
         }
+
         return checked
       }
       const local = await revalidate(state.local)
@@ -765,12 +831,16 @@ export function createCatalogService(
       for (const value of seedError ? [] : catalogSeed.definitions) {
         const [entryError, received] = await tryCatch(() => {
           const cached = validatedDefinitions.get(canonical(value))
+
           return cached ?? catalogJob<ValidatedDefinition>({ kind: 'definition', value }, signal)
         })
+
         if (entryError || !seed) {
           continue
         }
+
         const prior = bundled[received.providerId]
+
         if (
           !received.definition ||
           (prior &&
@@ -779,6 +849,7 @@ export function createCatalogService(
         ) {
           continue
         }
+
         bundled[received.providerId] = {
           ...received,
           status: 'compatible',
@@ -815,11 +886,13 @@ export function createCatalogService(
     },
     providerOptions(authority: ConnectionAuthority) {
       assertConnectionAuthority(authority, 'read')
+
       return { providers: availableProviders() }
     },
     browse(authority: OwnerAuthority) {
       authority.assert()
       const current = history()
+
       return {
         source: {
           state: !state.source
@@ -850,26 +923,31 @@ export function createCatalogService(
       return work.run(async () => {
         authority.assert()
         const parsed = catalogLocalWriteSchema.safeParse(input)
+
         if (!parsed.success || Buffer.byteLength(parsed.data.document) > 8 * 1024 * 1024) {
           throw failure(
             'INPUT_INVALID',
             'Import a complete strict JSON definition under 8 MiB and the current local revision when editing.',
           )
         }
+
         const id = parsed.data.providerId ?? randomUUID()
         const prior = state.local[id]
+
         if (parsed.data.providerId && !prior) {
           throw failure(
             'CATALOG_SOURCE_CHANGED',
             'Only an existing installation-generated local Provider identity can be edited. Import without a Provider ID to create a new one.',
           )
         }
+
         if ((prior?.revision ?? 0) !== parsed.data.revision) {
           throw failure(
             'CATALOG_SOURCE_CHANGED',
             'The local definition changed. Browse and edit its current revision.',
           )
         }
+
         const received = await catalogJob<ValidatedDefinition>(
           {
             kind: 'definition',
@@ -879,13 +957,17 @@ export function createCatalogService(
           },
           AbortSignal.any([shutdown.signal, AbortSignal.timeout(30_000)]),
         )
+
         if (!received.definition) {
           throw failure('CATALOG_INCOMPATIBLE', received.reason ?? undefined)
         }
+
         authority.assert()
+
         if ((state.local[id]?.revision ?? 0) !== parsed.data.revision) {
           throw failure('CATALOG_SOURCE_CHANGED')
         }
+
         const provider: CatalogProvider = {
           ...received,
           status: 'compatible',
@@ -899,6 +981,7 @@ export function createCatalogService(
           },
         }
         write({ ...state, local: { ...state.local, [id]: provider } })
+
         return { ...publicProvider(provider), origin: 'local' }
       })
     },
@@ -906,9 +989,11 @@ export function createCatalogService(
       return work.run(async () => {
         authority.assert()
         const parsed = catalogForkSchema.safeParse(input)
+
         if (!parsed.success) {
           throw failure('INPUT_INVALID')
         }
+
         const { provider } = select(parsed.data, false)
         const id = randomUUID()
         const received = await catalogJob<ValidatedDefinition>(
@@ -920,9 +1005,11 @@ export function createCatalogService(
           },
           AbortSignal.any([shutdown.signal, AbortSignal.timeout(30_000)]),
         )
+
         if (!received.definition) {
           throw failure('CATALOG_INCOMPATIBLE')
         }
+
         authority.assert()
         select(parsed.data, false)
         const local: CatalogProvider = {
@@ -938,19 +1025,24 @@ export function createCatalogService(
           },
         }
         write({ ...state, local: { ...state.local, [id]: local } })
+
         return { ...publicProvider(local), origin: 'local' }
       })
     },
     withdrawLocal(authority: OwnerAuthority, input: unknown) {
       authority.assert()
       const parsed = catalogLocalWithdrawSchema.safeParse(input)
+
       if (!parsed.success) {
         throw failure('INPUT_INVALID')
       }
+
       const provider = state.local[parsed.data.providerId]
+
       if (!provider || provider.revision !== parsed.data.revision) {
         throw failure('CATALOG_SOURCE_CHANGED')
       }
+
       const withdrawn = {
         ...provider,
         definition: null,
@@ -962,6 +1054,7 @@ export function createCatalogService(
         ...state,
         local: { ...state.local, [parsed.data.providerId]: withdrawn },
       })
+
       return {
         origin: 'local',
         providerId: parsed.data.providerId,
@@ -973,12 +1066,14 @@ export function createCatalogService(
     guidance(authority: ConnectionAuthority, origin: string, input: unknown) {
       assertConnectionAuthority(authority)
       const parsed = catalogGuidanceSchema.safeParse(input)
+
       if (!parsed.success) {
         throw failure(
           'INPUT_INVALID',
           'Choose a saved Connection or exact Provider revision and setup.',
         )
       }
+
       const selection = parsed.data
       const pin =
         'id' in selection
@@ -996,12 +1091,14 @@ export function createCatalogService(
       const setupId = 'id' in selection ? pin?.setupId : selection.setupId
       const setup = definition?.setups.find((entry) => entry.id === setupId)
       const provenance = pin ?? ('id' in selection ? null : selection)
+
       if (!definition || !setup || !provenance || setup.authentication.type === 'oauth-code') {
         throw failure(
           'CATALOG_INCOMPATIBLE',
           'Choose an applied or selected static credential recipe. OAuth apps use the existing OAuth guidance flow.',
         )
       }
+
       return compileCatalogGuidance({
         mode: 'id' in selection ? 'applied-connection' : 'catalog-preview',
         origin,
@@ -1019,25 +1116,33 @@ export function createCatalogService(
     async create(authority: ConnectionAuthority, input: unknown) {
       return work.run(async () => {
         const parsed = catalogCreateWriteSchema.safeParse(input)
+
         if (!parsed.success) {
           throw failure('INPUT_INVALID', 'Preview and confirm the exact catalog creation settings.')
         }
+
         const { confirmation, ...settings } = parsed.data
         const preview = createPreview(authority, settings)
+
         if (confirmation !== preview.confirmation) {
           throw failure(
             'CATALOG_SOURCE_CHANGED',
             'Creation differs from the reviewed revision. Preview it again.',
           )
         }
+
         const { provider } = select(settings, settings.acknowledgeStale)
+
         if (!provider.definition) {
           throw failure('CATALOG_INCOMPATIBLE')
         }
+
         const setup = provider.definition.setups.find((setup) => setup.id === settings.setupId)
+
         if (!setup) {
           throw failure('CATALOG_INCOMPATIBLE')
         }
+
         const {
           oauth: _oauth,
           account: _account,
@@ -1065,6 +1170,7 @@ export function createCatalogService(
           sourceGeneration: preview.sourceGeneration,
           provenance: provider.provenance,
         }
+
         return connections.createPinned(
           authority,
           { ...resolved, credential },
@@ -1074,6 +1180,7 @@ export function createCatalogService(
             if (state.revision !== preview.sourceGeneration) {
               throw failure('CATALOG_SOURCE_CHANGED')
             }
+
             select(settings, settings.acknowledgeStale)
           },
         )
@@ -1082,22 +1189,26 @@ export function createCatalogService(
     async configure(authority: OwnerAuthority, input: unknown) {
       return work.run(async () => {
         const parsed = catalogSourceWriteSchema.safeParse(input)
+
         if (!parsed.success) {
           throw failure(
             'INPUT_INVALID',
             'Preview the exact source configuration before committing it.',
           )
         }
+
         const preview = sourcePreview(authority, {
           revision: parsed.data.revision,
           source: parsed.data.source,
         })
+
         if (preview.confirmation !== parsed.data.confirmation) {
           throw failure(
             'CATALOG_SOURCE_CHANGED',
             'The confirmed source differs from the preview. Preview it again.',
           )
         }
+
         const source = parsed.data.source
         const observed = source ? catalogEntry(state.histories, source.catalogId) : undefined
         let reviewed = observed
@@ -1134,6 +1245,7 @@ export function createCatalogService(
               }
         }
         authority.assert()
+
         if (
           state.revision !== parsed.data.revision ||
           (source &&
@@ -1143,6 +1255,7 @@ export function createCatalogService(
         ) {
           throw failure('CATALOG_SOURCE_CHANGED')
         }
+
         write({
           ...state,
           revision: state.revision + 1,
@@ -1174,6 +1287,7 @@ export function createCatalogService(
           }
         })
         schedule()
+
         return {
           revision: state.revision,
           origin: history()?.origin ?? null,

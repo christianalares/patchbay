@@ -9,9 +9,11 @@ export async function memoriesFixture(source: string, database: string) {
   socket.listen(0, '127.0.0.1')
   await once(socket, 'listening')
   const address = socket.address()
+
   if (!address || typeof address === 'string') {
     throw new Error('Fixture address unavailable')
   }
+
   socket.close()
   await once(socket, 'close')
   const child = spawn(
@@ -46,8 +48,10 @@ export async function memoriesFixture(source: string, database: string) {
   } catch (error) {
     child.kill('SIGTERM')
     await closed
+
     throw error
   }
+
   return {
     endpoint: `http://127.0.0.1:${address.port}/mcp`,
     readToken: 'r'.repeat(64),
@@ -55,6 +59,7 @@ export async function memoriesFixture(source: string, database: string) {
     async close() {
       child.kill('SIGTERM')
       const [code] = await closed
+
       if (code !== 0) {
         throw new Error(`Memories fixture cleanup failed: ${stderr}`)
       }

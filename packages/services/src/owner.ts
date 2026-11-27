@@ -55,18 +55,21 @@ export function createOwnerService(
   function recoveryOwner() {
     assertOwnerMode()
     const current = db.select().from(owner).get()
+
     if (!current) {
       throw new OwnerFailure(
         'SETUP_REQUIRED',
         'No Owner exists. Use owner setup or owner bootstrap while the server is stopped.',
       )
     }
+
     const savedUser = db.select().from(user).where(eq(user.id, current.userId)).get()
     const credential = db
       .select()
       .from(account)
       .where(and(eq(account.userId, current.userId), eq(account.providerId, 'credential')))
       .get()
+
     if (
       !savedUser ||
       !credential?.password ||
@@ -79,6 +82,7 @@ export function createOwnerService(
         'Owner state is incompatible. Restore matching complete state or use a compatible Patchbay version.',
       )
     }
+
     return {
       ...current,
       identifier: savedUser.email,
@@ -88,6 +92,7 @@ export function createOwnerService(
 
   function assertSetupRequired() {
     assertOwnerMode()
+
     if (db.select().from(owner).get()) {
       throw setupComplete()
     }
@@ -102,6 +107,7 @@ export function createOwnerService(
   function checkCode(code: string) {
     const saved = db.select().from(ownerBootstrap).get()
     const digest = codeDigest(code)
+
     if (
       !saved ||
       saved.expiresAt <= Date.now() ||
@@ -132,6 +138,7 @@ export function createOwnerService(
         .from(ownerAttempt)
         .where(and(eq(ownerAttempt.purpose, purpose), eq(ownerAttempt.peer, peer)))
         .get()
+
       if ((attempts?.total ?? 0) >= 10 || (peerAttempts?.total ?? 0) >= 30) {
         const first = tx
           .select()
@@ -142,12 +149,14 @@ export function createOwnerService(
           .orderBy(ownerAttempt.attemptedAt)
           .get()
         const retry = Math.max(1, Math.ceil(((first?.attemptedAt ?? now) + 300_000 - now) / 1000))
+
         throw new OwnerFailure(
           'RATE_LIMITED',
           'Too many attempts. Wait before trying again.',
           retry,
         )
       }
+
       tx.insert(ownerAttempt).values({ id: randomUUID(), purpose, peer, attemptedAt: now }).run()
     })
   }
@@ -156,12 +165,14 @@ export function createOwnerService(
     return work.run(async () => {
       assertSetupRequired()
       const parsed = ownerSetupSchema.safeParse(input)
+
       if (!parsed.success) {
         throw new OwnerFailure(
           'INPUT_INVALID',
           'Enter a valid email-shaped identifier and a password of 15–128 characters.',
         )
       }
+
       if (code !== undefined) {
         checkCode(code)
       }
@@ -197,6 +208,7 @@ export function createOwnerService(
         tx.insert(owner).values({ userId: id, generation: 1 }).run()
         tx.delete(ownerBootstrap).run()
       })
+
       return { setup: 'complete' as const }
     })
   }
@@ -212,17 +224,21 @@ export function createOwnerService(
         .where(eq(account.id, observed.credentialId))
         .get()
       const epoch = db.select().from(installation).get()?.authorityEpoch
+
       if (!credential?.password || !epoch || password.length < 1 || password.length > 128) {
         throw invalidCredentials()
       }
+
       const verifier = credential.password
       const passwordMatches = await verifyPassword({
         hash: verifier,
         password,
       })
+
       if (!passwordMatches) {
         throw invalidCredentials()
       }
+
       const proof = {
         assert() {
           authority?.assert()
@@ -233,6 +249,7 @@ export function createOwnerService(
             .from(account)
             .where(eq(account.id, current.credentialId))
             .get()
+
           if (
             current.userId !== observed.userId ||
             current.generation !== observed.generation ||
@@ -244,6 +261,7 @@ export function createOwnerService(
         },
       }
       proof.assert()
+
       return proof
     })
   }
@@ -287,6 +305,7 @@ export function createOwnerService(
     summary(authority: OwnerAuthority) {
       authority.assert()
       const current = recoveryOwner()
+
       return {
         installationId,
         ownerId: current.userId,
@@ -298,27 +317,33 @@ export function createOwnerService(
 
       authority.assert()
       db.delete(session).run()
+
       return { signedOut: true as const }
     },
     async change(authority: OwnerAuthority, input: unknown, peer: string) {
       return work.run(async () => {
         authority.assert()
+
         if (typeof input === 'object' && input !== null && !('currentPassword' in input)) {
           throw new OwnerFailure(
             'FORBIDDEN',
             'Changing Owner credentials requires current-password proof on this request.',
           )
         }
+
         const parsed = ownerChangeSchema.safeParse(input)
+
         if (!parsed.success) {
           throw new OwnerFailure(
             'INPUT_INVALID',
             'Enter your current password, a valid identifier and a replacement password of 15–128 characters.',
           )
         }
+
         const proof = await verifyCurrentPassword(parsed.data.currentPassword, peer, authority)
         const passwordHash = await hashPassword(parsed.data.password)
         replaceCredentials(parsed.data, passwordHash, proof.assert)
+
         return { changed: true as const, signInRequired: true as const }
       })
     },
@@ -332,16 +357,19 @@ export function createOwnerService(
       return work.run(async () => {
         const observed = recoveryOwner()
         const parsed = ownerSetupSchema.safeParse(input)
+
         if (!parsed.success) {
           throw new OwnerFailure(
             'INPUT_INVALID',
             'Enter a valid email-shaped identifier and a password of 15–128 characters.',
           )
         }
+
         const passwordHash = await hashPassword(parsed.data.password)
         const [error] = await tryCatch(() => {
           return replaceCredentials(parsed.data, passwordHash, () => {
             const current = recoveryOwner()
+
             if (current.userId !== observed.userId || current.generation !== observed.generation) {
               throw new OwnerFailure(
                 'OWNER_CHANGED',
@@ -350,15 +378,18 @@ export function createOwnerService(
             }
           })
         })
+
         if (error) {
           if (isOperationError(error)) {
             throw error
           }
+
           throw new OwnerFailure(
             'RECOVERY_FAILED',
             'Recovery could not be committed. Previous Owner credentials remain in place; check writable storage and retry with the server stopped.',
           )
         }
+
         return { recovered: true as const }
       })
     },
@@ -373,18 +404,21 @@ export function createOwnerService(
           set: { digest: codeDigest(code).toString('hex'), expiresAt },
         })
         .run()
+
       return { code, expiresAt: new Date(expiresAt).toISOString() }
     },
     async setup(input: unknown, peer: string) {
       assertSetupRequired()
       reserveAttempt('setup', peer)
       const parsed = browserOwnerSetupSchema.safeParse(input)
+
       if (!parsed.success) {
         throw new OwnerFailure(
           'INPUT_INVALID',
           'Enter a setup code, valid identifier and a password of 15–128 characters.',
         )
       }
+
       return create(parsed.data, parsed.data.code)
     },
   }

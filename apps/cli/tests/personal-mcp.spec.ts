@@ -690,6 +690,7 @@ test('Shared search drops an earlier Connection grant while a later upstream is 
         arguments: { limit: 1 },
       })
       const content = firstPage.structuredContent
+
       if (
         !content ||
         typeof content !== 'object' ||
@@ -698,6 +699,7 @@ test('Shared search drops an earlier Connection grant while a later upstream is 
       ) {
         throw new Error('Expected a cursor for two granted Connections.')
       }
+
       const cursor = content.nextCursor
 
       app.upstream.calls.length = 0
@@ -715,9 +717,11 @@ test('Shared search drops an earlier Connection grant while a later upstream is 
       const revoked = targets.get(earlierCredential)
       targets.delete(earlierCredential)
       const retained = [...targets.values()][0]
+
       if (!revoked || !retained) {
         throw new Error('Expected the earlier eligible Connection to have completed discovery.')
       }
+
       await page.goto(revoked.access)
       await row.getByRole('button', { name: 'Edit grant' }).click()
       await page.getByRole('button', { name: 'Remove grant' }).click()
@@ -837,11 +841,12 @@ test('Read-only Shared grants follow the reviewed tool definition', async ({
       await page.getByRole('radio', { name: 'All tools', exact: true }).check()
       await save.click()
       await expect(row.getByText('All tools', { exact: true })).toBeVisible()
-      const search = () =>
-        mcp.callTool({
+      const search = () => {
+        return mcp.callTool({
           name: 'patchbay.search',
           arguments: { connectionId: connection.connectionId },
         })
+      }
       app.upstream.controls.mode = 'unauthorized'
       await expect(search()).rejects.toMatchObject({
         data: { code: 'CONNECTION_REAUTH_REQUIRED' },
@@ -1166,6 +1171,7 @@ test('collaborative HTTPS proxy keeps the GitHub browser cookie away from the cl
         const url = new URL(request.url)
         expect(url.origin).toBe(origin)
         const body = request.body ? await request.text() : undefined
+
         return proxy.request(url.pathname + url.search, {
           method: request.method,
           headers: Object.fromEntries(request.headers),

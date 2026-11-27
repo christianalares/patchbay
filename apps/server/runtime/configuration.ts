@@ -9,6 +9,7 @@ export function readCollaborativeConfiguration(
 ) {
   const clientId = env.PATCHBAY_GITHUB_CLIENT_ID
   const clientSecret = env.PATCHBAY_GITHUB_CLIENT_SECRET
+
   if (!clientId || !clientSecret || !/^\S+$/.test(clientId) || !/^\S+$/.test(clientSecret)) {
     throw new OperationError(
       'CONFIG_INVALID',
@@ -17,12 +18,14 @@ export function readCollaborativeConfiguration(
   }
 
   const origin = new URL(config.origin)
+
   if (!config.originExplicit || !allowsCollaborativeOrigin(origin)) {
     throw new OperationError(
       'CONFIG_INVALID',
       'Configure the dashboard origin with --origin or PATCHBAY_ORIGIN. Use HTTPS or a loopback HTTP development address.',
     )
   }
+
   if (config.publicIngress?.kind === 'access-group') {
     throw new OperationError(
       'CONFIG_INVALID',

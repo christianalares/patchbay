@@ -132,6 +132,7 @@ function validateVerification(input: z.output<typeof verification>) {
       oauthState: z.string().regex(/^[A-Za-z0-9_-]{32}$/),
     })
     .parse(restoreJson(Buffer.from(input.value)))
+
   if (input.identifier !== `auth-state:${state.oauthState}`) {
     throw restoreFailure()
   }
@@ -142,12 +143,15 @@ export function validateRestoreCollaborative(database: Database.Database) {
   const mode = db.select().from(collaborativeMode).get()
   const restore = db.select().from(restoreState).get()
   const report = restore && restoreReportSchema.parse(restore.value)
+
   if (report && !!report.collaborative !== !!mode) {
     throw restoreFailure()
   }
+
   const connections = db.select().from(connection).all()
   const scoped = connections.filter((saved) => saved.workspaceId !== null)
   const attempts = db.select().from(upstreamOAuthAttempt).all()
+
   if (!mode) {
     for (const table of [
       ...Object.keys(collaborativeResetTables),
@@ -168,20 +172,24 @@ export function validateRestoreCollaborative(database: Database.Database) {
         throw restoreFailure()
       }
     }
+
     if (
       scoped.length ||
       attempts.some((attempt) => attempt.workspaceId) ||
-      connections.some(
-        (saved) =>
+      connections.some((saved) => {
+        return (
           saved.workspaceCredentialPaused ||
           saved.workspaceCredentialProvenance ||
-          saved.credentialScopes.some((scope) => scope.provenance),
-      )
+          saved.credentialScopes.some((scope) => scope.provenance)
+        )
+      })
     ) {
       throw restoreFailure()
     }
+
     return
   }
+
   if (
     scoped.length !== connections.length ||
     db.select().from(owner).get() ||
@@ -190,15 +198,18 @@ export function validateRestoreCollaborative(database: Database.Database) {
   ) {
     throw restoreFailure()
   }
+
   const organizationSlugs = new Map<string, string>()
   for (const row of db.select().from(collaborativeOrganization).all()) {
     id.parse(row.id)
     workspaceCreateSchema.shape.name.parse(row.name)
     z.uuid().parse(row.slug)
     date.parse(row.createdAt)
+
     if (row.logo !== null || row.metadata !== null) {
       throw restoreFailure()
     }
+
     organizationSlugs.set(row.id, row.slug)
   }
   const workspaces = new Map(
@@ -220,17 +231,21 @@ export function validateRestoreCollaborative(database: Database.Database) {
       ) {
         throw restoreFailure()
       }
+
       sharedOrganizations.add(saved.organizationId)
     } else {
       if (!saved.personalOwnerId || saved.shortcutPrefix !== null) {
         throw restoreFailure()
       }
+
       personalOwners.add(saved.personalOwnerId)
     }
   }
+
   if (sharedOrganizations.size !== organizationSlugs.size) {
     throw restoreFailure()
   }
+
   const accounts = new Map<string, string>()
   for (const row of db.select().from(collaborativeAccount).all()) {
     id.parse(row.id)
@@ -239,6 +254,7 @@ export function validateRestoreCollaborative(database: Database.Database) {
     z.string().max(4096).nullable().parse(row.scope)
     date.parse(row.createdAt)
     date.parse(row.updatedAt)
+
     if (
       row.accessToken !== null ||
       row.refreshToken !== null ||
@@ -250,6 +266,7 @@ export function validateRestoreCollaborative(database: Database.Database) {
     ) {
       throw restoreFailure()
     }
+
     accounts.set(row.userId, row.accountId)
   }
   for (const row of db.select().from(collaborativeUser).all()) {
@@ -258,6 +275,7 @@ export function validateRestoreCollaborative(database: Database.Database) {
     email.parse(row.email)
     date.parse(row.createdAt)
     date.parse(row.updatedAt)
+
     if (
       !row.emailVerified ||
       row.image !== null ||
@@ -282,12 +300,15 @@ export function validateRestoreCollaborative(database: Database.Database) {
       organizationsWithOwner.add(member.organizationId)
     }
   }
+
   if (organizationsWithOwner.size !== sharedOrganizations.size) {
     throw restoreFailure()
   }
+
   const targets = new Map(connections.map((saved) => [saved.id, saved]))
   for (const saved of connections) {
     const ws = saved.workspaceId && workspaces.get(saved.workspaceId)
+
     if (
       !ws ||
       saved.shortcutName !== scopedShortcutName(saved.name, ws.shortcutPrefix ?? 'personal') ||
@@ -295,6 +316,7 @@ export function validateRestoreCollaborative(database: Database.Database) {
     ) {
       throw restoreFailure()
     }
+
     const provenance = [
       {
         value: saved.workspaceCredentialProvenance,
@@ -302,19 +324,23 @@ export function validateRestoreCollaborative(database: Database.Database) {
         generation: saved.credentialGeneration,
         configured: saved.encryptedCredential !== null,
       },
-      ...saved.credentialScopes.map((scope) => ({
-        value: scope.provenance,
-        scopeId: scope.id,
-        generation: scope.credentialGeneration,
-        configured: true,
-      })),
+      ...saved.credentialScopes.map((scope) => {
+        return {
+          value: scope.provenance,
+          scopeId: scope.id,
+          generation: scope.credentialGeneration,
+          configured: true,
+        }
+      }),
     ]
     for (const { value, scopeId, generation, configured } of provenance) {
       if (!value) {
         continue
       }
+
       restoredCredentialProvenanceSchema.parse(value)
       const member = members.get(value.memberId)
+
       if (
         !ws.organizationId ||
         !configured ||
@@ -360,6 +386,7 @@ export function validateRestoreCollaborative(database: Database.Database) {
   )
   for (const saved of bots.values()) {
     z.uuid().parse(saved.id)
+
     if (botCreateSchema.shape.name.parse(saved.name) !== saved.name) {
       throw restoreFailure()
     }
@@ -370,6 +397,7 @@ export function validateRestoreCollaborative(database: Database.Database) {
   ]) {
     z.uuid().parse(grant.revision)
     const workspaceId = targets.get(grant.connectionId)?.workspaceId
+
     if (
       !workspaceId ||
       ('botId' in grant
@@ -379,10 +407,12 @@ export function validateRestoreCollaborative(database: Database.Database) {
     ) {
       throw restoreFailure()
     }
+
     for (const [toolId, selection] of Object.entries(
       restoredGrantSelectionsSchema.parse(grant.selections),
     )) {
       const tool = tools.get(toolId)
+
       if (
         !tool ||
         tool.connectionId !== grant.connectionId ||
@@ -396,6 +426,7 @@ export function validateRestoreCollaborative(database: Database.Database) {
     z.uuid().parse(token.id)
     epoch.parse(token.digest)
     epoch.parse(token.authorityEpoch)
+
     if (
       !token.name.trim() ||
       token.name.length > 100 ||
@@ -416,6 +447,7 @@ export function validateRestoreCollaborative(database: Database.Database) {
     z.string().min(1).max(2048).parse(client.clientId)
     z.string().min(1).max(2048).parse(client.label)
     const url = new URL(client.resource)
+
     if (
       client.expiresAt <= client.createdAt ||
       client.resource !== `${url.origin}/mcp` ||
@@ -426,6 +458,7 @@ export function validateRestoreCollaborative(database: Database.Database) {
   }
   for (const selection of db.select().from(userClientWorkspaceAccess).all()) {
     const personalOwner = workspaces.get(selection.workspaceId)?.personalOwnerId
+
     if (personalOwner && clients.get(selection.authorizationId) !== personalOwner) {
       throw restoreFailure()
     }
@@ -435,12 +468,14 @@ export function validateRestoreCollaborative(database: Database.Database) {
     if (priorWorkspaceIds.has(policy.id) || !workspaces.get(policy.id)?.organizationId) {
       throw restoreFailure()
     }
+
     priorWorkspaceIds.add(policy.id)
     const memberIds = new Set(policy.members.map((item) => item.id))
     const botIds = new Set(policy.bots.map((item) => item.id))
     const targets = new Map(
       policy.connections.map((item) => [item.id, new Set(item.tools.map((tool) => tool.id))]),
     )
+
     if (
       memberIds.size !== policy.members.length ||
       botIds.size !== policy.bots.length ||
@@ -448,8 +483,10 @@ export function validateRestoreCollaborative(database: Database.Database) {
     ) {
       throw restoreFailure()
     }
+
     for (const grant of policy.grants) {
       const tools = targets.get(grant.connectionId)
+
       if (
         !tools ||
         !(grant.subjectKind === 'bot' ? botIds : memberIds).has(grant.subjectId) ||
@@ -471,13 +508,16 @@ export function validateRestoreCollaborative(database: Database.Database) {
     email.parse(invitation.email)
     role.parse(invitation.role)
     z.enum(['pending', 'accepted', 'canceled']).parse(invitation.status)
+
     if (date.parse(invitation.expiresAt) <= date.parse(invitation.createdAt)) {
       throw restoreFailure()
     }
+
     workspaceInvitationGrantsSchema.parse(invitation.initialGrants)
   }
   for (const row of db.select().from(workspaceInvitationConsent).all()) {
     invitationConsent.parse({ ...row, expiresAt: date.parse(row.expiresAt) })
+
     if (
       invitations.get(row.invitationId)?.organizationId !==
       workspaces.get(row.workspaceId)?.organizationId
@@ -508,11 +548,14 @@ export function validateRestoreCollaborative(database: Database.Database) {
     operator.parse(linked)
   }
   const issued = db.select().from(operatorSetupProof).get()
+
   if (issued && proof.parse(issued).generation !== (linked?.generation ?? 0)) {
     throw restoreFailure()
   }
+
   for (const row of db.select().from(operatorSetupContinuation).all()) {
     continuation.parse(row)
+
     if (!issued || row.proofDigest !== issued.digest || row.generation !== issued.generation) {
       throw restoreFailure()
     }

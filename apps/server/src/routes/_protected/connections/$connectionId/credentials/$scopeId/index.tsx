@@ -5,6 +5,7 @@ export const Route = createFileRoute('/_protected/connections/$connectionId/cred
 )
 function Screen() {
   const params = Route.useParams()
+
   return (
     <CredentialScopePage
       key={params.scopeId}

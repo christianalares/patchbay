@@ -11,6 +11,7 @@ export const Route = createFileRoute('/_protected/connections/$connectionId/auth
 function Screen() {
   const { connectionId } = Route.useParams()
   const search = Route.useSearch()
+
   return (
     <ConnectionAuthentication
       key={`${connectionId}:${search.upstreamAttempt ?? ''}`}

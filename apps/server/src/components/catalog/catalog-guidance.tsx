@@ -12,6 +12,7 @@ export function CatalogGuidance({ input }: { input: MutationInput['catalog']['gu
   const guidanceMutation = useMutation(mutationOptions.catalog.guidance(scope))
   const [copyStatus, setCopyStatus] = useState('')
   const guide = guidanceMutation.data
+
   return (
     <section className="min-w-0 space-y-3 rounded border p-3 text-sm">
       <Button

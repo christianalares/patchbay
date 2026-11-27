@@ -20,6 +20,7 @@ export const Route = createFileRoute(
 function Screen() {
   const { connectionId } = Route.useParams()
   const search = Route.useSearch()
+
   return (
     <WorkspaceConnectionAuthentication
       key={search.upstreamAttempt ?? ''}

@@ -18,6 +18,7 @@ dns.lookup = async (hostname, options) => {
       await setTimeout(10)
     }
   }
+
   return lookup(hostname, options)
 }
 

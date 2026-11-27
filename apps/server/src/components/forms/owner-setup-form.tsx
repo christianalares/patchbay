@@ -23,6 +23,7 @@ export function OwnerSetupForm({
     validators: { onSubmit: inputValidators.owner.setup },
     onSubmit: ({ value }) => onSubmit(value),
   })
+
   return (
     <ClientOnly fallback={<p role="status">Loading Owner form…</p>}>
       <form

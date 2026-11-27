@@ -10,6 +10,7 @@ test('theme follows the system, keeps an explicit choice across routes and reloa
     await page.context().addCookies(
       app.cookie.split('; ').map((pair) => {
         const at = pair.indexOf('=')
+
         return {
           name: pair.slice(0, at),
           value: pair.slice(at + 1),

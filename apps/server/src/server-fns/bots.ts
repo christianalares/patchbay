@@ -15,63 +15,77 @@ import { result } from './result'
 
 function botService(installation: Installation) {
   setResponseHeader('Cache-Control', 'private, no-store')
+
   if (!installation.bots) {
     throw new OperationError('WORKSPACE_UNAVAILABLE', 'Workspace not found.')
   }
+
   return installation.bots
 }
 
 export const list = createServerFn({ method: 'GET' })
   .validator(scopedInput(z.strictObject({})))
-  .handler(({ context, data: { scope } }) =>
-    result(async () => {
+  .handler(({ context, data: { scope } }) => {
+    return result(async () => {
       const bots = botService(context.installation)
-      return bots.list(await connectionAuthority(context, scope))
-    }),
-  )
+      const authority = await connectionAuthority(context, scope)
+
+      return bots.list(authority)
+    })
+  })
 
 export const inspect = createServerFn({ method: 'GET' })
   .validator(scopedInput(botIdSchema))
-  .handler(({ context, data: { scope, input } }) =>
-    result(async () => {
+  .handler(({ context, data: { scope, input } }) => {
+    return result(async () => {
       const bots = botService(context.installation)
-      const saved = bots.inspect(await connectionAuthority(context, scope), input)
+      const authority = await connectionAuthority(context, scope)
+      const saved = bots.inspect(authority, input)
+
       return { ...saved, resource: `${context.consumerOrigin}/mcp` }
-    }),
-  )
+    })
+  })
 
 export const create = createServerFn({ method: 'POST' })
   .validator(scopedInput(botCreateSchema))
-  .handler(({ context, data: { scope, input } }) =>
-    result(async () => {
+  .handler(({ context, data: { scope, input } }) => {
+    return result(async () => {
       const bots = botService(context.installation)
-      return bots.create(await connectionAuthority(context, scope, true), input)
-    }),
-  )
+      const authority = await connectionAuthority(context, scope, true)
+
+      return bots.create(authority, input)
+    })
+  })
 
 export const issue = createServerFn({ method: 'POST' })
   .validator(scopedInput(botTokenCreateSchema))
-  .handler(({ context, data: { scope, input } }) =>
-    result(async () => {
+  .handler(({ context, data: { scope, input } }) => {
+    return result(async () => {
       const bots = botService(context.installation)
-      return bots.issue(await connectionAuthority(context, scope, true), input)
-    }),
-  )
+      const authority = await connectionAuthority(context, scope, true)
+
+      return bots.issue(authority, input)
+    })
+  })
 
 export const rotate = createServerFn({ method: 'POST' })
   .validator(scopedInput(botTokenRotateSchema))
-  .handler(({ context, data: { scope, input } }) =>
-    result(async () => {
+  .handler(({ context, data: { scope, input } }) => {
+    return result(async () => {
       const bots = botService(context.installation)
-      return bots.rotate(await connectionAuthority(context, scope, true), input)
-    }),
-  )
+      const authority = await connectionAuthority(context, scope, true)
+
+      return bots.rotate(authority, input)
+    })
+  })
 
 export const revoke = createServerFn({ method: 'POST' })
   .validator(scopedInput(botTokenIdSchema))
-  .handler(({ context, data: { scope, input } }) =>
-    result(async () => {
+  .handler(({ context, data: { scope, input } }) => {
+    return result(async () => {
       const bots = botService(context.installation)
-      return bots.revoke(await connectionAuthority(context, scope, true), input)
-    }),
-  )
+      const authority = await connectionAuthority(context, scope, true)
+
+      return bots.revoke(authority, input)
+    })
+  })

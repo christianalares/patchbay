@@ -325,8 +325,9 @@ test('Connection Settings and OAuth keep drafts through refetch and reject stale
   await second.getByRole('button', { name: 'Save Connection' }).click()
   await expect(second.getByRole('heading', { name: 'Saved in second tab' })).toBeVisible()
 
-  const inspectRequest = (url: URL) =>
-    url.pathname.startsWith('/_serverFn/') && decodeURIComponent(url.search).includes(id)
+  const inspectRequest = (url: URL) => {
+    return url.pathname.startsWith('/_serverFn/') && decodeURIComponent(url.search).includes(id)
+  }
   await page.route(inspectRequest, (route) => route.abort())
   await refreshVisibleQueries(page)
   await expect(page.getByRole('alert').filter({ hasText: 'Your draft is retained' })).toBeVisible()
@@ -601,6 +602,7 @@ async function prepareCollaborativeInstallation(
     expect(signup.code, signup.stderr).toBe(0)
   }
   const code = await readFile(output, 'utf8')
+
   return code.trim()
 }
 
@@ -608,6 +610,7 @@ function requireCallback(url: URL | undefined) {
   if (!url) {
     throw new Error('The fixture provider did not receive authorization.')
   }
+
   return url
 }
 

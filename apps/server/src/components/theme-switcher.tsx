@@ -10,6 +10,7 @@ const themes = [
 
 export function ThemeSwitcher() {
   const { theme, setTheme } = useTheme()
+
   return (
     <Select
       value={theme}

@@ -134,11 +134,13 @@ export async function createInstallation() {
 
         try {
           const [code, signal] = await exited
+
           if (observationDeadlineExpired) {
             throw new Error(
               `Test CLI observation deadline expired after ${testCommandTimeoutMs}ms (exitCode=${code ?? 'null'}, signal=${signal ?? 'none'})`,
             )
           }
+
           return { code, signal, stdout, stderr }
         } finally {
           clearTimeout(timeout)
@@ -178,9 +180,11 @@ export async function createInstallation() {
             )
             .toBe(200)
         })
+
         if (readinessError) {
           const safeStderr =
             input === undefined ? stderr : '[stderr omitted for a command with private input]'
+
           throw new Error(
             `Server readiness observation failed (budget=${testCommandTimeoutMs}ms, exitCode=${child.exitCode ?? 'null'}, signal=${child.signalCode ?? 'none'}): ${safeStderr}`,
             { cause: readinessError },
@@ -225,6 +229,7 @@ export async function createInstallation() {
       ]).result()
       expect(result.code).toBe(0)
       const contents = await readFile(output, 'utf8')
+
       return { code: contents.trim(), output, result }
     },
     async advanceClock(milliseconds: number) {
@@ -281,13 +286,16 @@ globalThis.Date = class extends NativeDate {
         { timeout: 5_000 },
       )
       const unitBytes = Number(unitProbe.stdout.trim())
+
       if (!Number.isSafeInteger(unitBytes) || unitBytes <= 0) {
         throw new Error("Could not observe the shell's file-size limit unit")
       }
+
       const calibration = this.serve(extra)
       try {
         await calibration.ready()
         const wal = await stat(join(dataDir, 'patchbay.sqlite-wal'))
+
         if (wal.size === 0) {
           throw new Error('Expected startup writes before calibrating the storage fault')
         }
@@ -309,6 +317,7 @@ globalThis.Date = class extends NativeDate {
       const response = await fetch(`${url}/api/installation/status`)
       expect(response.status).toBe(200)
       const body: unknown = await response.json()
+
       return installationStatusSchema.parse(body)
     },
     async dispose() {

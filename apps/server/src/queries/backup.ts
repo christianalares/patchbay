@@ -9,6 +9,7 @@ export function status() {
     retry: false,
     queryFn: async () => {
       const result = await serverFns.backup.status()
+
       return unwrapOwnerResult(result)
     },
   })

@@ -27,6 +27,7 @@ export function ManagementCredentialForm({
     validators: { onSubmit: inputValidators.management.create },
     onSubmit: ({ value }) => onSubmit(value),
   })
+
   return (
     <ClientOnly fallback={<p>Loading form…</p>}>
       <form

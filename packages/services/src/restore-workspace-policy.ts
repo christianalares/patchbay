@@ -122,6 +122,7 @@ export function archivedWorkspacePolicies(db: BetterSQLite3Database) {
       }
     }
   }
+
   return [...policies.values()]
 }
 
@@ -134,12 +135,14 @@ export function inspectRestoredWorkspacePolicy(
   const policies = report?.collaborative?.workspaces ?? []
   const index = policies.findIndex((saved) => saved.id === id)
   const policy = policies[index]
+
   if (!report || !policy) {
     throw new OperationError(
       'WORKSPACE_UNAVAILABLE',
       'Choose a Shared Workspace from this installation’s restore report.',
     )
   }
+
   const { exportTime, installationId, restoredAt } = report
   const acknowledgmentDigest = digest(canonical([installationId, exportTime, restoredAt, policy]))
   if (acknowledgment !== undefined) {
@@ -149,7 +152,9 @@ export function inspectRestoredWorkspacePolicy(
         'Inspect the pending archived Workspace policy and acknowledge its current digest.',
       )
     }
+
     const current = archivedWorkspacePolicies(db).find((saved) => saved.id === id)
+
     if (canonical(current ?? null) !== canonical(policy)) {
       throw new OperationError(
         'RESTORE_REVIEW_REQUIRED',
@@ -157,6 +162,7 @@ export function inspectRestoredWorkspacePolicy(
       )
     }
   }
+
   return {
     index,
     receipt: {

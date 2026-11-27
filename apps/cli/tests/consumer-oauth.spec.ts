@@ -56,10 +56,13 @@ test('Raycast iOS app callback retains browser consent, exact redirects and S256
     expect(response.status()).toBe(303)
     expect(location).toBeTruthy()
     const target = new URL(location ?? '', installation.url)
+
     if (target.protocol !== 'com.raycast.ios:') {
       await route.fulfill({ response })
+
       return
     }
+
     callbacks.push(target)
     await route.fulfill({
       status: 200,
@@ -406,8 +409,8 @@ test('two clients enroll independently with one password and keep exact-resource
     const authorizations = await listed.json()
     expect(authorizations).toHaveLength(2)
     expect(new Set(authorizations.map((item: { id: string }) => item.id)).size).toBe(2)
-    const initialize = (token: string) =>
-      fetch(resource, {
+    const initialize = (token: string) => {
+      return fetch(resource, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -425,6 +428,7 @@ test('two clients enroll independently with one password and keep exact-resource
           },
         }),
       })
+    }
     const initialization = await initialize(one.access_token)
     expect(initialization.status).toBe(200)
     const initialization2 = await initialize(two.access_token)
@@ -638,8 +642,8 @@ test('authenticated online CLI lists authorizations and delivers Enrollment Pass
   const group = await fixture.group('CLI enrollment')
   const credential = await issue(installation.url, fixture.cookie)
   const output = join(installation.directory, 'enrollment-secret')
-  const run = (extra: string[], input?: unknown) =>
-    installation
+  const run = (extra: string[], input?: unknown) => {
+    return installation
       .launch(
         ['access-group', ...extra, '--url', installation.url, '--json'],
         false,
@@ -647,6 +651,7 @@ test('authenticated online CLI lists authorizations and delivers Enrollment Pass
         { PATCHBAY_MANAGEMENT_TOKEN: credential.token },
       )
       .result()
+  }
   const reveal = await run(['reveal', '--id', group.id, '--input-stdin', '--output', output], {
     currentPassword: password,
   })
@@ -671,8 +676,8 @@ test('authenticated online CLI lists authorizations and delivers Enrollment Pass
   expect(existingOutput.code).not.toBe(0)
   expect(existingOutput.stderr).toContain('OUTPUT_UNAVAILABLE')
   const secretFile = join(installation.directory, 'confidential-client')
-  const oauth = (flags: string[], input?: unknown) =>
-    installation
+  const oauth = (flags: string[], input?: unknown) => {
+    return installation
       .launch(
         ['oauth-client', ...flags, '--url', installation.url, '--json'],
         false,
@@ -680,6 +685,7 @@ test('authenticated online CLI lists authorizations and delivers Enrollment Pass
         { PATCHBAY_MANAGEMENT_TOKEN: credential.token },
       )
       .result()
+  }
   const registered = await oauth(['register', '--input-stdin', '--output', secretFile], {
     client_name: 'CLI confidential client',
     application_type: 'native',
@@ -1213,9 +1219,11 @@ test('official pinned OAuth client uses discovery, public DCR, offline consent, 
       serverUrl: group.resource,
     })
     expect(authorizationResult).toBe('REDIRECT')
+
     if (!authorization) {
       throw new Error('SDK did not create authorization URL')
     }
+
     expect(authorization.searchParams.get('scope')?.split(' ')).toEqual(
       expect.arrayContaining(['mcp', 'offline_access']),
     )
@@ -1511,11 +1519,12 @@ test('Owner recovery preserves enrollment, remembered group proof, consumer cred
     expect(probe.status).toBe(200)
     expect(upstream.calls.length).toBeGreaterThan(0)
     expect(
-      upstream.calls.every(
-        (call) =>
+      upstream.calls.every((call) => {
+        return (
           call.authorization === 'Bearer connection-credential-preserved-canary' &&
-          call.cookie === undefined,
-      ),
+          call.cookie === undefined
+        )
+      }),
     ).toBe(true)
     await restarted.stop()
     const output = await restarted.result()
@@ -1570,13 +1579,15 @@ test('bounded chunked protocol bodies cannot hold the mutation queue and timed-o
     expect(timeout.headers.get('connection')).toBe('close')
     slow?.destroy()
     const current = await refreshed.json()
+    const refreshBody = new URLSearchParams({
+      grant_type: 'refresh_token',
+      client_id: client.id,
+      refresh_token: current.refresh_token,
+      resource: group.resource,
+    }).toString()
+
     for (const body of [
-      new URLSearchParams({
-        grant_type: 'refresh_token',
-        client_id: client.id,
-        refresh_token: current.refresh_token,
-        resource: group.resource,
-      }).toString() + `&resource=${encodeURIComponent(group.resource)}`,
+      `${refreshBody}&resource=${encodeURIComponent(group.resource)}`,
       'grant_type=refresh_token&grant_type=authorization_code',
     ]) {
       const response = await fetch(`${installation.url}/oauth/token`, {
@@ -1670,11 +1681,9 @@ test('consumer issuance queue rejects excess pipelined admission safely and rema
       socket.on('end', () => resolve(Buffer.concat(chunks).toString()))
       socket.on('connect', () => {
         socket.write(
-          Array.from(
-            { length: 96 },
-            (_, index) =>
-              `GET ${target.pathname}${target.search} HTTP/1.1\r\nHost: ${target.host}\r\nConnection: ${index === 95 ? 'close' : 'keep-alive'}\r\n\r\n`,
-          ).join(''),
+          Array.from({ length: 96 }, (_, index) => {
+            return `GET ${target.pathname}${target.search} HTTP/1.1\r\nHost: ${target.host}\r\nConnection: ${index === 95 ? 'close' : 'keep-alive'}\r\n\r\n`
+          }).join(''),
         )
       })
     })
@@ -1708,8 +1717,8 @@ test('DCR peer budget survives restart, unreferenced capacity is bounded, and 30
     response_types: ['code'],
     scope: 'mcp',
   }
-  const register = (index: number) =>
-    fetch(`${installation.url}/oauth/register`, {
+  const register = (index: number) => {
+    return fetch(`${installation.url}/oauth/register`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -1720,6 +1729,7 @@ test('DCR peer budget survives restart, unreferenced capacity is bounded, and 30
         client_name: `Unreferenced client ${index}`,
       }),
     })
+  }
   try {
     const tokens = await client.enroll(page, group.resource, group.password)
     let lastId = ''
@@ -2103,6 +2113,7 @@ test('browser OAuth clients can read non-credentialed DCR responses after prefli
           }),
         })
         const metadata = await response.json()
+
         return {
           status: response.status,
           clientId: metadata.client_id,

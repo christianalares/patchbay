@@ -23,6 +23,7 @@ export function RevokeBotToken({
   token: Pick<QueryOutput['bots']['inspect']['tokens'][number], 'id' | 'name'>
 }) {
   const revokeMutation = useMutation(mutationOptions.bots.revoke(scope))
+
   return (
     <AlertDialogContent>
       <AlertDialogHeader>

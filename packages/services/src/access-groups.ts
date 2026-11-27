@@ -30,6 +30,7 @@ function createAccessGroupOperations(
       .where(eq(accessGroupGrant.groupId, saved.id))
       .orderBy(accessGroupGrant.connectionId)
       .all()
+
     return { ...saved, grants }
   }
 
@@ -38,34 +39,41 @@ function createAccessGroupOperations(
     const saved = parsed.success
       ? db.select().from(accessGroup).where(eq(accessGroup.id, parsed.data.id)).get()
       : undefined
+
     if (!saved) {
       throw new OperationError(
         'ACCESS_GROUP_UNAVAILABLE',
         'This Access Group is unavailable. Refresh the Access Groups list.',
       )
     }
+
     if (revision !== undefined && saved.revision !== revision) {
       throw new OperationError(
         'ACCESS_GROUP_CHANGED',
         'This Access Group changed. Refresh its policy and try again.',
       )
     }
+
     return saved
   }
 
   function changeGrant(authority: OwnerAuthority, input: unknown, remove: boolean) {
     authority.assert()
     const parsed = (remove ? accessGroupGrantRemoveSchema : accessGroupGrantSchema).safeParse(input)
+
     if (!parsed.success) {
       throw new OperationError(
         'INPUT_INVALID',
         'Supply the current Access Group revision and Connection ID; choose all, selected, or read-only mode.',
       )
     }
+
     const { id, revision, connectionId } = parsed.data
+
     return db.transaction((tx) => {
       authority.assert()
       const saved = selected(id, revision)
+
       if (
         !tx
           .select({ id: connection.id })
@@ -78,6 +86,7 @@ function createAccessGroupOperations(
           'This Connection is unavailable. Refresh the shared Connections list and try again.',
         )
       }
+
       if (remove) {
         tx.delete(accessGroupGrant)
           .where(
@@ -99,6 +108,7 @@ function createAccessGroupOperations(
       }
       const updated = { ...saved, revision: saved.revision + 1 }
       tx.update(accessGroup).set({ revision: updated.revision }).where(eq(accessGroup.id, id)).run()
+
       return summary(updated)
     })
   }
@@ -107,9 +117,11 @@ function createAccessGroupOperations(
     create(authority: OwnerAuthority, input: unknown) {
       authority.assert()
       const parsed = accessGroupCreateSchema.safeParse(input)
+
       if (!parsed.success) {
         throw new OperationError('INPUT_INVALID', 'Enter an Access Group name of 1–100 characters.')
       }
+
       const saved = {
         id: randomUUID(),
         name: parsed.data.name,
@@ -121,14 +133,17 @@ function createAccessGroupOperations(
         db.insert(accessGroup).values(saved).run()
         enrollment.initialize(saved)
       })
+
       return summary(saved)
     },
     list(authority: OwnerAuthority) {
       authority.assert()
+
       return db.select().from(accessGroup).orderBy(accessGroup.id).all().map(summary)
     },
     inspect(authority: OwnerAuthority, id: string) {
       authority.assert()
+
       return summary(selected(id))
     },
     grant(authority: OwnerAuthority, input: unknown) {
@@ -140,13 +155,16 @@ function createAccessGroupOperations(
     rename(authority: OwnerAuthority, input: unknown) {
       authority.assert()
       const parsed = accessGroupRenameSchema.safeParse(input)
+
       if (!parsed.success) {
         throw new OperationError(
           'INPUT_INVALID',
           'Enter an Access Group name of 1–100 characters and its current revision.',
         )
       }
+
       const { id, revision, name } = parsed.data
+
       return db.transaction((tx) => {
         authority.assert()
         const saved = selected(id, revision)
@@ -155,24 +173,29 @@ function createAccessGroupOperations(
           .set({ name, revision: updated.revision })
           .where(eq(accessGroup.id, id))
           .run()
+
         return summary(updated)
       })
     },
     remove(authority: OwnerAuthority, input: unknown) {
       authority.assert()
       const parsed = accessGroupWriteSchema.safeParse(input)
+
       if (!parsed.success) {
         throw new OperationError(
           'INPUT_INVALID',
           'Supply the current Access Group ID and revision.',
         )
       }
+
       const { id, revision } = parsed.data
+
       return db.transaction((tx) => {
         authority.assert()
         selected(id, revision)
         enrollment.revokeGroup(id)
         tx.delete(accessGroup).where(eq(accessGroup.id, id)).run()
+
         return { removed: true as const, accessGroupId: id }
       })
     },
@@ -188,6 +211,7 @@ export function createAccessGroupService(
   coordinator: ReturnType<typeof import('./consumer-coordinator.js').createConsumerCoordinator>,
 ) {
   const operations = createAccessGroupOperations(db, enrollment)
+
   return {
     ...operations,
     create(authority: OwnerAuthority, input: unknown) {

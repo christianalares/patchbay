@@ -44,12 +44,14 @@ export function openapiRepairVerifier(pin: CatalogPin | undefined, settings: Con
     })
     const [error, value] = await tryCatch((): Promise<unknown> => response.json())
     const identity = notionBotIdentity.safeParse(value)
+
     if (error || !identity.success) {
       throw new OperationError(
         'WORKSPACE_REPAIR_UNVERIFIABLE',
         'Notion did not confirm the integration. The Connection remains unavailable.',
       )
     }
+
     return { issuer: notionBase, subject: identity.data.id }
   }
 }

@@ -13,6 +13,7 @@ export function list(scope: ConnectionWorkspace) {
         data: { scope, input: {} },
         signal,
       })
+
       return unwrapRequestResult(result)
     },
   })
@@ -28,6 +29,7 @@ export function inspect(botId: string, scope: ConnectionWorkspace) {
         data: { scope, input: { botId } },
         signal,
       })
+
       return unwrapRequestResult(result)
     },
   })

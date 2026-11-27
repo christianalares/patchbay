@@ -131,13 +131,17 @@ export function shortcutClient(
   const { url } = configured
   const server = options?.server
   const alias = server ? `harness:${server.key}` : undefined
+
   if (alias && !isHarnessEndpoint(alias)) {
     throw new Error('Expected a stable harness server key')
   }
+
   const human = configured.groupId === null
+
   if (human && !alias) {
     throw new Error('Expected a stable configured source for the human authorization')
   }
+
   const humanSource = human ? alias : undefined
   const endpoint = humanSource ?? (server?.resourceVerified === false && alias ? alias : url)
   const transport = options?.transport ?? rpc
@@ -146,8 +150,10 @@ export function shortcutClient(
     const { status, body } = await transport(url, token, name, args)
     const failure = errorResponse.safeParse(body)
     const success = successResponse.safeParse(body)
+
     if (status !== 200 || failure.success || !success.success) {
       const error = failure.data?.error.data
+
       throw Object.assign(new Error(error?.code ?? `Patchbay MCP request failed (${status})`), {
         code: error?.code,
         mayHaveExecuted: error?.mayHaveExecuted,
@@ -159,11 +165,13 @@ export function shortcutClient(
 
   async function search(args: { query: string; connectionId?: string }) {
     const result = await request('patchbay.search', args)
+
     return discovery.parse(result.structuredContent).items
   }
 
   async function describe(target: z.infer<typeof toolTarget>) {
     const result = await request('patchbay.describe', toolTarget.parse(target))
+
     return definition.parse(result.structuredContent)
   }
 
@@ -185,6 +193,7 @@ export function shortcutClient(
       cachedQuery = searchTool?.description.match(/exact query "([^"]+)"/)?.[1]
     }
     const query = cachedQuery
+
     if (!query || prompt !== `sync ${query}`) {
       throw new Error('The prompt did not identify an advertised sync entry')
     }
@@ -192,12 +201,14 @@ export function shortcutClient(
     const operations = await search({ query })
     const listTarget = operations.find((tool) => tool.toolName === 'skills.list')
     const getTarget = operations.find((tool) => tool.toolName === 'skills.get')
+
     if (!listTarget || !getTarget) {
       throw new Error('Patchbay did not advertise both shortcut operations')
     }
 
     const list = await describe(listTarget)
     const get = await describe(getTarget)
+
     if (
       [list, get].some((tool) => {
         return (
@@ -209,7 +220,9 @@ export function shortcutClient(
     ) {
       throw new Error('Expected first-party shortcut operations')
     }
+
     const description = list.description
+
     if (
       !description.startsWith(`# Sync ${query}\n`) ||
       !description.includes('## Local state (version 1)') ||
@@ -224,9 +237,11 @@ export function shortcutClient(
     function localPath(label: string) {
       const row = description.split('\n').find((line) => line.startsWith(`| ${label} | `))
       const path = row?.match(/`([^`]+)`/)?.[1]
+
       if (!path) {
         throw new Error(`skills.list did not publish a ${label} path`)
       }
+
       return path
     }
 
@@ -238,6 +253,7 @@ export function shortcutClient(
     ) {
       throw new Error('skills.list or skills.get advertised unexpected arguments')
     }
+
     async function readCatalog(): Promise<Catalog> {
       const entries: CatalogEntry[] = []
       const cursors = new Set<string>()
@@ -254,15 +270,18 @@ export function shortcutClient(
             ? { groupId: page.groupId, groupName: page.groupName }
             : { scope: page.scope, scopeId: page.scopeId }
         const pageIdentity = JSON.stringify([page.installationId, scope])
+
         if (
           ((human || endpoint === url) && !catalogMatchesResource(page, configured)) ||
           (identity && identity !== pageIdentity)
         ) {
           throw new Error('Catalog identity changed during listing')
         }
+
         identity = pageIdentity
         entries.push(...page.entries)
         await options?.afterCatalogPage?.(page.complete)
+
         if (page.complete) {
           return {
             version: page.version,
@@ -271,12 +290,16 @@ export function shortcutClient(
             entries,
           }
         }
+
         cursor = page.nextCursor
+
         if (cursors.has(cursor)) {
           throw new Error('Catalog cursor repeated')
         }
+
         cursors.add(cursor)
       } while (cursor)
+
       throw new Error('Catalog did not reach a complete page')
     }
 
@@ -289,12 +312,15 @@ export function shortcutClient(
       manifestExample: readManifestExample(description),
       async catalog() {
         const [error, catalog] = await tryCatch(readCatalog)
+
         if (!error) {
           return catalog
         }
+
         if (error.message !== 'SKILL_CATALOG_CHANGED') {
           throw error
         }
+
         return readCatalog()
       },
       async bundle(catalog: Catalog, entry: CatalogEntry) {
@@ -304,6 +330,7 @@ export function shortcutClient(
         })
         const bundle = bundleSchema.parse(result.structuredContent)
         const content = bundle.files[0].content
+
         if (
           bundle.installationId !== catalog.installationId ||
           bundle.connectionId !== entry.connectionId ||
@@ -316,6 +343,7 @@ export function shortcutClient(
         ) {
           throw new Error('Bundle did not match its catalog identity and revision')
         }
+
         return content
       },
     }
@@ -324,8 +352,10 @@ export function shortcutClient(
   async function prepare(connectionId: string, query: string) {
     const items = await search({ query, connectionId })
     const permitted = items.find((item) => item.connectionId === connectionId)
+
     if (permitted) {
       const tool = await describe(permitted)
+
       return (args: Selection['arguments']) => call(tool, args)
     }
   }
@@ -353,6 +383,7 @@ async function invokeShortcut(
 ) {
   const installationId = uuid.parse(content.match(/^Patchbay installation ID: `([^`]+)`$/m)?.[1])
   const connectionId = uuid.parse(content.match(/^Connection ID: `([^`]+)`$/m)?.[1])
+
   if (
     !content.includes('## Use this shortcut') ||
     !content.includes('`patchbay.search` with `connectionId`') ||
@@ -366,6 +397,7 @@ async function invokeShortcut(
   const { fresh, unavailable } = await collectCatalogs(endpoints, async (client) => {
     const instructions = await client.bootstrap('sync Patchbay skills')
     const catalog = await instructions.catalog()
+
     return { client, catalog }
   })
   const confirmed = [...fresh.values()].filter(
@@ -381,16 +413,21 @@ async function invokeShortcut(
           : []
       }),
     )
+
     if (matches.size > 1) {
       throw new Error('Multiple Access Groups have that label. Select a group by ID.')
     }
+
     const humanSources = new Set(endpoints.map(({ humanSource }) => humanSource))
+
     if (unavailable.some(({ endpoint }) => !humanSources.has(endpoint))) {
       throw new Error(
         'An unavailable endpoint leaves this Access Group label ambiguous. Select a group by ID.',
       )
     }
+
     groupId = matches.values().next().value
+
     if (!groupId) {
       throw new Error('No confirmed endpoint for this shortcut and group')
     }
@@ -401,6 +438,7 @@ async function invokeShortcut(
       catalog.entries.some((entry) => entry.connectionId === connectionId)
     )
   })
+
   if (candidates.length === 0) {
     throw new Error('No confirmed endpoint for this shortcut and group')
   }
@@ -410,19 +448,24 @@ async function invokeShortcut(
     const [prepareError, dispatch] = await tryCatch(() => {
       return client.prepare(connectionId, selection.query)
     })
+
     if (prepareError) {
       failure = prepareError
       continue
     }
+
     if (!dispatch) {
       continue
     }
+
     const [callError, result] = await tryCatch(() => {
       return dispatch(selection.arguments)
     })
+
     if (!callError) {
       return result
     }
+
     if (
       ('mayHaveExecuted' in callError && callError.mayHaveExecuted === true) ||
       !(
@@ -432,14 +475,17 @@ async function invokeShortcut(
     ) {
       throw callError
     }
+
     failure = callError
   }
+
   throw failure
 }
 
 function readManifestExample(description: string) {
   const decoded: unknown = JSON.parse(readExample(description, 'json'))
   const record = z.record(z.string(), z.unknown())
+
   return z
     .looseObject({
       endpoints: z.record(z.string(), record),
@@ -451,8 +497,10 @@ function readManifestExample(description: string) {
 function readExample(description: string, format: 'yaml' | 'json') {
   const fenced = new RegExp(`^\`\`\`${format}\\n([\\s\\S]*?)\\n\`\`\`$`, 'm')
   const example = description.match(fenced)?.[1]
+
   if (!example) {
     throw new Error(`skills.list did not publish the ${format} format`)
   }
+
   return example
 }

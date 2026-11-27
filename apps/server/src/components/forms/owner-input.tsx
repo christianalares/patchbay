@@ -29,6 +29,7 @@ export function OwnerInput({
   const invalid = errors.length > 0
   const describedBy =
     [descriptionId, invalid ? `${id}-error` : undefined].filter(Boolean).join(' ') || undefined
+
   return (
     <Field data-invalid={invalid}>
       <FieldLabel htmlFor={id}>{label}</FieldLabel>

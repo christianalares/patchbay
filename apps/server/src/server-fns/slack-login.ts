@@ -13,6 +13,7 @@ export const approve = createServerFn({ method: 'POST' })
     return result(async () => {
       context.ownerAuth.assertBrowserMutation(getRequest().headers)
       const authority = await context.ownerAuth.authorize(getRequest().headers)
+
       return context.installation.slackLogin.approve(authority, context.origin, data)
     })
   })
@@ -21,6 +22,7 @@ export const status = createServerFn({ method: 'GET' })
   .handler(({ context, data }) => {
     return result(async () => {
       const authority = await context.ownerAuth.authorize(getRequest().headers)
+
       return context.installation.slackLogin.status(authority, context.origin, data)
     })
   })
@@ -30,6 +32,7 @@ export const select = createServerFn({ method: 'POST' })
     return result(async () => {
       context.ownerAuth.assertBrowserMutation(getRequest().headers)
       const authority = await context.ownerAuth.authorize(getRequest().headers)
+
       return context.installation.slackLogin.select(authority, context.origin, data)
     })
   })
@@ -39,6 +42,7 @@ export const cancel = createServerFn({ method: 'POST' })
     return result(async () => {
       context.ownerAuth.assertBrowserMutation(getRequest().headers)
       const authority = await context.ownerAuth.authorize(getRequest().headers)
+
       return context.installation.slackLogin.cancel(authority, context.origin, data)
     })
   })

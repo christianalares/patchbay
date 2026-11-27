@@ -5,6 +5,7 @@ export const Route = createFileRoute(
 )({ component: Screen })
 function Screen() {
   const params = Route.useParams()
+
   return (
     <CredentialScopePage key={params.connectionId} id={params.connectionId} mode="consolidate" />
   )

@@ -43,10 +43,12 @@ export const collaborativeAccount = sqliteTable(
     createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
     updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull(),
   },
-  (table) => [
-    uniqueIndex('collaborative_provider_identity').on(table.providerId, table.accountId),
-    index('collaborative_account_user').on(table.userId),
-  ],
+  (table) => {
+    return [
+      uniqueIndex('collaborative_provider_identity').on(table.providerId, table.accountId),
+      index('collaborative_account_user').on(table.userId),
+    ]
+  },
 )
 
 export const collaborativeVerification = sqliteTable(
@@ -145,11 +147,13 @@ export const collaborativeMember = sqliteTable(
     role: text({ enum: ['owner', 'admin', 'member'] }).notNull(),
     createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
   },
-  (table) => [
-    uniqueIndex('collaborative_organization_member').on(table.organizationId, table.userId),
-    index('collaborative_member_user').on(table.userId),
-    check('collaborative_member_role', sql`${table.role} IN ('owner', 'admin', 'member')`),
-  ],
+  (table) => {
+    return [
+      uniqueIndex('collaborative_organization_member').on(table.organizationId, table.userId),
+      index('collaborative_member_user').on(table.userId),
+      check('collaborative_member_role', sql`${table.role} IN ('owner', 'admin', 'member')`),
+    ]
+  },
 )
 
 // Patchbay applies Organization invitations and membership in the same write.
@@ -173,10 +177,12 @@ export const collaborativeInvitation = sqliteTable(
       .notNull()
       .default([]),
   },
-  (table) => [
-    index('collaborative_invitation_organization').on(table.organizationId),
-    index('collaborative_invitation_email').on(table.email),
-  ],
+  (table) => {
+    return [
+      index('collaborative_invitation_organization').on(table.organizationId),
+      index('collaborative_invitation_email').on(table.email),
+    ]
+  },
 )
 
 export const workspace = sqliteTable(
@@ -191,12 +197,14 @@ export const workspace = sqliteTable(
       .references(() => collaborativeOrganization.id),
     shortcutPrefix: text('shortcut_prefix'),
   },
-  (table) => [
-    check(
-      'workspace_owner_kind',
-      sql`(${table.personalOwnerId} IS NULL) != (${table.organizationId} IS NULL)`,
-    ),
-  ],
+  (table) => {
+    return [
+      check(
+        'workspace_owner_kind',
+        sql`(${table.personalOwnerId} IS NULL) != (${table.organizationId} IS NULL)`,
+      ),
+    ]
+  },
 )
 
 export const workspaceInvitationConsent = sqliteTable('workspace_invitation_consent', {

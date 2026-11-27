@@ -50,9 +50,11 @@ function catalogProvider(catalog: { providers: unknown[] }, origin: string, prov
     (entry) => entry.origin === origin && entry.providerId === providerId,
   )
   expect(provider, `${origin}/${providerId}`).toBeDefined()
+
   if (!provider) {
     throw new Error('Missing expected public Provider identity')
   }
+
   return provider
 }
 
@@ -70,6 +72,7 @@ test('cache validation budget cannot block startup and transient quarantine is r
       ...(input === undefined ? {} : { body: JSON.stringify(input) }),
     })
     const body = await response.json()
+
     return { status: response.status, body }
   }
   try {
@@ -172,6 +175,7 @@ test("source selection preserves another origin's concurrently accepted cache an
     const originalOrigin = initial.body.source.origin
     const large = Array.from({ length: 8 }, (_, index) => {
       const value = definition(`cached-${index}`)
+
       return {
         ...value,
         setups: value.setups.map((setup) => {
@@ -244,6 +248,7 @@ test("source selection preserves another origin's concurrently accepted cache an
       })
       .then((response) => {
         order.push('selection')
+
         return response
       })
     // The gate observes only real serialized message size, never operation kinds
@@ -253,13 +258,16 @@ test("source selection preserves another origin's concurrently accepted cache an
       await expect
         .poll(
           async () => {
-            const [error, contents] = await tryCatch(() =>
-              readFile(join(gate, 'held.json'), 'utf8'),
-            )
+            const [error, contents] = await tryCatch(() => {
+              return readFile(join(gate, 'held.json'), 'utf8')
+            })
+
             if (error) {
               return false
             }
+
             held = JSON.parse(contents)
+
             return true
           },
           { intervals: [1], timeout: 5_000 },
@@ -320,6 +328,7 @@ test('catalog quarantines OAuth recipes outside the installed fixed-parameter pr
   const app = await catalogHarness(installation)
   const oauth = (providerId: string, settings: Record<string, unknown>) => {
     const base = definition(providerId)
+
     return {
       ...base,
       setups: base.setups.map((setup) => {
@@ -382,6 +391,7 @@ test('app setup clears protected content after Owner authority is revoked', asyn
     await page.context().addCookies(
       runtime.cookie.split('; ').map((pair) => {
         const at = pair.indexOf('=')
+
         return {
           name: pair.slice(0, at),
           value: pair.slice(at + 1),
@@ -455,6 +465,7 @@ test('Owner pins trusted source and discovers signed additions without contactin
       ...(input === undefined ? {} : { body: JSON.stringify(input) }),
     })
     const responseBody = await response.json()
+
     return { response, body: responseBody }
   }
   try {
@@ -552,6 +563,7 @@ test('catalog creation pins independent Connections and newer setup remains pend
       ...(input === undefined ? {} : { body: JSON.stringify(input) }),
     })
     const responseBody = await response.json()
+
     return { response, body: responseBody }
   }
   try {
@@ -604,6 +616,7 @@ test('catalog creation pins independent Connections and newer setup remains pend
         confirmation: preview.body.confirmation,
       })
       expect(result.response.status).toBe(200)
+
       return result.body
     }
     const work = await create('Work', 'work-catalog-secret-canary')
@@ -677,6 +690,7 @@ test('catalog creation pins independent Connections and newer setup remains pend
               .map((line) => line.slice(5))
               .join('\n')
           : text
+
         return JSON.parse(payload)
       }
       const found = await rpc('patchbay.search', { query: 'search' })
@@ -792,6 +806,7 @@ test('Owner-local import, fork, edit and withdrawal keep complete distinct prove
           }),
     })
     const responseBody = await response.json()
+
     return { response, body: responseBody }
   }
   try {
@@ -907,6 +922,7 @@ test('remote profile CLI and hydrated dashboard browse and create the same pinne
     await page.context().addCookies(
       runtime.cookie.split('; ').map((pair) => {
         const at = pair.indexOf('=')
+
         return {
           name: pair.slice(0, at),
           value: pair.slice(at + 1),
@@ -1439,6 +1455,7 @@ globalThis.setTimeout = (callback, delay, ...args) => {
       headers: app.headers,
       ...(input === undefined ? {} : { body: JSON.stringify(input) }),
     })
+
     return response.json()
   }
   try {
@@ -1469,6 +1486,7 @@ globalThis.setTimeout = (callback, delay, ...args) => {
     await expect
       .poll(async () => {
         const currentCatalog = await request()
+
         return currentCatalog.source.sequence
       })
       .toBe(42)
@@ -1487,6 +1505,7 @@ globalThis.setTimeout = (callback, delay, ...args) => {
     await expect
       .poll(async () => {
         const currentCatalog = await request()
+
         return currentCatalog.source.lastResult
       })
       .toBe('CATALOG_CLOCK')
@@ -1556,6 +1575,7 @@ test('controlled HTTPS catalog uses a trusted certificate with ordinary verifica
         body: JSON.stringify(body),
       })
       const responseBody = await response.json()
+
       return { status: response.status, body: responseBody }
     }
     const preview = await request('/source/preview', input)
@@ -1657,6 +1677,7 @@ test('definition digests order integer-like OpenAPI property keys by UTF-16 code
           headers: runtime.headers,
           ...(body === undefined ? {} : { body: JSON.stringify(body) }),
         })
+
         return response.json()
       }
       const input = {
@@ -1851,6 +1872,7 @@ test('cancelling manual refresh aborts its source request and releases the share
     await expect
       .poll(async () => {
         const currentCatalog = await app.request()
+
         return currentCatalog.body.source.running
       })
       .toBe(false)

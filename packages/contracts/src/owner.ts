@@ -26,9 +26,11 @@ export function ownerReturnPath(
   if (value === undefined) {
     return '/connections'
   }
+
   if (value === '/connections') {
     return value
   }
+
   if (
     typeof value === 'string' &&
     value.startsWith('/connections/slack-login?') &&
@@ -39,6 +41,7 @@ export function ownerReturnPath(
     const parsed = slackLoginApproveSchema
       .pick({ attemptId: true, challenge: true, id: true })
       .safeParse(input)
+
     if (
       !url.hash &&
       url.pathname === '/connections/slack-login' &&
@@ -48,5 +51,6 @@ export function ownerReturnPath(
       return `/connections/slack-login?${url.searchParams.toString()}`
     }
   }
+
   throw new Error('Choose a local dashboard page.')
 }

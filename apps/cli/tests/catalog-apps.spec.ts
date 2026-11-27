@@ -40,9 +40,11 @@ test('bundled native GitHub and Supabase MCP recipes keep discovery and invocati
     })
     const body: unknown = await response.json()
     expect(response.status, JSON.stringify(body)).toBe(200)
+
     return body
   }
   try {
+    const catalogResponse = await request('catalog')
     const catalog = z
       .object({
         providers: z.array(
@@ -55,7 +57,7 @@ test('bundled native GitHub and Supabase MCP recipes keep discovery and invocati
           }),
         ),
       })
-      .parse(await request('catalog'))
+      .parse(catalogResponse)
     const group = await app.group('Native apps')
     const cases: { id: string; provider: string }[] = []
     for (const [providerId, endpoint] of [
@@ -66,37 +68,41 @@ test('bundled native GitHub and Supabase MCP recipes keep discovery and invocati
         (entry) => entry.origin === 'bundled' && entry.providerId === providerId,
       )
       expect(released?.status).toBe('compatible')
+
       if (!released) {
         throw new Error(`Missing ${providerId}`)
       }
-      const fork = z.object({ providerId: z.string(), definitionJson: z.string() }).parse(
-        await request('catalog/local/fork', {
-          origin: 'bundled',
-          providerId,
-          revision: released.revision,
-          digest: released.digest,
-        }),
-      )
+
+      const forkResponse = await request('catalog/local/fork', {
+        origin: 'bundled',
+        providerId,
+        revision: released.revision,
+        digest: released.digest,
+      })
+      const fork = z
+        .object({ providerId: z.string(), definitionJson: z.string() })
+        .parse(forkResponse)
       const definition = providerDefinitionSchema.parse(JSON.parse(fork.definitionJson))
       const setup = definition.setups[0]
+
       if (!setup || !('url' in setup.target)) {
         throw new Error('Missing native MCP setup')
       }
+
       expect(setup.target.url).toBe(endpoint)
       expect(setup.authentication.type).toBe('bearer')
       setup.target.url = upstream.endpoint
+      const importResponse = await request(
+        `catalog/local/import?providerId=${fork.providerId}&revision=1`,
+        definition,
+      )
       const local = z
         .object({
           providerId: z.string(),
           revision: z.number(),
           digest: z.string(),
         })
-        .parse(
-          await request(
-            `catalog/local/import?providerId=${fork.providerId}&revision=1`,
-            definition,
-          ),
-        )
+        .parse(importResponse)
       const input = {
         origin: 'local',
         ...local,
@@ -109,24 +115,24 @@ test('bundled native GitHub and Supabase MCP recipes keep discovery and invocati
         acknowledgeStale: false,
         secret: `${providerId}-private-token-canary`,
       }
-      const preview = z
-        .object({ confirmation: z.string() })
-        .parse(await request('catalog/create/preview', input))
-      const connection = savedSchema.parse(
-        await request('catalog/create', {
-          ...input,
-          confirmation: preview.confirmation,
-        }),
-      )
+      const previewResponse = await request('catalog/create/preview', input)
+      const preview = z.object({ confirmation: z.string() }).parse(previewResponse)
+      const createResponse = await request('catalog/create', {
+        ...input,
+        confirmation: preview.confirmation,
+      })
+      const connection = savedSchema.parse(createResponse)
       await request(`connections/${connection.id}/probe`, {})
-      const current = savedSchema.parse(await request(`access-groups/${group.id}`))
+      const groupResponse = await request(`access-groups/${group.id}`)
+      const current = savedSchema.parse(groupResponse)
       await request(
         `access-groups/${group.id}/grants/${connection.id}`,
         { revision: current.revision, mode: 'all' },
         'PUT',
       )
       cases.push({ id: connection.id, provider: providerId })
-      expect(JSON.stringify(await request('catalog'))).not.toContain(input.secret)
+      const latestCatalog = await request('catalog')
+      expect(JSON.stringify(latestCatalog)).not.toContain(input.secret)
     }
     const tokens = await client.enroll(page, group.resource, group.password)
     const search = await updateRpc(group.resource, tokens.access_token, 'patchbay.search')
@@ -134,9 +140,11 @@ test('bundled native GitHub and Supabase MCP recipes keep discovery and invocati
     expect(items).toHaveLength(2)
     for (const entry of cases) {
       const item = items.find((tool) => tool.connectionId === entry.id)
+
       if (!item) {
         throw new Error(`Missing ${entry.provider} tool`)
       }
+
       const result = await updateRpc(group.resource, tokens.access_token, 'patchbay.call', {
         connectionId: entry.id,
         toolId: item.toolId,

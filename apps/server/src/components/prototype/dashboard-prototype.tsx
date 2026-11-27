@@ -37,12 +37,14 @@ export function DashboardPrototype({ search }: { search: DashboardSearch }) {
     if (!mobileOpen) {
       return
     }
+
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         setMobileOpen(false)
       }
     }
     document.addEventListener('keydown', closeOnEscape)
+
     return () => document.removeEventListener('keydown', closeOnEscape)
   }, [mobileOpen])
 

@@ -24,16 +24,20 @@ async function githubResponse(path: string, accessToken: string, signal: AbortSi
     redirect: 'error',
     signal,
   })
+
   if (!response.ok) {
     await response.body?.cancel()
+
     return null
   }
+
   return response
 }
 
 async function readProfile(accessToken: string, signal: AbortSignal) {
   const response = await githubResponse('/user', accessToken, signal)
   const profile: unknown = await response?.json()
+
   return profileSchema.safeParse(profile)
 }
 
@@ -47,10 +51,13 @@ async function readEmails(accessToken: string, signal: AbortSignal) {
     )
     const body: unknown = await response?.json()
     const result = emailsSchema.safeParse(body)
+
     if (!result.success) {
       return []
     }
+
     emails.push(...result.data)
+
     if (!response?.headers.get('link')?.includes('rel="next"')) {
       return emails
     }
@@ -63,11 +70,13 @@ export async function readGitHubIdentity(accessToken: string) {
     tryCatch(() => readProfile(accessToken, signal)),
     tryCatch(() => readEmails(accessToken, signal)),
   ])
+
   if (profileError || !profile.success) {
     return null
   }
 
   const verified = emailError ? [] : emails.filter((email) => email.verified)
+
   return {
     id: String(profile.data.id),
     login: profile.data.login,

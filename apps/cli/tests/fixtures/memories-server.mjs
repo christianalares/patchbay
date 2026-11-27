@@ -50,9 +50,11 @@ class FixtureStorage extends ObjectStorage {
   }
   async get(key) {
     const bytes = this.objects.get(key)
+
     if (!bytes) {
       throw new Error('Fixture object missing')
     }
+
     return {
       Body: Readable.from(bytes),
       ContentLength: bytes.length,
@@ -92,10 +94,9 @@ try {
     S3_SECRET_ACCESS_KEY: 'fixture',
   })
   const signer = new LinkSigner(config.MEMORIES_LINK_SECRET, origin)
-  const store = new MemoryStore(database, new Map([[1, randomBytes(32)]]), signer, async () => [
-    1,
-    ...Array(1023).fill(0),
-  ])
+  const store = new MemoryStore(database, new Map([[1, randomBytes(32)]]), signer, async () => {
+    return [1, ...Array(1023).fill(0)]
+  })
   const storage = new FixtureStorage(config)
   server = makeServer(config, store, new Attachments(store, storage), () => true)
   server.listen(Number(port), '127.0.0.1')

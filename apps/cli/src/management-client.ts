@@ -27,6 +27,7 @@ export const targetOptions = {
 
 function canonicalOrigin(value: string, insecure: boolean) {
   const url = URL.canParse(value) ? new URL(value) : null
+
   if (
     !url ||
     !['http:', 'https:'].includes(url.protocol) ||
@@ -41,29 +42,35 @@ function canonicalOrigin(value: string, insecure: boolean) {
       'Choose an exact HTTP(S) origin without credentials, path, query or fragment.',
     )
   }
+
   const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
+
   if (url.protocol === 'http:' && !loopback && !insecure) {
     throw new OperationError(
       'INSECURE_TARGET',
       'This HTTP target transmits secrets without TLS. Enroll explicitly with --allow-insecure-http only if intended.',
     )
   }
+
   return url.origin
 }
 function profileName(value?: string) {
   const name = value ?? 'default'
+
   if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(name)) {
     throw new OperationError(
       'PROFILE_INVALID',
       'Use a profile name of 1–64 letters, digits, underscores or hyphens.',
     )
   }
+
   return name
 }
 async function privateDirectory(path?: string, create = false) {
   const directory = resolve(path ?? join(homedir(), '.patchbay-cli'))
   if (create) {
     const [error] = await tryCatch(() => mkdir(directory, { mode: 0o700 }))
+
     if (error && !('code' in error && error.code === 'EEXIST')) {
       throw new OperationError(
         'PROFILE_UNAVAILABLE',
@@ -72,6 +79,7 @@ async function privateDirectory(path?: string, create = false) {
     }
   }
   const [error, info] = await tryCatch(() => lstat(directory))
+
   if (
     error ||
     !info.isDirectory() ||
@@ -84,6 +92,7 @@ async function privateDirectory(path?: string, create = false) {
       'CLI storage must be an owned directory with mode0700 and no symlink.',
     )
   }
+
   return directory
 }
 async function readProfile(flags: TargetFlags) {
@@ -92,14 +101,17 @@ async function readProfile(flags: TargetFlags) {
   const [error, file] = await tryCatch(() => {
     return open(path, constants.O_RDONLY | constants.O_NOFOLLOW)
   })
+
   if (error) {
     throw new OperationError(
       'PROFILE_UNAVAILABLE',
       'Enroll this profile using auth login, or check private CLI storage.',
     )
   }
+
   try {
     const info = await file.stat()
+
     if (
       !info.isFile() ||
       info.nlink !== 1 ||
@@ -112,16 +124,19 @@ async function readProfile(flags: TargetFlags) {
         'CLI profiles must be owned regular mode0600 files without hardlinks or symlinks.',
       )
     }
+
     const text = await file.readFile('utf8')
     const [parseError, saved] = await tryCatch(() => {
       return profileSchema.parse(JSON.parse(text))
     })
+
     if (parseError) {
       throw new OperationError(
         'PROFILE_INVALID',
         'This profile is invalid. Remove it and enroll a new credential.',
       )
     }
+
     return { ...saved, path }
   } finally {
     await file.close()
@@ -134,25 +149,31 @@ async function publicStatus(origin: string) {
       signal: AbortSignal.timeout(3000),
     })
   })
+
   if (error) {
     throw unreachable()
   }
+
   if (!response.ok) {
     throw new OperationError(
       'TARGET_UNAVAILABLE',
       'Target status is unavailable or redirected. Check the exact origin; no credential was sent.',
     )
   }
+
   const [parseError, status] = await tryCatch(async () => {
     const input: unknown = await response.json()
+
     return installationStatusSchema.parse(input)
   })
+
   if (parseError) {
     throw new OperationError(
       'TARGET_INVALID',
       'Target did not return a valid Patchbay installation status.',
     )
   }
+
   return status
 }
 async function authenticatedRequest(
@@ -163,12 +184,14 @@ async function authenticatedRequest(
   document?: string,
 ) {
   const status = await publicStatus(profile.origin)
+
   if (status.installationId !== profile.installationId) {
     throw new OperationError(
       'INSTALLATION_CHANGED',
       'This origin now serves a different installation. No credential was sent. Enroll a new profile after checking the target.',
     )
   }
+
   const [error, response] = await tryCatch(() => {
     return fetch(`${profile.origin}/api/management/v1/${path}`, {
       method,
@@ -181,16 +204,20 @@ async function authenticatedRequest(
       signal: AbortSignal.timeout(path.startsWith('catalog') ? 35_000 : 15_000),
     })
   })
+
   if (error) {
     throw unreachable()
   }
+
   if (response.status >= 300 && response.status < 400) {
     throw new OperationError(
       'TARGET_REDIRECTED',
       'Authenticated redirects are refused. Enroll the exact configured origin.',
     )
   }
+
   const [parseError, result] = await tryCatch((): Promise<unknown> => response.json())
+
   if (!response.ok) {
     const failure = failureSchema.safeParse(result)
     const code =
@@ -270,11 +297,14 @@ async function authenticatedRequest(
     } else if (response.status === 429) {
       message = 'Password verification is throttled. Wait five minutes before trying again.'
     }
+
     throw new OperationError(code, message)
   }
+
   if (parseError) {
     throw new OperationError('TARGET_INVALID', 'Target returned an invalid management response.')
   }
+
   return result
 }
 export async function managementClient(flags: TargetFlags) {
@@ -287,6 +317,7 @@ export async function managementClient(flags: TargetFlags) {
         'PATCHBAY_MANAGEMENT_TOKEN requires an explicit --url and no saved profile.',
       )
     }
+
     const origin = canonicalOrigin(flags.url, flags['allow-insecure-http'] === true)
     const status = await publicStatus(origin)
     const parsed = profileSchema.safeParse({
@@ -295,26 +326,31 @@ export async function managementClient(flags: TargetFlags) {
       token: environmentToken,
       allowInsecureHttp: flags['allow-insecure-http'] === true,
     })
+
     if (!parsed.success) {
       throw new OperationError(
         'UNAUTHORIZED',
         'Supply a valid Management Credential through the environment or enroll a private profile.',
       )
     }
+
     profile = parsed.data
   } else {
     const saved = await checkedProfile(flags)
     profile = saved
   }
+
   return {
     async backup(input: unknown, signal: AbortSignal) {
       const status = await publicStatus(profile.origin)
+
       if (status.installationId !== profile.installationId) {
         throw new OperationError(
           'INSTALLATION_CHANGED',
           'The target installation changed. Enroll again after checking its identity.',
         )
       }
+
       const response = await fetch(`${profile.origin}/api/management/v1/backup/export`, {
         method: 'POST',
         redirect: 'manual',
@@ -325,6 +361,7 @@ export async function managementClient(flags: TargetFlags) {
         body: JSON.stringify(input),
         signal,
       })
+
       if (!response.ok) {
         const [error, input] = await tryCatch((): Promise<unknown> => response.json())
         const failure = error ? null : failureSchema.safeParse(input)
@@ -332,6 +369,7 @@ export async function managementClient(flags: TargetFlags) {
           failure?.success && /^[A-Z_]{1,64}$/.test(failure.data.error.code)
             ? failure.data.error.code
             : 'BACKUP_FAILED'
+
         throw new OperationError(
           code,
           code === 'INVALID_CREDENTIALS'
@@ -341,9 +379,11 @@ export async function managementClient(flags: TargetFlags) {
               : 'Backup export did not complete. Check authority/private storage; for a large or busy installation, stop it and use local export. Retry explicitly, at most once per minute online.',
         )
       }
+
       if (response.headers.get('content-type') !== 'application/octet-stream' || !response.body) {
         throw new OperationError('BACKUP_INVALID', 'The target did not return an encrypted backup.')
       }
+
       const receipt = z
         .strictObject({
           exportId: z.uuid(),
@@ -359,13 +399,16 @@ export async function managementClient(flags: TargetFlags) {
           snapshotTime: response.headers.get('x-patchbay-snapshot-time'),
           byteCount: Number(response.headers.get('content-length')),
         })
+
       if (!receipt.success) {
         await response.body.cancel()
+
         throw new OperationError(
           'BACKUP_INVALID',
           'The target returned invalid encrypted-backup framing.',
         )
       }
+
       return {
         body: response.body,
         receipt: {
@@ -394,6 +437,7 @@ export async function enrollProfile(flags: TargetFlags, token: string) {
       'auth login requires --url and a Management Credential from Settings → CLI access.',
     )
   }
+
   const origin = canonicalOrigin(flags.url, flags['allow-insecure-http'] === true)
   const status = await publicStatus(origin)
   const parsed = profileSchema.safeParse({
@@ -402,35 +446,42 @@ export async function enrollProfile(flags: TargetFlags, token: string) {
     token,
     allowInsecureHttp: flags['allow-insecure-http'] === true,
   })
+
   if (!parsed.success) {
     throw new OperationError(
       'UNAUTHORIZED',
       'Enter a Management Credential from Settings → CLI access.',
     )
   }
+
   const result = await authenticatedRequest(parsed.data, 'owner')
   const summary = ownerSummarySchema.safeParse(result)
+
   if (!summary.success || summary.data.installationId !== status.installationId) {
     throw new OperationError(
       'TARGET_INVALID',
       'Target owner authority does not match its installation status.',
     )
   }
+
   const directory = await privateDirectory(flags['cli-dir'], true)
   const path = join(directory, `${profileName(flags.profile)}.json`)
   const [fileError, file] = await tryCatch(() => open(path, 'wx', 0o600))
+
   if (fileError) {
     throw new OperationError(
       'PROFILE_EXISTS',
       'The profile already exists or cannot be created. Use auth logout before replacing it.',
     )
   }
+
   try {
     await file.writeFile(`${JSON.stringify(parsed.data)}\n`)
     await file.sync()
   } finally {
     await file.close()
   }
+
   return {
     enrolled: true,
     profile: profileName(flags.profile),
@@ -445,12 +496,14 @@ export async function logoutProfile(flags: TargetFlags) {
     await authenticatedRequest(saved, `credentials/${saved.token.slice(10, 42)}/revoke`, 'POST')
   })
   await unlink(saved.path)
+
   if (error) {
     throw new OperationError(
       'REVOCATION_UNCONFIRMED',
       'Local credential erased; remote revocation is unconfirmed. Revoke it in Settings → CLI access when the target is available.',
     )
   }
+
   return { loggedOut: true, remoteRevoked: true }
 }
 function unreachable() {
@@ -462,12 +515,15 @@ function unreachable() {
 
 async function checkedProfile(flags: TargetFlags) {
   const saved = await readProfile(flags)
+
   if (flags.url && canonicalOrigin(flags.url, saved.allowInsecureHttp) !== saved.origin) {
     throw new OperationError(
       'TARGET_MISMATCH',
       'A saved credential cannot be sent to a different origin. Enroll a separate profile for that target.',
     )
   }
+
   canonicalOrigin(saved.origin, saved.allowInsecureHttp)
+
   return saved
 }

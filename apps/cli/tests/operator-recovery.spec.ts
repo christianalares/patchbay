@@ -64,6 +64,7 @@ async function deliverProof(
   expect(code).toMatch(new RegExp(`^pb_operator_${command}_[A-Za-z0-9_-]{43}$`))
   expect((await stat(path)).mode & 0o777).toBe(0o600)
   expect(result.stdout + result.stderr).not.toContain(code)
+
   return code
 }
 
@@ -108,10 +109,13 @@ async function recoveryCallback(
   const { url } = githubAuthorizationSchema.parse(JSON.parse(publicBody))
   const authorized = await github.authorize(new URL(url))
   const callback = authorized.headers.get('location')
+
   if (!callback) {
     throw new Error('Expected a GitHub authorization redirect.')
   }
+
   expect(callback).not.toContain(code)
+
   return callback
 }
 
@@ -133,6 +137,7 @@ async function confirmInBrowser(page: Page) {
   await expect(page).toHaveURL(/\/workspaces\/[0-9a-f-]{36}$/)
   await expect(page.getByRole('heading', { name: 'Personal Workspace' })).toBeVisible()
   await expect(page.getByText('Installation Operator', { exact: true })).toBeVisible()
+
   return page.url()
 }
 
@@ -144,6 +149,7 @@ async function createWorkspace(page: Page, origin: string, name: string) {
   expect(response.status()).toBe(201)
   const created: unknown = await response.json()
   const { id } = workspaceIdSchema.parse(created)
+
   return {
     id,
     kind: 'shared',
@@ -576,9 +582,11 @@ test('recovery checks private installation data, purpose, delivery, replacement 
     const delivered = terminal.stdout.match(/pb_operator_recover_[A-Za-z0-9_-]{43}/g)
     expect(delivered).toHaveLength(1)
     const next = delivered?.[0]
+
     if (!next) {
       throw new Error('Expected a private recovery code in the terminal.')
     }
+
     expect(terminal.stderr).not.toContain(next)
     expect(terminal.stdout).toContain('Private recovery code (shown once)')
     expect(terminal.stdout).toContain(new Date(now + lifetime).toISOString())

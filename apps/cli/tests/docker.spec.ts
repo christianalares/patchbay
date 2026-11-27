@@ -41,11 +41,14 @@ async function availablePort() {
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   const address = server.address()
+
   if (!address || typeof address === 'string') {
     throw new Error('Expected TCP port')
   }
+
   server.close()
   await once(server, 'close')
+
   return address.port
 }
 
@@ -81,6 +84,7 @@ async function rpc(
         .map((line) => line.slice(5))
         .join('\n')
     : text
+
   return JSON.parse(payload)
 }
 
@@ -127,6 +131,7 @@ test('Docker Compose preserves credentials and consumer authority across restart
 
   const docker = async (...args: string[]) => {
     const result = await command('docker', args)
+
     return result.stdout
   }
 
@@ -146,6 +151,7 @@ test('Docker Compose preserves credentials and consumer authority across restart
       input,
       env,
     )
+
     return result.stdout
   }
   const startApplication = async (recreate = false) => {
@@ -169,6 +175,7 @@ test('Docker Compose preserves credentials and consumer authority across restart
       input,
       { ...process.env, NODE_EXTRA_CA_CERTS: proxy.certPath },
     )
+
     return JSON.parse(result.stdout)
   }
 
@@ -222,6 +229,7 @@ test('Docker Compose preserves credentials and consumer authority across restart
     await startApplication()
     const status = async () => {
       const response = await fetch(`${origin}/api/installation/status`)
+
       return response.json()
     }
     const original = await status()
@@ -356,9 +364,11 @@ test('Docker Compose preserves credentials and consumer authority across restart
       .poll(
         async () => {
           const [statusError, currentStatus] = await tryCatch(status)
+
           if (statusError) {
             return null
           }
+
           return currentStatus
         },
         { timeout: 30_000 },
@@ -405,6 +415,7 @@ test('Docker Compose preserves credentials and consumer authority across restart
         '-e',
         "fetch('http://127.0.0.1:8080/evidence').then(r=>r.text()).then(console.log)",
       )
+
       return JSON.parse(value)
     }
     const completedCalls = await evidence()
@@ -489,9 +500,11 @@ test('Docker Compose preserves credentials and consumer authority across restart
     stalled.destroy()
     cancellation.abort()
     const [heldError] = await held
+
     if (heldError && heldError.name !== 'AbortError') {
       throw heldError
     }
+
     const exitCode = await docker('inspect', '--format', '{{.State.ExitCode}}', replacement)
     expect(exitCode).toBe('0')
 

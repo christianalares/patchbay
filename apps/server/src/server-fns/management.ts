@@ -10,6 +10,7 @@ import { result } from './result'
 export const list = createServerFn({ method: 'GET' }).handler(({ context }) => {
   return result(async () => {
     const authority = await context.ownerAuth.authorize(getRequest().headers)
+
     return context.installation.management.list(authority)
   })
 })
@@ -19,6 +20,7 @@ export const create = createServerFn({ method: 'POST' })
     return result(async () => {
       context.ownerAuth.assertBrowserMutation(getRequest().headers)
       const authority = await context.ownerAuth.authorize(getRequest().headers)
+
       return context.installation.management.create(authority, data, context.peer)
     })
   })
@@ -28,6 +30,7 @@ export const revoke = createServerFn({ method: 'POST' })
     return result(async () => {
       context.ownerAuth.assertBrowserMutation(getRequest().headers)
       const authority = await context.ownerAuth.authorize(getRequest().headers, true)
+
       return context.installation.management.revoke(authority, data)
     })
   })
@@ -37,6 +40,7 @@ export const changeOwner = createServerFn({ method: 'POST' })
     return result(async () => {
       context.ownerAuth.assertBrowserMutation(getRequest().headers)
       const authority = await context.ownerAuth.authorize(getRequest().headers, true)
+
       return context.installation.owner.change(authority, data, context.peer)
     })
   })
@@ -44,6 +48,7 @@ export const logoutAll = createServerFn({ method: 'POST' }).handler(({ context }
   return result(async () => {
     context.ownerAuth.assertBrowserMutation(getRequest().headers)
     const authority = await context.ownerAuth.authorize(getRequest().headers, true)
+
     return context.installation.owner.logoutAll(authority)
   })
 })

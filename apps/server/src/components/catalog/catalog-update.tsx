@@ -59,6 +59,7 @@ export function CatalogUpdate({
   const preferred =
     candidates.find((candidate) => {
       const selection = JSON.parse(candidate.value)
+
       return selection.origin === pin?.origin && selection.providerId === pin?.providerId
     }) ?? candidates[0]
   const held = attemptQuery.data
@@ -75,6 +76,7 @@ export function CatalogUpdate({
     apply.error ??
     cancel.error ??
     (oauthAttemptId ? oauthPreview.error : null)
+
   return (
     <PageContent>
       <PageHeader>

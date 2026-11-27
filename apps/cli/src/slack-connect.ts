@@ -37,8 +37,10 @@ export async function slackConnect(args: string[]) {
         'A helper handoff cannot override local configuration.',
       )
     }
+
     const link = new URL(values['handoff-url'])
     const config = await readSlackHelper()
+
     if (
       link.protocol !== 'patchbay-slack:' ||
       link.hostname !== 'connect' ||
@@ -57,26 +59,31 @@ export async function slackConnect(args: string[]) {
         'The Slack helper is not configured for this Patchbay installation.',
       )
     }
+
     target = config.origin
     pinnedInstallation = config.installationId
     executable = config.executable
     browser = config.browser
     connectionId = link.searchParams.get('id') ?? undefined
   }
+
   if (!target) {
     throw new OperationError('INPUT_INVALID', 'Use slack connect --url HTTPS_PATCHBAY_ORIGIN.')
   }
+
   const origin = slackTarget(target)
   if (connectionId) {
     slackLoginApproveSchema.shape.id.parse(connectionId)
   }
   const installation = await slackInstallation(origin)
+
   if (pinnedInstallation && pinnedInstallation !== installation.installationId) {
     throw new OperationError(
       'TARGET_MISMATCH',
       'Patchbay installation identity changed. Install the local helper again for the intended installation.',
     )
   }
+
   const attemptId = randomUUID()
   const proof = randomBytes(32).toString('base64url')
   const challenge = createHash('sha256').update(proof).digest('base64url')
@@ -94,12 +101,14 @@ export async function slackConnect(args: string[]) {
   deadline.unref()
   async function request(input: object, cleanup = false) {
     const current = await slackInstallation(origin)
+
     if (current.installationId !== installation.installationId) {
       throw new OperationError(
         'TARGET_MISMATCH',
         'Patchbay installation identity changed; no Slack session was sent.',
       )
     }
+
     const response = await fetch(`${origin}/api/slack-login/client`, {
       method: 'POST',
       redirect: 'error',
@@ -110,6 +119,7 @@ export async function slackConnect(args: string[]) {
         : AbortSignal.any([abort.signal, AbortSignal.timeout(40_000)]),
     })
     const body = await boundedJson(response)
+
     return slackLoginStatusSchema.parse(body)
   }
   process.stdout.write(`${JSON.stringify({ authorizationUrl: authorizationUrl.href })}\n`)
@@ -133,44 +143,51 @@ export async function slackConnect(args: string[]) {
   try {
     while (!abort.signal.aborted) {
       const status = await request({ action: 'poll' })
+
       if (status.state === 'pending' && launched) {
         throw new OperationError(
           'SLACK_LOGIN_FAILED',
           'The Slack setup attempt is no longer available. Check Connections in Patchbay before starting again.',
         )
       }
+
       if (status.state === 'connected') {
         completed = true
         process.stdout.write(
           `${JSON.stringify({ connected: true, connectionId: status.connectionId })}\n`,
         )
+
         return
       }
+
       if (['failed', 'cancelled'].includes(status.state)) {
         throw new OperationError(
           'SLACK_LOGIN_FAILED',
           'Slack sign-in was cancelled or failed. Start again from Patchbay.',
         )
       }
+
       if (status.state === 'signing-in' && !launched) {
         launched = true
         const loginAbort = new AbortController()
         let settled = false
-        const login = tryCatch(() =>
-          runSlackLogin({
+        const login = tryCatch(() => {
+          return runSlackLogin({
             ...(executable ? { executable } : {}),
             ...(browser ? { browser } : {}),
             signal: AbortSignal.any([abort.signal, loginAbort.signal]),
             quiet: true,
-          }),
-        ).then((result) => {
+          })
+        }).then((result) => {
           settled = true
+
           return result
         })
         try {
           while (!settled) {
             await delay(750, undefined, { signal: abort.signal })
             const waiting = await request({ action: 'poll' })
+
             if (waiting.state !== 'signing-in') {
               throw new OperationError(
                 'SLACK_LOGIN_FAILED',
@@ -179,6 +196,7 @@ export async function slackConnect(args: string[]) {
             }
           }
           const [loginError] = await login
+
           if (loginError) {
             throw loginError
           }
@@ -212,19 +230,22 @@ export async function slackConnect(args: string[]) {
         const selected = store.profiles.find(
           (profile) => profile.profile === status.selection?.profile,
         )
+
         if (!selected || store.revision !== status.selection.sourceRevision) {
           throw new OperationError(
             'SLACK_SELECTION_CHANGED',
             'Slack profiles changed during setup. Start again and choose the intended workspace.',
           )
         }
+
         uploaded = true
-        const [error] = await tryCatch(() =>
-          request({ action: 'complete', session: selected.session }),
-        )
+        const [error] = await tryCatch(() => {
+          return request({ action: 'complete', session: selected.session })
+        })
         if (error) {
           // Observe an ambiguous completion once; never repeat the upload.
           const observed = await request({ action: 'poll' })
+
           if (observed.state !== 'connected' && observed.state !== 'completing') {
             throw error
           }
@@ -232,6 +253,7 @@ export async function slackConnect(args: string[]) {
       }
       await delay(750, undefined, { signal: abort.signal })
     }
+
     throw new OperationError(
       'SLACK_LOGIN_FAILED',
       'Slack sign-in timed out or was interrupted. Start again from Patchbay.',

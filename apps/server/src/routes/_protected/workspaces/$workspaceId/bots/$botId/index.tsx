@@ -14,10 +14,13 @@ export const Route = createFileRoute('/_protected/workspaces/$workspaceId/bots/$
 function Screen() {
   const { botId } = Route.useParams()
   const { personalId, selectedWorkspace } = Route.useRouteContext()
+
   if (selectedWorkspace.kind === 'shared' && selectedWorkspace.role === 'member') {
     return <p role="alert">Workspace Owners and Admins manage Shared Bots.</p>
   }
+
   const scope = { personalId, workspaceId: selectedWorkspace.id }
+
   return (
     <BotDetails key={`${personalId}:${scope.workspaceId}:${botId}`} scope={scope} botId={botId} />
   )

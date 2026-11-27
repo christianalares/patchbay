@@ -29,6 +29,7 @@ export function ToolClassificationForm({
     validators: { onSubmit: validator },
     onSubmit: ({ value }) => onSubmit(value),
   })
+
   return (
     <form
       id={id}

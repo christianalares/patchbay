@@ -20,6 +20,7 @@ export function validateTarget(
   hasCredential: boolean,
 ) {
   const url = new URL(settings.endpoint)
+
   if (
     !['http:', 'https:'].includes(url.protocol) ||
     url.username ||
@@ -40,6 +41,7 @@ export function validateTarget(
     if (authority !== url.host) {
       throw targetDenied()
     }
+
     assertAddress(hostname, settings.network)
   }
 
@@ -78,6 +80,7 @@ export function createTargetFetch(
 ): FetchLike {
   const base = validateTarget(settings, settings.credential.type !== 'none')
   const target = operation?.url ?? base
+
   if (
     operation &&
     (target.origin !== base.origin ||
@@ -90,10 +93,12 @@ export function createTargetFetch(
   ) {
     throw targetDenied()
   }
+
   const budget: DiscoveryBudget = discoveryBudget ?? {
     wireBytes: 0,
     decodedBytes: 0,
   }
+
   return async (input, init) => {
     if (
       String(input) !== target.href ||
@@ -121,6 +126,7 @@ export function createTargetFetch(
     }
 
     const pinned = addresses[0]
+
     if (!pinned) {
       throw targetDenied()
     }
@@ -155,6 +161,7 @@ export function createTargetFetch(
         }
       })
     }
+
     return handoff ? handoff(start, init) : start()
   }
 }
@@ -176,6 +183,7 @@ export async function resolveAddresses(hostname: string, signal: AbortSignal) {
       }),
       cancelled,
     ])
+
     return addresses
   } finally {
     signal.removeEventListener('abort', abort)
@@ -189,9 +197,11 @@ export async function assertTargetResolvable(settings: ConnectionSettings, signa
     ? [{ address: hostname }]
     : await resolveAddresses(hostname, signal)
   signal.throwIfAborted()
+
   if (addresses.length === 0) {
     throw targetDenied()
   }
+
   for (const address of addresses) {
     assertAddress(address.address, settings.network)
   }

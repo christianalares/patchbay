@@ -22,12 +22,14 @@ export async function activityCommand(args: string[]) {
       json: { type: 'boolean' },
     },
   })
+
   if (operation !== 'list') {
     throw new OperationError(
       'COMMAND_INVALID',
       'Use activity list with authenticated management and optional Activity filters. Run --help for supported options.',
     )
   }
+
   const parsed = activityListSchema.safeParse({
     groupId: values['group-id'],
     authorizationId: values['authorization-id'],
@@ -40,12 +42,14 @@ export async function activityCommand(args: string[]) {
     limit: values.limit,
     cursor: values.cursor,
   })
+
   if (!parsed.success) {
     throw new OperationError(
       'INPUT_INVALID',
       'Use valid Activity IDs/outcomes, UTC ISO times (--from/--to), a start at or before the end, and --limit 1–100. Keep filters unchanged with --cursor.',
     )
   }
+
   const params = new URLSearchParams()
   for (const [key, value] of Object.entries(parsed.data)) {
     if (value !== undefined) {
@@ -55,16 +59,20 @@ export async function activityCommand(args: string[]) {
   const client = await managementClient(values)
   const result = await client.request(`activity?${params}`)
   const page = activityPageSchema.safeParse(result)
+
   if (!page.success) {
     throw new OperationError(
       'TARGET_INVALID',
       'Target returned invalid Activity metadata. Check the server version.',
     )
   }
+
   if (values.json) {
     process.stdout.write(`${JSON.stringify(page.data)}\n`)
+
     return
   }
+
   for (const item of page.data.items) {
     process.stdout.write(
       `${new Date(item.startedAt).toISOString()} ${item.outcome} ${item.durationMs}ms\n  Group ${JSON.stringify(item.groupName)} (${item.groupId}); client ${JSON.stringify(item.clientLabel)} (${item.authorizationId})\n  IP ${JSON.stringify(item.clientIpAddress)}; User-Agent ${JSON.stringify(item.clientUserAgent)}\n  Connection ${JSON.stringify(item.connectionName)} (${item.connectionId}); tool ${JSON.stringify(item.toolName)} (${item.toolId})\n  Correlation ${item.id}${item.code ? `; ${item.code}` : ''}${item.mayHaveExecuted ? '; may have executed — inspect provider state before retrying' : ''}\n`,

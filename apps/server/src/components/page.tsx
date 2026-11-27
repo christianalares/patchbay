@@ -14,6 +14,7 @@ export function PageTitle(props: ComponentProps<'h1'>) {
   useEffect(() => {
     ref.current?.focus()
   }, [])
+
   return (
     <h1
       ref={ref}

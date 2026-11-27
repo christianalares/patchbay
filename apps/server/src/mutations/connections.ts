@@ -32,12 +32,12 @@ export function connectSlack() {
   return mutationOptions({
     ...connectionMutationDefaults,
     mutationFn: (input: typeof slackCliSelectionSchema._input) => {
-      return connectionResult(() =>
-        serverFns.connections.connectSlack({
+      return connectionResult(() => {
+        return serverFns.connections.connectSlack({
           data: input,
           headers: requestHeaders,
-        }),
-      )
+        })
+      })
     },
   })
 }
@@ -46,6 +46,7 @@ async function connectionResult<T>(
   request: () => Promise<Parameters<typeof unwrapOwnerResult<T>>[0]>,
 ) {
   const result = await request()
+
   return unwrapOwnerResult(result)
 }
 
@@ -80,12 +81,12 @@ export function confirmRestoreReview(scope: ConnectionWorkspace) {
   return mutationOptions({
     ...connectionMutations(scope),
     mutationFn: (input: typeof restoreWorkspaceConnectionReviewSchema._input) => {
-      return connectionResult(() =>
-        serverFns.connections.confirmRestoreReview({
+      return connectionResult(() => {
+        return serverFns.connections.confirmRestoreReview({
           data: { scope, input },
           headers: requestHeaders,
-        }),
-      )
+        })
+      })
     },
   })
 }
@@ -139,6 +140,7 @@ export function importOpenapi() {
       )
       const [parseError, body] = await tryCatch((): Promise<unknown> => response.json())
       const failure = failureSchema.safeParse(body)
+
       if (!response.ok || parseError) {
         throw new OwnerRequestError(
           failure.success ? failure.data.error.code : 'OPERATION_FAILED',
@@ -147,13 +149,16 @@ export function importOpenapi() {
             : 'Import could not be confirmed. Inspect the Connection before retrying.',
         )
       }
+
       const parsed = openapiImportReceiptSchema.safeParse(body)
+
       if (!parsed.success) {
         throw new OwnerRequestError(
           'OPERATION_FAILED',
           'Import could not be confirmed. Inspect the Connection before retrying.',
         )
       }
+
       return parsed.data
     },
   })
@@ -177,12 +182,12 @@ export function addScope() {
   return mutationOptions({
     ...connectionMutationDefaults,
     mutationFn: (input: typeof connectionScopeAddSchema._input) => {
-      return connectionResult(() =>
-        serverFns.connections.addScope({
+      return connectionResult(() => {
+        return serverFns.connections.addScope({
           data: input,
           headers: requestHeaders,
-        }),
-      )
+        })
+      })
     },
   })
 }
@@ -191,12 +196,12 @@ export function removeScope() {
   return mutationOptions({
     ...connectionMutationDefaults,
     mutationFn: (input: typeof connectionScopeRemoveSchema._input) => {
-      return connectionResult(() =>
-        serverFns.connections.removeScope({
+      return connectionResult(() => {
+        return serverFns.connections.removeScope({
           data: input,
           headers: requestHeaders,
-        }),
-      )
+        })
+      })
     },
   })
 }
@@ -205,12 +210,12 @@ export function replaceScope(scope?: ConnectionWorkspace) {
   return mutationOptions({
     ...connectionMutations(scope),
     mutationFn: (input: typeof connectionScopeReplaceSchema._input) => {
-      return connectionResult(() =>
-        serverFns.connections.replaceScope({
+      return connectionResult(() => {
+        return serverFns.connections.replaceScope({
           data: { scope, input },
           headers: requestHeaders,
-        }),
-      )
+        })
+      })
     },
   })
 }
@@ -219,12 +224,12 @@ export function consolidate() {
   return mutationOptions({
     ...connectionMutationDefaults,
     mutationFn: (input: typeof connectionConsolidateSchema._input) => {
-      return connectionResult(() =>
-        serverFns.connections.consolidate({
+      return connectionResult(() => {
+        return serverFns.connections.consolidate({
           data: input,
           headers: requestHeaders,
-        }),
-      )
+        })
+      })
     },
   })
 }
@@ -233,12 +238,12 @@ export function saveSlackApp() {
   return mutationOptions({
     ...connectionMutationDefaults,
     mutationFn: (input: typeof slackAppRegistrationWriteSchema._input) => {
-      return connectionResult(() =>
-        serverFns.connections.saveSlackApp({
+      return connectionResult(() => {
+        return serverFns.connections.saveSlackApp({
           data: input,
           headers: requestHeaders,
-        }),
-      )
+        })
+      })
     },
   })
 }

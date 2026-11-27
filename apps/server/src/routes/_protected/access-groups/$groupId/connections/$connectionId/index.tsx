@@ -5,6 +5,7 @@ export const Route = createFileRoute(
 )({ component: Screen })
 function Screen() {
   const { groupId, connectionId } = Route.useParams()
+
   return (
     <div className="space-y-6">
       <Link

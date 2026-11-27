@@ -23,6 +23,7 @@ export function SlackLocalLogin({
     ...queryOptions.slackLogin.status(attemptId),
     refetchInterval: (query) => {
       const state = query.state.data?.state
+
       return query.state.error || (state && ['connected', 'failed', 'cancelled'].includes(state))
         ? false
         : 1000
@@ -44,12 +45,14 @@ export function SlackLocalLogin({
           })
         }
       })
+
       return () => {
         mounted = false
       }
     }
   }, [data?.state, data?.connectionId, navigate, queryClient])
   const approved = !!data && data.state !== 'pending'
+
   return (
     <PageContent>
       <PageHeader>
@@ -67,14 +70,14 @@ export function SlackLocalLogin({
           </p>
           <Button
             disabled={approve.isPending || (!!id && !connection.data)}
-            onClick={() =>
-              approve.mutate({
+            onClick={() => {
+              return approve.mutate({
                 attemptId,
                 challenge,
                 name: connection.data?.name ?? 'Slack',
                 ...(id && connection.data ? { id, revision: connection.data.revision } : {}),
               })
-            }
+            }}
           >
             {approve.isPending ? 'Starting…' : 'Continue to Slack'}
           </Button>

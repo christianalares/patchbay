@@ -24,6 +24,7 @@ async function targetFixture(port: number, status: unknown) {
   })
   server.listen(port, '127.0.0.1')
   await once(server, 'listening')
+
   return {
     observations,
     async close() {

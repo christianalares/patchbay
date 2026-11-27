@@ -9,6 +9,7 @@ export function registrations() {
     retry: false,
     queryFn: async () => {
       const result = await serverFns.consumer.registrations()
+
       return unwrapOwnerResult(result)
     },
   })
@@ -24,6 +25,7 @@ export function personalAuthorizations(personalId: string) {
         data: { id: personalId },
         signal,
       })
+
       return unwrapRequestResult(result)
     },
   })

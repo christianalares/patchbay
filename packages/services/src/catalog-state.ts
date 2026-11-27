@@ -81,6 +81,7 @@ export function catalogCandidate(
       : selection.origin === 'bundled'
         ? state.bundled
         : remote?.[1].providers
+
   return {
     remote,
     provider: providers ? catalogEntry(providers, selection.providerId) : undefined,

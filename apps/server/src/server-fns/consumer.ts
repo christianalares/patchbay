@@ -14,6 +14,7 @@ import { result } from './result'
 export const registrations = createServerFn({ method: 'GET' }).handler(({ context }) => {
   return result(async () => {
     const authority = await context.ownerAuth.authorize(getRequest().headers)
+
     return context.installation.consumer.registrations(authority)
   })
 })
@@ -23,15 +24,18 @@ export const removeRegistration = createServerFn({ method: 'POST' })
     return result(async () => {
       context.ownerAuth.assertBrowserMutation(getRequest().headers)
       const authority = await context.ownerAuth.authorize(getRequest().headers)
+
       return context.installation.consumer.removeRegistration(authority, data)
     })
   })
 
 function userClients(context: Register['server']['requestContext']) {
   const { collaborativeAuth, installation } = context
+
   if (!collaborativeAuth || !installation.userClients) {
     throw new OperationError('UNAUTHORIZED', 'Sign in to a collaborative installation.')
   }
+
   return { clients: installation.userClients, identity: collaborativeAuth }
 }
 
@@ -41,6 +45,7 @@ export const personalAuthorizations = createServerFn({ method: 'GET' })
     return result(async () => {
       const { clients, identity } = userClients(context)
       const authority = await identity.clientAuthority(getRequest().headers)
+
       return clients.authorizations(authority, data)
     })
   })
@@ -53,6 +58,7 @@ export const setClientWorkspaceAccess = createServerFn({ method: 'POST' })
       assertCollaborativeMutation(headers, context.origin)
       const { clients, identity } = userClients(context)
       const authority = await identity.clientAuthority(headers)
+
       return clients.setWorkspaceAccess(authority, data)
     })
   })
@@ -65,6 +71,7 @@ export const revokePersonalAuthorization = createServerFn({ method: 'POST' })
       assertCollaborativeMutation(headers, context.origin)
       const { clients, identity } = userClients(context)
       const authority = await identity.clientAuthority(headers)
+
       return clients.revokeAuthorization(authority, data)
     })
   })

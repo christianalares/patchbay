@@ -8,5 +8,6 @@ export const Route = createFileRoute('/_protected/connections/$connectionId/toke
 function Screen() {
   const { connectionId } = Route.useParams()
   const search = Route.useSearch()
+
   return <ConnectionEditPage id={connectionId} view="token" operationKey={search.operation ?? ''} />
 }

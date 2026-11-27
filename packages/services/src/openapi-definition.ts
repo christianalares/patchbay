@@ -22,15 +22,18 @@ export function jsonMedia(media: string) {
 }
 function logicalOutputSchema(responses: { status: string; media: string; schema: unknown }[]) {
   let alternatives = responses
-    .filter(
-      (response) =>
+    .filter((response) => {
+      return (
         (response.status.startsWith('2') || response.status === 'default') &&
-        jsonMedia(response.media),
-    )
+        jsonMedia(response.media)
+      )
+    })
     .map((response) => response.schema)
+
   if (alternatives.length === 0) {
     return undefined
   }
+
   while (alternatives.length > 16) {
     const grouped: unknown[] = []
     for (let index = 0; index < alternatives.length; index += 16) {
@@ -38,6 +41,7 @@ function logicalOutputSchema(responses: { status: string; media: string; schema:
     }
     alternatives = grouped
   }
+
   return alternatives.length === 1 && record(alternatives[0])
     ? alternatives[0]
     : { anyOf: alternatives }
@@ -77,6 +81,7 @@ export async function compileOpenapi(text: string, setup: unknown) {
       if (!record(server) || typeof server.url !== 'string') {
         return false
       }
+
       const resolved = server.url.replace(/\{([^{}]+)\}/g, (_match, key: string) => {
         const variable = record(server.variables) ? server.variables[key] : undefined
         if (
@@ -87,8 +92,10 @@ export async function compileOpenapi(text: string, setup: unknown) {
         ) {
           fail('Resolve fixed server variables at setup.')
         }
+
         return variable.default
       })
+
       return (
         !/[{}]/.test(resolved) &&
         resolved.replace(/\/$/, '') === String(setup.endpoint).replace(/\/$/, '')
@@ -116,16 +123,19 @@ export async function compileOpenapi(text: string, setup: unknown) {
     if (!record(resolved)) {
       fail('Invalid OpenAPI object.')
     }
+
     return resolved
   }
   function parameters(value: unknown) {
     if (value === undefined) {
       return []
     }
+
     if (!Array.isArray(value)) {
       fail('Parameters must be an array.')
     }
     const seen = new Set<string>()
+
     return value.map((item) => {
       const parameter = reference(item, 'parameters')
       if (
@@ -142,6 +152,7 @@ export async function compileOpenapi(text: string, setup: unknown) {
         fail('Duplicate effective parameter identity.')
       }
       seen.add(key)
+
       return { key, parameter }
     })
   }
@@ -181,6 +192,7 @@ export async function compileOpenapi(text: string, setup: unknown) {
         }
         continue
       }
+
       const name = JSON.stringify(['openapi', method.toUpperCase(), path])
       if (!record(rawOperation)) {
         fail('Invalid operation object.')
@@ -233,7 +245,9 @@ export async function compileOpenapi(text: string, setup: unknown) {
           if (!record(branch)) {
             return false
           }
+
           const names = Object.keys(branch)
+
           return selectedScheme === ''
             ? names.length === 0
             : names.length === 1 && names[0] === selectedScheme
@@ -418,6 +432,7 @@ export async function compileOpenapi(text: string, setup: unknown) {
           if (response.links !== undefined) {
             fail('Executable response links are unsupported.')
           }
+
           if (
             status === '204' &&
             (response.content === undefined ||
@@ -426,6 +441,7 @@ export async function compileOpenapi(text: string, setup: unknown) {
             responses.push({ status, media: '', schema: true })
             continue
           }
+
           if (!record(response.content) || Object.keys(response.content).length === 0) {
             fail('Declare supported response content.')
           }
@@ -441,6 +457,7 @@ export async function compileOpenapi(text: string, setup: unknown) {
           }
         }
         const outputSchema = logicalOutputSchema(responses)
+
         return {
           ...(outputSchema === undefined ? {} : { outputSchema }),
           name,
@@ -477,5 +494,6 @@ export async function compileOpenapi(text: string, setup: unknown) {
   if (tools.length === 0) {
     fail('No operations in description.')
   }
+
   return tools
 }

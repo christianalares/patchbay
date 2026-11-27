@@ -4,6 +4,7 @@ import { ToolReview } from '../../../../../components/tool-policies/tool-review'
 export const Route = createFileRoute('/_protected/connections/$connectionId/tools/$toolId')({
   validateSearch: (search: Record<string, unknown>) => {
     const groupId = z.uuid().safeParse(search.groupId)
+
     return { groupId: groupId.success ? groupId.data : undefined }
   },
   component: Screen,
@@ -11,5 +12,6 @@ export const Route = createFileRoute('/_protected/connections/$connectionId/tool
 function Screen() {
   const { connectionId, toolId } = Route.useParams()
   const { groupId } = Route.useSearch()
+
   return <ToolReview connectionId={connectionId} toolId={toolId} groupId={groupId} />
 }

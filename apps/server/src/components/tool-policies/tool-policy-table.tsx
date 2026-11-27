@@ -28,6 +28,7 @@ export function ToolPolicyTable({
   onRuleChange: (tools: PolicyTool[], patch: { selected?: boolean; blocked?: boolean }) => void
 }) {
   const selectedRows = visible.filter((tool) => rows.includes(tool.id))
+
   return (
     <div className="overflow-hidden rounded-xl border bg-card">
       <Table aria-label="Tool permissions" className="[&_th]:px-3 [&_td]:px-3 [&_td]:py-3">
@@ -41,9 +42,9 @@ export function ToolPolicyTable({
                 indeterminate={
                   selectedRows.length > 0 && selectedRows.length < Math.min(50, visible.length)
                 }
-                onCheckedChange={(checked) =>
-                  onRowsChange(checked ? visible.slice(0, 50).map((tool) => tool.id) : [])
-                }
+                onCheckedChange={(checked) => {
+                  return onRowsChange(checked ? visible.slice(0, 50).map((tool) => tool.id) : [])
+                }}
               />
             </TableHead>
             <TableHead>Tool</TableHead>
@@ -63,6 +64,7 @@ export function ToolPolicyTable({
             const original = baseline.tools.find((item) => item.id === tool.id)
             const selected = change?.selected ?? original?.selection?.state === 'current'
             const blocked = change?.blocked ?? original?.blocked ?? false
+
             return (
               <TableRow key={tool.id} aria-label={tool.name}>
                 <TableCell>
@@ -70,11 +72,11 @@ export function ToolPolicyTable({
                     aria-label={`Select row ${tool.name}`}
                     checked={rows.includes(tool.id)}
                     disabled={pending || (rows.length >= 50 && !rows.includes(tool.id))}
-                    onCheckedChange={(checked) =>
-                      onRowsChange(
+                    onCheckedChange={(checked) => {
+                      return onRowsChange(
                         checked ? [...rows, tool.id] : rows.filter((id) => id !== tool.id),
                       )
-                    }
+                    }}
                   />
                 </TableCell>
                 <TableCell className="max-w-64 whitespace-normal">

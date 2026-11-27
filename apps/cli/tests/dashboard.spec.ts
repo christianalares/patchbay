@@ -24,6 +24,7 @@ test('Owner pages copy the advertised consumer resource when the dashboard uses 
     await page.context().addCookies(
       cookie.split('; ').map((pair) => {
         const at = pair.indexOf('=')
+
         return {
           name: pair.slice(0, at),
           value: pair.slice(at + 1),
@@ -70,6 +71,7 @@ test('a connection draft survives background failure and recovery without adopti
     await page.context().addCookies(
       app.cookie.split('; ').map((pair) => {
         const at = pair.indexOf('=')
+
         return {
           name: pair.slice(0, at),
           value: pair.slice(at + 1),
@@ -87,8 +89,10 @@ test('a connection draft survives background failure and recovery without adopti
         decodeURIComponent(route.request().url()).includes(connection.id)
       ) {
         failures++
+
         return route.abort('failed')
       }
+
       return route.continue()
     })
     await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
@@ -171,6 +175,7 @@ test('connection pages support direct links, reload and browser history without 
     await page.context().addCookies(
       app.cookie.split('; ').map((pair) => {
         const at = pair.indexOf('=')
+
         return {
           name: pair.slice(0, at),
           value: pair.slice(at + 1),
@@ -231,6 +236,7 @@ test('simplified dashboard adds an MCP header, retains failed input, and replace
     await page.context().addCookies(
       app.cookie.split('; ').map((pair) => {
         const at = pair.indexOf('=')
+
         return {
           name: pair.slice(0, at),
           value: pair.slice(at + 1),

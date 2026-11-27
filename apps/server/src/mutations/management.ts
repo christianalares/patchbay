@@ -13,6 +13,7 @@ export function create() {
         data: input,
         headers,
       })
+
       return unwrapOwnerResult(result)
     },
     onSuccess: async (_data, _input, _result, context) => {
@@ -28,6 +29,7 @@ export function revoke() {
         data: input,
         headers,
       })
+
       return unwrapOwnerResult(result)
     },
     onSuccess: async (_data, _input, _result, context) => {
@@ -43,6 +45,7 @@ export function changeOwner() {
         data: input,
         headers,
       })
+
       return unwrapOwnerResult(result)
     },
     onSuccess: (_data, _input, _result, context) => {
@@ -55,6 +58,7 @@ export function logoutAll() {
     gcTime: 0,
     mutationFn: async () => {
       const result = await serverFns.management.logoutAll({ headers })
+
       return unwrapOwnerResult(result)
     },
     onSuccess: (_data, _input, _result, context) => {

@@ -122,6 +122,7 @@ function exportCalls(calls: ActivityCall[]) {
 export function ActivityPrototype() {
   const [filters, setFilters] = useState(filterDefaults)
   const calls = filterActivity(filters)
+
   return (
     <>
       <PageHeading

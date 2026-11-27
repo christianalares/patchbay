@@ -29,6 +29,7 @@ async function issueInvitation(page: Page) {
   await page.getByRole('button', { name: 'Create invitation' }).click()
   const link = page.getByRole('textbox', { name: 'Invitation link' })
   await expect(link).toHaveValue(/\/invitations\/[0-9a-f-]{36}$/)
+
   return link.inputValue()
 }
 
@@ -44,6 +45,7 @@ async function chooseGrant(page: Page, name: string, mode: string) {
   await connection.check()
   const grant = page.getByRole('group', { name: `${name} access` })
   await grant.getByRole('radio', { name: mode, exact: true }).check()
+
   return grant
 }
 
@@ -151,10 +153,12 @@ test('an invitation can grant 51 observed tools in one submission', async ({
     const other = await app.connect(page, studio, 'Other MCP', 'other')
     const details = `${workspace}/connections/${shared.connectionId}`
     const names = Array.from({ length: 51 }, (_, index) => `studio-tool-${index + 1}`)
-    app.upstream.controls.tools = names.map((name) => ({
-      name,
-      inputSchema: { type: 'object' },
-    }))
+    app.upstream.controls.tools = names.map((name) => {
+      return {
+        name,
+        inputSchema: { type: 'object' },
+      }
+    })
     await refreshTools(page, details)
     await refreshTools(page, `${workspace}/connections/${other.connectionId}`)
     await page.goto(workspace)
@@ -225,10 +229,13 @@ test('a grantless invitation stays usable when the Connection picker cannot load
     let failures = 0
     const failConnections = (route: Route) => {
       const request = route.request()
+
       if (request.method() === 'GET' && new URL(request.url()).pathname === listPath) {
         failures++
+
         return route.abort('failed')
       }
+
       return route.continue()
     }
     await page.route('**/_serverFn/**', failConnections)

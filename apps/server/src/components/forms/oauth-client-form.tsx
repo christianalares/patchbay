@@ -24,6 +24,7 @@ export function OAuthClientForm({
     validators: { onSubmit: validator },
     onSubmit: ({ value }) => onSubmit(value),
   })
+
   return (
     <ClientOnly>
       <form

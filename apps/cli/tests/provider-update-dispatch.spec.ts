@@ -102,6 +102,7 @@ syncBuiltinESMExports();`,
         await expect
           .poll(async () => {
             const counterText = await readFile(counter, 'utf8')
+
             return Number(counterText)
           })
           .toBe(4)

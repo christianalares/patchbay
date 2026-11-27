@@ -17,6 +17,7 @@ export function ConnectionSearchForm({
     defaultValues: defaults,
     listeners: { onChange: ({ formApi }) => onChange(formApi.state.values) },
   })
+
   return (
     <form
       className="flex flex-wrap items-center justify-between gap-3"

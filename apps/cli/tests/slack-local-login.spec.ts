@@ -18,6 +18,7 @@ test('a local Slack login transfers only the workspace selected by its approving
       headers: { 'Content-Type': 'application/json', ...headers },
       body: JSON.stringify({ attemptId, proof, ...input }),
     })
+
     return { status: response.status, body: await response.json() }
   }
   try {
@@ -152,6 +153,7 @@ async function localAttempt(h: Awaited<ReturnType<typeof slackHarness>>, origin:
     challenge,
   })
   expect(approved.status, JSON.stringify(approved.body)).toBe(200)
+
   return {
     attemptId,
     async client(input: object) {
@@ -160,6 +162,7 @@ async function localAttempt(h: Awaited<ReturnType<typeof slackHarness>>, origin:
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ attemptId, proof, ...input }),
       })
+
       return { status: response.status, body: await response.json() }
     },
   }
@@ -451,6 +454,7 @@ test('cancelling Slack setup stops a waiting local login process', async ({ inst
       .poll(async () => {
         try {
           await access(marker)
+
           return true
         } catch {
           return false

@@ -42,10 +42,13 @@ export async function notionFixture() {
       headers: request.headers,
       body,
     })
+
     if (controls.loseResult) {
       response.destroy()
+
       return
     }
+
     const authorization = request.headers.authorization
     const label =
       authorization === `Bearer ${privateToken}`
@@ -138,9 +141,11 @@ export async function notionFixture() {
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   const address = server.address()
+
   if (!address || typeof address === 'string') {
     throw new Error('Missing fixture address')
   }
+
   return {
     endpoint: `http://127.0.0.1:${address.port}/v1`,
     requests,
@@ -166,6 +171,7 @@ export async function notionHarness(
       ...(input === undefined ? {} : { body: JSON.stringify(input) }),
     })
     const body = await response.json()
+
     return { status: response.status, body }
   }
   const catalog = await request('catalog')
@@ -184,9 +190,11 @@ export async function notionHarness(
   const rawDefinition: unknown = JSON.parse(forked.body.definitionJson)
   const definition = providerDefinitionSchema.parse(rawDefinition)
   const setup = definition.setups.find((entry) => entry.id === 'internal-rest')
+
   if (!setup || !('document' in setup.target)) {
     throw new Error('Missing released OpenAPI setup')
   }
+
   definition.setups = [setup]
   // Labelled test-only Owner fork: replace only the two destination URL fields.
   // All authored operations/authentication/request/response/guidance data is retained.
@@ -221,6 +229,7 @@ export async function notionHarness(
       confirmation: preview.body.confirmation,
     })
     expect(created.status, JSON.stringify(created.body)).toBe(200)
+
     return created.body
   }
   const work = await create('Notion Work', workToken)
@@ -245,6 +254,7 @@ export async function notionHarness(
   async function items() {
     const result = await rpc('patchbay.search')
     expect(result.result, JSON.stringify(result)).toBeDefined()
+
     return externalSearchItems(searchItems.parse(result.result.structuredContent.items))
   }
   async function item(connectionId: string, method: string, path: string) {
@@ -256,11 +266,14 @@ export async function notionHarness(
       )
     })
     expect(found).toBeDefined()
+
     if (!found) {
       throw new Error('Missing Notion operation')
     }
+
     return found
   }
+
   return {
     ...app,
     upstream,
@@ -319,6 +332,7 @@ export async function notionHarness(
         'PATCH',
       )
       expect(edited.status, JSON.stringify(edited.body)).toBe(200)
+
       return edited.body
     },
     async close() {

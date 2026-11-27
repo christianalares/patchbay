@@ -11,6 +11,7 @@ export function upstreamOAuthCallback(
     .update(JSON.stringify([issuer, appId]))
     .digest('hex')
   const workspacePath = workspaceId ? `/workspaces/${workspaceId}` : ''
+
   return `${origin}/api${workspacePath}/upstream/oauth/callback/${id}`
 }
 
@@ -146,6 +147,7 @@ export function compileOAuthGuidance(
     caveats,
     documentation: uniqueDocumentation,
   }
+
   return {
     ...result,
     prompt: [
@@ -173,9 +175,11 @@ function remainingOAuthSteps(
     id: 'patchbay:authorization',
     text: `Start Authorize / reconnect in your ${browser}. Review the intended unverified account and returned scopes, then explicitly confirm the newly staged grant.`,
   }
+
   if (state === 'connected') {
     return []
   }
+
   if (state === 'authorization-pending') {
     return [
       {
@@ -184,6 +188,7 @@ function remainingOAuthSteps(
       },
     ]
   }
+
   if (state === 'origin-repair') {
     return [
       {
@@ -197,6 +202,7 @@ function remainingOAuthSteps(
       authorize,
     ]
   }
+
   if (state === 'reconnect-required') {
     return [
       {
@@ -209,9 +215,11 @@ function remainingOAuthSteps(
       authorize,
     ]
   }
+
   if (mode === 'saved-setup') {
     return [authorize]
   }
+
   return [
     {
       id: 'patchbay:registration',

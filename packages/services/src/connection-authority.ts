@@ -45,9 +45,11 @@ export function requireWorkspaceConnection(
     .from(connection)
     .where(and(eq(connection.id, connectionId), eq(connection.workspaceId, workspaceId)))
     .get()
+
   if (!target) {
     throw new OperationError('CONNECTION_UNAVAILABLE', 'Connection not found in this Workspace.')
   }
+
   return target
 }
 
@@ -63,10 +65,13 @@ export function requireSharedConnectionManager(
       .from(workspace)
       .where(eq(workspace.id, authority.workspaceId))
       .get()
+
     if (shared?.organizationId) {
       requireWorkspaceConnection(db, authority.workspaceId, connectionId)
+
       return shared.organizationId
     }
   }
+
   throw new OperationError('WORKSPACE_UNAVAILABLE', 'Shared Workspace not found.')
 }

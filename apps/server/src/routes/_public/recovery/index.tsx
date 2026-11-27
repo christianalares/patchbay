@@ -13,6 +13,7 @@ export const Route = createFileRoute('/_public/recovery/')({
 function Recovery() {
   const { data: status } = useSuspenseQuery(queryOptions.installation.status())
   const { github } = Route.useSearch()
+
   if (status.mode === 'collaborative') {
     return (
       <OperatorProofPage
@@ -22,6 +23,7 @@ function Recovery() {
       />
     )
   }
+
   return <RecoveryHelp />
 }
 

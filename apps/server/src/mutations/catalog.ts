@@ -45,6 +45,7 @@ export function refresh() {
     ...defaults,
     mutationFn: async () => {
       const result = await serverFns.catalog.refresh({ headers })
+
       return unwrapOwnerResult(result)
     },
   })
@@ -57,6 +58,7 @@ export function sourcePreview() {
         headers,
         data: input,
       })
+
       return unwrapOwnerResult(result)
     },
   })
@@ -69,6 +71,7 @@ export function configure() {
         headers,
         data: input,
       })
+
       return unwrapOwnerResult(result)
     },
   })
@@ -81,6 +84,7 @@ export function createPreview(scope?: ConnectionWorkspace) {
         headers,
         data: { scope, input },
       })
+
       return unwrapOwnerResult(result)
     },
   })
@@ -93,6 +97,7 @@ export function guidance(scope?: ConnectionWorkspace) {
         headers,
         data: { scope, input },
       })
+
       return unwrapOwnerResult(result)
     },
   })
@@ -105,6 +110,7 @@ export function create(scope?: ConnectionWorkspace) {
         headers,
         data: { scope, input },
       })
+
       return unwrapOwnerResult(result)
     },
   })
@@ -114,6 +120,7 @@ export function fork() {
     ...defaults,
     mutationFn: async (input: typeof catalogForkSchema._input) => {
       const result = await serverFns.catalog.fork({ headers, data: input })
+
       return unwrapOwnerResult(result)
     },
   })
@@ -123,6 +130,7 @@ export function withdraw() {
     ...defaults,
     mutationFn: async (input: typeof catalogLocalWithdrawSchema._input) => {
       const result = await serverFns.catalog.withdraw({ headers, data: input })
+
       return unwrapOwnerResult(result)
     },
   })
@@ -140,17 +148,21 @@ export function importLocal() {
         body: input.document,
         signal: AbortSignal.timeout(35_000),
       })
+
       if (!response.ok) {
         const [error, body] = await tryCatch(() => response.json())
         const parsed = failureSchema.safeParse(body)
+
         if (!error && parsed.success) {
           throw authError(parsed.data.error)
         }
+
         throw new OwnerRequestError(
           'CATALOG_INCOMPATIBLE',
           'Definition import failed. Check strict JSON, the supported setup profile and current revision. Your input is retained.',
         )
       }
+
       return { imported: true }
     },
   })
@@ -163,16 +175,20 @@ async function updateRequest<T>(operation: string, input: unknown, schema: z.Zod
     body: JSON.stringify(input),
   })
   const [error, body] = await tryCatch((): Promise<unknown> => response.json())
+
   if (error || !response.ok) {
     const failure = failureSchema.safeParse(body)
+
     if (failure.success) {
       throw authError(failure.data.error)
     }
+
     throw new OwnerRequestError(
       'CONNECTION_UPDATE_CONFLICT',
       "The update could not be confirmed. Inspect the Connection's applied revision/digest before retrying. Your input is retained.",
     )
   }
+
   return schema.parse(body)
 }
 export function updatePreview() {
@@ -182,21 +198,24 @@ export function updatePreview() {
         headers,
         data: input,
       })
+
       return unwrapOwnerResult(response)
     },
   })
 }
 export function updatePrepare() {
   return mutationOptions({
-    mutationFn: (input: typeof catalogUpdatePrepareSchema._input) =>
-      updateRequest('prepare', input, catalogUpdatePrepareReceiptSchema),
+    mutationFn: (input: typeof catalogUpdatePrepareSchema._input) => {
+      return updateRequest('prepare', input, catalogUpdatePrepareReceiptSchema)
+    },
   })
 }
 export function updateApply() {
   return mutationOptions({
     ...defaults,
-    mutationFn: (input: typeof catalogUpdateApplySchema._input) =>
-      updateRequest('apply', input, catalogUpdateApplyReceiptSchema),
+    mutationFn: (input: typeof catalogUpdateApplySchema._input) => {
+      return updateRequest('apply', input, catalogUpdateApplyReceiptSchema)
+    },
   })
 }
 export function updateCancel() {

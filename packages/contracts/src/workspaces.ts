@@ -19,6 +19,7 @@ export function normalizeShortcutSegment(label: string) {
 export function suggestShortcutPrefix(name: string) {
   const normalized = normalizeShortcutSegment(name)
   const shared = personalPrefix.test(normalized) ? `shared-${normalized}` : normalized
+
   return shared.slice(0, 24).replace(/-$/, '') || 'workspace'
 }
 

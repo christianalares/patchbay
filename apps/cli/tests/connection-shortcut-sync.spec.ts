@@ -34,6 +34,7 @@ async function createJourney(installation: Parameters<typeof consumerInstallatio
   const owner = ownerApi(app)
   const upstream = await upstreamFixture()
   const client = await controlledClient(installation.url)
+
   return { app, group, owner, upstream, client }
 }
 
@@ -55,6 +56,7 @@ const setup = 'fixture-personal'
 async function clientHome(installation: Parameters<typeof createJourney>[0]) {
   const home = join(installation.directory, 'home')
   await mkdir(home)
+
   return {
     home,
     settings: join(home, '.config/patchbay/settings.md'),
@@ -71,6 +73,7 @@ async function connection(journey: Journey, name: string) {
   const created = await journey.owner('connections', 'POST', settings)
   const { id, revision } = readOwnerConnection(created)
   await changeGrant(journey.owner, journey.group.id, id, 'all')
+
   return { id, revision, settings }
 }
 
@@ -100,9 +103,11 @@ test('a sync prompt installs advertised bytes and the generated skill invokes th
   const catalog = await described.catalog()
   expect(catalog.entries).toHaveLength(2)
   const entry = catalog.entries.find((entry) => entry.connectionId === work.id)
+
   if (!entry) {
     throw new Error('The granted Connection was absent from the catalog')
   }
+
   const bundle = await described.bundle(catalog, entry)
   expect(bundle).toContain('name: pbc-notion-work')
 
@@ -127,7 +132,8 @@ test('a sync prompt installs advertised bytes and the generated skill invokes th
     symlinkDirectories: [local.links],
   })
   const manifestPath = join(local.directory, described.manifestName)
-  const manifest = JSON.parse(await readFile(manifestPath, 'utf8'))
+  const manifestContents = await readFile(manifestPath, 'utf8')
+  const manifest = JSON.parse(manifestContents)
   const manifestKey = `${catalog.installationId}/${work.id}`
   expect(manifest).toMatchObject({
     version: 1,
@@ -200,23 +206,31 @@ async function snapshot(root: string) {
   async function inspect(path: string): Promise<unknown> {
     const info = await lstat(path, { bigint: true })
     const timestamps = [info.mtimeNs, info.ctimeNs]
+
     if (info.isSymbolicLink()) {
       const target = await readlink(path)
+
       return { timestamps, target }
     }
+
     if (info.isFile()) {
       const content = await readFile(path, 'utf8')
+
       return { timestamps, content }
     }
+
     const names = await readdir(path)
     const children = await Promise.all(
       names.sort().map(async (name) => {
         const child = await inspect(join(path, name))
+
         return { name, child }
       }),
     )
+
     return { timestamps, children }
   }
+
   return inspect(root)
 }
 
@@ -373,6 +387,7 @@ test('partial inventory, offline and unbound endpoints preserve contributions wh
       if (offline) {
         throw new Error('Fixture endpoint is offline')
       }
+
       return rpc(...args)
     },
     afterCatalogPage: async (complete) => {
@@ -548,16 +563,17 @@ test('newly bound aliases retain all saved catalogs until their URL supplies a c
   const personalToken = await client.enroll(page, personal.resource, personal.password)
   const personalClient = shortcutClient(personal.resource, personalToken.access_token)
   const canonical = shortcutClient(group.resource, token.access_token)
-  const alias = (key: string, resourceVerified: boolean) =>
-    shortcutClient(group.resource, resourceVerified ? 'signed-out' : token.access_token, {
+  const alias = (key: string, resourceVerified: boolean) => {
+    return shortcutClient(group.resource, resourceVerified ? 'signed-out' : token.access_token, {
       server: { key, resourceVerified },
     })
+  }
   const first = alias('first-work-alias', false)
   const second = alias('second-work-alias', false)
   const local = await clientHome(installation)
   const urls = [group.resource, personal.resource]
-  const sync = (clients: (typeof canonical)[]) =>
-    filesystemShortcutClient(
+  const sync = (clients: (typeof canonical)[]) => {
+    return filesystemShortcutClient(
       local.home,
       {
         clients: [...clients, personalClient],
@@ -569,6 +585,7 @@ test('newly bound aliases retain all saved catalogs until their URL supplies a c
         symlinkDirectories: [local.links],
       },
     )(syncPrompt)
+  }
 
   const original = await connection(journey, 'Original Work')
   expect((await sync([canonical])).installed).toEqual(['pbc-original-work'])
@@ -596,9 +613,8 @@ test('newly bound aliases retain all saved catalogs until their URL supplies a c
     alias('second-work-alias', true),
   ])
   expect(refreshed.removed.sort()).toEqual(['pbc-first-alias-work', 'pbc-original-work'])
-  const manifest = JSON.parse(
-    await readFile(join(local.directory, '.patchbay-shortcuts.json'), 'utf8'),
-  )
+  const manifestContents = await readFile(join(local.directory, '.patchbay-shortcuts.json'), 'utf8')
+  const manifest = JSON.parse(manifestContents)
   expect(Object.keys(manifest.endpoints).sort()).toEqual(urls.toSorted())
   expect(await readlink(join(local.links, 'pbc-second-alias-work'))).toBe(
     join(local.directory, 'pbc-second-alias-work'),
@@ -676,9 +692,11 @@ test('a shared shortcut uses a permitted group and stops after possible dispatch
       }
     }
     const response = await rpc(resource, token, name, args)
+
     if (isInvocation && dropReply) {
       throw new Error('Lost tool response')
     }
+
     return response
   }
   const workClient = shortcutClient(work.resource, workToken.access_token, {
@@ -930,6 +948,7 @@ test('direct install and even a partially received failed catalog leave the loca
       if (complete) {
         return
       }
+
       const authorizations = await app.authorizations(group.id)
       const authorization = ownerAuthorization.parse(
         authorizations.find((item) => item.clientId === client.id),
@@ -1015,9 +1034,11 @@ test('a stale bundle revision relists a real catalog and applies only the curren
   const protocol = await stable.bootstrap(syncPrompt)
   const catalog = await protocol.catalog()
   const [entry] = catalog.entries
+
   if (!entry) {
     throw new Error('Expected the renamed catalog entry')
   }
+
   const bytes = await protocol.bundle(catalog, entry)
   expect(await readFile(skill('pbc-notion-team'), 'utf8')).toBe(bytes)
 
@@ -1194,7 +1215,8 @@ test('a journal resumes a rename and a later grant revocation removes only manag
   await expect(lstat(previous)).rejects.toMatchObject({ code: 'ENOENT' })
   await expect(lstat(previousLink)).rejects.toMatchObject({ code: 'ENOENT' })
   await expect(lstat(journalPath)).rejects.toMatchObject({ code: 'ENOENT' })
-  const manifest = JSON.parse(await readFile(manifestPath, 'utf8'))
+  const manifestContents = await readFile(manifestPath, 'utf8')
+  const manifest = JSON.parse(manifestContents)
   expect(Object.entries(manifest.installed)).toContainEqual([
     `${manifest.endpoints[group.resource].installationId}/${work.id}`,
     expect.objectContaining({ name: newName, path: nextSkill }),
@@ -1247,9 +1269,11 @@ test('an edited pending journal cannot adopt or remove a handwritten skill', asy
   const protocol = await harness.bootstrap(syncPrompt)
   const catalog = await protocol.catalog()
   const entry = catalog.entries.find(({ connectionId }) => connectionId === handwritten.id)
+
   if (!entry) {
     throw new Error('Expected the Local Notes catalog entry')
   }
+
   const path = join(local.directory, entry.name, 'SKILL.md')
   const bytes = await protocol.bundle(catalog, entry)
   await mkdir(dirname(path))
@@ -1273,7 +1297,8 @@ test('an edited pending journal cannot adopt or remove a handwritten skill', asy
     }),
   ).rejects.toThrow('Interrupted after publishing the pending journal')
   const journalPath = join(local.directory, protocol.journalName)
-  const authentic = JSON.parse(await readFile(journalPath, 'utf8'))
+  const journalContents = await readFile(journalPath, 'utf8')
+  const authentic = JSON.parse(journalContents)
   const foreignOwnership = structuredClone(authentic)
   foreignOwnership.nextManifest.installed[handwrittenIdentity] = claim
   delete foreignOwnership.nextManifest.installed[managedIdentity]
@@ -1467,9 +1492,8 @@ test('sync reports and preserves edited skills, replaced links and unrecorded oc
   await expect(lstat(join(local.directory, 'pbc-notion-team'))).rejects.toMatchObject({
     code: 'ENOENT',
   })
-  const manifest = JSON.parse(
-    await readFile(join(local.directory, '.patchbay-shortcuts.json'), 'utf8'),
-  )
+  const manifestContents = await readFile(join(local.directory, '.patchbay-shortcuts.json'), 'utf8')
+  const manifest = JSON.parse(manifestContents)
   expect(Object.values(manifest.installed)).toEqual(
     expect.arrayContaining([
       expect.objectContaining({ path: edited }),
@@ -1519,6 +1543,7 @@ test('fixture rejects settings and roots that escape its isolated home before wr
     ...harness,
     async bootstrap(prompt: string) {
       const protocol = await harness.bootstrap(prompt)
+
       return { ...protocol, settingsPath: '~/../outside-home/settings.md' }
     },
   }

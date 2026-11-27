@@ -31,9 +31,11 @@ test('retained collaborative long names upgrade without losing Connections or gr
   test.setTimeout(90_000)
   const { url: origin } = installation
   const resource = `${origin}/mcp`
+
   if (!retainedLauncher) {
     return
   }
+
   const app = await personalInstallation(installation, {
     launcher: retainedLauncher,
   })
@@ -92,10 +94,12 @@ test('retained collaborative long names upgrade without losing Connections or gr
     }
     const catalog = await protocol.catalog()
     expect(
-      catalog.entries.map(({ connectionId, connectionName }) => ({
-        connectionId,
-        name: connectionName,
-      })),
+      catalog.entries.map(({ connectionId, connectionName }) => {
+        return {
+          connectionId,
+          name: connectionName,
+        }
+      }),
     ).toEqual(
       expect.arrayContaining(original.map(({ connectionId, name }) => ({ connectionId, name }))),
     )
@@ -106,9 +110,11 @@ test('retained collaborative long names upgrade without losing Connections or gr
     const entry = catalog.entries.find(
       ({ connectionId }) => connectionId === original[3]?.connectionId,
     )
+
     if (!entry) {
       throw new Error('Expected the retained Shared Connection.')
     }
+
     const bytes = await protocol.bundle(catalog, entry)
     await harness.use(bytes, {
       query: 'search',
@@ -181,8 +187,9 @@ test('Workspace exclusion reconciles one authorization without erasing an unavai
     })
     const tabletSource = shortcutClient(resource, tabletToken, {
       server: { key: 'tablet', resourceVerified: true },
-      transport: (...args) =>
-        tabletAvailable ? rpc(...args) : Promise.resolve({ status: 401, body: {} }),
+      transport: (...args) => {
+        return tabletAvailable ? rpc(...args) : Promise.resolve({ status: 401, body: {} })
+      },
     })
     const laptopProtocol = await laptopSource.bootstrap(syncPrompt)
     const tabletProtocol = await tabletSource.bootstrap(syncPrompt)
@@ -196,14 +203,18 @@ test('Workspace exclusion reconciles one authorization without erasing an unavai
     ])
     expect(laptopCatalog).toHaveProperty('scopeId')
     expect(tabletCatalog).toHaveProperty('scopeId')
+
     if (!('scopeId' in laptopCatalog) || !('scopeId' in tabletCatalog)) {
       throw new Error('Expected both human Client Authorization scopes.')
     }
+
     expect(laptopCatalog.scopeId).not.toBe(tabletCatalog.scopeId)
     const [oldEntry] = laptopCatalog.entries
+
     if (!oldEntry) {
       throw new Error('Expected a granted Studio shortcut.')
     }
+
     const savedBytes = await laptopProtocol.bundle(laptopCatalog, oldEntry)
 
     const home = join(installation.directory, 'client-workspace-sources')
@@ -243,7 +254,8 @@ test('Workspace exclusion reconciles one authorization without erasing an unavai
     await expect(readFile(studioPath, 'utf8')).rejects.toMatchObject({
       code: 'ENOENT',
     })
-    const manifest = JSON.parse(await readFile(join(directory, '.patchbay-shortcuts.json'), 'utf8'))
+    const manifestContents = await readFile(join(directory, '.patchbay-shortcuts.json'), 'utf8')
+    const manifest = JSON.parse(manifestContents)
     expect(manifest.endpoints['harness:tablet']).toEqual(tabletCatalog)
     expect(await readFile(join(directory, 'pbc-archive-records', 'SKILL.md'), 'utf8')).toContain(
       'name: pbc-archive-records',
@@ -332,18 +344,21 @@ test('human sources at the same resource retain independent catalogs and collaps
     let ownerAliasAvailable = true
     const owner = shortcutClient(resource, ownerToken, {
       server: { key: 'owner', resourceVerified: true },
-      transport: (...args) =>
-        ownerSourceAvailable ? rpc(...args) : Promise.resolve({ status: 401, body: {} }),
+      transport: (...args) => {
+        return ownerSourceAvailable ? rpc(...args) : Promise.resolve({ status: 401, body: {} })
+      },
     })
     const ownerAlias = shortcutClient(resource, ownerToken, {
       server: { key: 'owner-alias', resourceVerified: true },
-      transport: (...args) =>
-        ownerAliasAvailable ? rpc(...args) : Promise.resolve({ status: 401, body: {} }),
+      transport: (...args) => {
+        return ownerAliasAvailable ? rpc(...args) : Promise.resolve({ status: 401, body: {} })
+      },
     })
     const friendSource = shortcutClient(resource, friendToken, {
       server: { key: 'friend', resourceVerified: true },
-      transport: (...args) =>
-        secondSourceAvailable ? rpc(...args) : Promise.resolve({ status: 401, body: {} }),
+      transport: (...args) => {
+        return secondSourceAvailable ? rpc(...args) : Promise.resolve({ status: 401, body: {} })
+      },
     })
     const home = join(installation.directory, 'same-resource-sources')
     await mkdir(home)
@@ -365,7 +380,8 @@ test('human sources at the same resource retain independent catalogs and collaps
       'pbc-personal-journal',
     ])
     const manifestPath = join(directory, '.patchbay-shortcuts.json')
-    const manifest = JSON.parse(await readFile(manifestPath, 'utf8'))
+    const manifestContents = await readFile(manifestPath, 'utf8')
+    const manifest = JSON.parse(manifestContents)
     const ownerScope = manifest.endpoints['harness:owner'].scopeId
     expect(ownerScope).toMatch(/^[A-Za-z0-9_-]{43}$/)
     expect(manifest.endpoints['harness:owner-alias'].scopeId).toBe(ownerScope)
@@ -392,7 +408,8 @@ test('human sources at the same resource retain independent catalogs and collaps
     expect(await readFile(join(directory, 'pbc-personal-journal', 'SKILL.md'), 'utf8')).toContain(
       'name: pbc-personal-journal',
     )
-    const next = JSON.parse(await readFile(manifestPath, 'utf8'))
+    const nextManifestContents = await readFile(manifestPath, 'utf8')
+    const next = JSON.parse(nextManifestContents)
     expect(next.endpoints['harness:owner'].scopeId).toBe(ownerScope)
     expect(next.endpoints['harness:owner-alias'].entries).toEqual([])
     expect(next.endpoints['harness:friend']).toEqual(manifest.endpoints['harness:friend'])
@@ -470,6 +487,7 @@ async function createWorkspace(page: Page, origin: string, name: string, prefix?
   }
   await page.getByRole('button', { name: 'Create Shared Workspace' }).click()
   await expect(page.getByRole('heading', { name, exact: true })).toBeVisible()
+
   return new URL(page.url()).pathname
 }
 
@@ -480,6 +498,7 @@ async function grant(page: Page, details: string, email: string) {
   await page.getByRole('radio', { name: 'All tools', exact: true }).check()
   await page.getByRole('button', { name: 'Save grant' }).click()
   await expect(row.getByText('All tools', { exact: true })).toBeVisible()
+
   return row
 }
 
@@ -592,9 +611,11 @@ test('Workspace shortcuts sync portable names and invoke the granted Connection 
       code: 'ENOENT',
     })
     const bundle = renamed.entries.find(({ connectionId }) => connectionId === shared.connectionId)
+
     if (!bundle) {
       throw new Error('Expected the renamed shortcut in the current catalog.')
     }
+
     const generated = await readFile(join(directory, bundle.name, 'SKILL.md'), 'utf8')
     expect(generated).toContain('name: pbc-studio-cloudflare')
     expect(generated).toContain(`Connection ID: \`${shared.connectionId}\``)
@@ -661,6 +682,7 @@ test('Shortcut Prefix management follows Shared roles and human catalogs keep Pe
       connectionId: own.connectionId,
       name: 'pbc-personal-cloudflare',
     })
+
     if (!privateEntry) {
       throw new Error("Expected the Owner's Personal Connection.")
     }
@@ -772,9 +794,11 @@ test('Shortcut Prefix management follows Shared roles and human catalogs keep Pe
     const sharedEntry = catalog.entries.find(
       ({ connectionId }) => connectionId === shared.connectionId,
     )
+
     if (!sharedEntry) {
       throw new Error("Expected the Admin's granted Shared Connection.")
     }
+
     const bytes = await protocol.bundle(catalog, sharedEntry)
     expect(bytes).not.toContain('shared-credential')
     expect(app.upstream.calls).toEqual([])

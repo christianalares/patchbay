@@ -126,10 +126,12 @@ export function UpstreamOAuthManager({
     [guidanceQuery.error, connectionQuery.error, setupQuery.error, previewQuery.error, error].find(
       connectionAccessDenied,
     )
+
   if (denied) {
     draftView.current = null
     configurationDraft.current = null
     installationAppMode.current = null
+
     return <p role="alert">{denied.message}</p>
   }
 
@@ -174,6 +176,7 @@ export function UpstreamOAuthManager({
       clientId: formSetup.configured ? (formSetup.clientId ?? '') : '',
     }
   }
+
   return (
     <PageContent>
       <PageHeader>
@@ -355,14 +358,17 @@ export function UpstreamOAuthManager({
                 const value: unknown = JSON.parse(setupJson)
                 const configured =
                   inputValidators.connections.configureOAuth.shape.setup.parse(value)
+
                 if (action === 'preview') {
                   guidanceMutation.mutate({
                     id,
                     revision: configurationDraft.current?.revision ?? connection.revision,
                     setup: publicOAuthSetup(configured),
                   })
+
                   return
                 }
+
                 configureMutation.mutate({
                   id,
                   revision: configurationDraft.current?.revision ?? connection.revision,

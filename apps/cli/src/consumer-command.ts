@@ -44,20 +44,26 @@ export async function consumerCommand(args: string[]) {
       limit: { type: 'string' },
     },
   })
+
   if (operation === 'status' || operation === 'logout') {
     await profileCommand(operation, values)
+
     return
   }
+
   if (['search', 'describe', 'call'].includes(operation ?? '')) {
     await consumerTools(operation ?? '', values)
+
     return
   }
+
   if (operation !== 'login') {
     throw new OperationError(
       'COMMAND_INVALID',
       'Use consumer login --resource URL --profile NAME to enroll through the browser.',
     )
   }
+
   await login(values)
 }
 
@@ -66,13 +72,16 @@ async function profileCommand(operation: 'status' | 'logout', flags: ConsumerFla
   const unlock = await storage.lock()
   try {
     const profile = await storage.read()
+
     if (!profile) {
       throw new OperationError(
         'CONSUMER_PROFILE_UNAVAILABLE',
         'Use consumer login to enroll this profile.',
       )
     }
+
     const target = consumerTarget(profile.resource, profile.development)
+
     if (
       (flags.resource && flags.resource !== target.resource) ||
       profile.issuer !== target.issuer ||
@@ -84,12 +93,15 @@ async function profileCommand(operation: 'status' | 'logout', flags: ConsumerFla
         'This profile is bound to another issuer/resource. Check its target before using it.',
       )
     }
+
     if (operation === 'status') {
       process.stdout.write(
         `${JSON.stringify({ profile: storage.name, resource: profile.resource, issuer: profile.issuer, installationId: profile.installationId, authorized: profile.tokens !== undefined, expiresAt: profile.expiresAt ?? null, development: profile.development })}\n`,
       )
+
       return
     }
+
     const [error] = await tryCatch(async () => {
       await consumerStatus(target, profile)
       const fetchFn = consumerFetch(target)
@@ -98,9 +110,11 @@ async function profileCommand(operation: 'status' | 'logout', flags: ConsumerFla
         fetchFn,
       })
       validateDiscovery(target, discovery)
+
       if (!profile.client || !profile.tokens) {
         throw new Error('No known remote credential')
       }
+
       const body = new URLSearchParams({
         token: profile.tokens.refresh_token ?? profile.tokens.access_token,
         client_id: profile.client.client_id,
@@ -116,17 +130,20 @@ async function profileCommand(operation: 'status' | 'logout', flags: ConsumerFla
         headers,
         body,
       })
+
       if (!response.ok) {
         throw new Error('Revocation unconfirmed')
       }
     })
     await storage.remove()
+
     if (error) {
       throw new OperationError(
         'CONSUMER_REVOCATION_UNCONFIRMED',
         'Local consumer profile erased; remote revocation is unconfirmed. Ask the Owner to revoke its Client Authorization when the installation is available.',
       )
     }
+
     process.stdout.write(
       `${JSON.stringify({ loggedOut: true, remoteRevoked: true, profile: storage.name })}\n`,
     )
@@ -142,6 +159,7 @@ async function login(flags: ConsumerFlags & { 'no-browser'?: boolean; json?: boo
       'consumer login requires the exact --resource URL shared by the Owner.',
     )
   }
+
   const target = consumerTarget(flags.resource, flags['dev-consumer-oauth'] === true)
   const storage = await consumerStorage(flags, true)
   const unlock = await storage.lock()
@@ -158,8 +176,10 @@ async function login(flags: ConsumerFlags & { 'no-browser'?: boolean; json?: boo
       response
         .writeHead(400, { 'Content-Type': 'text/plain' })
         .end('Invalid authorization callback.')
+
       return
     }
+
     const url = new URL(request.url ?? '/', callbackOrigin)
     const keys = [...url.searchParams.keys()]
     const denied = url.searchParams.has('error')
@@ -183,6 +203,7 @@ async function login(flags: ConsumerFlags & { 'no-browser'?: boolean; json?: boo
         )
       }) &&
       Boolean(url.searchParams.get('code') || url.searchParams.get('error'))
+
     if (!valid) {
       response
         .writeHead(400, {
@@ -190,8 +211,10 @@ async function login(flags: ConsumerFlags & { 'no-browser'?: boolean; json?: boo
           'Cache-Control': 'no-store',
         })
         .end('Invalid authorization callback.')
+
       return
     }
+
     pending = false
     acceptCallback(url.searchParams)
     response
@@ -213,13 +236,16 @@ async function login(flags: ConsumerFlags & { 'no-browser'?: boolean; json?: boo
         'This consumer profile already exists. Use consumer logout before enrolling a new authorization, or choose a separate profile.',
       )
     }
+
     const status = await consumerStatus(target)
     listener.listen(0, '127.0.0.1')
     await once(listener, 'listening')
     const address = listener.address()
+
     if (!address || typeof address === 'string') {
       throw new Error('Callback unavailable')
     }
+
     const redirect = `http://127.0.0.1:${address.port}/callback`
     callbackOrigin = new URL(redirect).origin
     let profile: ConsumerProfile = {
@@ -251,8 +277,10 @@ async function login(flags: ConsumerFlags & { 'no-browser'?: boolean; json?: boo
       async saveTokens(tokens) {
         profile = withConsumerTokens(profile, tokens)
         const [error] = await tryCatch(() => storage.write(profile))
+
         if (error) {
           retainLock = true
+
           throw new OperationError(
             'CONSUMER_ENROLLMENT_UNCERTAIN',
             'Authorization tokens could not be durably saved. Inspect the private profile lock, then use consumer logout/login to enroll again; do not replay the code.',
@@ -267,6 +295,7 @@ async function login(flags: ConsumerFlags & { 'no-browser'?: boolean; json?: boo
         if (!profile.verifier) {
           throw new Error('Missing verifier')
         }
+
         return profile.verifier
       },
       discoveryState: () => discovery,
@@ -289,6 +318,7 @@ async function login(flags: ConsumerFlags & { 'no-browser'?: boolean; json?: boo
             'OAuth resource differs from the exact requested Access Group URL.',
           )
         }
+
         return new URL(target.resource)
       },
       async invalidateCredentials() {
@@ -306,6 +336,7 @@ async function login(flags: ConsumerFlags & { 'no-browser'?: boolean; json?: boo
         ) {
           throw new Error('Invalid authorization target')
         }
+
         process.stdout.write(
           flags.json
             ? `${JSON.stringify({ authorizationUrl: url.href })}\n`
@@ -328,12 +359,14 @@ async function login(flags: ConsumerFlags & { 'no-browser'?: boolean; json?: boo
     }
     const fetchFn = consumerFetch(target)
     const challenge = await fetchFn(target.resource)
+
     if (
       challenge.status !== 401 ||
       !challenge.headers.get('www-authenticate')?.includes(`resource_metadata="${target.metadata}"`)
     ) {
       throw new Error('Invalid resource challenge')
     }
+
     await auth(provider, {
       serverUrl: target.resource,
       resourceMetadataUrl: new URL(target.metadata),
@@ -353,17 +386,20 @@ async function login(flags: ConsumerFlags & { 'no-browser'?: boolean; json?: boo
           )
         }),
       ])
+
       if (params.has('error')) {
         throw new OperationError(
           'CONSUMER_ENROLLMENT_DENIED',
           'Browser authorization was denied. Use consumer logout/login to start again.',
         )
       }
+
       const transport = new StreamableHTTPClientTransport(new URL(target.resource), {
         authProvider: provider,
         fetch: fetchFn,
       })
       const [error] = await tryCatch(() => transport.finishAuth(params))
+
       if (error) {
         throw error instanceof OperationError
           ? error

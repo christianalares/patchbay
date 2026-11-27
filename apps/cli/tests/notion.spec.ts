@@ -121,8 +121,9 @@ test('Notion CLI creates from the released recipe and prints the same safe appli
     const listing = await command('list')
     expect(listing.code).toBe(0)
     const provider = JSON.parse(listing.stdout).providers.find(
-      (entry: { origin: string; providerId: string }) =>
-        entry.origin === 'bundled' && entry.providerId === 'notion',
+      (entry: { origin: string; providerId: string }) => {
+        return entry.origin === 'bundled' && entry.providerId === 'notion'
+      },
     )
     const selection = {
       origin: provider.origin,
@@ -730,6 +731,7 @@ test('Owner can manage a custom Notion token connection with safe copy guidance'
     await page.context().addCookies(
       app.cookie.split('; ').map((pair) => {
         const at = pair.indexOf('=')
+
         return {
           name: pair.slice(0, at),
           value: pair.slice(at + 1),
@@ -836,10 +838,9 @@ test('released Notion recipe is available offline and creates independently pinn
     expect(catalogResponse.status).toBe(200)
     const catalog = await catalogResponse.json()
     expect(catalog.source).toMatchObject({ state: 'unconfigured' })
-    const provider = catalog.providers.find(
-      (entry: { origin: string; providerId: string }) =>
-        entry.origin === 'bundled' && entry.providerId === 'notion',
-    )
+    const provider = catalog.providers.find((entry: { origin: string; providerId: string }) => {
+      return entry.origin === 'bundled' && entry.providerId === 'notion'
+    })
     expect(provider).toMatchObject({
       origin: 'bundled',
       providerId: 'notion',

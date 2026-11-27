@@ -16,6 +16,7 @@ export function AccessGroupEditor({
   const renameGroupMutation = useMutation(mutationOptions.accessGroups.rename())
   const pending = createGroupMutation.isPending || renameGroupMutation.isPending
   const error = createGroupMutation.error ?? renameGroupMutation.error
+
   return (
     <PageContent>
       <PageHeader>

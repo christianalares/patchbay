@@ -15,6 +15,7 @@ export async function acquireInstallationLock(dataDir: string) {
 
   if (error) {
     lock.close()
+
     throw new OperationError(
       'INSTALLATION_BUSY',
       'This installation is already in use. Stop its server before offline changes, or select another --data-dir.',

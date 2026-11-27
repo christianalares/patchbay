@@ -25,6 +25,7 @@ export function assertCatalogOAuthSetup(
     registrationEndpoint: registration,
     ...chosen
   } = selected
+
   if (
     canonical(expectedAuth) !== canonical(chosen) ||
     (metadataEndpoint !== undefined && selectedMetadata?.url !== metadataEndpoint) ||

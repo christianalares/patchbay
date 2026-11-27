@@ -18,6 +18,7 @@ async function privateParent(path: string, failure: OperationError) {
   const parentPath = dirname(resolve(path))
   const parent = await lstat(parentPath)
   const canonical = await realpath(parentPath)
+
   if (
     !parent.isDirectory() ||
     parent.isSymbolicLink() ||
@@ -27,6 +28,7 @@ async function privateParent(path: string, failure: OperationError) {
   ) {
     throw failure
   }
+
   return { parentPath, parent }
 }
 
@@ -42,6 +44,7 @@ async function privateSecret(path: string) {
     const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW)
     try {
       const info = await file.stat()
+
       if (
         !info.isFile() ||
         info.nlink !== 1 ||
@@ -54,6 +57,7 @@ async function privateSecret(path: string) {
           'Secret input must be an owned regular single-link mode0600 file in private storage, without symlinks.',
         )
       }
+
       const bytes = await file.readFile()
       try {
         return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
@@ -66,6 +70,7 @@ async function privateSecret(path: string) {
       await file.close()
     }
   })
+
   if (error) {
     throw error instanceof OperationError
       ? error
@@ -74,6 +79,7 @@ async function privateSecret(path: string) {
           'Read secret input from an owned regular single-link mode0600 UTF-8 file in private storage without symlinks.',
         )
   }
+
   return value
 }
 async function stdinSecret() {
@@ -82,25 +88,29 @@ async function stdinSecret() {
   for await (const chunk of process.stdin) {
     const bytes = Buffer.from(chunk)
     count += bytes.length
+
     if (count > 1026) {
       throw new OperationError(
         'INPUT_INVALID',
         'Backup secret input exceeds 1024 UTF-8 bytes plus one terminal newline.',
       )
     }
+
     chunks.push(bytes)
   }
   const bytes = Buffer.concat(chunks)
   try {
-    const [error, value] = await tryCatch(() =>
-      new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes),
-    )
+    const [error, value] = await tryCatch(() => {
+      return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)
+    })
+
     if (error) {
       throw new OperationError(
         'INPUT_INVALID',
         'Supply valid UTF-8 secret input without NUL or embedded line breaks.',
       )
     }
+
     return value.replace(/\r?\n$/, '')
   } finally {
     bytes.fill(0)
@@ -120,12 +130,14 @@ async function checkOutput(output: string) {
     ),
   )
   const [existingError] = await tryCatch(() => lstat(path))
+
   if (!existingError || !('code' in existingError && existingError.code === 'ENOENT')) {
     throw new OperationError(
       'BACKUP_OUTPUT_EXISTS',
       'The output path exists or is unavailable. Preserve it and select a new filename; backups are never overwritten.',
     )
   }
+
   return { path, parentPath, parent }
 }
 
@@ -148,17 +160,20 @@ async function receive(output: string, bytes: AsyncIterable<Uint8Array>, signal:
     for await (const chunk of bytes) {
       signal.throwIfAborted()
       total += chunk.byteLength
+
       if (total > maxBackupBytes) {
         throw new OperationError(
           'BACKUP_INVALID',
           'The encrypted response exceeds the backup size limit.',
         )
       }
+
       if (header.length < 48) {
         header = Buffer.concat([header, Buffer.from(chunk).subarray(0, 48 - header.length)])
       }
       await file.writeFile(chunk)
     }
+
     if (
       header.length !== 48 ||
       !header.subarray(0, 8).equals(Buffer.from('PBYBKUP\0')) ||
@@ -171,13 +186,16 @@ async function receive(output: string, bytes: AsyncIterable<Uint8Array>, signal:
         'The encrypted response is incomplete or unsupported. No backup was published.',
       )
     }
+
     signal.throwIfAborted()
     await file.sync()
     await file.close()
     const currentParent = await lstat(parentPath)
+
     if (parent.ino !== currentParent.ino || parent.dev !== currentParent.dev) {
       throw new Error('Output parent changed')
     }
+
     signal.throwIfAborted()
     await link(temporary, path)
     published = true
@@ -190,18 +208,23 @@ async function receive(output: string, bytes: AsyncIterable<Uint8Array>, signal:
       await directory.close()
     }
     const final = await lstat(path)
+
     if (!final.isFile() || final.nlink !== 1 || (final.mode & 0o777) !== 0o600) {
       throw new Error('Output identity changed')
     }
+
     signal.throwIfAborted()
+
     return total
   } catch (error) {
     if (published) {
       throw unconfirmedPublication()
     }
+
     if (error instanceof OperationError) {
       throw error
     }
+
     throw new OperationError(
       'BACKUP_OUTPUT_FAILED',
       'Could not publish a complete backup. Check private storage and select a new output filename.',
@@ -243,27 +266,33 @@ export async function backupCommand(args: string[]) {
       json: { type: 'boolean' },
     },
   })
+
   if (operation === 'review-workspace') {
     const { 'data-dir': dataDir, workspace, acknowledge, json, ...other } = values
+
     if (!dataDir || Object.values(other).some((value) => value !== undefined)) {
       throw new OperationError(
         'INPUT_INVALID',
         'Stop Patchbay and use backup review-workspace --data-dir PATH --workspace ID [--acknowledge DIGEST]. Inspect the archived policy before acknowledging its digest.',
       )
     }
+
     const receipt = await reviewStoppedWorkspace(dataDir, {
       workspaceId: workspace,
       acknowledgment: acknowledge,
     })
     process.stdout.write(`${JSON.stringify(receipt, null, json ? undefined : 2)}\n`)
+
     return
   }
+
   if (values.workspace !== undefined || values.acknowledge !== undefined) {
     throw new OperationError(
       'INPUT_INVALID',
       'Workspace policy options apply only to stopped backup review-workspace.',
     )
   }
+
   if (
     ['repairs', 'review-group', 'review-connection', 'review-catalog'].includes(operation ?? '')
   ) {
@@ -285,6 +314,7 @@ export async function backupCommand(args: string[]) {
         'Start the restored installation and enroll a fresh Management Credential. Use backup repairs or backup review-group/review-connection/review-catalog --input-stdin with the exact password-checked recovery input.',
       )
     }
+
     const client = await managementClient(values)
     const input = operation === 'repairs' ? undefined : await readJsonInput()
     const report =
@@ -292,10 +322,13 @@ export async function backupCommand(args: string[]) {
         ? await client.request('restore')
         : await client.request(`restore/${operation?.slice(7)}`, 'POST', input)
     process.stdout.write(`${JSON.stringify(report, null, values.json ? undefined : 2)}\n`)
+
     return
   }
+
   if (operation === 'restore') {
     const { input, 'data-dir': dataDir, origin } = values
+
     if (
       !input ||
       !dataDir ||
@@ -315,10 +348,12 @@ export async function backupCommand(args: string[]) {
         'Use backup restore --input FILE --data-dir NEW_ABSOLUTE_PATH --origin URL with a private backup secret. Owner archives also require a separate new password.',
       )
     }
+
     if (!values.yes) {
       const acknowledgment = await prompt(
         'Restore resets all local authority and requires access policy, provider and client repairs. Stop the original before using the recovered copy. Type restore to continue: ',
       )
+
       if (acknowledgment !== 'restore') {
         throw new OperationError(
           'INPUT_INVALID',
@@ -343,8 +378,8 @@ export async function backupCommand(args: string[]) {
     process.once('SIGTERM', abort)
     const timer = setTimeout(abort, 180_000)
     try {
-      const restore = (password?: string) =>
-        restoreInstallation({
+      const restore = (password?: string) => {
+        return restoreInstallation({
           input,
           dataDir,
           origin,
@@ -352,6 +387,7 @@ export async function backupCommand(args: string[]) {
           secret,
           signal: controller.signal,
         })
+      }
       const [error, first] = await tryCatch(() => restore(password))
       let report = first
       if (error) {
@@ -364,14 +400,17 @@ export async function backupCommand(args: string[]) {
         ) {
           throw error
         }
+
         const replacement = await prompt(
           'New Owner password (hidden; must differ from archive): ',
           true,
         )
         const confirmation = await prompt('Confirm new Owner password (hidden): ', true)
+
         if (replacement !== confirmation) {
           throw new OperationError('INPUT_INVALID', 'New Owner passwords do not match.')
         }
+
         report = await restore(replacement)
       }
       process.stdout.write(`${JSON.stringify(report, null, values.json ? undefined : 2)}\n`)
@@ -381,9 +420,12 @@ export async function backupCommand(args: string[]) {
       process.off('SIGINT', abort)
       process.off('SIGTERM', abort)
     }
+
     return
   }
+
   const local = values['data-dir'] !== undefined
+
   if (
     operation !== 'export' ||
     values.input ||
@@ -405,6 +447,7 @@ export async function backupCommand(args: string[]) {
       'Use backup export with --data-dir PATH or --url URL/--profile NAME, and --output NEW_FILE. Online and stopped options cannot be combined.',
     )
   }
+
   if (
     (values['backup-secret-stdin'] && values['backup-secret-file']) ||
     (values['password-stdin'] && values['password-file']) ||
@@ -415,12 +458,14 @@ export async function backupCommand(args: string[]) {
       'Choose one backup secret input and a separate Owner password input; two secrets cannot consume the same stdin.',
     )
   }
+
   await checkOutput(values.output)
   const value = values['backup-secret-stdin']
     ? await stdinSecret()
     : values['backup-secret-file']
       ? await privateSecret(values['backup-secret-file'])
       : await prompt('Backup secret (hidden; keep separately): ', true)
+
   if (
     !values['backup-secret-stdin'] &&
     !values['backup-secret-file'] &&
@@ -428,6 +473,7 @@ export async function backupCommand(args: string[]) {
   ) {
     throw new OperationError('INPUT_INVALID', 'Backup secrets did not match.')
   }
+
   const secret = backupSecretBytes(value)
   const controller = new AbortController()
   const abort = () => controller.abort()
@@ -445,9 +491,11 @@ export async function backupCommand(args: string[]) {
       try {
         await receive(values.output, artifact.bytes(), controller.signal)
         await artifact.dispose()
+
         if (controller.signal.aborted) {
           throw unconfirmedPublication()
         }
+
         process.stdout.write(`${JSON.stringify(artifact.receipt)}\n`)
       } finally {
         await artifact.dispose()
@@ -465,9 +513,11 @@ export async function backupCommand(args: string[]) {
         try {
           while (true) {
             const next = await reader.read()
+
             if (next.done) {
               return
             }
+
             yield next.value
           }
         } finally {

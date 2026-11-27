@@ -12,9 +12,11 @@ export function inventory(id?: string, connectionId?: string) {
       if (!id || !connectionId) {
         throw new Error('Choose an Access Group and Connection.')
       }
+
       const result = await serverFns.toolPolicies.inventory({
         data: { id, connectionId },
       })
+
       return unwrapOwnerResult(result)
     },
   })

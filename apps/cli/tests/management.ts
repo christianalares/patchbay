@@ -17,6 +17,7 @@ export async function login(origin: string) {
     body: JSON.stringify({ email: identifier, password }),
   })
   expect(response.status).toBe(200)
+
   return response.headers
     .getSetCookie()
     .map((value) => value.split(';')[0])
@@ -29,6 +30,7 @@ export async function issue(origin: string, cookie: string, label = 'Laptop', da
     body: JSON.stringify({ label, days, password }),
   })
   expect(response.status).toBe(200)
+
   return response.json() as Promise<{
     token: string
     credential: { id: string; label: string; expiresAt: string }

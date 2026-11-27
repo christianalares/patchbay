@@ -15,12 +15,14 @@ export function list(personalId: string) {
     queryFn: async ({ signal }) => {
       const result = await serverFns.workspaces.list({ signal })
       const workspaces = unwrapRequestResult(result)
+
       if (workspaces.personal.id !== personalId) {
         throw new RequestResultError(
           'WORKSPACE_SESSION_CHANGED',
           'Your GitHub session changed. Open a Workspace to refresh the picker.',
         )
       }
+
       return workspaces
     },
   })
@@ -36,6 +38,7 @@ export function inspect(personalId: string, id: string) {
         data: { id, personalId },
         signal,
       })
+
       return unwrapRequestResult(result)
     },
   })
@@ -54,6 +57,7 @@ export function members(personalId: string, id: string) {
         data: { id, personalId },
         signal,
       })
+
       return unwrapRequestResult(result)
     },
   })

@@ -19,10 +19,12 @@ import { accessGroup, connection, restoreState, workspace } from './schema.js'
 
 export function restoreReport(db: BetterSQLite3Database) {
   const saved = db.select().from(restoreState).get()
+
   return saved ? restoreReportSchema.parse(saved.value) : null
 }
 export function restoreCatalogPending(db: BetterSQLite3Database) {
   const state = restoreReport(db)?.catalog.state
+
   return state !== undefined && !['unconfigured', 'repaired'].includes(state)
 }
 
@@ -52,12 +54,14 @@ export function restoreConnectionRepair(db: BetterSQLite3Database, id: string) {
     FROM ${restoreState}, json_each(${restoreState.value}, '$.connections') AS repair
     WHERE json_extract(repair.value, '$.id') = ${id}
   `)
+
   return repair
     ? restoreReportSchema.shape.connections.element.parse(JSON.parse(repair.value))
     : undefined
 }
 export function restoreConnectionReady(db: BetterSQLite3Database, id: string) {
   const repair = restoreConnectionRepair(db, id)
+
   return !repair || repair.state === 'repaired'
 }
 export function restoreConnectionGate(
@@ -66,6 +70,7 @@ export function restoreConnectionGate(
   purpose: 'use' | 'test' | 'consent' | 'setup' = 'use',
 ) {
   const repair = restoreConnectionRepair(db, id)
+
   if (
     repair &&
     repair.state !== 'repaired' &&
@@ -107,12 +112,14 @@ export function restoredConnectionVerified(
 }
 function reviewInput<S extends z.ZodType>(schema: S, input: unknown): z.output<S> {
   const parsed = schema.safeParse(input)
+
   if (!parsed.success) {
     throw new OperationError(
       'INPUT_INVALID',
       'Confirm the exact current recovery bindings with current Owner password proof.',
     )
   }
+
   return parsed.data
 }
 
@@ -127,9 +134,11 @@ export function createRestoreRepairService(
     const saved = requireWorkspaceConnection(db, authority.workspaceId, id)
     const report = restoreReport(db)
     const repair = report?.connections.find((entry) => entry.id === id)
+
     if (!report || repair?.state !== 'review-required') {
       return null
     }
+
     const personal =
       db
         .select({ owner: workspace.personalOwnerId })
@@ -137,9 +146,11 @@ export function createRestoreRepairService(
         .where(eq(workspace.id, authority.workspaceId))
         .get()?.owner === authority.userId
     const evidence = repair.workspaceEvidence
+
     if (evidence && evidence.workspaceId !== authority.workspaceId) {
       throw restoreReviewRequired()
     }
+
     const binding = {
       id: repair.id,
       category: repair.category,
@@ -156,6 +167,7 @@ export function createRestoreRepairService(
       exportTime: report.exportTime,
       ...(personal ? { personalBotGrants: evidence?.personalBotGrants ?? null } : {}),
     }
+
     return {
       ...binding,
       bindingDigest: digest(canonical([authority.workspaceId, binding])),
@@ -165,18 +177,22 @@ export function createRestoreRepairService(
   return {
     workspaceConnectionReview,
     reviewWorkspaceConnection(authority: WorkspaceConnectionAuthority, input: unknown) {
-      return work.run(() =>
-        coordinator.run(() =>
-          db.transaction(() => {
+      return work.run(() => {
+        return coordinator.run(() => {
+          return db.transaction(() => {
             const parsed = restoreWorkspaceConnectionReviewSchema.safeParse(input)
+
             if (!parsed.success) {
               throw restoreReviewRequired()
             }
+
             const { id, revision, bindingDigest } = parsed.data
             const review = workspaceConnectionReview(authority, id)
+
             if (!review || review.revision !== revision || review.bindingDigest !== bindingDigest) {
               throw restoreReviewRequired()
             }
+
             updateRestoreReport(db, (report) => {
               const repair = report.connections.find((entry) => entry.id === id)
               if (repair) {
@@ -184,25 +200,30 @@ export function createRestoreRepairService(
                   repair.category === 'oauth-fresh-consent' ? 'consent-required' : 'test-required'
               }
             })
+
             return { reviewed: true, id }
-          }),
-        ),
-      )
+          })
+        })
+      })
     },
     status(authority: OwnerAuthority) {
       authority.assert()
+
       return restoreReport(db)
     },
     async group(authority: OwnerAuthority, input: unknown, peer: string) {
       return work.run(async () => {
         const parsed = reviewInput(restoreGroupReviewSchema, input)
         const proof = await owner.verifyCurrentPassword(parsed.currentPassword, peer, authority)
+
         return coordinator.run(() => {
           proof.assert()
           const group = db.select().from(accessGroup).where(eq(accessGroup.id, parsed.id)).get()
+
           if (!group || group.revision !== parsed.revision) {
             throw restoreReviewRequired()
           }
+
           updateRestoreReport(db, (report) => {
             const repair = report.groups.find((saved) => saved.id === group.id)
             if (repair) {
@@ -210,6 +231,7 @@ export function createRestoreRepairService(
               repair.revision = group.revision
             }
           })
+
           return { reviewed: true, id: group.id }
         })
       })
@@ -218,11 +240,13 @@ export function createRestoreRepairService(
       return work.run(async () => {
         const parsed = reviewInput(restoreConnectionReviewSchema, input)
         const proof = await owner.verifyCurrentPassword(parsed.currentPassword, peer, authority)
+
         return coordinator.run(() => {
           proof.assert()
           const saved = db.select().from(connection).where(eq(connection.id, parsed.id)).get()
           const report = restoreReport(db)
           const repair = report?.connections.find((entry) => entry.id === parsed.id)
+
           if (
             !saved ||
             !repair ||
@@ -234,12 +258,14 @@ export function createRestoreRepairService(
           ) {
             throw restoreReviewRequired()
           }
+
           if (
             saved.credentialType === 'oauth' &&
             canonical(parsed.oauthSetup ?? null) !== canonical(repair.oauthSetup)
           ) {
             throw restoreReviewRequired()
           }
+
           updateRestoreReport(db, (report) => {
             const current = report.connections.find((entry) => entry.id === saved.id)
             if (current) {
@@ -247,6 +273,7 @@ export function createRestoreRepairService(
                 current.category === 'oauth-fresh-consent' ? 'consent-required' : 'test-required'
             }
           })
+
           return {
             reviewed: true,
             id: saved.id,

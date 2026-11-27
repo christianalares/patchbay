@@ -22,7 +22,9 @@ export function requireBotManager(authority: ConnectionAuthority) {
   if (!('workspaceId' in authority)) {
     throw new OperationError('WORKSPACE_UNAVAILABLE', 'Workspace not found.')
   }
+
   authority.assertWorkspace('manage')
+
   return authority.workspaceId
 }
 
@@ -32,9 +34,11 @@ export function requireWorkspaceBot(db: BetterSQLite3Database, workspaceId: stri
     .from(bot)
     .where(and(eq(bot.id, botId), eq(bot.workspaceId, workspaceId)))
     .get()
+
   if (!saved) {
     throw new OperationError('BOT_UNAVAILABLE', 'Bot not found in this Workspace.')
   }
+
   return saved
 }
 
@@ -71,6 +75,7 @@ export function createWorkspaceBots(
         ),
       )
       .get()
+
     return active && !restrictedRestoredWorkspaces(db).has(active.workspaceId) ? active : undefined
   }
   function issue(
@@ -92,6 +97,7 @@ export function createWorkspaceBots(
         expiresAt: lifetime === 'never' ? null : now + Number(lifetime) * dayMs,
       })
       .run()
+
     return { tokenId, secret }
   }
   function revokeToken(botId: string, tokenId: string) {
@@ -108,9 +114,11 @@ export function createWorkspaceBots(
       )
       .returning({ name: botToken.name })
       .get()
+
     if (!token) {
       throw new OperationError('BOT_TOKEN_UNAVAILABLE', 'This Bot token is no longer available.')
     }
+
     return token
   }
 
@@ -120,6 +128,7 @@ export function createWorkspaceBots(
     },
     list(authority: ConnectionAuthority) {
       const workspaceId = requireBotManager(authority)
+
       return db
         .select({ id: bot.id, name: bot.name })
         .from(bot)
@@ -129,9 +138,11 @@ export function createWorkspaceBots(
     },
     inspect(authority: ConnectionAuthority, input: unknown) {
       const parsed = botIdSchema.safeParse(input)
+
       if (!parsed.success) {
         throw invalidBot()
       }
+
       const workspaceId = requireBotManager(authority)
       const saved = requireWorkspaceBot(db, workspaceId, parsed.data.botId)
       const tokens = db
@@ -146,58 +157,71 @@ export function createWorkspaceBots(
         .where(and(eq(botToken.botId, saved.id), eq(botToken.authorityEpoch, authorityEpoch)))
         .orderBy(desc(botToken.createdAt), asc(botToken.id))
         .all()
+
       return { ...saved, tokens }
     },
     create(authority: ConnectionAuthority, input: unknown) {
       const parsed = botCreateSchema.safeParse(input)
+
       if (!parsed.success) {
         throw invalidBot()
       }
+
       return coordinator.run(() => {
         const workspaceId = requireBotManager(authority)
         const { name } = parsed.data
         const id = randomUUID()
         db.insert(bot).values({ id, workspaceId, name }).run()
+
         return { id, name }
       })
     },
     issue(authority: ConnectionAuthority, input: unknown) {
       const parsed = botTokenCreateSchema.safeParse(input)
+
       if (!parsed.success) {
         throw invalidBot()
       }
+
       return coordinator.run(() => {
         const workspaceId = requireBotManager(authority)
         const { botId, name, lifetime } = parsed.data
         requireWorkspaceBot(db, workspaceId, botId)
+
         return issue(botId, name, lifetime)
       })
     },
     rotate(authority: ConnectionAuthority, input: unknown) {
       const parsed = botTokenRotateSchema.safeParse(input)
+
       if (!parsed.success) {
         throw invalidBot()
       }
+
       return coordinator.run(() => {
         return db.transaction(() => {
           const workspaceId = requireBotManager(authority)
           const { botId, tokenId, lifetime } = parsed.data
           requireWorkspaceBot(db, workspaceId, botId)
           const { name } = revokeToken(botId, tokenId)
+
           return issue(botId, name, lifetime)
         })
       })
     },
     revoke(authority: ConnectionAuthority, input: unknown) {
       const parsed = botTokenIdSchema.safeParse(input)
+
       if (!parsed.success) {
         throw invalidBot()
       }
+
       return coordinator.run(() => {
         const workspaceId = requireBotManager(authority)
         const { botId, tokenId } = parsed.data
         requireWorkspaceBot(db, workspaceId, botId)
         revokeToken(botId, tokenId)
+
         return { revoked: true }
       })
     },

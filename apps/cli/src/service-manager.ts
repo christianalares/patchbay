@@ -20,6 +20,7 @@ export function createServiceManager(): ServiceManager {
   if (process.platform === 'darwin') {
     return macosServiceManager
   }
+
   throw new OperationError(
     'SERVICE_UNSUPPORTED',
     'Native service management is available only on macOS. Run patchbay serve in the foreground with your host supervisor, or use Docker/Compose; no host configuration was changed.',

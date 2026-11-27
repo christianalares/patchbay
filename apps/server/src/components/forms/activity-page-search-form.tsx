@@ -24,12 +24,15 @@ export function ActivityPageSearchForm({ onChange }: { onChange: (query: string)
       ) {
         return
       }
+
       event.preventDefault()
       searchRef.current?.focus()
     }
     document.addEventListener('keydown', focusSearch)
+
     return () => document.removeEventListener('keydown', focusSearch)
   }, [])
+
   return (
     <form className="w-full sm:max-w-sm" onSubmit={(event) => event.preventDefault()}>
       <form.Field name="query">

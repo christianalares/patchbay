@@ -12,6 +12,7 @@ function successfulManagementRequest(base: string, headers: HeadersInit) {
       ...(input === undefined ? {} : { body: JSON.stringify(input) }),
     })
     expect(response.status).toBe(200)
+
     return response.json()
   }
 }
@@ -544,6 +545,7 @@ test('rename and deletion preserve identity rules and stale writes fail without 
         headers,
         body: JSON.stringify({ name, revision: 2 }),
       })
+
       return response.status
     }),
   )

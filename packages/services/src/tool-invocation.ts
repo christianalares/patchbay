@@ -31,6 +31,7 @@ export async function invokeRemoteTool(
   let preparing = true
   const assertBeforeNative = () => {
     assertPrepared()
+
     if (preparing && Date.now() >= discoveryDeadline) {
       throw preparationTimeout()
     }
@@ -48,10 +49,13 @@ export async function invokeRemoteTool(
       if (init?.method !== 'POST' && !used) {
         return start()
       }
+
       if (typeof init?.body !== 'string') {
         throw new OperationError('UPSTREAM_INVALID_RESULT', 'Unsupported upstream request.')
       }
+
       const body = JSON.parse(init.body)
+
       if (body.method === 'tools/call') {
         if (
           init?.method !== 'POST' ||
@@ -64,15 +68,20 @@ export async function invokeRemoteTool(
             'Unsupported repeated or mismatched invocation.',
           )
         }
+
         used = true
+
         return handoff(() => {
           dispatched = true
+
           return start()
         })
       }
+
       if (used) {
         throw new OperationError('UPSTREAM_INVALID_RESULT', 'Unsupported upstream continuation.')
       }
+
       return start()
     },
   )
@@ -80,10 +89,13 @@ export async function invokeRemoteTool(
     const [error, response] = await tryCatch(() => {
       return boundedFetch(...fetchArgs)
     })
+
     if (error) {
       failure = error
+
       throw error
     }
+
     return response
   })
   try {
@@ -104,6 +116,7 @@ export async function invokeRemoteTool(
       preparing = false
       clearTimeout(discoveryTimer)
       const { outputSchema: _outputSchema, ...sdkDefinition } = definition
+
       return client.callTool(
         { name: definition.name, arguments: args },
         {
@@ -114,6 +127,7 @@ export async function invokeRemoteTool(
         },
       )
     })
+
     if (
       error &&
       (preparation.signal.aborted ||
@@ -126,6 +140,7 @@ export async function invokeRemoteTool(
             'The tool call exceeded its total time budget. Inspect provider state before retrying.',
           )
     }
+
     if (error) {
       throw failure
         ? isOperationError(failure)
@@ -139,15 +154,18 @@ export async function invokeRemoteTool(
             'The upstream could not return a supported complete tool result. Inspect provider state before retrying.',
           )
     }
+
     if (result.resultType === 'input_required') {
       throw new OperationError(
         'UPSTREAM_INVALID_RESULT',
         'The upstream requires an unsupported interaction.',
       )
     }
+
     if (!result.isError) {
       await validateToolValue(definition, result.structuredContent, true, signal)
     }
+
     return projectToolResult(result)
   } catch (error) {
     // Attach dispatch uncertainty while preserving the safe service failure.
@@ -157,6 +175,7 @@ export async function invokeRemoteTool(
           'UPSTREAM_INVALID_RESULT',
           'The upstream could not return a supported result. Inspect provider state before retrying.',
         )
+
     throw Object.assign(safe, { mayHaveExecuted: dispatched })
   } finally {
     clearTimeout(discoveryTimer)

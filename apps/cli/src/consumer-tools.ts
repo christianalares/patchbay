@@ -66,12 +66,14 @@ export async function consumerTools(operation: string, flags: ToolFlags) {
     const listed = await client.listTools()
     const name = `patchbay.${operation}`
     const definition = listed.tools.find((tool) => tool.name === name)
+
     if (!definition) {
       throw new OperationError(
         'CONSUMER_TOOL_UNAVAILABLE',
         'The installation does not expose this Patchbay operation. Check the server version.',
       )
     }
+
     let input: Record<string, unknown>
     if (operation === 'call') {
       if (!flags['input-stdin']) {
@@ -80,6 +82,7 @@ export async function consumerTools(operation: string, flags: ToolFlags) {
           'consumer call requires --input-stdin with {connectionId,toolId,definitionFingerprint,arguments}. Never put tool arguments or credentials in argv.',
         )
       }
+
       const value = await readJsonInput()
       input = z.record(z.string(), z.unknown()).parse(value)
     } else if (operation === 'describe') {
@@ -121,9 +124,11 @@ export async function consumerTools(operation: string, flags: ToolFlags) {
     if (error instanceof UnauthorizedError || error instanceof InsufficientScopeError) {
       throw reEnrollment(dispatched)
     }
+
     if (error instanceof OperationError) {
       throw error
     }
+
     if (error instanceof ProtocolError) {
       const data = z
         .object({
@@ -132,6 +137,7 @@ export async function consumerTools(operation: string, flags: ToolFlags) {
           mayHaveExecuted: z.boolean().optional(),
         })
         .safeParse(error.data)
+
       if (data.success) {
         throw new OperationError(
           data.data.code,
@@ -139,6 +145,7 @@ export async function consumerTools(operation: string, flags: ToolFlags) {
         )
       }
     }
+
     throw new OperationError(
       'CONSUMER_REQUEST_FAILED',
       `Consumer request failed with normal TLS verification. Check the installation and network.${dispatched ? ' The tool may have executed. Check provider state before repeating; no automatic retry occurred.' : ''}`,
@@ -165,11 +172,14 @@ async function prepareConsumer(
   let retainLock = false
   try {
     const saved = await storage.read()
+
     if (!saved?.tokens || !saved.client) {
       throw reEnrollment()
     }
+
     let profile: ConsumerProfile = saved
     const target = consumerTarget(profile.resource, profile.development)
+
     if (
       (flags.resource && flags.resource !== target.resource) ||
       saved.tokens.issuer !== target.issuer ||
@@ -181,6 +191,7 @@ async function prepareConsumer(
         'A consumer profile belongs to one exact issuer/resource. Enroll a separate profile for another group or installation.',
       )
     }
+
     await consumerStatus(target, profile)
     const fetchFn = consumerFetch(target)
     const discovery = await discoverOAuthServerInfo(target.resource, {
@@ -192,6 +203,7 @@ async function prepareConsumer(
       if (!saved.tokens.refresh_token) {
         throw reEnrollment()
       }
+
       const clientInformation = saved.client
       const refreshToken = saved.tokens.refresh_token
       delete profile.tokens
@@ -207,22 +219,27 @@ async function prepareConsumer(
           fetchFn,
         })
       })
+
       if (refreshError) {
         throw new OperationError(
           'CONSUMER_REFRESH_UNCERTAIN',
           'Refresh failed or its result was lost. This profile cannot replay the previous refresh token. Use consumer logout, then consumer login and complete browser enrollment again.',
         )
       }
+
       profile = withConsumerTokens(profile, tokens)
       const [persistenceError] = await tryCatch(() => storage.write(profile))
+
       if (persistenceError) {
         retainLock = true
+
         throw new OperationError(
           'CONSUMER_REFRESH_UNCERTAIN',
           'Refresh may have rotated but could not be durably saved. Do not retry old tokens. Use consumer logout/login to enroll again.',
         )
       }
     }
+
     return { profile, target }
   } finally {
     await unlock(retainLock)

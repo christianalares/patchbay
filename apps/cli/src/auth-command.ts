@@ -13,17 +13,21 @@ export async function authCommand(args: string[]) {
       json: { type: 'boolean' },
     },
   })
+
   if (operation === 'logout') {
     const result = await logoutProfile(values)
     process.stdout.write(`${JSON.stringify(result)}\n`)
+
     return
   }
+
   if (operation !== 'login') {
     throw new OperationError(
       'COMMAND_INVALID',
       'Use auth login --url URL --profile NAME [--token-stdin], or auth logout --profile NAME.',
     )
   }
+
   const token = values['token-stdin']
     ? await secretFromStdin()
     : await prompt('Management Credential (hidden): ', true)

@@ -55,6 +55,7 @@ export function ActivityTable({ items }: { items: ActivityItem[] }) {
         </TableHeader>
         {items.map((item) => {
           const outcome = outcomes[item.outcome]
+
           return (
             <Collapsible key={item.id} render={<TableBody />}>
               <TableRow

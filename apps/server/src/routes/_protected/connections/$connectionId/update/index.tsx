@@ -11,6 +11,7 @@ export const Route = createFileRoute('/_protected/connections/$connectionId/upda
 function Screen() {
   const { connectionId } = Route.useParams()
   const search = Route.useSearch()
+
   return (
     <CatalogUpdate
       key={`${connectionId}:${search.catalogUpdate ?? ''}:${search.upstreamAttempt ?? ''}`}

@@ -111,14 +111,18 @@ export function createConsumerToolService(
   function authority(context: ConsumerToolAuthority) {
     if (context.kind === 'bot') {
       const saved = bots?.binding(context.authorizationId)
+
       if (!saved) {
         throw toolUnavailable()
       }
+
       return saved
     }
+
     const saved = userClients
       ? userClients.binding(context.authorizationId)
       : consumer.binding(context.authorizationId)
+
     if (
       !saved ||
       saved.clientId !== context.clientId ||
@@ -128,21 +132,26 @@ export function createConsumerToolService(
     ) {
       throw toolUnavailable()
     }
+
     return saved
   }
   function groupAuthority(context: ConsumerToolAuthority) {
     const saved = authority(context)
+
     if (!('groupId' in saved)) {
       throw toolUnavailable()
     }
+
     return saved
   }
 
   function shortcutAuthority(context: ConsumerToolAuthority) {
     const saved = authority(context)
+
     if ('botId' in saved) {
       throw toolUnavailable()
     }
+
     return saved
   }
 
@@ -163,17 +172,21 @@ export function createConsumerToolService(
           )
           .get()
       : undefined
+
     if (groupId && !grant) {
       return undefined
     }
+
     const directGrant = isBot
       ? currentBotConnectionGrant(db, authorization, connectionId)
       : userAuthorization
         ? currentMemberConnectionGrant(db, userAuthorization.userId, connectionId)
         : undefined
+
     if (isBot && !directGrant) {
       return undefined
     }
+
     const saved = db
       .select()
       .from(connection)
@@ -195,6 +208,7 @@ export function createConsumerToolService(
     ) {
       return undefined
     }
+
     return { saved, groupId, grant, directGrant }
   }
 
@@ -205,9 +219,11 @@ export function createConsumerToolService(
     requireDefinition = true,
   ) {
     const eligible = eligibleConnection(authority(context), connectionId)
+
     if (!eligible) {
       throw toolUnavailable()
     }
+
     const { saved, groupId, grant, directGrant } = eligible
     const tool = toolId
       ? db
@@ -221,6 +237,7 @@ export function createConsumerToolService(
       return groupId ? savedToolPolicy(db, groupId, id) : directGrant?.selections[id]
     }
     const policy = tool ? policyFor(tool.id) : undefined
+
     if (
       toolId &&
       (!tool ||
@@ -230,6 +247,7 @@ export function createConsumerToolService(
     ) {
       throw toolUnavailable()
     }
+
     return {
       saved,
       tool,
@@ -246,9 +264,11 @@ export function createConsumerToolService(
   ) {
     if ('groupId' in authorization) {
       const group = consumer.currentGroup(authorization.groupId)
+
       if (!group) {
         throw toolUnavailable()
       }
+
       return { groupId: group.id, groupName: group.name }
     }
 
@@ -256,10 +276,13 @@ export function createConsumerToolService(
       // Authorization failure aborts the snapshot. Connection exclusion
       // omits only this entry, including when grants change between requests.
       const eligible = eligibleConnection(shortcutAuthority(context), id)
+
       if (!eligible) {
         return undefined
       }
+
       const { saved } = eligible
+
       return {
         connectionId: saved.id,
         connectionName: saved.name,
@@ -272,6 +295,7 @@ export function createConsumerToolService(
       list() {
         return grantedConnections(authorization).flatMap(({ id }) => {
           const entry = get(id)
+
           return entry ? [entry] : []
         })
       },
@@ -282,6 +306,7 @@ export function createConsumerToolService(
   function assertConnectionReady(saved: typeof connection.$inferSelect) {
     restoreConnectionGate(db, saved.id)
     assertWorkspaceConnectionNetwork(saved.workspaceId, saved)
+
     if (saved.credentialStatus !== 'ready') {
       throw new OperationError(
         'CONNECTION_REAUTH_REQUIRED',
@@ -298,6 +323,7 @@ export function createConsumerToolService(
   ) {
     const access = connectionAccess(context, connectionId, toolId, requireDefinition)
     assertConnectionReady(access.saved)
+
     return access
   }
 
@@ -322,6 +348,7 @@ export function createConsumerToolService(
     ) {
       return null
     }
+
     return access
   }
 
@@ -337,12 +364,15 @@ export function createConsumerToolService(
     if (!isOperationError(error) || error.code !== 'CONNECTION_REAUTH_REQUIRED') {
       return
     }
+
     await work.beforeCredentialCompletion()
     await consumer.coordinator.run(() => {
       if (fullSaved && credentialId) {
         rejectCredentialScope(db, fullSaved, credentialId)
+
         return
       }
+
       db.update(connection)
         .set({ credentialStatus: 'reauth-required' })
         .where(
@@ -366,10 +396,13 @@ export function createConsumerToolService(
       const access = toolId
         ? connectionAccess(context, id, userClients ? toolId : undefined, false)
         : searchAccess(context, id)
+
       if (!access) {
         throw toolUnavailable()
       }
+
       assertConnectionReady(access.saved)
+
       return access
     }
     let { saved } = check()
@@ -403,6 +436,7 @@ export function createConsumerToolService(
     const discoverySignal = AbortSignal.any([signal, AbortSignal.timeout(10_000)])
     const assertCurrent = () => {
       const current = check().saved
+
       if (
         current.revision !== saved.revision ||
         current.targetRevision !== saved.targetRevision ||
@@ -413,6 +447,7 @@ export function createConsumerToolService(
       ) {
         throw changed()
       }
+
       discoverySignal.throwIfAborted()
     }
     const [error, tools] = await tryCatch(() => {
@@ -425,9 +460,11 @@ export function createConsumerToolService(
           saved.credentialType === 'oauth' ? upstreamOAuth.profile(saved) : undefined,
         )
       }
+
       if (saved.credentialScopes.length > 0) {
         return discoverCredentialScopes(saved, secrets, discoverySignal, assertCurrent)
       }
+
       return discoverConnectionTools(
         settings,
         secret,
@@ -437,18 +474,22 @@ export function createConsumerToolService(
         slackDevelopment,
       )
     })
+
     if (error) {
       const scopeId =
         'credentialId' in error && typeof error.credentialId === 'string'
           ? error.credentialId
           : null
       await persistCredentialRejection(error, saved, saved, scopeId)
+
       throw error
     }
+
     await consumer.coordinator.run(() => {
       assertCurrent()
       installToolObservation(db, id, tools)
     })
+
     return { saved, settings, secret }
   }
 
@@ -456,6 +497,7 @@ export function createConsumerToolService(
     if ('botId' in auth) {
       return botGrantedConnections(db, auth)
     }
+
     if ('workspaceId' in auth) {
       return [
         ...db
@@ -466,6 +508,7 @@ export function createConsumerToolService(
         ...memberGrantedConnections(db, auth.userId),
       ]
     }
+
     return db
       .select({ id: accessGroupGrant.connectionId })
       .from(accessGroupGrant)
@@ -477,6 +520,7 @@ export function createConsumerToolService(
     if (workspaceId === null) {
       return {}
     }
+
     const scope = db
       .select({
         personalOwnerId: workspace.personalOwnerId,
@@ -490,6 +534,7 @@ export function createConsumerToolService(
       .where(eq(workspace.id, workspaceId))
       .get()
     const workspaceName = scope?.personalOwnerId ? personalWorkspaceName : scope?.sharedName
+
     return workspaceName ? { workspaceName } : {}
   }
 
@@ -497,9 +542,11 @@ export function createConsumerToolService(
     assertAuthority: authority,
     async search(context: ConsumerToolAuthority, input: unknown, signal: AbortSignal) {
       const parsed = searchSchema.safeParse(input)
+
       if (!parsed.success) {
         throw invalid()
       }
+
       const args = parsed.data
       const auth = authority(context)
       const groupId = 'groupId' in auth ? auth.groupId : null
@@ -519,6 +566,7 @@ export function createConsumerToolService(
       const builtInOnly =
         supportsShortcuts && (bootstrap || args.connectionId === builtInPatchbayConnection.id)
       const connections = builtInOnly ? [] : grantedConnections(auth)
+
       if (
         !builtInOnly &&
         args.connectionId &&
@@ -526,6 +574,7 @@ export function createConsumerToolService(
       ) {
         throw toolUnavailable()
       }
+
       const discoveredIds: string[] = []
       const rejectedCredentials = new Map<string, Error>()
       for (const { id } of connections) {
@@ -537,13 +586,17 @@ export function createConsumerToolService(
           if (userClients && !searchAccess(context, id)) {
             return false
           }
+
           await refresh(context, id, signal)
+
           return true
         })
+
         if (error) {
           if (maySkipUnavailable(error)) {
             continue
           }
+
           if (
             args.connectionId ||
             !isOperationError(error) ||
@@ -551,9 +604,11 @@ export function createConsumerToolService(
           ) {
             throw error
           }
+
           rejectedCredentials.set(id, error)
           continue
         }
+
         if (refreshed) {
           discoveredIds.push(id)
         }
@@ -568,6 +623,7 @@ export function createConsumerToolService(
           if (maySkipUnavailable(error)) {
             return null
           }
+
           throw error
         }
       }
@@ -607,12 +663,14 @@ export function createConsumerToolService(
       }
       const externalItems = discovered.flatMap(({ saved, mode, policyFor }) => {
         const workspaceLabel = connectionWorkspaceLabel(saved.workspaceId)
+
         return observedTools(saved.id)
           .filter((tool) => {
             return effectiveToolPolicy(mode, tool, policyFor(tool.id)).allowed
           })
           .map((tool) => {
             const definition = definitionSchema.parse(JSON.parse(tool.definition ?? 'null'))
+
             return {
               connectionId: saved.id,
               connectionName: saved.name,
@@ -685,6 +743,7 @@ export function createConsumerToolService(
       if (args.cursor) {
         try {
           const [payload, signature] = args.cursor.split('.')
+
           if (
             !payload ||
             !signature ||
@@ -693,15 +752,18 @@ export function createConsumerToolService(
           ) {
             throw invalid()
           }
+
           const cursor = z
             .strictObject({
               revision: z.string(),
               offset: z.number().int().positive(),
             })
             .parse(JSON.parse(Buffer.from(payload, 'base64url').toString()))
+
           if (cursor.revision !== revision || cursor.offset >= items.length) {
             throw invalid()
           }
+
           offset = cursor.offset
         } catch {
           throw new OperationError(
@@ -713,6 +775,7 @@ export function createConsumerToolService(
       const next = offset + args.limit
       const payload = Buffer.from(JSON.stringify({ revision, offset: next })).toString('base64url')
       authority(context)
+
       return {
         items: items.slice(offset, next),
         ...(next < items.length ? { nextCursor: `${payload}.${sign(payload)}` } : {}),
@@ -720,24 +783,31 @@ export function createConsumerToolService(
     },
     async describe(context: ConsumerToolAuthority, input: unknown, signal: AbortSignal) {
       const parsed = targetSchema.safeParse(input)
+
       if (!parsed.success) {
         throw invalid()
       }
+
       const { connectionId, toolId } = parsed.data
+
       if (connectionId === builtInPatchbayConnection.id) {
         const authorization = shortcutAuthority(context)
         const definitions = 'groupId' in authorization ? shortcutTools : humanShortcutTools
         const tool = definitions.find((item) => item.toolId === toolId)
+
         if (!tool) {
           throw toolUnavailable()
         }
+
         const { summary: _summary, ...definition } = tool
+
         return {
           ...definition,
           classification: { value: 'read-only', provenance: 'release' },
           untrusted: false,
         }
       }
+
       permitted(context, connectionId, toolId, false)
       await refresh(context, connectionId, signal, toolId)
       const { saved, tool } = permitted(context, connectionId, toolId)
@@ -746,6 +816,7 @@ export function createConsumerToolService(
         saved.adapter === 'openapi'
           ? openapiResponsesSchema.parse(definition.openapi).responses
           : undefined
+
       return {
         connectionId,
         connectionName: saved.name,
@@ -773,43 +844,59 @@ export function createConsumerToolService(
       markDispatched: () => void,
     ) {
       const parsed = callSchema.safeParse(input)
+
       if (!parsed.success) {
         throw invalid()
       }
+
       const args = parsed.data
+
       if (args.connectionId === builtInPatchbayConnection.id) {
         const value = await consumer.coordinator.run(() => {
           const authorization = shortcutAuthority(context)
           assertLive()
           const definitions = 'groupId' in authorization ? shortcutTools : humanShortcutTools
           const tool = definitions.find((item) => item.toolId === args.toolId)
+
           if (!tool) {
             throw toolUnavailable()
           }
+
           if (tool.definitionFingerprint !== args.definitionFingerprint) {
             throw changed()
           }
+
           const scope = shortcutCatalogScope(context, authorization)
+
           if (tool.toolId === builtInPatchbayConnection.shortcutGet.id) {
             const input = shortcutGetInput.safeParse(args.arguments)
+
             if (!input.success) {
               throw invalid()
             }
+
             const bundle = shortcuts.get(scope, input.data)
+
             if (!bundle) {
               throw toolUnavailable()
             }
+
             shortcutAuthority(context)
             assertLive()
+
             return bundle
           }
+
           if (tool.toolId !== builtInPatchbayConnection.shortcutList.id) {
             throw toolUnavailable()
           }
+
           const input = shortcutListInput.safeParse(args.arguments)
+
           if (!input.success) {
             throw invalid()
           }
+
           const page = shortcuts.list(
             {
               authorizationId: authorization.id,
@@ -820,17 +907,22 @@ export function createConsumerToolService(
           )
           shortcutAuthority(context)
           assertLive()
+
           return page
         })
+
         return { kind: 'first-party' as const, value }
       }
+
       permitted(context, args.connectionId, args.toolId, false)
       const discoveryDeadline = Date.now() + 10_000
       const prepared = await refresh(context, args.connectionId, signal, args.toolId)
       const { tool, policyRevision } = permitted(context, args.connectionId, args.toolId)
+
       if (tool?.fingerprint !== args.definitionFingerprint) {
         throw changed()
       }
+
       const definition = definitionSchema.parse(JSON.parse(tool.definition ?? 'null'))
       await validateToolValue(
         definition,
@@ -848,6 +940,7 @@ export function createConsumerToolService(
       const assertRoute = () => {
         const current = permitted(context, args.connectionId, args.toolId)
         const currentRoute = credentialRoute(current.saved, tool.credentialId)
+
         if (
           current.tool?.credentialId !== tool.credentialId ||
           currentRoute.credentialGeneration !== route.credentialGeneration ||
@@ -862,9 +955,11 @@ export function createConsumerToolService(
           prepared.saved.adapter === 'openapi'
             ? invokeOpenapiTool
             : prepared.saved.adapter === 'slack-browser'
-              ? (...input: Parameters<typeof invokeRemoteTool>) =>
-                  invokeSlackTool(...input, slackDevelopment)
+              ? (...input: Parameters<typeof invokeRemoteTool>) => {
+                  return invokeSlackTool(...input, slackDevelopment)
+                }
               : invokeRemoteTool
+
         return invoke(
           routeSettings,
           routeSecret,
@@ -876,6 +971,7 @@ export function createConsumerToolService(
           () => {
             assertRoute()
             const current = permitted(context, args.connectionId, args.toolId)
+
             if (
               current.saved.revision !== prepared.saved.revision ||
               current.saved.targetRevision !== prepared.saved.targetRevision ||
@@ -885,6 +981,7 @@ export function createConsumerToolService(
             ) {
               throw changed()
             }
+
             assertLive()
           },
           (start) => {
@@ -892,6 +989,7 @@ export function createConsumerToolService(
               .run(() => {
                 assertRoute()
                 const current = permitted(context, args.connectionId, args.toolId)
+
                 if (
                   current.saved.targetRevision !== prepared.saved.targetRevision ||
                   current.saved.credentialRevision !== prepared.saved.credentialRevision ||
@@ -904,19 +1002,24 @@ export function createConsumerToolService(
                 ) {
                   throw changed()
                 }
+
                 work.assertAdmission()
                 assertLive()
                 markDispatched()
+
                 return { response: start() }
               })
               .then((value) => value.response)
           },
         )
       })
+
       if (error) {
         await persistCredentialRejection(error, prepared.saved, prepared.saved, tool.credentialId)
+
         throw error
       }
+
       return { kind: 'upstream' as const, value: result }
     },
   }
@@ -932,18 +1035,21 @@ export function createConsumerToolService(
       )
     })
   }
+
   return {
     assertAuthority: authority,
     closeAdmission: execution.closeAdmission,
     abortAll: execution.abortAll,
     search(context: ConsumerToolAuthority, input: unknown, signal: AbortSignal) {
       authority(context)
+
       return execution.run(context.authorizationId, signal, (live) => {
         return operations.search(context, input, live.signal)
       })
     },
     describe(context: ConsumerToolAuthority, input: unknown, signal: AbortSignal) {
       authority(context)
+
       return execution.run(context.authorizationId, signal, (live) => {
         return operations.describe(context, input, live.signal)
       })
@@ -956,8 +1062,10 @@ export function createConsumerToolService(
     ) {
       if (userClients) {
         authority(context)
+
         return runCall(context, input, signal)
       }
+
       const releaseCompletion = work.reserveCompletion()
       try {
         const authorization = groupAuthority(context)
@@ -969,11 +1077,15 @@ export function createConsumerToolService(
           if (!target.success) {
             return null
           }
+
           const { connectionId, toolId } = target.data
+
           if (connectionId === builtInPatchbayConnection.id) {
             return shortcutTools.find((item) => item.toolId === toolId)
           }
+
           const { saved, tool } = permitted(context, connectionId, toolId)
+
           return { connectionName: saved.name, toolName: tool?.name }
         })
         const groupName = consumer.currentGroup(authorization.groupId)?.name ?? null
@@ -1037,20 +1149,24 @@ export function createConsumerToolService(
             })
           })
         })
+
         if (outcomeError) {
           const firstParty =
             target.success && target.data.connectionId === builtInPatchbayConnection.id
           const message = firstParty
             ? 'Call metadata could not be saved.'
             : 'Call metadata could not be saved. Inspect provider state before retrying.'
+
           throw Object.assign(new OperationError('INTERNAL_ERROR', message), {
             correlationId,
             mayHaveExecuted: !firstParty && (uncertain || error === null),
           })
         }
+
         if (error) {
           throw Object.assign(error, { correlationId })
         }
+
         return result
       } finally {
         releaseCompletion()

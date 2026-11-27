@@ -29,6 +29,7 @@ function destinationExists() {
 }
 async function absent(path: string) {
   const [error] = await tryCatch(() => lstat(path))
+
   if (!error || !('code' in error && error.code === 'ENOENT')) {
     throw destinationExists()
   }
@@ -40,6 +41,7 @@ async function trustedDestination(input: string) {
       'Restore requires an absolute new --data-dir beneath an owned private parent.',
     )
   }
+
   const selected = resolve(input)
   const parentPath = dirname(selected)
   const canonical = await realpath(parentPath)
@@ -47,6 +49,7 @@ async function trustedDestination(input: string) {
   // user-selected symlink below those aliases is accepted.
   const alias = parentPath.replace(/^\/(tmp|var)(?=\/|$)/, '/private/$1')
   const parent = await lstat(parentPath)
+
   if (
     !parent.isDirectory() ||
     parent.isSymbolicLink() ||
@@ -59,8 +62,10 @@ async function trustedDestination(input: string) {
       'Choose an owned mode0700 parent without symlinked ancestors. Existing installations are never replaced.',
     )
   }
+
   const path = join(canonical, basename(selected))
   await absent(path)
+
   return { path, parentPath: canonical, parent }
 }
 async function sync(path: string) {
@@ -99,26 +104,32 @@ async function validateChild(
     child.send({ stage, manifest, origin, password })
     await closed
     signal.throwIfAborted()
+
     if (!result || typeof result !== 'object' || !('ok' in result) || result.ok !== true) {
       const code =
         result && typeof result === 'object' && 'code' in result ? result.code : undefined
+
       if (code === 'RESTORE_PASSWORD_REQUIRED' || code === 'RESTORE_PASSWORD_REUSED') {
         throw new OperationError(
           code,
           'Supply a valid new Owner password that differs from the archived password. The original installation is unchanged.',
         )
       }
+
       if (code === 'RESTORE_ORIGIN_INVALID') {
         throw new OperationError(
           code,
           'Choose an HTTPS origin or a loopback HTTP development origin for the restored collaborative installation.',
         )
       }
+
       if (code === connectionShortcutNameConflictCode) {
         throw retainedConnectionShortcutNameConflict()
       }
+
       throw restoreFailure(code === 'BACKUP_INCOMPATIBLE' ? code : undefined)
     }
+
     return result
   } finally {
     child.kill('SIGKILL')
@@ -151,6 +162,7 @@ export async function restoreInstallation(options: {
     const inputParent = await lstat(dirname(resolve(options.input)))
     const inputParentPath = dirname(resolve(options.input))
     const canonicalInputParent = await realpath(inputParentPath)
+
     if (
       !info.isFile() ||
       info.nlink !== 1 ||
@@ -167,28 +179,37 @@ export async function restoreInstallation(options: {
         'Use an owned regular single-link mode0600 backup file in private storage, without symlinks.',
       )
     }
+
     if (info.size < 68 || info.size > maxBackupBytes) {
       throw restoreFailure()
     }
+
     const header = Buffer.alloc(48)
     await input.read(header, 0, 48, 0)
+
     if (!header.subarray(0, 8).equals(Buffer.from('PBYBKUP\0'))) {
       throw restoreFailure()
     }
+
     if (header.readUInt16BE(8) !== 1 || header.readUInt16BE(10) !== 1) {
       throw restoreFailure('BACKUP_UNSUPPORTED')
     }
+
     const length = header.readBigUInt64BE(40)
+
     if (length + 64n !== BigInt(info.size) || length > BigInt(maxBackupBytes - 64) || length < 4n) {
       throw restoreFailure()
     }
+
     const space = await statfs(destination.parentPath, { bigint: true })
+
     if (space.bavail * space.bsize < length * 4n + 16n * 1024n * 1024n) {
       throw new OperationError(
         'RESTORE_STORAGE_FULL',
         'Restore needs private free space for four times the payload plus validation work. Free space and retry into a new absent directory.',
       )
     }
+
     signal.throwIfAborted()
     stage = await mkdtemp(join(destination.parentPath, '.patchbay-restore-'))
     release = await acquireInstallationLock(stage)
@@ -228,14 +249,17 @@ export async function restoreInstallation(options: {
       const prefix = Buffer.alloc(4)
       await payload.read(prefix, 0, 4, 0)
       const manifestLength = prefix.readUInt32BE(0)
+
       if (manifestLength < 2 || manifestLength > 65536 || manifestLength + 4 > Number(length)) {
         throw restoreFailure()
       }
+
       const json = Buffer.alloc(manifestLength)
       await payload.read(json, 0, manifestLength, 4)
       const manifestValue = restoreJson(json, 16)
       assertRestoreVersion(manifestValue)
       manifest = restoreManifestSchema.parse(manifestValue)
+
       if (
         backupOrigin(manifest.canonicalOrigin) !== manifest.canonicalOrigin ||
         manifest.components.key.length !== 32 ||
@@ -244,6 +268,7 @@ export async function restoreInstallation(options: {
       ) {
         throw restoreFailure()
       }
+
       let offset = 4 + manifestLength
       for (const [component, name] of [
         ['key', 'installation.key'],
@@ -251,9 +276,11 @@ export async function restoreInstallation(options: {
         ['database', 'patchbay.sqlite'],
       ] as const) {
         const declaration = manifest.components[component]
+
         if (offset + declaration.length > Number(length)) {
           throw restoreFailure()
         }
+
         const file = await open(join(stage, name), 'wx', 0o600)
         const hash = createHash('sha256')
         try {
@@ -270,11 +297,14 @@ export async function restoreInstallation(options: {
         } finally {
           await file.close()
         }
+
         if (hash.digest('hex') !== declaration.sha256) {
           throw restoreFailure()
         }
+
         offset += declaration.length
       }
+
       if (offset !== Number(length)) {
         throw restoreFailure()
       }
@@ -285,9 +315,12 @@ export async function restoreInstallation(options: {
     const reportFile = await open(join(stage, 'restore-report.json'), 'r')
     let report: typeof restoreReportSchema._output
     try {
-      if ((await reportFile.stat()).size > maxRestoreReportBytes + 1) {
+      const reportStat = await reportFile.stat()
+
+      if (reportStat.size > maxRestoreReportBytes + 1) {
         throw restoreFailure()
       }
+
       const reportBytes = await reportFile.readFile()
       report = restoreReportSchema.parse(restoreJson(reportBytes))
     } finally {
@@ -307,6 +340,7 @@ export async function restoreInstallation(options: {
     }
     await sync(stage)
     const parent = await lstat(destination.parentPath)
+
     if (
       parent.dev !== destination.parent.dev ||
       parent.ino !== destination.parent.ino ||
@@ -315,6 +349,7 @@ export async function restoreInstallation(options: {
     ) {
       throw restoreFailure()
     }
+
     await absent(destination.path)
     signal.throwIfAborted()
     await rename(stage, destination.path)
@@ -322,6 +357,7 @@ export async function restoreInstallation(options: {
     signal.throwIfAborted()
     await sync(destination.parentPath)
     const final = await lstat(destination.path)
+
     if (
       !final.isDirectory() ||
       final.ino !== stagedIdentity.ino ||
@@ -331,10 +367,13 @@ export async function restoreInstallation(options: {
     ) {
       throw restoreFailure()
     }
+
     const finalLock = await lstat(join(destination.path, 'installation-lock.sqlite'))
+
     if (finalLock.ino !== stagedLock.ino || finalLock.dev !== stagedLock.dev) {
       throw restoreFailure()
     }
+
     signal.throwIfAborted()
     result = report
   } catch (error) {
@@ -377,11 +416,14 @@ export async function restoreInstallation(options: {
       }
     }
   }
+
   if (failure) {
     throw failure
   }
+
   if (!result) {
     throw restoreFailure()
   }
+
   return result
 }

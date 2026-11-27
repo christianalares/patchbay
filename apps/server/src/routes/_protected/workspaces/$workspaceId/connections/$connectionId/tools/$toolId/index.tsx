@@ -10,8 +10,10 @@ export const Route = createFileRoute(
 function Screen() {
   const destination = useContext(ConnectionWorkspaceContext)
   const { connectionId, toolId } = Route.useParams()
+
   if (!destination?.manage) {
     return <p role="alert">Workspace Owners and Admins review tools in Shared Workspaces.</p>
   }
+
   return <ToolReview key={toolId} connectionId={connectionId} toolId={toolId} />
 }

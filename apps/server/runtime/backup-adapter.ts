@@ -13,12 +13,14 @@ export function createBackupAdapter(
   const app = new Hono<{ Bindings: HttpBindings }>()
   app.post('/api/management/v1/backup/export', async (c) => {
     owner.assertRequestHost(c.req.raw.headers, c.env.incoming.rawHeaders)
+
     if (!c.req.raw.headers.has('authorization')) {
       throw new OperationError(
         'UNAUTHORIZED',
         'Online backup requires a Management Credential and current Owner password.',
       )
     }
+
     const authorization = await owner.authorizeManagement(c.req.raw.headers, true)
     const input: unknown = await c.req.json()
     const cancellation = new AbortController()
@@ -45,6 +47,7 @@ export function createBackupAdapter(
           await iterator.return(undefined)
           await artifact.dispose()
         })()
+
         return cleanupTask
       }
       const abort = () => {
@@ -79,15 +82,18 @@ export function createBackupAdapter(
       c.header('Content-Length', String(artifact.receipt.byteCount))
       c.header('X-Patchbay-Export-Id', artifact.receipt.exportId)
       c.header('X-Patchbay-Snapshot-Time', artifact.receipt.snapshotTime)
+
       return c.body(body)
     } catch (error) {
       c.env.outgoing.off('close', closed)
       if (isOperationError(error) && error.code === 'BACKUP_CLEANUP_REQUIRED') {
         reportCleanupFailure()
       }
+
       throw error
     }
   })
+
   return app
 }
 

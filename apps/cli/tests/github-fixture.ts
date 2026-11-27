@@ -36,11 +36,13 @@ export async function githubFixture(origin: string) {
   let tokenExchanges = 0
   const server = createServer(async (request, response) => {
     const url = new URL(request.url ?? '/', origin)
+
     if (url.pathname === '/login/oauth/authorize') {
       const query = url.searchParams
       const state = query.get('state')
       const challenge = query.get('code_challenge')
       const scopes = (query.get('scope') ?? '').split(/[ ,]+/).sort()
+
       if (
         !state ||
         !challenge ||
@@ -50,6 +52,7 @@ export async function githubFixture(origin: string) {
         scopes.join(',') !== 'read:user,user:email'
       ) {
         response.writeHead(400).end()
+
         return
       }
 
@@ -58,10 +61,12 @@ export async function githubFixture(origin: string) {
       const redirect = new URL(callback)
       redirect.search = new URLSearchParams({ code, state }).toString()
       response.writeHead(302, { Location: redirect.href }).end()
+
       return
     }
 
     response.setHeader('Content-Type', 'application/json')
+
     if (url.pathname === '/login/oauth/access_token') {
       const body: Uint8Array[] = []
       for await (const chunk of request) {
@@ -75,6 +80,7 @@ export async function githubFixture(origin: string) {
       const challenge = createHash('sha256')
         .update(query.get('code_verifier') ?? '')
         .digest('base64url')
+
       if (
         request.method !== 'POST' ||
         !exchange ||
@@ -84,6 +90,7 @@ export async function githubFixture(origin: string) {
         query.get('client_secret') !== clientSecret
       ) {
         response.writeHead(400).end(JSON.stringify({ error: 'bad_exchange' }))
+
         return
       }
 
@@ -97,29 +104,37 @@ export async function githubFixture(origin: string) {
           scope: 'read:user,user:email',
         }),
       )
+
       return
     }
 
     const account = tokens.get(request.headers.authorization?.slice(7) ?? '')
+
     if (!account) {
       response.writeHead(401).end('{}')
+
       return
     }
 
     if (url.pathname === '/user') {
       response.end(JSON.stringify({ id: account.id, login: account.login, email: null }))
+
       return
     }
 
     if (url.pathname === '/user/emails') {
       if (account.emailFailure === 'network') {
         response.destroy()
+
         return
       }
+
       if (account.emailFailure === 'json') {
         response.end('malformed GitHub email response')
+
         return
       }
+
       response.end(
         JSON.stringify([
           { email: 'secondary@example.test', verified: true, primary: false },
@@ -131,6 +146,7 @@ export async function githubFixture(origin: string) {
           },
         ]),
       )
+
       return
     }
 
@@ -139,9 +155,11 @@ export async function githubFixture(origin: string) {
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   const address = server.address()
+
   if (!address || typeof address === 'string') {
     throw new Error('Expected a GitHub fixture listener.')
   }
+
   const upstream = `http://127.0.0.1:${address.port}`
   const preloader = fileURLToPath(new URL('./fixtures/github-transport.mjs', import.meta.url))
 
@@ -151,6 +169,7 @@ export async function githubFixture(origin: string) {
     const endpoint = new URL(url.pathname + url.search, upstream)
     const response = await fetch(endpoint, { redirect: 'manual' })
     expect(response.status).toBe(302)
+
     return response
   }
 

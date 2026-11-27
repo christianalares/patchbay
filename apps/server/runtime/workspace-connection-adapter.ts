@@ -17,9 +17,11 @@ export function createWorkspaceConnectionAdapter(
   async function mutationInput(request: Request) {
     assertCollaborativeMutation(request.headers, origin)
     const [error, input] = await tryCatch((): Promise<unknown> => request.json())
+
     if (error || typeof input !== 'object' || input === null || Array.isArray(input)) {
       throw new OperationError('INPUT_INVALID', 'Submit a JSON object.')
     }
+
     return input
   }
 
@@ -28,6 +30,7 @@ export function createWorkspaceConnectionAdapter(
       c.req.param('workspaceId'),
       c.req.raw.headers,
     )
+
     return c.json(connections.list(authority))
   })
 
@@ -36,6 +39,7 @@ export function createWorkspaceConnectionAdapter(
       c.req.param('workspaceId'),
       c.req.raw.headers,
     )
+
     return c.json(connections.inspect(authority, c.req.param('id')))
   })
 
@@ -46,6 +50,7 @@ export function createWorkspaceConnectionAdapter(
       c.req.raw.headers,
     )
     const created = await connections.create(authority, input)
+
     return c.json(created, 201)
   })
 
@@ -59,6 +64,7 @@ export function createWorkspaceConnectionAdapter(
       ...input,
       id: c.req.param('id'),
     })
+
     return c.json(saved)
   })
 
@@ -72,10 +78,13 @@ export function createWorkspaceConnectionAdapter(
       ...input,
       id: c.req.param('id'),
     })
+
     if (!parsed.success) {
       throw new OperationError('INPUT_INVALID', 'Supply the current Connection revision.')
     }
+
     const removed = await connections.remove(authority, parsed.data.id, parsed.data.revision)
+
     return c.json(removed)
   })
 
@@ -89,6 +98,7 @@ export function createWorkspaceConnectionAdapter(
       ...input,
       id: c.req.param('id'),
     })
+
     return c.json(saved)
   })
 
@@ -103,6 +113,7 @@ export function createWorkspaceConnectionAdapter(
       id: c.req.param('id'),
       scopeId: c.req.param('scopeId'),
     })
+
     return c.json(saved)
   })
 
@@ -113,6 +124,7 @@ export function createWorkspaceConnectionAdapter(
       c.req.raw.headers,
     )
     const observed = await connections.probe(authority, c.req.param('id'))
+
     return c.json(observed)
   })
 

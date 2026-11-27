@@ -27,6 +27,7 @@ export async function discoverRemoteTools(
     const [error, response] = await tryCatch(() => {
       return boundedFetch(...args)
     })
+
     if (error) {
       outboundFailure = isOperationError(error)
         ? error
@@ -34,8 +35,10 @@ export async function discoverRemoteTools(
             'UPSTREAM_UNAVAILABLE',
             'Could not reach the upstream. Check DNS, TLS, network access and the saved endpoint.',
           )
+
       throw outboundFailure
     }
+
     return response
   })
   const options = {
@@ -65,6 +68,7 @@ export async function discoverRemoteTools(
         options,
       )
       list.push(...result.tools)
+
       if (list.length > 2_000) {
         throw invalid()
       }
@@ -81,16 +85,21 @@ export async function discoverRemoteTools(
               : null,
         )
       }
+
       cursor = result.nextCursor
+
       if (seen.has(cursor)) {
         throw invalid()
       }
+
       seen.add(cursor)
     }
+
     throw invalid()
   })
 
   await client.close()
+
   if (error) {
     if (
       signal.aborted ||
@@ -109,6 +118,7 @@ export async function discoverRemoteTools(
     if (isOperationError(error)) {
       throw error
     }
+
     throw invalid()
   }
 

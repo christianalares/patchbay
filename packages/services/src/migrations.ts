@@ -10,10 +10,12 @@ import {
 
 export async function migrateInstallation(db: BetterSQLite3Database, migrationsFolder: string) {
   const [error] = await tryCatch(() => migrate(db, { migrationsFolder }))
+
   if (error) {
     if (error instanceof DrizzleError && isConnectionShortcutNameConstraint(error.cause)) {
       throw retainedConnectionShortcutNameConflict()
     }
+
     throw error
   }
 }
@@ -27,6 +29,7 @@ export function verifyMigrationHistory(db: BetterSQLite3Database, migrationsFold
     applied.length > supported.length ||
     applied.some((row, index) => {
       const migration = supported[index]
+
       return (
         !migration ||
         typeof row !== 'object' ||
@@ -40,6 +43,7 @@ export function verifyMigrationHistory(db: BetterSQLite3Database, migrationsFold
   ) {
     throw incompatibleState()
   }
+
   return supported.slice(0, applied.length).map((migration) => {
     return {
       id: migration.folderMillis,

@@ -30,6 +30,7 @@ async function rpc(resource: string, token: string, name: string, args: unknown 
   })
   expect(response.status).toBe(200)
   const text = await response.text()
+
   return JSON.parse(
     response.headers.get('content-type')?.includes('text/event-stream')
       ? text
@@ -349,6 +350,7 @@ for (const originMode of ['same', 'changed'] as const) {
           headers: boundHeaders,
           body: JSON.stringify({ query: callback.search }),
         })
+
         return { staged, boundHeaders }
       }
       upstream.controls.tokenMode = 'invalid'

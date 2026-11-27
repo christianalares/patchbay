@@ -22,6 +22,7 @@ export function BotNameForm({
     validators: { onSubmit: validator },
     onSubmit: ({ value }) => onSubmit(value),
   })
+
   return (
     <ClientOnly fallback={<p role="status">Loading Bot form…</p>}>
       <form
@@ -36,17 +37,19 @@ export function BotNameForm({
       >
         <FieldGroup>
           <form.Field name="name">
-            {(field) => (
-              <OwnerInput
-                id={`${id}-name`}
-                label="Bot name"
-                value={field.state.value}
-                onChange={field.handleChange}
-                onBlur={field.handleBlur}
-                errors={field.state.meta.errors}
-                pending={pending}
-              />
-            )}
+            {(field) => {
+              return (
+                <OwnerInput
+                  id={`${id}-name`}
+                  label="Bot name"
+                  value={field.state.value}
+                  onChange={field.handleChange}
+                  onBlur={field.handleBlur}
+                  errors={field.state.meta.errors}
+                  pending={pending}
+                />
+              )
+            }}
           </form.Field>
           {error && <FieldError>{error}</FieldError>}
         </FieldGroup>

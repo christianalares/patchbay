@@ -55,5 +55,6 @@ const icons = {
 export type IconName = keyof typeof icons
 export function Icon({ name, ...props }: { name: IconName } & ComponentProps<typeof KeyRound>) {
   const Component = icons[name]
+
   return <Component aria-hidden="true" {...props} />
 }

@@ -72,12 +72,14 @@ export function createConnectionScopeManagement<T>(
     input: unknown,
   ) {
     const parsed = schema.safeParse(input)
+
     if (!parsed.success) {
       throw new OperationError(
         'INPUT_INVALID',
         'Supply valid credential scope settings and confirm the declared source.',
       )
     }
+
     return parsed.data
   }
   function selected(authority: ConnectionAuthority, id: string, revision: number) {
@@ -92,13 +94,16 @@ export function createConnectionScopeManagement<T>(
       .from(connection)
       .where(and(eq(connection.id, id), connectionWorkspaceFilter(workspaceId)))
       .get()
+
     if (!saved || saved.revision !== revision) {
       throw new OperationError(
         'CONNECTION_CHANGED',
         'The Connection changed. Refresh and try again.',
       )
     }
+
     restoreConnectionGate(db, id, 'setup')
+
     if (
       saved.adapter !== 'remote-mcp' ||
       !['bearer', 'header'].includes(saved.credentialType) ||
@@ -109,6 +114,7 @@ export function createConnectionScopeManagement<T>(
         'Credential scopes require an unpinned static MCP Connection.',
       )
     }
+
     return saved
   }
   function permitAddition(saved: Saved, sourceIdentity: string, consolidating = false) {
@@ -121,6 +127,7 @@ export function createConnectionScopeManagement<T>(
         'Use one declared source account and at most eight credential scopes per Connection.',
       )
     }
+
     const grants = saved.workspaceId
       ? [
           ...db
@@ -139,6 +146,7 @@ export function createConnectionScopeManagement<T>(
           .from(accessGroupGrant)
           .where(eq(accessGroupGrant.connectionId, saved.id))
           .all()
+
     if (!consolidating && grants.some((grant) => grant.mode !== 'selected')) {
       throw new OperationError(
         'CONNECTION_GRANTED',
@@ -163,6 +171,7 @@ export function createConnectionScopeManagement<T>(
         'Supply one Bearer token or a non-reserved API key header for this scope.',
       )
     }
+
     const record: SavedCredentialScope = {
       id: existing?.id ?? randomUUID(),
       label,
@@ -186,6 +195,7 @@ export function createConnectionScopeManagement<T>(
       record.provenance = provenance
     }
     record.encryptedCredential = secrets.encrypt(scopeBinding(saved, record), credential.secret)
+
     return record
   }
   function publish(
@@ -235,8 +245,10 @@ export function createConnectionScopeManagement<T>(
         )
         .run()
     }
+
     return summary(updated)
   }
+
   return {
     addScope(authority: ConnectionAuthority, input: unknown) {
       return work.run(async () => {
@@ -245,6 +257,7 @@ export function createConnectionScopeManagement<T>(
           const saved = selected(authority, data.id, data.revision)
           assertWorkspaceConnectionActive(db, saved)
           permitAddition(saved, data.sourceIdentity)
+
           return db.transaction(() => {
             return publish(
               saved,
@@ -260,13 +273,16 @@ export function createConnectionScopeManagement<T>(
         const data = parse(connectionScopeReplaceSchema, input)
         const saved = selected(authority, data.id, data.revision)
         const old = saved.credentialScopes.find((item) => item.id === data.scopeId)
+
         if (!old) {
           throw new OperationError('INPUT_INVALID', 'Credential scope is unavailable.')
         }
+
         const replacement = scope(authority, saved, old.label, data.credential, old)
         const assertCurrent = () => {
           const current = selected(authority, saved.id, saved.revision)
           const currentScope = current.credentialScopes.find((item) => item.id === old.id)
+
           if (
             current.targetRevision !== saved.targetRevision ||
             currentScope?.credentialGeneration !== old.credentialGeneration ||
@@ -277,17 +293,20 @@ export function createConnectionScopeManagement<T>(
               'The credential scope changed. Refresh and try again.',
             )
           }
+
           return current
         }
 
         if (workspaceConnectionIsPaused(db, saved)) {
           assertWorkspaceConnectionNetwork(saved.workspaceId, saved, true)
+
           if (
             replacement.credentialType !== old.credentialType ||
             replacement.headerName !== old.headerName
           ) {
             throw workspaceConnectionPaused()
           }
+
           const discovery = beginDiscovery()
           try {
             const binding = scopeBinding(saved, replacement)
@@ -304,8 +323,10 @@ export function createConnectionScopeManagement<T>(
             discovery.finish()
           }
         }
+
         return coordinator.run(() => {
           const current = assertCurrent()
+
           return db.transaction(() => {
             return publish(
               current,
@@ -323,9 +344,11 @@ export function createConnectionScopeManagement<T>(
           authority.assert()
           const data = parse(connectionScopeRemoveSchema, input)
           const saved = selected(authority, data.id, data.revision)
+
           if (!saved.credentialScopes.some((scope) => scope.id === data.scopeId)) {
             throw new OperationError('INPUT_INVALID', 'Credential scope is unavailable.')
           }
+
           return db.transaction(() => {
             return publish(
               saved,
@@ -342,6 +365,7 @@ export function createConnectionScopeManagement<T>(
         const saved = selected(authority, data.id, data.revision)
         const source = selected(authority, data.sourceId, data.sourceRevision)
         permitAddition(saved, data.sourceIdentity, true)
+
         if (
           saved.id === source.id ||
           source.credentialScopes.length > 0 ||
@@ -356,6 +380,7 @@ export function createConnectionScopeManagement<T>(
             'Consolidation requires a single credential for the exact same endpoint, protocol and declared source account or service installation.',
           )
         }
+
         const discovery = beginDiscovery()
         try {
           const secret = await secrets.decrypt(source, source.encryptedCredential)
@@ -378,6 +403,7 @@ export function createConnectionScopeManagement<T>(
             signal.throwIfAborted()
             const current = selected(authority, data.id, data.revision)
             const currentSource = selected(authority, data.sourceId, data.sourceRevision)
+
             if (
               current.credentialStatus !== 'ready' ||
               currentSource.credentialStatus !== 'ready' ||
@@ -400,9 +426,11 @@ export function createConnectionScopeManagement<T>(
             assertCurrent,
           )
           const sourceInventory = inventories.find((inventory) => inventory.scope?.id === added.id)
+
           if (!sourceInventory) {
             throw new OperationError('INTERNAL_ERROR', 'Consolidation inventory is unavailable.')
           }
+
           const sourceTools = await prepareTools(
             sourceInventory.tools.map((tool) => {
               return (
@@ -420,9 +448,11 @@ export function createConnectionScopeManagement<T>(
             inventories.filter((inventory) => inventory.scope?.id !== added.id),
           )
           const mergedTools = mergeCredentialInventories(inventories)
+
           return await coordinator.run(() => {
             assertCurrent()
             permitAddition(saved, data.sourceIdentity, true)
+
             return db.transaction(() => {
               publish(saved, candidate.credentialScopes, data.sourceIdentity)
               const policy = consolidateConnectionPolicy(
@@ -435,6 +465,7 @@ export function createConnectionScopeManagement<T>(
                 added.id,
               )
               db.delete(connection).where(eq(connection.id, source.id)).run()
+
               return {
                 ...summary({
                   ...candidate,

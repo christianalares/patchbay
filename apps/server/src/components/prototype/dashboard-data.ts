@@ -214,6 +214,7 @@ function call(
   code = '',
 ) {
   const client = clients.find((item) => item.id === clientId) ?? clients[0]
+
   return {
     id: time,
     time,
@@ -277,6 +278,7 @@ export type ActivityFilters = typeof filterDefaults
 
 export function filterActivity(filters: ActivityFilters) {
   const search = filters.query.trim().toLowerCase()
+
   return activity.filter((item) => {
     return (
       (!search ||

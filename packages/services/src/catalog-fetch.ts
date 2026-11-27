@@ -18,6 +18,7 @@ export function validateCatalogUrl(
     },
     false,
   )
+
   if (
     development
       ? !allowedDevelopment || !['127.0.0.1', '[::1]'].includes(url.hostname)
@@ -28,6 +29,7 @@ export function validateCatalogUrl(
       'Use an exact HTTPS public catalog URL, or explicitly enabled literal-loopback catalog development mode.',
     )
   }
+
   return url
 }
 export async function fetchCatalog(
@@ -47,9 +49,11 @@ export async function fetchCatalog(
     assertAddress(address.address, development ? 'internal' : 'public')
   }
   const pinned = addresses[0]
+
   if (!pinned) {
     throw new Error('No approved catalog address')
   }
+
   return new Promise<string | null>((resolve, reject) => {
     const request = (url.protocol === 'https:' ? httpsRequest : httpRequest)(
       url,
@@ -75,12 +79,16 @@ export async function fetchCatalog(
 async function readCatalog(incoming: IncomingMessage) {
   if (incoming.statusCode === 304) {
     incoming.resume()
+
     return null
   }
+
   if (incoming.statusCode !== 200) {
     incoming.destroy()
+
     throw new Error('Catalog unavailable or redirected')
   }
+
   const encoding = incoming.headers['content-encoding']?.toLowerCase()
   const decompressor =
     encoding === 'gzip'
@@ -90,10 +98,13 @@ async function readCatalog(incoming: IncomingMessage) {
         : encoding === 'br'
           ? createBrotliDecompress()
           : null
+
   if (encoding && !decompressor && encoding !== 'identity') {
     incoming.destroy()
+
     throw new Error('Unsupported encoding')
   }
+
   const limit = 16 * 1024 * 1024
   let wire = 0
   incoming.on('data', (chunk: Buffer) => {
@@ -112,11 +123,14 @@ async function readCatalog(incoming: IncomingMessage) {
     for await (const data of stream) {
       const chunk = Buffer.isBuffer(data) ? data : Buffer.from(data)
       decoded += chunk.length
+
       if (decoded > limit) {
         throw new Error('Catalog decompressed bound')
       }
+
       chunks.push(chunk)
     }
+
     return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(Buffer.concat(chunks))
   } finally {
     incoming.destroy()

@@ -52,7 +52,9 @@ export const oauthClientRegistrationSchema = z
         if (!URL.canParse(value)) {
           return false
         }
+
         const url = new URL(value)
+
         return url.protocol === 'https:' && !url.username && !url.password && !url.hash
       })
       .optional(),
@@ -82,6 +84,7 @@ export const oauthClientRegistrationSchema = z
         token_endpoint_auth_method: metadata.token_endpoint_auth_method ?? 'none',
       }
     }
+
     if (
       metadata.application_type === undefined &&
       metadata.token_endpoint_auth_method === 'none' &&
@@ -89,7 +92,9 @@ export const oauthClientRegistrationSchema = z
         if (!URL.canParse(value)) {
           return false
         }
+
         const url = new URL(value)
+
         return (
           url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
         )
@@ -97,6 +102,7 @@ export const oauthClientRegistrationSchema = z
     ) {
       return { ...metadata, application_type: 'native' }
     }
+
     return metadata
   })
   .superRefine((metadata, ctx) => {

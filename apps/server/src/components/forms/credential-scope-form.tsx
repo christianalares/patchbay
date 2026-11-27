@@ -28,6 +28,7 @@ export function CredentialScopeForm({
     validators: { onSubmit: inputValidators.connections.scopeForm },
     onSubmit: ({ value }) => onSubmit(value),
   })
+
   return (
     <form
       id={id}

@@ -19,5 +19,6 @@ Server.prototype.listen = function (...args) {
     }
   }, 10)
   writeFileSync('private-bind-held', '')
+
   return this
 }

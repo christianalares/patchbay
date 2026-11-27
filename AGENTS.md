@@ -4,14 +4,14 @@ Patchbay is a self-hosted server that exposes selected external-service connecti
 
 ## Read the relevant rules
 
-These conventions were accepted on 2026-10-23, following a review of Kodiak and Vitalplus. They are Patchbay's rules; reference-project requirements do not automatically apply here.
+Follow Patchbay's guides for the area you change. The [coding standards decisions](docs/design/code-standards-review-2026-11-27.md) record the agreed rules and verification.
 
 - [Architecture and structure](docs/agents/architecture.md): shared services, transport adapters, configuration, and file organization.
 - [Dashboard](docs/agents/dashboard.md): components, icons, forms, overlays, and routes.
 - [Data access](docs/agents/data-access.md): contracts, queries, mutations, validation, and errors.
 - [Code style](docs/agents/code-style.md): readability, TypeScript, and mechanical enforcement.
 
-Read the applicable guide before changing that area. Keep a single authoritative rule in the appropriate guide and link to it from other documents.
+Keep a single authoritative rule in the appropriate guide and link to it from other documents.
 
 ## Product boundaries
 

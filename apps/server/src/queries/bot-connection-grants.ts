@@ -17,6 +17,7 @@ export function matrix(connectionId: string, scope: ConnectionWorkspace) {
         data: { scope, input: { connectionId } },
         signal,
       })
+
       return unwrapRequestResult(result)
     },
   })

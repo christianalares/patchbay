@@ -18,5 +18,6 @@ export const Route = createFileRoute(
 
 function Screen() {
   const { connectionId, scopeId } = Route.useParams()
+
   return <CredentialScopePage key={scopeId} id={connectionId} mode="replace" scopeId={scopeId} />
 }

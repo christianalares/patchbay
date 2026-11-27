@@ -24,6 +24,7 @@ export function AccessGroupForm({
     validators: { onSubmit: inputValidators.accessGroups.create },
     onSubmit: ({ value }) => onSubmit(value),
   })
+
   return (
     <ClientOnly fallback={<p>Loading Access Group form…</p>}>
       <form

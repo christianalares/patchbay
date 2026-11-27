@@ -63,6 +63,7 @@ export function createConnectionShortcuts(
       'scope' in scope,
     )
     const revision = `sha256:${createHash('sha256').update(content, 'utf8').digest('hex')}`
+
     return {
       entry: { kind: 'connection-shortcut' as const, ...saved, revision },
       content,
@@ -110,6 +111,7 @@ export function createConnectionShortcuts(
         args.cursor === undefined ? 0 : continuationOffset(args.cursor, entries.length, sign)
       const next = offset + args.limit
       const page = { ...identity, entries: entries.slice(offset, next) }
+
       return next < entries.length
         ? {
             ...page,
@@ -123,16 +125,20 @@ export function createConnectionShortcuts(
         'scope' in scope
           ? scope.get(args.connectionId)
           : grantedConnections(scope.groupId, args.connectionId).get()
+
       if (!saved) {
         return undefined
       }
+
       const { entry, content } = render(saved, scope)
+
       if (entry.revision !== args.revision) {
         throw new OperationError(
           'SKILL_REVISION_CHANGED',
           'This skill revision changed. List the catalog again before fetching it.',
         )
       }
+
       return {
         ...entry,
         version: 1 as const,
@@ -151,6 +157,7 @@ function continuationOffset(
   const [value, payload, signature] =
     /^([1-9][0-9]*)\.([A-Za-z0-9_-]{43})$/.exec(continuation) ?? []
   const offset = Number(payload)
+
   if (
     value !== continuation ||
     !payload ||
@@ -164,5 +171,6 @@ function continuationOffset(
       'The skill catalog changed or its cursor is invalid. Restart from the first page.',
     )
   }
+
   return offset
 }

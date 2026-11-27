@@ -24,6 +24,7 @@ async function resetHarness(
       ...(input === undefined ? {} : { body: JSON.stringify(input) }),
     })
     const text = await response.text()
+
     return {
       status: response.status,
       headers: response.headers,
@@ -50,6 +51,7 @@ async function resetHarness(
       mode: 'all',
     })
     expect(granted.status).toBe(200)
+
     return { ...saved, ...granted.body }
   }
   const selected = await group('Reset users')
@@ -84,6 +86,7 @@ async function resetHarness(
           .map((line) => line.slice(5))
           .join('\n')
       : text
+
     return { status: response.status, body: JSON.parse(payload) }
   }
   const searched = await rpc(tokens.access_token, 'patchbay.search', {
@@ -91,6 +94,7 @@ async function resetHarness(
   })
   expect(searched.status).toBe(200)
   const item = searched.body.result.structuredContent.items[0]
+
   return {
     ...app,
     group: selected,
@@ -685,6 +689,7 @@ syncBuiltinESMExports();`,
     await expect
       .poll(async () => {
         const value = await readFile(counter, 'utf8')
+
         return Number(value)
       })
       .toBe(4)
@@ -944,10 +949,13 @@ for (const failure of [
         if (incoming.url?.endsWith('/access/reset')) {
           resets++
           expect(response.status).toBe(200)
+
           if (failure === 'response loss') {
             outgoing.destroy()
+
             return
           }
+
           if (failure === 'malformed receipt') {
             body = JSON.stringify({
               ...JSON.parse(body),
@@ -969,9 +977,11 @@ for (const failure of [
       proxy.listen(0, '127.0.0.1')
       await once(proxy, 'listening')
       const address = proxy.address()
+
       if (!address || typeof address === 'string') {
         throw new Error('Proxy did not bind')
       }
+
       const credential = await issue(installation.url, h.cookie)
       const output = join(installation.directory, 'uncertain-password')
       const environment: Record<string, string> = {
@@ -1180,8 +1190,10 @@ test('dashboard lost reset response retains input and uses password-checked reve
     await page.route('**/_serverFn/**', async (route) => {
       if (route.request().method() !== 'POST') {
         await route.continue()
+
         return
       }
+
       resets++
       const result = await route.fetch()
       expect(result.status()).toBe(200)

@@ -14,12 +14,14 @@ export function assertWorkspaceConnectionNetwork(
   if (!workspaceId) {
     return
   }
+
   if (settings.network !== 'public' || settings.allowPlaintextCredentials) {
     throw new OperationError(
       'WORKSPACE_NETWORK_FORBIDDEN',
       'Workspace Connections can use only public destinations.',
     )
   }
+
   validateTarget({ ...settings, network: 'public' }, hasCredentials)
 }
 

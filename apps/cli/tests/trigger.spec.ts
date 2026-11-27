@@ -51,6 +51,7 @@ test('Trigger.dev catalog tools preserve API requests and enforce live group per
       'POST /api/v2/runs/run_fixture/cancel',
       'POST /api/v1/runs/run_fixture/replay',
     ].includes(`${request.method} ${url.pathname}`)
+
     if (
       !permitted ||
       ![environmentKey, otherEnvironmentKey].some(
@@ -60,8 +61,10 @@ test('Trigger.dev catalog tools preserve API requests and enforce live group per
       response
         .writeHead(401, { 'Content-Type': 'application/json' })
         .end(JSON.stringify({ error: 'fixture-upstream-error-canary' }))
+
       return
     }
+
     response.writeHead(200, { 'Content-Type': 'application/json' }).end(
       JSON.stringify(
         url.pathname.endsWith('/trace')
@@ -89,9 +92,11 @@ test('Trigger.dev catalog tools preserve API requests and enforce live group per
   upstream.listen(0, '127.0.0.1')
   await once(upstream, 'listening')
   const address = upstream.address()
+
   if (!address || typeof address === 'string') {
     throw new Error('Missing Trigger.dev fixture listener')
   }
+
   const endpoint = `http://127.0.0.1:${address.port}`
   const client = await controlledClient(installation.url)
   async function request(path: string, input?: unknown, method?: string) {
@@ -101,6 +106,7 @@ test('Trigger.dev catalog tools preserve API requests and enforce live group per
       ...(input === undefined ? {} : { body: JSON.stringify(input) }),
     })
     const body = await response.json()
+
     return { status: response.status, body }
   }
   try {
@@ -121,6 +127,7 @@ test('Trigger.dev catalog tools preserve API requests and enforce live group per
     expect(forked.status).toBe(200)
     const definition = providerDefinitionSchema.parse(JSON.parse(forked.body.definitionJson))
     const setup = definition.setups[0]
+
     if (!setup || !('document' in setup.target)) {
       throw new Error('Missing Trigger.dev OpenAPI setup')
     }
@@ -180,13 +187,16 @@ test('Trigger.dev catalog tools preserve API requests and enforce live group per
       const found = tools.find(
         (entry) => entry.toolName === JSON.stringify(['openapi', method, path]),
       )
+
       if (!found) {
         throw new Error(`Missing Trigger.dev ${method} ${path}`)
       }
+
       return found
     }
     function call(method: string, path: string, args: unknown) {
       const item = tool(method, path)
+
       return rpc('patchbay.call', {
         connectionId: item.connectionId,
         toolId: item.toolId,
@@ -262,14 +272,17 @@ test('Trigger.dev catalog tools preserve API requests and enforce live group per
     const otherInventory = await rpc('patchbay.search')
     const otherTool = searchItems
       .parse(otherInventory.result.structuredContent.items)
-      .find(
-        (entry) =>
+      .find((entry) => {
+        return (
           entry.connectionId === otherCreated.body.id &&
-          entry.toolName === JSON.stringify(['openapi', 'GET', '/api/v3/runs/{runId}']),
-      )
+          entry.toolName === JSON.stringify(['openapi', 'GET', '/api/v3/runs/{runId}'])
+        )
+      })
+
     if (!otherTool) {
       throw new Error("Missing other environment's run tool")
     }
+
     const otherResult = await rpc('patchbay.call', {
       connectionId: otherTool.connectionId,
       toolId: otherTool.toolId,

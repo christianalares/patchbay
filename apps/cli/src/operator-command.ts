@@ -16,6 +16,7 @@ export async function operatorCommand(args: string[]) {
   })
   const directory = values['data-dir']
   const publicSignup = values['public-signup']
+
   if (
     !directory?.trim() ||
     (operation !== 'setup' && operation !== 'recover' && operation !== 'signup') ||
@@ -28,6 +29,7 @@ export async function operatorCommand(args: string[]) {
       'Stop Patchbay and use operator setup or operator recover with --data-dir PATH [--output PRIVATE_FILE], or operator signup --data-dir PATH --public-signup on|off.',
     )
   }
+
   if (operation !== 'signup' && !values.output && (!process.stdout.isTTY || values.json)) {
     throw new OperationError(
       'SECRET_OUTPUT_REQUIRED',
@@ -55,6 +57,7 @@ export async function operatorCommand(args: string[]) {
           ? `${JSON.stringify(settings)}\n`
           : `Public signup is ${publicSignup}. Start Patchbay to apply the setting.\n`,
       )
+
       return
     }
 
@@ -72,6 +75,7 @@ export async function operatorCommand(args: string[]) {
           await file?.close()
         }
       })
+
       if (error) {
         throw new OperationError(
           purpose === 'setup' ? 'SETUP_OUTPUT_FAILED' : 'RECOVERY_OUTPUT_FAILED',

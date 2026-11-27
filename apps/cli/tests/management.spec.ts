@@ -120,6 +120,7 @@ test('a target-bound CLI profile manages every current Connection operation with
       .result()
     expect(result.code, result.stderr).toBe(0)
     expect(result.stdout + result.stderr).not.toContain(issued.token)
+
     return JSON.parse(result.stdout)
   }
   try {
@@ -347,6 +348,7 @@ test('credential changes allow one concurrent winner and revoke all prior Owner 
           currentPassword: password,
         }),
       })
+
       return { suffix, status: response.status }
     }),
   )

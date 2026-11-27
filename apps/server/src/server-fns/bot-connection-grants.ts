@@ -12,8 +12,10 @@ export const matrix = createServerFn({ method: 'GET' })
   .validator(scopedInput(connectionAccessMatrixSchema))
   .handler(({ context, data: { scope, input } }) => {
     setResponseHeader('Cache-Control', 'no-store')
+
     return result(async () => {
       const authority = await connectionAuthority(context, scope)
+
       return context.installation.botConnectionGrants.matrix(authority, input)
     })
   })
@@ -23,6 +25,7 @@ export const save = createServerFn({ method: 'POST' })
   .handler(({ context, data: { scope, input } }) => {
     return result(async () => {
       const authority = await connectionAuthority(context, scope, true)
+
       return context.installation.botConnectionGrants.save(authority, input)
     })
   })
@@ -32,6 +35,7 @@ export const remove = createServerFn({ method: 'POST' })
   .handler(({ context, data: { scope, input } }) => {
     return result(async () => {
       const authority = await connectionAuthority(context, scope, true)
+
       return context.installation.botConnectionGrants.remove(authority, input)
     })
   })

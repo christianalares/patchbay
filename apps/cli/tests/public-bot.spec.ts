@@ -53,6 +53,7 @@ function publicFlags(origin: string, port: number, botId: string) {
 function botIdFromUrl(url: string) {
   const id = new URL(url).pathname.split('/').at(-1)
   expect(id).toMatch(/^[a-f\d-]{36}$/)
+
   return id ?? ''
 }
 
@@ -79,11 +80,14 @@ async function readRpc(response: Response): Promise<unknown> {
   if (response.headers.get('content-type')?.includes('text/event-stream')) {
     const stream = await response.text()
     const payload = stream.match(/^data: (.+)$/m)?.[1]
+
     if (!payload) {
       throw new Error('Expected an MCP response frame.')
     }
+
     return JSON.parse(payload)
   }
+
   return response.json()
 }
 
@@ -98,9 +102,11 @@ test('one configured Bot discovers and calls its granted tool over public HTTPS'
     const workspace = await app.claim(page)
     const connectionId = await app.connect(page, workspace, 'Pilot upstream')
     const [observed] = await app.probe(page, workspace, connectionId)
+
     if (!observed) {
       throw new Error('The fixture Connection must expose a tool.')
     }
+
     await createBot(page, 'Pilot Bot')
     const botId = botIdFromUrl(page.url())
     const token = await issueBotToken(page, 'Pilot connector', 'Never')
@@ -179,6 +185,7 @@ test('configured public Bot observes Shared Connection pause and authorized repa
     const name = 'Member provider'
     const connectionId = await app.connect(member, workspace, name)
     const [observed] = await app.probe(member, workspace, connectionId)
+
     if (!observed) {
       throw new Error('Expected a provider tool.')
     }
@@ -196,10 +203,12 @@ test('configured public Bot observes Shared Connection pause and authorized repa
         name: 'patchbay.search',
         arguments: {},
       })
+
       return readRpc(result)
     }
     async function call(tool: ObservedTool) {
       const result = await rpc(proxy, token, 'tools/call', toolCall(tool, 'public offboarding'))
+
       return readRpc(result)
     }
     expect(await search()).toMatchObject({
@@ -241,9 +250,11 @@ test('configured public Bot observes Shared Connection pause and authorized repa
     })
     expect(repair.status(), await repair.text()).toBe(200)
     const [current] = await app.probe(page, workspace, connectionId)
+
     if (!current) {
       throw new Error('Expected the repaired provider tool.')
     }
+
     expect(current.toolId).toBe(observed.toolId)
     expect(await search()).toMatchObject({
       result: { structuredContent: { items: [{ connectionId }] } },
@@ -375,9 +386,11 @@ test('public MCP checks current Bot credentials and grants while private clients
     const shared = await createSharedWorkspace(page, 'Pilot Workspace')
     const connectionId = await app.connect(page, shared, 'Shared upstream')
     const [sharedTool] = await app.probe(page, shared, connectionId)
+
     if (!privateTool || !sharedTool) {
       throw new Error('Both fixture Connections must expose a tool.')
     }
+
     await createBot(page, 'Other Bot')
     const otherToken = await issueBotToken(page, 'Other connector', 'Never')
     await createBot(page, 'Public Bot')
@@ -439,10 +452,12 @@ test('public MCP checks current Bot credentials and grants while private clients
         name: 'patchbay.search',
         arguments: {},
       })
+
       return readRpc(result)
     }
     async function call(tool: ObservedTool) {
       const result = await rpc(proxy, lasting, 'tools/call', toolCall(tool, 'public scope'))
+
       return readRpc(result)
     }
     const sharedSearch = await search()
@@ -512,9 +527,11 @@ test('public Bot rejects late authority and forwarding fields within its byte bu
     const workspace = await app.claim(page)
     const connectionId = await app.connect(page, workspace, 'Header fixture')
     const [tool] = await app.probe(page, workspace, connectionId)
+
     if (!tool) {
       throw new Error('The fixture Connection must expose a tool.')
     }
+
     await createBot(page, 'Header Bot')
     const botId = botIdFromUrl(page.url())
     const token = await issueBotToken(page, 'Header connector', 'Never')
@@ -598,9 +615,11 @@ test('public Bot admits no work while the primary bind is pending and fails', as
     const workspace = await app.claim(page)
     const connectionId = await app.connect(page, workspace, 'Startup fixture')
     const [tool] = await app.probe(page, workspace, connectionId)
+
     if (!tool) {
       throw new Error('The fixture Connection must expose a tool.')
     }
+
     await createBot(page, 'Startup Bot')
     const botId = botIdFromUrl(page.url())
     const token = await issueBotToken(page, 'Startup connector', 'Never')
@@ -657,6 +676,7 @@ test('invalid public Bot settings and either occupied port leave the installatio
   function reserve(port: number) {
     const socket = createServer()
     socket.listen(port, '127.0.0.1')
+
     return socket
   }
   try {

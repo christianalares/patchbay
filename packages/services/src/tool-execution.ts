@@ -24,6 +24,7 @@ export function createToolExecution(
 ) {
   const active = new Map<string, { authorizationId: string; controller: AbortController }>()
   let stopping = false
+
   return {
     closeAdmission() {
       stopping = true
@@ -53,6 +54,7 @@ export function createToolExecution(
         if (stopping) {
           throw serverStoppingFailure()
         }
+
         if (
           active.size >= 16 ||
           [...active.values()].filter((entry) => entry.authorizationId === authorizationId)
@@ -60,6 +62,7 @@ export function createToolExecution(
         ) {
           throw toolCapacityFailure()
         }
+
         const attempts = db
           .select()
           .from(consumerAttempt)
@@ -70,12 +73,14 @@ export function createToolExecution(
             ),
           )
           .all()
+
         if (
           attempts.length >= 600 ||
           attempts.filter((entry) => entry.peer === authorizationId).length >= 120
         ) {
           throw toolCapacityFailure()
         }
+
         db.transaction(() => {
           db.delete(consumerAttempt)
             .where(
@@ -117,6 +122,7 @@ export function createToolExecution(
                 'The tool call was cancelled. Inspect provider state before retrying.',
               )
         }
+
         if (Date.now() >= deadline) {
           throw new OperationError(
             'CALL_TIMEOUT',
@@ -157,6 +163,7 @@ export function createToolExecution(
             cancelled,
           ])
         })
+
         if (error) {
           throw isOperationError(error)
             ? Object.assign(error, {
@@ -168,13 +175,16 @@ export function createToolExecution(
                 { correlationId: id, mayHaveExecuted: dispatched },
               )
         }
+
         const [completionError] = await tryCatch(assertCurrent)
+
         if (completionError) {
           throw Object.assign(completionError, {
             correlationId: id,
             mayHaveExecuted: dispatched,
           })
         }
+
         return value
       } finally {
         clearTimeout(timer)

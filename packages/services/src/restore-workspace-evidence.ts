@@ -50,12 +50,14 @@ export function archiveWorkspaceConnectionEvidence(
     saved.push(grant)
     grants.set(connectionId, saved)
   }
+
   return (
     saved: typeof connection.$inferSelect,
   ): ArchivedWorkspaceConnectionEvidence | undefined => {
     if (!saved.workspaceId) {
       return undefined
     }
+
     const primary = saved.workspaceCredentialProvenance?.provider
     const binding = saved.oauthBinding
     const oauth =
@@ -83,12 +85,14 @@ export function archiveWorkspaceConnectionEvidence(
         subject: primary?.subject ?? oauth?.subject,
         attestedResource: attestedResource(saved.workspaceCredentialProvenance),
       },
-      ...saved.credentialScopes.map(({ id, label, provenance }) => ({
-        scopeId: id,
-        label,
-        ...provenance?.provider,
-        attestedResource: attestedResource(provenance),
-      })),
+      ...saved.credentialScopes.map(({ id, label, provenance }) => {
+        return {
+          scopeId: id,
+          label,
+          ...provenance?.provider,
+          attestedResource: attestedResource(provenance),
+        }
+      }),
     ].flatMap(({ scopeId, label, resource, issuer, subject, attestedResource }) => {
       return issuer || resource || subject || attestedResource
         ? [
@@ -103,6 +107,7 @@ export function archiveWorkspaceConnectionEvidence(
           ]
         : []
     })
+
     return {
       workspaceId: saved.workspaceId,
       providerBindings,

@@ -17,6 +17,7 @@ export function SlackAppHelp({
     },
     settings: { token_rotation_enabled: true },
   }
+
   return (
     <section className="space-y-3 rounded-lg border p-4 text-sm" aria-label="Slack app setup">
       <p>

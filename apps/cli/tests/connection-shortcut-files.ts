@@ -110,9 +110,11 @@ function missing(error: Error) {
 
 async function statPath(path: string) {
   const [error, stat] = await tryCatch(() => lstat(path, { bigint: true }))
+
   if (error && !missing(error)) {
     throw error
   }
+
   return stat
 }
 
@@ -120,19 +122,24 @@ async function readRegularFile(path: string) {
   const [error, file] = await tryCatch(() => {
     return open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
   })
+
   if (error) {
     if (missing(error)) {
       return undefined
     }
+
     throw error
   }
 
   try {
     const stat = await file.stat({ bigint: true })
+
     if (!stat.isFile()) {
       throw new Error(`Expected a regular file at ${path}`)
     }
+
     const bytes = await file.readFile()
+
     return { stat, bytes }
   } finally {
     await file.close()
@@ -141,35 +148,46 @@ async function readRegularFile(path: string) {
 
 async function readRegular(path: string) {
   const file = await readRegularFile(path)
+
   return file?.bytes
 }
 
 async function inspectLink(path: string) {
   const stat = await statPath(path)
+
   if (!stat) {
     return null
   }
+
   return stat.isSymbolicLink() ? readlink(path) : unexpected
 }
 
 async function inspectBundle(path: string) {
   const directory = dirname(path)
   const stat = await statPath(directory)
+
   if (!stat) {
     return null
   }
+
   if (!stat.isDirectory()) {
     return unexpected
   }
+
   const occupants = await readdir(directory)
+
   if (occupants.length !== 1 || occupants[0] !== 'SKILL.md') {
     return unexpected
   }
+
   const skill = await statPath(path)
+
   if (!skill?.isFile()) {
     return unexpected
   }
+
   const bytes = await readRegular(path)
+
   return bytes ? { digest: hash(bytes), directoryIdentity: fileIdentity(stat) } : unexpected
 }
 
@@ -205,14 +223,18 @@ function json(value: unknown) {
 
 function settingsFrontmatter(document: string) {
   const opening = /^(?:\uFEFF)?---(\r?\n)/.exec(document)
+
   if (!opening) {
     return undefined
   }
+
   const rest = document.slice(opening[0].length)
   const closing = /^---(?:\r?\n|$)/m.exec(rest)
+
   if (!closing) {
     return undefined
   }
+
   return {
     body: rest.slice(0, closing.index),
     closingOffset: opening[0].length + closing.index,
@@ -223,11 +245,15 @@ function settingsFrontmatter(document: string) {
 function settingsDocument(skills: Preferences, existing: string) {
   const frontmatter = settingsFrontmatter(existing)
   const mapping = `skills: ${JSON.stringify(skills)}`
+
   if (frontmatter) {
     const { closingOffset, lineEnding } = frontmatter
+
     return existing.slice(0, closingOffset) + mapping + lineEnding + existing.slice(closingOffset)
   }
+
   const start = existing.startsWith('\uFEFF') ? 1 : 0
+
   return `${existing.slice(0, start)}---\n${mapping}\n---\n${existing.slice(start)}`
 }
 
@@ -236,32 +262,40 @@ function settingsDocument(skills: Preferences, existing: string) {
 function readPreferences(document: string): Preferences | undefined {
   const frontmatter = settingsFrontmatter(document)?.body.replaceAll('\r\n', '\n')
   const mapping = /^(?:skills|"skills"|'skills')[ \t]*:[ \t]*(.*)$/m.exec(frontmatter ?? '')
+
   if (!mapping) {
     return undefined
   }
+
   const value = mapping[1]
+
   if (value?.startsWith('{')) {
     return preferencesSchema.parse(JSON.parse(value))
   }
+
   const block =
     value === ''
       ? frontmatter?.slice(mapping.index + mapping[0].length).match(/^\n((?: {2}[^\n]*\n)+)/)?.[1]
       : undefined
+
   if (!block) {
     throw new Error('Fixture settings require a version 1 skills mapping')
   }
+
   const fields = Object.fromEntries(
     [...block.matchAll(/^ {2}([a-zA-Z]+):[ \t]*(.*)$/gm)].map(([, key, value]) => {
       return [key, value?.trim()]
     }),
   )
   const links = [...block.matchAll(/^ {4}- (.+)$/gm)].map(([, path]) => path?.trim())
+
   if (
     fields.symlinkDirectories !== '[]' &&
     (fields.symlinkDirectories !== '' || links.length === 0)
   ) {
     throw new Error("Expected the fixture's settings to list symlink directories or specify []")
   }
+
   return preferencesSchema.parse({
     version: fields.version === '1' ? 1 : fields.version,
     setup: fields.setup,
@@ -272,6 +306,7 @@ function readPreferences(document: string): Preferences | undefined {
 
 function layout(preferences: Preferences, name: string, revision: string): Installed {
   const directory = join(preferences.directory, shortcutName.parse(name))
+
   return {
     name,
     path: join(directory, 'SKILL.md'),
@@ -291,6 +326,7 @@ function paths(entry: Installed | undefined) {
       recorded.set(path, { kind: 'link', state: target })
     }
   }
+
   return recorded
 }
 
@@ -310,10 +346,12 @@ async function plan(manifest: Manifest, identity: string, desired: Installed | u
     const prior = before.get(path)
     const next = after.get(path)
     const kind = prior?.kind ?? next?.kind
+
     if (!kind || occupied.has(path)) {
       conflicts.push(path)
       continue
     }
+
     const bundle = kind === 'file' ? await inspectBundle(path) : null
     const observed =
       kind === 'link'
@@ -336,6 +374,7 @@ async function plan(manifest: Manifest, identity: string, desired: Installed | u
       }
     }
   }
+
   return { actions, conflicts }
 }
 
@@ -349,9 +388,11 @@ function pathChanged(path: string) {
 
 async function regularState(path: string) {
   const file = await readRegularFile(path)
+
   if (!file) {
     throw pathChanged(path)
   }
+
   return {
     identity: fileIdentity(file.stat),
     digest: hash(file.bytes),
@@ -363,33 +404,41 @@ async function inspectFileAction(action: FileAction) {
   const { path, before, after, directoryIdentity, stage } = action
   const directory = dirname(path)
   const stat = await statPath(directory)
+
   if (!stat) {
     if (after !== null && (before !== null || directoryIdentity !== null)) {
       throw pathChanged(path)
     }
+
     return { complete: after === null, file: null, staged: null }
   }
+
   if (!stat.isDirectory() || fileIdentity(stat) !== directoryIdentity) {
     throw pathChanged(path)
   }
 
   const names = await readdir(directory)
+
   if (names.some((name) => name !== 'SKILL.md' && (!stage || name !== basename(stage.path)))) {
     throw pathChanged(path)
   }
+
   const file = names.includes('SKILL.md') ? await regularState(path) : null
   const staged =
     stage && names.includes(basename(stage.path)) ? await regularState(stage.path) : null
+
   if (
     staged &&
     (staged.identity !== stage?.identity || (staged.digest !== after && staged.size !== 0))
   ) {
     throw pathChanged(stage?.path ?? path)
   }
+
   if (file?.digest === after) {
     if (file.identity !== stage?.identity) {
       throw pathChanged(path)
     }
+
     return { complete: staged === null, file, staged }
   }
   // An empty verified directory can be a claimed target or a pending removal.
@@ -397,6 +446,7 @@ async function inspectFileAction(action: FileAction) {
   if ((file ? file.digest !== before : before !== null && after !== null) || (stage && !staged)) {
     throw pathChanged(path)
   }
+
   return { complete: false, file, staged }
 }
 
@@ -409,19 +459,24 @@ async function applyFileAction(
   const { path, after } = action
   const directory = dirname(path)
   let state = await inspectFileAction(action)
+
   if (state.complete) {
     return
   }
+
   if (after === null) {
     if (state.file) {
       await unlink(path)
       observe?.(action, 'file-removed')
     }
     const removal = await inspectFileAction(action)
+
     if (removal.file || removal.complete) {
       throw pathChanged(path)
     }
+
     await rmdir(directory)
+
     return
   }
 
@@ -429,12 +484,15 @@ async function applyFileAction(
     if (content === undefined || hash(content) !== after) {
       throw new Error(`Expected a verified bundle for ${path}`)
     }
+
     if (action.directoryIdentity === null) {
       await mkdir(directory)
       const claimed = await statPath(directory)
+
       if (!claimed?.isDirectory()) {
         throw pathChanged(path)
       }
+
       action.directoryIdentity = fileIdentity(claimed)
       await persist()
       observe?.(action, 'directory-claimed')
@@ -460,9 +518,11 @@ async function applyFileAction(
       )
       try {
         const stat = await staged.stat({ bigint: true })
+
         if (!stat.isFile() || fileIdentity(stat) !== stage.identity || stat.size !== 0n) {
           throw pathChanged(stage.path)
         }
+
         await staged.writeFile(content)
       } finally {
         await staged.close()
@@ -470,9 +530,11 @@ async function applyFileAction(
       observe?.(action, 'file-staged')
     }
     state = await inspectFileAction(action)
+
     if (state.staged?.digest !== after) {
       throw pathChanged(stage.path)
     }
+
     if (state.file === null) {
       await link(stage.path, path)
     } else {
@@ -481,9 +543,11 @@ async function applyFileAction(
   }
 
   const published = await inspectFileAction(action)
+
   if (published.file?.digest !== after) {
     throw pathChanged(path)
   }
+
   if (published.staged && action.stage) {
     await unlink(action.stage.path)
   }
@@ -492,12 +556,16 @@ async function applyFileAction(
 async function actionComplete(action: Action) {
   if (action.kind === 'file') {
     const state = await inspectFileAction(action)
+
     return state.complete
   }
+
   const observed = await inspectLink(action.path)
+
   if (observed !== action.before && observed !== action.after) {
     throw pathChanged(action.path)
   }
+
   return observed === action.after
 }
 
@@ -505,11 +573,14 @@ function validateManifest(manifest: Manifest, preferences: Preferences) {
   if (manifest.setup !== preferences.setup || manifest.directory !== preferences.directory) {
     throw new Error('The destination belongs to another setup')
   }
+
   for (const [endpoint, catalog] of Object.entries(manifest.endpoints)) {
     if (isHarnessEndpoint(endpoint)) {
       continue
     }
+
     const resource = shortcutResource(endpoint)
+
     if (
       'scopeId' in catalog ||
       resource.url !== endpoint ||
@@ -535,6 +606,7 @@ async function verifyJournal(journal: Journal, stored: Manifest | null, preferen
   if (previousManifest) {
     validateManifest(previousManifest, preferences)
   }
+
   if (!unchanged(stored, previousManifest) && !unchanged(stored, nextManifest)) {
     throw new Error('The manifest changed while an update was pending')
   }
@@ -548,6 +620,7 @@ async function verifyJournal(journal: Journal, stored: Manifest | null, preferen
     if (!unchanged(previous[other], next[other])) {
       throw new Error(`Pending update changes unrelated ownership for ${other}`)
     }
+
     for (const path of paths(previous[other]).keys()) {
       occupied.add(path)
     }
@@ -559,6 +632,7 @@ async function verifyJournal(journal: Journal, stored: Manifest | null, preferen
   for (const action of actions) {
     const prior = before.get(action.path)
     const next = after.get(action.path)
+
     if (
       journaled.has(action.path) ||
       occupied.has(action.path) ||
@@ -568,6 +642,7 @@ async function verifyJournal(journal: Journal, stored: Manifest | null, preferen
     ) {
       throw new Error(`Invalid pending action for ${action.path}`)
     }
+
     if (
       action.kind === 'file' &&
       ((action.before !== null && !action.directoryIdentity) ||
@@ -579,6 +654,7 @@ async function verifyJournal(journal: Journal, stored: Manifest | null, preferen
     ) {
       throw new Error(`Invalid pending ownership for ${action.path}`)
     }
+
     journaled.add(action.path)
   }
 
@@ -586,11 +662,14 @@ async function verifyJournal(journal: Journal, stored: Manifest | null, preferen
     if (journaled.has(path)) {
       continue
     }
+
     const prior = before.get(path)
     const next = after.get(path)
+
     if (occupied.has(path) || (next && !unchanged(prior, next))) {
       throw new Error(`Missing pending ownership action for ${path}`)
     }
+
     const expected = next?.state ?? null
     if ((prior?.kind ?? next?.kind) === 'link') {
       if ((await inspectLink(path)) !== expected) {
@@ -598,6 +677,7 @@ async function verifyJournal(journal: Journal, stored: Manifest | null, preferen
       }
     } else {
       const observed = await inspectBundle(path)
+
       if (observed === unexpected || (observed?.digest ?? null) !== expected) {
         throw pathChanged(path)
       }
@@ -608,6 +688,7 @@ async function verifyJournal(journal: Journal, stored: Manifest | null, preferen
 function containedPath(home: string, path: string) {
   const expanded = path.startsWith('~/') ? join(home, path.slice(2)) : path
   const fromHome = relative(home, expanded)
+
   if (
     !isAbsolute(expanded) ||
     isAbsolute(fromHome) ||
@@ -616,6 +697,7 @@ function containedPath(home: string, path: string) {
   ) {
     throw new Error('Fixture paths must be inside its isolated home')
   }
+
   return resolve(expanded)
 }
 
@@ -625,13 +707,16 @@ async function containedDirectory(home: string, path: string) {
   for (const component of relative(home, directory).split(sep).filter(Boolean)) {
     ancestor = join(ancestor, component)
     const stat = await statPath(ancestor)
+
     if (!stat) {
       break
     }
+
     if (!stat.isDirectory()) {
       throw new Error(`Expected a regular directory inside the isolated home at ${ancestor}`)
     }
   }
+
   return directory
 }
 
@@ -666,23 +751,28 @@ export function filesystemShortcutClient(
       ? new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(settingsBytes)
       : ''
     const saved = readPreferences(settings)
+
     if (saved && saved.setup !== choices.setup) {
       throw new Error('The destination belongs to another setup')
     }
+
     const selected = saved ?? { ...choices, version: 1 as const }
     const directory = await containedDirectory(home, selected.directory)
     const symlinkDirectories = await Promise.all(
       selected.symlinkDirectories.map((root) => containedDirectory(home, root)),
     )
+
     if (new Set([directory, ...symlinkDirectories]).size !== symlinkDirectories.length + 1) {
       throw new Error('Canonical and link roots must be distinct')
     }
+
     const preferences = { ...selected, directory, symlinkDirectories }
     // Serialize runs in this deterministic harness process. The published
     // workflow requires exclusivity for the destination across sync runs.
     if (activeRoots.has(directory)) {
       throw new Error('This destination already has a sync in progress')
     }
+
     activeRoots.add(directory)
     async function reconcileInventory(
       { protocols, unavailable, reconcile }: Inventory,
@@ -690,12 +780,15 @@ export function filesystemShortcutClient(
     ): Promise<typeof report> {
       report.unavailable = unavailable
       const [protocol] = protocols
+
       if (!protocol) {
         if (retry) {
           report.bundleFailures.push(`${retry.stale.name}: ${retry.stale.error.message}`)
         }
+
         return report
       }
+
       if (
         protocols.some((protocol) => {
           return (
@@ -707,6 +800,7 @@ export function filesystemShortcutClient(
       ) {
         throw new Error('Unexpected advertised local state paths')
       }
+
       const manifestPath = join(directory, protocol.manifestName)
       const journalPath = join(directory, protocol.journalName)
       const manifestBytes = await readRegular(manifestPath)
@@ -721,6 +815,7 @@ export function filesystemShortcutClient(
       report.unverifiedRemovals = unverifiedRemovals
       async function relist(stale: StaleBundle) {
         const refreshed = await readShortcutInventory(setup, prompt)
+
         return reconcileInventory(refreshed, { retained: latest, stale })
       }
       if (retry && desired.get(retry.stale.identity)?.sources.length === 0) {
@@ -733,6 +828,7 @@ export function filesystemShortcutClient(
           await publish(manifestPath, json(nextManifest), expected !== null, async () => {
             const current = await readRegular(manifestPath)
             const parsed = current ? manifestSchema.parse(JSON.parse(current.toString())) : null
+
             if (!unchanged(parsed, expected)) {
               throw new Error('The manifest changed before publication')
             }
@@ -744,6 +840,7 @@ export function filesystemShortcutClient(
       async function replaceJournal(previous: string, updated: string) {
         await publish(journalPath, updated, true, async () => {
           const current = await readRegular(journalPath)
+
           if (current?.toString() !== previous) {
             throw new Error('The pending journal changed before publication')
           }
@@ -768,9 +865,11 @@ export function filesystemShortcutClient(
             await applyFileAction(action, content, persist, observe)
           } else {
             const observed = await inspectLink(action.path)
+
             if (observed !== action.before) {
               throw pathChanged(action.path)
             }
+
             if (action.after === null) {
               await unlink(action.path)
             } else {
@@ -787,10 +886,12 @@ export function filesystemShortcutClient(
         if (recorded === undefined) {
           return undefined
         }
+
         const journal = journalSchema.parse(JSON.parse(recorded))
         await verifyJournal(journal, stored, preferences)
         const actions = await incompleteActions(journal.actions)
         const alreadyPublished = unchanged(stored, journal.nextManifest) && actions.length === 0
+
         if (alreadyPublished) {
           return {
             journal,
@@ -799,12 +900,14 @@ export function filesystemShortcutClient(
             contribution: undefined,
           }
         }
+
         if (!unchanged(stored, journal.previousManifest)) {
           throw new Error('The published manifest does not match the pending path after-states')
         }
 
         const contribution = desired.get(journal.identity)
         const expected = journal.nextManifest.installed[journal.identity]
+
         if (
           catalogConflicts.has(journal.identity) ||
           (contribution && contribution.sources.length === 0) ||
@@ -813,10 +916,13 @@ export function filesystemShortcutClient(
         ) {
           throw new Error('A fresh catalog does not support the pending update')
         }
+
         return { journal, actions, alreadyPublished, contribution }
       })
+
       if (recoveryError) {
         report.conflicts.push(`${journalPath}: ${recoveryError.message}`)
+
         return report
       }
 
@@ -826,15 +932,20 @@ export function filesystemShortcutClient(
       if (recovery?.contribution) {
         const { contribution, journal } = recovery
         const [error, content] = await tryCatch(() => readBundle(contribution))
+
         if (error) {
           const { name } = contribution.entry
+
           if (!retry && isStaleRevision(error)) {
             return relist({ identity: journal.identity, name, error })
           }
+
           report.bundleFailures.push(`${name}: ${error.message}`)
           report.conflicts.push(`${journalPath}: ${error.message}`)
+
           return report
         }
+
         recoveryContent = content
       }
       const planned = recovery?.journal.nextManifest ?? stored
@@ -847,12 +958,15 @@ export function filesystemShortcutClient(
         ) {
           continue
         }
+
         const previous = planned?.installed[identity]
         const bundle = await readCandidateBundle(previous, contribution)
         const [error] = bundle
+
         if (error && !retry && isStaleRevision(error)) {
           return relist({ identity, name: contribution.entry.name, error })
         }
+
         bundles.set(identity, bundle)
       }
 
@@ -865,6 +979,7 @@ export function filesystemShortcutClient(
           async () => {
             const current = await readRegular(settingsPath)
             const matches = settingsBytes ? current?.equals(settingsBytes) : current === undefined
+
             if (!matches) {
               throw new Error('The settings changed before publication')
             }
@@ -911,15 +1026,19 @@ export function filesystemShortcutClient(
         const previous = current.installed[identity]
         const contribution = desired.get(identity)
         const entry = contribution?.entry
+
         if (catalogConflicts.has(identity)) {
           report.conflicts.push(`${identity}: conflicting catalog entries for ${entry?.name}`)
           continue
         }
+
         if (contribution && contribution.sources.length === 0) {
           continue
         }
+
         const next = entry ? layout(preferences, entry.name, entry.revision) : undefined
         const { actions, conflicts } = await plan(current, identity, next)
+
         if (conflicts.length > 0) {
           report.conflicts.push(...conflicts)
           continue
@@ -932,6 +1051,7 @@ export function filesystemShortcutClient(
           delete installed[identity]
         }
         const nextManifest = { ...current, endpoints: latest, installed }
+
         if (actions.length === 0) {
           if (!unchanged(current.installed, installed)) {
             await commit(nextManifest)
@@ -940,6 +1060,7 @@ export function filesystemShortcutClient(
         }
 
         const [bundleError, content] = bundles.get(identity) ?? []
+
         if (actions.some((action) => action.kind === 'file' && action.after !== null) && !content) {
           report.bundleFailures.push(
             `${entry?.name}: ${bundleError?.message ?? 'The file changed after bundle verification'}`,
@@ -966,6 +1087,7 @@ export function filesystemShortcutClient(
         reportChange(previous, next)
       }
       await commit({ ...(stored ?? initial), endpoints: latest })
+
       return report
     }
 
@@ -985,6 +1107,7 @@ async function incompleteActions(actions: Action[]) {
       incomplete.push(action)
     }
   }
+
   return incomplete
 }
 
@@ -996,5 +1119,6 @@ async function readCandidateBundle(previous: Installed | undefined, contribution
       return [null, undefined] as const
     }
   }
+
   return tryCatch(() => readBundle(contribution))
 }

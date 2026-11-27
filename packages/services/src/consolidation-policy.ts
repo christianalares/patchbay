@@ -21,12 +21,14 @@ export function consolidateConnectionPolicy(
     .where(inArray(accessGroupGrant.connectionId, [targetId, sourceId]))
     .all()
   const groupIds = [...new Set(grants.map((grant) => grant.groupId))]
+
   if (groupIds.length > 64 || groupIds.length * mergedTools.length > 10000) {
     throw new OperationError(
       'CONSOLIDATION_TOO_LARGE',
       'Consolidation supports at most 64 affected Access Groups and 10,000 tool policy selections. Review and reduce affected policy scope before consolidating.',
     )
   }
+
   installToolObservation(db, targetId, targetTools)
   installToolObservation(db, sourceId, sourceTools)
   const previousTools = db
@@ -42,9 +44,11 @@ export function consolidateConnectionPolicy(
       const grant = grants.find((grant) => {
         return grant.groupId === groupId && grant.connectionId === tool.connectionId
       })
+
       if (!grant) {
         continue
       }
+
       const policy = savedToolPolicy(db, groupId, tool.id)
       if (policy?.blocked) {
         blocked.add(tool.name)
@@ -60,6 +64,7 @@ export function consolidateConnectionPolicy(
     }
     for (const name of allowed) {
       const merged = mergedTools.find((tool) => tool.name === name)
+
       if (!merged?.available || !routes.get(name)?.has(merged.credentialId ?? targetId)) {
         throw new OperationError(
           'CONSOLIDATION_POLICY_CONFLICT',
@@ -67,6 +72,7 @@ export function consolidateConnectionPolicy(
         )
       }
     }
+
     return { groupId, allowed, blocked }
   })
   installToolObservation(db, targetId, mergedTools)
@@ -117,6 +123,7 @@ export function consolidateConnectionPolicy(
       .where(eq(accessGroup.id, policy.groupId))
       .run()
   }
+
   return {
     affectedGroups: groupIds.length,
     mode: 'selected' as const,

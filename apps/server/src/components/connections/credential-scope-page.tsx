@@ -26,6 +26,7 @@ export function CredentialScopePage({
 }) {
   const workspace = useConnectionWorkspace()
   const query = useQuery(queryOptions.connections.inspect(id, workspace))
+
   if (!query.data || connectionAccessDenied(query.error)) {
     return query.error ? (
       <p role="alert">{query.error.message}</p>
@@ -33,6 +34,7 @@ export function CredentialScopePage({
       <p role="status">Loading credential…</p>
     )
   }
+
   return (
     <>
       {query.error && (
@@ -93,6 +95,7 @@ function CredentialEditor({
       : mode === 'consolidate'
         ? 'Use a saved credential'
         : `Replace ${scope?.label ?? 'credential'} token`
+
   if (mode === 'replace' && !scope) {
     return (
       <p role="alert">
@@ -100,6 +103,7 @@ function CredentialEditor({
       </p>
     )
   }
+
   return (
     <PageContent className="max-w-2xl">
       <Link

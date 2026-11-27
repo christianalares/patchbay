@@ -20,6 +20,7 @@ export function ConsumerEnrollmentForm({
     validators: { onSubmit: consumerEnrollmentInputSchema },
     onSubmit: ({ value }) => onSubmit(value.password),
   })
+
   return (
     <form
       onSubmit={(event) => {

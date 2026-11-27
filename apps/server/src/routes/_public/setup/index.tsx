@@ -17,6 +17,7 @@ export const Route = createFileRoute('/_public/setup/')({
 function Setup() {
   const { data: status } = useSuspenseQuery(queryOptions.installation.status())
   const { github } = Route.useSearch()
+
   if (status.mode === 'collaborative') {
     return (
       <OperatorProofPage
@@ -26,12 +27,14 @@ function Setup() {
       />
     )
   }
+
   return <OwnerSetup complete={status.setup === 'complete'} />
 }
 
 function OwnerSetup({ complete }: { complete: boolean }) {
   const navigate = useNavigate()
   const setupOwnerMutation = useMutation(mutationOptions.owner.setup())
+
   if (complete) {
     return (
       <main>
@@ -43,6 +46,7 @@ function OwnerSetup({ complete }: { complete: boolean }) {
       </main>
     )
   }
+
   return (
     <main className="mx-auto max-w-md">
       <Icon name="key" className="mb-4 size-7 text-primary" />

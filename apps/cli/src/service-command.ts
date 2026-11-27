@@ -32,6 +32,7 @@ export async function serviceCommand(args: string[]) {
       },
     })
   })
+
   if (error) {
     throw new OperationError(
       'COMMAND_INVALID',
@@ -40,6 +41,7 @@ export async function serviceCommand(args: string[]) {
   }
 
   const values = parsed.values
+
   if (values.url !== undefined || values.profile !== undefined) {
     throw new OperationError(
       'LOCAL_ONLY',
@@ -65,6 +67,7 @@ export async function serviceCommand(args: string[]) {
     if (token.kind !== 'option' || ['service-dir', 'url', 'profile', 'json'].includes(token.name)) {
       continue
     }
+
     startupFlags.push(token.rawName)
     if (token.value !== undefined) {
       startupFlags.push(token.value)

@@ -38,6 +38,7 @@ async function rpc(
         .map((line) => line.slice(5))
         .join('\n')
     : text
+
   return JSON.parse(payload)
 }
 
@@ -153,6 +154,7 @@ async function toolHarness(
       { method: 'POST', headers: app.headers },
     )
     expect(probe.status).toBe(200)
+
     return saved
   }
   const work = await create('Work')
@@ -182,6 +184,7 @@ async function toolHarness(
     connectionId: work.id,
   })
   const item = searched.result.structuredContent.items[0]
+
   return {
     app,
     upstream,
@@ -1029,6 +1032,7 @@ syncBuiltinESMExports();`,
     await expect
       .poll(async () => {
         const count = await readFile(counter, 'utf8')
+
         return Number(count)
       })
       .toBe(4)

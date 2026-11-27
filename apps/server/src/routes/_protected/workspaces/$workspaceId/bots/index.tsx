@@ -17,10 +17,13 @@ export const Route = createFileRoute('/_protected/workspaces/$workspaceId/bots/'
 
 function Screen() {
   const { personalId, selectedWorkspace } = Route.useRouteContext()
+
   if (selectedWorkspace.kind === 'shared' && selectedWorkspace.role === 'member') {
     return <p role="alert">Workspace Owners and Admins manage Shared Bots.</p>
   }
+
   const scope = { personalId, workspaceId: selectedWorkspace.id }
+
   return <WorkspaceBots key={`${personalId}:${scope.workspaceId}`} scope={scope} />
 }
 
@@ -28,9 +31,11 @@ function WorkspaceBots({ scope }: { scope: ConnectionWorkspace }) {
   const navigate = useNavigate()
   const botsQuery = useQuery(queryOptions.bots.list(scope))
   const createBotMutation = useMutation(mutationOptions.bots.create(scope))
+
   if (botsQuery.isPending) {
     return <p role="status">Loading Bots…</p>
   }
+
   if (
     !botsQuery.data ||
     workspaceAccessDenied(botsQuery.error) ||
@@ -55,17 +60,19 @@ function WorkspaceBots({ scope }: { scope: ConnectionWorkspace }) {
       {botsQuery.error && <p role="alert">{botsQuery.error.message}</p>}
       {botsQuery.data.length ? (
         <ul className="divide-y rounded-lg border bg-card">
-          {botsQuery.data.map((bot) => (
-            <li key={bot.id}>
-              <Link
-                to="/workspaces/$workspaceId/bots/$botId"
-                params={{ workspaceId: scope.workspaceId, botId: bot.id }}
-                className="block p-4 text-sm font-medium underline"
-              >
-                {bot.name}
-              </Link>
-            </li>
-          ))}
+          {botsQuery.data.map((bot) => {
+            return (
+              <li key={bot.id}>
+                <Link
+                  to="/workspaces/$workspaceId/bots/$botId"
+                  params={{ workspaceId: scope.workspaceId, botId: bot.id }}
+                  className="block p-4 text-sm font-medium underline"
+                >
+                  {bot.name}
+                </Link>
+              </li>
+            )
+          })}
         </ul>
       ) : (
         <p className="text-sm text-muted-foreground">This Workspace has no Bots yet.</p>
@@ -79,8 +86,8 @@ function WorkspaceBots({ scope }: { scope: ConnectionWorkspace }) {
             id="new-bot"
             pending={createBotMutation.isPending}
             error={createBotMutation.error?.message}
-            onSubmit={(input) =>
-              createBotMutation.mutate(input, {
+            onSubmit={(input) => {
+              return createBotMutation.mutate(input, {
                 onSuccess: ({ id }) => {
                   void navigate({
                     to: '/workspaces/$workspaceId/bots/$botId',
@@ -88,7 +95,7 @@ function WorkspaceBots({ scope }: { scope: ConnectionWorkspace }) {
                   })
                 },
               })
-            }
+            }}
           />
           <Button type="submit" form="new-bot" disabled={createBotMutation.isPending}>
             {createBotMutation.isPending ? 'Creating…' : 'Create Bot'}

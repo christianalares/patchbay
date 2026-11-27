@@ -29,6 +29,7 @@ test("Slack's alternate browser setup imports one explicit private CLI profile w
     await page.context().addCookies(
       h.cookie.split('; ').map((pair) => {
         const at = pair.indexOf('=')
+
         return {
           name: pair.slice(0, at),
           value: pair.slice(at + 1),
@@ -228,13 +229,14 @@ test('Slack uses live consumer permissions, bounded fixed tools and one invocati
     )
     const group = await h.group('Slack consumers')
     const tokens = await client.enroll(page, group.resource, group.password)
-    const call = (tool = search, args: unknown = { query: 'in:general' }) =>
-      updateRpc(group.resource, tokens.access_token, 'patchbay.call', {
+    const call = (tool = search, args: unknown = { query: 'in:general' }) => {
+      return updateRpc(group.resource, tokens.access_token, 'patchbay.call', {
         connectionId: saved.id,
         toolId: tool.id,
         definitionFingerprint: tool.fingerprint,
         arguments: args,
       })
+    }
     const denied = await call()
     expect(denied.error ?? denied.result?.isError).toBeTruthy()
     expect(h.upstream.calls).toHaveLength(1)
@@ -454,12 +456,13 @@ test('Slack session backups restore behind independent Owner review and a bounde
       .map((value) => value.split(';')[0])
       .join('; ')
     const headers = browserHeaders(installation.url, cookie)
-    const probe = () =>
-      fetch(`${installation.url}/api/management/v1/connections/${saved.id}/probe`, {
+    const probe = () => {
+      return fetch(`${installation.url}/api/management/v1/connections/${saved.id}/probe`, {
         method: 'POST',
         headers,
         body: '{}',
       })
+    }
     expect((await probe()).status).toBe(409)
     expect(h.upstream.calls).toHaveLength(1)
     const repair = report.connections[0]

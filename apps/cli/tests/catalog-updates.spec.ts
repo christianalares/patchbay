@@ -41,6 +41,7 @@ test('provider update drafts retain original authority after a concurrent edit a
     await page.context().addCookies(
       app.cookie.split('; ').map((pair) => {
         const at = pair.indexOf('=')
+
         return {
           name: pair.slice(0, at),
           value: pair.slice(at + 1),
@@ -129,6 +130,7 @@ test('Owner prepares an exact endpoint update with fresh credentials and applies
         confirmation: preview.body.confirmation,
       })
       expect(result.status).toBe(200)
+
       return result.body
     }
     const work = await create('Work', 'work-old-secret-canary')
@@ -143,6 +145,7 @@ test('Owner prepares an exact endpoint update with fresh credentials and applies
         },
       )
       const responseBody = await response.json()
+
       return { status: response.status, body: responseBody }
     }
     const initialWorkProbe = await connectionRequest(work.id, '/probe', {})
@@ -204,6 +207,7 @@ test('Owner prepares an exact endpoint update with fresh credentials and applies
     await page.context().addCookies(
       app.cookie.split('; ').map((entry) => {
         const separator = entry.indexOf('=')
+
         return {
           name: entry.slice(0, separator),
           value: entry.slice(separator + 1),
@@ -404,6 +408,7 @@ test('candidate OAuth consent stages a changed issuer/app/resource without repla
       const response = await fetch(`${installation.url}/api/management/v1/connections/${work.id}`, {
         headers: app.headers,
       })
+
       return response.json()
     }
     const inspectResult = await inspect()
@@ -759,6 +764,7 @@ test('remote profile CLI reviews, prepares and applies the same exact revision w
         .result()
       expect(result.code, result.stderr).toBe(0)
       expect(result.stdout + result.stderr).not.toContain(credential.token)
+
       return JSON.parse(result.stdout)
     }
     const preview = await command('update-preview', input)
@@ -796,8 +802,9 @@ test('current source trust and candidate generation are rechecked and switching 
     expect(catalogRefreshResult4.status).toBe(200)
     const sourceProviderResponse = await h.request('catalog')
     const sourceProvider = sourceProviderResponse.body.providers.find(
-      (p: { providerId: string; origin: string }) =>
-        p.providerId === 'notes' && p.origin !== 'local',
+      (p: { providerId: string; origin: string }) => {
+        return p.providerId === 'notes' && p.origin !== 'local'
+      },
     )
     const currentResponse4 = await h.request(`connections/${h.work.id}`)
     const current = currentResponse4.body

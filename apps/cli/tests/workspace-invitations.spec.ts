@@ -59,6 +59,7 @@ async function startClaimedInstallation(
   expect(confirmed.status()).toBe(200)
   await page.goto(`${installation.url}/workspaces`)
   await expect(page.getByRole('heading', { name: 'Personal Workspace' })).toBeVisible()
+
   return server
 }
 
@@ -67,6 +68,7 @@ async function createSharedWorkspace(page: Page, name: string) {
   await page.getByLabel('Workspace name').fill(name)
   await page.getByRole('button', { name: 'Create Shared Workspace' }).click()
   await expect(page.getByRole('heading', { name, exact: true })).toBeVisible()
+
   return page.url()
 }
 
@@ -81,6 +83,7 @@ async function createInvitation(page: Page, email: string, role: string) {
   await page.getByRole('button', { name: 'Create invitation' }).click()
   const link = page.getByRole('textbox', { name: 'Invitation link' })
   await expect(link).toHaveValue(/\/invitations\/[0-9a-f-]{36}$/)
+
   return link.inputValue()
 }
 
@@ -413,9 +416,11 @@ test('each invitation requires fresh verification and consent from its own GitHu
     const authorization = githubAuthorizationSchema.parse(body)
     const authorized = await github.authorize(new URL(authorization.url))
     const callback = authorized.headers.get('location')
+
     if (!callback) {
       throw new Error('Expected the GitHub fixture callback.')
     }
+
     const exchanges = github.tokenExchanges
     const rejected = await wrongBrowser.request.get(callback, {
       maxRedirects: 0,
@@ -441,9 +446,11 @@ test('each invitation requires fresh verification and consent from its own GitHu
     )
     await expect.poll(() => confirmations.filter((tab) => tab.url() === kitchen).length).toBe(1)
     const replay = confirmations.find((tab) => tab.url() !== kitchen)
+
     if (!replay) {
       throw new Error('Expected the second acceptance to remain on the invitation page.')
     }
+
     await expect(replay.getByRole('heading', { name: 'Invitation unavailable' })).toBeVisible()
     await recipient.goto(kitchen)
     await expect(recipient.getByText('Workspace Member', { exact: true })).toBeVisible()

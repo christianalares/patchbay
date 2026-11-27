@@ -15,10 +15,13 @@ if (isMainThread) {
   Worker.prototype.emit = function (event, ...args) {
     if (held?.worker === this && ['message', 'exit', 'error', 'messageerror'].includes(event)) {
       held.events.push([event, args])
+
       return true
     }
+
     if (!used && event === 'message' && existsSync(arm)) {
       const bytes = Buffer.byteLength(JSON.stringify(args[0]) ?? '', 'utf8')
+
       if (bytes >= 256 * 1024) {
         used = true
         unlinkSync(arm)
@@ -51,9 +54,11 @@ if (isMainThread) {
         }, 1)
         // Leave margin inside the application's existing one-second job budget.
         const deadline = setTimeout(() => flush('timeout'), 750)
+
         return true
       }
     }
+
     return emit.call(this, event, ...args)
   }
 }

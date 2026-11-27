@@ -15,5 +15,6 @@ export const Route = createFileRoute('/_public/setup/confirm/')({
 
 function SetupConfirmation() {
   const { account } = Route.useRouteContext()
+
   return <OperatorConfirmation purpose="setup" account={account} />
 }

@@ -13,6 +13,7 @@ export function OAuthGuidance({
   title: string
 }) {
   const [copyStatus, setCopyStatus] = useState('')
+
   return (
     <section className="min-w-0 space-y-3 rounded-md border p-3 text-sm">
       <h3 className="font-medium">{title}</h3>

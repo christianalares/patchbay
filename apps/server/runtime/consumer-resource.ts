@@ -44,7 +44,9 @@ export function consumerResourceGroup(service: ConsumerService, origin: string, 
   if (typeof resource !== 'string' || !resource.startsWith(`${origin}/mcp/`)) {
     return undefined
   }
+
   const id = resource.slice(`${origin}/mcp/`.length)
+
   return /^[a-f0-9-]{36}$/.test(id) && resource === `${origin}/mcp/${id}`
     ? service.currentGroup(id)
     : undefined
@@ -105,9 +107,11 @@ export function createConsumerResource(
           ttlMs: 0,
           cacheScope: 'private',
         })
+
         if (validated.issues) {
           throw new ProtocolError(-32603, 'Tool definitions are unavailable.')
         }
+
         return validated.value
       })
       server.server.setRequestHandler('tools/call', async (request, ctx) => {
@@ -118,29 +122,37 @@ export function createConsumerResource(
             code: 'INPUT_INVALID',
           })
         }
+
         const [error, result] = await tryCatch(async () => {
           const name = request.params.name
           const args = request.params.arguments ?? {}
+
           if (name === 'patchbay.call') {
             const called = await tools.call(context, args, ctx.mcpReq.signal, {
               clientIpAddress: requestInfo ? (peers.get(requestInfo) ?? null) : null,
               clientUserAgent: requestInfo?.headers.get('user-agent')?.slice(0, 1024) || null,
             })
+
             return called.kind === 'upstream' ? called.value : structuredToolResult(called.value)
           }
+
           const value =
             name === 'patchbay.search'
               ? await tools.search(context, args, ctx.mcpReq.signal)
               : name === 'patchbay.describe'
                 ? await tools.describe(context, args, ctx.mcpReq.signal)
                 : undefined
+
           if (value === undefined) {
             throw new ProtocolError(-32601, 'Unknown tool.')
           }
+
           return structuredToolResult(value)
         })
+
         if (error) {
           const code = isOperationError(error) ? error.code : 'INTERNAL_ERROR'
+
           throw new ProtocolError(
             [
               'INPUT_INVALID',
@@ -166,12 +178,15 @@ export function createConsumerResource(
             },
           )
         }
+
         return server.server.projectCallToolResult(result, undefined)
       })
+
       return server
     },
     { legacy: 'stateless' },
   )
+
   return async (
     request: Request,
     rawHeaders?: readonly string[],
@@ -179,9 +194,11 @@ export function createConsumerResource(
     rawPath?: string,
   ) => {
     const path = new URL(request.url).pathname
+
     if (profile.kind === 'public-bot' && path !== '/mcp') {
       return undefined
     }
+
     const metadata = path.startsWith('/.well-known/oauth-protected-resource/')
     const resourcePath = metadata
       ? path.slice('/.well-known/oauth-protected-resource'.length)
@@ -190,13 +207,17 @@ export function createConsumerResource(
     const matched = workspaceResource
       ? resourcePath === '/mcp'
       : /^\/mcp\/[a-f0-9-]{36}$/.test(resourcePath)
+
     if (!matched && !issuerMetadata) {
       return undefined
     }
+
     if (workspaceResource && rawPath !== path) {
       return Response.json({ error: 'not_found' }, { status: 404 })
     }
+
     oauth?.assertCanonicalHost(request.headers, rawHeaders)
+
     if (!enabled) {
       return Response.json(
         {
@@ -209,10 +230,12 @@ export function createConsumerResource(
         { status: 503 },
       )
     }
+
     const cors = {
       'Access-Control-Allow-Origin': '*',
       'Cache-Control': 'no-store',
     }
+
     if (
       request.method !== 'GET' &&
       request.method !== 'HEAD' &&
@@ -223,6 +246,7 @@ export function createConsumerResource(
         headers: { Allow: 'GET, HEAD' },
       })
     }
+
     if (issuerMetadata) {
       return Response.json(
         {
@@ -244,13 +268,16 @@ export function createConsumerResource(
         { headers: cors },
       )
     }
+
     const resource =
       profile.kind === 'public-bot'
         ? `${config.origin}/mcp`
         : profile.resolveResourcePath(resourcePath)
+
     if (!resource) {
       return Response.json({ error: 'not_found' }, { status: 404 })
     }
+
     if (metadata) {
       return Response.json(
         {
@@ -262,7 +289,9 @@ export function createConsumerResource(
         { headers: cors },
       )
     }
+
     const origin = request.headers.get('origin')
+
     if (request.method === 'OPTIONS' && oauth) {
       if (
         !origin ||
@@ -271,6 +300,7 @@ export function createConsumerResource(
       ) {
         return Response.json({ error: 'access_denied' }, { status: 403 })
       }
+
       const requested =
         request.headers
           .get('access-control-request-headers')
@@ -278,11 +308,14 @@ export function createConsumerResource(
           .split(',')
           .map((name) => name.trim()) ?? []
       const allowed = mcpCors(origin)['Access-Control-Allow-Headers'].toLowerCase().split(', ')
+
       if (requested.some((name) => !allowed.includes(name))) {
         return Response.json({ error: 'access_denied' }, { status: 403 })
       }
+
       return new Response(null, { status: 204, headers: mcpCors(origin) })
     }
+
     const authorizationHeader = request.headers.get('authorization') ?? ''
     const bearerOptions = {
       verifier: {
@@ -292,9 +325,11 @@ export function createConsumerResource(
               authorizationHeader.match(/^Bearer (\S+)$/i)?.[1] === token
                 ? bots?.verifyToken(token)
                 : undefined
+
             if (!saved || (profile.kind === 'public-bot' && saved.botId !== profile.botId)) {
               throw new OAuthError(OAuthErrorCode.InvalidToken, 'Supply an active Bot token.')
             }
+
             return {
               token,
               clientId: saved.botId,
@@ -305,8 +340,10 @@ export function createConsumerResource(
               extra: { kind: 'bot', authorizationId: saved.id },
             }
           }
+
           const value = await oauth.provider.AccessToken.find(token)
           const authorization = value?.grantId && oauth.service.binding(value.grantId)
+
           if (
             !value ||
             !authorization ||
@@ -322,6 +359,7 @@ export function createConsumerResource(
               'Enroll this client for the selected MCP resource.',
             )
           }
+
           return {
             token,
             clientId: value.clientId,
@@ -359,6 +397,7 @@ export function createConsumerResource(
           )
         : bearerAuthChallengeResponse(verificationError, bearerOptions)
       : verified
+
     if (authInfo instanceof Response) {
       if (
         origin &&
@@ -372,8 +411,10 @@ export function createConsumerResource(
           authInfo.headers.append('Access-Control-Expose-Headers', 'Retry-After')
         }
       }
+
       return authInfo
     }
+
     if (
       origin !== null &&
       (!validBrowserOrigin(origin) ||
@@ -384,6 +425,7 @@ export function createConsumerResource(
     ) {
       return Response.json({ error: 'access_denied' }, { status: 403 })
     }
+
     let parsedBody: unknown
     if (request.method === 'POST') {
       let deadline: ReturnType<typeof setTimeout> | undefined
@@ -396,21 +438,27 @@ export function createConsumerResource(
         ])
       })
       clearTimeout(deadline)
+
       if (readError) {
         return Response.json({ error: 'invalid_request' }, { status: 408 })
       }
+
       if (body.tooLarge) {
         return Response.json({ error: 'request_too_large' }, { status: 413 })
       }
+
       const [parseError, value] = await tryCatch((): unknown => {
         if (exceedsJsonDepth(body.text, 40)) {
           throw new Error('Request nesting limit')
         }
+
         return JSON.parse(body.text)
       })
+
       if (parseError || Array.isArray(value)) {
         return Response.json({ error: 'invalid_request' }, { status: 400 })
       }
+
       if (
         typeof value === 'object' &&
         value !== null &&
@@ -427,6 +475,7 @@ export function createConsumerResource(
             typeof params._meta === 'object' &&
             params._meta !== null &&
             Object.hasOwn(params._meta, 'io.modelcontextprotocol/related-task'))
+
         if (unsupported) {
           return Response.json({
             jsonrpc: '2.0',
@@ -457,6 +506,7 @@ export function createConsumerResource(
         response.headers.set(name, value)
       }
     }
+
     return response
   }
 }

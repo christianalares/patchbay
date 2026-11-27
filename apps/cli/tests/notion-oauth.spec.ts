@@ -42,6 +42,7 @@ for (const provider of [
       })
       const body = await response.json()
       expect(response.status, JSON.stringify(body)).toBe(200)
+
       return body
     }
     try {
@@ -63,6 +64,7 @@ for (const provider of [
       })
       const definition = providerDefinitionSchema.parse(JSON.parse(fork.definitionJson))
       const setup = definition.setups.find((entry) => entry.id === 'hosted-mcp')
+
       if (!setup || !('url' in setup.target) || setup.authentication.type !== 'oauth-code') {
         throw new Error('Missing released Notion OAuth setup')
       }
@@ -87,6 +89,7 @@ for (const provider of [
       await page.context().addCookies(
         app.cookie.split('; ').map((pair) => {
           const at = pair.indexOf('=')
+
           return {
             name: pair.slice(0, at),
             value: pair.slice(at + 1),
@@ -166,9 +169,11 @@ for (const provider of [
               endpoint.allowLoopbackHttp = true
             }
           }
+
           if (!wrongSetup.resourceMetadataEndpoint) {
             throw new Error('Missing resource metadata endpoint')
           }
+
           wrongSetup.resourceMetadataEndpoint.url = `${upstream.origin}/unapproved-metadata`
           const before = upstream.traffic.length
           const rejected = await fetch(
@@ -314,6 +319,7 @@ test('custom catalog OAuth can explicitly approve an internal issuer on another 
     await page.context().addCookies(
       app.cookie.split('; ').map((pair) => {
         const at = pair.indexOf('=')
+
         return {
           name: pair.slice(0, at),
           value: pair.slice(at + 1),

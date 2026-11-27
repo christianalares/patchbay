@@ -22,6 +22,7 @@ export function OAuthClientManagement() {
   const clientsQuery = useQuery(queryOptions.consumer.registrations())
   const registerMutation = useMutation(mutationOptions.consumer.register())
   const removeMutation = useMutation(mutationOptions.consumer.removeRegistration())
+
   return (
     <Card>
       <CardContent className="space-y-5">

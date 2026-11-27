@@ -16,24 +16,30 @@ export function connectionAuthority(
   mutation = false,
 ): Promise<ConnectionAuthority> {
   const { headers } = getRequest()
+
   if (context.collaborativeAuth) {
     if (!scope) {
       throw new OperationError('WORKSPACE_UNAVAILABLE', 'Workspace not found.')
     }
+
     if (mutation) {
       assertCollaborativeMutation(headers, context.origin)
     }
+
     return context.collaborativeAuth.connectionAuthority(
       scope.workspaceId,
       headers,
       scope.personalId,
     )
   }
+
   if (scope) {
     throw new OperationError('WORKSPACE_UNAVAILABLE', 'Workspace not found.')
   }
+
   if (mutation) {
     context.ownerAuth.assertBrowserMutation(headers)
   }
+
   return context.ownerAuth.authorize(headers)
 }

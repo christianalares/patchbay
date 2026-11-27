@@ -15,6 +15,7 @@ export function slackCliProfiles() {
     staleTime: 0,
     queryFn: async () => {
       const result = await serverFns.connections.slackCliProfiles()
+
       return unwrapOwnerResult(result)
     },
   })
@@ -27,6 +28,7 @@ export function list(scope?: ConnectionWorkspace) {
     retry: false,
     queryFn: async () => {
       const result = await serverFns.connections.list({ data: scope })
+
       return unwrapOwnerResult(result)
     },
   })
@@ -40,6 +42,7 @@ export function inspect(id: string, scope?: ConnectionWorkspace) {
       const result = await serverFns.connections.inspect({
         data: { scope, input: { id } },
       })
+
       return unwrapOwnerResult(result)
     },
   })
@@ -54,6 +57,7 @@ export function oauthStatus(id: string, scope?: ConnectionWorkspace) {
       const result = await serverFns.connections.oauthStatus({
         data: { scope, input: { id } },
       })
+
       return unwrapOwnerResult(result)
     },
   })
@@ -67,6 +71,7 @@ export function restoreReview(id: string, scope: ConnectionWorkspace) {
       const result = await serverFns.connections.restoreReview({
         data: { scope, input: { id } },
       })
+
       return unwrapOwnerResult(result)
     },
   })
@@ -79,6 +84,7 @@ export function slackApp() {
     retry: false,
     queryFn: async () => {
       const result = await serverFns.connections.slackApp()
+
       return unwrapOwnerResult(result)
     },
   })

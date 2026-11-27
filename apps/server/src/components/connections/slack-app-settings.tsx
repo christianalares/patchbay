@@ -14,6 +14,7 @@ export function SlackAppSettings() {
     revision: app.data?.revision ?? 0,
   })
   const [formVersion, setFormVersion] = useState(0)
+
   return (
     <Card>
       <CardContent className="space-y-4">

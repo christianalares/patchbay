@@ -68,6 +68,7 @@ export function ConnectionGrantToolSelections({
   onChange: (changes: SaveInput['changes']) => void
 }) {
   const errorId = errors.length > 0 ? `${id}-selection-error` : undefined
+
   if (tools.length === 0) {
     return (
       <p className="text-sm text-muted-foreground">
@@ -108,6 +109,7 @@ export function ConnectionGrantToolSelections({
           }
           onChange(next)
         }
+
         return (
           <Field orientation="horizontal" key={tool.id} className="p-3">
             <Checkbox

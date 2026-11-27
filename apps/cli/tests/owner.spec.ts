@@ -664,9 +664,11 @@ test('direct Start setup calls retain their own same-origin and custom-header pr
   await page.getByRole('button', { name: 'Create Owner' }).click()
   const original = await sent
   const body = original.postData()
+
   if (!body) {
     throw new Error('Expected the browser setup request body')
   }
+
   await expect(page.getByRole('alert')).toContainText('invalid or expired')
   const originalHeaders = await original.allHeaders()
   const foreignOrigin = new Headers(originalHeaders)

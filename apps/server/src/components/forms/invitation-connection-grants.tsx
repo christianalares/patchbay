@@ -28,6 +28,7 @@ export function InvitationConnectionGrants({
   const configured = new Map(grants.map((grant) => [grant.connectionId, grant]))
   const availableIds = new Set(connections.map(({ id }) => id))
   const unavailable = grants.filter(({ connectionId }) => !availableIds.has(connectionId))
+
   return (
     <>
       {connections.length === 0 && (
@@ -40,6 +41,7 @@ export function InvitationConnectionGrants({
           const other = grants.filter(({ connectionId }) => connectionId !== connection.id)
           onChange(next ? [...other, next] : other)
         }
+
         return (
           <div key={connection.id} className="space-y-4 rounded-md border p-3">
             <Field orientation="horizontal">
@@ -90,9 +92,9 @@ export function InvitationConnectionGrants({
             type="button"
             variant="outline"
             disabled={pending}
-            onClick={() =>
-              onChange(grants.filter(({ connectionId }) => availableIds.has(connectionId)))
-            }
+            onClick={() => {
+              return onChange(grants.filter(({ connectionId }) => availableIds.has(connectionId)))
+            }}
           >
             Remove unavailable grants
           </Button>
@@ -119,9 +121,11 @@ function InvitationToolSelections({
     ...queryOptions.memberConnectionGrants.matrix(grant.connectionId, scope),
     select: ({ tools }) => tools,
   })
+
   if (toolsQuery.isPending) {
     return <p role="status">Loading tool selections…</p>
   }
+
   if (!toolsQuery.data || connectionAccessDenied(toolsQuery.error)) {
     return (
       <div className="space-y-2">
@@ -137,12 +141,14 @@ function InvitationToolSelections({
       </div>
     )
   }
+
   const tools = toolsQuery.data.filter((tool) => {
     return (
       (tool.available && tool.fingerprint !== null) ||
       grant.changes.some(({ toolId }) => toolId === tool.id)
     )
   })
+
   return (
     <>
       {toolsQuery.error && <FieldError>{toolsQuery.error.message}</FieldError>}

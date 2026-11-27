@@ -21,6 +21,7 @@ export function RemoveWorkspaceMember({
   member: Pick<QueryOutput['workspaces']['members']['members'][number], 'id' | 'name'>
 }) {
   const removal = useMutation(mutationOptions.workspaces.removeMember(scope))
+
   return (
     <AlertDialogContent>
       <AlertDialogHeader>

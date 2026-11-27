@@ -78,6 +78,7 @@ export function mcpOAuthResource(endpoint: string, declared?: string) {
   const target = new URL(endpoint)
   const audience = new URL(resource)
   const prefix = audience.pathname.endsWith('/') ? audience.pathname : `${audience.pathname}/`
+
   if (
     audience.origin !== target.origin ||
     audience.username ||
@@ -89,6 +90,7 @@ export function mcpOAuthResource(endpoint: string, declared?: string) {
   ) {
     throw oauthInput()
   }
+
   return resource
 }
 export function endpointSettings(
@@ -96,9 +98,11 @@ export function endpointSettings(
   dev: boolean,
 ): ConnectionSettings {
   const url = new URL(endpoint.url)
+
   if (url.href !== endpoint.url) {
     throw targetDenied()
   }
+
   if (
     url.protocol !== 'https:' &&
     !(
@@ -111,6 +115,7 @@ export function endpointSettings(
   ) {
     throw targetDenied()
   }
+
   const settings: ConnectionSettings = {
     adapter: 'remote-mcp',
     name: 'OAuth',
@@ -124,6 +129,7 @@ export function endpointSettings(
     securitySelections: {},
   }
   validateTarget(settings, true)
+
   return settings
 }
 export function oauthFetch(
@@ -134,6 +140,7 @@ export function oauthFetch(
   assertCurrent: () => void,
 ) {
   const settings = endpointSettings(endpoint, dev)
+
   return createTargetFetch(settings, signal, assertCurrent, undefined, {
     url: new URL(endpoint.url),
     responseProfile: profile,
@@ -145,6 +152,7 @@ export async function validateOAuthEndpoints(
   signal: AbortSignal,
 ) {
   const issuer = new URL(setup.issuer)
+
   if (
     ![
       'https:',
@@ -158,6 +166,7 @@ export async function validateOAuthEndpoints(
   ) {
     throw oauthInput()
   }
+
   for (const endpoint of [
     setup.authorizationEndpoint,
     setup.tokenEndpoint,
@@ -169,6 +178,7 @@ export async function validateOAuthEndpoints(
       await assertTargetResolvable(endpointSettings(endpoint, dev), signal)
     }
   }
+
   if (!supportsOAuthSetupValues(setup)) {
     throw oauthInput()
   }
@@ -178,6 +188,7 @@ export function exactClientAuthentication(
 ): AddClientAuthentication {
   return (headers, params, tokenUrl) => {
     const { setup, client, metadata } = prepared
+
     if (
       String(tokenUrl) !== setup.tokenEndpoint.url ||
       metadata.issuer !== setup.issuer ||
@@ -187,18 +198,24 @@ export function exactClientAuthentication(
     ) {
       throw oauthInput()
     }
+
     if (setup.clientAuthMethod === 'none') {
       params.set('client_id', client.client_id)
+
       return
     }
+
     if (!client.client_secret) {
       throw oauthInput()
     }
+
     if (setup.clientAuthMethod === 'client_secret_post') {
       params.set('client_id', client.client_id)
       params.set('client_secret', client.client_secret)
+
       return
     }
+
     const encode = (value: string) => {
       return new URLSearchParams({ value }).toString().slice(6)
     }
@@ -210,9 +227,11 @@ export function exactClientAuthentication(
 }
 export function checkedGrant(prepared: z.infer<typeof preparedSetupSchema>, tokens: unknown) {
   const checked = tokenSchema.parse(tokens)
+
   if (checked.issuer !== prepared.setup.issuer) {
     throw oauthInput()
   }
+
   return {
     prepared,
     tokens: checked,
@@ -223,6 +242,7 @@ export function checkedGrant(prepared: z.infer<typeof preparedSetupSchema>, toke
 
 export function assertUpstreamOAuthOrigin(origin: string) {
   const url = new URL(origin)
+
   if (
     url.protocol !== 'https:' &&
     !(

@@ -25,6 +25,7 @@ export const ConnectionWorkspaceContext = createContext<Destination | undefined>
 
 export function useConnectionWorkspace() {
   const destination = useContext(ConnectionWorkspaceContext)
+
   return (
     destination && {
       workspaceId: destination.workspaceId,
@@ -35,6 +36,7 @@ export function useConnectionWorkspace() {
 
 export function ConnectionDestination() {
   const destination = useContext(ConnectionWorkspaceContext)
+
   return (
     destination && (
       <p className="text-sm font-medium text-muted-foreground">
@@ -48,6 +50,7 @@ export function ConnectionDestination() {
 export function useConnectionRoutes(explicitWorkspaceId?: string) {
   const destination = useContext(ConnectionWorkspaceContext)
   const workspaceId = explicitWorkspaceId ?? destination?.workspaceId
+
   return {
     list() {
       return workspaceId
@@ -76,6 +79,7 @@ export function useConnectionRoutes(explicitWorkspaceId?: string) {
     },
     mcp(advanced?: boolean) {
       const search = { advanced }
+
       return workspaceId
         ? linkOptions({
             to: '/workspaces/$workspaceId/connections/new/mcp',

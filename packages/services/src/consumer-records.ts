@@ -20,12 +20,15 @@ export function consumerRecords(
     if (!saved || (saved.expiresAt !== null && saved.expiresAt <= Date.now())) {
       return undefined
     }
+
     const payload = object.parse(secrets.open(`model:${saved.model}`, saved.id, saved.payload))
+
     return {
       ...payload,
       ...(saved.consumedAt === null ? {} : { consumed: saved.consumedAt }),
     }
   }
+
   return {
     get(model: string, id: string) {
       return read(
@@ -88,6 +91,7 @@ export function consumerRecords(
           ),
         )
         .run()
+
       if (result.changes !== 1) {
         throw new OperationError(
           'CONSUMER_ALREADY_CONSUMED',
@@ -151,6 +155,7 @@ export function pruneClientRegistrations(
         'Consumer registration state is incomplete. Restore matching installation state.',
       )
     }
+
     const unreferencedAt = Math.max(client.patchbayCreatedAt, ended.get(client.client_id) ?? 0)
     if (!active.has(client.client_id) && unreferencedAt + 30 * 86400_000 <= Date.now()) {
       store.remove('Client', client.client_id)

@@ -23,6 +23,7 @@ export function EnrollmentRevealForm({
     },
     onSubmit: ({ value }) => onSubmit(value),
   })
+
   return (
     <form
       id={id}

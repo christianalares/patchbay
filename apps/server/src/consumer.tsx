@@ -40,24 +40,32 @@ function ConsumerPage() {
         }),
       })
       const rawResult: unknown = await response.json()
+
       if (action === 'sign-in' && response.ok) {
         return githubAuthorizationSchema.parse(rawResult).url
       }
+
       const result = consumerActionResultSchema.safeParse(rawResult)
+
       if (!response.ok || !result.success) {
         const failure = failureSchema.safeParse(rawResult)
+
         throw new Error(
           failure.success
             ? failure.data.error.message
             : 'Authorization could not be completed. Try again.',
         )
       }
+
       const location = new URL(result.data.location, window.location.origin)
+
       if (location.origin !== window.location.origin) {
         throw new Error('Start authorization again from this installation.')
       }
+
       return location.href
     })
+
     if (failure) {
       setError(
         failure instanceof Error
@@ -65,10 +73,13 @@ function ConsumerPage() {
           : 'Authorization could not be completed. Try again.',
       )
       setPending(false)
+
       return
     }
+
     window.location.assign(location)
   }
+
   return (
     <main className="mx-auto max-w-xl space-y-6 px-5 py-10">
       <p className="text-sm font-medium text-muted-foreground">Patchbay · Client authorization</p>

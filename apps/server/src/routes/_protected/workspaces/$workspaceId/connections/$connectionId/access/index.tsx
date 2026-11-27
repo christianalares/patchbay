@@ -13,10 +13,13 @@ export const Route = createFileRoute(
 function Screen() {
   const { connectionId } = Route.useParams()
   const scope = useContext(ConnectionWorkspaceContext)
+
   if (!scope?.manage) {
     return <p role="alert">Workspace Owners and Admins manage Shared Connection Grants.</p>
   }
+
   const { workspaceId, personalId } = scope
+
   return (
     <div className="space-y-6" key={`${personalId}:${connectionId}`}>
       {scope.kind === 'shared' && (

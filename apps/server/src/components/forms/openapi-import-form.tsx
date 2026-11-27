@@ -25,6 +25,7 @@ export function OpenapiImportForm({
     validators: { onSubmit: schema },
     onSubmit: ({ value }) => onSubmit(value),
   })
+
   return (
     <form
       id={id}

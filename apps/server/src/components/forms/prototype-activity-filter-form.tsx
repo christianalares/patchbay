@@ -81,10 +81,12 @@ export function PrototypeActivityFilterForm({
       ) {
         return
       }
+
       event.preventDefault()
       searchRef.current?.focus()
     }
     document.addEventListener('keydown', focusSearch)
+
     return () => document.removeEventListener('keydown', focusSearch)
   }, [])
 
@@ -120,6 +122,7 @@ export function PrototypeActivityFilterForm({
           <form.Field key={filter.name} name={filter.name}>
             {(field) => {
               const selected = filter.options.find((option) => option.value === field.state.value)
+
               return (
                 <Select
                   value={field.state.value}
@@ -157,6 +160,7 @@ export function PrototypeActivityFilterForm({
       <form.Subscribe selector={(state) => state.values}>
         {(values) => {
           const changed = JSON.stringify(values) !== JSON.stringify(filterDefaults)
+
           return changed ? (
             <Button
               variant="ghost"

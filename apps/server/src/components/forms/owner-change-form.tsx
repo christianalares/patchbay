@@ -23,6 +23,7 @@ export function OwnerChangeForm({
     validators: { onSubmit: inputValidators.management.changeOwner },
     onSubmit: ({ value }) => onSubmit(value),
   })
+
   return (
     <ClientOnly fallback={<p>Loading form…</p>}>
       <form

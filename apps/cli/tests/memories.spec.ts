@@ -30,9 +30,11 @@ for (const scenario of ['knowledge', 'media'] as const) {
       'Requires a built Memories checkout and a disposable loopback PostgreSQL/pgvector fixture; never use production PG.',
     )
     test.setTimeout(120_000)
+
     if (!source || !database) {
       return
     }
+
     const upstream = await memoriesFixture(source, database)
     const consumer = await memoriesConsumer(
       installation,
@@ -43,6 +45,7 @@ for (const scenario of ['knowledge', 'media'] as const) {
       true,
     ).catch(async (error) => {
       await upstream.close()
+
       throw error
     })
     try {
@@ -55,6 +58,7 @@ for (const scenario of ['knowledge', 'media'] as const) {
       const call = async <S extends z.ZodType>(name: string, args: unknown, schema: S) => {
         const result = await consumer.call(name, args)
         const payload = await memoryPayload(result)
+
         return schema.parse(payload)
       }
       const input = {
@@ -135,9 +139,11 @@ for (const scenario of ['knowledge', 'media'] as const) {
           z.object({ files: z.array(z.object({ url: z.string() })) }),
         )
         const media = attached.files[0]
+
         if (!media) {
           throw new Error('Fixture attachment missing')
         }
+
         const mediaResponse = await fetch(media.url)
         const mediaBytes = await mediaResponse.text()
         expect(mediaBytes).toBe('%PDF-1.4 isolated fixture')
@@ -156,9 +162,11 @@ for (const scenario of ['knowledge', 'media'] as const) {
           }),
         )
         const cue = cues.cues[0]
+
         if (!cue) {
           throw new Error('Fixture cue missing')
         }
+
         memory = await call('memories_get', { id: memory.id }, recordSchema)
         const updated = await call(
           'memories_cue_update',
@@ -221,6 +229,7 @@ for (const scenario of ['knowledge', 'media'] as const) {
             body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
           })
           const value: unknown = await response.json()
+
           return value
         }
         const readInventory = await readRpc('tools/list', {})

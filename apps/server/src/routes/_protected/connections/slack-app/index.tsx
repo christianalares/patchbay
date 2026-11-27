@@ -13,6 +13,7 @@ export const Route = createFileRoute('/_protected/connections/slack-app/')({
 
 function Screen() {
   const { connection } = Route.useSearch()
+
   return (
     <main>
       <PageContent>

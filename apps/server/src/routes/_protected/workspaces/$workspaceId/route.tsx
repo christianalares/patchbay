@@ -9,6 +9,7 @@ import { queryOptions } from '../../../../queries'
 export const Route = createFileRoute('/_protected/workspaces/$workspaceId')({
   beforeLoad: async ({ context, params }) => {
     const requested = workspaceIdSchema.safeParse({ id: params.workspaceId })
+
     if (!context.personalWorkspace || !requested.success) {
       throw notFound()
     }
@@ -19,15 +20,19 @@ export const Route = createFileRoute('/_protected/workspaces/$workspaceId')({
     if (error instanceof RequestResultError) {
       if (error.code === 'WORKSPACE_UNAVAILABLE') {
         clearDeniedWorkspaceQueries(context.queryClient, personalId, requested.data.id)
+
         throw notFound()
       }
+
       if (error.code === 'UNAUTHORIZED') {
         throw redirect({ to: '/login' })
       }
     }
+
     if (error) {
       throw error
     }
+
     return { personalId, selectedWorkspace }
   },
   errorComponent: WorkspaceLoadError,
@@ -38,6 +43,7 @@ export const Route = createFileRoute('/_protected/workspaces/$workspaceId')({
 
 function WorkspaceLoadError() {
   const router = useRouter()
+
   return (
     <QueryError
       title="Workspace could not be loaded"

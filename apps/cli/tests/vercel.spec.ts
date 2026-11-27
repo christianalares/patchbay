@@ -55,6 +55,7 @@ test('Vercel catalog tools preserve team requests and enforce live group permiss
       'PATCH /v12/deployments/dpl_fixture/cancel',
       'POST /v13/deployments',
     ].includes(`${request.method} ${url.pathname}`)
+
     if (
       !permitted ||
       ![accessToken, otherAccessToken].some(
@@ -64,8 +65,10 @@ test('Vercel catalog tools preserve team requests and enforce live group permiss
       response
         .writeHead(401, { 'Content-Type': 'application/json' })
         .end(JSON.stringify({ error: 'fixture-vercel-error-canary' }))
+
       return
     }
+
     const result = url.pathname.endsWith('/events')
       ? [{ type: 'stdout', text: 'fixture build log', created: 123 }]
       : url.pathname === '/v10/projects'
@@ -82,9 +85,11 @@ test('Vercel catalog tools preserve team requests and enforce live group permiss
   upstream.listen(0, '127.0.0.1')
   await once(upstream, 'listening')
   const address = upstream.address()
+
   if (!address || typeof address === 'string') {
     throw new Error('Missing Vercel fixture listener')
   }
+
   const endpoint = `http://127.0.0.1:${address.port}`
   const client = await controlledClient(installation.url)
   async function request(path: string, input?: unknown, method?: string) {
@@ -94,6 +99,7 @@ test('Vercel catalog tools preserve team requests and enforce live group permiss
       ...(input === undefined ? {} : { body: JSON.stringify(input) }),
     })
     const body = await response.json()
+
     return { status: response.status, body }
   }
   try {
@@ -114,6 +120,7 @@ test('Vercel catalog tools preserve team requests and enforce live group permiss
     expect(forked.status).toBe(200)
     const definition = providerDefinitionSchema.parse(JSON.parse(forked.body.definitionJson))
     const setup = definition.setups[0]
+
     if (!setup || !('document' in setup.target)) {
       throw new Error('Missing Vercel OpenAPI setup')
     }
@@ -173,9 +180,11 @@ test('Vercel catalog tools preserve team requests and enforce live group permiss
       const tool = tools.find(
         (entry) => entry.toolName === JSON.stringify(['openapi', method, path]),
       )
+
       if (!tool) {
         throw new Error(`Missing Vercel ${method} ${path}`)
       }
+
       return rpc('patchbay.call', {
         connectionId: tool.connectionId,
         toolId: tool.toolId,
@@ -265,14 +274,17 @@ test('Vercel catalog tools preserve team requests and enforce live group permiss
     const otherInventory = await rpc('patchbay.search')
     const otherTool = searchItems
       .parse(otherInventory.result.structuredContent.items)
-      .find(
-        (entry) =>
+      .find((entry) => {
+        return (
           entry.connectionId === otherCreated.body.id &&
-          entry.toolName === JSON.stringify(['openapi', 'GET', '/v13/deployments/{idOrUrl}']),
-      )
+          entry.toolName === JSON.stringify(['openapi', 'GET', '/v13/deployments/{idOrUrl}'])
+        )
+      })
+
     if (!otherTool) {
       throw new Error("Missing other Connection's deployment tool")
     }
+
     const otherResult = await rpc('patchbay.call', {
       connectionId: otherTool.connectionId,
       toolId: otherTool.toolId,
@@ -330,6 +342,7 @@ test('Vercel setup explains token creation and requires a token before review', 
     await page.context().addCookies(
       app.cookie.split('; ').map((pair) => {
         const at = pair.indexOf('=')
+
         return {
           name: pair.slice(0, at),
           value: pair.slice(at + 1),

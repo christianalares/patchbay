@@ -82,27 +82,32 @@ export function createMemberConnectionGrants(
         ),
       )
       .get()
+
     if (!member) {
       throw new OperationError(
         'WORKSPACE_MEMBER_UNAVAILABLE',
         'Refresh access to see current Workspace Members.',
       )
     }
+
     const grant = db
       .select()
       .from(memberConnectionGrant)
       .where(grantFilter(args.memberId, args.connectionId))
       .get()
     assertGrantRevision(grant, args.revision)
+
     return grant
   }
 
   return {
     matrix(authority: ConnectionAuthority, input: unknown) {
       const parsed = connectionAccessMatrixSchema.safeParse(input)
+
       if (!parsed.success) {
         throw invalidGrant()
       }
+
       const { connectionId } = parsed.data
       const organizationId = requireSharedConnectionManager(db, authority, connectionId)
       const rows = db
@@ -126,22 +131,28 @@ export function createMemberConnectionGrants(
         .orderBy(asc(collaborativeUser.email), asc(collaborativeMember.id))
         .all()
       const { tools, paused, recoveryRequired } = connectionGrantInventory(db, connectionId)
+
       return {
         paused,
         recoveryRequired,
-        members: rows.map(({ grant, ...member }) => ({
-          ...member,
-          grant: summarizeGrant(grant, tools, paused || recoveryRequired),
-        })),
+        members: rows.map(({ grant, ...member }) => {
+          return {
+            ...member,
+            grant: summarizeGrant(grant, tools, paused || recoveryRequired),
+          }
+        }),
         tools: tools.map(summarizeGrantTool),
       }
     },
     save(authority: ConnectionAuthority, input: unknown) {
       const parsed = memberConnectionGrantSaveSchema.safeParse(input)
+
       if (!parsed.success) {
         throw invalidGrant()
       }
+
       const args = parsed.data
+
       return coordinator.run(() => {
         return db.transaction(() => {
           const current = requireGrantTarget(authority, args)
@@ -157,20 +168,25 @@ export function createMemberConnectionGrants(
               set: policy,
             })
             .run()
+
           return { saved: true }
         })
       })
     },
     remove(authority: ConnectionAuthority, input: unknown) {
       const parsed = memberConnectionGrantTargetSchema.safeParse(input)
+
       if (!parsed.success) {
         throw invalidGrant()
       }
+
       const { memberId, connectionId } = parsed.data
+
       return coordinator.run(() => {
         return db.transaction(() => {
           requireGrantTarget(authority, parsed.data)
           db.delete(memberConnectionGrant).where(grantFilter(memberId, connectionId)).run()
+
           return { removed: true }
         })
       })

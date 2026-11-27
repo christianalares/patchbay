@@ -62,7 +62,7 @@ Access Groups select tools.
 
 ## Components and styling
 
-Use TanStack Start with React, Tailwind, and shadcn components built on Base UI. Mira is the starting preset; the reviewed Kodiak baseline uses preset `b1tM29wmY`. The Owner-approved direction uses compact sidebar navigation, neutral card/table surfaces, and restrained status colors; see the [shadcn dashboard delivery](../design/dashboard-shadcn-delivery.md).
+Use TanStack Start with React, Tailwind, and shadcn components built on Base UI. Mira is the starting preset. The Owner-approved direction uses compact sidebar navigation, neutral card/table surfaces, and restrained status colors; see the [shadcn dashboard delivery](../design/dashboard-shadcn-delivery.md).
 
 Use actual service data for production summaries and label their time and pagination scope. Keep fictional prototype counts separate from the protected dashboard. Collapsing a form panel must preserve its input and pinned revision; hiding a panel is not a discard action.
 

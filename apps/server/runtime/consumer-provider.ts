@@ -18,9 +18,11 @@ export function createConsumerProvider(
   const policy = interactionPolicy.base()
   const loginPrompt = policy.get('login')
   const consentPrompt = policy.get('consent')
+
   if (!loginPrompt || !consentPrompt) {
     throw new Error('Missing library interaction policy')
   }
+
   loginPrompt.checks.add(
     new interactionPolicy.Check(
       profile.kind === 'group' ? 'group_proof' : 'user_proof',
@@ -39,6 +41,7 @@ export function createConsumerProvider(
   )
   function remaining(grantId: string | undefined, maximum: number) {
     const saved = grantId && service.binding(grantId)
+
     return saved
       ? Math.max(0, Math.min(maximum, Math.floor((saved.expiresAt - Date.now()) / 1000)))
       : 0
@@ -51,10 +54,13 @@ export function createConsumerProvider(
       registration: '/register',
       revocation: '/revoke',
     },
-    clientBasedCORS: (_ctx, origin, client) =>
-      validBrowserOrigin(origin) &&
-      (origin === config.origin ||
-        (client.redirectUris ?? []).some((redirect) => new URL(redirect).origin === origin)),
+    clientBasedCORS: (_ctx, origin, client) => {
+      return (
+        validBrowserOrigin(origin) &&
+        (origin === config.origin ||
+          (client.redirectUris ?? []).some((redirect) => new URL(redirect).origin === origin))
+      )
+    },
     clockTolerance: 0,
     scopes,
     responseTypes: ['code'],
@@ -89,10 +95,12 @@ export function createConsumerProvider(
                 : 'Use the canonical MCP resource',
             )
           }
+
           const grantId =
             ctx.oidc.entities.Grant?.jti ??
             ctx.oidc.entities.AuthorizationCode?.grantId ??
             ctx.oidc.entities.RefreshToken?.grantId
+
           return {
             scope: 'mcp',
             audience: resource,
@@ -110,16 +118,23 @@ export function createConsumerProvider(
       policy,
       url: (_ctx, interaction) => `/oauth/interaction/${interaction.uid}`,
     },
-    findAccount: async (_ctx, id) =>
-      profile.accountAvailable(id)
+    findAccount: async (_ctx, id) => {
+      return profile.accountAvailable(id)
         ? { accountId: id, claims: async () => ({ sub: id }) }
-        : undefined,
+        : undefined
+    },
     loadExistingGrant: async (ctx) => {
       const id = ctx.oidc.result?.consent?.grantId
+
       return id && service.binding(id) ? provider.Grant.find(id) : undefined
     },
-    issueRefreshToken: async (_ctx, client, code) =>
-      client.grantTypeAllowed('refresh_token') && !!code.grantId && !!service.binding(code.grantId),
+    issueRefreshToken: async (_ctx, client, code) => {
+      return (
+        client.grantTypeAllowed('refresh_token') &&
+        !!code.grantId &&
+        !!service.binding(code.grantId)
+      )
+    },
     expiresWithSession: () => false,
     rotateRefreshToken: true,
     revokeGrantPolicy: () => true,
@@ -142,5 +157,6 @@ export function createConsumerProvider(
   })
   provider.proxy = true
   provider.silent = true
+
   return provider
 }

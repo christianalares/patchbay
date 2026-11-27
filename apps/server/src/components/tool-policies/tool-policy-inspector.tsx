@@ -14,6 +14,7 @@ export function ToolPolicyInspector({ id, connectionId }: { id: string; connecti
   const probeMutation = useMutation(mutationOptions.connections.probe())
   const inventory = inventoryQuery.data
   const pending = saveMutation.isPending || probeMutation.isPending
+
   return (
     <PageContent>
       <PageHeader>

@@ -41,12 +41,14 @@ export async function consumerInstallation(
     expect(reveal.status).toBe(200)
     const responseBody2 = await reveal.json()
     const secret = responseBody2 as { enrollmentPassword: string }
+
     return {
       ...saved,
       password: secret.enrollmentPassword,
       resource: `${origin}/mcp/${saved.id}`,
     }
   }
+
   return {
     server,
     origin,
@@ -60,6 +62,7 @@ export async function consumerInstallation(
         { headers },
       )
       expect(response.status).toBe(200)
+
       return response.json() as Promise<{ id: string; clientId: string; status: string }[]>
     },
   }

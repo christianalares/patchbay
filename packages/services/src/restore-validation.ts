@@ -61,9 +61,11 @@ function schemaObjects(database: Database.Database) {
   const count = database.prepare('SELECT count(*) AS count FROM sqlite_schema').get() as {
     count: number
   }
+
   if (count.count > 128) {
     throw restoreFailure('BACKUP_INCOMPATIBLE')
   }
+
   return database
     .prepare('SELECT type, name, tbl_name, sql FROM sqlite_schema ORDER BY type, name')
     .all()
@@ -72,9 +74,11 @@ function validateSchema(database: Database.Database, head: number) {
   const migrations = readMigrationFiles({ migrationsFolder: folder })
   // Keep supported release histories explicit alongside the current profile.
   const retainedHeads = [21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36]
+
   if (head !== migrations.length && !retainedHeads.includes(head)) {
     throw restoreFailure('BACKUP_INCOMPATIBLE')
   }
+
   const expected = new Database(':memory:')
   try {
     expected.exec(
@@ -85,6 +89,7 @@ function validateSchema(database: Database.Database, head: number) {
         expected.exec(sql)
       }
     }
+
     if (JSON.stringify(schemaObjects(database)) !== JSON.stringify(schemaObjects(expected))) {
       throw restoreFailure('BACKUP_INCOMPATIBLE')
     }
@@ -101,16 +106,20 @@ function validateRows(database: Database.Database) {
   for (const { name } of tables) {
     for (const row of database.prepare(`SELECT * FROM "${name}"`).iterate()) {
       count += 1
+
       if (count > 250_000) {
         throw restoreFailure()
       }
+
       for (const value of Object.values(row as Record<string, unknown>)) {
         if (typeof value === 'number' && !Number.isSafeInteger(value)) {
           throw restoreFailure()
         }
+
         if (typeof value === 'string') {
           const size = Buffer.byteLength(value)
           total += size
+
           if (
             size > 20 * 1024 * 1024 ||
             total > 256 * 1024 * 1024 ||
@@ -125,6 +134,7 @@ function validateRows(database: Database.Database) {
     }
   }
   const foreignKeys = database.pragma('foreign_key_check')
+
   if (
     database.pragma('integrity_check', { simple: true }) !== 'ok' ||
     !Array.isArray(foreignKeys) ||
@@ -146,12 +156,14 @@ async function validate(input: unknown) {
     database.pragma('foreign_keys = ON')
     database.pragma('synchronous = FULL')
     database.pragma('busy_timeout = 1000')
+
     if (
       database.pragma('trusted_schema', { simple: true }) !== 0 ||
       database.pragma('hard_heap_limit', { simple: true }) !== 134217728
     ) {
       throw restoreFailure()
     }
+
     validateSchema(database, manifest.migrations.length)
     const migrations = readMigrationFiles({ migrationsFolder: folder })
     const applied = database
@@ -160,6 +172,7 @@ async function validate(input: unknown) {
     const expectedHistory = migrations.slice(0, manifest.migrations.length).map((entry) => {
       return { id: entry.folderMillis, checksum: entry.hash }
     })
+
     if (
       JSON.stringify(expectedHistory) !== JSON.stringify(manifest.migrations) ||
       JSON.stringify(
@@ -170,12 +183,14 @@ async function validate(input: unknown) {
     ) {
       throw restoreFailure('BACKUP_INCOMPATIBLE')
     }
+
     boundRestoreRows(database)
     validateRows(database)
     const db = drizzle(database)
     const identities = db.select().from(installation).all()
     const identity = identities[0]
     const key = readFileSync(join(stage, 'installation.key'))
+
     if (
       identities.length !== 1 ||
       !identity ||
@@ -186,6 +201,7 @@ async function validate(input: unknown) {
     ) {
       throw restoreFailure()
     }
+
     verifyInstallationKey(key, identity.installationId, identity.keyVerifier)
     validateRestoreCredentials(db, key, identity.installationId)
     const markerBytes = readFileSync(join(stage, 'installation-state.json'))
@@ -201,6 +217,7 @@ async function validate(input: unknown) {
       })
       .parse(markerValue)
     const publication = await readPublication(stage, key)
+
     if (
       !publication ||
       marker.installationId !== identity.installationId ||
@@ -208,11 +225,14 @@ async function validate(input: unknown) {
     ) {
       throw restoreFailure()
     }
+
     await migrateInstallation(db, folder)
     const collaborative = !!db.select().from(collaborativeMode).get()
+
     if (collaborative && !allowsCollaborativeOrigin(new URL(origin))) {
       throw new OperationError('RESTORE_ORIGIN_INVALID', 'The dashboard needs a supported origin.')
     }
+
     validateSchema(database, migrations.length)
     validateRows(database)
     await validateRestoreDomain(database)
@@ -228,13 +248,16 @@ async function validate(input: unknown) {
       ) {
         throw new OperationError('RESTORE_PASSWORD_REQUIRED', 'New Owner password required.')
       }
+
       const matchesArchivedPassword = await verifyPassword({
         hash: credential.password,
         password: password ?? '',
       })
+
       if (matchesArchivedPassword) {
         throw new OperationError('RESTORE_PASSWORD_REUSED', 'Choose a new password.')
       }
+
       hash = await hashPassword(password ?? '')
     }
     const freshPrivateKey = generateKeyPairSync('rsa', {
@@ -316,6 +339,7 @@ async function validate(input: unknown) {
                 .filter((policy) => {
                   return policy.groupId === group.id && tools.has(policy.toolId)
                 })
+
               return {
                 connectionId: grant.connectionId,
                 mode: grant.mode,
@@ -343,6 +367,7 @@ async function validate(input: unknown) {
             )
           })
           .map((other) => other.id)
+
         return {
           id: saved.id,
           name: saved.name,
@@ -482,9 +507,11 @@ async function validate(input: unknown) {
           set: { value: reportJson },
         })
         .run()
+
       if (collaborative) {
         return
       }
+
       const work = createBackupFence()
       const consumer = createConsumerService(
         db,

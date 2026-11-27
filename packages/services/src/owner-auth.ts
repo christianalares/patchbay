@@ -20,19 +20,23 @@ export function createOwnerAuthentication(
   function binding() {
     const currentOwner = db.select().from(schema.owner).get()
     const currentInstallation = db.select().from(schema.installation).get()
+
     if (!currentOwner || !currentInstallation?.authorityEpoch) {
       return null
     }
+
     return { ...currentOwner, epoch: currentInstallation.authorityEpoch }
   }
 
   const epoch = db.select().from(schema.installation).get()?.authorityEpoch
+
   if (!epoch) {
     throw new OwnerFailure(
       'AUTHORITY_UNAVAILABLE',
       'Owner authority is unavailable. Check the installation state.',
     )
   }
+
   const secret = Buffer.from(
     hkdfSync(
       'sha256',
@@ -80,6 +84,7 @@ export function createOwnerAuthentication(
           before: async (session) => {
             const observed = loginBinding.getStore()
             const current = binding()
+
             if (
               !observed ||
               !current ||
@@ -89,6 +94,7 @@ export function createOwnerAuthentication(
             ) {
               return false
             }
+
             return {
               data: {
                 ...session,
@@ -112,22 +118,28 @@ export function createOwnerAuthentication(
       return work.run(async () => {
         ownerService.reserveAttempt('password', peer)
         const parsed = ownerLoginSchema.safeParse(input)
+
         if (!parsed.success) {
           throw invalidCredentials()
         }
+
         const observed = binding()
+
         if (!observed) {
           throw invalidCredentials()
         }
+
         return loginBinding.run(observed, () => authenticate(parsed.data))
       })
     },
     sessionBinding(proof: Awaited<ReturnType<typeof auth.api.getSession>>) {
       this.currentOwner(proof)
       const current = binding()
+
       if (!proof || !current) {
         throw unauthorized()
       }
+
       return {
         ownerId: current.userId,
         generation: current.generation,
@@ -140,6 +152,7 @@ export function createOwnerAuthentication(
       const session = proof
         ? db.select().from(schema.session).where(eq(schema.session.id, proof.session.id)).get()
         : null
+
       if (
         !proof ||
         !session ||
@@ -153,14 +166,17 @@ export function createOwnerAuthentication(
       ) {
         throw unauthorized()
       }
+
       const savedUser = db
         .select()
         .from(schema.user)
         .where(eq(schema.user.id, current.userId))
         .get()
+
       if (!savedUser) {
         throw unauthorized()
       }
+
       return {
         installationId,
         ownerId: current.userId,

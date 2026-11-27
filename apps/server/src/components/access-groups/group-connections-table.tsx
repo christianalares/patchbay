@@ -77,6 +77,7 @@ function ConnectionGrantRow({
   })
   const allowed = inventory.data?.tools.filter((tool) => tool.effective.allowed).length
   const blocked = inventory.data?.tools.filter((tool) => tool.blocked) ?? []
+
   return (
     <TableRow>
       <TableCell>

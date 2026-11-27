@@ -10,12 +10,14 @@ export function runSlackLogin(options: {
   quiet?: boolean
 }) {
   const executable = options.executable ?? join(homedir(), '.local', 'bin', 'slackcli')
+
   if (!isAbsolute(executable) || (options.browser && !isAbsolute(options.browser))) {
     throw new OperationError(
       'INPUT_INVALID',
       'SlackCLI and browser executable paths must be absolute.',
     )
   }
+
   return new Promise<void>((resolve, reject) => {
     const child = spawn(
       executable,
@@ -49,14 +51,14 @@ export function runSlackLogin(options: {
     if (options.signal?.aborted) {
       stop()
     }
-    child.once('error', () =>
-      reject(
+    child.once('error', () => {
+      return reject(
         new OperationError(
           'SLACK_CLI_UNAVAILABLE',
           'Install SlackCLI or set its absolute executable path, then try again.',
         ),
-      ),
-    )
+      )
+    })
     child.once('close', (code) => {
       clearTimeout(timer)
       clearTimeout(force)

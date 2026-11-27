@@ -23,6 +23,7 @@ export const Route = createFileRoute('/_protected/access-groups/')({
 function AccessGroups() {
   const groupsQuery = useQuery(queryOptions.accessGroups.list())
   const connectionsQuery = useQuery(queryOptions.connections.list())
+
   return (
     <main className="min-w-0 space-y-5">
       <PageHeading
@@ -88,6 +89,7 @@ function AccessGroups() {
                                 const connection = connectionsQuery.data?.find((connection) => {
                                   return connection.id === grant.connectionId
                                 })
+
                                 return connection?.name ?? 'Connection'
                               })
                               .join(', ')

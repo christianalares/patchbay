@@ -201,6 +201,7 @@ export function CopyButton({
   label?: string
 }) {
   const [message, setMessage] = useState('')
+
   return (
     <Tooltip>
       <TooltipTrigger

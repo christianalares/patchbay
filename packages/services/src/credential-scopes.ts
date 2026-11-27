@@ -59,6 +59,7 @@ export async function discoverCredentialScopeInventories(
   ]
   for (const { scope, binding } of bindings) {
     assertCurrent()
+
     if (binding.credentialStatus !== 'ready') {
       throw Object.assign(
         new OperationError(
@@ -68,6 +69,7 @@ export async function discoverCredentialScopeInventories(
         { credentialId: scope?.id ?? null },
       )
     }
+
     const secret = binding.encryptedCredential
       ? await secrets.decrypt(binding, binding.encryptedCredential)
       : null
@@ -81,11 +83,14 @@ export async function discoverCredentialScopeInventories(
         discoveryBudget,
       )
     })
+
     if (error) {
       throw Object.assign(error, { credentialId: scope?.id ?? null })
     }
+
     inventories.push({ scope, tools })
   }
+
   return inventories
 }
 export function mergeCredentialInventories(
@@ -101,6 +106,7 @@ export function mergeCredentialInventories(
   for (const { scope, tools } of inventories) {
     for (const tool of tools) {
       const old = merged.get(tool.name)
+
       if (old) {
         // Compare the underlying definition fingerprint before binding a route.
         if (
@@ -119,6 +125,7 @@ export function mergeCredentialInventories(
         }
         continue
       }
+
       baseFingerprints.set(tool.name, tool.fingerprint)
       merged.set(tool.name, {
         ...tool,
@@ -129,12 +136,14 @@ export function mergeCredentialInventories(
       })
     }
   }
+
   if (merged.size > 2000) {
     throw new OperationError(
       'UPSTREAM_INVALID_RESULT',
       'Combined scope inventory exceeds 2,000 tools.',
     )
   }
+
   return [...merged.values()]
 }
 export async function discoverCredentialScopes(
@@ -149,19 +158,23 @@ export async function discoverCredentialScopes(
     signal,
     assertCurrent,
   )
+
   return mergeCredentialInventories(inventories)
 }
 export function credentialRoute(saved: SavedConnection, credentialId: string | null) {
   if (credentialId === null) {
     return saved
   }
+
   const scope = saved.credentialScopes.find((item) => item.id === credentialId)
+
   if (scope?.credentialStatus !== 'ready') {
     throw new OperationError(
       'CONNECTION_REAUTH_REQUIRED',
       'Replace or remove the rejected credential scope and refresh tools.',
     )
   }
+
   return scopeBinding(saved, scope)
 }
 export function rejectCredentialScope(
@@ -171,9 +184,11 @@ export function rejectCredentialScope(
 ) {
   const current = db.select().from(connection).where(eq(connection.id, saved.id)).get()
   const expected = saved.credentialScopes.find((scope) => scope.id === credentialId)
+
   if (!current || !expected) {
     return
   }
+
   db.update(connection)
     .set({
       credentialScopes: current.credentialScopes.map((scope) => {

@@ -14,13 +14,17 @@ export async function loadOperatorConfirmation(
 ) {
   const query = queryOptions.identity.operatorConfirmation(purpose)
   const [error, account] = await tryCatch(() => queryClient.fetchQuery(query))
+
   if (error || !account) {
     queryClient.removeQueries(query)
+
     if (error) {
       throw error
     }
+
     throw redirect({ to: purpose === 'setup' ? '/setup' : '/recovery' })
   }
+
   return { account }
 }
 
@@ -37,6 +41,7 @@ export function OperatorConfirmation({
 }) {
   const hydrated = useHydrated()
   const confirmMutation = useMutation(mutationOptions.identity.confirmOperator(purpose))
+
   return (
     <main className="mx-auto max-w-md">
       <h1 className="text-3xl font-semibold tracking-tight">Confirm Installation Operator</h1>

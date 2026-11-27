@@ -12,6 +12,7 @@ function slackAppRequests(
       ...(input === undefined ? {} : { body: JSON.stringify(input) }),
     })
     const body = await response.json()
+
     return { status: response.status, body }
   }
   async function create(name: string) {
@@ -38,8 +39,10 @@ function slackAppRequests(
       confirmation: preview.body.confirmation,
     })
     expect(created.status, JSON.stringify(created.body)).toBe(200)
+
     return created.body
   }
+
   return { request, create }
 }
 

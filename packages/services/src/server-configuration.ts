@@ -21,6 +21,7 @@ type PublicIngress = { origin: string; port: number } & (
 
 function validHost(host: string) {
   const labels = host.endsWith('.') ? host.slice(0, -1) : host
+
   return (
     isIP(host) !== 0 ||
     (host.length <= 253 &&
@@ -72,6 +73,7 @@ export async function readServerConfiguration(args: string[], env: NodeJS.Proces
 
   const host = parsed.values.host ?? env.PATCHBAY_HOST ?? '127.0.0.1'
   const explicitOrigin = parsed.values.origin ?? env.PATCHBAY_ORIGIN
+
   if (!validHost(host)) {
     throw new OperationError(
       'CONFIG_INVALID',
@@ -83,6 +85,7 @@ export async function readServerConfiguration(args: string[], env: NodeJS.Proces
     parsed.values['activity-trusted-proxies'] ?? env.PATCHBAY_ACTIVITY_TRUSTED_PROXIES
   const activityTrustedProxies =
     rawActivityProxies?.split(',').map((address) => address.trim()) ?? []
+
   if (
     activityTrustedProxies.length > 32 ||
     activityTrustedProxies.some((address) => !isIP(address) || address.includes('%'))
@@ -104,6 +107,7 @@ export async function readServerConfiguration(args: string[], env: NodeJS.Proces
 
   const slackCliWorkspaceFile =
     parsed.values['slackcli-file'] ?? join(homedir(), '.config', 'slackcli', 'workspaces.json')
+
   if (!slackCliWorkspaceFile.trim() || slackCliWorkspaceFile.includes('\0')) {
     throw new OperationError('CONFIG_INVALID', 'Set --slackcli-file to a non-empty file path.')
   }
@@ -129,6 +133,7 @@ export async function readServerConfiguration(args: string[], env: NodeJS.Proces
 
   const devUpstreamOAuth = parsed.values['dev-upstream-oauth'] ?? false
   const devConsumerOAuth = parsed.values['dev-consumer-oauth'] ?? false
+
   if (
     (devConsumerOAuth || devUpstreamOAuth) &&
     (!['127.0.0.1', 'localhost', '::1'].includes(host) ||
@@ -139,7 +144,9 @@ export async function readServerConfiguration(args: string[], env: NodeJS.Proces
       'OAuth development flags require both a literal loopback listening address and advertised host.',
     )
   }
+
   const devCatalog = parsed.values['dev-catalog'] ?? false
+
   if (
     devCatalog &&
     (!['127.0.0.1', '::1'].includes(host) ||
@@ -150,6 +157,7 @@ export async function readServerConfiguration(args: string[], env: NodeJS.Proces
       'Catalog development mode requires a literal loopback listener and origin.',
     )
   }
+
   let publicIngress: PublicIngress | undefined
   const groupId = parsed.values['public-access-group']
   const botId = parsed.values['public-bot']
@@ -164,6 +172,7 @@ export async function readServerConfiguration(args: string[], env: NodeJS.Proces
     const group = accessGroupIdSchema.safeParse({ id: groupId })
     const bot = botIdSchema.safeParse({ botId })
     const publicPort = Number(parsed.values['public-port'])
+
     if (
       (groupId === undefined) === (botId === undefined) ||
       (!group.success && !bot.success) ||
@@ -179,7 +188,9 @@ export async function readServerConfiguration(args: string[], env: NodeJS.Proces
         'Public ingress requires --public-origin, a distinct valid --public-port, and exactly one valid --public-access-group or --public-bot.',
       )
     }
+
     const publicOrigin = new URL(rawOrigin)
+
     if (
       publicOrigin.protocol !== 'https:' ||
       publicOrigin.username ||
@@ -194,10 +205,12 @@ export async function readServerConfiguration(args: string[], env: NodeJS.Proces
         'The public origin must be a distinct HTTPS origin without credentials, path, query or fragment.',
       )
     }
+
     const address = { origin: publicOrigin.origin, port: publicPort }
     if (bot.success) {
       const hostAsSeenByPrivateListener = new URL(`${parsedOrigin.protocol}//${publicOrigin.host}`)
         .host
+
       if (
         rawOrigin !== publicOrigin.origin ||
         publicOrigin.port === '0' ||
@@ -209,12 +222,15 @@ export async function readServerConfiguration(args: string[], env: NodeJS.Proces
           'The public Bot origin must be a canonical HTTPS origin with a Host distinct from the private origin.',
         )
       }
+
       const flags = parsed.tokens.filter(
         (token) => token.kind === 'option' && token.name.startsWith('public-'),
       )
+
       if (flags.length !== 3) {
         throw new OperationError('CONFIG_INVALID', 'Supply each public Bot ingress option once.')
       }
+
       publicIngress = { ...address, kind: 'bot', botId: bot.data.botId }
     } else if (group.success) {
       publicIngress = {
@@ -224,6 +240,7 @@ export async function readServerConfiguration(args: string[], env: NodeJS.Proces
       }
     }
   }
+
   return {
     activityTrustedProxies,
     publicIngress,

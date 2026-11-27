@@ -76,23 +76,27 @@ export function createCatalogUpdateService(
   }
   function ownerBinding(authority: OwnerAuthority) {
     authority.assert()
+
     if (!authority.updateBinding) {
       throw new OperationError(
         'UNAUTHORIZED',
         'Use an authenticated online Owner session or Management Credential for provider updates.',
       )
     }
+
     return authority.updateBinding
   }
   async function preview(authority: OwnerAuthority, input: unknown) {
     authority.assert()
     const parsed = catalogUpdatePreviewSchema.safeParse(input)
+
     if (!parsed.success) {
       throw new OperationError(
         'INPUT_INVALID',
         'Select the exact candidate, setup, Connection ID and current Connection revision.',
       )
     }
+
     const { secret: _secret, ...selection } = parsed.data
     const current = connections.updateState(authority, selection.id, selection.connectionRevision)
     const applied = db
@@ -100,12 +104,14 @@ export function createCatalogUpdateService(
       .from(connectionCatalog)
       .where(eq(connectionCatalog.connectionId, current.id))
       .get()?.snapshot
+
     if (!applied) {
       throw new OperationError(
         'CATALOG_INCOMPATIBLE',
         'This Connection has no applied Provider Definition. Use its manual configuration flow.',
       )
     }
+
     const candidate = resolve(authority, selection)
     const setup = candidate.snapshot.definition.setups.find(
       (s) => s.id === candidate.snapshot.setupId,
@@ -256,6 +262,7 @@ export function createCatalogUpdateService(
         candidate.snapshot.digest,
       ]),
     )
+
     return {
       connectionId: current.id,
       connectionRevision: current.revision,
@@ -283,6 +290,7 @@ export function createCatalogUpdateService(
   function assertAttempt(authority: OwnerAuthority, id: string, attemptId: string) {
     const authorityBinding = ownerBinding(authority)
     const row = db.select().from(connectionUpdate).where(eq(connectionUpdate.id, attemptId)).get()
+
     if (
       !row ||
       row.connectionId !== id ||
@@ -291,12 +299,14 @@ export function createCatalogUpdateService(
     ) {
       throw conflict()
     }
+
     return row
   }
   function load(authority: OwnerAuthority, id: string, attemptId: string) {
     const row = assertAttempt(authority, id, attemptId)
     // Only this service creates this validated, authority-bound encrypted payload.
     const attempt = secrets.decrypt(`update:${row.id}`, binding(row), row.encrypted) as Attempt
+
     return { row, attempt }
   }
   function assertCandidate(
@@ -308,6 +318,7 @@ export function createCatalogUpdateService(
     authority.assert()
     const current = connections.updateState(authority, selection.id, expected.revision)
     const candidate = resolve(authority, selection)
+
     if (
       current.credentialGeneration !== expected.credentialGeneration ||
       candidate.sourceGeneration !== sourceGeneration
@@ -315,19 +326,23 @@ export function createCatalogUpdateService(
       throw conflict()
     }
   }
+
   return {
     updatePreview: preview,
     updateAttempt(authority: OwnerAuthority, input: unknown) {
       const parsed = catalogUpdateCancelSchema.safeParse(input)
+
       if (!parsed.success) {
         throw conflict()
       }
+
       const { row, attempt } = load(authority, parsed.data.id, parsed.data.attemptId)
       const {
         definition: _definition,
         definitionJson: _definitionJson,
         ...candidate
       } = attempt.snapshot
+
       return {
         selection: attempt.selection,
         confirmation: attempt.confirmation,
@@ -354,23 +369,29 @@ export function createCatalogUpdateService(
             'Provider update preparations are busy or stopping. Finish an attempt or retry shortly.',
           )
         }
+
         preparing += 1
         try {
           const authorityBinding = ownerBinding(authority)
           const parsed = catalogUpdatePrepareSchema.safeParse(input)
+
           if (!parsed.success) {
             throw new OperationError(
               'INPUT_INVALID',
               'Preview and confirm the exact update before preparation.',
             )
           }
+
           const { confirmation, oauthSetup, ...selection } = parsed.data
           restoreConnectionGate(db, selection.id)
           const reviewed = await preview(authority, selection)
+
           if (confirmation !== reviewed.confirmation) {
             throw conflict()
           }
+
           const candidate = resolve(authority, selection)
+
           if (
             !reviewed.changes.credentialBinding &&
             ((selection.secret && !selection.replaceCredential) ||
@@ -381,6 +402,7 @@ export function createCatalogUpdateService(
               'Explicitly review credential replacement before staging a new credential for this unchanged binding.',
             )
           }
+
           const expected = connections.updateState(
             authority,
             selection.id,
@@ -419,6 +441,7 @@ export function createCatalogUpdateService(
               assertCurrent,
             )
           }
+
           if (
             needsOAuth &&
             (!oauthSetup || !oauthContext || setup?.authentication.type !== 'oauth-code')
@@ -428,6 +451,7 @@ export function createCatalogUpdateService(
               'Open this update in the Owner browser and supply fresh app setup for the exact candidate before authorization. The working grant remains applied.',
             )
           }
+
           if (needsOAuth && oauthSetup && setup?.authentication.type === 'oauth-code') {
             assertCatalogOAuthSetup(setup.authentication.setup, oauthSetup)
             connections.checkShortcutName(authority, resolved.name, expected.id)
@@ -459,12 +483,14 @@ export function createCatalogUpdateService(
           db.transaction(() => {
             assertCurrent()
             db.delete(connectionUpdate).where(lt(connectionUpdate.expiresAt, Date.now())).run()
+
             if ((db.select({ total: count() }).from(connectionUpdate).get()?.total ?? 0) >= 32) {
               throw new OperationError(
                 'SERVER_BUSY',
                 'Finish or cancel a pending provider update before preparing another.',
               )
             }
+
             db.insert(connectionUpdate).values(row).run()
           })
           let authorization: Awaited<ReturnType<typeof upstreamOAuth.stageUpdate>> | undefined
@@ -488,12 +514,16 @@ export function createCatalogUpdateService(
                 },
               )
             })
+
             if (stageError) {
               db.delete(connectionUpdate).where(eq(connectionUpdate.id, row.id)).run()
+
               throw stageError
             }
+
             authorization = stagedAuthorization
           }
+
           return {
             ...(authorization
               ? {
@@ -535,22 +565,26 @@ export function createCatalogUpdateService(
     ) {
       return work.run(async () => {
         const parsed = catalogUpdateApplySchema.safeParse(input)
+
         if (!parsed.success) {
           throw new OperationError(
             'INPUT_INVALID',
             'Confirm the exact prepared update and unverified account decision.',
           )
         }
+
         const data = parsed.data
         const { attempt } = load(authority, data.id, data.attemptId)
         const assertCurrent = () => {
           assertAttempt(authority, data.id, data.attemptId)
+
           if (
             data.connectionRevision !== attempt.expected.revision ||
             data.confirmation !== attempt.confirmation
           ) {
             throw conflict()
           }
+
           assertCandidate(
             authority,
             { ...attempt.selection, acknowledgeStale: data.acknowledgeStale },
@@ -568,6 +602,7 @@ export function createCatalogUpdateService(
               'Finish the candidate authorization in its initiating Owner browser, then confirm this update.',
             )
           }
+
           staged = await upstreamOAuth.stagedUpdate(
             oauthContext.authority,
             oauthContext.flowBindings,
@@ -600,6 +635,7 @@ export function createCatalogUpdateService(
         )
         assertCurrent()
         staged?.assertCurrent()
+
         return connections.publishUpdate(
           authority,
           attempt.expected,
@@ -621,9 +657,11 @@ export function createCatalogUpdateService(
       work.assertWritable()
 
       const parsed = catalogUpdateCancelSchema.safeParse(input)
+
       if (!parsed.success) {
         throw conflict()
       }
+
       load(authority, parsed.data.id, parsed.data.attemptId)
       db.transaction(() => {
         db.delete(connectionUpdate).where(eq(connectionUpdate.id, parsed.data.attemptId)).run()
@@ -631,6 +669,7 @@ export function createCatalogUpdateService(
           .where(eq(upstreamOAuthAttempt.catalogUpdateId, parsed.data.attemptId))
           .run()
       })
+
       return { cancelled: true as const }
     },
   }

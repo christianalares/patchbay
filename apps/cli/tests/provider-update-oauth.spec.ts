@@ -18,6 +18,7 @@ function oauthDefinition(
     resourceMetadataEndpoint: _resourceMetadata,
     ...publicSetup
   } = setup
+
   return {
     ...definition('oauth-notes', 1, upstream.resource.endpoint),
     setups: [
@@ -46,6 +47,7 @@ async function post(url: string, headers: Record<string, string>, input?: unknow
     body: JSON.stringify(input ?? {}),
   })
   const responseBody = await response.json()
+
   return { response, body: responseBody }
 }
 async function complete(
@@ -64,6 +66,7 @@ async function complete(
   const result = await post(`${callback.origin}${callback.pathname}/complete`, headers, {
     query: callback.search,
   })
+
   return { ...result, headers }
 }
 
@@ -139,6 +142,7 @@ test('changed OAuth issuer/app/scopes apply to Work only and unchanged-binding r
         },
       )
       expect(applied.response.status).toBe(200)
+
       return { ...created.body, revision: applied.body.revision, input }
     }
     const work = await create('Work', 'work')
@@ -147,6 +151,7 @@ test('changed OAuth issuer/app/scopes apply to Work only and unchanged-binding r
       const response = await fetch(`${base}/connections/${id}`, {
         headers: h.headers,
       })
+
       return response.json()
     }
     const nextDefinition = oauthDefinition(next, 'new-app', ['read', 'write'])

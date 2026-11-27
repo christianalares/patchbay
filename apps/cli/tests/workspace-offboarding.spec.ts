@@ -94,8 +94,9 @@ test('a stale Shared OAuth screen cannot reconnect or disconnect after an accoun
     await expect(disconnect).toBeEnabled()
     const api = `${installation.url}/api${studio}/connections/${id}`
     const before = await (await member.request.get(api)).json()
-    const flowCookies = async () =>
-      (await context.cookies()).filter(({ name }) => name.startsWith('patchbay-upstream-'))
+    const flowCookies = async () => {
+      return (await context.cookies()).filter(({ name }) => name.startsWith('patchbay-upstream-'))
+    }
     await context.clearCookies()
     const newLogin = await context.newPage()
     app.github.select(friend)
@@ -454,9 +455,11 @@ test('a departed OAuth supplier cannot complete consent and existing clients kee
     const protocol = await shortcut.bootstrap('sync Patchbay skills')
     const priorCatalog = await protocol.catalog()
     const originalEntry = priorCatalog.entries.find((entry) => entry.connectionId === oauthId)
+
     if (!originalEntry) {
       throw new Error('Expected the granted Shortcut before offboarding.')
     }
+
     expect(await protocol.bundle(priorCatalog, originalEntry)).toContain(oauthId)
     async function tools(client: typeof bot) {
       const outcome = await client.callTool({
@@ -470,13 +473,16 @@ test('a departed OAuth supplier cannot complete consent and existing clients kee
           definitionFingerprint: string
         }[]
       }
+
       return value.items
     }
     async function invoke(client: typeof bot, id: string) {
       const found = (await tools(client)).find(({ connectionId }) => connectionId === id)
+
       if (!found) {
         throw new Error(`Connection ${id} is unavailable`)
       }
+
       const target = {
         connectionId: found.connectionId,
         toolId: found.toolId,
@@ -487,6 +493,7 @@ test('a departed OAuth supplier cannot complete consent and existing clients kee
         arguments: { ...target, arguments: { query: 'Offboarding fixture' } },
       })
       expect(result.isError).not.toBe(true)
+
       return target
     }
     const staleTarget = await invoke(formerHuman, oauthId)
@@ -503,13 +510,15 @@ test('a departed OAuth supplier cannot complete consent and existing clients kee
       expect(start.status(), await start.text()).toBe(200)
       const { authorizationUrl, attemptId } = await start.json()
       const callback = await delegated.callback(String(authorizationUrl))
+
       return {
         attemptId: String(attemptId),
-        complete: () =>
-          browserPage.request.post(`${callback.origin}${callback.pathname}/complete`, {
+        complete: () => {
+          return browserPage.request.post(`${callback.origin}${callback.pathname}/complete`, {
             headers,
             data: { query: callback.search },
-          }),
+          })
+        },
       }
     }
     await departing.goto(installation.url + studio)
@@ -553,8 +562,9 @@ test('a departed OAuth supplier cannot complete consent and existing clients kee
       .catch((error: unknown) => ({ error }))
     await expect.poll(() => delegated.held.length).toBe(2)
     expect(exchanges()).toBe(previousExchanges + 2)
-    const upstreamCalls = () =>
-      delegated.resource.calls.filter(({ method }) => method === 'tools/call').length
+    const upstreamCalls = () => {
+      return delegated.resource.calls.filter(({ method }) => method === 'tools/call').length
+    }
     const previousCalls = upstreamCalls()
     await row.getByRole('button', { name: 'Remove member' }).click()
     await page.getByRole('alertdialog').getByRole('button', { name: 'Remove member' }).click()
@@ -654,11 +664,12 @@ test('a departed OAuth supplier cannot complete consent and existing clients kee
     expect(restoredTarget.definitionFingerprint).not.toBe(staleTarget.definitionFingerprint)
     await invoke(bot, oauthId)
     expect(
-      delegated.resource.calls.some(
-        (call) =>
+      delegated.resource.calls.some((call) => {
+        return (
           call.method === 'tools/call' &&
-          call.authorization?.startsWith('Bearer access-replacement'),
-      ),
+          call.authorization?.startsWith('Bearer access-replacement')
+        )
+      }),
     ).toBe(true)
     expect(
       await page.request.get(`${root}/connections/${oauthId}`).then((response) => response.json()),
@@ -867,6 +878,7 @@ test('an upgraded Shared Connection with no supplier is paused until a verified 
     const load = async () => {
       const response = await page.request.get(detail)
       expect(response.status(), await response.text()).toBe(200)
+
       return response.json()
     }
     app.upstream.calls.length = 0
@@ -874,8 +886,8 @@ test('an upgraded Shared Connection with no supplier is paused until a verified 
     expect(app.upstream.calls).toEqual([])
     const observed = await load()
     expect(observed).toMatchObject({ id, paused: true })
-    const replace = async (secret: string) =>
-      page.request.patch(detail, {
+    const replace = async (secret: string) => {
+      return page.request.patch(detail, {
         headers,
         data: {
           ...settings,
@@ -884,6 +896,7 @@ test('an upgraded Shared Connection with no supplier is paused until a verified 
           credential: { type: 'bearer', secret },
         },
       })
+    }
 
     app.upstream.controls.mode = 'unauthorized'
     const rejected = await replace('invalid-replacement')
@@ -956,11 +969,13 @@ test("catalog-backed static repair verifies only the provider's safe credential 
         await expect(member.getByText(teamResource, { exact: false })).toBeVisible()
         await member.route('**/_serverFn/**', (route) => {
           const postData = route.request().postData()
+
           if (postData?.includes(secret)) {
             return route.continue({
               postData: postData.replace(secret, replacementToken),
             })
           }
+
           return route.continue()
         })
         await member.getByRole('button', { name: 'Add connection', exact: true }).click()
@@ -971,6 +986,7 @@ test("catalog-backed static repair verifies only the provider's safe credential 
       }
       await member.getByRole('button', { name: 'Add connection', exact: true }).click()
       await expect(member.getByRole('heading', { name, exact: true })).toBeVisible()
+
       return new URL(member.url()).pathname.split('/').at(-1)
     }
     const personalGrant = await connectNotion('Member integration', privateToken)
@@ -1001,6 +1017,7 @@ test("catalog-backed static repair verifies only the provider's safe credential 
     async function load(id?: string) {
       const response = await page.request.get(`${root}/connections/${id}`)
       expect(response.status(), await response.text()).toBe(200)
+
       return response.json()
     }
     async function replace(id: string | undefined, secret: string) {
@@ -1016,6 +1033,7 @@ test("catalog-backed static repair verifies only the provider's safe credential 
         protocolVersion,
         allowPlaintextCredentials,
       } = await load(id)
+
       return page.request.patch(`${root}/connections/${id}`, {
         headers,
         data: {
@@ -1063,21 +1081,25 @@ test("catalog-backed static repair verifies only the provider's safe credential 
       paused: false,
     })
     expect(
-      upstream.requests.map(({ method, url, headers, body }) => ({
-        method,
-        url,
-        authorization: headers.authorization,
-        version: headers['notion-version'],
-        body,
-      })),
+      upstream.requests.map(({ method, url, headers, body }) => {
+        return {
+          method,
+          url,
+          authorization: headers.authorization,
+          version: headers['notion-version'],
+          body,
+        }
+      }),
     ).toEqual(
-      ['invalid-repair-token', replacementToken, replacementToken].map((secret) => ({
-        method: 'GET',
-        url: '/v1/users/me',
-        authorization: `Bearer ${secret}`,
-        version: '2026-03-11',
-        body: '',
-      })),
+      ['invalid-repair-token', replacementToken, replacementToken].map((secret) => {
+        return {
+          method: 'GET',
+          url: '/v1/users/me',
+          authorization: `Bearer ${secret}`,
+          version: '2026-03-11',
+          body: '',
+        }
+      }),
     )
   } finally {
     await context.close()

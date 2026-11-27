@@ -36,6 +36,7 @@ export function create() {
         data: input,
         headers,
       })
+
       return unwrapOwnerResult(result)
     },
   })
@@ -48,6 +49,7 @@ export function rename() {
         data: input,
         headers,
       })
+
       return unwrapOwnerResult(result)
     },
   })
@@ -60,6 +62,7 @@ export function remove() {
         data: input,
         headers,
       })
+
       return unwrapOwnerResult(result)
     },
   })
@@ -72,6 +75,7 @@ export function grant() {
         data: input,
         headers,
       })
+
       return unwrapOwnerResult(result)
     },
   })
@@ -84,6 +88,7 @@ export function removeGrant() {
         data: input,
         headers,
       })
+
       return unwrapOwnerResult(result)
     },
   })
@@ -97,6 +102,7 @@ export function reveal() {
         data: input,
         headers,
       })
+
       return unwrapOwnerResult(result)
     },
   })
@@ -109,6 +115,7 @@ export function revokeAuthorization() {
         data: input,
         headers,
       })
+
       return unwrapOwnerResult(result)
     },
     onSuccess: async (_data, input, _result, context) => {
@@ -122,14 +129,16 @@ export function resetAccess() {
     gcTime: 0,
     retry: false,
     mutationFn: async (input: typeof accessGroupResetSchema._input) => {
-      const [error, result] = await tryCatch(() =>
-        serverFns.accessGroups.resetAccess({ data: input, headers }),
-      )
+      const [error, result] = await tryCatch(() => {
+        return serverFns.accessGroups.resetAccess({ data: input, headers })
+      })
+
       if (error) {
         throw new Error(
           'Reset outcome is unconfirmed. Do not reset again. Dismiss this dialog and reveal the current Enrollment Password with current-password proof.',
         )
       }
+
       return unwrapOwnerResult(result)
     },
     onSuccess: async (_data, input, _result, context) => {

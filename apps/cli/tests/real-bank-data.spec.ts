@@ -47,6 +47,7 @@ async function rpc(resource: string, token: string, name: string, args: unknown)
     }),
   })
   const text = await response.text()
+
   return JSON.parse(
     text.startsWith('event:')
       ? text
@@ -68,6 +69,7 @@ for (const reverseRoutes of [false, true]) {
       'Requires explicit operator-authorized retained Bank Data credentials; ordinary fixtures do not prove real-provider access.',
     )
     test.setTimeout(120000)
+
     if (!sourceDirectory) {
       return
     }
@@ -124,9 +126,11 @@ for (const reverseRoutes of [false, true]) {
       inputs.reverse()
     }
     const primary = inputs[0]
+
     if (!primary?.secret) {
       throw new Error('Primary credential unavailable')
     }
+
     const app = await consumerInstallation(installation)
     const client = await controlledClient(installation.url)
     const root = `${installation.url}/api/management/v1`
@@ -142,6 +146,7 @@ for (const reverseRoutes of [false, true]) {
       })
       const result = await response.json()
       expect(response.status).toBe(200)
+
       return result
     }
     try {
@@ -161,9 +166,11 @@ for (const reverseRoutes of [false, true]) {
       })
       for (const input of inputs.slice(1)) {
         const secret = input.secret
+
         if (!secret) {
           throw new Error('Additional credential unavailable')
         }
+
         connection = await request(`connections/${connection.id}/credential-scopes`, {
           revision: connection.revision,
           label: input.label,
@@ -196,9 +203,11 @@ for (const reverseRoutes of [false, true]) {
       for (const name of readNames) {
         const inventory = await request(`access-groups/${group.id}/grants/${connection.id}/tools`)
         const tool = inventory.tools.find((item: { name: string }) => item.name === name)
+
         if (!tool) {
           throw new Error('Required safe read tool missing')
         }
+
         await request(
           `access-groups/${group.id}/grants/${connection.id}/tools/${tool.id}`,
           {
@@ -232,9 +241,11 @@ for (const reverseRoutes of [false, true]) {
       const mutation = observed.tools.find((tool: { name: string }) => {
         return tool.name === 'record_bookkeeping_transaction'
       })
+
       if (!mutation) {
         throw new Error('Expected controlled-denial target missing')
       }
+
       const denied = await rpc(group.resource, tokens.access_token, 'patchbay.call', {
         connectionId: connection.id,
         toolId: mutation.id,

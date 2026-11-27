@@ -95,9 +95,11 @@ export async function damageSnapshot(
   change: string | ((database: Database.Database) => void),
 ) {
   const bytes = components[2]
+
   if (!bytes) {
     throw new Error('Missing database component')
   }
+
   await writeFile(path, bytes, { flag: 'wx', mode: 0o600 })
   const database = new Database(path)
   try {
@@ -116,6 +118,7 @@ function canonicalFaultValue(value: unknown): string {
   if (Array.isArray(value)) {
     return `[${value.map(canonicalFaultValue).join(',')}]`
   }
+
   if (value !== null && typeof value === 'object') {
     return `{${Object.entries(value)
       .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
@@ -124,6 +127,7 @@ function canonicalFaultValue(value: unknown): string {
       })
       .join(',')}}`
   }
+
   return JSON.stringify(value)
 }
 export async function damageRequiredSnapshot(
@@ -151,8 +155,10 @@ export async function damageRequiredSnapshot(
       snapshot.digest = `sha256:${createHash('sha256')
         .update(canonicalFaultValue(['patchbay.provider-definition.v1', raw]))
         .digest('hex')}`
+
       return snapshot
     }
+
     if (location === 'applied' || location === 'applied-cache') {
       const row = z
         .object({ connection_id: z.string(), snapshot: z.string() })
@@ -181,8 +187,10 @@ export async function damageRequiredSnapshot(
         database.prepare('UPDATE catalog_state SET value = ?').run(JSON.stringify(state))
         database.prepare('DELETE FROM connection_update').run()
       }
+
       return
     }
+
     const archived =
       location === 'history'
         ? z
@@ -209,9 +217,11 @@ export async function damageRequiredSnapshot(
       .passthrough()
       .parse(original)
     const keyBytes = components[0]
+
     if (!keyBytes) {
       throw new Error('Missing exported key')
     }
+
     const derived = Buffer.from(
       hkdfSync('sha256', keyBytes, installationId, 'patchbay-upstream-oauth-v1', 32),
     )

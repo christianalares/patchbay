@@ -5,6 +5,7 @@ import type { ConsumerProfile } from './consumer-profile.js'
 
 export function consumerTarget(resource: string, development: boolean) {
   const url = URL.canParse(resource) ? new URL(resource) : undefined
+
   if (
     !url ||
     url.username ||
@@ -20,6 +21,7 @@ export function consumerTarget(resource: string, development: boolean) {
       'Use the exact public /mcp/GROUP_ID URL, without credentials, query or fragment.',
     )
   }
+
   if (
     url.protocol !== 'https:' &&
     !(development && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))
@@ -29,6 +31,7 @@ export function consumerTarget(resource: string, development: boolean) {
       'Consumer OAuth requires HTTPS. Only explicit --dev-consumer-oauth permits loopback HTTP development.',
     )
   }
+
   return {
     origin: url.origin,
     resource: url.href,
@@ -44,14 +47,17 @@ export function consumerFetch(target: ReturnType<typeof consumerTarget>) {
     `${target.origin}/.well-known/oauth-authorization-server/oauth`,
     ...['register', 'token', 'revoke'].map((route) => `${target.issuer}/${route}`),
   ])
+
   return async (input: string | URL | Request, init?: RequestInit) => {
     const url = input instanceof Request ? input.url : String(input)
+
     if (!allowed.has(url)) {
       throw new OperationError(
         'CONSUMER_TARGET_MISMATCH',
         "Discovery or endpoint differs from this profile's exact installation/resource. No credential was sent there. Check the target and enroll a separate profile.",
       )
     }
+
     const response = await fetch(input, {
       ...init,
       redirect: 'error',
@@ -65,17 +71,22 @@ export function consumerFetch(target: ReturnType<typeof consumerTarget>) {
       try {
         for (;;) {
           const chunk = await reader.read()
+
           if (chunk.done) {
             break
           }
+
           size += chunk.value.byteLength
+
           if (size > limit) {
             await reader.cancel()
+
             throw new OperationError(
               'CONSUMER_RESPONSE_TOO_LARGE',
               'The target response exceeded the consumer limit. Check the server; no request was retried.',
             )
           }
+
           chunks.push(chunk.value)
         }
       } finally {
@@ -87,6 +98,7 @@ export function consumerFetch(target: ReturnType<typeof consumerTarget>) {
       const [error, tokenResponse] = await tryCatch((): unknown => {
         return JSON.parse(bytes.toString('utf8'))
       })
+
       if (
         error ||
         !response.ok ||
@@ -107,6 +119,7 @@ export function consumerFetch(target: ReturnType<typeof consumerTarget>) {
         )
       }
     }
+
     return new Response(response.status === 204 || response.status === 304 ? null : bytes, {
       status: response.status,
       statusText: response.statusText,
@@ -119,6 +132,7 @@ export function validateDiscovery(
   state: OAuthDiscoveryState,
 ) {
   const metadata = state.authorizationServerMetadata
+
   if (
     state.authorizationServerUrl !== target.issuer ||
     state.resourceMetadata?.resource !== target.resource ||
@@ -137,6 +151,7 @@ export function validateDiscovery(
       'OAuth metadata does not match this exact Patchbay issuer/resource and endpoints. Check the installation before enrolling again.',
     )
   }
+
   return metadata
 }
 export async function consumerStatus(
@@ -144,14 +159,17 @@ export async function consumerStatus(
   expected?: ConsumerProfile,
 ) {
   const response = await consumerFetch(target)(`${target.origin}/api/installation/status`)
+
   if (!response.ok) {
     throw new OperationError(
       'CONSUMER_TARGET_UNAVAILABLE',
       'Cannot verify the installation with normal TLS verification. Check the URL, certificate and network; no credential was sent.',
     )
   }
+
   const body: unknown = await response.json()
   const status = installationStatusSchema.parse(body)
+
   if (
     expected &&
     (expected.installationId !== status.installationId || expected.issuer !== target.issuer)
@@ -161,5 +179,6 @@ export async function consumerStatus(
       'This target now serves a different installation or issuer. No credential was sent. Check the target, then consumer logout/login to enroll again.',
     )
   }
+
   return status
 }

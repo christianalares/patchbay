@@ -52,6 +52,7 @@ export function CatalogCreateForm({
     onSubmit: ({ value }) => onSubmit(value),
   })
   const tokenRequired = authentication === 'bearer' || authentication === 'header-key'
+
   return (
     <form
       id={id}
@@ -84,6 +85,7 @@ export function CatalogCreateForm({
           ) {
             return null
           }
+
           return (
             <form.Field
               key={name}
@@ -186,6 +188,7 @@ export function CatalogCreateForm({
                       if (simple && name === 'acknowledgeStale' && !stale) {
                         return null
                       }
+
                       if (
                         name === 'allowPlaintextCredentials' &&
                         (!allowInternal ||
@@ -195,6 +198,7 @@ export function CatalogCreateForm({
                       ) {
                         return null
                       }
+
                       return (
                         <form.Field key={name} name={name}>
                           {(field) => {

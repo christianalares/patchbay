@@ -9,10 +9,13 @@ export function assertOpenapiPathValue(value: string) {
     if (['.', '..'].includes(decoded) || /[/\\]/.test(decoded) || hasControlCharacters(decoded)) {
       throw new Error('Unsafe path value')
     }
+
     if (!decoded.includes('%')) {
       return
     }
+
     decoded = decodeURIComponent(decoded)
   }
+
   throw new Error('Unsupported nested path encoding')
 }

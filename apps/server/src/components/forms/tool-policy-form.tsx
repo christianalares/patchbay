@@ -59,6 +59,7 @@ export function ToolPolicyForm({
           mode: value.mode,
           changes: value.changes,
         })
+
         return result.success
           ? undefined
           : 'Save at most 50 tool edits at a time. Each edit must reference a current tool definition.'
@@ -79,9 +80,11 @@ export function ToolPolicyForm({
     const changes = [...form.state.values.changes]
     for (const tool of tools) {
       const original = baseline.tools.find((item) => item.id === tool.id)
+
       if (!original) {
         continue
       }
+
       const index = changes.findIndex((item) => item.toolId === tool.id)
       const change = {
         ...(index < 0 ? {} : changes[index]),
@@ -140,6 +143,7 @@ export function ToolPolicyForm({
           const unreviewed = inventory.tools.filter(
             (tool) => tool.classification.value === 'unknown',
           ).length
+
           return (
             <>
               <section className="space-y-3 rounded-xl border bg-card p-4" aria-label="Access mode">
@@ -319,12 +323,12 @@ export function ToolPolicyForm({
                           size="sm"
                           variant="outline"
                           disabled={pending || bulkLimitReached}
-                          onClick={() =>
-                            editRules(
+                          onClick={() => {
+                            return editRules(
                               selectedRows.filter((tool) => tool.available),
                               { selected: true },
                             )
-                          }
+                          }}
                         >
                           Include selected rows
                         </Button>

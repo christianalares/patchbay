@@ -129,6 +129,7 @@ test('public OAuth uses the selected group, preserves private cookies and follow
       expect(receipt.client_secret).toBeUndefined()
       expect(receipt.logo_uri).toBeUndefined()
     }
+
     return response
   }
   let publicClient: Awaited<ReturnType<typeof controlledClient>> | undefined
@@ -227,6 +228,7 @@ test('public OAuth uses the selected group, preserves private cookies and follow
             .map((line) => line.slice(5))
             .join('\n')
         : text
+
       return JSON.parse(json)
     }
     const search = await rpc(publicTokens.access_token, 'patchbay.search', {

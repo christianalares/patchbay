@@ -23,12 +23,14 @@ const apps = [
 ]
 
 export function UpcomingApps({ search }: { search: string }) {
-  const matches = apps.filter((app) =>
-    `${app.name} ${app.status}`.toLowerCase().includes(search.trim().toLowerCase()),
-  )
+  const matches = apps.filter((app) => {
+    return `${app.name} ${app.status}`.toLowerCase().includes(search.trim().toLowerCase())
+  })
+
   if (matches.length === 0) {
     return null
   }
+
   return (
     <section className="space-y-4 border-t pt-6" aria-label="Services needing more setup">
       <div className="space-y-2">

@@ -18,12 +18,15 @@ export function ConnectionCheck({
   const query = useQuery(queryOptions.connections.inspect(id, scope))
   const probe = useMutation(mutationOptions.connections.probe(scope))
   const connection = query.data
+
   if (!connection) {
     return null
   }
+
   const checked = probe.isSuccess && checkedRevision === connection.revision
   const savedCredentials =
     Number(connection.credential.configured) + connection.credentialScopes.length
+
   return (
     <section className="space-y-3 rounded-lg border bg-muted/30 p-5" aria-label="Connection check">
       <h2 className="font-semibold">

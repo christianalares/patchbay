@@ -16,7 +16,9 @@ export const githubAuthorizationSchema = z.object({
     if (!URL.canParse(value)) {
       return false
     }
+
     const url = new URL(value)
+
     return (
       url.origin === 'https://github.com' &&
       url.pathname === '/login/oauth/authorize' &&

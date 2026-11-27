@@ -65,10 +65,13 @@ function runPreparation(work: PreparationWork, signal: AbortSignal) {
         'Description rejected: use unambiguous strict JSON OpenAPI 3.0/3.1 with the supported paths, security and schema profile.',
       )
     }
+
     const parsed = preparedToolsSchema.safeParse(value)
+
     if (!parsed.success) {
       throw invalid()
     }
+
     return parsed.data
   })
 }
@@ -81,9 +84,11 @@ export function runBoundedPreparation(
   if (validation) {
     assertValueDepth(validation.value, validation.output)
   }
+
   if (active >= 2) {
     throw new OperationError('SERVER_BUSY', 'Tool preparation is busy. Retry shortly.')
   }
+
   signal.throwIfAborted()
   active += 1
   const worker = new Worker(new URL('./tool-preparation-worker.js', import.meta.url), {
@@ -93,22 +98,27 @@ export function runBoundedPreparation(
     },
     execArgv: [],
   })
+
   return new Promise<unknown>((resolve, reject) => {
     let settled = false
     const finish = (error?: Error, value?: unknown) => {
       if (settled) {
         return
       }
+
       settled = true
       clearTimeout(timer)
       signal.removeEventListener('abort', abort)
       const complete = async () => {
         const [terminationError] = await tryCatch(() => worker.terminate())
         active -= 1
+
         if (error || terminationError) {
           reject(error ?? invalid())
+
           return
         }
+
         resolve(value)
       }
       void complete()
@@ -160,6 +170,7 @@ export async function validateToolValue(
     output,
     adapter,
   })
+
   if (!results[0]?.available || results[0].valid !== true) {
     throw new OperationError(
       output ? 'UPSTREAM_INVALID_RESULT' : 'INPUT_INVALID',
@@ -174,21 +185,25 @@ function assertValueDepth(value: unknown, output: boolean) {
   const pending = [{ value, depth: 0 }]
   while (pending.length > 0) {
     const item = pending.pop()
+
     if (!item) {
       break
     }
+
     if (typeof item.value === 'number' && !Number.isFinite(item.value)) {
       throw new OperationError(
         output ? 'UPSTREAM_INVALID_RESULT' : 'INPUT_INVALID',
         'Tool data must contain finite JSON numbers.',
       )
     }
+
     if (item.depth > 32) {
       throw new OperationError(
         output ? 'UPSTREAM_INVALID_RESULT' : 'INPUT_INVALID',
         'Tool data exceeds the supported nesting depth.',
       )
     }
+
     if (typeof item.value === 'object' && item.value !== null) {
       for (const child of Object.values(item.value)) {
         pending.push({ value: child, depth: item.depth + 1 })

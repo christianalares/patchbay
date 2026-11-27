@@ -47,13 +47,16 @@ function slackUserTokens(
   ) {
     throw oauthInput()
   }
+
   const rawScope = tokens.scope ?? (topLevel ? response.authed_user?.scope : undefined)
   const scopeValue = tokenSchema.shape.scope.parse(rawScope)
   const scopes =
     scopeValue === undefined ? undefined : scopeValue.split(',').map((scope) => scope.trim())
+
   if (scopes?.some((scope) => !scope || /[\s"\\]/.test(scope))) {
     throw oauthInput()
   }
+
   const subject = slackId.safeParse(
     response.authed_user?.id ?? (topLevel ? response.user_id : undefined),
   )
@@ -62,6 +65,7 @@ function slackUserTokens(
     ...(subject.success ? { subject: subject.data } : {}),
     ...(team.success ? { resource: team.data.id } : {}),
   })
+
   return {
     access_token: tokens.access_token,
     token_type: 'Bearer',
@@ -85,14 +89,18 @@ export function oauthTokenFetch(
     signal,
     assertCurrent,
   )
+
   return async (...args: Parameters<typeof fetchToken>) => {
     const response = await fetchToken(...args)
     const profile = prepared.setup.tokenResponseProfile
+
     if (!response.ok || (profile !== 'slack-user' && profile !== 'slack-user-rfc')) {
       return response
     }
+
     const value: unknown = await response.json()
     const tokens = slackUserTokens(value, profile === 'slack-user-rfc', recordIdentity)
+
     return Response.json(tokens, { status: response.status })
   }
 }

@@ -29,32 +29,40 @@ export function canonical(value: unknown): string {
   if (Array.isArray(value)) {
     return `[${value.map(canonical).join(',')}]`
   }
+
   if (typeof value === 'object' && value !== null) {
     return `{${Object.keys(value)
       .sort()
       .map((key) => `${JSON.stringify(key)}:${canonical(Reflect.get(value, key))}`)
       .join(',')}}`
   }
+
   const scalar = JSON.stringify(value)
+
   if (scalar === undefined) {
     throw new Error('Invalid JSON scalar')
   }
+
   return scalar
 }
 function decode(value: string, max: number) {
   if (!/^[A-Za-z0-9_-]+$/.test(value) || value.length > Math.ceil((max * 4) / 3)) {
     throw new Error('Invalid encoding')
   }
+
   const bytes = Buffer.from(value, 'base64url')
+
   if (bytes.length > max || bytes.toString('base64url') !== value) {
     throw new Error('Invalid encoding')
   }
+
   return bytes
 }
 export function pinnedKeys(values: string[]) {
   const keys = values.map((value) => {
     const der = decode(value, 512)
     const key = createPublicKey({ key: der, format: 'der', type: 'spki' })
+
     if (
       key.type !== 'public' ||
       key.asymmetricKeyType !== 'ed25519' ||
@@ -62,11 +70,14 @@ export function pinnedKeys(values: string[]) {
     ) {
       throw new Error('Invalid public key')
     }
+
     return { key, keyId: digest(der) }
   })
+
   if (new Set(keys.map((key) => key.keyId)).size !== keys.length) {
     throw new Error('Duplicate key')
   }
+
   return keys
 }
 const envelopeSchema = z.strictObject({
@@ -129,12 +140,14 @@ export function verifyCatalog(envelope: string, publicKeys: string[]) {
       bytes: decode(signature.signature, 64),
     }
   })
+
   if (
     signatures.some((signature) => signature.bytes.length !== 64) ||
     new Set(signatures.map((signature) => signature.keyId)).size !== signatures.length
   ) {
     throw new Error('Invalid signature shape')
   }
+
   const keyIds = keys
     .filter(({ key, keyId }) => {
       return signatures.some((signature) => {
@@ -142,18 +155,24 @@ export function verifyCatalog(envelope: string, publicKeys: string[]) {
       })
     })
     .map(({ keyId }) => keyId)
+
   if (!keyIds.length) {
     throw new Error('Untrusted signature')
   }
+
   const snapshot = snapshotSchema.parse(strict(payload))
+
   if (snapshot.definitions.length + snapshot.tombstones.length > 256) {
     throw new Error('Entry bound')
   }
+
   const identities = snapshot.definitions.map((definition) => identity.parse(definition))
   const all = [...identities, ...snapshot.tombstones]
+
   if (new Set(all.map(({ providerId }) => providerId)).size !== all.length) {
     throw new Error('Duplicate identity')
   }
+
   return {
     ...snapshot,
     tombstones: snapshot.tombstones.map((tombstone) => {
@@ -174,6 +193,7 @@ export async function validateDefinition(
   const definitionJson = canonical(value)
   const definitionDigest = digest(canonical(['patchbay.provider-definition.v1', value]))
   const parsed = providerDefinitionSchema.safeParse(value)
+
   if (!parsed.success) {
     return {
       ...id,
@@ -184,6 +204,7 @@ export async function validateDefinition(
         'Unsupported definition schema or setup. Upgrade or request a corrected greater revision.',
     }
   }
+
   const definition = parsed.data
   const metadata = {
     ...definition,
@@ -194,6 +215,7 @@ export async function validateDefinition(
       }
     }),
   }
+
   if (Buffer.byteLength(JSON.stringify(metadata)) > 128 * 1024) {
     return {
       ...id,
@@ -203,6 +225,7 @@ export async function validateDefinition(
       reason: 'Definition metadata exceeds 128 KiB.',
     }
   }
+
   for (const setup of definition.setups) {
     if (setup.requires.some((required) => !capabilities.includes(required))) {
       return {
@@ -213,6 +236,7 @@ export async function validateDefinition(
         reason: 'A required adapter capability is unavailable. Upgrade required.',
       }
     }
+
     if ((setup.profile === 'mcp-http-v1') !== 'url' in setup.target) {
       return {
         ...id,
@@ -222,9 +246,11 @@ export async function validateDefinition(
         reason: 'Target does not match the selected profile.',
       }
     }
+
     if ('document' in setup.target) {
       const target = setup.target
       const document = JSON.stringify(target.document)
+
       if (Buffer.byteLength(document) > 4 * 1024 * 1024) {
         return {
           ...id,
@@ -234,6 +260,7 @@ export async function validateDefinition(
           reason: 'Embedded OpenAPI description exceeds 4 MiB.',
         }
       }
+
       const [profileError] = await tryCatch(async () => {
         const auth = setup.authentication
         const tools = await compileOpenapi(document, {
@@ -263,6 +290,7 @@ export async function validateDefinition(
           if ('unavailableReason' in tool) {
             continue
           }
+
           const [schemaError] = await tryCatch(() => {
             validateSchema(tool.inputSchema, auth.type === 'header-key' ? auth.headerName : null)
             if (tool.outputSchema !== undefined) {
@@ -286,15 +314,18 @@ export async function validateDefinition(
               }
             }
           })
+
           if (!schemaError) {
             available = true
             break
           }
         }
+
         if (!available) {
           throw new Error('No supported operation/schema')
         }
       })
+
       if (profileError) {
         return {
           ...id,
@@ -307,6 +338,7 @@ export async function validateDefinition(
       }
     }
   }
+
   return {
     ...id,
     digest: definitionDigest,

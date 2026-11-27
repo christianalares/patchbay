@@ -9,12 +9,15 @@ export function connectionCatalogStatus(db: BetterSQLite3Database, id: string) {
     .from(connectionCatalog)
     .where(eq(connectionCatalog.connectionId, id))
     .get()?.snapshot
+
   if (!pin) {
     return null
   }
+
   const state = db.select().from(catalogState).get()?.value
   const candidate = state ? catalogCandidate(state, pin).provider : undefined
   const { definition: _definition, definitionJson: _definitionJson, ...applied } = pin
+
   return {
     applied,
     pending:

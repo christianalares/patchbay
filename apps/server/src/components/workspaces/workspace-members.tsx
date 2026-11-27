@@ -9,6 +9,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '../ui/card'
 
 export function WorkspaceMembers({ scope }: { scope: ConnectionWorkspace }) {
   const roster = useQuery(queryOptions.workspaces.members(scope.personalId, scope.workspaceId))
+
   return (
     <Card className="mt-6">
       <CardHeader>
@@ -36,12 +37,12 @@ export function WorkspaceMembers({ scope }: { scope: ConnectionWorkspace }) {
                     <Button
                       aria-label="Remove member"
                       variant="outline"
-                      onClick={() =>
-                        alerts.pushModal('removeWorkspaceMember', {
+                      onClick={() => {
+                        return alerts.pushModal('removeWorkspaceMember', {
                           scope,
                           member: { id, name },
                         })
-                      }
+                      }}
                     >
                       Remove member
                     </Button>

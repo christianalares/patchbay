@@ -6,6 +6,7 @@ export const status = createServerFn({ method: 'GET' }).handler(({ context }) =>
   return result(async () => {
     const authority = await context.ownerAuth.authorize(getRequest().headers)
     authority.assert()
+
     return {
       ...context.installation.backup.status(),
       origin: context.origin,

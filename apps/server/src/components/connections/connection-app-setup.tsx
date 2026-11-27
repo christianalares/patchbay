@@ -14,6 +14,7 @@ import { SlackBrowserSetup } from './slack-browser-setup'
 
 export function ConnectionAppSetup({ search }: { search: z.infer<typeof connectionAppSearch> }) {
   const scope = useConnectionWorkspace()
+
   if (
     !scope &&
     search.origin === 'bundled' &&
@@ -26,6 +27,7 @@ export function ConnectionAppSetup({ search }: { search: z.infer<typeof connecti
       </main>
     )
   }
+
   return <AppCreation key={`${search.origin}:${search.provider}:${search.setup}`} search={search} />
 }
 
@@ -45,6 +47,7 @@ function AppCreation({ search }: { search: z.infer<typeof connectionAppSearch> }
   }
 
   const provider = draftProvider.current
+
   return (
     <main className="space-y-6">
       <Link {...routes.add()} className="text-sm text-muted-foreground hover:underline">

@@ -16,6 +16,7 @@ export function exceedsJsonDepth(text: string, maxDepth: number) {
       quoted = true
     } else if (char === '{' || char === '[') {
       depth += 1
+
       if (depth > maxDepth) {
         return true
       }
@@ -23,5 +24,6 @@ export function exceedsJsonDepth(text: string, maxDepth: number) {
       depth -= 1
     }
   }
+
   return false
 }

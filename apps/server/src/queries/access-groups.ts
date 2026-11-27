@@ -9,6 +9,7 @@ export function list() {
     retry: false,
     queryFn: async () => {
       const result = await serverFns.accessGroups.list()
+
       return unwrapOwnerResult(result)
     },
   })
@@ -20,6 +21,7 @@ export function inspect(id: string) {
     retry: false,
     queryFn: async () => {
       const result = await serverFns.accessGroups.inspect({ data: { id } })
+
       return unwrapOwnerResult(result)
     },
   })
@@ -34,6 +36,7 @@ export function authorizations(id: string) {
       const result = await serverFns.accessGroups.authorizations({
         data: { id },
       })
+
       return unwrapOwnerResult(result)
     },
   })

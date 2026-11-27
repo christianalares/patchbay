@@ -73,6 +73,7 @@ export function createConsumerAdapter(
         accountAvailable: (id) => !!groups.groupForAccount(id),
         groupAccountForResource(resource) {
           const group = resourceGroup(resource)
+
           return group && groups.account(group.id, group.generation)
         },
       }
@@ -92,12 +93,15 @@ export function createConsumerAdapter(
         if (!validBrowserOrigin(ctx.get('origin'))) {
           ctx.status = 403
           ctx.body = { error: 'access_denied' }
+
           return
         }
+
         if (ctx.path === '/register' && ctx.method === 'POST') {
           ctx.set('Access-Control-Allow-Origin', ctx.get('origin'))
           ctx.vary('Origin')
         }
+
         if (ctx.method === 'OPTIONS') {
           const requested = ctx
             .get('access-control-request-headers')
@@ -105,19 +109,23 @@ export function createConsumerAdapter(
             .split(',')
             .map((name) => name.trim())
             .filter(Boolean)
+
           if (
             ctx.get('access-control-request-method') !== 'POST' ||
             requested.some((name) => !['authorization', 'content-type'].includes(name))
           ) {
             ctx.status = 403
             ctx.body = { error: 'access_denied' }
+
             return
           }
+
           ctx.set('Access-Control-Allow-Origin', ctx.get('origin'))
           ctx.set('Vary', 'Origin')
           ctx.set('Access-Control-Allow-Methods', 'POST, OPTIONS')
           ctx.set('Access-Control-Allow-Headers', 'Authorization, Content-Type')
           ctx.status = 204
+
           return
         }
       }
@@ -194,6 +202,7 @@ export function createConsumerAdapter(
   )
   provider.use(async (ctx, next) => {
     const peer = peers.get(ctx.req) ?? 'unknown'
+
     if (
       (ctx.path === '/authorize' || /^\/authorize\/[^/]+$/.test(ctx.path)) &&
       ctx.method !== 'GET'
@@ -201,12 +210,15 @@ export function createConsumerAdapter(
       ctx.status = 405
       ctx.set('Allow', 'GET')
       ctx.body = { error: 'invalid_request' }
+
       return
     }
+
     if (ctx.method === 'GET' && ctx.path === '/authorize') {
       service.reserve('authorize', peer)
       const params = new URLSearchParams(ctx.querystring)
       const scope = params.get('scope')?.split(' ') ?? []
+
       if (
         params.getAll('resource').length !== 1 ||
         !profile.acceptsResource(params.get('resource')) ||
@@ -224,6 +236,7 @@ export function createConsumerAdapter(
           error: 'invalid_request',
           error_description: 'Use one exact MCP resource, code, mcp scope, and S256 PKCE.',
         }
+
         return
       }
     }
@@ -250,14 +263,18 @@ export function createConsumerAdapter(
             ? 'Supply exactly the original MCP resource.'
             : 'Supply exactly one original group MCP resource.',
         }
+
         return
       }
+
       if (ctx.path === '/register') {
         const metadata = validateRegistration(body)
+
         if (
           personal &&
           metadata.redirect_uris.some((uri) => {
             const callback = new URL(uri)
+
             return (
               ['http:', 'https:'].includes(callback.protocol) &&
               callback.hostname.replace(/\.$/, '') === browserHostname
@@ -271,11 +288,14 @@ export function createConsumerAdapter(
             error_description:
               'Use a callback hostname different from the Patchbay dashboard hostname.',
           }
+
           return
         }
+
         saveBody(ctx.req, ctx.request, metadata)
       }
     }
+
     if (
       ctx.path === '/session/end/confirm' &&
       ctx.method === 'POST' &&
@@ -283,12 +303,16 @@ export function createConsumerAdapter(
     ) {
       ctx.status = 403
       ctx.body = { error: 'access_denied' }
+
       return
     }
+
     if (ctx.path.startsWith('/interaction/')) {
       ctx.status = 404
+
       return
     }
+
     if (
       !['/authorize', '/token', '/register', '/revoke', '/jwks', '/session/end/confirm'].includes(
         ctx.path,
@@ -296,19 +320,24 @@ export function createConsumerAdapter(
       !/^\/authorize\/[^/]+$/.test(ctx.path)
     ) {
       ctx.status = 404
+
       return
     }
+
     await next()
   })
   const callback = provider.callback()
+
   return {
     async node(request: IncomingMessage, response: ServerResponse) {
       const path = request.url?.split('?')[0] ?? ''
       const preregistration =
         !personal && path === '/api/management/v1/oauth-clients' && request.method === 'POST'
+
       if (isConsumerIssuerMetadata(path) || (!path.startsWith('/oauth/') && !preregistration)) {
         return false
       }
+
       const headers = new Headers()
       for (const [name, value] of Object.entries(request.headers)) {
         if (typeof value === 'string') {
@@ -321,6 +350,7 @@ export function createConsumerAdapter(
         } else {
           ownerAuth.assertCanonicalHost(headers, request.rawHeaders)
         }
+
         if (!enabled) {
           response.writeHead(503, { 'Content-Type': 'application/json' }).end(
             JSON.stringify({
@@ -331,8 +361,10 @@ export function createConsumerAdapter(
               },
             }),
           )
+
           return
         }
+
         if (preregistration) {
           await ownerAuth.authorizeManagement(headers, true)
           delete request.headers.authorization
@@ -386,6 +418,7 @@ export function createConsumerAdapter(
             ),
           )
       }
+
       return true
     },
     fetch: createConsumerResource(installation, config, {
@@ -395,6 +428,7 @@ export function createConsumerAdapter(
       assertCanonicalHost: ownerAuth.assertCanonicalHost,
       resolveResourcePath(path) {
         const resource = config.origin + path
+
         return profile.acceptsResource(resource) ? resource : undefined
       },
     }),
@@ -403,8 +437,10 @@ export function createConsumerAdapter(
 
 function validateRegistration(body: Record<string, unknown>) {
   const metadata = oauthClientRegistrationSchema.safeParse(body)
+
   if (!metadata.success) {
     throw new errors.InvalidClientMetadata('Use the supported client registration profile')
   }
+
   return metadata.data
 }

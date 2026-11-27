@@ -32,6 +32,7 @@ async function cli(args: string[], entry = installationCliPath) {
       cwd: '/',
     })
   })
+
   if (error) {
     const captured = z
       .object({
@@ -40,8 +41,10 @@ async function cli(args: string[], entry = installationCliPath) {
         stderr: z.string(),
       })
       .parse(error)
+
     return captured
   }
+
   return { code: 0, ...result }
 }
 
@@ -51,9 +54,11 @@ async function jobObservation(label: string) {
     .split('\n')
     .map((line) => line.trim().split(/\s+/))
     .find((parts) => parts[2] === label)
+
   if (!row) {
     return undefined
   }
+
   return {
     pid: row[0],
     exitStatus: row[1],
@@ -61,37 +66,47 @@ async function jobObservation(label: string) {
 }
 async function jobPid(label: string) {
   const observed = await jobObservation(label)
+
   return observed?.pid && /^\d+$/.test(observed.pid) ? Number(observed.pid) : undefined
 }
 async function processGone(pid: number) {
   const [error] = await tryCatch(() => process.kill(pid, 0))
+
   if (!error) {
     return false
   }
+
   const missing = z.object({ code: z.literal('ESRCH') }).safeParse(error)
+
   if (!missing.success) {
     throw error
   }
+
   return true
 }
 async function ownedProcessTree(label: string) {
   const job = await jobPid(label)
+
   if (!job) {
     throw new Error('Expected a running owned launchd job')
   }
+
   const observed = await execute('/bin/ps', ['-axo', 'pid=,ppid='])
   const records = observed.stdout
     .trim()
     .split('\n')
     .map((line) => {
       const [pid, parent] = line.trim().split(/\s+/).map(Number)
+
       return { pid, parent }
     })
   const adapter = records.find((record) => record.parent === job)?.pid
   const server = records.find((record) => record.parent === adapter)?.pid
+
   if (!adapter || !server) {
     throw new Error('Expected guard, adapter and foreground server processes')
   }
+
   return { job, adapter, server, pids: [job, adapter, server] }
 }
 async function cleanup(serviceDir: string) {
@@ -110,6 +125,7 @@ async function cleanup(serviceDir: string) {
     const missing = z
       .object({ code: z.union([z.literal(3), z.literal(113)]) })
       .safeParse(bootoutError)
+
     if (!missing.success) {
       throw bootoutError
     }
@@ -126,10 +142,12 @@ async function cleanup(serviceDir: string) {
 async function successful(args: string[]) {
   const result = await cli(args)
   expect(result.code, result.stderr).toBe(0)
+
   return result
 }
 async function serviceStatus(flags: string[]) {
   const result = await successful(['status', ...flags])
+
   return JSON.parse(result.stdout)
 }
 
@@ -147,6 +165,7 @@ async function copyServiceRelease(directory: string, includeServer = true) {
     await cp(join(source, 'package.json'), join(destination, 'package.json'))
     await symlink(join(source, 'node_modules'), join(destination, 'node_modules'))
   }
+
   return {
     cli: join(apps, 'cli', 'dist', 'main.js'),
     host: join(apps, 'cli', 'dist', 'service-host.js'),
@@ -287,6 +306,7 @@ test('service controls refuse a different loaded job even beside matching owned 
     await expect
       .poll(async () => {
         const table = await execute('/bin/launchctl', ['list'])
+
         return table.stdout.includes(label)
       })
       .toBe(true)
@@ -366,14 +386,17 @@ test('a disconnected PTY and a process crash preserve saved credentials and Owne
         },
       )
     })
+
     if (terminalError) {
       const captured = z
         .object({ code: z.unknown(), stdout: z.string(), stderr: z.string() })
         .parse(terminalError)
+
       throw new Error(
         `PTY command failed (${String(captured.code)}): ${captured.stdout} ${captured.stderr}`,
       )
     }
+
     const receipt = JSON.parse(terminal.stdout.trim())
     expect(receipt.ready).toBe(true)
     const before = await installation.status()
@@ -459,6 +482,7 @@ test('a disconnected PTY and a process crash preserve saved credentials and Owne
       if (!consumer) {
         throw new Error('Consumer not enrolled')
       }
+
       const refreshed = await consumer.refresh(tokens.refresh_token, resource)
       expect(refreshed.status).toBe(200)
       const refreshedBody: unknown = await refreshed.json()
@@ -548,6 +572,7 @@ test('a disconnected PTY and a process crash preserve saved credentials and Owne
         .poll(
           async () => {
             const pid = await jobPid(receipt.label)
+
             return pid !== undefined && pid !== original.job
           },
           { timeout: 20_000 },
@@ -557,6 +582,7 @@ test('a disconnected PTY and a process crash preserve saved credentials and Owne
         .poll(
           async () => {
             const exits = await Promise.all(original.pids.map((pid) => processGone(pid)))
+
             return exits.every((exited) => exited)
           },
           { timeout: 15_000 },
@@ -566,6 +592,7 @@ test('a disconnected PTY and a process crash preserve saved credentials and Owne
         .poll(
           async () => {
             const status = await cli(['status', ...flags])
+
             return status.code === 0 && JSON.parse(status.stdout).ready
           },
           { timeout: 20_000 },
@@ -738,6 +765,7 @@ test('native stop drains an admitted request and keeps exclusive ownership until
         const probe = createConnection(installation.port, '127.0.0.1')
         const [error] = await tryCatch(() => once(probe, 'connect'))
         probe.destroy()
+
         return error !== null
       })
       .toBe(true)
@@ -839,6 +867,7 @@ test('an unexpected non-signal foreground exit after readiness restarts the same
       .poll(
         async () => {
           const pid = await jobPid(receipt.label)
+
           return pid !== undefined && pid !== originalPid
         },
         { timeout: 20_000 },
@@ -848,6 +877,7 @@ test('an unexpected non-signal foreground exit after readiness restarts the same
       .poll(
         async () => {
           const status = await cli(['status', '--service-dir', serviceDir])
+
           return status.code === 0 && JSON.parse(status.stdout).ready
         },
         { timeout: 20_000 },
@@ -912,6 +942,7 @@ test('a missing adapter on automatic restart stops without a persistent startup 
       .poll(
         async () => {
           const observed = await jobObservation(receipt.label)
+
           return observed?.pid === '-' && observed.exitStatus === '0'
         },
         { timeout: 20_000 },
@@ -920,6 +951,7 @@ test('a missing adapter on automatic restart stops without a persistent startup 
     await expect
       .poll(async () => {
         const stopped = await Promise.all(original.pids.map((pid) => processGone(pid)))
+
         return stopped.every((value) => value)
       })
       .toBe(true)
@@ -977,10 +1009,11 @@ test('native service preserves its restricted public ingress through stop and re
       ready: true,
       running: true,
     })
-    const metadata = () =>
-      httpRequest(`${publicPort.url}/.well-known/oauth-protected-resource/mcp/${group.id}`, {
+    const metadata = () => {
+      return httpRequest(`${publicPort.url}/.well-known/oauth-protected-resource/mcp/${group.id}`, {
         headers: { Host: new URL(origin).host },
       })
+    }
     const initial = await metadata()
     expect(initial.status).toBe(200)
     expect(await initial.json()).toMatchObject({

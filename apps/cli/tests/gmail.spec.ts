@@ -14,6 +14,7 @@ test('released Gmail recipe creates an OAuth Connection with exact bounded tools
       })
       const body = await response.json()
       expect(response.status, JSON.stringify(body)).toBe(200)
+
       return body
     }
     const catalog = await request('catalog')
@@ -968,9 +969,11 @@ test("Gmail update requires the candidate's exact metadata URL and preserves wor
     await h.authorize(work.id)
     const current = await h.request(`connections/${work.id}`)
     const auth = h.definition.setups[0]?.authentication
+
     if (auth?.type !== 'oauth-code') {
       throw new Error('Missing Gmail OAuth recipe')
     }
+
     auth.setup.metadataEndpoint = `${h.upstream.oauth.origin}/different-metadata`
     const imported = await h.request(
       `catalog/local/import?providerId=${h.provider.providerId}&revision=${h.provider.revision}`,

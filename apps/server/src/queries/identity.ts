@@ -11,6 +11,7 @@ export function workspace() {
     retry: false,
     queryFn: async () => {
       const result = await serverFns.identity.workspace()
+
       return unwrapRequestResult(result)
     },
   })
@@ -26,6 +27,7 @@ export function operatorConfirmation(purpose: OperatorProofPurpose) {
       const result = await serverFns.identity.operatorConfirmation({
         data: purpose,
       })
+
       return unwrapRequestResult(result)
     },
   })

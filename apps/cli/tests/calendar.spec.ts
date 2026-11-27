@@ -14,6 +14,7 @@ test('released Calendar recipe creates an OAuth Connection with exact bounded to
       })
       const body = await response.json()
       expect(response.status, JSON.stringify(body)).toBe(200)
+
       return body
     }
     const catalog = await request('catalog')

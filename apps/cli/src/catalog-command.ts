@@ -29,12 +29,14 @@ export async function catalogCommand(args: string[]) {
       values.id && values.revision
         ? `?providerId=${encodeURIComponent(values.id)}&revision=${encodeURIComponent(values.revision)}`
         : ''
+
     if (!!values.id !== !!values.revision) {
       throw new OperationError(
         'INPUT_INVALID',
         'Editing requires both --id LOCAL_UUID and --revision N.',
       )
     }
+
     result = await client.importCatalog(`catalog/local/import${query}`, document)
   } else {
     const routes: Record<string, string> = {
@@ -52,14 +54,17 @@ export async function catalogCommand(args: string[]) {
       withdraw: 'local/withdraw',
     }
     const route = operation ? routes[operation] : undefined
+
     if (!route || !values['input-stdin']) {
       throw new OperationError(
         'COMMAND_INVALID',
         'Use catalog list/refresh or setup-guidance/setup-prompt/source-preview/source-set/create-preview/create/update-preview/update-prepare/update-apply/update-cancel/fork/withdraw --input-stdin; import uses --document PATH. Use an online --url or --profile.',
       )
     }
+
     const input = await readJsonInput()
     result = await client.request(`catalog/${route}`, 'POST', input)
+
     if (
       operation === 'setup-prompt' &&
       !values.json &&
@@ -69,6 +74,7 @@ export async function catalogCommand(args: string[]) {
       typeof result.prompt === 'string'
     ) {
       process.stdout.write(`${result.prompt}\n`)
+
       return
     }
   }

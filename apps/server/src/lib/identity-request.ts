@@ -18,12 +18,15 @@ export async function postIdentity(
     headers: { 'Content-Type': 'application/json', 'X-Patchbay-Request': '1' },
     body: JSON.stringify(input),
   })
+
   if (!response.ok) {
     const [parseError, body] = await tryCatch((): Promise<unknown> => response.json())
     if (!parseError) {
       const failure = failureSchema.safeParse(body)
+
       if (failure.success) {
         const { code, message } = failure.data.error
+
         throw new RequestResultError(code, message)
       }
     }
@@ -36,5 +39,6 @@ export async function postIdentity(
   }
 
   const body: unknown = await response.json()
+
   return body
 }

@@ -18,6 +18,7 @@ export function setup() {
         data: input,
         headers: { 'X-Patchbay-Request': '1' },
       })
+
       return unwrapOwnerResult(result)
     },
     onSuccess: async (_data, _input, _result, context) => {
@@ -30,6 +31,7 @@ export function login() {
     gcTime: 0,
     mutationFn: async (input: typeof inputValidators.owner.login._input) => {
       const result = await ownerAuthClient.signIn.email(input)
+
       if (result.error) {
         throw authError(result.error)
       }
@@ -43,17 +45,21 @@ export function logout() {
   return createMutationOptions({
     mutationFn: async () => {
       const [error, result] = await tryCatch(() => ownerAuthClient.signOut())
+
       if (error) {
         throw new OwnerRequestError(
           'AUTH_UNAVAILABLE',
           'Sign-out could not be confirmed. Try again.',
         )
       }
+
       if (result.error) {
         const failure = authError(result.error)
+
         if (failure.code === 'UNAUTHORIZED') {
           throw failure
         }
+
         throw new OwnerRequestError(
           'AUTH_UNAVAILABLE',
           'Sign-out could not be confirmed. Try again.',

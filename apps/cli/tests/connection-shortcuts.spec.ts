@@ -175,7 +175,9 @@ test('the installed Patchbay Connection remains visible while inventory totals a
     ) {
       return false
     }
+
     const body = await response.text()
+
     return body.includes(name)
   })
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()
@@ -225,6 +227,7 @@ async function shortcutCalls(resource: string, token: string, toolId: string) {
   const described = await rpc(resource, token, 'patchbay.describe', target)
   const definitionFingerprint = described.body.result?.structuredContent?.definitionFingerprint
   expect(definitionFingerprint, JSON.stringify(described.body)).toMatch(/^sha256:[a-f0-9]{64}$/)
+
   return (args = {}, fingerprint = definitionFingerprint) => {
     return rpc(resource, token, 'patchbay.call', {
       ...target,

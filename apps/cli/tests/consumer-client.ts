@@ -25,9 +25,11 @@ export async function controlledClient(
   listener.listen(0, '127.0.0.1')
   await once(listener, 'listening')
   const address = listener.address()
+
   if (!address || typeof address === 'string') {
     throw new Error('No callback listener')
   }
+
   const redirect = `http://${callbackHostname}:${address.port}/callback`
   const registration = await send(`${origin}/oauth/register`, {
     method: 'POST',
@@ -48,6 +50,7 @@ export async function controlledClient(
     client_id: string
     client_secret?: string
   }
+
   return {
     id: metadata.client_id,
     secret: metadata.client_secret,
@@ -68,6 +71,7 @@ export async function controlledClient(
         code_challenge_method: 'S256',
         ...overrides,
       })
+
       return {
         url: `${origin}/oauth/authorize?${params}`,
         verifier,
@@ -147,6 +151,7 @@ export async function controlledClient(
       expect(callback?.searchParams.get('iss')).toBe(`${origin}/oauth`)
       const code = callback?.searchParams.get('code')
       expect(code).toBeTruthy()
+
       return { ...request, code: code ?? '' }
     },
     async enroll(page: Page, resource: string, password?: string) {
@@ -164,6 +169,7 @@ export async function controlledClient(
       expect(tokens.expires_in).toBeGreaterThan(0)
       expect(tokens.expires_in).toBeLessThanOrEqual(300)
       expect(tokens.refresh_token).toBeTruthy()
+
       return tokens
     },
     async close() {

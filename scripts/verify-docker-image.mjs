@@ -53,6 +53,7 @@ async function source() {
     const bytes = await readFile(resolve(root, path))
     hashes[path] = createHash('sha256').update(bytes).digest('hex')
   }
+
   return { head: head.stdout.trim(), hashes }
 }
 
@@ -68,6 +69,7 @@ async function verify() {
   const info = JSON.parse(inspect.stdout)[0]
   await save('image.json', info)
   receipt.imageId = info.Id
+
   if (info.Os !== 'linux' || info.Architecture !== target.split('/')[1]) {
     throw new Error('The loaded image does not match the selected target.')
   }
@@ -103,6 +105,7 @@ async function verify() {
     nativeProgram,
   ])
   receipt.native = JSON.parse(native.stdout)
+
   if (
     receipt.native.platform !== 'linux' ||
     receipt.native.arch !== (target === 'linux/amd64' ? 'x64' : 'arm64') ||
@@ -110,6 +113,7 @@ async function verify() {
   ) {
     throw new Error('Native execution does not match the selected Linux/glibc target.')
   }
+
   await save('native.log', native.stdout + native.stderr)
 
   const args = ['--filter', '@patchbay/cli', 'exec', 'playwright', 'test', 'tests/docker.spec.ts']

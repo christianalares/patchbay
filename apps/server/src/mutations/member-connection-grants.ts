@@ -32,6 +32,7 @@ export function save(scope: ConnectionWorkspace) {
         data: { scope, input },
         headers,
       })
+
       return unwrapRequestResult(result)
     },
     onSuccess: refresh(scope),
@@ -47,6 +48,7 @@ export function remove(scope: ConnectionWorkspace) {
         data: { scope, input },
         headers,
       })
+
       return unwrapRequestResult(result)
     },
     onSuccess: refresh(scope),

@@ -61,6 +61,7 @@ export function ownerFailure(error: unknown) {
       message: 'The operation could not be completed. Check the installation and try again.',
     }
   }
+
   const retryAfterSeconds =
     'retryAfterSeconds' in error &&
     typeof error.retryAfterSeconds === 'number' &&
@@ -68,5 +69,6 @@ export function ownerFailure(error: unknown) {
     error.retryAfterSeconds > 0
       ? Math.ceil(error.retryAfterSeconds)
       : undefined
+
   return { code: error.code, message: error.message, retryAfterSeconds }
 }

@@ -95,6 +95,7 @@ function defineShortcutTool(
     inputSchema: z.toJSONSchema(input, { io: 'input' }),
     outputSchema: z.toJSONSchema(output),
   }
+
   return {
     connectionId,
     connectionName,

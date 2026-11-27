@@ -18,6 +18,7 @@ export function OperatorProofPage({
 }) {
   const proofMutation = useMutation(mutationOptions.identity.setup(purpose))
   const recovering = purpose === 'recovery'
+
   if (!recovering && complete) {
     return (
       <main>
@@ -28,6 +29,7 @@ export function OperatorProofPage({
       </main>
     )
   }
+
   if (recovering && !complete) {
     return (
       <main>

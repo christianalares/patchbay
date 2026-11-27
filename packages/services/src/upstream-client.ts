@@ -43,5 +43,6 @@ export function createUpstreamClient(
       reconnectionDelayGrowFactor: 1,
     },
   })
+
   return { client, transport }
 }

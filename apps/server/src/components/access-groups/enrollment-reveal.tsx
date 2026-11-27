@@ -40,11 +40,13 @@ export function EnrollmentReveal({
       resetReveal()
       resetAccess()
     }
+
     return () => {
       resetReveal()
       resetAccess()
     }
   }, [pathname, resetReveal, resetAccess])
+
   return (
     <DialogContent className="sm:max-w-lg">
       <DialogHeader>

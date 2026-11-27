@@ -54,53 +54,63 @@ export function BotTokenForm({
         <FieldGroup>
           {existingName === undefined && (
             <form.Field name="name">
-              {(field) => (
-                <OwnerInput
-                  id={`${id}-name`}
-                  label="Token name"
-                  value={field.state.value}
-                  onChange={field.handleChange}
-                  onBlur={field.handleBlur}
-                  errors={field.state.meta.errors}
-                  pending={pending}
-                />
-              )}
+              {(field) => {
+                return (
+                  <OwnerInput
+                    id={`${id}-name`}
+                    label="Token name"
+                    value={field.state.value}
+                    onChange={field.handleChange}
+                    onBlur={field.handleBlur}
+                    errors={field.state.meta.errors}
+                    pending={pending}
+                  />
+                )
+              }}
             </form.Field>
           )}
           <form.Field name="lifetime">
-            {(field) => (
-              <Field>
-                <p id={`${id}-lifetime`} className="text-sm font-medium">
-                  Expires after
-                </p>
-                <RadioGroup
-                  aria-labelledby={`${id}-lifetime`}
-                  value={field.state.value}
-                  onValueChange={(value) => {
-                    const parsed = botTokenLifetimeSchema.safeParse(value)
-                    if (parsed.success) {
-                      field.handleChange(parsed.data)
-                    }
-                  }}
-                  disabled={pending}
-                  className="grid grid-cols-2 gap-2 sm:grid-cols-4"
-                >
-                  {lifetimes.map(([value, label]) => (
-                    <Field key={value} orientation="horizontal" className="rounded-md border p-3">
-                      <RadioGroupItem
-                        id={`${id}-${value}`}
-                        value={value}
-                        aria-describedby={value === 'never' ? `${id}-never-help` : undefined}
-                      />
-                      <FieldLabel htmlFor={`${id}-${value}`}>{label}</FieldLabel>
-                    </Field>
-                  ))}
-                </RadioGroup>
-                <p id={`${id}-never-help`} className="text-sm text-muted-foreground">
-                  A token set to Never stays active until it is revoked.
-                </p>
-              </Field>
-            )}
+            {(field) => {
+              return (
+                <Field>
+                  <p id={`${id}-lifetime`} className="text-sm font-medium">
+                    Expires after
+                  </p>
+                  <RadioGroup
+                    aria-labelledby={`${id}-lifetime`}
+                    value={field.state.value}
+                    onValueChange={(value) => {
+                      const parsed = botTokenLifetimeSchema.safeParse(value)
+                      if (parsed.success) {
+                        field.handleChange(parsed.data)
+                      }
+                    }}
+                    disabled={pending}
+                    className="grid grid-cols-2 gap-2 sm:grid-cols-4"
+                  >
+                    {lifetimes.map(([value, label]) => {
+                      return (
+                        <Field
+                          key={value}
+                          orientation="horizontal"
+                          className="rounded-md border p-3"
+                        >
+                          <RadioGroupItem
+                            id={`${id}-${value}`}
+                            value={value}
+                            aria-describedby={value === 'never' ? `${id}-never-help` : undefined}
+                          />
+                          <FieldLabel htmlFor={`${id}-${value}`}>{label}</FieldLabel>
+                        </Field>
+                      )
+                    })}
+                  </RadioGroup>
+                  <p id={`${id}-never-help`} className="text-sm text-muted-foreground">
+                    A token set to Never stays active until it is revoked.
+                  </p>
+                </Field>
+              )
+            }}
           </form.Field>
           {error && <FieldError>{error}</FieldError>}
         </FieldGroup>

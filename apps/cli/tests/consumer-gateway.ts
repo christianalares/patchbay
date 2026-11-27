@@ -35,10 +35,13 @@ export async function consumerGateway(backend: string) {
       authorization: incoming.headers.authorization,
       body,
     })
+
     if (controls.redirect && path.startsWith('/mcp/')) {
       outgoing.writeHead(307, { Location: controls.redirect }).end()
+
       return
     }
+
     if (path === '/oauth/token' && controls.token === 'error') {
       outgoing.writeHead(400, { 'Content-Type': 'application/json' }).end(
         JSON.stringify({
@@ -46,8 +49,10 @@ export async function consumerGateway(backend: string) {
           error_description: 'token-error-secret-canary',
         }),
       )
+
       return
     }
+
     const upstream = request(
       new URL(path, backend),
       { method: incoming.method, headers: incoming.headers },
@@ -61,13 +66,16 @@ export async function consumerGateway(backend: string) {
             held.push(resolve)
           })
         }
+
         if (
           (path === '/oauth/token' && controls.token === 'lost') ||
           (path.startsWith('/mcp/') && body.includes('"patchbay.call"') && controls.mcp === 'lost')
         ) {
           outgoing.destroy()
+
           return
         }
+
         if (
           path.startsWith('/mcp/') &&
           body.includes('"patchbay.call"') &&
@@ -79,8 +87,10 @@ export async function consumerGateway(backend: string) {
               'WWW-Authenticate': 'Bearer error="insufficient_scope", scope="mcp widened"',
             })
             .end('mcp-error-secret-canary')
+
           return
         }
+
         if (
           path.startsWith('/mcp/') &&
           body.includes('"patchbay.call"') &&
@@ -94,8 +104,10 @@ export async function consumerGateway(backend: string) {
               error: { code: -32020, message: 'mcp-error-secret-canary' },
             }),
           )
+
           return
         }
+
         if (path === '/api/installation/status' && controls.installationId) {
           const status = JSON.parse(bytes)
           status.installationId = controls.installationId
@@ -142,9 +154,11 @@ export async function consumerGateway(backend: string) {
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   const address = server.address()
+
   if (!address || typeof address === 'string') {
     throw new Error('Gateway unavailable')
   }
+
   return {
     origin: `http://127.0.0.1:${address.port}`,
     requests,

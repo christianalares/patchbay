@@ -85,6 +85,7 @@ export const activityFilterFormSchema = z
     const parsed = activityListSchema.safeParse(
       Object.fromEntries(Object.entries(input).filter(([, value]) => value !== '')),
     )
+
     if (!parsed.success) {
       for (const issue of parsed.error.issues) {
         context.addIssue({
@@ -93,7 +94,9 @@ export const activityFilterFormSchema = z
           message: issue.message,
         })
       }
+
       return z.NEVER
     }
+
     return parsed.data
   })

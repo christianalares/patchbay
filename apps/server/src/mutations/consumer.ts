@@ -15,27 +15,31 @@ export function register() {
   return mutationOptions({
     gcTime: 0,
     mutationFn: async (input: typeof oauthClientRegistrationSchema._input) => {
-      const [error, response] = await tryCatch(() =>
-        fetch('/api/management/v1/oauth-clients', {
+      const [error, response] = await tryCatch(() => {
+        return fetch('/api/management/v1/oauth-clients', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
             'X-Patchbay-Request': '1',
           },
           body: JSON.stringify(input),
-        }),
-      )
+        })
+      })
+
       if (error) {
         throw new Error(
           'Registration could not be confirmed. Refresh the client list before retrying.',
         )
       }
+
       if (!response.ok) {
         throw new Error(
           'Registration was rejected. Check the callback, application type and current Owner session, then try again.',
         )
       }
+
       const result: unknown = await response.json()
+
       return oauthClientReceiptSchema.parse(result)
     },
     onSuccess: async (_data, _input, _result, context) => {
@@ -51,6 +55,7 @@ export function removeRegistration() {
         data: input,
         headers: { 'X-Patchbay-Request': '1' },
       })
+
       return unwrapOwnerResult(result)
     },
     onSuccess: async (_data, _input, _result, context) => {
@@ -66,6 +71,7 @@ export function revokePersonalAuthorization(personalId: string) {
         data: input,
         headers: { 'X-Patchbay-Request': '1' },
       })
+
       return unwrapRequestResult(result)
     },
     onSuccess: (_data, _input, _result, context) => {
@@ -83,6 +89,7 @@ export function setClientWorkspaceAccess() {
         data: input,
         headers: { 'X-Patchbay-Request': '1' },
       })
+
       return unwrapRequestResult(result)
     },
     onSuccess: (_data, { personalId }, _result, context) => {

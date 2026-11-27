@@ -3,6 +3,7 @@ import type { ActivityItem } from './activity-table'
 function csvCell(value: string | number | null) {
   const text = String(value ?? '')
   const safe = /^[\s]*[=+\-@\t\r]/.test(text) ? `'${text}` : text
+
   return `"${safe.replaceAll('"', '""')}"`
 }
 

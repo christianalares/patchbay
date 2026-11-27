@@ -8,9 +8,11 @@ export const maxRestoreReportBytes = 16 * 1024 * 1024
 
 export function serializeRestoreReport(report: RestoreReport) {
   const text = JSON.stringify(report)
+
   if (Buffer.byteLength(text) > maxRestoreReportBytes) {
     throw restoreFailure()
   }
+
   return text
 }
 
@@ -66,6 +68,7 @@ export function restoreJson(bytes: Buffer, depth = 32): unknown {
     ) {
       throw restoreFailure()
     }
+
     if (value && typeof value === 'object') {
       for (const item of Object.values(value)) {
         numbers(item)
@@ -73,11 +76,13 @@ export function restoreJson(bytes: Buffer, depth = 32): unknown {
     }
   }
   numbers(parsed)
+
   return parsed
 }
 
 export function assertRestoreVersion(input: unknown, field = 'version') {
   const parsed = z.record(z.string(), z.unknown()).safeParse(input)
+
   if (parsed.success && typeof parsed.data[field] === 'number' && parsed.data[field] !== 1) {
     throw restoreFailure('BACKUP_INCOMPATIBLE')
   }

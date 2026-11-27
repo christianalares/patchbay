@@ -28,6 +28,7 @@ async function activityHarness(
       headers: app.headers,
       ...(input === undefined ? {} : { body: JSON.stringify(input) }),
     })
+
     return response
   }
   const created = await request('connections', 'POST', {
@@ -81,10 +82,12 @@ async function activityHarness(
           .map((line) => line.slice(5))
           .join('\n')
       : text
+
     return JSON.parse(payload)
   }
   const found = await rpc('patchbay.search', { connectionId: work.id })
   const item = found.result.structuredContent.items[0]
+
   return {
     app,
     upstream,
@@ -116,6 +119,7 @@ async function activityHarness(
     async history(query = '') {
       const response = await request(`activity${query}`)
       expect(response.status).toBe(200)
+
       return response.json()
     },
     async close() {
@@ -574,10 +578,10 @@ test('modern cancellation before and after dispatch records safe cancellation or
       await expect
         .poll(async () => {
           const history = await h.history()
-          return history.items.some(
-            (item: { outcome: string }) =>
-              item.outcome === (dispatched ? 'unknown-after-dispatch' : 'cancelled'),
-          )
+
+          return history.items.some((item: { outcome: string }) => {
+            return item.outcome === (dispatched ? 'unknown-after-dispatch' : 'cancelled')
+          })
         })
         .toBe(true)
       h.upstream.release()
@@ -817,7 +821,9 @@ test('dashboard Activity shows escaped call metadata and retains failed filters 
       if (!response.url().includes('/_serverFn/') || response.request().method() !== 'GET') {
         return false
       }
+
       const body = await response.text()
+
       return body.includes('durationMs')
     })
     await page.getByRole('link', { name: 'Activity', exact: true }).click()

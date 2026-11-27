@@ -13,11 +13,13 @@ export const connectionShortcutNameConflictCode = 'CONNECTION_SHORTCUT_NAME_CONF
 // Keep this rule aligned with the version 1 backfill in migration 0025.
 export function deriveConnectionShortcutName(label: string) {
   const normalized = normalizeShortcutSegment(label).slice(0, 60).replace(/-$/, '')
+
   return `pbc-${normalized || 'connection'}`
 }
 
 export function scopedShortcutName(label: string, prefix: string) {
   const name = `pbc-${prefix}-${normalizeShortcutSegment(label) || 'connection'}`
+
   if (
     name.length > connectionShortcutNameMaxLength ||
     !/^pbc-[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name)
@@ -27,6 +29,7 @@ export function scopedShortcutName(label: string, prefix: string) {
       `The shortcut "${name}" must use a portable name of at most ${connectionShortcutNameMaxLength} characters. Shorten the Connection name or Shortcut Prefix.`,
     )
   }
+
   return name
 }
 
@@ -63,14 +66,17 @@ export function availableConnectionShortcutName(
         ),
       )
       .get()
+
     return !reserved
   }
 
   if (workspaceId === null) {
     const name = deriveConnectionShortcutName(label)
+
     if (!availableLocally(name)) {
       throw connectionShortcutNameConflict()
     }
+
     return name
   }
 
@@ -82,9 +88,11 @@ export function availableConnectionShortcutName(
     .from(workspace)
     .where(eq(workspace.id, workspaceId))
     .get()
+
   if (!currentWorkspace || (currentWorkspace.shared && !currentWorkspace.prefix)) {
     throw new OperationError('WORKSPACE_UNAVAILABLE', 'Workspace not found.')
   }
+
   const current =
     id === undefined
       ? undefined
@@ -93,6 +101,7 @@ export function availableConnectionShortcutName(
           .from(connection)
           .where(and(eq(connection.id, id), eq(connection.workspaceId, workspaceId)))
           .get()
+
   if (current?.label === label) {
     return current.name
   }
@@ -101,9 +110,11 @@ export function availableConnectionShortcutName(
   const collision = currentWorkspace.shared
     ? reservedSharedShortcut(db, name, id === undefined ? undefined : ne(connection.id, id))
     : !availableLocally(name)
+
   if (collision) {
     throw connectionShortcutNameConflict(name)
   }
+
   return name
 }
 
@@ -121,13 +132,16 @@ export function renameWorkspaceShortcuts(
   const names = new Set<string>()
   const renames = rows.map(({ id, label }) => {
     const name = scopedShortcutName(label, prefix)
+
     if (
       names.has(name) ||
       reservedSharedShortcut(db, name, ne(connection.workspaceId, workspaceId))
     ) {
       throw connectionShortcutNameConflict(name)
     }
+
     names.add(name)
+
     return { id, name }
   })
 

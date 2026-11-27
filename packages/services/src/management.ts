@@ -15,9 +15,11 @@ export function createManagementService(
   function binding() {
     const current = db.select().from(owner).get()
     const epoch = db.select().from(installation).get()?.authorityEpoch
+
     if (!current || !epoch) {
       throw unauthorized()
     }
+
     return { ...current, epoch }
   }
   function digest(id: string, token: string) {
@@ -35,6 +37,7 @@ export function createManagementService(
       lastUsedAt: saved.lastUsedAt === null ? null : new Date(saved.lastUsedAt).toISOString(),
     }
   }
+
   return {
     authenticate(token: string, touch = true) {
       if (touch) {
@@ -54,6 +57,7 @@ export function createManagementService(
         const expected = saved ? Buffer.from(saved.digest, 'hex') : Buffer.alloc(32)
         const validDigest =
           expected.length === supplied.length && timingSafeEqual(expected, supplied)
+
         if (
           !parsed ||
           !saved ||
@@ -66,6 +70,7 @@ export function createManagementService(
         ) {
           throw unauthorized()
         }
+
         return saved
       }
       const saved = assert()
@@ -87,28 +92,34 @@ export function createManagementService(
           assert()
         },
       }
+
       return { authority, credential: summary(saved) }
     },
     list(authority: OwnerAuthority) {
       authority.assert()
+
       return db.select().from(managementCredential).all().map(summary)
     },
     async create(authority: OwnerAuthority, input: unknown, peer: string) {
       return work.run(async () => {
         authority.assert()
+
         if (typeof input === 'object' && input !== null && !('password' in input)) {
           throw new OwnerFailure(
             'FORBIDDEN',
             'Issuing a Management Credential requires current-password proof on this request.',
           )
         }
+
         const parsed = managementCredentialCreateSchema.safeParse(input)
+
         if (!parsed.success) {
           throw new OwnerFailure(
             'INPUT_INVALID',
             'Enter a credential name, expiry of 1–90 days and your current password.',
           )
         }
+
         const proof = await ownerService.verifyCurrentPassword(
           parsed.data.password,
           peer,
@@ -133,8 +144,10 @@ export function createManagementService(
             lastUsedAt: null,
           }
           tx.insert(managementCredential).values(values).run()
+
           return values
         })
+
         return { credential: summary(saved), token }
       })
     },
@@ -143,13 +156,16 @@ export function createManagementService(
 
       authority.assert()
       const parsed = managementCredentialIdSchema.safeParse(input)
+
       if (!parsed.success) {
         throw new OwnerFailure('INPUT_INVALID', 'Select a Management Credential to revoke.')
       }
+
       db.update(managementCredential)
         .set({ revokedAt: Date.now() })
         .where(eq(managementCredential.id, parsed.data.id))
         .run()
+
       return { revoked: true as const }
     },
   }

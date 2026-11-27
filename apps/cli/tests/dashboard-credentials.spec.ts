@@ -33,6 +33,7 @@ test('saved credential loading offers recovery without an empty verdict or lost 
     await page.context().addCookies(
       app.cookie.split('; ').map((pair) => {
         const at = pair.indexOf('=')
+
         return {
           name: pair.slice(0, at),
           value: pair.slice(at + 1),
@@ -47,7 +48,9 @@ test('saved credential loading offers recovery without an empty verdict or lost 
       ) {
         return false
       }
+
       const body = await response.text()
+
       return body.includes('Bank recovery fixture') && body.includes('Books recovery fixture')
     })
     await page.goto(`${installation.url}/connections/${connection.id}/authentication`)
@@ -64,8 +67,10 @@ test('saved credential loading offers recovery without an empty verdict or lost 
         new URL(route.request().url()).pathname === savedConnectionsPath
       ) {
         failures++
+
         return route.abort('failed')
       }
+
       return route.continue()
     }
     await page.route('**/_serverFn/**', failSavedConnections)
@@ -114,11 +119,14 @@ test('credential cards and tool groups explain bank routing, and scoped token ed
     'record_bookkeeping_invoice',
     'record_bookkeeping_transaction',
   ]
-  const tools = (names: string[]) =>
-    names.map((name) => ({
-      name,
-      inputSchema: { type: 'object', properties: {} },
-    }))
+  const tools = (names: string[]) => {
+    return names.map((name) => {
+      return {
+        name,
+        inputSchema: { type: 'object', properties: {} },
+      }
+    })
+  }
   upstream.controls.scopedTools = {
     'Bearer bank-fixture': tools(bankTools),
     'Bearer books-fixture': tools([...bankTools.slice(3), ...bookTools]),

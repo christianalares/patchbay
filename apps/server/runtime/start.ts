@@ -48,12 +48,14 @@ async function start() {
   retention?.unref()
   try {
     const ingress = config.publicIngress
+
     if (ingress?.kind === 'bot' && !installation.bots?.exists(ingress.botId)) {
       throw new OperationError(
         'CONFIG_INVALID',
         'The restricted Bot ingress requires an existing Bot in this collaborative installation.',
       )
     }
+
     const collaborativeConfig = installation.operatorSetup
       ? readCollaborativeConfiguration(config, process.env)
       : null
@@ -110,6 +112,7 @@ async function start() {
         c.header('Retry-After', String(failure.retryAfterSeconds))
       }
       c.header('Cache-Control', 'no-store')
+
       return c.req.path.startsWith('/api/auth/')
         ? c.json({ code: failure.code, message: failure.message }, status)
         : c.json({ error: { code: failure.code, message: failure.message } }, status)
@@ -136,15 +139,18 @@ async function start() {
         request.socket.remoteAddress,
         request.url?.split('?')[0],
       )
+
       if (response) {
         return response
       }
+
       await next()
     }
     const publicDashboard = new Hono<{ Bindings: HttpBindings }>()
     publicDashboard.get('/health/ready', (c) => c.json({ ready: true }))
     publicDashboard.get('/api/installation/status', (c) => {
       c.header('Cache-Control', 'no-store')
+
       return c.json(installation.getStatus())
     })
     publicDashboard.use(
@@ -181,6 +187,7 @@ async function start() {
       app.route('/', publicDashboard)
       app.all('*', (c) => {
         const path = c.req.path.replace(/\/$/, '') || '/'
+
         if (
           path.startsWith('/_serverFn/') ||
           (c.req.method === 'GET' &&
@@ -201,6 +208,7 @@ async function start() {
         ) {
           return dashboard(c)
         }
+
         return c.notFound()
       })
     }
@@ -210,21 +218,32 @@ async function start() {
     })
     app.get('/api/management/v1/restore', async (c) => {
       const { authority } = await ownerAuth.authorizeManagement(c.req.raw.headers)
+
       return c.json(installation.restore.status(authority))
     })
     app.post('/api/management/v1/restore/:operation', async (c) => {
       const { authority } = await ownerAuth.authorizeManagement(c.req.raw.headers, true)
       const input: unknown = await c.req.json()
       const peer = getConnInfo(c).remote.address ?? 'unknown'
+
       if (c.req.param('operation') === 'group') {
-        return c.json(await installation.restore.group(authority, input, peer))
+        const group = await installation.restore.group(authority, input, peer)
+
+        return c.json(group)
       }
+
       if (c.req.param('operation') === 'connection') {
-        return c.json(await installation.restore.connection(authority, input, peer))
+        const connection = await installation.restore.connection(authority, input, peer)
+
+        return c.json(connection)
       }
+
       if (c.req.param('operation') === 'catalog') {
-        return c.json(await installation.catalog.reviewRestore(authority, input, peer))
+        const review = await installation.catalog.reviewRestore(authority, input, peer)
+
+        return c.json(review)
       }
+
       throw new OperationError('INPUT_INVALID', 'Choose a documented recovery operation.')
     })
     app.use(async (c, next) => {
@@ -251,10 +270,13 @@ async function start() {
             ignoreBOM: true,
           }).decode(bytes)
         })
+
         if (error) {
           throw new OperationError('INPUT_INVALID', 'Import strict UTF-8 JSON definition data.')
         }
+
         const params = new URL(c.req.url).searchParams
+
         if (
           [...params.keys()].some((key) => !['providerId', 'revision'].includes(key)) ||
           [...params.keys()].some((key) => params.getAll(key).length !== 1)
@@ -264,6 +286,7 @@ async function start() {
             'Supply only the current local Provider ID and revision when editing.',
           )
         }
+
         const result = await installation.catalog.importLocal(authority, {
           document,
           ...(params.has('providerId')
@@ -273,6 +296,7 @@ async function start() {
               }
             : {}),
         })
+
         return c.json(result)
       },
     )
@@ -297,18 +321,22 @@ async function start() {
         const { authority } = await ownerAuth.authorizeManagement(c.req.raw.headers, true)
         const [error, document] = await tryCatch(async () => {
           const bytes = await c.req.raw.arrayBuffer()
+
           return new TextDecoder('utf-8', {
             fatal: true,
             ignoreBOM: true,
           }).decode(bytes)
         })
+
         if (error) {
           throw new OperationError(
             'OPENAPI_INVALID',
             'Supply a strict UTF-8 JSON OpenAPI description.',
           )
         }
+
         const parameters = new URL(c.req.url).searchParams
+
         if (
           [...parameters.keys()].length !== 1 ||
           parameters.getAll('revision').length !== 1 ||
@@ -319,12 +347,14 @@ async function start() {
             'Supply exactly one current Connection revision.',
           )
         }
+
         const revision = parameters.get('revision')
         const saved = await installation.connections.importOpenapi(authority, {
           id: c.req.param('id'),
           revision: Number(revision),
           document,
         })
+
         return c.json(saved)
       },
     )
@@ -347,6 +377,7 @@ async function start() {
     app.post('/api/owner/setup', async (c) => {
       ownerAuth.assertBrowserMutation(c.req.raw.headers)
       const [error, input] = await tryCatch(() => c.req.json<unknown>())
+
       if (error) {
         return c.json(
           {
@@ -355,11 +386,13 @@ async function start() {
           400,
         )
       }
+
       const result = await ownerAuth.setup(
         input,
         c.req.raw.headers,
         getConnInfo(c).remote.address ?? 'unknown',
       )
+
       return c.json(result)
     })
     app.all('/api/auth/*', (c) => {
@@ -368,27 +401,33 @@ async function start() {
     app.get('/api/management/v1/owner', async (c) => {
       const result = await ownerAuth.managementOwner(c.req.raw.headers)
       c.header('Cache-Control', 'no-store')
+
       return c.json(result)
     })
     app.post('/api/management/v1/catalog/source/preview', async (c) => {
       const { authority } = await ownerAuth.authorizeManagement(c.req.raw.headers, true)
       const input: unknown = await c.req.json()
+
       return c.json(installation.catalog.sourcePreview(authority, input))
     })
     app.post('/api/management/v1/catalog/source', async (c) => {
       const { authority } = await ownerAuth.authorizeManagement(c.req.raw.headers, true)
       const input: unknown = await c.req.json()
       const configured = await installation.catalog.configure(authority, input)
+
       return c.json(configured)
     })
     app.post('/api/management/v1/catalog/update/:operation', async (c) => {
       const { authority } = await ownerAuth.authorizeManagement(c.req.raw.headers, true)
       const input: unknown = await c.req.json()
       const operation = c.req.param('operation')
+
       if (operation === 'preview') {
         const previewedUpdate = await installation.catalog.updatePreview(authority, input)
+
         return c.json(previewedUpdate)
       }
+
       if (operation === 'prepare') {
         const origin = ownerAuth.requestOrigin(c.req.raw.headers)
         let oauth: Parameters<typeof installation.catalog.updatePrepare>[3]
@@ -426,11 +465,13 @@ async function start() {
               `patchbay-upstream-${prepared.authorization.attemptId}=${flowProof}; HttpOnly; SameSite=Lax; Path=/api/; Max-Age=600${origin.startsWith('https:') ? '; Secure' : ''}`,
             )
           }
+
           return c.json(receipt)
         } finally {
           c.env.outgoing.off('close', closed)
         }
       }
+
       if (operation === 'apply') {
         let oauth: Parameters<typeof installation.catalog.updateApply>[2]
         if (typeof input === 'object' && input !== null && 'oauthAttemptId' in input) {
@@ -441,11 +482,14 @@ async function start() {
           }
         }
         const appliedUpdate = await installation.catalog.updateApply(authority, input, oauth)
+
         return c.json(appliedUpdate)
       }
+
       if (operation === 'cancel') {
         return c.json(installation.catalog.updateCancel(authority, input))
       }
+
       throw new OperationError(
         'INPUT_INVALID',
         'Choose preview, prepare, apply or cancel for this provider update.',
@@ -454,6 +498,7 @@ async function start() {
     app.post('/api/management/v1/catalog/guidance', async (c) => {
       const { authority } = await ownerAuth.authorizeManagement(c.req.raw.headers, true)
       const input: unknown = await c.req.json()
+
       return c.json(
         installation.catalog.guidance(authority, ownerAuth.requestOrigin(c.req.raw.headers), input),
       )
@@ -461,27 +506,32 @@ async function start() {
     app.post('/api/management/v1/catalog/create/preview', async (c) => {
       const { authority } = await ownerAuth.authorizeManagement(c.req.raw.headers, true)
       const input: unknown = await c.req.json()
+
       return c.json(installation.catalog.createPreview(authority, input))
     })
     app.post('/api/management/v1/catalog/create', async (c) => {
       const { authority } = await ownerAuth.authorizeManagement(c.req.raw.headers, true)
       const input: unknown = await c.req.json()
       const created = await installation.catalog.create(authority, input)
+
       return c.json(created)
     })
     app.post('/api/management/v1/catalog/local/fork', async (c) => {
       const { authority } = await ownerAuth.authorizeManagement(c.req.raw.headers, true)
       const input: unknown = await c.req.json()
       const forked = await installation.catalog.fork(authority, input)
+
       return c.json(forked)
     })
     app.post('/api/management/v1/catalog/local/withdraw', async (c) => {
       const { authority } = await ownerAuth.authorizeManagement(c.req.raw.headers, true)
       const input: unknown = await c.req.json()
+
       return c.json(installation.catalog.withdrawLocal(authority, input))
     })
     app.get('/api/management/v1/catalog', async (c) => {
       const { authority } = await ownerAuth.authorizeManagement(c.req.raw.headers)
+
       return c.json(installation.catalog.browse(authority))
     })
     app.post('/api/management/v1/catalog/refresh', async (c) => {
@@ -495,6 +545,7 @@ async function start() {
       c.env.outgoing.once('close', closed)
       try {
         const refreshed = await installation.catalog.refresh(authority, cancellation.signal)
+
         return c.json(refreshed)
       } finally {
         c.env.outgoing.off('close', closed)
@@ -502,26 +553,30 @@ async function start() {
     })
     app.post('/api/slack-login/client', async (c) => {
       if (
-        ['origin', 'cookie', 'authorization', 'sec-fetch-site'].some((name) =>
-          c.req.raw.headers.has(name),
-        )
+        ['origin', 'cookie', 'authorization', 'sec-fetch-site'].some((name) => {
+          return c.req.raw.headers.has(name)
+        })
       ) {
         throw new OperationError('FORBIDDEN', 'Use the local Slack connector for this operation.')
       }
+
       const input = await managementInput(c.req.raw)
-      return c.json(
-        await installation.slackLogin.client(ownerAuth.requestOrigin(c.req.raw.headers), input),
+      const attempt = await installation.slackLogin.client(
+        ownerAuth.requestOrigin(c.req.raw.headers),
+        input,
       )
+
+      return c.json(attempt)
     })
     app.get('/api/management/v1/slack-login/:attemptId', async (c) => {
       const authority = await ownerAuth.authorize(c.req.raw.headers)
-      return c.json(
-        await installation.slackLogin.status(
-          authority,
-          ownerAuth.requestOrigin(c.req.raw.headers),
-          { attemptId: c.req.param('attemptId') },
-        ),
+      const status = await installation.slackLogin.status(
+        authority,
+        ownerAuth.requestOrigin(c.req.raw.headers),
+        { attemptId: c.req.param('attemptId') },
       )
+
+      return c.json(status)
     })
     app.post('/api/management/v1/slack-login/:operation', async (c) => {
       ownerAuth.assertBrowserMutation(c.req.raw.headers)
@@ -529,12 +584,21 @@ async function start() {
       const input = await managementInput(c.req.raw)
       const origin = ownerAuth.requestOrigin(c.req.raw.headers)
       switch (c.req.param('operation')) {
-        case 'approve':
-          return c.json(await installation.slackLogin.approve(authority, origin, input))
-        case 'select':
-          return c.json(await installation.slackLogin.select(authority, origin, input))
-        case 'cancel':
-          return c.json(await installation.slackLogin.cancel(authority, origin, input))
+        case 'approve': {
+          const attempt = await installation.slackLogin.approve(authority, origin, input)
+
+          return c.json(attempt)
+        }
+        case 'select': {
+          const attempt = await installation.slackLogin.select(authority, origin, input)
+
+          return c.json(attempt)
+        }
+        case 'cancel': {
+          const attempt = await installation.slackLogin.cancel(authority, origin, input)
+
+          return c.json(attempt)
+        }
         default:
           throw new OperationError(
             'INPUT_INVALID',
@@ -544,37 +608,49 @@ async function start() {
     })
     app.get('/api/management/v1/slack-cli/profiles', async (c) => {
       const { authority } = await ownerAuth.authorizeManagement(c.req.raw.headers)
-      return c.json(await installation.slackCli.list(authority))
+      const profiles = await installation.slackCli.list(authority)
+
+      return c.json(profiles)
     })
     app.post('/api/management/v1/slack-cli/connect', async (c) => {
       const { authority } = await ownerAuth.authorizeManagement(c.req.raw.headers, true)
       const input = await managementInput(c.req.raw)
-      return c.json(await installation.slackCli.connect(authority, input))
+      const connection = await installation.slackCli.connect(authority, input)
+
+      return c.json(connection)
     })
     app.post('/api/management/v1/connections/slack-session', async (c) => {
       const { authority } = await ownerAuth.authorizeManagement(c.req.raw.headers, true)
       const input = await managementInput(c.req.raw)
-      return c.json(await installation.connections.importSlackSession(authority, input))
+      const connection = await installation.connections.importSlackSession(authority, input)
+
+      return c.json(connection)
     })
     app.get('/api/management/v1/connections', async (c) => {
       const { authority } = await ownerAuth.authorizeManagement(c.req.raw.headers)
+
       return c.json(installation.connections.list(authority))
     })
     app.get('/api/management/v1/activity', async (c) => {
       const { authority } = await ownerAuth.authorizeManagement(c.req.raw.headers)
       const params = new URL(c.req.url).searchParams
+
       if (new Set(params.keys()).size !== [...params.keys()].length) {
         throw new OperationError('INPUT_INVALID', 'Supply each Activity filter once.')
       }
+
       const result = await installation.activity.list(authority, Object.fromEntries(params))
+
       return c.json(result)
     })
     app.get('/api/management/v1/access-groups', async (c) => {
       const { authority } = await ownerAuth.authorizeManagement(c.req.raw.headers)
+
       return c.json(installation.accessGroups.list(authority))
     })
     app.get('/api/management/v1/access-groups/:id/authorizations', async (c) => {
       const { authority } = await ownerAuth.authorizeManagement(c.req.raw.headers)
+
       return c.json(
         installation.consumer.authorizations(authority, {
           id: c.req.param('id'),
@@ -589,6 +665,7 @@ async function start() {
           id: c.req.param('id'),
           authorizationId: c.req.param('authorizationId'),
         })
+
         return c.json(result)
       },
     )
@@ -604,6 +681,7 @@ async function start() {
         getConnInfo(c).remote.address ?? 'unknown',
       )
       c.header('Cache-Control', 'no-store')
+
       return c.json(result)
     })
     app.post('/api/management/v1/access-groups/:id/access/reset', async (c) => {
@@ -611,12 +689,14 @@ async function start() {
       const { authority } = await ownerAuth.authorizeManagement(c.req.raw.headers, true, true)
       const input = await managementInput(c.req.raw)
       const parsed = accessGroupResetSchema.omit({ id: true }).safeParse(input)
+
       if (!parsed.success) {
         throw new OperationError(
           'INPUT_INVALID',
           'Supply only currentPassword, revision and generation for the selected Access Group.',
         )
       }
+
       const result = await installation.consumer.resetAccess(
         authority,
         {
@@ -625,32 +705,38 @@ async function start() {
         },
         getConnInfo(c).remote.address ?? 'unknown',
       )
+
       return c.json(result)
     })
     app.get('/api/management/v1/access-groups/:id', async (c) => {
       const { authority } = await ownerAuth.authorizeManagement(c.req.raw.headers)
+
       return c.json(installation.accessGroups.inspect(authority, c.req.param('id')))
     })
     app.post('/api/management/v1/access-groups', async (c) => {
       const { authority } = await ownerAuth.authorizeManagement(c.req.raw.headers, true)
       const input = await managementInput(c.req.raw)
       const saved = await installation.accessGroups.create(authority, input)
+
       return c.json(saved)
     })
     app.on(['PATCH', 'DELETE'], '/api/management/v1/access-groups/:id', async (c) => {
       const { authority } = await ownerAuth.authorizeManagement(c.req.raw.headers, true)
       const input = await managementInput(c.req.raw)
+
       if (typeof input !== 'object' || input === null) {
         throw new OperationError(
           'INPUT_INVALID',
           'Submit the current Access Group revision as JSON.',
         )
       }
+
       const data = { ...input, id: c.req.param('id') }
       const saved =
         c.req.method === 'PATCH'
           ? await installation.accessGroups.rename(authority, data)
           : await installation.accessGroups.remove(authority, data)
+
       return c.json(saved)
     })
     app.on(
@@ -659,12 +745,14 @@ async function start() {
       async (c) => {
         const { authority } = await ownerAuth.authorizeManagement(c.req.raw.headers, true)
         const input = await managementInput(c.req.raw)
+
         if (typeof input !== 'object' || input === null) {
           throw new OperationError(
             'INPUT_INVALID',
             'Submit the current Access Group revision as JSON.',
           )
         }
+
         const data = {
           ...input,
           id: c.req.param('id'),
@@ -674,6 +762,7 @@ async function start() {
           c.req.method === 'PUT'
             ? await installation.accessGroups.grant(authority, data)
             : await installation.accessGroups.removeGrant(authority, data)
+
         return c.json(saved)
       },
     )
@@ -685,6 +774,7 @@ async function start() {
         connectionId: c.req.param('id'),
         toolId: c.req.param('toolId'),
       })
+
       return c.json(result)
     })
     app.get('/api/management/v1/access-groups/:id/grants/:connectionId/tools', async (c) => {
@@ -694,6 +784,7 @@ async function start() {
         connectionId: c.req.param('connectionId'),
       })
       c.header('Cache-Control', 'no-store')
+
       return c.json(result)
     })
     app.put('/api/management/v1/access-groups/:id/grants/:connectionId/tools', async (c) => {
@@ -704,6 +795,7 @@ async function start() {
         id: c.req.param('id'),
         connectionId: c.req.param('connectionId'),
       })
+
       return c.json(result)
     })
     app.put(
@@ -717,34 +809,41 @@ async function start() {
           connectionId: c.req.param('connectionId'),
           toolId: c.req.param('toolId'),
         })
+
         return c.json(result)
       },
     )
     app.get('/api/management/v1/connections/:id', async (c) => {
       const { authority } = await ownerAuth.authorizeManagement(c.req.raw.headers)
+
       return c.json(installation.connections.inspect(authority, c.req.param('id')))
     })
     app.post('/api/management/v1/connections', async (c) => {
       const { authority } = await ownerAuth.authorizeManagement(c.req.raw.headers, true)
       const input = await managementInput(c.req.raw)
       const saved = await installation.connections.create(authority, input)
+
       return c.json(saved)
     })
     app.patch('/api/management/v1/connections/:id', async (c) => {
       const { authority } = await ownerAuth.authorizeManagement(c.req.raw.headers, true)
       const input = await managementInput(c.req.raw)
+
       if (typeof input !== 'object' || input === null) {
         throw new OperationError('INPUT_INVALID', 'Submit Connection settings as JSON.')
       }
+
       const saved = await installation.connections.edit(authority, {
         ...input,
         id: c.req.param('id'),
       })
+
       return c.json(saved)
     })
     app.delete('/api/management/v1/connections/:id', async (c) => {
       const { authority } = await ownerAuth.authorizeManagement(c.req.raw.headers, true)
       const input = await managementInput(c.req.raw)
+
       if (
         typeof input !== 'object' ||
         input === null ||
@@ -753,11 +852,13 @@ async function start() {
       ) {
         throw new OperationError('INPUT_INVALID', 'Submit the current Connection revision.')
       }
+
       const removed = await installation.connections.remove(
         authority,
         c.req.param('id'),
         input.revision,
       )
+
       return c.json(removed)
     })
     app.post(
@@ -765,13 +866,16 @@ async function start() {
       async (c) => {
         const { authority } = await ownerAuth.authorizeManagement(c.req.raw.headers, true)
         const input = await managementInput(c.req.raw)
+
         if (typeof input !== 'object' || input === null) {
           throw new OperationError('INPUT_INVALID', 'Supply scope settings.')
         }
+
         const operation = c.req.param('operation')
         const result = await installation.connections[
           operation === 'consolidate' ? 'consolidate' : 'addScope'
         ](authority, { ...input, id: c.req.param('id') })
+
         return c.json(result)
       },
     )
@@ -781,9 +885,11 @@ async function start() {
       async (c) => {
         const { authority } = await ownerAuth.authorizeManagement(c.req.raw.headers, true)
         const input = await managementInput(c.req.raw)
+
         if (typeof input !== 'object' || input === null) {
           throw new OperationError('INPUT_INVALID', 'Supply scope settings.')
         }
+
         const result = await installation.connections[
           c.req.method === 'DELETE' ? 'removeScope' : 'replaceScope'
         ](authority, {
@@ -791,16 +897,19 @@ async function start() {
           id: c.req.param('id'),
           scopeId: c.req.param('scopeId'),
         })
+
         return c.json(result)
       },
     )
     app.post('/api/management/v1/connections/:id/probe', async (c) => {
       const { authority } = await ownerAuth.authorizeManagement(c.req.raw.headers, true)
       const result = await installation.connections.probe(authority, c.req.param('id'))
+
       return c.json(result)
     })
     app.get('/api/management/v1/oauth-clients', async (c) => {
       const { authority } = await ownerAuth.authorizeManagement(c.req.raw.headers)
+
       return c.json(installation.consumer.registrations(authority))
     })
     app.delete('/api/management/v1/oauth-clients/:id', async (c) => {
@@ -808,10 +917,12 @@ async function start() {
       const result = await installation.consumer.removeRegistration(authority, {
         id: c.req.param('id'),
       })
+
       return c.json(result)
     })
     app.get('/api/management/v1/credentials', async (c) => {
       const { authority } = await ownerAuth.authorizeManagement(c.req.raw.headers)
+
       return c.json(installation.management.list(authority))
     })
     app.post('/api/management/v1/credentials', async (c) => {
@@ -822,14 +933,17 @@ async function start() {
         input,
         getConnInfo(c).remote.address ?? 'unknown',
       )
+
       return c.json(result)
     })
     app.post('/api/management/v1/credentials/:id/revoke', async (c) => {
       const { authority } = await ownerAuth.authorizeManagement(c.req.raw.headers, true, true)
+
       return c.json(installation.management.revoke(authority, { id: c.req.param('id') }))
     })
     app.post('/api/management/v1/owner/logout-all', async (c) => {
       const { authority } = await ownerAuth.authorizeManagement(c.req.raw.headers, true, true)
+
       return c.json(installation.owner.logoutAll(authority))
     })
     app.post('/api/management/v1/owner/change', async (c) => {
@@ -840,6 +954,7 @@ async function start() {
         input,
         getConnInfo(c).remote.address ?? 'unknown',
       )
+
       return c.json(result)
     })
     if (!collaborativeAuth) {
@@ -884,6 +999,7 @@ async function start() {
 
     if (listenError) {
       await closeListeners()
+
       throw new OperationError(
         'LISTEN_FAILED',
         'Could not listen on the configured host/port. Stop the process using that port, change --port or --public-port, or check --host and local permissions.',
@@ -898,8 +1014,10 @@ async function start() {
           send({ type: 'patchbay.ready' }, (error) => {
             if (error) {
               reject(error)
+
               return
             }
+
             resolve()
           })
         })
@@ -907,6 +1025,7 @@ async function start() {
       startupComplete = true
     } catch (error) {
       await closeListeners()
+
       throw error
     }
 
@@ -971,8 +1090,10 @@ if (error) {
 
 async function managementInput(request: Request) {
   const [error, input] = await tryCatch((): Promise<unknown> => request.json())
+
   if (error) {
     throw new OperationError('INPUT_INVALID', 'Submit a valid JSON object.')
   }
+
   return input
 }

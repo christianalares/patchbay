@@ -37,6 +37,7 @@ export function AddConnection() {
         `${provider.name} ${provider.summary}`.toLowerCase().includes(search.trim().toLowerCase())
       )
     }) ?? []
+
   return (
     <PageContent>
       <PageHeader>
@@ -72,6 +73,7 @@ export function AddConnection() {
         {providers.map((provider) => {
           const setups =
             provider.origin === 'bundled' ? provider.setups.slice(0, 1) : provider.setups
+
           return setups.map((setup) => {
             return (
               <Link

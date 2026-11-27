@@ -20,6 +20,7 @@ export function RevokePersonalAuthorization({
   item: QueryOutput['consumer']['personalAuthorizations']['items'][number]
 }) {
   const revoke = useMutation(mutationOptions.consumer.revokePersonalAuthorization(personalId))
+
   return (
     <AlertDialogContent>
       <AlertDialogHeader>

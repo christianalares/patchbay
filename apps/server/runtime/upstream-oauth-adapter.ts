@@ -26,9 +26,11 @@ export function createUpstreamOAuthAdapter(
     if ('owner' in access) {
       return access.owner.authorizeUpstream(headers, mutation)
     }
+
     if (mutation) {
       assertCollaborativeMutation(headers, access.origin)
     }
+
     return access.identity.connectionAuthority(workspaceId ?? '', headers, expectedPersonalId)
   }
 
@@ -39,8 +41,10 @@ export function createUpstreamOAuthAdapter(
   ) {
     if ('owner' in access) {
       const { authority } = await access.owner.authorizeManagement(headers, mutation)
+
       return authority
     }
+
     return authorize(headers, workspaceId, mutation, personalWorkspace(headers))
   }
 
@@ -52,12 +56,14 @@ export function createUpstreamOAuthAdapter(
     const { owner } = access
     app.get(`${api}/upstream/oauth/apps/slack`, async (c) => {
       const { authority } = await owner.authorizeManagement(c.req.raw.headers)
+
       return c.json(lifecycle.appRegistration(authority))
     })
     app.put(`${api}/upstream/oauth/apps/slack`, async (c) => {
       const { authority } = await owner.authorizeManagement(c.req.raw.headers, true)
       const input = await jsonInput(c.req.raw)
       const registration = await lifecycle.saveAppRegistration(authority, input)
+
       return c.json(registration)
     })
   }
@@ -69,9 +75,11 @@ export function createUpstreamOAuthAdapter(
     const workspace = workspaceIdSchema.safeParse({
       id: c.req.param('workspaceId'),
     })
+
     if (collaborative && !workspace.success) {
       return c.notFound()
     }
+
     const returnPath = workspace.success
       ? `/workspaces/${workspace.data.id}/connections`
       : '/connections'
@@ -81,6 +89,7 @@ export function createUpstreamOAuthAdapter(
     )
     c.header('Cache-Control', 'no-store')
     c.header('Referrer-Policy', 'no-referrer')
+
     return c.html(
       `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Complete upstream authorization</title><body><h1>Upstream authorization</h1><p id="status">Completing authorization…</p><a href="${returnPath}">Return to Connections</a><script>const query=location.search;history.replaceState(null,'',location.pathname);const status=document.getElementById('status');if(query.length>8192){status.textContent='Authorization failed. Start again from Connections.';}else{fetch(location.pathname+'/complete',{method:'POST',headers:{'Content-Type':'application/json','X-Patchbay-Request':'1'},body:JSON.stringify({query})}).then(async r=>{if(!r.ok)throw new Error();const p=await r.json();location.replace(p.workspaceId?'/workspaces/'+encodeURIComponent(p.workspaceId)+'/connections/'+encodeURIComponent(p.connectionId)+'/authentication?upstreamAttempt='+encodeURIComponent(p.attemptId):'/connections?upstreamAttempt='+encodeURIComponent(p.attemptId)+'&connection='+encodeURIComponent(p.connectionId)+(p.catalogUpdateId?'&catalogUpdate='+encodeURIComponent(p.catalogUpdateId):''));}).catch(()=>{status.textContent='Authorization could not be completed. Return to Connections and start again. Previous working credentials remain in place.';});}</script></body></html>`,
     )
@@ -97,6 +106,7 @@ export function createUpstreamOAuthAdapter(
       dev,
       input,
     )
+
     return c.json(result)
   })
   app.get(`${connection}/attempts/:attemptId`, async (c) => {
@@ -106,6 +116,7 @@ export function createUpstreamOAuthAdapter(
       false,
       personalWorkspace(c.req.raw.headers),
     )
+
     return c.json(
       lifecycle.preview(
         authority,
@@ -118,11 +129,13 @@ export function createUpstreamOAuthAdapter(
   app.get(`${connection}/guidance`, async (c) => {
     const authority = await authorizeManagement(c.req.raw.headers, c.req.param('workspaceId'))
     const origin = requestOrigin(c.req.raw.headers)
+
     return c.json(lifecycle.guidance(authority, c.req.param('id'), origin))
   })
   app.get(connection, async (c) => {
     const authority = await authorizeManagement(c.req.raw.headers, c.req.param('workspaceId'))
     const origin = requestOrigin(c.req.raw.headers)
+
     return c.json(lifecycle.status(authority, c.req.param('id'), origin))
   })
   app.post(`${connection}/:operation`, async (c) => {
@@ -133,6 +146,7 @@ export function createUpstreamOAuthAdapter(
       id: c.req.param('id'),
     }
     const operation = c.req.param('operation')
+
     if (['start', 'confirm'].includes(operation)) {
       const authority = await authorize(
         c.req.raw.headers,
@@ -140,40 +154,55 @@ export function createUpstreamOAuthAdapter(
         true,
         personalWorkspace(c.req.raw.headers),
       )
+
       if (operation === 'start') {
         const result = await lifecycle.start(authority, origin, dev, data)
         c.header(
           'Set-Cookie',
           `${flowCookiePrefix}${result.receipt.attemptId}=${result.flowProof}; HttpOnly; SameSite=Lax; Path=/api/; Max-Age=600${origin.startsWith('https:') ? '; Secure' : ''}`,
         )
+
         return c.json(result.receipt)
       }
+
       const result = await lifecycle.confirm(
         authority,
         flowBindings(c.req.header('cookie') ?? ''),
         data,
       )
+
       return c.json(result)
     }
+
     const authority = await authorizeManagement(c.req.raw.headers, c.req.param('workspaceId'), true)
+
     if (operation === 'guidance') {
       const result = await lifecycle.previewGuidance(authority, origin, dev, data)
+
       return c.json(result)
     }
+
     if (operation === 'setup') {
       const result = await lifecycle.configure(authority, origin, dev, data)
+
       return c.json(result)
     }
+
     if (operation === 'cancel') {
       const result = await lifecycle.cancel(authority, data)
+
       return c.json(result)
     }
+
     if (operation === 'disconnect') {
       const result = await lifecycle.disconnect(authority, data)
+
       return c.json(result)
     }
+
     throw new OperationError('INPUT_INVALID', 'Choose a supported upstream OAuth operation.')
   })
+
   return app
 }
 
@@ -185,9 +214,11 @@ async function jsonInput(request: Request) {
   const [error, input] = await tryCatch((): Promise<unknown> => {
     return request.json()
   })
+
   if (error) {
     throw new OperationError('INPUT_INVALID', 'Submit a valid JSON object.')
   }
+
   return input
 }
 
@@ -197,13 +228,16 @@ export function flowBindings(header: string) {
   for (const entry of header.split(';')) {
     const delimiter = entry.indexOf('=')
     const name = entry.slice(0, delimiter).trim()
+
     if (delimiter < 0 || !name.startsWith(flowCookiePrefix)) {
       continue
     }
+
     const attemptId = name.slice(flowCookiePrefix.length)
     const values = bindings.get(attemptId) ?? []
     values.push(entry.slice(delimiter + 1).trim())
     bindings.set(attemptId, values)
   }
+
   return bindings
 }

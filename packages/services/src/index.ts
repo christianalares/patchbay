@@ -64,12 +64,14 @@ export async function openInstallation(
   try {
     const databasePath = join(dataDir, 'patchbay.sqlite')
     const existing = existsSync(databasePath)
+
     if (options.collaborative === 'existing' && !existing) {
       throw new OperationError(
         'INSTALLATION_MODE',
         'Select an existing collaborative installation data directory.',
       )
     }
+
     const key = await readInstallationKey(dataDir)
     let publication = existing ? null : await readPublication(dataDir, key)
 
@@ -105,10 +107,12 @@ export async function openInstallation(
       if (error) {
         throw error instanceof OperationError ? error : incompatibleState()
       }
+
       if (options.collaborative) {
         const modeTable = db.get(
           sql`SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'collaborative_mode'`,
         )
+
         if (!modeTable || !db.select().from(collaborativeMode).get()) {
           throw new OperationError(
             'INSTALLATION_MODE',
@@ -267,6 +271,7 @@ export async function openInstallation(
             'Select collaborative mode with local operator setup.',
           )
         }
+
         return createCollaborativeAuthentication(
           durableDb,
           key,
@@ -324,6 +329,7 @@ export async function openInstallation(
         if (operatorSetup) {
           throw new OperationError('UNAUTHORIZED', 'Owner access belongs to an Owner installation.')
         }
+
         return createOwnerAuthentication(
           durableDb,
           key,
@@ -341,6 +347,7 @@ export async function openInstallation(
             setup: operatorSetup.currentOperator() ? ('complete' as const) : ('required' as const),
           }
         }
+
         return {
           ...status,
           setup: durableDb.select().from(owner).get()
@@ -358,6 +365,7 @@ export async function openInstallation(
       },
     }
     opened = true
+
     return installationServices
   } finally {
     if (!opened) {

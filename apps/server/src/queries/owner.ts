@@ -10,6 +10,7 @@ export function current() {
     retry: false,
     queryFn: async () => {
       const result = await serverFns.owner.current()
+
       return unwrapOwnerResult(result)
     },
   })

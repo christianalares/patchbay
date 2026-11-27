@@ -15,6 +15,7 @@ export function consumerProtocolStore(
 ) {
   const records = service.records
   const storedKeys = records.get('Keys', issuer)
+
   if (
     !storedKeys &&
     ['Client', 'Grant', 'Session', 'BrowserBundle'].some((model) => records.list(model).length > 0)
@@ -23,6 +24,7 @@ export function consumerProtocolStore(
       'Consumer protocol keys are missing. Restore the installation state before serving.',
     )
   }
+
   const keys = storedKeys
     ? keySchema.parse(storedKeys)
     : (() => {
@@ -41,12 +43,14 @@ export function consumerProtocolStore(
           cookies: [randomBytes(32).toString('base64url')],
         }
         records.set('Keys', issuer, value)
+
         return value
       })()
   function usable(model: string, id: string, value: AdapterPayload | undefined) {
     if (!value) {
       return undefined
     }
+
     if (
       model === 'Interaction' &&
       profile.kind === 'group' &&
@@ -55,89 +59,104 @@ export function consumerProtocolStore(
     ) {
       return undefined
     }
+
     const grantId = model === 'Grant' ? id : value.grantId
+
     if (grantId && !service.binding(grantId)) {
       return undefined
     }
+
     if (['AccessToken', 'RefreshToken', 'AuthorizationCode'].includes(model) && !grantId) {
       return undefined
     }
+
     if (value.accountId && !profile.accountAvailable(value.accountId)) {
       return undefined
     }
+
     return value
   }
+
   return {
     keys,
-    adapter: (model: string): Adapter => ({
-      async upsert(id, payload, expiresIn) {
-        if (model !== 'Grant' && payload.grantId && !service.binding(payload.grantId)) {
-          throw new errors.InvalidGrant('Authorization is no longer available')
-        }
-        if (model === 'Interaction' && profile.kind === 'group') {
-          const params = z.object({ resource: z.string() }).safeParse(payload.params)
-          const accountId = profile.groupAccountForResource(
-            params.success ? params.data.resource : undefined,
-          )
-          const existing = records.get(model, id)
-          if (!accountId || (existing && existing.patchbayAccountId !== accountId)) {
-            throw new errors.InvalidGrant('Enrollment is no longer available')
+    adapter: (model: string): Adapter => {
+      return {
+        async upsert(id, payload, expiresIn) {
+          if (model !== 'Grant' && payload.grantId && !service.binding(payload.grantId)) {
+            throw new errors.InvalidGrant('Authorization is no longer available')
           }
-          records.set(model, id, { ...payload, patchbayAccountId: accountId }, expiresIn)
-        } else if (model === 'Client') {
-          service.pruneRegistrations()
-          const active = service.activeClientIds()
-          if (
-            records
-              .list('Client')
-              .filter(
-                (client) => typeof client.client_id === 'string' && !active.has(client.client_id),
-              ).length >= 1000
-          ) {
-            throw Object.assign(
-              new errors.TemporarilyUnavailable(
-                'Registration capacity reached. Ask the Owner to remove unused registrations.',
-              ),
-              { status: 503, statusCode: 503 },
+
+          if (model === 'Interaction' && profile.kind === 'group') {
+            const params = z.object({ resource: z.string() }).safeParse(payload.params)
+            const accountId = profile.groupAccountForResource(
+              params.success ? params.data.resource : undefined,
             )
+            const existing = records.get(model, id)
+
+            if (!accountId || (existing && existing.patchbayAccountId !== accountId)) {
+              throw new errors.InvalidGrant('Enrollment is no longer available')
+            }
+
+            records.set(model, id, { ...payload, patchbayAccountId: accountId }, expiresIn)
+          } else if (model === 'Client') {
+            service.pruneRegistrations()
+            const active = service.activeClientIds()
+
+            if (
+              records
+                .list('Client')
+                .filter(
+                  (client) => typeof client.client_id === 'string' && !active.has(client.client_id),
+                ).length >= 1000
+            ) {
+              throw Object.assign(
+                new errors.TemporarilyUnavailable(
+                  'Registration capacity reached. Ask the Owner to remove unused registrations.',
+                ),
+                { status: 503, statusCode: 503 },
+              )
+            }
+
+            records.set(model, id, {
+              ...payload,
+              patchbayCreatedAt: Date.now(),
+            })
+          } else {
+            records.set(model, id, payload, expiresIn)
           }
-          records.set(model, id, {
-            ...payload,
-            patchbayCreatedAt: Date.now(),
-          })
-        } else {
-          records.set(model, id, payload, expiresIn)
-        }
-      },
-      async find(id) {
-        if (model === 'Client') {
-          service.pruneRegistrations()
-        }
-        const value = records.get(model, id)
-        return usable(model, id, value ? payloadSchema.parse(value) : undefined)
-      },
-      async findByUid(uid) {
-        const value = records.byUid(model, uid)
-        return value
-          ? usable(model, String(value.jti ?? ''), payloadSchema.parse(value))
-          : undefined
-      },
-      async findByUserCode() {
-        return undefined
-      },
-      async consume(id) {
-        records.consume(model, id)
-      },
-      async destroy(id) {
-        if (model === 'Grant') {
+        },
+        async find(id) {
+          if (model === 'Client') {
+            service.pruneRegistrations()
+          }
+          const value = records.get(model, id)
+
+          return usable(model, id, value ? payloadSchema.parse(value) : undefined)
+        },
+        async findByUid(uid) {
+          const value = records.byUid(model, uid)
+
+          return value
+            ? usable(model, String(value.jti ?? ''), payloadSchema.parse(value))
+            : undefined
+        },
+        async findByUserCode() {
+          return undefined
+        },
+        async consume(id) {
+          records.consume(model, id)
+        },
+        async destroy(id) {
+          if (model === 'Grant') {
+            service.revoke(id)
+          } else {
+            records.remove(model, id)
+          }
+        },
+        async revokeByGrantId(id) {
           service.revoke(id)
-        } else {
-          records.remove(model, id)
-        }
-      },
-      async revokeByGrantId(id) {
-        service.revoke(id)
-      },
-    }),
+        },
+      }
+    },
   }
 }

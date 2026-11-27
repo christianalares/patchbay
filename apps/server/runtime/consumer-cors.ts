@@ -11,9 +11,11 @@ export function registeredOrigins(service: ConsumerProtocolService, clientId?: s
   const clients = clientId
     ? [service.records.get('Client', clientId)]
     : service.records.list('Client')
+
   return new Set(
     clients.flatMap((client) => {
       const redirects = client?.redirect_uris
+
       return Array.isArray(redirects)
         ? redirects
             .filter((value): value is string => typeof value === 'string' && URL.canParse(value))

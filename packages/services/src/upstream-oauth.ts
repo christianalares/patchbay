@@ -91,6 +91,7 @@ function browserBinding(authority: UpstreamConnectionAuthority) {
       epoch: authority.epoch,
     }
   }
+
   return authority.browser
 }
 
@@ -128,12 +129,14 @@ export function createUpstreamOAuthService(
         and(eq(connection.id, id), connectionWorkspaceFilter(connectionWorkspaceId(authority))),
       )
       .get()
+
     if (
       saved?.credentialType !== 'oauth' ||
       (revision !== undefined && saved.revision !== revision)
     ) {
       throw new OperationError('CONNECTION_CHANGED', 'Refresh this OAuth Connection and try again.')
     }
+
     return saved
   }
   function binding(
@@ -153,12 +156,14 @@ export function createUpstreamOAuthService(
       .from(upstreamOAuthSetup)
       .where(eq(upstreamOAuthSetup.connectionId, id))
       .get()
+
     if (!row) {
       throw new OperationError(
         'UPSTREAM_OAUTH_SETUP_REQUIRED',
         'Configure the OAuth app and its exact approved endpoints before authorizing this Connection.',
       )
     }
+
     return row
   }
   function configured(id: string) {
@@ -166,6 +171,7 @@ export function createUpstreamOAuthService(
     const prepared = preparedSetupSchema.parse(
       secrets.decrypt('setup', binding(row), row.encrypted),
     )
+
     if (
       prepared.setup.issuer !== row.issuer ||
       prepared.setup.appId !== row.appId ||
@@ -174,6 +180,7 @@ export function createUpstreamOAuthService(
     ) {
       throw oauthInput()
     }
+
     return { row, prepared }
   }
   function attemptConnection(
@@ -191,6 +198,7 @@ export function createUpstreamOAuthService(
         .from(connection)
         .where(and(eq(connection.id, saved.connectionId), connectionWorkspaceFilter(null)))
         .get()
+
       if (
         !update ||
         update.expiresAt <= Date.now() ||
@@ -199,8 +207,10 @@ export function createUpstreamOAuthService(
       ) {
         throw callbackFailed()
       }
+
       return current
     }
+
     return selected(authority, saved.connectionId, saved.connectionRevision)
   }
   function currentAttempt(
@@ -217,6 +227,7 @@ export function createUpstreamOAuthService(
       .get()
     const browser = browserBinding(authority)
     const proofs = flowBindings.get(id) ?? []
+
     if (
       !saved ||
       saved.workspaceId !== connectionWorkspaceId(authority) ||
@@ -232,11 +243,15 @@ export function createUpstreamOAuthService(
     ) {
       throw callbackFailed()
     }
+
     const current = attemptConnection(authority, saved)
+
     if (saved.workspaceId && current.credentialGeneration !== saved.credentialGeneration) {
       throw callbackFailed()
     }
+
     assertWorkspaceConnectionNetwork(current.workspaceId, current)
+
     return saved
   }
   function preview(
@@ -244,6 +259,7 @@ export function createUpstreamOAuthService(
     grant: z.infer<typeof grantSchema>,
   ) {
     const scopes = grant.scopeEvidence
+
     return {
       ...(saved.catalogUpdateId ? { catalogUpdateId: saved.catalogUpdateId } : {}),
       attemptId: saved.id,
@@ -271,6 +287,7 @@ export function createUpstreamOAuthService(
       .from(connectionCatalog)
       .where(eq(connectionCatalog.connectionId, saved.id))
       .get()?.snapshot
+
     if (
       pin?.origin !== 'bundled' ||
       pin.providerId !== 'slack' ||
@@ -280,8 +297,10 @@ export function createUpstreamOAuthService(
     ) {
       return null
     }
+
     const alternative = pin.definition.setups.find((entry) => entry.id === pin.setupId)
     const setup = alternative ? catalogOAuthPublicSetup(alternative) : null
+
     return setup?.tokenResponseProfile === 'slack-user-rfc' && setup.clientAuthMethod === 'none'
       ? setup
       : null
@@ -293,6 +312,7 @@ export function createUpstreamOAuthService(
       .from(upstreamOAuthApp)
       .where(eq(upstreamOAuthApp.appId, 'slack-web-api'))
       .get()
+
     return row
       ? slackAppRegistrationSchema.parse({
           clientId: row.clientId,
@@ -319,6 +339,7 @@ export function createUpstreamOAuthService(
       .from(upstreamOAuthSetup)
       .where(eq(upstreamOAuthSetup.connectionId, id))
       .get()
+
     if (!row) {
       const pin = db
         .select()
@@ -326,6 +347,7 @@ export function createUpstreamOAuthService(
         .where(eq(connectionCatalog.connectionId, id))
         .get()?.snapshot
       const alternative = pin?.definition.setups.find((entry) => entry.id === pin.setupId)
+
       return {
         installationAppSupported,
         appRegistration: registration,
@@ -336,8 +358,10 @@ export function createUpstreamOAuthService(
         authorizationPage: authorizationPage(origin, id, saved.workspaceId),
       }
     }
+
     const { prepared } = configured(id)
     const { clientSecret: _secret, ...setup } = prepared.setup
+
     return {
       connectionId: id,
       revision: saved.revision,
@@ -382,6 +406,7 @@ export function createUpstreamOAuthService(
       if (catalogAlternative.authentication.type !== 'oauth-code') {
         throw oauthInput()
       }
+
       assertCatalogOAuthSetup(catalogAlternative.authentication.setup, setup)
       setup.guidance = {
         ...catalogAlternative.guidance,
@@ -400,9 +425,11 @@ export function createUpstreamOAuthService(
         signal,
         assertCurrent,
       )(setup.metadataEndpoint.url, { method: 'GET' })
+
       if (!response.ok) {
         throw oauthInput()
       }
+
       const value: unknown = await response.json()
       metadata = metadataSchema.parse(value)
     } else if (saved.adapter === 'openapi' && setup.pkceS256) {
@@ -418,6 +445,7 @@ export function createUpstreamOAuthService(
     } else {
       throw oauthInput()
     }
+
     if (
       metadata.issuer !== setup.issuer ||
       metadata.authorization_endpoint !== setup.authorizationEndpoint.url ||
@@ -428,6 +456,7 @@ export function createUpstreamOAuthService(
     ) {
       throw oauthInput()
     }
+
     const resource =
       saved.adapter === 'remote-mcp'
         ? mcpOAuthResource(saved.endpoint, setup.resource)
@@ -436,6 +465,7 @@ export function createUpstreamOAuthService(
       if (!setup.resourceMetadataEndpoint) {
         throw oauthInput()
       }
+
       const response = await oauthFetch(
         setup.resourceMetadataEndpoint,
         dev,
@@ -443,9 +473,11 @@ export function createUpstreamOAuthService(
         budget(),
         assertCurrent,
       )(setup.resourceMetadataEndpoint.url, { method: 'GET' })
+
       if (!response.ok) {
         throw oauthInput()
       }
+
       const value: unknown = await response.json()
       const protectedResource = z
         .object({
@@ -453,6 +485,7 @@ export function createUpstreamOAuthService(
           authorization_servers: z.array(z.string()),
         })
         .parse(value)
+
       if (
         protectedResource.resource !== resource ||
         !protectedResource.authorization_servers.includes(setup.issuer)
@@ -472,6 +505,7 @@ export function createUpstreamOAuthService(
       ) {
         throw oauthInput()
       }
+
       const result = await registerClient(setup.issuer, {
         metadata,
         clientMetadata: {
@@ -484,9 +518,11 @@ export function createUpstreamOAuthService(
         scope: setup.scopes.join(' '),
         fetchFn: oauthFetch(setup.registrationEndpoint, dev, 'oauth', budget(), assertCurrent),
       })
+
       if (result.token_endpoint_auth_method !== setup.clientAuthMethod) {
         throw oauthInput()
       }
+
       client = clientSchema.parse({ ...result, issuer: setup.issuer })
     } else {
       if (
@@ -496,6 +532,7 @@ export function createUpstreamOAuthService(
       ) {
         throw oauthInput()
       }
+
       client = {
         client_id: setup.clientId,
         issuer: setup.issuer,
@@ -510,6 +547,7 @@ export function createUpstreamOAuthService(
       origin,
       resource,
     }
+
     return prepared
   }
   async function saveConfiguration(
@@ -530,6 +568,7 @@ export function createUpstreamOAuthService(
       }
     }
     const prepared = await prepareConfiguration(saved, setup, origin, dev, assertCurrent)
+
     return coordinator.run(() => {
       assertCurrent()
       const old = db
@@ -571,6 +610,7 @@ export function createUpstreamOAuthService(
           .where(eq(connection.id, id))
           .run()
       })
+
       return status(authority, id, origin)
     })
   }
@@ -604,24 +644,29 @@ export function createUpstreamOAuthService(
     }
     const attemptId = randomUUID()
     const expiresAt = Date.now() + 600_000
+
     return coordinator.run(() => {
       assertConnectionAuthority(authority)
       assertCurrent()
+
       if (!catalogUpdateId && setupRow(id).generation !== row.generation) {
         throw callbackFailed()
       }
+
       const browser = browserBinding(authority)
       const credentialGeneration =
         'workspaceId' in authority ? selected(authority, id, revision).credentialGeneration : null
       db.transaction(() => {
         db.delete(upstreamOAuthAttempt).where(lt(upstreamOAuthAttempt.expiresAt, Date.now())).run()
         db.delete(upstreamOAuthAttempt).where(eq(upstreamOAuthAttempt.connectionId, id)).run()
+
         if (db.select().from(upstreamOAuthAttempt).all().length >= 32) {
           throw new OperationError(
             'UPSTREAM_OAUTH_BUSY',
             'There are too many pending upstream authorizations. Finish or cancel an existing attempt.',
           )
         }
+
         db.insert(upstreamOAuthAttempt)
           .values({
             id: attemptId,
@@ -650,6 +695,7 @@ export function createUpstreamOAuthService(
           })
           .run()
       })
+
       return {
         receipt: {
           attemptId,
@@ -660,6 +706,7 @@ export function createUpstreamOAuthService(
       }
     })
   }
+
   return {
     async stageUpdate(
       authority: UpstreamOwnerAuthority,
@@ -690,6 +737,7 @@ export function createUpstreamOAuthService(
           assertCurrent,
           updateId,
         )
+
         return {
           ...started,
           publicSetup: {
@@ -708,18 +756,22 @@ export function createUpstreamOAuthService(
     ) {
       return work.run(async () => {
         const row = currentAttempt(authority, attemptId, flowBindings, 'staged')
+
         if (row.catalogUpdateId !== updateId || row.connectionId !== candidate.id) {
           throw callbackFailed()
         }
+
         const grant = grantSchema.parse(
           secrets.decrypt(`staged:${row.id}`, attemptBinding(row), row.encrypted),
         )
+
         if (preview(row, grant).requiredScopesMissing) {
           throw new OperationError(
             'UPSTREAM_OAUTH_SCOPES_MISSING',
             'Required scopes are missing. Cancel and authorize again; the old grant remains applied.',
           )
         }
+
         await validateOAuthEndpoints(grant.prepared.setup, development, budget())
         currentAttempt(authority, attemptId, flowBindings, 'staged')
         const generation = candidate.credentialGeneration + 1
@@ -758,6 +810,7 @@ export function createUpstreamOAuthService(
           resource: row.resource,
         }
         const encryptedSetup = secrets.encrypt('setup', binding(setup), grant.prepared)
+
         return {
           credential,
           secret: grant.tokens.access_token,
@@ -797,21 +850,25 @@ export function createUpstreamOAuthService(
       return work.run(async () => {
         authority.assert()
         const parsed = slackAppRegistrationWriteSchema.safeParse(input)
+
         if (!parsed.success) {
           throw new OperationError(
             'INPUT_INVALID',
             'Enter a valid Slack client ID and the reviewed app revision.',
           )
         }
+
         return coordinator.run(() => {
           authority.assert()
           const current = appRegistration(authority)
+
           if ((current?.revision ?? 0) !== parsed.data.revision) {
             throw new OperationError(
               'CONNECTION_CHANGED',
               'The Slack app changed. Refresh before saving again.',
             )
           }
+
           db.insert(upstreamOAuthApp)
             .values({
               appId: 'slack-web-api',
@@ -826,6 +883,7 @@ export function createUpstreamOAuthService(
               },
             })
             .run()
+
           return slackAppRegistrationSchema.parse({
             clientId: parsed.data.clientId,
             revision: parsed.data.revision + 1,
@@ -938,9 +996,11 @@ export function createUpstreamOAuthService(
         assertConnectionAuthority(authority)
         assertUpstreamOAuthOrigin(origin)
         const parsed = upstreamOAuthGuidanceInputSchema.safeParse(input)
+
         if (!parsed.success) {
           throw oauthInput()
         }
+
         const { id, revision, setup } = parsed.data
         const saved = selected(authority, id, revision)
         restoreConnectionGate(db, id, 'consent')
@@ -950,6 +1010,7 @@ export function createUpstreamOAuthService(
         await validateOAuthEndpoints(complete, dev, budget())
         assertConnectionAuthority(authority)
         selected(authority, id, revision)
+
         if (
           (saved.adapter === 'remote-mcp' && !setup.resourceMetadataEndpoint) ||
           (setup.registration === 'dynamic' &&
@@ -960,6 +1021,7 @@ export function createUpstreamOAuthService(
         ) {
           throw oauthInput()
         }
+
         return compileOAuthGuidance({
           setup: {
             ...setup,
@@ -987,10 +1049,13 @@ export function createUpstreamOAuthService(
         assertConnectionAuthority(authority)
         assertUpstreamOAuthOrigin(origin)
         const parsed = upstreamOAuthConfigureSchema.safeParse(input)
+
         if (!parsed.success) {
           throw oauthInput()
         }
+
         const { id, revision, setup } = parsed.data
+
         return saveConfiguration(authority, id, revision, setup, origin, dev)
       })
     },
@@ -1004,9 +1069,11 @@ export function createUpstreamOAuthService(
         assertConnectionAuthority(authority)
         assertUpstreamOAuthOrigin(origin)
         const parsed = upstreamOAuthStartSchema.safeParse(input)
+
         if (!parsed.success) {
           throw oauthInput()
         }
+
         const { id } = parsed.data
         let revision = parsed.data.revision
         let selectedConnection = selected(authority, id, revision)
@@ -1075,14 +1142,17 @@ export function createUpstreamOAuthService(
           if (alternative.authentication.type !== 'oauth-code') {
             throw oauthInput()
           }
+
           assertCatalogOAuthSetup(alternative.authentication.setup, prepared.setup)
         }
+
         if (
           selectedConnection.adapter === 'remote-mcp' &&
           row.resource !== mcpOAuthResource(selectedConnection.endpoint, prepared.setup.resource)
         ) {
           throw oauthInput()
         }
+
         if (
           prepared.origin !== origin ||
           prepared.callback !==
@@ -1090,6 +1160,7 @@ export function createUpstreamOAuthService(
         ) {
           throw oauthInput()
         }
+
         return startPrepared(authority, id, revision, row, prepared, dev, () => {
           assertConnectionAuthority(authority)
           selected(authority, id, revision)
@@ -1107,22 +1178,28 @@ export function createUpstreamOAuthService(
       return work.run(async () => {
         assertConnectionAuthority(authority)
         const parsed = upstreamOAuthCompleteSchema.safeParse(input)
+
         if (!parsed.success) {
           throw callbackFailed()
         }
+
         const params = new URLSearchParams(parsed.data.query)
         const state = params.get('state')
+
         if (!state || !/^[A-Za-z0-9_-]{43}$/.test(state)) {
           throw callbackFailed()
         }
+
         const row = db
           .select()
           .from(upstreamOAuthAttempt)
           .where(eq(upstreamOAuthAttempt.stateDigest, digest(state)))
           .get()
+
         if (!row || row.bindingId !== bindingId) {
           throw callbackFailed()
         }
+
         const attempt = currentAttempt(authority, row.id, flowBindings, 'pending')
         const payload = attemptPayloadSchema.parse(
           secrets.decrypt(`attempt:${row.id}`, attemptBinding(attempt), attempt.encrypted),
@@ -1130,9 +1207,11 @@ export function createUpstreamOAuthService(
         const { prepared, codeVerifier } = payload
         assertWorkspaceOAuthNetwork(attempt.workspaceId, prepared.setup)
         assertUpstreamOAuthOrigin(origin)
+
         if (prepared.origin !== origin) {
           throw callbackFailed()
         }
+
         const allowed = new Set([
           'state',
           'code',
@@ -1155,6 +1234,7 @@ export function createUpstreamOAuthService(
               prepared.metadata.authorization_response_iss_parameter_supported === true,
           })
         })
+
         if (
           issuerError ||
           prepared.client.issuer !== attempt.issuer ||
@@ -1166,6 +1246,7 @@ export function createUpstreamOAuthService(
         ) {
           throw callbackFailed()
         }
+
         await coordinator.run(() => {
           currentAttempt(authority, row.id, flowBindings, 'pending')
           db.update(upstreamOAuthAttempt)
@@ -1173,9 +1254,11 @@ export function createUpstreamOAuthService(
             .where(eq(upstreamOAuthAttempt.id, row.id))
             .run()
         })
+
         if (params.has('error')) {
           throw callbackFailed()
         }
+
         const [error, grant] = await tryCatch(async () => {
           let providerIdentity: typeof grantSchema._output.providerIdentity
           const tokens = await exchangeAuthorization(attempt.issuer, {
@@ -1199,14 +1282,17 @@ export function createUpstreamOAuthService(
               },
             ),
           })
+
           return {
             ...checkedGrant(prepared, { ...tokens, issuer: attempt.issuer }),
             providerIdentity,
           }
         })
+
         if (error) {
           throw callbackFailed()
         }
+
         return coordinator.run(() => {
           currentAttempt(authority, row.id, flowBindings, 'consumed')
           db.update(upstreamOAuthAttempt)
@@ -1216,6 +1302,7 @@ export function createUpstreamOAuthService(
             })
             .where(eq(upstreamOAuthAttempt.id, row.id))
             .run()
+
           return {
             ...preview(attempt, grant),
             ...(attempt.workspaceId ? { workspaceId: attempt.workspaceId } : {}),
@@ -1230,12 +1317,15 @@ export function createUpstreamOAuthService(
       flowBindings: ReadonlyMap<string, readonly string[]>,
     ) {
       const row = currentAttempt(authority, attemptId, flowBindings, 'staged')
+
       if (row.connectionId !== id) {
         throw callbackFailed()
       }
+
       const grant = grantSchema.parse(
         secrets.decrypt(`staged:${row.id}`, attemptBinding(row), row.encrypted),
       )
+
       return preview(row, grant)
     },
     async confirm(
@@ -1245,12 +1335,15 @@ export function createUpstreamOAuthService(
     ) {
       return work.run(async () => {
         const parsed = upstreamOAuthConfirmSchema.safeParse(input)
+
         if (!parsed.success) {
           throw callbackFailed()
         }
+
         return coordinator.run(() => {
           const { id, revision, attemptId } = parsed.data
           const attempt = currentAttempt(authority, attemptId, flowBindings, 'staged')
+
           if (
             attempt.catalogUpdateId !== null ||
             attempt.connectionId !== id ||
@@ -1258,18 +1351,21 @@ export function createUpstreamOAuthService(
           ) {
             throw callbackFailed()
           }
+
           const saved = selected(authority, id, revision)
           restoreConnectionGate(db, id, 'consent')
           const grant = grantSchema.parse(
             secrets.decrypt(`staged:${attemptId}`, attemptBinding(attempt), attempt.encrypted),
           )
           assertWorkspaceOAuthNetwork(attempt.workspaceId, grant.prepared.setup)
+
           if (preview(attempt, grant).requiredScopesMissing) {
             throw new OperationError(
               'UPSTREAM_OAUTH_SCOPES_MISSING',
               'Required upstream scopes are missing. Cancel this attempt and authorize again; previous working credentials remain in place.',
             )
           }
+
           const generation = saved.credentialGeneration + 1
           const encrypted = secrets.encrypt(
             'grant',
@@ -1319,6 +1415,7 @@ export function createUpstreamOAuthService(
               .where(eq(connectionTool.connectionId, id))
               .run()
           })
+
           return {
             connectionId: id,
             revision: revision + 1,
@@ -1330,9 +1427,11 @@ export function createUpstreamOAuthService(
     cancel(authority: ConnectionAuthority, input: unknown) {
       assertConnectionAuthority(authority)
       const parsed = upstreamOAuthCancelSchema.safeParse(input)
+
       if (!parsed.success) {
         throw callbackFailed()
       }
+
       return coordinator.run(() => {
         assertConnectionAuthority(authority)
         selected(authority, parsed.data.id)
@@ -1344,14 +1443,17 @@ export function createUpstreamOAuthService(
             ),
           )
           .run()
+
         return { cancelled: true as const }
       })
     },
     disconnect(authority: ConnectionAuthority, input: unknown) {
       const parsed = upstreamOAuthStartSchema.safeParse(input)
+
       if (!parsed.success) {
         throw oauthInput()
       }
+
       return coordinator.run(() => {
         assertConnectionAuthority(authority)
         const saved = selected(authority, parsed.data.id, parsed.data.revision)
@@ -1383,6 +1485,7 @@ export function createUpstreamOAuthService(
             .where(eq(connectionTool.connectionId, saved.id))
             .run()
         })
+
         return {
           disconnected: true as const,
           remoteRevocation: 'not-requested' as const,

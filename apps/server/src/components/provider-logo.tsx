@@ -47,6 +47,7 @@ export function ProviderLogo({
     : /memor/i.test(name ?? '')
       ? 'database'
       : 'plug'
+
   return (
     <span
       aria-hidden="true"

@@ -64,6 +64,7 @@ export function ClientWorkspaceAccess({
           {access.workspaces.map(({ id: workspaceId, name, kind, enabled }) => {
             const controlId = `${id}-${workspaceId}`
             const kindLabel = kind === 'personal' ? 'Personal' : 'Shared'
+
             return (
               <li key={workspaceId} className="flex items-center gap-2">
                 <Checkbox

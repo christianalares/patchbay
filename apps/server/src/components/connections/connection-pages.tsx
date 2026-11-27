@@ -24,12 +24,15 @@ export function ConnectionEditPage({
   operationKey?: string
 }) {
   const query = useQuery(queryOptions.connections.inspect(id))
+
   if (query.error && !query.data) {
     return <p role="alert">{query.error.message}</p>
   }
+
   if (!query.data) {
     return <p role="status">Loading Connection…</p>
   }
+
   return (
     <>
       {query.error && (
@@ -57,15 +60,19 @@ function ConnectionEditSnapshot({
   // Keep the revision that the Owner opened. A background refresh must not
   // silently authorize a stale draft against newer settings.
   const [connection] = useState(initial)
+
   if (connection.adapter === 'slack-browser' && view !== 'settings') {
     return <SlackBrowserSetup connection={connection} />
   }
+
   if (view === 'import') {
     return <OpenapiImporter connection={connection} />
   }
+
   if (view === 'security') {
     return <OpenapiSecurityEditor connection={connection} operationKey={operationKey} />
   }
+
   return (
     <ConnectionEditor
       connection={connection}
@@ -86,12 +93,15 @@ export function ConnectionAuthentication({
 }) {
   const query = useQuery(queryOptions.connections.inspect(id))
   const connection = query.data
+
   if (query.error && !query.data) {
     return <p role="alert">{query.error.message}</p>
   }
+
   if (!connection) {
     return <p role="status">Loading authentication…</p>
   }
+
   if (connection.credential.type === 'oauth') {
     return (
       <UpstreamOAuthManager
@@ -101,9 +111,11 @@ export function ConnectionAuthentication({
       />
     )
   }
+
   if (connection.adapter === 'slack-browser') {
     return <SlackBrowserSetup connection={connection} />
   }
+
   return (
     <PageContent>
       <PageHeader>

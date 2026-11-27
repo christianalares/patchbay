@@ -33,6 +33,7 @@ export function ConnectionTools({ connection }: { connection: Connection }) {
     }
   })
   const matches = groups.reduce((count, group) => count + group.tools.length, 0)
+
   return (
     <section className="space-y-5" aria-label="Available tools">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -151,6 +152,7 @@ export function ConnectionTools({ connection }: { connection: Connection }) {
 
 export function CredentialSummary({ connection }: { connection: Connection }) {
   const credentials = credentialInventory(connection)
+
   return (
     <section className="space-y-4" aria-label="Credential routing">
       <div className="flex flex-wrap items-center justify-between gap-3">

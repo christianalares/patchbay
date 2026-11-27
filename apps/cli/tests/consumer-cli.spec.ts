@@ -66,6 +66,7 @@ async function enroll(
   await expect(page.getByRole('heading', { name: 'Client authorized' })).toBeVisible()
   const result = await command.result()
   expect(result.code, result.stderr).toBe(expectedCode)
+
   return {
     directory,
     result,
@@ -151,6 +152,7 @@ async function connectedGroup(
     },
   )
   expect(grant.status).toBe(200)
+
   return { app, upstream, group, connection }
 }
 
@@ -1018,7 +1020,7 @@ test('an OS profile write-limit failure is actionable and leaves no temporary co
   try {
     const app = await consumerInstallation(installation, gateway.origin)
     const group = await app.group('Interrupted storage')
-    gateway.controls.registrationClientId = 'bounded-fixture-client-' + 'x'.repeat(1500)
+    gateway.controls.registrationClientId = `bounded-fixture-client-${'x'.repeat(1500)}`
     const directory = join(installation.directory, 'write-fault')
     const result = await installation
       .launch(

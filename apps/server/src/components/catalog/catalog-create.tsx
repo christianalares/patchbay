@@ -61,9 +61,11 @@ export function CatalogCreate({
     start.isPending ||
     (slackWebApi && slackAppQuery.data === undefined)
   const denied = scope && [preview.error, create.error, start.error].find(workspaceAccessDenied)
+
   if (denied) {
     return <p role="alert">{denied.message}</p>
   }
+
   return (
     <PageContent>
       <PageHeader>
@@ -114,11 +116,13 @@ export function CatalogCreate({
           aria-label="Before connecting"
         >
           <h2 className="font-medium">Before connecting</h2>
-          {setup.prerequisites.map((text) => (
-            <p key={text} className="text-muted-foreground">
-              {text}
-            </p>
-          ))}
+          {setup.prerequisites.map((text) => {
+            return (
+              <p key={text} className="text-muted-foreground">
+                {text}
+              </p>
+            )
+          })}
         </aside>
       )}
       {simple && provider.origin === 'bundled' && provider.providerId === 'slack' && (
@@ -301,8 +305,10 @@ export function CatalogCreate({
                             },
                           },
                         )
+
                         return
                       }
+
                       void navigate(
                         authentication === 'oauth-code'
                           ? routes.authentication(connection.id)

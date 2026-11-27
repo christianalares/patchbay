@@ -34,6 +34,7 @@ export function effectiveClassification(
     tool.available &&
     tool.classificationFingerprint === tool.fingerprint &&
     tool.classificationObservationRevision === tool.observationRevision
+
   return {
     value: current ? tool.ownerClassification : 'unknown',
     provenance: current ? reviewer : 'unreviewed',
@@ -67,18 +68,23 @@ export function effectiveToolPolicy(
   if (!tool.available || !tool.definition) {
     return { allowed: false, reason: 'unavailable' }
   }
+
   if (policy?.blocked) {
     return { allowed: false, reason: 'blocked' }
   }
+
   if (mode === 'all') {
     return { allowed: true, reason: 'all-tools' }
   }
+
   if (mode === 'selected' && hasCurrentSelection(tool, policy)) {
     return { allowed: true, reason: 'selected' }
   }
+
   if (mode === 'read-only' && effectiveClassification(tool).value === 'read-only') {
     return { allowed: true, reason: 'owner-read-only' }
   }
+
   return {
     allowed: false,
     reason: mode === 'selected' ? 'not-selected' : 'not-read-only',

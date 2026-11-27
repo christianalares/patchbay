@@ -113,7 +113,9 @@ export function WorkspaceInvitationForm({
                 if (value.length > 0 && !connectionsQuery.data) {
                   return 'Retry loading Connections to review your configured grants.'
                 }
+
                 const parsed = validator.shape.grants.safeParse(submittedGrants(value))
+
                 return parsed.success ? undefined : parsed.error.issues[0]?.message
               },
             }}
@@ -121,6 +123,7 @@ export function WorkspaceInvitationForm({
             {(field) => {
               const grantsError = field.state.meta.errors[0]
               const grantsId = `${id}-grants`
+
               return (
                 <FieldSet aria-describedby={grantsError ? `${grantsId}-error` : undefined}>
                   <FieldLegend>Initial Connection Grants</FieldLegend>

@@ -247,75 +247,91 @@ and erases locally; an outage reports unconfirmed remote revocation. After a
 crashed process, inspect its private .PROFILE.lock file before removing that
 lock; an uncertain refresh requires consumer logout/login, never token replay.
 `)
+
     return
   }
 
   if (command === 'service') {
     await serviceCommand(args)
+
     return
   }
 
   if (command === 'backup') {
     await backupCommand(args)
+
     return
   }
 
   if (command === 'slack') {
     await slackCommand(args)
+
     return
   }
 
   if (command === 'activity') {
     await activityCommand(args)
+
     return
   }
 
   if (command === 'consumer') {
     await consumerCommand(args)
+
     return
   }
 
   if (command === 'tool-policy') {
     await toolPolicyCommand(args)
+
     return
   }
 
   if (command === 'oauth-client') {
     await oauthClientCommand(args)
+
     return
   }
 
   if (command === 'credential') {
     await credentialCommand(args)
+
     return
   }
+
   if (command === 'access-group') {
     await accessGroupCommand(args)
+
     return
   }
 
   if (command === 'auth') {
     await authCommand(args)
+
     return
   }
 
   if (command === 'catalog') {
     await catalogCommand(args)
+
     return
   }
 
   if (command === 'connection') {
     await connectionCommand(args)
+
     return
   }
 
   if (command === 'operator') {
     await operatorCommand(args)
+
     return
   }
 
   if (command === 'owner') {
     await ownerCommand(args)
+
     return
   }
 
@@ -333,6 +349,7 @@ lock; an uncertain refresh requires consumer logout/login, never token replay.
 
     const [code] = await once(child, 'exit')
     process.exitCode = typeof code === 'number' ? code : 1
+
     return
   }
 
@@ -352,6 +369,7 @@ lock; an uncertain refresh requires consumer logout/login, never token replay.
       }
 
       const body: unknown = await response.json()
+
       return installationStatusSchema.parse(body)
     })
 
@@ -361,12 +379,14 @@ lock; an uncertain refresh requires consumer logout/login, never token replay.
         'Could not read installation status. Start the server and check --url, network reachability, and the server version.',
       )
     }
+
     const setupLabel = status.mode === 'collaborative' ? 'Installation Operator' : 'Owner'
     process.stdout.write(
       values.json
         ? `${JSON.stringify(status)}\n`
         : `Ready\n${setupLabel} setup ${status.setup}\nInstallation: ${status.installationId}\nCreated: ${status.createdAt}\n`,
     )
+
     return
   }
 

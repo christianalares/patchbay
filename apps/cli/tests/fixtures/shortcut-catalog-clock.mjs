@@ -11,7 +11,9 @@ Date.now = () => {
   if (!existsSync(clock)) {
     return issuedAt
   }
+
   const expiry = Number(readFileSync(clock, 'utf8'))
+
   return expired ? expiry : expiry - 1
 }
 
@@ -27,8 +29,10 @@ crypto.createHash = (...args) => {
     ) {
       expired = true
     }
+
     return update(content, encoding)
   }
+
   return hash
 }
 syncBuiltinESMExports()

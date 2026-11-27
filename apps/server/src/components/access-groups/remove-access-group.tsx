@@ -20,6 +20,7 @@ export function RemoveAccessGroup({
 }) {
   const navigate = useNavigate()
   const removeGroupMutation = useMutation(mutationOptions.accessGroups.remove())
+
   return (
     <AlertDialogContent>
       <AlertDialogHeader>

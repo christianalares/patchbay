@@ -21,6 +21,7 @@ export function WorkspaceConnectionRestoreReview({
     connectionAccessDenied(confirmRestoreReviewMutation.error)
       ? undefined
       : query.data
+
   return (
     <section aria-label="Connection recovery" className="space-y-3 rounded-md border p-4">
       <h2 className="font-semibold">Review archived Connection</h2>
@@ -52,17 +53,19 @@ export function WorkspaceConnectionRestoreReview({
               </>
             )}
           </dl>
-          {review.providerBindings.map((binding) => (
-            <dl key={binding.scopeId ?? 'primary'} className="break-all text-sm">
-              <dt className="font-medium">{binding.label} provider identity</dt>
-              {binding.issuer && <dd>Issuer {binding.issuer}</dd>}
-              {binding.resource && <dd>Resource {binding.resource}</dd>}
-              {binding.attestedResource && <dd>Attested resource {binding.attestedResource}</dd>}
-              <dd>
-                {binding.subject ? `Subject ${binding.subject}` : 'Provider subject unavailable'}
-              </dd>
-            </dl>
-          ))}
+          {review.providerBindings.map((binding) => {
+            return (
+              <dl key={binding.scopeId ?? 'primary'} className="break-all text-sm">
+                <dt className="font-medium">{binding.label} provider identity</dt>
+                {binding.issuer && <dd>Issuer {binding.issuer}</dd>}
+                {binding.resource && <dd>Resource {binding.resource}</dd>}
+                {binding.attestedResource && <dd>Attested resource {binding.attestedResource}</dd>}
+                <dd>
+                  {binding.subject ? `Subject ${binding.subject}` : 'Provider subject unavailable'}
+                </dd>
+              </dl>
+            )
+          })}
           <p className="text-sm">{review.coupling}</p>
           {review.oauthSetup && (
             <details className="text-sm">

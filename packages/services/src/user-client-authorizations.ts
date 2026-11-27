@@ -45,6 +45,7 @@ export function userClientSelectsWorkspace(
   if (!workspaceId) {
     return false
   }
+
   const selection = db
     .select({ enabled: userClientWorkspaceAccess.enabled })
     .from(userClientWorkspaceAccess)
@@ -55,6 +56,7 @@ export function userClientSelectsWorkspace(
       ),
     )
     .get()
+
   return selection?.enabled ?? includedByDefault(authorization, workspaceId)
 }
 
@@ -88,6 +90,7 @@ export function createUserClientAuthorizations(
       if (!issuer) {
         throw new OperationError('CONSUMER_UNAVAILABLE', 'Configure the consumer issuer first.')
       }
+
       return `user:${issuer}:${epoch}`
     },
     { assertWritable },
@@ -100,6 +103,7 @@ export function createUserClientAuthorizations(
   function availableAccount(accountId: string) {
     persistence.assertOutsideOtherTransaction()
     const prefix = `user:${epoch}:`
+
     return (
       accountId.startsWith(prefix) && !!githubPersonalWorkspace(db, accountId.slice(prefix.length))
     )
@@ -116,6 +120,7 @@ export function createUserClientAuthorizations(
   function binding(id: string) {
     persistence.assertOutsideOtherTransaction()
     const saved = lookup(id)
+
     if (
       !saved ||
       saved.resource !== resource ||
@@ -124,7 +129,9 @@ export function createUserClientAuthorizations(
     ) {
       return undefined
     }
+
     const workspace = githubPersonalWorkspace(db, saved.userId)
+
     return workspace ? { ...saved, workspaceId: workspace.id } : undefined
   }
 
@@ -149,6 +156,7 @@ export function createUserClientAuthorizations(
       .where(eq(userClientWorkspaceAccess.authorizationId, active.id))
       .all()
     const selected = new Map(selections.map(({ workspaceId, enabled }) => [workspaceId, enabled]))
+
     return {
       autoIncludeSharedWorkspaces: active.autoIncludeSharedWorkspaces,
       workspaces: workspaces.map(({ id, name, kind }) => {
@@ -166,6 +174,7 @@ export function createUserClientAuthorizations(
     if (enabled === active.autoIncludeSharedWorkspaces) {
       return
     }
+
     db.transaction(() => {
       // Freeze the current selection before changing the default for new joins.
       for (const { id } of listSharedWorkspaces(db, active.userId)) {
@@ -219,6 +228,7 @@ export function createUserClientAuthorizations(
           'The installation has one canonical consumer issuer.',
         )
       }
+
       issuer = value
       resource = `${new URL(value).origin}/mcp`
     },
@@ -236,6 +246,7 @@ export function createUserClientAuthorizations(
     createAuthorization({ sessionId, ...consent }: ClientConsent) {
       assertWritable()
       persistence.assertActiveSession(consent.userId, sessionId)
+
       if (
         consent.resource !== resource ||
         !githubPersonalWorkspace(db, consent.userId) ||
@@ -243,6 +254,7 @@ export function createUserClientAuthorizations(
       ) {
         throw new OperationError('INVALID_ENROLLMENT', 'Start client authorization again.')
       }
+
       const createdAt = Date.now()
       db.insert(userClientAuthorization)
         .values({
@@ -257,15 +269,18 @@ export function createUserClientAuthorizations(
       authority.assert()
       const { userId, personalId } = authority
       const { id } = workspaceIdSchema.parse(input)
+
       if (id !== personalId) {
         throw new OperationError(
           'UNAUTHORIZED',
           'Your GitHub session changed. Sign in again to see your Clients.',
         )
       }
+
       if (!resource) {
         throw new OperationError('CONSUMER_UNAVAILABLE', 'Configure the consumer issuer first.')
       }
+
       const workspaces = [
         {
           id: personalId,
@@ -276,6 +291,7 @@ export function createUserClientAuthorizations(
           return { id, name, kind: 'shared' as const }
         }),
       ]
+
       return {
         resource,
         items: db
@@ -291,6 +307,7 @@ export function createUserClientAuthorizations(
           .all()
           .map((saved) => {
             const active = binding(saved.id)
+
             return {
               id: saved.id,
               label: saved.label,
@@ -306,21 +323,28 @@ export function createUserClientAuthorizations(
         authority.assert()
         const change = clientWorkspaceAccessSchema.parse(input)
         const { authorizationId, personalId, enabled } = change
+
         if (personalId !== authority.personalId) {
           throw new OperationError(
             'UNAUTHORIZED',
             'Your GitHub session changed. Sign in again to manage your Clients.',
           )
         }
+
         const active = binding(authorizationId)
+
         if (active?.userId !== authority.userId) {
           throw clientAuthorizationUnavailable()
         }
+
         assertWritable()
+
         if (change.kind === 'automatic') {
           setAutomaticInclusion(active, enabled)
+
           return { saved: true }
         }
+
         const { workspaceId } = change
         requireWorkspaceAccess(db, workspaceId, authority.userId, 'read')
         db.insert(userClientWorkspaceAccess)
@@ -333,6 +357,7 @@ export function createUserClientAuthorizations(
             set: { enabled },
           })
           .run()
+
         return { saved: true }
       })
     },
@@ -340,10 +365,13 @@ export function createUserClientAuthorizations(
       return consumer.coordinator.run(() => {
         authority.assert()
         const { authorizationId } = personalClientRevokeSchema.parse(input)
+
         if (lookup(authorizationId)?.userId !== authority.userId) {
           throw clientAuthorizationUnavailable()
         }
+
         revoke(authorizationId)
+
         return { revoked: true }
       })
     },

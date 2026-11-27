@@ -49,6 +49,7 @@ function Activity() {
         .toLowerCase()
         .includes(search.trim().toLowerCase())
     }) ?? []
+
   return (
     <main className="min-w-0">
       <PageHeading

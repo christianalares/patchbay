@@ -12,6 +12,7 @@ async function guidanceInstallation(installation: Parameters<typeof consumerInst
     '--dev-upstream-oauth',
   ])
   await server.ready()
+
   return { ...runtime, server }
 }
 async function createConnection(
@@ -34,6 +35,7 @@ async function createConnection(
     }),
   })
   expect(response.status).toBe(200)
+
   return response.json()
 }
 function draft(upstream: Awaited<ReturnType<typeof upstreamOAuthFixture>>) {
@@ -43,6 +45,7 @@ function draft(upstream: Awaited<ReturnType<typeof upstreamOAuthFixture>>) {
     authorizationParameters: _parameters,
     ...setup
   } = upstream.setup()
+
   return {
     ...setup,
     guidance: {
@@ -357,6 +360,7 @@ async function configureApp(
     },
   )
   expect(response.status).toBe(200)
+
   return response.json()
 }
 async function authorizeApp(
@@ -386,6 +390,7 @@ async function authorizeApp(
     headers: boundHeaders,
     body: JSON.stringify({ query: callback.search }),
   })
+
   return { completed, started, boundHeaders }
 }
 async function applyApp(
@@ -416,6 +421,7 @@ async function applyApp(
     },
   )
   expect(applied.status).toBe(200)
+
   return applied.json()
 }
 async function consumerCall(resource: string, token: string, args: unknown) {
@@ -436,6 +442,7 @@ async function consumerCall(resource: string, token: string, args: unknown) {
   })
   expect(response.status).toBe(200)
   const text = await response.text()
+
   return JSON.parse(
     response.headers.get('content-type')?.includes('text/event-stream')
       ? text
@@ -479,6 +486,7 @@ test('applied public guidance stays pinned through failed replacement and anothe
         { headers: runtime.headers },
       )
       expect(response.status).toBe(200)
+
       return response.json()
     }
     const original = await readGuide()
@@ -1017,6 +1025,7 @@ test('remaining actions respect saved pending and connected registration state w
         headers: runtime.headers,
       })
       expect(response.status).toBe(200)
+
       return response.json()
     }
     const saved = await read()

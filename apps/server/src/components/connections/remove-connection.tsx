@@ -33,6 +33,7 @@ export function RemoveConnection({
     if (!personalId || !workspaceId) {
       return
     }
+
     const inspection = cache.find({
       ...queryOptions.connections.inspect(connectionId, {
         personalId,
@@ -40,10 +41,13 @@ export function RemoveConnection({
       }),
       exact: true,
     })
+
     if (!inspection || connectionAccessDenied(inspection.state.error)) {
       alerts.popModal('removeConnection')
+
       return
     }
+
     const unsubscribe = cache.subscribe((event) => {
       if (
         event.query === inspection &&
@@ -53,10 +57,12 @@ export function RemoveConnection({
         alerts.popModal('removeConnection')
       }
     })
+
     return unsubscribe
   }, [cache, connectionId, personalId, workspaceId])
   const routes = useConnectionRoutes(scope?.workspaceId)
   const removeConnectionMutation = useMutation(mutationOptions.connections.remove(scope))
+
   return (
     <AlertDialogContent>
       <AlertDialogHeader>

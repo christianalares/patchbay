@@ -24,10 +24,13 @@ export function createPublicBot(
   const listener = getRequestListener(
     async (request, { incoming }) => {
       const result = await resource(request, undefined, incoming.socket.remoteAddress, incoming.url)
+
       if (!result) {
         return new Response(null, { status: 404 })
       }
+
       result.headers.set('Cache-Control', 'private, no-store')
+
       return result
     },
     {
@@ -44,20 +47,27 @@ export function createPublicBot(
     // Reject alternate raw targets before constructing a URL or reading a body.
     if (request.url !== '/mcp') {
       response.writeHead(404, { 'Cache-Control': 'no-store' }).end()
+
       return
     }
+
     if (hasInvalidHeaders(request.rawHeaders, host)) {
       response.writeHead(403, { 'Cache-Control': 'no-store' }).end()
+
       return
     }
+
     if (!isReady()) {
       response.writeHead(503, { 'Cache-Control': 'no-store' }).end()
+
       return
     }
+
     return listener(request, response)
   })
   // Keep every field the parser accepts within the byte limit for the raw guard.
   server.maxHeadersCount = 0
+
   return server
 }
 
@@ -70,6 +80,7 @@ function hasInvalidHeaders(rawHeaders: readonly string[], host: string) {
       if (rawHeaders[index + 1] !== host) {
         return true
       }
+
       hosts++
     } else if (name === 'authorization') {
       authorizations++
@@ -85,5 +96,6 @@ function hasInvalidHeaders(rawHeaders: readonly string[], host: string) {
       return true
     }
   }
+
   return hosts !== 1 || authorizations > 1
 }

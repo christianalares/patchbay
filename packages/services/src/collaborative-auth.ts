@@ -85,27 +85,35 @@ export function createCollaborativeAuthentication(
     const state = await getOAuthState()
     const continuation = state?.serverContext?.operatorSetup
     const invitationId = state?.serverContext?.workspaceInvitation
+
     if (!requestFlow || !tokens.accessToken) {
       return null
     }
+
     if (continuation !== undefined) {
       const checked = callbackSetup(requestFlow.browser, continuation)
+
       if (!checked) {
         return null
       }
+
       requestFlow.callbackContinuation = checked
     }
 
     const identity = await readGitHubIdentity(tokens.accessToken)
+
     if (!identity) {
       return null
     }
+
     if (typeof invitationId === 'string') {
       // Better Auth validates the signed browser state cookie before this hook.
       const match = await invitations.match(invitationId, identity)
+
       if (!match) {
         return null
       }
+
       requestFlow.invitationMatch = match
     }
 
@@ -127,6 +135,7 @@ export function createCollaborativeAuthentication(
     })
     // Returning Users keep their saved address. Invitation verification uses the current GitHub response above.
     const email = registered?.email ?? identity.verifiedPrimary
+
     if (!email) {
       return null
     }
@@ -222,6 +231,7 @@ export function createCollaborativeAuthentication(
             } else {
               valid = setup.allowsPublicSignup()
             }
+
             if (!requestFlow || !user.emailVerified || !valid) {
               throw new APIError('FORBIDDEN', { code: 'SIGNUP_CLOSED' })
             }
@@ -233,6 +243,7 @@ export function createCollaborativeAuthentication(
           before: async (account) => {
             // This hook runs in the same adapter transaction as OAuth registration.
             db.insert(workspace).values({ id: randomUUID(), personalOwnerId: account.userId }).run()
+
             return {
               data: {
                 accessToken: null,
@@ -250,12 +261,14 @@ export function createCollaborativeAuthentication(
           before: async () => {
             const requestFlow = flow.getStore()
             const continuation = requestFlow?.callbackContinuation
+
             if (
               !requestFlow ||
               (continuation && !callbackSetup(requestFlow.browser, continuation))
             ) {
               return false
             }
+
             return { data: { setupContinuationId: continuation ?? null } }
           },
           after: async (session) => {
@@ -282,23 +295,29 @@ export function createCollaborativeAuthentication(
 
   async function requireSession(headers: Headers) {
     const proof = await browserSession(headers)
+
     if (!proof) {
       throw new OperationError('UNAUTHORIZED', 'Sign in with GitHub to continue.')
     }
+
     return proof
   }
 
   async function clientSession(headers: Headers) {
     const proof = await browserSession(headers)
+
     if (!proof) {
       return null
     }
+
     const personal = await persistence.serialize(() => {
       return githubPersonalWorkspace(db, proof.user.id)
     })
+
     if (!personal) {
       return null
     }
+
     return {
       userId: proof.user.id,
       sessionId: proof.session.id,
@@ -314,15 +333,18 @@ export function createCollaborativeAuthentication(
   ): Promise<WorkspaceConnectionAuthority> {
     const proof = await requireSession(headers)
     const parsed = workspaceIdSchema.safeParse({ id })
+
     if (!parsed.success) {
       throw new OperationError('WORKSPACE_UNAVAILABLE', 'Workspace not found.')
     }
+
     const workspaceId = parsed.data.id
     const userId = proof.user.id
     const sessionId = proof.session.id
     const memberId = await persistence.serialize(() => {
       return requireWorkspaceAccess(db, workspaceId, userId, 'read')
     })
+
     return {
       workspaceId,
       userId,
@@ -330,13 +352,16 @@ export function createCollaborativeAuthentication(
       epoch: authorityEpoch,
       assertWorkspace(access) {
         persistence.assertActiveSession(userId, sessionId)
+
         if (
           expectedPersonalId !== undefined &&
           findPersonalWorkspace(db, userId)?.id !== expectedPersonalId
         ) {
           throw new OperationError('WORKSPACE_UNAVAILABLE', 'Workspace not found.')
         }
+
         const currentMemberId = requireWorkspaceAccess(db, workspaceId, userId, access)
+
         if (currentMemberId !== memberId) {
           throw new OperationError(
             'WORKSPACE_UNAVAILABLE',
@@ -351,6 +376,7 @@ export function createCollaborativeAuthentication(
     return createCollaborativeWorkspaces(db, persistence, {
       async requireUser() {
         const proof = await requireSession(headers)
+
         return proof.user.id
       },
       createOrganization(name, slug) {
@@ -395,6 +421,7 @@ export function createCollaborativeAuthentication(
 
   async function currentWorkspace(headers: Headers) {
     const proof = await session(headers)
+
     if (!proof) {
       return null
     }
@@ -402,6 +429,7 @@ export function createCollaborativeAuthentication(
     const personal = await persistence.serialize(() => {
       return findPersonalWorkspace(db, proof.user.id)
     })
+
     if (!personal) {
       return null
     }
@@ -427,6 +455,7 @@ export function createCollaborativeAuthentication(
       callback = consumerInteractionPath(start.interactionId)
       error = callback
     }
+
     return flow.run({ start }, () => {
       return auth.api.signInSocial({
         headers: authHeaders(headers),
@@ -446,15 +475,19 @@ export function createCollaborativeAuthentication(
     clientSession,
     async clientAuthority(headers: Headers): Promise<UserClientAuthority> {
       const user = await clientSession(headers)
+
       if (!user) {
         throw new OperationError('UNAUTHORIZED', 'Sign in with GitHub to continue.')
       }
+
       const { userId, personalId, sessionId } = user
+
       return {
         userId,
         personalId,
         assert() {
           persistence.assertActiveSession(userId, sessionId)
+
           if (githubPersonalWorkspace(db, userId)?.id !== personalId) {
             throw new OperationError('UNAUTHORIZED', 'Sign in with GitHub to continue.')
           }
@@ -476,35 +509,42 @@ export function createCollaborativeAuthentication(
       },
       async startSignIn(input: unknown, headers: Headers) {
         const invitationId = await invitations.begin(input)
+
         return startGithub(headers, { kind: 'invitation', invitationId })
       },
     },
     configurePublicSignup(input: unknown, headers: Headers) {
       return persistence.transaction(async () => {
         const proof = headers.has('authorization') ? null : await session(headers)
+
         if (!proof) {
           throw new OperationError('UNAUTHORIZED', 'Sign in with GitHub to continue.')
         }
+
         if (setup.currentOperator()?.userId !== proof.user.id) {
           throw new OperationError(
             'FORBIDDEN',
             'Only the Installation Operator can change public signup.',
           )
         }
+
         return setup.configurePublicSignup(input)
       })
     },
     async readConfirmation(purpose: OperatorProofPurpose, headers: Headers) {
       const proof = await session(headers)
+
       if (!proof) {
         return null
       }
+
       const githubAccountId = setup.pendingAccount(
         purpose,
         setupBrowser(headers),
         proof.session.id,
         proof.user.id,
       )
+
       return githubAccountId
         ? operatorConfirmationSchema.parse({
             email: proof.user.email,
@@ -515,9 +555,11 @@ export function createCollaborativeAuthentication(
     },
     async confirm(purpose: OperatorProofPurpose, input: unknown, headers: Headers) {
       const proof = await session(headers)
+
       if (!proof) {
         throw new OperationError('UNAUTHORIZED', 'Sign in with GitHub to continue.')
       }
+
       await persistence.serialize(() => {
         return setup.confirm(purpose, input, setupBrowser(headers), proof.session.id, proof.user.id)
       })
@@ -536,6 +578,7 @@ export function createCollaborativeAuthentication(
         id: continuation.id,
         purpose,
       })
+
       return { response, browser: continuation.browser }
     },
     startLogin(headers: Headers) {
@@ -550,6 +593,7 @@ export function createCollaborativeAuthentication(
         headers: authHeaders(request.headers),
       })
       const browser = setupBrowser(request.headers)
+
       return flow.run({ browser }, () => auth.handler(callback))
     },
     logout(headers: Headers) {
@@ -569,6 +613,7 @@ function authHeaders(headers: Headers) {
       sanitized.set(name, value)
     }
   }
+
   return sanitized
 }
 

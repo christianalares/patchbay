@@ -24,11 +24,12 @@ export function BotDetails({ botId, scope }: { botId: string; scope: ConnectionW
   const issueMutation = useMutation(mutationOptions.bots.issue(scope, beginDelivery))
   const rotateMutation = useMutation(mutationOptions.bots.rotate(scope, beginDelivery))
   const mutationError = issueMutation.error ?? rotateMutation.error
-  const unavailable = [botQuery.error, mutationError].some(
-    (error) =>
+  const unavailable = [botQuery.error, mutationError].some((error) => {
+    return (
       workspaceAccessDenied(error) ||
-      (error instanceof RequestResultError && error.code === 'BOT_UNAVAILABLE'),
-  )
+      (error instanceof RequestResultError && error.code === 'BOT_UNAVAILABLE')
+    )
+  })
   const revoked =
     revealed &&
     botQuery.data?.tokens.some((token) => token.id === revealed.tokenId && token.revokedAt !== null)
@@ -43,6 +44,7 @@ export function BotDetails({ botId, scope }: { botId: string; scope: ConnectionW
   if (botQuery.isPending) {
     return <p role="status">Loading Bot…</p>
   }
+
   if (!botQuery.data || unavailable) {
     return (
       <QueryError
@@ -51,7 +53,9 @@ export function BotDetails({ botId, scope }: { botId: string; scope: ConnectionW
       />
     )
   }
+
   const bot = botQuery.data
+
   return (
     <main className="space-y-5">
       <Link
@@ -110,48 +114,50 @@ export function BotDetails({ botId, scope }: { botId: string; scope: ConnectionW
           )}
           {bot.tokens.length ? (
             <ul className="divide-y rounded-md border">
-              {bot.tokens.map((token) => (
-                <li
-                  key={token.id}
-                  className="flex flex-wrap items-center justify-between gap-2 p-3 text-sm"
-                >
-                  <span className="font-medium">{token.name}</span>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <TokenExpiry token={token} />
-                    {token.revokedAt === null && (
-                      <>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          disabled={
-                            issueMutation.isPending || rotation !== undefined || awaitingReveal
-                          }
-                          onClick={() => {
-                            rotateMutation.reset()
-                            setRotation(token)
-                          }}
-                        >
-                          Rotate token
-                        </Button>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          disabled={issueMutation.isPending || rotation !== undefined}
-                          onClick={() => {
-                            alerts.pushModal('revokeBotToken', {
-                              scope,
-                              botId,
-                              token,
-                            })
-                          }}
-                        >
-                          Revoke token
-                        </Button>
-                      </>
-                    )}
-                  </div>
-                </li>
-              ))}
+              {bot.tokens.map((token) => {
+                return (
+                  <li
+                    key={token.id}
+                    className="flex flex-wrap items-center justify-between gap-2 p-3 text-sm"
+                  >
+                    <span className="font-medium">{token.name}</span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <TokenExpiry token={token} />
+                      {token.revokedAt === null && (
+                        <>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={
+                              issueMutation.isPending || rotation !== undefined || awaitingReveal
+                            }
+                            onClick={() => {
+                              rotateMutation.reset()
+                              setRotation(token)
+                            }}
+                          >
+                            Rotate token
+                          </Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={issueMutation.isPending || rotation !== undefined}
+                            onClick={() => {
+                              alerts.pushModal('revokeBotToken', {
+                                scope,
+                                botId,
+                                token,
+                              })
+                            }}
+                          >
+                            Revoke token
+                          </Button>
+                        </>
+                      )}
+                    </div>
+                  </li>
+                )
+              })}
             </ul>
           ) : (
             <p className="text-sm text-muted-foreground">No tokens yet.</p>
@@ -229,10 +235,13 @@ function TokenExpiry({ token }: { token: BotToken }) {
   if (token.revokedAt !== null) {
     return <span className="text-muted-foreground">Revoked</span>
   }
+
   if (token.expiresAt === null) {
     return <span className="text-muted-foreground">Never expires</span>
   }
+
   const expiry = new Date(token.expiresAt).toISOString()
+
   return (
     <span className="text-muted-foreground">
       Expires{' '}

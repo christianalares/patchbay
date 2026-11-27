@@ -69,10 +69,13 @@ export async function createTlsProxy(
   proxy.listen(0, '127.0.0.1')
   await once(proxy, 'listening')
   const address = proxy.address()
+
   if (!address || typeof address === 'string') {
     throw new Error('Expected a TLS proxy address')
   }
+
   const origin = `https://${hostname}:${address.port}`
+
   return {
     observations,
     origin,

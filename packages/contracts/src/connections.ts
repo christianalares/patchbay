@@ -111,6 +111,7 @@ function formCredential(
       }
     : {}
   const teamControl = teamCredentialControlInput(input.teamResource)
+
   if (input.credentialType === 'bearer') {
     return {
       type: 'bearer',
@@ -163,6 +164,7 @@ export const connectionFormSchema = connectionFormInputSchema
       teamResource: _teamResource,
       ...settings
     } = input
+
     return {
       ...settings,
       credential: formCredential(input),
@@ -224,6 +226,7 @@ export const connectionScopeTokenFormSchema = teamCredentialResourceFormSchema
 
 export function teamCredentialControlInput(resource?: string) {
   const value = resource?.trim()
+
   return value ? { teamControl: { resource: value, independent: true as const } } : {}
 }
 export const connectionConsolidateFormSchema = connectionScopeFormSchema

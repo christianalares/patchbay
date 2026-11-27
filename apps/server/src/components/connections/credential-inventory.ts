@@ -39,9 +39,11 @@ export function credentialInventory(connection: Connection) {
 
 export function toolTitle(name: string) {
   const operation = name.match(/^\["openapi","(GET|POST|PUT|PATCH|DELETE|OPTIONS|HEAD)","(.+)"\]$/)
+
   if (operation?.[1] && operation[2]) {
     return `${operation[1]} ${operation[2]}`
   }
+
   return name
     .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
     .replace(/[_-]+/g, ' ')

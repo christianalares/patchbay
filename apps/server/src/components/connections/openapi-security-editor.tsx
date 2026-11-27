@@ -14,6 +14,7 @@ export function OpenapiSecurityEditor({
 }) {
   const navigate = useNavigate()
   const editMutation = useMutation(mutationOptions.connections.edit())
+
   return (
     <PageContent>
       <PageHeader>

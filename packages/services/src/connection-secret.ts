@@ -38,12 +38,14 @@ export function connectionSecretStore(key: Buffer, installationId: string) {
       ]),
     )
   }
+
   return {
     encrypt(binding: Binding, secret: string) {
       const nonce = randomBytes(12)
       const cipher = createCipheriv('aes-256-gcm', encryptionKey, nonce)
       cipher.setAAD(aad(binding))
       const ciphertext = Buffer.concat([cipher.update(secret, 'utf8'), cipher.final()])
+
       return JSON.stringify([
         nonce.toString('base64'),
         ciphertext.toString('base64'),
@@ -53,6 +55,7 @@ export function connectionSecretStore(key: Buffer, installationId: string) {
     async decrypt(binding: Binding, encrypted: string) {
       const [error, secret] = await tryCatch(() => {
         const parts: unknown = JSON.parse(encrypted)
+
         if (
           !Array.isArray(parts) ||
           parts.length !== 3 ||
@@ -74,6 +77,7 @@ export function connectionSecretStore(key: Buffer, installationId: string) {
         const decipher = createDecipheriv('aes-256-gcm', encryptionKey, nonce)
         decipher.setAAD(aad(binding))
         decipher.setAuthTag(tag)
+
         return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf8')
       })
 

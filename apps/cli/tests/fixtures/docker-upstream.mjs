@@ -7,18 +7,24 @@ createServer(async (request, response) => {
   if (request.url === '/evidence') {
     response.setHeader('Content-Type', 'application/json')
     response.end(JSON.stringify({ invocations, rejectedCredentials }))
+
     return
   }
+
   if (request.url === '/hold') {
     hold = true
     response.end()
+
     return
   }
+
   if (request.headers.authorization !== 'Bearer docker-account-secret-canary') {
     rejectedCredentials++
     response.writeHead(401).end()
+
     return
   }
+
   let body = ''
   for await (const chunk of request) {
     body += chunk
@@ -33,9 +39,11 @@ createServer(async (request, response) => {
     }
   } else if (message.method === 'tools/call') {
     invocations++
+
     if (hold) {
       return
     }
+
     result = {
       resultType: 'complete',
       content: [{ type: 'text', text: 'Docker selected account' }],

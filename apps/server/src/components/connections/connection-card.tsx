@@ -17,6 +17,7 @@ export function needsAttention(connection: Connection) {
 
 export function BuiltInConnectionCard() {
   const { name, shortcutList, shortcutGet } = builtInPatchbayConnection
+
   return (
     <Card className="gap-0 border py-0 shadow-none ring-0">
       <CardHeader className="flex items-start gap-4 p-5">
@@ -49,6 +50,7 @@ export function ConnectionCard({ connection }: { connection: Connection }) {
   const savedCredentials =
     Number(connection.credential.configured) + connection.credentialScopes.length
   const attention = needsAttention(connection)
+
   return (
     <Link
       aria-label={`Inspect ${connection.name}`}

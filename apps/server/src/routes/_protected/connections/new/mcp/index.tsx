@@ -9,5 +9,6 @@ export const Route = createFileRoute('/_protected/connections/new/mcp/')({
 
 function Screen() {
   const { advanced } = Route.useSearch()
+
   return <ConnectionMcpSetup advanced={advanced ?? false} />
 }

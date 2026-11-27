@@ -44,18 +44,22 @@ export async function invokeOpenapiTool(
   const headers = new Headers()
   for (const parameter of mapping.parameters) {
     const location = args[parameter.in === 'header' ? 'headers' : parameter.in]
+
     if (!object(location) || !Object.hasOwn(location, parameter.name)) {
       continue
     }
+
     const value = location[parameter.name]
     if (parameter.in === 'path') {
       const [error] = await tryCatch(() => assertOpenapiPathValue(String(value)))
+
       if (error) {
         throw new OperationError(
           'INPUT_INVALID',
           'Path values must be safe single segments without separators, dot segments, controls or malformed encoding.',
         )
       }
+
       path = path.replace(`{${parameter.name}}`, component(value))
     } else if (parameter.in === 'query') {
       const values = Array.isArray(value) ? value : [value]
@@ -73,6 +77,7 @@ export async function invokeOpenapiTool(
           'Header parameters cannot contain control characters.',
         )
       }
+
       headers.set(parameter.name, String(value))
     }
   }
@@ -81,12 +86,14 @@ export async function invokeOpenapiTool(
       assertOpenapiPathValue(segment)
     }
   })
+
   if (pathError) {
     throw new OperationError(
       'INPUT_INVALID',
       'The assembled operation path must contain safe single segments.',
     )
   }
+
   const url = new URL(
     `${settings.endpoint.replace(/\/$/, '')}${path}${query.length > 0 ? `?${query.join('&')}` : ''}`,
   )
@@ -118,7 +125,9 @@ export async function invokeOpenapiTool(
       if (used) {
         throw invalid()
       }
+
       used = true
+
       return handoff(start)
     },
     { url, responseProfile: 'openapi' },
@@ -131,6 +140,7 @@ export async function invokeOpenapiTool(
       ...(body === undefined ? {} : { body }),
     })
   })
+
   if (error) {
     throw isOperationError(error)
       ? error
@@ -139,6 +149,7 @@ export async function invokeOpenapiTool(
           'The upstream connection was interrupted. Inspect provider state before retrying.',
         )
   }
+
   const statuses = mapping.responses.filter((item) => item.status === String(response.status))
   const ranges = mapping.responses.filter(
     (item) => item.status === `${Math.floor(response.status / 100)}XX`,
@@ -149,24 +160,31 @@ export async function invokeOpenapiTool(
       : ranges.length > 0
         ? ranges
         : mapping.responses.filter((item) => item.status === 'default')
+
   if (response.status === 204 && candidates.some((item) => item.media === '')) {
     return { content: [] }
   }
+
   const media = response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase()
   const selected = candidates.find((item) => item.media === media)
+
   if (!selected) {
     throw invalid()
   }
+
   const text = await response.text()
   let value: unknown = text
   if (media !== 'text/plain') {
     if (exceedsJsonDepth(text, 32)) {
       throw invalid()
     }
+
     const [parseError, parsed] = await tryCatch((): unknown => JSON.parse(text))
+
     if (parseError) {
       throw invalid()
     }
+
     value = parsed
   }
   await validateToolValue(
@@ -179,6 +197,7 @@ export async function invokeOpenapiTool(
     true,
     signal,
   )
+
   return media === 'text/plain'
     ? { content: [{ type: 'text' as const, text }] }
     : {

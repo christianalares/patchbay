@@ -12,6 +12,7 @@ export const Route = createFileRoute('/_protected/connections/slack-login/')({
 })
 function Screen() {
   const search = Route.useSearch()
+
   return (
     <main>
       <SlackLocalLogin {...search} />

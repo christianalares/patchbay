@@ -658,6 +658,7 @@ test('shutdown drains an existing request while keeping installation ownership',
         const probe = createConnection(installation.port, '127.0.0.1')
         const [error] = await tryCatch(() => once(probe, 'connect'))
         probe.destroy()
+
         return error !== null
       })
       .toBe(true)

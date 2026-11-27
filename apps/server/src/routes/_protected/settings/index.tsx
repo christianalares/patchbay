@@ -28,6 +28,7 @@ function Settings() {
   const changeOwnerMutation = useMutation(mutationOptions.management.changeOwner())
   const logoutAllMutation = useMutation(mutationOptions.management.logoutAll())
   const [issued, setIssued] = useState<MutationOutput['management']['create'] | null>(null)
+
   return (
     <main className="space-y-8">
       <div>
@@ -153,6 +154,7 @@ function Settings() {
               {credentialsQuery.data.map((credential) => {
                 const inactive =
                   credential.revokedAt !== null || Date.parse(credential.expiresAt) <= Date.now()
+
                 return (
                   <div
                     key={credential.id}

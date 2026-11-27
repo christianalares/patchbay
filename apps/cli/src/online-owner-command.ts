@@ -13,17 +13,21 @@ export async function onlineOwnerCommand(operation: string, flags: string[]) {
     },
   })
   const client = await managementClient(values)
+
   if (operation === 'logout-all') {
     const result = await client.request('owner/logout-all', 'POST')
     process.stdout.write(`${JSON.stringify(result)}\n`)
+
     return
   }
+
   if (operation !== 'change') {
     throw new OperationError(
       'COMMAND_INVALID',
       'Use owner change or owner logout-all with a target/profile.',
     )
   }
+
   const input: unknown = values['input-stdin']
     ? await readJsonInput()
     : {

@@ -58,8 +58,10 @@ export async function upstreamFixture() {
   const server = createServer(async (request, response) => {
     if (request.method !== 'POST') {
       response.writeHead(405).end()
+
       return
     }
+
     let body = ''
     for await (const chunk of request) {
       body += chunk
@@ -89,6 +91,7 @@ export async function upstreamFixture() {
     })
 
     const heldAuthRejection = controls.heldAuthRejection
+
     if (
       heldAuthRejection &&
       heldAuthRejection.authorization === request.headers.authorization &&
@@ -101,6 +104,7 @@ export async function upstreamFixture() {
       if (!response.destroyed) {
         response.writeHead(heldAuthRejection.status).end('old-token-rejection-secret-canary')
       }
+
       return
     }
 
@@ -110,6 +114,7 @@ export async function upstreamFixture() {
           Location: '/redirect-target',
         })
         .end('upstream-error-secret-canary')
+
       return
     }
 
@@ -119,14 +124,17 @@ export async function upstreamFixture() {
           'WWW-Authenticate': 'Bearer resource_metadata="http://169.254.169.254/secret"',
         })
         .end('upstream-error-secret-canary')
+
       return
     }
 
     if (message.method === 'tools/call' && controls.callMode) {
       if (controls.callMode === 'reset') {
         request.socket.destroy()
+
         return
       }
+
       if (['unauthorized', 'forbidden', 'rate-limited'].includes(controls.callMode)) {
         response
           .writeHead(
@@ -141,8 +149,10 @@ export async function upstreamFixture() {
             },
           )
           .end('upstream-error-secret-canary')
+
         return
       }
+
       if (controls.callMode === 'header-mismatch') {
         response.writeHead(200, { 'Content-Type': 'application/json' }).end(
           JSON.stringify({
@@ -151,8 +161,10 @@ export async function upstreamFixture() {
             error: { code: -32020, message: 'upstream-error-secret-canary' },
           }),
         )
+
         return
       }
+
       if (controls.callMode === 'rpc-error') {
         response.writeHead(200, { 'Content-Type': 'application/json' }).end(
           JSON.stringify({
@@ -165,6 +177,7 @@ export async function upstreamFixture() {
             },
           }),
         )
+
         return
       }
     }
@@ -188,8 +201,10 @@ export async function upstreamFixture() {
 
     if (message.id === undefined) {
       response.writeHead(202).end()
+
       return
     }
+
     let result: Record<string, unknown>
     if (message.method === 'server/discover') {
       result = {
@@ -260,6 +275,7 @@ export async function upstreamFixture() {
           'Content-Type': 'application/json',
         })
         .end('{"upstream-error-secret-canary"')
+
       return
     }
 
@@ -272,6 +288,7 @@ export async function upstreamFixture() {
         response.write(' '.repeat(65536))
       }
       response.end('upstream-error-secret-canary')
+
       return
     }
 
@@ -281,6 +298,7 @@ export async function upstreamFixture() {
         'Content-Encoding': 'gzip',
       })
       response.end(gzipSync(' '.repeat(4 * 1024 * 1024 + 1)))
+
       return
     }
 
@@ -289,6 +307,7 @@ export async function upstreamFixture() {
       id: message.id,
       result,
     }
+
     if (mode === 'wire-oversize') {
       const empty = gzipSync('')
       const header = Buffer.from(empty.subarray(0, 10))
@@ -305,6 +324,7 @@ export async function upstreamFixture() {
         'Content-Encoding': 'gzip',
       })
       response.end(body)
+
       return
     }
 
@@ -320,8 +340,10 @@ export async function upstreamFixture() {
           })
           .join('\n')}\n\n`,
       )
+
       return
     }
+
     response.writeHead(200, {
       'Content-Type': 'application/json',
     })
@@ -330,6 +352,7 @@ export async function upstreamFixture() {
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   const address = server.address()
+
   if (!address || typeof address === 'string') {
     throw new Error('Expected TCP fixture')
   }

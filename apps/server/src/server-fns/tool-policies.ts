@@ -14,8 +14,10 @@ export const inventory = createServerFn({ method: 'GET' })
   .validator(toolPolicyInventorySchema)
   .handler(({ context, data }) => {
     setResponseHeader('Cache-Control', 'no-store')
+
     return result(async () => {
       const authority = await context.ownerAuth.authorize(getRequest().headers)
+
       return context.installation.toolPolicies.inventory(authority, data)
     })
   })
@@ -25,6 +27,7 @@ export const write = createServerFn({ method: 'POST' })
     return result(async () => {
       context.ownerAuth.assertBrowserMutation(getRequest().headers)
       const authority = await context.ownerAuth.authorize(getRequest().headers)
+
       return context.installation.toolPolicies.write(authority, data)
     })
   })
@@ -34,6 +37,7 @@ export const classify = createServerFn({ method: 'POST' })
     return result(async () => {
       context.ownerAuth.assertBrowserMutation(getRequest().headers)
       const authority = await context.ownerAuth.authorize(getRequest().headers)
+
       return context.installation.toolPolicies.classify(authority, data)
     })
   })
@@ -47,6 +51,7 @@ export const classifyWorkspace = createServerFn({ method: 'POST' })
   .handler(({ context, data: { scope, input } }) => {
     return result(async () => {
       const authority = await connectionAuthority(context, scope, true)
+
       return context.installation.toolPolicies.classify(authority, input)
     })
   })
@@ -57,6 +62,7 @@ export const save = createServerFn({ method: 'POST' })
     return result(async () => {
       context.ownerAuth.assertBrowserMutation(getRequest().headers)
       const authority = await context.ownerAuth.authorize(getRequest().headers)
+
       return context.installation.toolPolicies.save(authority, data)
     })
   })

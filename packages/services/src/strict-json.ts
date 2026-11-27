@@ -16,10 +16,12 @@ export function parseStrictJson(text: string, maxDepth = 128): unknown {
     while (offset < text.length) {
       const char = text[offset]
       offset += 1
+
       if (char === '"') {
         ended = true
         break
       }
+
       if (char === '\\') {
         offset += 1
       }
@@ -43,6 +45,7 @@ export function parseStrictJson(text: string, maxDepth = 128): unknown {
         fail()
       }
     }
+
     return value
   }
   function value(depth: number): unknown {
@@ -51,9 +54,11 @@ export function parseStrictJson(text: string, maxDepth = 128): unknown {
     }
     whitespace()
     const char = text[offset]
+
     if (char === '"') {
       return string()
     }
+
     if (char === '{' || char === '[') {
       offset += 1
       const entries: [string, unknown][] = []
@@ -83,9 +88,11 @@ export function parseStrictJson(text: string, maxDepth = 128): unknown {
             items.push(value(depth + 1))
           }
           whitespace()
+
           if (text[offset] !== ',') {
             break
           }
+
           offset += 1
         }
       }
@@ -93,8 +100,10 @@ export function parseStrictJson(text: string, maxDepth = 128): unknown {
         fail()
       }
       offset += 1
+
       return char === '{' ? Object.fromEntries(entries) : items
     }
+
     for (const [token, literal] of [
       ['true', true],
       ['false', false],
@@ -102,6 +111,7 @@ export function parseStrictJson(text: string, maxDepth = 128): unknown {
     ] as const) {
       if (text.startsWith(token, offset)) {
         offset += token.length
+
         return literal
       }
     }
@@ -110,6 +120,7 @@ export function parseStrictJson(text: string, maxDepth = 128): unknown {
       fail()
     }
     offset += number.length
+
     return Number(number)
   }
   const parsed = value(0)
@@ -117,5 +128,6 @@ export function parseStrictJson(text: string, maxDepth = 128): unknown {
   if (offset !== text.length) {
     fail()
   }
+
   return parsed
 }

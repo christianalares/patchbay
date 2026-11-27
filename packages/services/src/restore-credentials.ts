@@ -51,20 +51,25 @@ function plaintext(
     .parse(restoreJson(Buffer.from(value), 2))
   const bytes = parts.map((part) => {
     const decoded = Buffer.from(part, encoding)
+
     if (decoded.toString(encoding) !== part) {
       throw restoreFailure()
     }
+
     return decoded
   })
   const [nonce, encrypted, tag] = bytes
+
   if (!nonce || !encrypted || !tag || nonce.length !== 12 || tag.length !== 16) {
     throw restoreFailure()
   }
+
   const decipher = createDecipheriv('aes-256-gcm', encryptionKey, nonce, {
     authTagLength: 16,
   })
   decipher.setAAD(Buffer.isBuffer(aad) ? aad : Buffer.from(JSON.stringify(aad)))
   decipher.setAuthTag(tag)
+
   return Buffer.concat([decipher.update(encrypted), decipher.final()])
 }
 function boundedObject(value: unknown) {
@@ -92,7 +97,9 @@ function protocolPayload(model: string, value: unknown, personal: boolean) {
       ) {
         throw restoreFailure('BACKUP_INCOMPATIBLE')
       }
+
       const privateKey = createPrivateKey({ key: jwk, format: 'jwk' })
+
       if (privateKey.asymmetricKeyDetails?.modulusLength !== 2048) {
         throw restoreFailure()
       }
@@ -115,6 +122,7 @@ function protocolPayload(model: string, value: unknown, personal: boolean) {
         done: z.boolean(),
       })
       .parse(payload)
+
     if ((interaction.userId === undefined) !== (interaction.sessionId === undefined)) {
       throw restoreFailure()
     }
@@ -197,6 +205,7 @@ function protocolPayload(model: string, value: unknown, personal: boolean) {
   } else {
     throw restoreFailure('BACKUP_INCOMPATIBLE')
   }
+
   return payload
 }
 export function restoreOAuthValue(
@@ -229,8 +238,10 @@ function restoreConnectionRow(value: unknown) {
   const saved = camelRestoreRecord(value)
   const json = (value: unknown) => {
     const text = z.string().parse(value)
+
     return restoreJson(Buffer.from(text))
   }
+
   return {
     ...saved,
     allowPlaintextCredentials: sqliteBoolean.parse(saved.allowPlaintextCredentials),
@@ -277,6 +288,7 @@ export function validateRestoreCredentials(
       settings,
       settings.credential.type !== 'none',
     )
+
     if (
       saved.credentialScopes.length > 0 &&
       (!saved.sourceIdentity ||
@@ -287,6 +299,7 @@ export function validateRestoreCredentials(
     ) {
       throw restoreFailure()
     }
+
     for (const { label: _label, provenance: _provenance, ...scope } of saved.credentialScopes) {
       validateConnection(
         {
@@ -298,13 +311,16 @@ export function validateRestoreCredentials(
         saved.id,
       )
     }
+
     if (!saved.encryptedCredential) {
       return
     }
+
     if (saved.credentialType === 'oauth') {
       if (!saved.oauthBinding) {
         throw restoreFailure()
       }
+
       const grant = grantSchema.parse(
         restoreOAuthValue(
           key,
@@ -319,6 +335,7 @@ export function validateRestoreCredentials(
         ),
       )
       assertWorkspaceOAuthNetwork(saved.workspaceId ?? null, grant.prepared.setup)
+
       if (
         grant.tokens.issuer !== saved.oauthBinding.issuer ||
         grant.prepared.setup.issuer !== saved.oauthBinding.issuer ||
@@ -354,6 +371,7 @@ export function validateRestoreCredentials(
           fatal: true,
           ignoreBOM: true,
         }).decode(bytes)
+
         if (
           secret.length < 1 ||
           secret.length > 4096 ||
@@ -361,8 +379,10 @@ export function validateRestoreCredentials(
         ) {
           throw restoreFailure()
         }
+
         if (saved.credentialType === 'slack-session') {
           const session = slackSessionSchema.parse(restoreJson(Buffer.from(secret)))
+
           if (
             session.workspaceUrl !== validateSlackWorkspace(settings, true) ||
             saved.sourceIdentity !== `slack:${session.teamId}/${session.userId}`
@@ -397,6 +417,7 @@ export function validateRestoreCredentials(
         workspaceByConnection.get(saved.connectionId) ?? null,
         prepared.setup,
       )
+
       if (
         prepared.setup.issuer !== saved.issuer ||
         prepared.setup.appId !== saved.appId ||
@@ -411,9 +432,11 @@ export function validateRestoreCredentials(
       ...archived('upstream_oauth_attempt'),
     ]) {
       const saved = restoredAttemptSchema.parse(input)
+
       if (!saved.encrypted && ['consumed', 'cancelled'].includes(saved.status)) {
         continue
       }
+
       const binding = { ...saved, generation: saved.setupGeneration }
       const purpose = saved.status === 'staged' ? `staged:${saved.id}` : `attempt:${saved.id}`
       const value = restoreOAuthValue(key, installationId, purpose, binding, saved.encrypted)
@@ -449,12 +472,14 @@ export function validateRestoreCredentials(
         saved.encrypted,
       )
       const payload = restoredUpdatePayloadSchema.parse(value)
+
       if (
         payload.expected.id !== saved.connectionId ||
         payload.expected.revision !== saved.connectionRevision
       ) {
         throw restoreFailure()
       }
+
       validateRestorePin(payload.snapshot)
       validateConnection(payload.expected)
       if (payload.prepared) {
@@ -505,6 +530,7 @@ export function validateRestoreCredentials(
           ]),
         )
         .digest('hex')
+
       if (digest !== saved.digest) {
         throw restoreFailure()
       }
@@ -521,9 +547,11 @@ export function validateRestoreCredentials(
       const issuer = parts?.[2]
       const epoch = parts?.[3]
       const model = parts?.[4]
+
       if (!namespace || !issuer || !epoch || !model) {
         throw restoreFailure('BACKUP_INCOMPATIBLE')
       }
+
       const encryptionKey = Buffer.from(
         hkdfSync('sha256', key, installationId, `patchbay-consumer-v1:${epoch}:encryption`, 32),
       )
@@ -537,25 +565,30 @@ export function validateRestoreCredentials(
       const payload = protocolPayload(model, restoreJson(bytes), namespace.startsWith('user:'))
       bytes.fill(0)
       const secrets = consumerSecrets(key, installationId, epoch)
+
       if (
         typeof payload.grantId === 'string' &&
         saved.grantId !== secrets.index(`grant:${namespace}`, payload.grantId)
       ) {
         throw restoreFailure()
       }
+
       if (
         typeof payload.uid === 'string' &&
         saved.uid !== secrets.index(`uid:${saved.model}`, payload.uid)
       ) {
         throw restoreFailure()
       }
+
       const id = model === 'Keys' ? issuer : model === 'Client' ? payload.client_id : payload.jti
+
       if (typeof id === 'string' && saved.id !== secrets.index(`model:${saved.model}`, id)) {
         throw restoreFailure()
       }
     }
     for (const input of archived('owner-password')) {
       const saved = restoredAccountSchema.parse(input)
+
       if (saved.accountId !== saved.userId) {
         throw restoreFailure()
       }
@@ -571,6 +604,7 @@ export function validateRestoreCredentials(
       ...archived('management_credential'),
     ]) {
       const saved = restoredManagementSchema.parse(input)
+
       if (saved.expiresAt <= saved.createdAt) {
         throw restoreFailure()
       }

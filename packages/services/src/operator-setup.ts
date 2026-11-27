@@ -47,20 +47,24 @@ export function createOperatorSetup(
 
   function requireOperatorState(purpose: OperatorProofPurpose) {
     const current = currentOperator()
+
     if (purpose === 'setup' && current) {
       throw new OperationError('SETUP_COMPLETE', 'An Installation Operator is already linked.')
     }
+
     if (purpose === 'recovery' && !current) {
       throw new OperationError(
         'SETUP_REQUIRED',
         'Claim the installation before recovering Installation Operator access.',
       )
     }
+
     return current
   }
 
   function activeProof(generation: number) {
     const proof = db.select().from(operatorSetupProof).get()
+
     return proof && proof.generation === generation && proof.expiresAt > Date.now() ? proof : null
   }
 
@@ -72,10 +76,12 @@ export function createOperatorSetup(
     if (!browser || !/^[A-Za-z0-9_-]{43}$/.test(browser)) {
       return null
     }
+
     const current = currentOperator()
     // Generation zero is reserved for the initial installation claim.
     const purpose = current ? 'recovery' : 'setup'
     const proof = activeProof(current?.generation ?? 0)
+
     if (!proof || (expectedPurpose && purpose !== expectedPurpose)) {
       return null
     }
@@ -85,6 +91,7 @@ export function createOperatorSetup(
       .from(operatorSetupContinuation)
       .where(eq(operatorSetupContinuation.browserDigest, digest('browser', browser)))
       .get()
+
     if (
       !continuation ||
       continuation.id !== id ||
@@ -120,6 +127,7 @@ export function createOperatorSetup(
       )
       .where(eq(collaborativeSession.id, sessionId))
       .get()
+
     if (
       !session?.continuationId ||
       session.userId !== userId ||
@@ -128,6 +136,7 @@ export function createOperatorSetup(
     ) {
       return null
     }
+
     return session.githubAccountId
   }
 
@@ -139,16 +148,19 @@ export function createOperatorSetup(
     },
     configurePublicSignup(input: unknown) {
       const settings = publicSignupSettingsSchema.safeParse(input)
+
       if (!settings.success) {
         throw new OperationError(
           'INPUT_INVALID',
           'Submit only the publicSignup setting as a boolean.',
         )
       }
+
       db.update(collaborativeMode)
         .set(settings.data)
         .where(eq(collaborativeMode.singleton, 1))
         .run()
+
       return settings.data
     },
     validContinuation,
@@ -175,6 +187,7 @@ export function createOperatorSetup(
           })
           .run()
       })
+
       return { expiresAt: new Date(expiresAt).toISOString() }
     },
     begin(purpose: OperatorProofPurpose, input: unknown, peer: string) {
@@ -182,6 +195,7 @@ export function createOperatorSetup(
       reserveAttempt('setup', peer)
       const parsed = operatorSetupSchema.safeParse(input)
       const proof = activeProof(current?.generation ?? 0)
+
       if (
         !parsed.success ||
         !proof ||
@@ -203,6 +217,7 @@ export function createOperatorSetup(
           generation: proof.generation,
         })
         .run()
+
       return { browser, id }
     },
     confirm(
@@ -213,6 +228,7 @@ export function createOperatorSetup(
       userId: string,
     ) {
       const requested = operatorConfirmationInputSchema.safeParse(input)
+
       if (!requested.success) {
         throw new OperationError(
           'INPUT_INVALID',
@@ -223,9 +239,11 @@ export function createOperatorSetup(
       db.transaction((tx) => {
         const current = requireOperatorState(purpose)
         const githubAccountId = pendingAccount(purpose, browser, sessionId, userId)
+
         if (!githubAccountId) {
           throw invalidProof(purpose)
         }
+
         if (githubAccountId !== requested.data.githubAccountId) {
           throw new OperationError(
             purpose === 'setup' ? 'SETUP_ACCOUNT_CHANGED' : 'RECOVERY_ACCOUNT_CHANGED',

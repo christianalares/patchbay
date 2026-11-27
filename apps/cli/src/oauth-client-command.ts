@@ -18,24 +18,31 @@ export async function oauthClientCommand(args: string[]) {
     },
   })
   const client = await managementClient(values)
+
   if (operation === 'list' && !values.output && !values.id) {
     const result = await client.request('oauth-clients')
     process.stdout.write(`${JSON.stringify(result)}\n`)
+
     return
   }
+
   if (operation === 'remove' && values.id && !values.output) {
     const result = await client.request(`oauth-clients/${encodeURIComponent(values.id)}`, 'DELETE')
     process.stdout.write(`${JSON.stringify(result)}\n`)
+
     return
   }
+
   if (operation !== 'register' || !values['input-stdin'] || values.id) {
     throw new OperationError(
       'COMMAND_INVALID',
       'Use oauth-client list/register/remove. Register requires --input-stdin with OAuth client metadata. Remove requires --id from the list.',
     )
   }
+
   const rawInput = await readJsonInput()
   const input = z.record(z.string(), z.unknown()).parse(rawInput)
+
   if (input.token_endpoint_auth_method === 'none') {
     if (values.output) {
       throw new OperationError(
@@ -43,6 +50,7 @@ export async function oauthClientCommand(args: string[]) {
         'Public clients have no secret. Their registration receipt is ordinary JSON; omit --output.',
       )
     }
+
     const result = await client.request('oauth-clients', 'POST', input)
     const receipt = z
       .object({
@@ -50,17 +58,21 @@ export async function oauthClientCommand(args: string[]) {
         client_secret: z.undefined().optional(),
       })
       .safeParse(result)
+
     if (!receipt.success) {
       throw new OperationError(
         'TARGET_INVALID',
         'Target did not return a public client receipt without a secret.',
       )
     }
+
     process.stdout.write(
       `${JSON.stringify({ clientId: receipt.data.client_id, registered: true })}\n`,
     )
+
     return
   }
+
   await secretOutput(
     {
       output: values.output,
@@ -72,12 +84,14 @@ export async function oauthClientCommand(args: string[]) {
       const registration = z
         .object({ client_id: z.string(), client_secret: z.string() })
         .safeParse(result)
+
       if (!registration.success) {
         throw new OperationError(
           'TARGET_INVALID',
           'No valid confidential client receipt was returned. List registrations before retrying.',
         )
       }
+
       return {
         secret: JSON.stringify(registration.data),
         receipt: { clientId: registration.data.client_id, registered: true },

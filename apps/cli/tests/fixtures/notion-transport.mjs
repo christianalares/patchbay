@@ -28,14 +28,17 @@ dns.lookup = (hostname, options) => {
     // The transport below routes the pinned request to the local fixture.
     return Promise.resolve([{ address: '93.184.216.34', family: 4 }])
   }
+
   return lookup(hostname, options)
 }
 
 https.request = (url, options, callback) => {
   if (url instanceof URL && restOrigin && url.origin === 'https://api.notion.com') {
     const { lookup: _lookup, ...fixtureOptions } = options
+
     return http.request(new URL(url.pathname + url.search, restOrigin), fixtureOptions, callback)
   }
+
   if (
     url instanceof URL &&
     teamOrigin &&
@@ -44,16 +47,22 @@ https.request = (url, options, callback) => {
     !url.search
   ) {
     const { lookup: _lookup, ...fixtureOptions } = options
+
     return http.request(new URL('/mcp', teamOrigin), fixtureOptions, callback)
   }
+
   if (!(url instanceof URL) || url.origin !== origin) {
     return request(url, options, callback)
   }
+
   const path = paths.get(url.pathname)
+
   if (!path || url.search) {
     throw new Error('Unexpected Notion fixture endpoint.')
   }
+
   const { lookup: _lookup, ...fixtureOptions } = options
+
   return http.request(new URL(path, transport), fixtureOptions, callback)
 }
 

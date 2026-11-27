@@ -12,6 +12,7 @@ export function inspect(invitationId: string) {
         data: { invitationId },
         signal,
       })
+
       return unwrapRequestResult(result)
     },
   })

@@ -38,6 +38,7 @@ const requiredDefinitionSchema = z.preprocess((input) => {
       ) {
         throw restoreFailure('BACKUP_INCOMPATIBLE')
       }
+
       if (
         Array.isArray(setup.requires) &&
         setup.requires.some((required) => {
@@ -46,7 +47,9 @@ const requiredDefinitionSchema = z.preprocess((input) => {
       ) {
         throw restoreFailure('BACKUP_INCOMPATIBLE')
       }
+
       const target = z.record(z.string(), z.unknown()).safeParse(setup.target)
+
       if (
         target.success &&
         typeof target.data.protocolVersion === 'string' &&
@@ -56,6 +59,7 @@ const requiredDefinitionSchema = z.preprocess((input) => {
       }
     }
   }
+
   return input
 }, providerDefinitionSchema)
 export const restorePinSchema = catalogSelectionSchema.extend({
@@ -71,6 +75,7 @@ export const restorePinSchema = catalogSelectionSchema.extend({
 export function validateRestorePin(input: unknown) {
   const pin = restorePinSchema.parse(input)
   const raw = restoreJson(Buffer.from(pin.definitionJson))
+
   if (
     pin.definition.providerId !== pin.providerId ||
     pin.definition.revision !== pin.revision ||
@@ -80,6 +85,7 @@ export function validateRestorePin(input: unknown) {
   ) {
     throw restoreFailure()
   }
+
   return pin
 }
 
@@ -115,24 +121,30 @@ export function validateRestoreConnectionSettings(
       ...(saved.headerName ? { headerName: saved.headerName } : {}),
     },
   })
+
   if ((settings.adapter === 'slack-browser') !== (settings.credential.type === 'slack-session')) {
     throw restoreFailure()
   }
+
   validateTarget(settings, settings.credential.type !== 'none')
+
   return settings
 }
 
 export function assertRestoreConnectionProfile(input: unknown) {
   const parsed = z.record(z.string(), z.unknown()).safeParse(input)
+
   if (!parsed.success) {
     return
   }
+
   for (const [field, schema] of [
     ['adapter', connectionAdapterSchema],
     ['credentialType', connectionCredentialTypeSchema],
     ['protocolVersion', connectionProtocolVersionSchema],
   ] as const) {
     const value = parsed.data[field]
+
     if (typeof value === 'string' && !schema.safeParse(value).success) {
       throw restoreFailure('BACKUP_INCOMPATIBLE')
     }

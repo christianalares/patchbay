@@ -19,5 +19,6 @@ function canonical(value: unknown): string {
 
 export function toolDefinitionFingerprint(adapter: string, tool: unknown, targetRevision: unknown) {
   const manifest = { version: 1, adapter, tool, targetRevision }
+
   return `sha256:${createHash('sha256').update(canonical(manifest)).digest('hex')}`
 }

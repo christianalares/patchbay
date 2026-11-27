@@ -210,9 +210,11 @@ test('generated GET and POST identities serialize only declared path, repeated a
     const get = items.find(
       (item: { toolName: string }) => item.toolName === '["openapi","GET","/items/{id}"]',
     )
+
     if (!post || !get) {
       throw new Error('The granted OpenAPI operations must both be discoverable')
     }
+
     expect(post.toolId).not.toBe(get.toolId)
     const args = {
       path: { id: 'a b+é' },
@@ -236,10 +238,12 @@ test('generated GET and POST identities serialize only declared path, repeated a
       { ...args, headers: {} },
       { ...args, query: { extra: 'no' } },
       { ...args, endpoint: 'https://example.com' },
-      ...['..', '.', 'a/b', 'a\\b', '%2F', '%252f', '%2e%2e', '\u0001'].map((id) => ({
-        ...args,
-        path: { id },
-      })),
+      ...['..', '.', 'a/b', 'a\\b', '%2F', '%252f', '%2e%2e', '\u0001'].map((id) => {
+        return {
+          ...args,
+          path: { id },
+        }
+      }),
     ]) {
       const denied = await h.call(post, invalid)
       expect(denied.error?.data.code, JSON.stringify(denied)).toBe('INPUT_INVALID')
@@ -930,12 +934,15 @@ for (const mutation of ['grant', 'block', 'remove', 'revoke', 'reset'] as const)
       await expect
         .poll(async () => {
           const [error, bytes] = await tryCatch(() => readFile(entered, 'utf8'))
+
           if (error) {
             if (!('code' in error) || error.code !== 'ENOENT') {
               throw error
             }
+
             return ''
           }
+
           return bytes
         })
         .toBe('entered')

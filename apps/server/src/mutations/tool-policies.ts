@@ -31,6 +31,7 @@ export function write() {
         data: input,
         headers: { 'X-Patchbay-Request': '1' },
       })
+
       return unwrapOwnerResult(result)
     },
   })
@@ -46,6 +47,7 @@ export function classify(scope?: ConnectionWorkspace) {
             headers,
           })
         : await serverFns.toolPolicies.classify({ data: input, headers })
+
       return unwrapOwnerResult(result)
     },
   })
@@ -59,6 +61,7 @@ export function save() {
         data: input,
         headers: { 'X-Patchbay-Request': '1' },
       })
+
       return unwrapOwnerResult(result)
     },
   })

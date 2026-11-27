@@ -21,6 +21,7 @@ export const Route = createFileRoute('/_protected/workspaces/$workspaceId/')({
 
 function Workspace() {
   const { personalId, personalWorkspace, selectedWorkspace } = Route.useRouteContext()
+
   return (
     <main>
       <p id="workspace-kind" className="mb-1 text-sm text-muted-foreground">
@@ -71,6 +72,7 @@ function SharedWorkspace({
   const editShortcutPrefixMutation = useMutation(
     mutationOptions.workspaces.editShortcutPrefix(personalId),
   )
+
   return (
     <>
       <Badge className="mt-3" variant="secondary">
@@ -132,6 +134,7 @@ function SharedWorkspace({
                   {
                     onSuccess: (saved) => {
                       onSaved(saved.shortcutPrefix)
+
                       return router.invalidate()
                     },
                     onError: (error) => {

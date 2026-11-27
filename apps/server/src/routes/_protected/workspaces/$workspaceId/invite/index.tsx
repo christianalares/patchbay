@@ -16,10 +16,13 @@ export const Route = createFileRoute('/_protected/workspaces/$workspaceId/invite
     const { selectedWorkspace, personalId } = context
     const roles =
       selectedWorkspace.kind === 'shared' ? assignableInvitationRoles(selectedWorkspace.role) : []
+
     if (roles.length === 0) {
       throw notFound()
     }
+
     const scope = { personalId, workspaceId: selectedWorkspace.id }
+
     return { inviterWorkspace: selectedWorkspace, roles, scope }
   },
   component: InviteMember,
@@ -27,6 +30,7 @@ export const Route = createFileRoute('/_protected/workspaces/$workspaceId/invite
 
 function InviteMember() {
   const { inviterWorkspace, roles, scope } = Route.useRouteContext()
+
   return (
     <InvitationEditor
       key={`${scope.personalId}:${scope.workspaceId}`}
@@ -48,6 +52,7 @@ function InvitationEditor({
 }) {
   const issueInvitationMutation = useMutation(mutationOptions.invitations.issue(scope))
   const issued = issueInvitationMutation.data
+
   return (
     <main>
       <PageContent>
@@ -92,6 +97,7 @@ function InvitationEditor({
 
 function InvitationLink({ url }: { url: string }) {
   const [copyStatus, setCopyStatus] = useState('')
+
   return (
     <Field>
       <FieldLabel htmlFor="invitation-link">Invitation link</FieldLabel>

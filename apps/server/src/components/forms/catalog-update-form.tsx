@@ -33,6 +33,7 @@ export function CatalogUpdateForm({
     validators: { onSubmit: schema },
     onSubmit: ({ value }) => onSubmit(value),
   })
+
   return (
     <form
       id={id}
@@ -152,6 +153,7 @@ export function CatalogUpdateForm({
         >
           {({ network, candidate }) => {
             const selected = candidates.find((option) => option.value === candidate)
+
             return (
               <>
                 {(
@@ -168,6 +170,7 @@ export function CatalogUpdateForm({
                   ) {
                     return null
                   }
+
                   return (
                     <form.Field key={name} name={name}>
                       {(field) => {

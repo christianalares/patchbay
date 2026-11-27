@@ -24,6 +24,7 @@ async function rpc(resource: string, token: string, name: string, args: unknown)
     }),
   })
   const text = await response.text()
+
   return JSON.parse(
     text.startsWith('event:')
       ? text
@@ -176,6 +177,7 @@ test('one Connection routes complementary scopes, overlaps safely and never retr
         headers: app.headers,
         body: JSON.stringify(body),
       })
+
       return { status: response.status, body: await response.json() }
     }
     const created = await post('', {
@@ -218,6 +220,7 @@ test('one Connection routes complementary scopes, overlaps safely and never retr
     const items = search.result.structuredContent.items
     const call = async (name: string) => {
       const item = items.find((i: { toolName: string }) => i.toolName === name)
+
       return rpc(group.resource, tokens.access_token, 'patchbay.call', {
         connectionId: id,
         toolId: item.toolId,
@@ -300,6 +303,7 @@ test('supported consolidation preserves encrypted scopes across restart and refu
       headers: app.headers,
       body: JSON.stringify(body),
     })
+
     return { status: response.status, body: await response.json() }
   }
   const create = async (name: string, secret: string) => {
@@ -313,6 +317,7 @@ test('supported consolidation preserves encrypted scopes across restart and refu
       credential: { type: 'bearer', secret },
     })
     expect(result.status).toBe(200)
+
     return result.body
   }
   try {
@@ -871,12 +876,13 @@ test('held consolidations share discovery admission and abort during bounded shu
       confirmSameSource: true,
       confirmFreezeAccess: true,
     }
-    const consolidate = () =>
-      fetch(`${base}/${target.id}/consolidate`, {
+    const consolidate = () => {
+      return fetch(`${base}/${target.id}/consolidate`, {
         method: 'POST',
         headers: app.headers,
         body: JSON.stringify(input),
       })
+    }
     upstream.controls.holdList = true
     const pending = [
       consolidate()
@@ -901,10 +907,9 @@ test('held consolidations share discovery admission and abort during bounded shu
     const retained = await (await fetch(base, { headers: app.headers })).json()
     expect(retained).toHaveLength(2)
     expect(
-      retained.every(
-        (connection: { credentialScopes: unknown[]; revision: number }) =>
-          connection.credentialScopes.length === 0 && connection.revision === 1,
-      ),
+      retained.every((connection: { credentialScopes: unknown[]; revision: number }) => {
+        return connection.credentialScopes.length === 0 && connection.revision === 1
+      }),
     ).toBe(true)
   } finally {
     upstream.release()

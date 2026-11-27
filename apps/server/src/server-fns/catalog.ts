@@ -19,12 +19,14 @@ export const guidance = createServerFn({ method: 'POST' })
   .handler(({ context, data: { scope, input } }) => {
     return result(async () => {
       const authority = await connectionAuthority(context, scope, true)
+
       return context.installation.catalog.guidance(authority, context.origin, input)
     })
   })
 export const browse = createServerFn({ method: 'GET' }).handler(({ context }) => {
   return result(async () => {
     const authority = await context.ownerAuth.authorize(getRequest().headers)
+
     return context.installation.catalog.browse(authority)
   })
 })
@@ -33,6 +35,7 @@ export const providerOptions = createServerFn({ method: 'GET' })
   .handler(({ context, data }) => {
     return result(async () => {
       const authority = await connectionAuthority(context, data)
+
       return context.installation.catalog.providerOptions(authority)
     })
   })
@@ -40,6 +43,7 @@ export const refresh = createServerFn({ method: 'POST' }).handler(({ context }) 
   return result(async () => {
     context.ownerAuth.assertBrowserMutation(getRequest().headers)
     const authority = await context.ownerAuth.authorize(getRequest().headers)
+
     return context.installation.catalog.refresh(authority, getRequest().signal)
   })
 })
@@ -49,6 +53,7 @@ export const sourcePreview = createServerFn({ method: 'POST' })
     return result(async () => {
       context.ownerAuth.assertBrowserMutation(getRequest().headers)
       const authority = await context.ownerAuth.authorize(getRequest().headers)
+
       return context.installation.catalog.sourcePreview(authority, data)
     })
   })
@@ -58,6 +63,7 @@ export const configure = createServerFn({ method: 'POST' })
     return result(async () => {
       context.ownerAuth.assertBrowserMutation(getRequest().headers)
       const authority = await context.ownerAuth.authorize(getRequest().headers)
+
       return context.installation.catalog.configure(authority, data)
     })
   })
@@ -66,6 +72,7 @@ export const createPreview = createServerFn({ method: 'POST' })
   .handler(({ context, data: { scope, input } }) => {
     return result(async () => {
       const authority = await connectionAuthority(context, scope, true)
+
       return context.installation.catalog.createPreview(authority, input)
     })
   })
@@ -74,6 +81,7 @@ export const create = createServerFn({ method: 'POST' })
   .handler(({ context, data: { scope, input } }) => {
     return result(async () => {
       const authority = await connectionAuthority(context, scope, true)
+
       return context.installation.catalog.create(authority, input)
     })
   })
@@ -83,6 +91,7 @@ export const fork = createServerFn({ method: 'POST' })
     return result(async () => {
       context.ownerAuth.assertBrowserMutation(getRequest().headers)
       const authority = await context.ownerAuth.authorize(getRequest().headers)
+
       return context.installation.catalog.fork(authority, data)
     })
   })
@@ -92,6 +101,7 @@ export const withdraw = createServerFn({ method: 'POST' })
     return result(async () => {
       context.ownerAuth.assertBrowserMutation(getRequest().headers)
       const authority = await context.ownerAuth.authorize(getRequest().headers)
+
       return context.installation.catalog.withdrawLocal(authority, data)
     })
   })
@@ -102,6 +112,7 @@ export const updatePreview = createServerFn({ method: 'POST' })
     return result(async () => {
       context.ownerAuth.assertBrowserMutation(getRequest().headers)
       const authority = await context.ownerAuth.authorize(getRequest().headers)
+
       return context.installation.catalog.updatePreview(authority, data)
     })
   })
@@ -110,6 +121,7 @@ export const updateAttempt = createServerFn({ method: 'GET' })
   .handler(({ context, data }) => {
     return result(async () => {
       const authority = await context.ownerAuth.authorize(getRequest().headers)
+
       return context.installation.catalog.updateAttempt(authority, data)
     })
   })

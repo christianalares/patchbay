@@ -14,16 +14,20 @@ export function getRouter() {
       if (typeof window !== 'undefined') {
         window.location.replace('/login')
       }
+
       return
     }
+
     if (!workspaceAccessDenied(error)) {
       return
     }
 
     const scope = connectionWorkspaceSchema.safeParse(workspaceConnection)
+
     if (!scope.success) {
       return
     }
+
     const { personalId, workspaceId } = scope.data
     clearDeniedWorkspaceQueries(queryClient, personalId, workspaceId)
     const activeWorkspace = router.state.matches.some(({ params }) => {

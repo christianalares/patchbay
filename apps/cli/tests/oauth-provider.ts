@@ -40,6 +40,7 @@ export async function oauthProviderHarness<
       ...(input === undefined ? {} : { body: JSON.stringify(input) }),
     })
     const body = await response.json()
+
     return { status: response.status, body, response }
   }
   const listing = await request('catalog')
@@ -57,6 +58,7 @@ export async function oauthProviderHarness<
   expect(fork.status).toBe(200)
   const definition = providerDefinitionSchema.parse(JSON.parse(fork.body.definitionJson))
   const setup = definition.setups[0]
+
   if (!setup || !('document' in setup.target) || setup.authentication.type !== 'oauth-code') {
     throw new Error(`Missing released ${name} OAuth projection`)
   }
@@ -89,9 +91,11 @@ export async function oauthProviderHarness<
   expect(imported.status, JSON.stringify(imported.body)).toBe(200)
   const provider = imported.body
   const publicSetup = catalogOAuthPublicSetup(setup)
+
   if (!publicSetup) {
     throw new Error('Missing OAuth setup')
   }
+
   const setupId = setup.id
   const endpoint = (path: string) => {
     return {
@@ -131,6 +135,7 @@ export async function oauthProviderHarness<
       confirmation: preview.body.confirmation,
     })
     expect(created.status, JSON.stringify(created.body)).toBe(200)
+
     return created.body
   }
   async function start(id: string, account = 'work') {
@@ -151,6 +156,7 @@ export async function oauthProviderHarness<
     const headers = { ...app.headers, Cookie: `${app.cookie}; ${cookie}` }
     upstream.oauth.controls.account = account
     const callback = await upstream.oauth.callback(started.body.authorizationUrl)
+
     return {
       ...started.body,
       callback,
@@ -171,6 +177,7 @@ export async function oauthProviderHarness<
       },
     )
     const body = await response.json()
+
     return { status: response.status, body }
   }
   async function authorize(id: string, account = 'work') {
@@ -188,6 +195,7 @@ export async function oauthProviderHarness<
       attempt.headers,
     )
     expect(confirmed.status, JSON.stringify(confirmed.body)).toBe(200)
+
     return { attempt, preview: preview.body, confirmed: confirmed.body }
   }
   async function grant(group: { id: string }, id: string, mode = 'all') {
@@ -212,6 +220,7 @@ export async function oauthProviderHarness<
     async function items() {
       const result = await rpc('patchbay.search')
       expect(result.result, JSON.stringify(result)).toBeDefined()
+
       return externalSearchItems(itemsSchema.parse(result.result.structuredContent.items))
     }
     async function item(id: string, path: string) {
@@ -221,11 +230,14 @@ export async function oauthProviderHarness<
           tool.connectionId === id && tool.toolName === JSON.stringify(['openapi', 'GET', path])
         )
       })
+
       if (!found) {
         throw new Error(`Missing permitted ${name} operation: ${path}`)
       }
+
       return found
     }
+
     return {
       group,
       client,
@@ -243,6 +255,7 @@ export async function oauthProviderHarness<
       },
     }
   }
+
   return {
     ...app,
     upstream,
@@ -261,6 +274,7 @@ export async function oauthProviderHarness<
       await page.context().addCookies(
         app.cookie.split('; ').map((pair) => {
           const at = pair.indexOf('=')
+
           return {
             name: pair.slice(0, at),
             value: pair.slice(at + 1),

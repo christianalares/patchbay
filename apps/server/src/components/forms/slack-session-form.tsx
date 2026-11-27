@@ -22,6 +22,7 @@ export function SlackSessionForm({
     validators: { onSubmit: inputValidators.connections.connectSlack },
     onSubmit: ({ value }) => onSubmit(value),
   })
+
   return (
     <form
       id="slack-session"

@@ -26,13 +26,17 @@ export function personalConsumerInteractions(
     const match = /^\/interaction\/([A-Za-z0-9_-]{16,128})(?:\/(sign-in|approve|cancel))?$/.exec(
       ctx.path,
     )
+
     if (!match) {
       await next()
+
       return
     }
+
     const [, id = '', action] = match
     const details = await provider.interactionDetails(ctx.req, ctx.res)
     const { client_id: clientId, redirect_uri: redirect, resource } = details.params
+
     if (
       details.uid !== id ||
       resource !== `${origin}/mcp` ||
@@ -41,6 +45,7 @@ export function personalConsumerInteractions(
     ) {
       throw unavailable()
     }
+
     const headers = new Headers()
     for (const [name, value] of Object.entries(ctx.req.headers)) {
       if (typeof value === 'string') {
@@ -51,11 +56,14 @@ export function personalConsumerInteractions(
     const accountId = user && service.account(user.userId)
     const stored = service.records.get('PersonalInteraction', id)
     const state = stored && interactionState.parse(stored)
+
     if (state?.done) {
       throw unavailable()
     }
+
     const sessionChanged =
       state?.sessionId && (state.sessionId !== user?.sessionId || state.userId !== user?.userId)
+
     if (!action && ctx.method === 'GET') {
       if (!sessionChanged && accountId && details.prompt.name === 'login') {
         await provider.interactionFinished(
@@ -67,8 +75,10 @@ export function personalConsumerInteractions(
           { mergeWithLastSubmission: false },
         )
         ctx.respond = false
+
         return
       }
+
       if (
         !sessionChanged &&
         user &&
@@ -76,10 +86,13 @@ export function personalConsumerInteractions(
       ) {
         throw unavailable()
       }
+
       const client = await provider.Client.find(clientId)
+
       if (!client) {
         throw unavailable()
       }
+
       const consent = state?.sessionId
         ? state
         : {
@@ -105,13 +118,17 @@ export function personalConsumerInteractions(
         resource,
         refresh: client.grantTypeAllowed('refresh_token'),
       })
+
       return
     }
+
     if (ctx.method !== 'POST' || !action) {
       throw unavailable()
     }
+
     const [boundaryError] = await tryCatch(() => assertCollaborativeMutation(headers, origin))
     const input = nonceInput.safeParse(body(ctx.req))
+
     if (boundaryError || !state || !input.success || input.data.nonce !== state.nonce) {
       ctx.status = 403
       ctx.body = {
@@ -120,21 +137,28 @@ export function personalConsumerInteractions(
           message: "Use this browser's same-origin authorization page.",
         },
       }
+
       return
     }
+
     if (action === 'sign-in') {
       if (state.sessionId || user) {
         throw unavailable()
       }
+
       const response = await identity.startConsumerSignIn(headers, id)
+
       if (!response.ok) {
         throw unavailable()
       }
+
       const payload: unknown = await response.json()
       ctx.set('Set-Cookie', response.headers.getSetCookie())
       ctx.body = githubAuthorizationSchema.parse(payload)
+
       return
     }
+
     if (action === 'cancel') {
       service.records.set('PersonalInteraction', id, { ...state, done: true }, 600)
       const location = await provider.interactionResult(
@@ -147,8 +171,10 @@ export function personalConsumerInteractions(
         { mergeWithLastSubmission: false },
       )
       ctx.body = { location }
+
       return
     }
+
     if (
       !user ||
       !accountId ||
@@ -164,12 +190,16 @@ export function personalConsumerInteractions(
           message: 'Sign in with GitHub and start authorization again.',
         },
       }
+
       return
     }
+
     const client = await provider.Client.find(clientId)
+
     if (!client) {
       throw unavailable()
     }
+
     service.records.set('PersonalInteraction', id, { ...state, done: true }, 600)
     const grant = new provider.Grant({ clientId, accountId })
     grant.addResourceScope(resource, 'mcp')
@@ -190,6 +220,7 @@ export function personalConsumerInteractions(
         resource,
         label: client.clientName ?? clientId,
       })
+
       return provider.interactionResult(
         ctx.req,
         ctx.res,
@@ -199,10 +230,13 @@ export function personalConsumerInteractions(
         { mergeWithLastSubmission: true },
       )
     })
+
     if (error) {
       service.revoke(grantId)
+
       throw error
     }
+
     ctx.body = { location }
   }
 }

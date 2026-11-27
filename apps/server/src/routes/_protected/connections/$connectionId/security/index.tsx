@@ -8,6 +8,7 @@ export const Route = createFileRoute('/_protected/connections/$connectionId/secu
 function Screen() {
   const { connectionId } = Route.useParams()
   const search = Route.useSearch()
+
   return (
     <ConnectionEditPage id={connectionId} view="security" operationKey={search.operation ?? ''} />
   )

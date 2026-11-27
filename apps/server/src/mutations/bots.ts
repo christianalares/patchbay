@@ -29,10 +29,12 @@ export function create(scope: ConnectionWorkspace) {
         data: { scope, input },
         headers,
       })
+
       return unwrapRequestResult(response)
     },
-    onSuccess: (_data, _input, _result, context) =>
-      context.client.invalidateQueries(queryOptions.bots.list(scope)),
+    onSuccess: (_data, _input, _result, context) => {
+      return context.client.invalidateQueries(queryOptions.bots.list(scope))
+    },
   })
 }
 
@@ -82,6 +84,7 @@ export function revoke(scope: ConnectionWorkspace) {
         data: { scope, input },
         headers,
       })
+
       return unwrapRequestResult(response)
     },
     onSuccess: refreshTokenList(scope),

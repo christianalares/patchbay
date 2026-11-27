@@ -24,12 +24,14 @@ export const list = createServerFn({ method: 'GET' })
   .handler(({ context, data }) => {
     return result(async () => {
       const authority = await connectionAuthority(context, data)
+
       return context.installation.connections.list(authority)
     })
   })
 export const slackCliProfiles = createServerFn({ method: 'GET' }).handler(({ context }) => {
   return result(async () => {
     const authority = await context.ownerAuth.authorize(getRequest().headers)
+
     return context.installation.slackCli.list(authority)
   })
 })
@@ -39,6 +41,7 @@ export const connectSlack = createServerFn({ method: 'POST' })
     return result(async () => {
       context.ownerAuth.assertBrowserMutation(getRequest().headers)
       const authority = await context.ownerAuth.authorize(getRequest().headers)
+
       return context.installation.slackCli.connect(authority, data)
     })
   })
@@ -47,6 +50,7 @@ export const inspect = createServerFn({ method: 'GET' })
   .handler(({ context, data: { scope, input } }) => {
     return result(async () => {
       const authority = await connectionAuthority(context, scope)
+
       return context.installation.connections.inspect(authority, input.id)
     })
   })
@@ -55,9 +59,11 @@ export const restoreReview = createServerFn({ method: 'GET' })
   .handler(({ context, data: { scope, input } }) => {
     return result(async () => {
       const authority = await connectionAuthority(context, scope)
+
       if (!('workspaceId' in authority)) {
         throw new OperationError('WORKSPACE_UNAVAILABLE', 'Workspace not found.')
       }
+
       return context.installation.restore.workspaceConnectionReview(authority, input.id)
     })
   })
@@ -66,9 +72,11 @@ export const confirmRestoreReview = createServerFn({ method: 'POST' })
   .handler(({ context, data: { scope, input } }) => {
     return result(async () => {
       const authority = await connectionAuthority(context, scope, true)
+
       if (!('workspaceId' in authority)) {
         throw new OperationError('WORKSPACE_UNAVAILABLE', 'Workspace not found.')
       }
+
       return context.installation.restore.reviewWorkspaceConnection(authority, input)
     })
   })
@@ -77,6 +85,7 @@ export const create = createServerFn({ method: 'POST' })
   .handler(({ context, data: { scope, input } }) => {
     return result(async () => {
       const authority = await connectionAuthority(context, scope, true)
+
       return context.installation.connections.create(authority, input)
     })
   })
@@ -85,6 +94,7 @@ export const edit = createServerFn({ method: 'POST' })
   .handler(({ context, data: { scope, input } }) => {
     return result(async () => {
       const authority = await connectionAuthority(context, scope, true)
+
       return context.installation.connections.edit(authority, input)
     })
   })
@@ -93,6 +103,7 @@ export const probe = createServerFn({ method: 'POST' })
   .handler(({ context, data: { scope, input } }) => {
     return result(async () => {
       const authority = await connectionAuthority(context, scope, true)
+
       return context.installation.connections.probe(authority, input.id)
     })
   })
@@ -101,6 +112,7 @@ export const remove = createServerFn({ method: 'POST' })
   .handler(({ context, data: { scope, input } }) => {
     return result(async () => {
       const authority = await connectionAuthority(context, scope, true)
+
       return context.installation.connections.remove(authority, input.id, input.revision)
     })
   })
@@ -110,6 +122,7 @@ export const oauthStatus = createServerFn({ method: 'GET' })
   .handler(({ context, data: { scope, input } }) => {
     return result(async () => {
       const authority = await connectionAuthority(context, scope)
+
       return context.installation.upstreamOAuth.status(authority, input.id, context.origin)
     })
   })
@@ -118,6 +131,7 @@ export const configureOAuth = createServerFn({ method: 'POST' })
   .handler(({ context, data: { scope, input } }) => {
     return result(async () => {
       const authority = await connectionAuthority(context, scope, true)
+
       return context.installation.upstreamOAuth.configure(
         authority,
         context.origin,
@@ -133,6 +147,7 @@ export const addScope = createServerFn({ method: 'POST' })
     return result(async () => {
       context.ownerAuth.assertBrowserMutation(getRequest().headers)
       const authority = await context.ownerAuth.authorize(getRequest().headers)
+
       return context.installation.connections.addScope(authority, data)
     })
   })
@@ -142,6 +157,7 @@ export const removeScope = createServerFn({ method: 'POST' })
     return result(async () => {
       context.ownerAuth.assertBrowserMutation(getRequest().headers)
       const authority = await context.ownerAuth.authorize(getRequest().headers)
+
       return context.installation.connections.removeScope(authority, data)
     })
   })
@@ -150,6 +166,7 @@ export const replaceScope = createServerFn({ method: 'POST' })
   .handler(({ context, data: { scope, input } }) => {
     return result(async () => {
       const authority = await connectionAuthority(context, scope, true)
+
       return context.installation.connections.replaceScope(authority, input)
     })
   })
@@ -159,6 +176,7 @@ export const consolidate = createServerFn({ method: 'POST' })
     return result(async () => {
       context.ownerAuth.assertBrowserMutation(getRequest().headers)
       const authority = await context.ownerAuth.authorize(getRequest().headers)
+
       return context.installation.connections.consolidate(authority, data)
     })
   })
@@ -166,6 +184,7 @@ export const consolidate = createServerFn({ method: 'POST' })
 export const slackApp = createServerFn({ method: 'GET' }).handler(({ context }) => {
   return result(async () => {
     const authority = await context.ownerAuth.authorize(getRequest().headers)
+
     return context.installation.upstreamOAuth.appRegistration(authority)
   })
 })
@@ -175,6 +194,7 @@ export const saveSlackApp = createServerFn({ method: 'POST' })
     return result(async () => {
       context.ownerAuth.assertBrowserMutation(getRequest().headers)
       const authority = await context.ownerAuth.authorize(getRequest().headers)
+
       return context.installation.upstreamOAuth.saveAppRegistration(authority, data)
     })
   })

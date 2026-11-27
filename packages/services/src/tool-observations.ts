@@ -31,6 +31,7 @@ export function installToolObservation(
           .run()
       }
     }
+
     return tools.map((tool) => {
       const old = previous.find((saved) => saved.name === tool.name)
       const changed = old?.fingerprint !== tool.fingerprint || old?.available !== tool.available
@@ -46,6 +47,7 @@ export function installToolObservation(
         .values(record)
         .onConflictDoUpdate({ target: connectionTool.id, set: record })
         .run()
+
       return {
         id: record.id,
         name: record.name,

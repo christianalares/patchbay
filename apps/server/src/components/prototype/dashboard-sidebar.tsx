@@ -23,6 +23,7 @@ export function DashboardSidebar({
   mobileOpen: boolean
 }) {
   const currentView = ['enrollment', 'policy'].includes(search.view) ? 'groups' : search.view
+
   return (
     <aside id="draft-navigation" className="prototype-sidebar" data-mobile-open={mobileOpen}>
       <div className="flex items-center gap-2.5 px-2 pb-9 pt-1">

@@ -41,6 +41,7 @@ async function authenticatedPayload(path: string, secret: string) {
     })
     decipher.setAAD(bytes.subarray(0, 48))
     decipher.setAuthTag(bytes.subarray(-16))
+
     return Buffer.concat([decipher.update(bytes.subarray(48, -16)), decipher.final()])
   } finally {
     key.fill(0)
@@ -353,6 +354,7 @@ test('Settings explains encrypted export and its recovery limits with exact onli
   await page.context().addCookies(
     cookie.split('; ').map((part) => {
       const offset = part.indexOf('=')
+
       return {
         name: part.slice(0, offset),
         value: part.slice(offset + 1),
@@ -411,6 +413,7 @@ async function toolRpc(resource: string, token: string, name: string, args: unkn
   })
   expect(response.status).toBe(200)
   const text = await response.text()
+
   return JSON.parse(
     response.headers.get('content-type')?.includes('text/event-stream')
       ? text
@@ -493,6 +496,7 @@ test('already handed-off calls finish once and commit bounded Activity after cap
       arguments: { query: 'private request canary' },
     }).then((result) => {
       callFinished = true
+
       return result
     })
     await expect.poll(() => upstream.sideEffects()).toBe(1)
@@ -939,6 +943,7 @@ for (const drainFailure of [false, true]) {
           const fetchedResponse = await fetch(`${installation.url}/api/management/v1/owner`, {
             headers,
           })
+
           return fetchedResponse.status
         })
         .toBe(503)
@@ -1089,6 +1094,7 @@ test('catalog refresh drains through its final commit and new source/local chang
         const fetchedResponse = await fetch(`${installation.url}/api/management/v1/owner`, {
           headers,
         })
+
         return fetchedResponse.status
       })
       .toBe(503)
@@ -1427,6 +1433,7 @@ if (process.argv[1]?.endsWith("/runtime/start.js")) process.once("SIGTERM", () =
             const fetchedResponse = await fetch(`${installation.url}/api/management/v1/owner`, {
               headers,
             })
+
             return fetchedResponse.status
           })
           .toBe(503)
@@ -1585,6 +1592,7 @@ for (const reason of ['revocation', 'shutdown', 'deadline']) {
           .poll(
             async () => {
               const directoryEntries = await readdir(installation.dataDir)
+
               return directoryEntries.some((name) => name.startsWith('.backup-'))
             },
             { timeout: 185_000, intervals: [500] },

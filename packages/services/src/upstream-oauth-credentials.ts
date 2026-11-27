@@ -41,6 +41,7 @@ export function createUpstreamOAuthCredentials(
     assertCurrent()
     restoreConnectionGate(db, observed.id, 'test')
     const saved = db.select().from(connection).where(eq(connection.id, observed.id)).get()
+
     if (
       saved?.credentialType !== 'oauth' ||
       saved.credentialGeneration !== observed.credentialGeneration ||
@@ -50,13 +51,16 @@ export function createUpstreamOAuthCredentials(
     ) {
       throw upstreamReconnect()
     }
+
     assertWorkspaceConnectionActive(db, saved)
+
     return saved
   }
   function binding(saved: SavedConnection) {
     if (!saved.oauthBinding) {
       throw upstreamReconnect()
     }
+
     return {
       connectionId: saved.id,
       ...saved.oauthBinding,
@@ -67,6 +71,7 @@ export function createUpstreamOAuthCredentials(
     const checked = grantSchema.parse(
       secrets.decrypt('grant', binding(saved), saved.encryptedCredential ?? ''),
     )
+
     if (
       checked.tokens.issuer !== saved.oauthBinding?.issuer ||
       checked.prepared.client.issuer !== checked.tokens.issuer ||
@@ -77,7 +82,9 @@ export function createUpstreamOAuthCredentials(
     ) {
       throw upstreamReconnect()
     }
+
     const scopes = checked.scopeEvidence
+
     if (
       scopes &&
       checked.prepared.setup.scopes.some((scope) => {
@@ -86,14 +93,17 @@ export function createUpstreamOAuthCredentials(
     ) {
       throw upstreamReconnect()
     }
+
     return checked
   }
   async function rotate(saved: SavedConnection, signal: AbortSignal, assertCurrent: () => void) {
     return work.run(async () => {
       const { oauthBinding, encryptedCredential } = saved
+
       if (!oauthBinding || !encryptedCredential) {
         throw upstreamReconnect()
       }
+
       const exactCredential = and(
         eq(connection.id, saved.id),
         eq(connection.credentialType, 'oauth'),
@@ -104,8 +114,9 @@ export function createUpstreamOAuthCredentials(
         eq(connection.credentialGeneration, saved.credentialGeneration),
         eq(connection.credentialRevision, saved.credentialRevision),
       )
-      const refreshState = (pending: boolean) =>
-        and(exactCredential, eq(connection.oauthRefreshPending, pending))
+      const refreshState = (pending: boolean) => {
+        return and(exactCredential, eq(connection.oauthRefreshPending, pending))
+      }
       const attempt: {
         ownsMarker: boolean
         handedOff: boolean
@@ -116,6 +127,7 @@ export function createUpstreamOAuthCredentials(
           assertCurrent()
         } catch (error) {
           attempt.withdrawn = { error }
+
           throw error
         }
       }
@@ -123,9 +135,11 @@ export function createUpstreamOAuthCredentials(
         const prior = grant(saved)
         assertWorkspaceConnectionNetwork(saved.workspaceId, saved)
         assertWorkspaceOAuthNetwork(saved.workspaceId, prior.prepared.setup)
+
         if (saved.oauthRefreshPending || !prior.tokens.refresh_token) {
           throw upstreamReconnect()
         }
+
         await coordinator.run(() => {
           checkCaller()
           restoreConnectionGate(db, saved.id, 'test')
@@ -134,9 +148,11 @@ export function createUpstreamOAuthCredentials(
             .set({ oauthRefreshPending: true })
             .where(refreshState(false))
             .run()
+
           if (marked.changes !== 1) {
             throw upstreamReconnect()
           }
+
           attempt.ownsMarker = true
         })
         const prepared = prior.prepared
@@ -155,6 +171,7 @@ export function createUpstreamOAuthCredentials(
               .from(connection)
               .where(refreshState(true))
               .get()
+
             if (!marked) {
               throw upstreamReconnect()
             }
@@ -168,6 +185,7 @@ export function createUpstreamOAuthCredentials(
         })
         const scopes = replacement.tokens.scope?.split(' ').filter(Boolean)
         const reviewedScopes = prior.scopeEvidence ?? prepared.setup.scopes
+
         if (
           scopes &&
           JSON.stringify([...new Set(scopes)].sort()) !==
@@ -179,9 +197,11 @@ export function createUpstreamOAuthCredentials(
         if (replacement.tokens.scope === undefined) {
           replacement.scopeEvidence = prior.scopeEvidence
         }
+
         if (replacement.expiresAt !== null && replacement.expiresAt <= Date.now()) {
           throw upstreamReconnect()
         }
+
         if (
           scopes &&
           prepared.setup.scopes.some((scope) => {
@@ -190,6 +210,7 @@ export function createUpstreamOAuthCredentials(
         ) {
           throw upstreamReconnect()
         }
+
         const encrypted = secrets.encrypt('grant', binding(saved), replacement)
         await coordinator.run(() => {
           // A verified provider rotation belongs to the Connection. Each caller
@@ -203,14 +224,17 @@ export function createUpstreamOAuthCredentials(
             })
             .where(refreshState(true))
             .run()
+
           if (committed.changes !== 1) {
             throw upstreamReconnect()
           }
         })
       })
+
       if (!error) {
         return undefined
       }
+
       if (attempt.withdrawn && !attempt.handedOff) {
         if (attempt.ownsMarker) {
           await coordinator.run(() => {
@@ -220,6 +244,7 @@ export function createUpstreamOAuthCredentials(
               .run()
           })
         }
+
         return attempt.withdrawn
       }
       // If even this commit fails, the preflight marker still prevents replay after restart.
@@ -229,15 +254,19 @@ export function createUpstreamOAuthCredentials(
           .where(refreshState(attempt.ownsMarker || saved.oauthRefreshPending))
           .run()
       })
+
       throw upstreamReconnect()
     })
   }
+
   return {
     publicSetup(saved: SavedConnection) {
       if (!saved.encryptedCredential) {
         return null
       }
+
       const value = grant(saved)
+
       return {
         setup: {
           ...publicOAuthSetup(value.prepared.setup),
@@ -252,7 +281,9 @@ export function createUpstreamOAuthCredentials(
       if (!saved.encryptedCredential || saved.credentialStatus !== 'ready') {
         return undefined
       }
+
       const value = grant(saved)
+
       return {
         issuer: value.prepared.setup.issuer,
         authorizationEndpoint: value.prepared.setup.authorizationEndpoint.url,
@@ -280,12 +311,14 @@ export function createUpstreamOAuthCredentials(
           assertWorkspaceOAuthNetwork(saved.workspaceId, prior.prepared.setup)
           assertUpstreamOAuthOrigin(prior.prepared.origin)
           endpointSettings(prior.prepared.setup.tokenEndpoint, development)
+
           if (
             !saved.oauthRefreshPending &&
             (prior.expiresAt === null || prior.expiresAt > Date.now() + 60_000)
           ) {
             return { saved, secret: prior.tokens.access_token }
           }
+
           pending = Promise.resolve().then(() => rotate(saved, signal, assertCurrent))
           refreshing.set(lock, pending)
           const cleanup = pending.finally(() => {
@@ -296,6 +329,7 @@ export function createUpstreamOAuthCredentials(
           void cleanup.catch(() => {})
         }
         const withdrawn = await pending
+
         if (withdrawn) {
           if (startedRefresh) {
             throw withdrawn.error
@@ -304,10 +338,13 @@ export function createUpstreamOAuthCredentials(
           signal.throwIfAborted()
           continue
         }
+
         const refreshed = current(observed, assertCurrent)
+
         if (refreshed.oauthRefreshPending) {
           throw upstreamReconnect()
         }
+
         return {
           saved: refreshed,
           secret: grant(refreshed).tokens.access_token,

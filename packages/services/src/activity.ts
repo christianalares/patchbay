@@ -35,19 +35,23 @@ export function createActivityService(
   const cursorKey = createHmac('sha256', key)
     .update(`patchbay-activity-v1:${installationId}`)
     .digest()
+
   return {
     prune() {
       if (work.isPaused()) {
         return
       }
+
       pruneActivity(db)
     },
     async list(authority: OwnerAuthority, input: unknown = {}) {
       authority.assert()
       const parsed = activityListSchema.safeParse(input)
+
       if (!parsed.success) {
         throw invalid()
       }
+
       const { cursor, ...filters } = parsed.data
       const ownerState = db.select().from(owner).get()
       const epoch = db.select().from(installation).get()?.authorityEpoch
@@ -60,6 +64,7 @@ export function createActivityService(
         const [error, value] = await tryCatch(() => {
           const parts = cursor.split('.')
           const [payload, signature] = parts
+
           if (
             parts.length !== 2 ||
             !payload ||
@@ -69,11 +74,14 @@ export function createActivityService(
           ) {
             throw invalid()
           }
+
           return cursorSchema.parse(JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')))
         })
+
         if (error) {
           throw invalid()
         }
+
         after = value
       }
       // Parsing may yield; recheck live Owner authority before any history read.
@@ -115,6 +123,7 @@ export function createActivityService(
             'base64url',
           )
         : null
+
       return activityPageSchema.parse({
         items,
         ...(rows.length > filters.limit && payload

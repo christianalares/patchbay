@@ -22,6 +22,7 @@ async function openWorkspaceAccess(page: Page, label: string) {
   if ((await access.getAttribute('aria-expanded')) !== 'true') {
     await access.click()
   }
+
   return row
 }
 
@@ -31,9 +32,11 @@ function workspaceCheckbox(row: Locator, name: string) {
 
 function workspaceId(path: string) {
   const id = path.split('/').at(-1)
+
   if (!id) {
     throw new Error('Expected a Workspace route.')
   }
+
   return id
 }
 
@@ -320,9 +323,11 @@ test('a retained human authorization upgrades with existing access', async ({
 }) => {
   const launcher = process.env.PATCHBAY_PRE_CLIENT_WORKSPACE_ACCESS_LAUNCHER
   test.skip(!launcher, 'Requires the retained launcher preceding Workspace access settings.')
+
   if (!launcher) {
     return
   }
+
   test.setTimeout(90_000)
   const { url: origin } = installation
   const resource = `${origin}/mcp`
@@ -466,9 +471,11 @@ test('same-name Workspace controls retain confirmed Clients data after a failed 
 
       const payload = request.postData()
       const contentType = request.headers()['content-type']
+
       if (!payload || !contentType) {
         throw new Error('Expected the Client Workspace access mutation request.')
       }
+
       const sharedId = workspaceId(studio)
       expect(payload).toContain(memberPersonalId)
       expect(payload).toContain(sharedId)

@@ -26,6 +26,7 @@ test('Slack is offered as a user OAuth app with an explicit source-access explan
     await page.context().addCookies(
       app.cookie.split('; ').map((pair) => {
         const at = pair.indexOf('=')
+
         return {
           name: pair.slice(0, at),
           value: pair.slice(at + 1),
@@ -52,9 +53,11 @@ test('Slack is offered as a user OAuth app with an explicit source-access explan
     const fork = await forkResponse.json()
     const definition = providerDefinitionSchema.parse(JSON.parse(fork.definitionJson))
     const releasedSetup = definition.setups.find((setup) => setup.id === 'hosted-mcp')
+
     if (!releasedSetup) {
       throw new Error('Missing Slack recipe')
     }
+
     const oauth = catalogOAuthPublicSetup(releasedSetup)
     expect(oauth).toMatchObject({
       issuer: 'https://mcp.slack.com',
@@ -113,6 +116,7 @@ test("Slack's catalog recipe accepts app credentials and completes explicit brow
     })
     const body = await response.json()
     expect(response.status, JSON.stringify(body)).toBe(200)
+
     return body
   }
   try {
@@ -128,9 +132,11 @@ test("Slack's catalog recipe accepts app credentials and completes explicit brow
     })
     const definition = providerDefinitionSchema.parse(JSON.parse(fork.definitionJson))
     const recipe = definition.setups.find((setup) => setup.id === 'hosted-mcp')
+
     if (!recipe || !('url' in recipe.target) || recipe.authentication.type !== 'oauth-code') {
       throw new Error('Missing Slack hosted MCP recipe')
     }
+
     recipe.target.url = upstream.resource.endpoint
     const oauth = recipe.authentication.setup
     oauth.issuer = upstream.origin
@@ -196,6 +202,7 @@ test("Slack's catalog recipe accepts app credentials and completes explicit brow
     await page.context().addCookies(
       app.cookie.split('; ').map((pair) => {
         const at = pair.indexOf('=')
+
         return {
           name: pair.slice(0, at),
           value: pair.slice(at + 1),

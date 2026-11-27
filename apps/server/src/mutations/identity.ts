@@ -14,6 +14,7 @@ export function setup(purpose: OperatorProofPurpose) {
   return mutationOptions({
     mutationFn: async (input: z.input<typeof operatorSetupSchema>) => {
       const body = await postIdentity(purpose, input)
+
       return githubAuthorizationSchema.parse(body)
     },
   })
@@ -23,6 +24,7 @@ export function login() {
   return mutationOptions({
     mutationFn: async () => {
       const body = await postIdentity('login')
+
       return githubAuthorizationSchema.parse(body)
     },
   })
@@ -36,6 +38,7 @@ export function confirmOperator(purpose: OperatorProofPurpose) {
         purpose === 'setup' ? 'confirm-operator' : 'confirm-recovery',
         input,
       )
+
       return completed.parse(body)
     },
     onSuccess: (_data, _input, _result, context) => {
@@ -48,6 +51,7 @@ export function logout() {
   return mutationOptions({
     mutationFn: async () => {
       const body = await postIdentity('logout')
+
       return completed.parse(body)
     },
     onSuccess: (_data, _input, _result, context) => {

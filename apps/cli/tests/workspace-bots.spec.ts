@@ -90,8 +90,10 @@ test('a token response held while the Bot page is hidden can be revealed once on
     await page.route('**/_serverFn/**', async (route) => {
       if (!route.request().postData()?.includes('Background token')) {
         await route.continue()
+
         return
       }
+
       const response = await route.fetch()
       expect(response.ok()).toBe(true)
       expect(response.headers()['cache-control']).toContain('no-store')
@@ -114,10 +116,11 @@ test('a token response held while the Bot page is hidden can be revealed once on
     await captured
     await visibility('hidden')
     release()
-    const entry = (name: string) =>
-      page.getByRole('listitem').filter({
+    const entry = (name: string) => {
+      return page.getByRole('listitem').filter({
         has: page.getByText(name, { exact: true }),
       })
+    }
     await expect(entry('Background token')).toBeVisible()
     const secret = page.getByRole('textbox', {
       name: 'Bot token',
@@ -163,9 +166,11 @@ test('rotating or revoking one Bot token preserves other credentials and expiry 
     const personal = await app.claim(page)
     const connection = await app.connect(page, personal, 'Token fixture MCP')
     const [observed] = await app.probe(page, personal, connection)
+
     if (!observed) {
       throw new Error('The fixture Connection must expose a tool.')
     }
+
     const { name: _name, ...target } = observed
     await createBot(page, 'Token Bot')
     const botUrl = page.url()
@@ -179,17 +184,16 @@ test('rotating or revoking one Bot token preserves other credentials and expiry 
       page.getByRole('radio', { name: 'Never', exact: true }),
     ).toHaveAccessibleDescription(/until it is revoked/)
     const runner = await issueBotToken(page, 'Runner', 'Never')
-    const browserHasSecret = await page.evaluate(
-      (value) =>
-        JSON.stringify({
-          local: { ...localStorage },
-          session: { ...sessionStorage },
-        }).includes(value),
-      runner,
-    )
+    const browserHasSecret = await page.evaluate((value) => {
+      return JSON.stringify({
+        local: { ...localStorage },
+        session: { ...sessionStorage },
+      }).includes(value)
+    }, runner)
     expect(browserHasSecret).toBe(false)
-    const entry = (name: string) =>
-      page.getByRole('listitem').filter({ has: page.getByText(name, { exact: true }) })
+    const entry = (name: string) => {
+      return page.getByRole('listitem').filter({ has: page.getByText(name, { exact: true }) })
+    }
     for (const [name, days] of [
       ['Week', 7],
       ['Desktop', 30],
@@ -215,6 +219,7 @@ test('rotating or revoking one Bot token preserves other credentials and expiry 
     async function open(token: string) {
       const mcp = await connectBot(app.resource, token)
       clients.push(mcp)
+
       return mcp
     }
     function invoke(mcp: Awaited<ReturnType<typeof connectBot>>) {
@@ -236,9 +241,11 @@ test('rotating or revoking one Bot token preserves other credentials and expiry 
     await rotation.getByRole('radio', { name: '90 days' }).check()
     app.upstream.calls.length = 0
     const rotating = await app.holdFinalDispatch()
-    const pendingRotation = invoke(primaryClient).catch((error: unknown) => ({
-      error,
-    }))
+    const pendingRotation = invoke(primaryClient).catch((error: unknown) => {
+      return {
+        error,
+      }
+    })
     try {
       await rotating.reached()
       await rotation.getByRole('button', { name: 'Rotate token' }).click()
@@ -276,9 +283,11 @@ test('rotating or revoking one Bot token preserves other credentials and expiry 
     await expectBearerStatus(app.resource, week, 200)
     app.upstream.calls.length = 0
     const expiring = await app.holdFinalDispatch()
-    const pendingExpiry = invoke(weekClient).catch((error: unknown) => ({
-      error,
-    }))
+    const pendingExpiry = invoke(weekClient).catch((error: unknown) => {
+      return {
+        error,
+      }
+    })
     try {
       await expiring.reached()
       await installation.advanceClock(1)
@@ -344,9 +353,11 @@ for (const phase of ['before provider handoff', 'after provider handoff'] as con
       const personal = await app.claim(page)
       const connectionId = await authorizeNotionConnection(page, personal, upstream)
       const [observed] = await app.probe(page, personal, connectionId)
+
       if (!observed) {
         throw new Error('The fixture Connection must expose a tool.')
       }
+
       await page.goto(installation.url + personal)
       await createBot(page, 'OAuth Bot')
       const botUrl = page.url()
@@ -368,15 +379,17 @@ for (const phase of ['before provider handoff', 'after provider handoff'] as con
       await expect(revoke).toBeEnabled()
 
       const { name: _name, ...target } = observed
-      const invoke = (client: typeof other) =>
-        client.callTool({
+      const invoke = (client: typeof other) => {
+        return client.callTool({
           name: 'patchbay.call',
           arguments: { ...target, arguments: { query: 'shared grant' } },
         })
-      const refreshes = () =>
-        upstream.traffic.filter(
+      }
+      const refreshes = () => {
+        return upstream.traffic.filter(
           ({ path, body }) => path === '/token' && body.get('grant_type') === 'refresh_token',
         )
+      }
       const calls = () => upstream.resource.calls.filter(({ method }) => method === 'tools/call')
       await expect(invoke(withdrawn)).resolves.toMatchObject({
         content: [{ type: 'text' }],
@@ -447,15 +460,19 @@ test('a Personal Bot follows live tool grants and cannot reach another Workspace
     const [read, write] = await app.probe(page, personal, own)
     expect(read?.name).toBe('read')
     expect(write?.name).toBe('write')
+
     if (!read || !write) {
       throw new Error('The fixture must expose both Personal tools.')
     }
+
     const shared = await createSharedWorkspace(page, 'Other Workspace')
     const other = await app.connect(page, shared, 'Shared MCP')
     const [foreign] = await app.probe(page, shared, other)
+
     if (!foreign) {
       throw new Error('The fixture must expose a Shared tool.')
     }
+
     await page.goto(installation.url + personal)
     await createBot(page, 'Personal Bot')
     const botUrl = page.url()
@@ -477,11 +494,12 @@ test('a Personal Bot follows live tool grants and cannot reach another Workspace
       await expect(row.getByText('Selected tools', { exact: true })).toBeVisible()
 
       const search = () => mcp.callTool({ name: 'patchbay.search', arguments: {} })
-      const invoke = ({ name: _name, ...target }: typeof read) =>
-        mcp.callTool({
+      const invoke = ({ name: _name, ...target }: typeof read) => {
+        return mcp.callTool({
           name: 'patchbay.call',
           arguments: { ...target, arguments: {} },
         })
+      }
       expect((await search()).structuredContent).toMatchObject({
         items: [{ connectionId: own, toolName: 'read' }],
       })
@@ -571,9 +589,11 @@ test('Shared Owners and Admins manage Bots while members and human clients retai
     const shared = await createSharedWorkspace(page, 'Shared Bot Studio')
     const sharedConnection = await app.connect(page, shared, 'Studio MCP')
     const [observed] = await app.probe(page, shared, sharedConnection)
+
     if (!observed) {
       throw new Error('The fixture must expose a Shared tool.')
     }
+
     await createBot(page, 'Owner Shared Bot')
     const ownerBotUrl = page.url()
     const admin = await adminContext.newPage()
@@ -602,8 +622,9 @@ test('Shared Owners and Admins manage Bots while members and human clients retai
     const bot = await connectBot(app.resource, await issueBotToken(admin, 'Studio runner'))
     clients.push(bot)
     app.upstream.calls.length = 0
-    const search = (client: Awaited<ReturnType<typeof connectBot>>) =>
-      client.callTool({ name: 'patchbay.search', arguments: {} })
+    const search = (client: Awaited<ReturnType<typeof connectBot>>) => {
+      return client.callTool({ name: 'patchbay.search', arguments: {} })
+    }
     expect((await search(bot)).structuredContent).toEqual({ items: [] })
     expect(app.upstream.calls).toEqual([])
 
@@ -636,6 +657,7 @@ test('Shared Owners and Admins manage Bots while members and human clients retai
       const href = await current
         .getByRole('link', { name: 'Personal Workspace (Personal)' })
         .getAttribute('href')
+
       return href?.split('/').filter(Boolean).at(-1) ?? ''
     }
     const memberWrite = await member.request.post(grantWrite.url(), {

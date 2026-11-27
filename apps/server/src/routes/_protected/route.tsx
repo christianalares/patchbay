@@ -16,40 +16,50 @@ import { queryOptions } from '../../queries'
 export const Route = createFileRoute('/_protected')({
   beforeLoad: async ({ context, location }) => {
     const status = await context.queryClient.ensureQueryData(queryOptions.installation.status())
+
     if (status.mode === 'collaborative') {
       const identityQuery = queryOptions.identity.workspace()
       const previousWorkspace = context.queryClient.getQueryData(identityQuery.queryKey)
       const [error, workspace] = await tryCatch(() => {
         return context.queryClient.fetchQuery(identityQuery)
       })
+
       if (error || !workspace) {
         clearProtectedQueries(context.queryClient)
+
         if (error) {
           throw error
         }
+
         throw redirect({ to: '/login' })
       }
+
       if (previousWorkspace && previousWorkspace.id !== workspace.id) {
         clearProtectedQueries(context.queryClient)
         context.queryClient.setQueryData(identityQuery.queryKey, workspace)
       }
+
       return { personalWorkspace: workspace }
     }
 
     const [error] = await tryCatch(() => {
       return context.queryClient.fetchQuery(queryOptions.owner.current())
     })
+
     if (error instanceof OwnerRequestError && error.code === 'UNAUTHORIZED') {
       clearProtectedQueries(context.queryClient)
       const returnTo =
         location.pathname.replace(/\/$/, '') === '/connections/slack-login'
           ? ownerReturnPath(location.href.replace('/slack-login/?', '/slack-login?'))
           : '/connections'
+
       throw redirect({ to: '/login', search: { returnTo } })
     }
+
     if (error) {
       throw error
     }
+
     return { personalWorkspace: null }
   },
   errorComponent: () => {
@@ -60,12 +70,14 @@ export const Route = createFileRoute('/_protected')({
 
 function ProtectedLayout() {
   const { personalWorkspace } = Route.useRouteContext()
+
   return personalWorkspace ? <WorkspaceLayout personalId={personalWorkspace.id} /> : <OwnerLayout />
 }
 
 function OwnerLayout() {
   const navigate = useNavigate()
   const logoutOwnerMutation = useMutation(mutationOptions.owner.logout())
+
   return (
     <SidebarProvider style={{ '--sidebar-width': '14.5rem' } as CSSProperties}>
       <a

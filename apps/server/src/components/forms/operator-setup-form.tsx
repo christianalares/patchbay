@@ -42,6 +42,7 @@ export function OperatorSetupForm({
               const errors = field.state.meta.errors
               const invalid = errors.length > 0
               const inputId = `${id}-code`
+
               return (
                 <Field data-invalid={invalid}>
                   <FieldLabel htmlFor={inputId}>{label}</FieldLabel>

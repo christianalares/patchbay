@@ -9,6 +9,7 @@ export function status(attemptId: string) {
     retry: false,
     queryFn: async () => {
       const result = await serverFns.slackLogin.status({ data: { attemptId } })
+
       return unwrapOwnerResult(result)
     },
   })

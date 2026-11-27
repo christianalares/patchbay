@@ -37,6 +37,7 @@ export function ActivityFilterForm({
     validators: { onSubmit: inputValidators.activity.filters },
     onSubmit: ({ value }) => onSubmit(value),
   })
+
   return (
     <ClientOnly fallback={<p>Loading Activity filters…</p>}>
       <form
@@ -87,6 +88,7 @@ export function ActivityFilterForm({
         </form.Field>
         {(['groupId', 'connectionId'] as const).map((name) => {
           const query = name === 'groupId' ? groupsQuery : connectionsQuery
+
           return (
             <form.Field key={name} name={name}>
               {(field) => {

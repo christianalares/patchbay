@@ -15,5 +15,6 @@ export const Route = createFileRoute('/_public/recovery/confirm/')({
 
 function RecoveryConfirmation() {
   const { account } = Route.useRouteContext()
+
   return <OperatorConfirmation purpose="recovery" account={account} />
 }

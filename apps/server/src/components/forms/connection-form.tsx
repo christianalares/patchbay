@@ -102,6 +102,7 @@ export function ConnectionForm({
                     if ((simple && name === 'providerName') || (slack && name !== 'name')) {
                       return null
                     }
+
                     return (
                       <form.Field key={name} name={name}>
                         {(field) => {

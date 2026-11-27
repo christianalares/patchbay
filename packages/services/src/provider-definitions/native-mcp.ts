@@ -12,6 +12,7 @@ function nativeProvider(input: {
   caveats?: string[]
 }): ProviderDefinition {
   const documentation = [{ label: `Official ${input.name} MCP setup`, url: input.documentation }]
+
   return {
     schemaVersion: 1,
     providerId: input.id,

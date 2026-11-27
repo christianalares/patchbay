@@ -40,6 +40,7 @@ export function DashboardSidebar({
   const connections = useQuery(queryOptions.connections.list())
   const groups = useQuery(queryOptions.accessGroups.list())
   const owner = useQuery(queryOptions.owner.current())
+
   return (
     <Sidebar collapsible="offcanvas" className="border-r">
       <SidebarHeader className="px-5 pb-8 pt-6">
@@ -69,6 +70,7 @@ export function DashboardSidebar({
                       : item.to === '/access-groups'
                         ? groups.data?.length
                         : undefined
+
                   return (
                     <SidebarMenuItem key={item.to}>
                       <SidebarMenuButton

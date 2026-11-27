@@ -10,12 +10,15 @@ import { runSlackLogin } from './slack-login-process.js'
 
 export async function slackCommand(args: string[]) {
   const [operation, ...flags] = args
+
   if (operation === 'connect') {
     return slackConnect(flags)
   }
+
   if (operation === 'install-helper') {
     return installSlackHelper(flags)
   }
+
   const { values } = parseArgs({
     args: flags,
     options: {
@@ -29,18 +32,21 @@ export async function slackCommand(args: string[]) {
       json: { type: 'boolean' },
     },
   })
+
   if (!['login', 'profiles', 'import'].includes(operation ?? '')) {
     throw new OperationError(
       'COMMAND_INVALID',
       'Use slack login/profiles/import. Import requires an explicit --workspace profile and an online Owner target/profile.',
     )
   }
+
   if (operation === 'login') {
     await runSlackLogin(values.executable ? { executable: values.executable } : {})
   }
   const store = await readSlackCliSessions(
     values['slackcli-file'] ?? join(homedir(), '.config', 'slackcli', 'workspaces.json'),
   )
+
   if (operation !== 'import') {
     const profiles = store.profiles.map(({ profile, name, session }) => {
       return {
@@ -52,21 +58,26 @@ export async function slackCommand(args: string[]) {
       }
     })
     process.stdout.write(`${JSON.stringify({ profiles })}\n`)
+
     return
   }
+
   const selected = store.profiles.find((entry) => entry.profile === values.workspace)
+
   if (!selected) {
     throw new OperationError(
       'SLACK_PROFILE_REQUIRED',
       'Choose the exact profile from slack profiles using --workspace. No default or fallback profile is imported.',
     )
   }
+
   if ((values.id === undefined) !== (values.revision === undefined)) {
     throw new OperationError(
       'INPUT_INVALID',
       'Reconnect requires both --id and the current --revision.',
     )
   }
+
   const client = await managementClient(values)
   const result = await client.request('connections/slack-session', 'POST', {
     ...selected.session,

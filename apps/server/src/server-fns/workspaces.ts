@@ -17,6 +17,7 @@ function workspaces(auth: Pick<CollaborativeAuthentication, 'workspaces'> | null
   if (!auth) {
     throw new OperationError('WORKSPACE_UNAVAILABLE', 'Workspace not found.')
   }
+
   return auth.workspaces
 }
 
@@ -49,6 +50,7 @@ export const create = createServerFn({ method: 'POST' })
       const operations = workspaces(context.collaborativeAuth)
       const { headers } = getRequest()
       assertCollaborativeMutation(headers, context.origin)
+
       return operations.create(data, headers)
     })
   })
@@ -60,6 +62,7 @@ export const rename = createServerFn({ method: 'POST' })
       const operations = workspaces(context.collaborativeAuth)
       const { headers } = getRequest()
       assertCollaborativeMutation(headers, context.origin)
+
       return operations.rename(data.id, data, headers)
     })
   })
@@ -71,6 +74,7 @@ export const editShortcutPrefix = createServerFn({ method: 'POST' })
       const operations = workspaces(context.collaborativeAuth)
       const { headers } = getRequest()
       assertCollaborativeMutation(headers, context.origin)
+
       return operations.editShortcutPrefix(data, headers)
     })
   })
@@ -93,6 +97,7 @@ export const removeMember = createServerFn({ method: 'POST' })
     return result(async () => {
       const { headers } = getRequest()
       assertCollaborativeMutation(headers, context.origin)
+
       return workspaces(context.collaborativeAuth).removeMember(data, headers, data.personalId)
     })
   })

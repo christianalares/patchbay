@@ -33,9 +33,11 @@ test('real Memories write credential permits explicitly Selected reads and live 
     'Requires operator-authorized retained Memories binding and private role verification; fixtures do not prove real stored-data access.',
   )
   test.setTimeout(120_000)
+
   if (!directory || !environment) {
     return
   }
+
   const database = new Database(join(directory, 'patchbay.sqlite'), {
     readonly: true,
     fileMustExist: true,
@@ -107,9 +109,11 @@ test('real Memories write credential permits explicitly Selected reads and live 
       .parse(listedPayload)
     expect(records.memories.length > 0).toBe(true)
     const record = records.memories[0]
+
     if (!record) {
       throw new Error('The retained archive returned no memory')
     }
+
     const got = await consumer.call('memories_get', { id: record.id })
     const fetchedPayload = await memoryPayload(got)
     const fetched = z.object({ id: z.string() }).parse(fetchedPayload)

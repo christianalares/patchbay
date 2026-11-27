@@ -35,9 +35,11 @@ export function createConsumerService(
   assertAvailable?: () => void,
 ) {
   const epoch = z.string().min(1).parse(db.select().from(installation).get()?.authorityEpoch)
+
   if (!epoch) {
     throw new OperationError('STATE_INCOMPATIBLE', 'Consumer authority epoch is unavailable.')
   }
+
   const secrets = consumerSecrets(key, installationId, epoch)
   let issuer: string | undefined
   const records = consumerRecords(
@@ -50,6 +52,7 @@ export function createConsumerService(
           'Configure the consumer issuer before using protocol authority.',
         )
       }
+
       return `${issuer}:${epoch}`
     },
     work,
@@ -66,6 +69,7 @@ export function createConsumerService(
   function binding(id: string) {
     const saved = db.select().from(clientAuthorization).where(eq(clientAuthorization.id, id)).get()
     const group = saved && currentGroup(saved.groupId)
+
     return saved &&
       group &&
       saved.epoch === epoch &&
@@ -128,6 +132,7 @@ export function createConsumerService(
       .from(consumerEnrollment)
       .where(eq(consumerEnrollment.groupId, group.id))
       .get()
+
     if (saved) {
       if (saved.epoch !== epoch || saved.generation !== group.generation) {
         throw new OperationError(
@@ -135,8 +140,10 @@ export function createConsumerService(
           'Enrollment authority needs restore repair before use.',
         )
       }
+
       return
     }
+
     const password = `pb_enroll_${randomBytes(32).toString('base64url')}`
     db.insert(consumerEnrollment)
       .values({
@@ -214,6 +221,7 @@ export function createConsumerService(
           'The primary consumer ingress has one canonical issuer.',
         )
       }
+
       issuer = value
       protocols.set(value, { records, origin: new URL(value).origin })
     },
@@ -223,27 +231,34 @@ export function createConsumerService(
       authority.assert()
       const clients = protocolRecords().flatMap((store) => {
         pruneRegistrations(store)
+
         return store.list('Client')
       })
-      return clients.map((client) => ({
-        clientId: z.string().parse(client.client_id),
-        label: typeof client.client_name === 'string' ? client.client_name : 'Unnamed client',
-        redirectUris: z.array(z.string()).parse(client.redirect_uris),
-        authentication: z.string().parse(client.token_endpoint_auth_method),
-        grantTypes: z.array(z.string()).parse(client.grant_types),
-      }))
+
+      return clients.map((client) => {
+        return {
+          clientId: z.string().parse(client.client_id),
+          label: typeof client.client_name === 'string' ? client.client_name : 'Unnamed client',
+          redirectUris: z.array(z.string()).parse(client.redirect_uris),
+          authentication: z.string().parse(client.token_endpoint_auth_method),
+          grantTypes: z.array(z.string()).parse(client.grant_types),
+        }
+      })
     },
     removeRegistration(authority: OwnerAuthority, input: unknown) {
       return coordinator.run(() => {
         authority.assert()
         const parsed = oauthClientIdSchema.safeParse(input)
+
         if (!parsed.success) {
           throw new OperationError(
             'INPUT_INVALID',
             'Choose a client ID from the registered client list.',
           )
         }
+
         const { id } = parsed.data
+
         if (
           db
             .select()
@@ -256,9 +271,11 @@ export function createConsumerService(
             'This registration has active Client Authorizations. Revoke those authorizations before removing the registration.',
           )
         }
+
         for (const store of protocolRecords()) {
           store.remove('Client', id)
         }
+
         return { removed: true, clientId: id }
       })
     },
@@ -268,6 +285,7 @@ export function createConsumerService(
     groupForAccount(id: string) {
       const matched = /^group:([a-f0-9-]+):(\d+):([a-f0-9]+)$/.exec(id)
       const group = matched?.[1] && currentGroup(matched[1])
+
       return group &&
         restoreGroupReady(db, group.id) &&
         String(group.generation) === matched?.[2] &&
@@ -286,12 +304,14 @@ export function createConsumerService(
       work.assertWritable()
 
       const group = currentGroup(groupId)
+
       if (!group || !restoreGroupReady(db, groupId) || group.generation !== generation) {
         throw new OperationError(
           'INVALID_ENROLLMENT',
           'Enrollment is no longer available. Start authorization again.',
         )
       }
+
       db.insert(clientAuthorization)
         .values({
           id,
@@ -305,49 +325,58 @@ export function createConsumerService(
           expiresAt: Date.now() + 365 * 86400_000,
         })
         .run()
+
       return binding(id)
     },
     authorizations(authority: OwnerAuthority, input: unknown) {
       authority.assert()
       const parsed = accessGroupIdSchema.safeParse(input)
+
       if (!parsed.success) {
         throw new OperationError(
           'INPUT_INVALID',
           'Choose an Access Group ID from the Access Groups list.',
         )
       }
+
       const groupId = parsed.data.id
+
       if (!currentGroup(groupId)) {
         throw new OperationError(
           'ACCESS_GROUP_UNAVAILABLE',
           'This Access Group is unavailable. Refresh the Access Groups list.',
         )
       }
+
       return db
         .select()
         .from(clientAuthorization)
         .where(eq(clientAuthorization.groupId, groupId))
         .all()
-        .map((saved) => ({
-          id: saved.id,
-          clientId: saved.clientId,
-          label: saved.label,
-          resource: saved.resource,
-          createdAt: new Date(saved.createdAt).toISOString(),
-          expiresAt: new Date(saved.expiresAt).toISOString(),
-          status: binding(saved.id) ? 'active' : 'inactive',
-        }))
+        .map((saved) => {
+          return {
+            id: saved.id,
+            clientId: saved.clientId,
+            label: saved.label,
+            resource: saved.resource,
+            createdAt: new Date(saved.createdAt).toISOString(),
+            expiresAt: new Date(saved.expiresAt).toISOString(),
+            status: binding(saved.id) ? 'active' : 'inactive',
+          }
+        })
     },
     revokeAuthorization(authority: OwnerAuthority, input: unknown) {
       return coordinator.run(() => {
         authority.assert()
         const parsed = clientAuthorizationRevokeSchema.safeParse(input)
+
         if (!parsed.success) {
           throw new OperationError(
             'INPUT_INVALID',
             'Choose an Access Group and Client Authorization ID from its authorization list.',
           )
         }
+
         const { id, authorizationId } = parsed.data
         const saved = db
           .select()
@@ -360,13 +389,16 @@ export function createConsumerService(
             ),
           )
           .get()
+
         if (!currentGroup(id) || !saved) {
           throw new OperationError(
             'CLIENT_AUTHORIZATION_UNAVAILABLE',
             'This Client Authorization is unavailable in that Access Group. Refresh its authorization list.',
           )
         }
+
         revoke(authorizationId)
+
         return { revoked: true, accessGroupId: id, authorizationId }
       })
     },
@@ -406,6 +438,7 @@ export function createConsumerService(
             ),
           )
           .all()
+
         if (
           attempts.length >= (limit[0] ?? 0) ||
           attempts.filter((entry) => entry.peer === peer).length >= (limit[1] ?? 0) ||
@@ -417,6 +450,7 @@ export function createConsumerService(
             `Too many ${purpose} attempts. Retry after ${Math.ceil(window / 1000)} seconds.`,
           )
         }
+
         db.insert(consumerAttempt)
           .values({
             id: randomUUID(),
@@ -432,30 +466,36 @@ export function createConsumerService(
       return work.run(async () => {
         authority.assert()
         const parsed = accessGroupResetSchema.safeParse(input)
+
         if (!parsed.success) {
           throw new OperationError(
             'INPUT_INVALID',
             'Supply the Access Group ID, current revision and generation, and current Owner password to reset access.',
           )
         }
+
         const { id, revision, generation, currentPassword } = parsed.data
         const proof = await owner.verifyCurrentPassword(currentPassword, peer, authority)
+
         return coordinator.run(() => {
           return db.transaction(() => {
             proof.assert()
             const group = currentGroup(id)
+
             if (!group) {
               throw new OperationError(
                 'ACCESS_GROUP_UNAVAILABLE',
                 'This Access Group is unavailable. Refresh the Access Groups list.',
               )
             }
+
             if (group.revision !== revision || group.generation !== generation) {
               throw new OperationError(
                 'ACCESS_GROUP_CHANGED',
                 'This Access Group changed. Inspect it before resetting access again. If an earlier reset was unconfirmed, reveal the current Enrollment Password instead.',
               )
             }
+
             initialize(group)
             const next = generation + 1
             const enrollmentPassword = `pb_enroll_${randomBytes(32).toString('base64url')}`
@@ -472,6 +512,7 @@ export function createConsumerService(
               .where(eq(accessGroup.id, id))
               .run()
             revokeGroup(id)
+
             return {
               reset: true,
               accessGroupId: id,
@@ -487,12 +528,14 @@ export function createConsumerService(
       return work.run(async () => {
         authority.assert()
         const parsed = enrollmentRevealSchema.safeParse(input)
+
         if (!parsed.success) {
           throw new OperationError(
             'INPUT_INVALID',
             'Supply the Access Group ID and current Owner password to reveal its Enrollment Password.',
           )
         }
+
         const proof = await owner.verifyCurrentPassword(
           parsed.data.currentPassword,
           peer,
@@ -513,12 +556,14 @@ export function createConsumerService(
               ),
             )
             .get()
+
         if (!group || !saved) {
           throw new OperationError(
             'ACCESS_GROUP_UNAVAILABLE',
             'This Access Group is unavailable. Refresh the Access Groups list.',
           )
         }
+
         return {
           enrollmentPassword: z
             .string()
@@ -540,6 +585,7 @@ export function createConsumerService(
       const supplied = digest(id, group?.generation ?? 0, password)
       const expected = saved ? Buffer.from(saved.digest, 'hex') : Buffer.alloc(32)
       const matches = expected.length === supplied.length && timingSafeEqual(expected, supplied)
+
       return matches &&
         restoreGroupReady(db, id) &&
         saved?.epoch === epoch &&
@@ -548,6 +594,7 @@ export function createConsumerService(
         : undefined
     },
   }
+
   return {
     ...service,
     protocol(value: string, accessGroupId: string) {
@@ -557,6 +604,7 @@ export function createConsumerService(
           'Configure the primary issuer and an existing Access Group before the distinct public ingress.',
         )
       }
+
       const origin = new URL(value).origin
       const scopedRecords = consumerRecords(db, secrets, () => `${value}:${epoch}`, work)
       protocols.set(value, {
@@ -564,6 +612,7 @@ export function createConsumerService(
         origin,
         accessGroupId,
       })
+
       return {
         ...service,
         records: scopedRecords,
@@ -580,6 +629,7 @@ export function createConsumerService(
         },
         binding(id: string) {
           const saved = binding(id)
+
           return saved?.groupId === accessGroupId &&
             saved.resource === `${origin}/mcp/${accessGroupId}`
             ? saved
@@ -587,6 +637,7 @@ export function createConsumerService(
         },
         groupForAccount(id: string) {
           const group = service.groupForAccount(id)
+
           return group?.id === accessGroupId ? group : undefined
         },
         verifyPassword(id: string, password: string) {
@@ -612,6 +663,7 @@ export function createConsumerService(
               'This public ingress authorizes only its configured Access Group.',
             )
           }
+
           return service.createAuthorization(id, groupId, generation, clientId, resource, label)
         },
       }

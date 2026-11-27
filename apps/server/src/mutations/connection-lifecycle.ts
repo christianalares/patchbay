@@ -21,6 +21,7 @@ export function connectionMutations(scope?: ConnectionWorkspace) {
   if (!scope) {
     return connectionMutationDefaults
   }
+
   return {
     gcTime: 0,
     meta: workspaceConnectionMeta(scope),

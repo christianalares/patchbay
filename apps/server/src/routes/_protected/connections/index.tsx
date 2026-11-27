@@ -33,6 +33,7 @@ export const Route = createFileRoute('/_protected/connections/')({
           replace: true,
         })
       }
+
       throw redirect({
         to: '/connections/$connectionId/authentication',
         params: { connectionId: search.connection },
@@ -66,6 +67,7 @@ function Connections() {
     items.push(connection)
     groups.set(name, items)
   }
+
   return (
     <main className="space-y-8">
       <PageHeading

@@ -10,6 +10,7 @@ function isTheme(value: unknown): value is Theme {
 function readTheme(): Theme {
   try {
     const value = localStorage.getItem(storageKey)
+
     return isTheme(value) ? value : 'system'
   } catch {
     // Appearance still works when the browser denies persistent storage.
@@ -52,6 +53,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     if (theme === null) {
       return
     }
+
     const media = window.matchMedia('(prefers-color-scheme: dark)')
     const update = () => applyTheme(theme, media.matches)
     const sync = (event: StorageEvent) => {
@@ -63,6 +65,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     update()
     media.addEventListener('change', update)
     window.addEventListener('storage', sync)
+
     return () => {
       media.removeEventListener('change', update)
       window.removeEventListener('storage', sync)
@@ -88,8 +91,10 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
 export function useTheme() {
   const context = useContext(ThemeContext)
+
   if (!context) {
     throw new Error('useTheme requires ThemeProvider')
   }
+
   return context
 }

@@ -29,6 +29,7 @@ test('a fresh frozen install runs the Owner journey after every build restores f
       maxBuffer: 2_000_000,
       timeout: 120_000,
     })
+
     return result.stdout
   }
 
@@ -79,6 +80,7 @@ test('a fresh frozen install runs the Owner journey after every build restores f
       if (deleted.has(name)) {
         continue
       }
+
       const destination = join(checkout, name)
       await mkdir(dirname(destination), { recursive: true })
       await copyFile(join(repository, name), destination)

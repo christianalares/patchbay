@@ -31,9 +31,11 @@ export function resolveConnectionGrantSelections(
   current?: GrantPolicy,
 ) {
   const selections: GrantPolicy['selections'] = { ...current?.selections }
+
   if (args.mode !== 'selected' || args.changes.length === 0) {
     return selections
   }
+
   const tools = db
     .select()
     .from(connectionTool)
@@ -50,6 +52,7 @@ export function resolveConnectionGrantSelections(
   const byId = new Map(tools.map((tool) => [tool.id, tool]))
   for (const change of args.changes) {
     const tool = byId.get(change.toolId)
+
     if (
       !tool ||
       tool.fingerprint !== change.definitionFingerprint ||
@@ -57,6 +60,7 @@ export function resolveConnectionGrantSelections(
     ) {
       return null
     }
+
     if (!change.selected) {
       delete selections[tool.id]
     } else if (tool.available && tool.definition && tool.fingerprint) {
@@ -68,6 +72,7 @@ export function resolveConnectionGrantSelections(
       return null
     }
   }
+
   return selections
 }
 
@@ -77,23 +82,28 @@ export function updateGrantPolicy(
   current?: GrantPolicy,
 ): GrantPolicy {
   const selections = resolveConnectionGrantSelections(db, args, current)
+
   if (!selections) {
     throw policyChanged()
   }
+
   return { mode: args.mode, revision: randomUUID(), selections }
 }
 
 export function connectionGrantInventory(db: BetterSQLite3Database, connectionId: string) {
   const saved = db.select().from(connection).where(eq(connection.id, connectionId)).get()
+
   if (!saved) {
     throw new OperationError('CONNECTION_UNAVAILABLE', 'Connection not found in this Workspace.')
   }
+
   const tools = db
     .select()
     .from(connectionTool)
     .where(eq(connectionTool.connectionId, connectionId))
     .orderBy(asc(connectionTool.name))
     .all()
+
   return {
     tools,
     paused: workspaceConnectionIsPaused(db, saved),
@@ -103,6 +113,7 @@ export function connectionGrantInventory(db: BetterSQLite3Database, connectionId
 
 export function summarizeGrantTool(tool: ObservedTool) {
   const { definitionJson: _definition, ...summary } = observedTool(tool)
+
   return summary
 }
 
@@ -114,6 +125,7 @@ export function summarizeGrant(
   if (!grant) {
     return null
   }
+
   const allowedCount = unavailable
     ? 0
     : tools.filter((tool) => {
@@ -121,8 +133,10 @@ export function summarizeGrant(
       }).length
   const selections = tools.flatMap((tool) => {
     const selection = grant.selections[tool.id]
+
     return selection ? [{ toolId: tool.id, current: hasCurrentSelection(tool, selection) }] : []
   })
+
   return {
     mode: grant.mode,
     revision: grant.revision,
@@ -133,6 +147,7 @@ export function summarizeGrant(
         : grant.mode === 'read-only' &&
           tools.some((tool) => {
             const saved = effectiveClassification(tool).saved
+
             return saved?.state === 'invalidated' && saved.value === 'read-only'
           }),
     selections,

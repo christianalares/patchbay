@@ -206,11 +206,13 @@ export const memberConnectionGrant = sqliteTable(
       .$type<Record<string, { selectedFingerprint: string; selectedRevision: number }>>()
       .notNull(),
   },
-  (table) => [
-    primaryKey({ columns: [table.memberId, table.connectionId] }),
-    index('member_connection_grant_connection').on(table.connectionId),
-    check('member_connection_grant_mode', sql`${table.mode} IN ('all', 'selected', 'read-only')`),
-  ],
+  (table) => {
+    return [
+      primaryKey({ columns: [table.memberId, table.connectionId] }),
+      index('member_connection_grant_connection').on(table.connectionId),
+      check('member_connection_grant_mode', sql`${table.mode} IN ('all', 'selected', 'read-only')`),
+    ]
+  },
 )
 
 export const bot = sqliteTable(
@@ -257,11 +259,13 @@ export const botConnectionGrant = sqliteTable(
       .$type<(typeof memberConnectionGrant.$inferSelect)['selections']>()
       .notNull(),
   },
-  (table) => [
-    primaryKey({ columns: [table.botId, table.connectionId] }),
-    index('bot_connection_grant_connection').on(table.connectionId),
-    check('bot_connection_grant_mode', sql`${table.mode} IN ('all', 'selected', 'read-only')`),
-  ],
+  (table) => {
+    return [
+      primaryKey({ columns: [table.botId, table.connectionId] }),
+      index('bot_connection_grant_connection').on(table.connectionId),
+      check('bot_connection_grant_mode', sql`${table.mode} IN ('all', 'selected', 'read-only')`),
+    ]
+  },
 )
 
 export const accessGroup = sqliteTable('access_group', {

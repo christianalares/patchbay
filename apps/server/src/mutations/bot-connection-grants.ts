@@ -12,8 +12,11 @@ function refresh(scope: ConnectionWorkspace) {
     { connectionId }: { connectionId: string },
     _result: unknown,
     context: MutationFunctionContext,
-  ) =>
-    context.client.invalidateQueries(queryOptions.botConnectionGrants.matrix(connectionId, scope))
+  ) => {
+    return context.client.invalidateQueries(
+      queryOptions.botConnectionGrants.matrix(connectionId, scope),
+    )
+  }
 }
 
 export function save(scope: ConnectionWorkspace) {
@@ -25,6 +28,7 @@ export function save(scope: ConnectionWorkspace) {
         data: { scope, input },
         headers,
       })
+
       return unwrapRequestResult(result)
     },
     onSuccess: refresh(scope),
@@ -40,6 +44,7 @@ export function remove(scope: ConnectionWorkspace) {
         data: { scope, input },
         headers,
       })
+
       return unwrapRequestResult(result)
     },
     onSuccess: refresh(scope),

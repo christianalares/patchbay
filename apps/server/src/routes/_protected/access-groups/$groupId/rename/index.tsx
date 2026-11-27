@@ -9,9 +9,11 @@ export const Route = createFileRoute('/_protected/access-groups/$groupId/rename/
 function Screen() {
   const { groupId } = Route.useParams()
   const group = useQuery(queryOptions.accessGroups.inspect(groupId))
+
   if (group.error && !group.data) {
     return <p role="alert">{group.error.message}</p>
   }
+
   return group.data ? (
     <>
       {group.error && (
@@ -25,5 +27,6 @@ function Screen() {
 }
 function Rename({ group: initial }: { group: QueryOutput['accessGroups']['inspect'] }) {
   const [group] = useState(initial)
+
   return <AccessGroupEditor group={group} />
 }

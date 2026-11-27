@@ -9,10 +9,12 @@ import { type createInstallation, expect } from './installation.js'
 import { upstreamFixture } from './upstream.js'
 import type { upstreamOAuthFixture } from './upstream-oauth.js'
 
-const workspaceHeaders = (origin: string) => ({
-  Origin: origin,
-  'X-Patchbay-Request': '1',
-})
+const workspaceHeaders = (origin: string) => {
+  return {
+    Origin: origin,
+    'X-Patchbay-Request': '1',
+  }
+}
 
 export async function botInstallation(
   installation: Awaited<ReturnType<typeof createInstallation>>,
@@ -77,16 +79,19 @@ export async function botInstallation(
   } catch (error) {
     await upstream.close()
     await github.close()
+
     throw error
   }
+
   return {
     github,
     upstream,
     resource: `${origin}/mcp`,
     output: () => server.output(),
     launch: serve,
-    launchRestored: (dataDir: string, flags: string[] = []) =>
-      serve(flags, undefined, undefined, dataDir),
+    launchRestored: (dataDir: string, flags: string[] = []) => {
+      return serve(flags, undefined, undefined, dataDir)
+    },
     stop: () => server.stop(),
     async invite(
       inviter: Page,
@@ -113,6 +118,7 @@ export async function botInstallation(
     async holdFinalDispatch(lookup = 4) {
       await writeFile(`${dispatchGate}.count`, '0')
       await writeFile(dispatchGate, String(lookup))
+
       return {
         reached: async () => {
           await expect
@@ -131,6 +137,7 @@ export async function botInstallation(
       await page.getByRole('button', { name: 'Continue with GitHub' }).click()
       await page.getByRole('button', { name: 'Confirm Installation Operator' }).click()
       await expect(page.getByRole('heading', { name: 'Personal Workspace' })).toBeVisible()
+
       return new URL(page.url()).pathname
     },
     async connect(
@@ -153,6 +160,7 @@ export async function botInstallation(
       })
       expect(response.status(), await response.text()).toBe(201)
       const { id } = await response.json()
+
       return String(id)
     },
     async probe(page: Page, workspace: string, connectionId: string) {
@@ -164,12 +172,15 @@ export async function botInstallation(
       const { tools } = (await response.json()) as {
         tools: Array<{ id: string; fingerprint: string; name: string }>
       }
-      return tools.map(({ id, fingerprint, name }) => ({
-        connectionId,
-        toolId: id,
-        definitionFingerprint: fingerprint,
-        name,
-      }))
+
+      return tools.map(({ id, fingerprint, name }) => {
+        return {
+          connectionId,
+          toolId: id,
+          definitionFingerprint: fingerprint,
+          name,
+        }
+      })
     },
     async restart(flags: string[] = []) {
       await server.stop()
@@ -192,6 +203,7 @@ export async function connectBot(resource: string, token: string) {
       requestInit: { headers: { Authorization: `Bearer ${token}` } },
     }),
   )
+
   return mcp
 }
 
@@ -215,18 +227,22 @@ export async function authorizeNotionConnection(
   await page.getByRole('button', { name: 'Continue', exact: true }).click()
   await page.getByRole('button', { name: 'Continue to Notion', exact: true }).click()
   await page.getByRole('link', { name: 'Approve fixture access' }).click()
-  await expect(page).toHaveURL(
-    (url) =>
+  await expect(page).toHaveURL((url) => {
+    return (
       url.pathname.startsWith(`${workspace}/connections/`) &&
       url.pathname.endsWith('/authentication') &&
-      url.searchParams.has('upstreamAttempt'),
-  )
+      url.searchParams.has('upstreamAttempt')
+    )
+  })
   const id = new URL(page.url()).pathname.split('/').filter(Boolean).at(-2)
+
   if (!id) {
     throw new Error('The fixture did not configure a Notion Connection.')
   }
+
   await page.getByRole('button', { name: 'Confirm and use this account' }).click()
   await expect(page.getByRole('button', { name: 'Refresh tools' })).toBeVisible()
+
   return id
 }
 
@@ -255,6 +271,7 @@ export async function issueHumanToken(page: Page, resource: string) {
     )
     expect(response.status).toBe(200)
     const { access_token: token } = await response.json()
+
     return String(token)
   } finally {
     await client.close()
@@ -263,6 +280,7 @@ export async function issueHumanToken(page: Page, resource: string) {
 
 export async function connectHumanClient(page: Page, resource: string) {
   const token = await issueHumanToken(page, resource)
+
   return connectBot(resource, token)
 }
 
@@ -280,6 +298,7 @@ export async function issueBotToken(
 ) {
   const delivery = page.waitForResponse((response) => {
     const request = response.request()
+
     return (
       request.method() === 'POST' &&
       new URL(request.url()).pathname.startsWith('/_serverFn/') &&
@@ -296,6 +315,7 @@ export async function issueBotToken(
   expect((await delivery).headers()['cache-control']).toContain('no-store')
   const secret = page.getByRole('textbox', { name: 'Bot token', exact: true })
   await expect(secret).toHaveValue(/^pb_bot_[A-Za-z0-9_-]{43}$/)
+
   return secret.inputValue()
 }
 
@@ -314,5 +334,6 @@ export async function createSharedWorkspace(page: Page, name: string) {
   await page.getByLabel('Workspace name').fill(name)
   await page.getByRole('button', { name: 'Create Shared Workspace' }).click()
   await expect(page.getByRole('heading', { name })).toBeVisible()
+
   return new URL(page.url()).pathname
 }

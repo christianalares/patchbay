@@ -24,6 +24,7 @@ export function SlackBrowserSetup({
   useEffect(() => setOrigin(window.location.origin), [])
   const helperUrl = `patchbay-slack://connect?origin=${encodeURIComponent(origin)}${connection ? `&id=${connection.id}` : ''}`
   const [selectionRevision, discardSelection] = useReducer((value: number) => value + 1, 0)
+
   return (
     <PageContent>
       <PageHeader>

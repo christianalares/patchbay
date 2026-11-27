@@ -30,10 +30,13 @@ export async function gmailFixture() {
       headers: request.headers,
       account,
     })
+
     if (controls.lost) {
       response.destroy()
+
       return
     }
+
     const url = new URL(request.url ?? '', 'http://fixture.invalid')
     const status = account ? controls.status : 401
     let output: unknown = controls.output
@@ -92,9 +95,11 @@ export async function gmailFixture() {
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   const address = server.address()
+
   if (!address || typeof address === 'string') {
     throw new Error('Missing fixture listener')
   }
+
   return {
     oauth,
     calls,

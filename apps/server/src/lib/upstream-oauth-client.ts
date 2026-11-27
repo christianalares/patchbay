@@ -26,8 +26,10 @@ export async function upstreamOAuthRequest<T>(
   const [error, body] = await tryCatch((): Promise<unknown> => {
     return response.json()
   })
+
   if (error || !response.ok) {
     const failure = failureSchema.safeParse(body)
+
     throw new OwnerRequestError(
       failure.success ? failure.data.error.code : 'OPERATION_FAILED',
       failure.success
@@ -35,5 +37,6 @@ export async function upstreamOAuthRequest<T>(
         : 'Authorization could not be confirmed. Return to Connections and start again.',
     )
   }
+
   return schema.parse(body)
 }

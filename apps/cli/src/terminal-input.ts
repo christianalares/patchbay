@@ -9,6 +9,7 @@ export async function prompt(label: string, hidden = false) {
       'This command needs an interactive terminal or its explicit stdin flag. Use --token-stdin for auth login, --password-stdin for local Owner commands, or --input-stdin for online writes.',
     )
   }
+
   const output = hidden
     ? new Writable({
         write(_chunk, _encoding, callback) {
@@ -29,6 +30,7 @@ export async function prompt(label: string, hidden = false) {
     if (hidden) {
       process.stdout.write('\n')
     }
+
     return value
   } finally {
     terminal.close()
@@ -39,6 +41,7 @@ export async function secretFromStdin() {
   let input = ''
   for await (const chunk of process.stdin) {
     input += chunk.toString()
+
     if (input.length > 1024) {
       throw new OperationError(
         'INPUT_INVALID',
@@ -46,6 +49,7 @@ export async function secretFromStdin() {
       )
     }
   }
+
   return input.replace(/\r?\n$/, '')
 }
 
@@ -54,6 +58,7 @@ export async function readJsonInput() {
   let text = ''
   for await (const chunk of process.stdin) {
     text += chunk.toString()
+
     if (Buffer.byteLength(text) > 16_384) {
       throw new OperationError('INPUT_INVALID', 'Supply JSON under 16 KiB through stdin.')
     }

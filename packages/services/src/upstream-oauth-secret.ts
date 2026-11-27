@@ -32,12 +32,14 @@ export function upstreamOAuthCredentialAad(
 }
 export function upstreamOAuthSecretStore(key: Buffer, installationId: string) {
   const encryptionKey = upstreamOAuthCredentialKey(key, installationId)
+
   return {
     encrypt(purpose: string, binding: OAuthSecretBinding, value: unknown) {
       const nonce = randomBytes(12)
       const cipher = createCipheriv('aes-256-gcm', encryptionKey, nonce)
       cipher.setAAD(upstreamOAuthCredentialAad(installationId, purpose, binding))
       const encrypted = Buffer.concat([cipher.update(JSON.stringify(value)), cipher.final()])
+
       return JSON.stringify([
         nonce.toString('base64'),
         encrypted.toString('base64'),
@@ -57,6 +59,7 @@ export function upstreamOAuthSecretStore(key: Buffer, installationId: string) {
         decipher.update(Buffer.from(parts[1], 'base64')),
         decipher.final(),
       ])
+
       return JSON.parse(plaintext.toString())
     },
   }

@@ -16,6 +16,7 @@ import { result } from './result'
 export const list = createServerFn({ method: 'GET' }).handler(({ context }) => {
   return result(async () => {
     const authority = await context.ownerAuth.authorize(getRequest().headers)
+
     return context.installation.accessGroups.list(authority)
   })
 })
@@ -30,6 +31,7 @@ export const inspect = createServerFn({ method: 'GET' })
         context.publicConsumer?.accessGroupId === group.id
           ? `${context.publicConsumer.origin}/mcp/${group.id}`
           : undefined
+
       return {
         ...group,
         resource: publicResource ?? privateResource,
@@ -43,6 +45,7 @@ export const create = createServerFn({ method: 'POST' })
     return result(async () => {
       context.ownerAuth.assertBrowserMutation(getRequest().headers)
       const authority = await context.ownerAuth.authorize(getRequest().headers)
+
       return context.installation.accessGroups.create(authority, data)
     })
   })
@@ -52,6 +55,7 @@ export const rename = createServerFn({ method: 'POST' })
     return result(async () => {
       context.ownerAuth.assertBrowserMutation(getRequest().headers)
       const authority = await context.ownerAuth.authorize(getRequest().headers)
+
       return context.installation.accessGroups.rename(authority, data)
     })
   })
@@ -61,6 +65,7 @@ export const remove = createServerFn({ method: 'POST' })
     return result(async () => {
       context.ownerAuth.assertBrowserMutation(getRequest().headers)
       const authority = await context.ownerAuth.authorize(getRequest().headers)
+
       return context.installation.accessGroups.remove(authority, data)
     })
   })
@@ -70,6 +75,7 @@ export const grant = createServerFn({ method: 'POST' })
     return result(async () => {
       context.ownerAuth.assertBrowserMutation(getRequest().headers)
       const authority = await context.ownerAuth.authorize(getRequest().headers)
+
       return context.installation.accessGroups.grant(authority, data)
     })
   })
@@ -79,6 +85,7 @@ export const removeGrant = createServerFn({ method: 'POST' })
     return result(async () => {
       context.ownerAuth.assertBrowserMutation(getRequest().headers)
       const authority = await context.ownerAuth.authorize(getRequest().headers)
+
       return context.installation.accessGroups.removeGrant(authority, data)
     })
   })
@@ -88,6 +95,7 @@ export const authorizations = createServerFn({ method: 'GET' })
   .handler(({ context, data }) => {
     return result(async () => {
       const authority = await context.ownerAuth.authorize(getRequest().headers)
+
       return context.installation.consumer.authorizations(authority, data)
     })
   })
@@ -97,6 +105,7 @@ export const revokeAuthorization = createServerFn({ method: 'POST' })
     return result(async () => {
       context.ownerAuth.assertBrowserMutation(getRequest().headers)
       const authority = await context.ownerAuth.authorize(getRequest().headers, true)
+
       return context.installation.consumer.revokeAuthorization(authority, data)
     })
   })
@@ -104,9 +113,11 @@ export const reveal = createServerFn({ method: 'POST' })
   .validator(enrollmentRevealSchema)
   .handler(({ context, data }) => {
     setResponseHeader('Cache-Control', 'no-store')
+
     return result(async () => {
       context.ownerAuth.assertBrowserMutation(getRequest().headers)
       const authority = await context.ownerAuth.authorize(getRequest().headers)
+
       return context.installation.consumer.reveal(authority, data, context.peer)
     })
   })
@@ -115,9 +126,11 @@ export const resetAccess = createServerFn({ method: 'POST' })
   .validator(accessGroupResetSchema)
   .handler(({ context, data }) => {
     setResponseHeader('Cache-Control', 'no-store')
+
     return result(async () => {
       context.ownerAuth.assertBrowserMutation(getRequest().headers)
       const authority = await context.ownerAuth.authorize(getRequest().headers, true)
+
       return context.installation.consumer.resetAccess(authority, data, context.peer)
     })
   })

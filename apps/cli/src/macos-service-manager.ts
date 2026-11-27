@@ -38,16 +38,20 @@ function unsafe() {
 }
 async function information(path: string) {
   const [error, value] = await tryCatch(() => lstat(path))
+
   if (error && 'code' in error && error.code === 'ENOENT') {
     return undefined
   }
+
   if (error) {
     throw unsafe()
   }
+
   return value
 }
 async function privateFile(path: string) {
   const info = await information(path)
+
   if (
     !info?.isFile() ||
     info.nlink !== 1 ||
@@ -59,6 +63,7 @@ async function privateFile(path: string) {
 }
 async function directory(path: string, privateMode: boolean) {
   const info = await information(path)
+
   if (
     !info?.isDirectory() ||
     info.uid !== process.getuid?.() ||
@@ -93,6 +98,7 @@ async function recordPendingObservation(path: string, error: Error) {
   const file = await open(path, constants.O_WRONLY | constants.O_APPEND | constants.O_NOFOLLOW)
   try {
     const info = await file.stat()
+
     if (
       !info.isFile() ||
       info.nlink !== 1 ||
@@ -101,6 +107,7 @@ async function recordPendingObservation(path: string, error: Error) {
     ) {
       throw unsafe()
     }
+
     await file.writeFile(
       `${JSON.stringify({ event: 'service-start-observation-pending', code: safeObservationCode(error) })}\n`,
     )
@@ -118,6 +125,7 @@ async function launchctl(args: string[]) {
 }
 async function probe(args: string[], missingCode: 112 | 113) {
   const [error] = await tryCatch(() => launchctl(args))
+
   if (!error) {
     return true
   }
@@ -131,6 +139,7 @@ async function probe(args: string[], missingCode: 112 | 113) {
       signal: z.null(),
     })
     .safeParse(error)
+
   if (result.success) {
     return false
   }
@@ -145,12 +154,15 @@ async function loaded(target: string) {
 }
 async function processExists(pid: number) {
   const [error] = await tryCatch(() => process.kill(pid, 0))
+
   if (!error) {
     return true
   }
+
   if ('code' in error && error.code === 'ESRCH') {
     return false
   }
+
   throw failure(
     'SERVICE_OBSERVATION_FAILED',
     "Could not confirm the owned process exited. Service files were preserved; inspect the logged-in user's job before retrying.",
@@ -172,6 +184,7 @@ function programArguments(metadata: Metadata) {
 }
 function paths(serviceDir: string) {
   const label = `io.patchbay.${createHash('sha256').update(serviceDir).digest('hex').slice(0, 24)}`
+
   return {
     label,
     target: `gui/${process.getuid?.()}/${label}`,
@@ -189,6 +202,7 @@ function xml(value: string) {
   ) {
     throw unsafe()
   }
+
   return value
     .replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;')
@@ -199,6 +213,7 @@ function xml(value: string) {
 function plist(serviceDir: string, metadata: Metadata) {
   const location = paths(serviceDir)
   const args = programArguments(metadata)
+
   return `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict>
 <key>Label</key><string>${location.label}</string>
 <key>ProgramArguments</key><array>${args.map((arg) => `<string>${xml(arg)}</string>`).join('')}</array>
@@ -215,6 +230,7 @@ function plist(serviceDir: string, metadata: Metadata) {
 }
 function contains(parent: string, child: string) {
   const relation = relative(parent, child)
+
   return (
     relation === '' || (!isAbsolute(relation) && relation !== '..' && !relation.startsWith('../'))
   )
@@ -253,41 +269,51 @@ function argumentsFor(config: ServerConfiguration) {
 async function read(serviceDir: string) {
   const location = paths(serviceDir)
   const serviceDirectory = await information(serviceDir)
+
   if (!serviceDirectory) {
     const existingPlist = await information(location.plist)
     const existingJob = await loaded(location.target)
+
     if (existingPlist || existingJob) {
       throw failure(
         'SERVICE_COLLISION',
         "A service label or plist already exists without this installation's service configuration. Leave it untouched; choose another --service-dir.",
       )
     }
+
     return undefined
   }
+
   await directory(serviceDir, true)
   await privateFile(location.metadata)
   const [error, metadata] = await tryCatch(async () => {
     const text = await readFile(location.metadata, 'utf8')
+
     return metadataSchema.parse(JSON.parse(text))
   })
+
   if (error) {
     throw unsafe()
   }
+
   await privateFile(location.plist)
   await privateFile(location.out)
   await privateFile(location.err)
   const plistContents = await readFile(location.plist, 'utf8')
+
   if (plistContents !== plist(serviceDir, metadata)) {
     throw failure(
       'SERVICE_COLLISION',
       'The service plist no longer matches its owned configuration. Restore the matching files or inspect the conflicting service; no job was changed.',
     )
   }
+
   return metadata
 }
 async function job(serviceDir: string) {
   const location = paths(serviceDir)
   const isLoaded = await loaded(location.target)
+
   if (!isLoaded) {
     return { loaded: false, pid: undefined }
   }
@@ -297,13 +323,16 @@ async function job(serviceDir: string) {
     .split('\n')
     .map((line) => line.trim().split(/\s+/))
     .find((parts) => parts[2] === location.label)
+
   if (!row) {
     throw failure(
       'SERVICE_UNAVAILABLE',
       'Cannot observe this GUI service from the current login context. Run as the logged-in service user.',
     )
   }
+
   const pid = row[0] && /^\d+$/.test(row[0]) ? Number(row[0]) : undefined
+
   return { loaded: isLoaded, pid }
 }
 async function verifyProcess(pid: number, metadata: Metadata) {
@@ -311,6 +340,7 @@ async function verifyProcess(pid: number, metadata: Metadata) {
     timeout: 5_000,
   })
   const expected = `${process.getuid?.()} ${programArguments(metadata).join(' ')}`
+
   if (result.stdout.trim().replace(/^([0-9]+)\s+/, '$1 ') !== expected) {
     throw failure(
       'SERVICE_COLLISION',
@@ -335,14 +365,18 @@ async function observations(serviceDir: string, metadata?: Metadata): Promise<Se
         signal: AbortSignal.timeout(750),
         redirect: 'error',
       })
+
       if (!response.ok) {
         throw new Error('unavailable')
       }
+
       const body: unknown = await response.json()
+
       return installationStatusSchema.parse(body)
     })
     ready = !error && status.installationId === metadata.installationId
   }
+
   return {
     label: location.label,
     installed: !!metadata,
@@ -359,7 +393,9 @@ async function runtime(metadata: Metadata) {
       if (!entry) {
         throw new Error('entry missing')
       }
+
       const info = await lstat(entry)
+
       if (!info.isFile()) {
         throw new Error('entry missing')
       }
@@ -368,10 +404,12 @@ async function runtime(metadata: Metadata) {
       timeout: 5_000,
       env: { PATH: '/usr/bin:/bin' },
     })
+
     if (!supportedServiceRuntime(result.stdout)) {
       throw new Error('unsupported Node')
     }
   })
+
   if (error) {
     throw failure(
       'SERVICE_RUNTIME_UNAVAILABLE',
@@ -390,19 +428,23 @@ async function preflight(metadata: Metadata) {
         socket.close((error) => {
           if (error) {
             reject(error)
+
             return
           }
+
           resolve()
         })
       })
     })
   })
+
   if (portError) {
     throw failure(
       'LISTEN_FAILED',
       'The service host/port is unavailable. Stop the occupying server or reinstall with another --host/--port.',
     )
   }
+
   const installation = await openInstallation(config.dataDir)
   try {
     if (
@@ -414,6 +456,7 @@ async function preflight(metadata: Metadata) {
         'The configured data directory belongs to a different installation. Restore its matching state before starting this service.',
       )
     }
+
     return installation.getStatus().installationId
   } finally {
     await installation.close()
@@ -422,9 +465,11 @@ async function preflight(metadata: Metadata) {
 async function stop(serviceDir: string, metadata: Metadata, bootstrappedHere = false) {
   const location = paths(serviceDir)
   const { loaded: jobLoaded, pid } = await job(serviceDir)
+
   if (!jobLoaded) {
     return
   }
+
   if (pid) {
     await verifyProcess(pid, metadata)
   } else if (!bootstrappedHere) {
@@ -438,11 +483,14 @@ async function stop(serviceDir: string, metadata: Metadata, bootstrappedHere = f
   while (Date.now() < deadline) {
     const processRunning = pid ? await processExists(pid) : false
     const jobLoaded = await loaded(location.target)
+
     if (!processRunning && !jobLoaded) {
       return
     }
+
     await delay(100)
   }
+
   throw failure(
     'SERVICE_STOP_FAILED',
     'The service did not finish stopping within twelve seconds. Inspect the owned job and private logs before retrying; service files and installation data were preserved.',
@@ -451,9 +499,11 @@ async function stop(serviceDir: string, metadata: Metadata, bootstrappedHere = f
 async function start(serviceDir: string, metadata: Metadata) {
   const location = paths(serviceDir)
   const current = await observations(serviceDir, metadata)
+
   if (current.ready) {
     return current
   }
+
   if (current.loaded) {
     await stop(serviceDir, metadata)
   }
@@ -463,12 +513,14 @@ async function start(serviceDir: string, metadata: Metadata) {
   const [bootstrapError] = await tryCatch(() => {
     return launchctl(['bootstrap', `gui/${process.getuid?.()}`, location.plist])
   })
+
   if (bootstrapError) {
     throw failure(
       'SERVICE_START_FAILED',
       'launchd could not load the owned Agent. Check the logged-in GUI session, service collisions and private file permissions; no running receipt was issued.',
     )
   }
+
   const deadline = Date.now() + 12_000
   while (Date.now() < deadline) {
     const [observationError, observed] = await tryCatch(() => {
@@ -484,6 +536,7 @@ async function start(serviceDir: string, metadata: Metadata) {
     await delay(150)
   }
   await stop(serviceDir, metadata, true)
+
   throw failure(
     'SERVICE_START_FAILED',
     'The service did not become ready. It was unloaded to prevent restart loops. Inspect the private service logs and restore the release/runtime/data or free its port, then run service start.',
@@ -493,13 +546,16 @@ async function start(serviceDir: string, metadata: Metadata) {
 export const macosServiceManager: ServiceManager = {
   async run(operation, inputDir, config) {
     const userId = process.getuid?.()
+
     if (userId === 0) {
       throw failure(
         'SERVICE_UNAVAILABLE',
         'Run native service commands as the logged-in user without sudo. Root/system service installation is not supported.',
       )
     }
+
     const domainAvailable = await probe(['print', `gui/${userId}`], 112)
+
     if (!domainAvailable) {
       throw failure(
         'SERVICE_UNAVAILABLE',
@@ -527,6 +583,7 @@ export const macosServiceManager: ServiceManager = {
       if (!config) {
         throw unsafe()
       }
+
       if (contains(serviceDir, config.dataDir) || contains(config.dataDir, serviceDir)) {
         throw failure(
           'CONFIG_INVALID',
@@ -566,20 +623,24 @@ export const macosServiceManager: ServiceManager = {
           created.push(path)
         }
         const receipt = await start(serviceDir, candidate)
+
         return receipt
       } catch (error) {
         const jobStillLoaded = await loaded(location.target)
+
         if (jobStillLoaded) {
           throw failure(
             'SERVICE_ROLLBACK_UNCONFIRMED',
             `A job still uses this service label after failed startup (${safeObservationCode(error instanceof Error ? error : new Error('failed'))}). Service files and data were preserved. Inspect it as the logged-in user before retrying service stop/uninstall.`,
           )
         }
+
         for (const path of created.reverse()) {
           await unlink(path)
           await syncDirectory(dirname(path))
         }
         await rmdir(serviceDir)
+
         throw error
       }
     }
@@ -588,6 +649,7 @@ export const macosServiceManager: ServiceManager = {
       if (operation === 'uninstall' || operation === 'stop') {
         return observations(serviceDir)
       }
+
       throw failure(
         'SERVICE_NOT_INSTALLED',
         'Install this service first with service install and its local startup configuration.',
@@ -613,6 +675,7 @@ export const macosServiceManager: ServiceManager = {
         await syncDirectory(dirname(path))
       }
       await rmdir(serviceDir)
+
       return observations(serviceDir)
     }
 

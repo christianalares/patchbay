@@ -15,6 +15,7 @@ export function ownerApi(app: Awaited<ReturnType<typeof consumerInstallation>>) 
       ...(input === undefined ? {} : { body: JSON.stringify(input) }),
     })
     const body: unknown = await response.json()
+
     return { status: response.status, body }
   }
 }
@@ -36,11 +37,13 @@ type OwnerResponse = Awaited<ReturnType<ReturnType<typeof ownerApi>>>
 
 export function readOwnerRevision(response: OwnerResponse) {
   expect(response.status, JSON.stringify(response.body)).toBe(200)
+
   return ownerRevision.parse(response.body).revision
 }
 
 export function readOwnerConnection(response: OwnerResponse) {
   expect(response.status, JSON.stringify(response.body)).toBe(200)
+
   return ownerConnection.parse(response.body)
 }
 
@@ -95,5 +98,6 @@ export async function rpc(resource: string, token: string, name: string, args = 
         .find((line) => line.startsWith('data:'))
         ?.slice(5)
     : body
+
   return { status: response.status, body: JSON.parse(payload ?? 'null') }
 }

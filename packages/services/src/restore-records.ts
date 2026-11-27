@@ -50,6 +50,7 @@ export const restoredConsumerRecordSchema = z.strictObject({
 export const restoredConnectionSchema = z.preprocess(
   (value) => {
     assertRestoreConnectionProfile(value)
+
     return value
   },
   z.strictObject({
@@ -141,11 +142,11 @@ export const restoredAttemptSchema = z
     status: z.enum(['pending', 'consumed', 'staged', 'cancelled']),
     encrypted: z.string().max(16 * 1024 * 1024),
   })
-  .refine((saved) =>
-    saved.workspaceId
+  .refine((saved) => {
+    return saved.workspaceId
       ? saved.ownerGeneration === 0 && saved.catalogUpdateId === null
-      : saved.ownerGeneration > 0 && saved.credentialGeneration == null,
-  )
+      : saved.ownerGeneration > 0 && saved.credentialGeneration == null
+  })
 export const restoredEnrollmentSchema = z.strictObject({
   groupId: z.uuid(),
   generation: revision,
@@ -225,6 +226,7 @@ export const restoredUpdatePayloadSchema = z.strictObject({
 
 export function camelRestoreRecord(value: unknown) {
   const parsed = z.record(z.string(), z.unknown()).parse(value)
+
   return Object.fromEntries(
     Object.entries(parsed).map(([key, item]) => {
       return [key.replace(/_([a-z])/g, (_match, char: string) => char.toUpperCase()), item]

@@ -8,6 +8,7 @@ export const Route = createFileRoute('/_protected/workspaces/$workspaceId/connec
 
 function ConnectionsLayout() {
   const { personalId, selectedWorkspace } = Route.useRouteContext()
+
   return (
     <ConnectionWorkspaceContext.Provider
       key={`${personalId}:${selectedWorkspace.id}`}

@@ -39,6 +39,7 @@ export function AccessGroupGrantForm({
   const available = connections.filter((connection) => {
     return !grantedConnectionIds.includes(connection.id)
   })
+
   return (
     <ClientOnly fallback={<p>Loading grant form…</p>}>
       <form.Subscribe selector={(state) => state.isTouched}>
@@ -52,6 +53,7 @@ export function AccessGroupGrantForm({
               </p>
             )
           }
+
           return (
             <form
               id={id}
@@ -69,6 +71,7 @@ export function AccessGroupGrantForm({
                     const selected = connections.find(
                       (connection) => connection.id === field.state.value,
                     )
+
                     return (
                       <Field data-invalid={field.state.meta.errors.length > 0}>
                         <FieldLabel htmlFor={`${id}-connection`}>Add a connection</FieldLabel>

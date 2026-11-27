@@ -25,6 +25,7 @@ export function RemoveCredentialScope({
   toolCount: number
 }) {
   const remove = useMutation(mutationOptions.connections.removeScope())
+
   return (
     <AlertDialogContent>
       <AlertDialogHeader>

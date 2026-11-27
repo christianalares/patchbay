@@ -21,6 +21,7 @@ export function create(personalId: string) {
         data: input,
         headers,
       })
+
       return unwrapRequestResult(result)
     },
     onSuccess: (_data, _input, _result, context) => {
@@ -36,6 +37,7 @@ export function rename(personalId: string) {
         data: input,
         headers,
       })
+
       return unwrapRequestResult(result)
     },
     onSuccess: (_workspace, _input, _result, context) => {
@@ -56,6 +58,7 @@ export function editShortcutPrefix(personalId: string) {
         data: input,
         headers,
       })
+
       return unwrapRequestResult(result)
     },
     onSuccess: (_workspace, input, _result, context) => {
@@ -80,6 +83,7 @@ export function removeMember(scope: ConnectionWorkspace) {
         data: { ...input, id: scope.workspaceId, personalId: scope.personalId },
         headers,
       })
+
       return unwrapRequestResult(result)
     },
     onSuccess: (_member, _input, _result, context) => {

@@ -41,6 +41,7 @@ export function PrototypePolicyForm({
       })
     },
   })
+
   return (
     <form
       id={id}

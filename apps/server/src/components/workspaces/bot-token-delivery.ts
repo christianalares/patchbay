@@ -21,15 +21,19 @@ export function useBotTokenDelivery(refetch: RefetchBot) {
 
   function beginDelivery() {
     const { generation } = lifecycle.current
+
     return (delivery: BotTokenDelivery) => {
       if (!lifecycle.current.active || lifecycle.current.generation !== generation) {
         return
       }
+
       if (document.visibilityState === 'hidden') {
         pending.current = delivery
         setAwaitingReveal(true)
+
         return
       }
+
       pending.current = undefined
       setAwaitingReveal(false)
       setRevealed(delivery)
@@ -38,12 +42,14 @@ export function useBotTokenDelivery(refetch: RefetchBot) {
 
   const showPending = useCallback(async () => {
     const tokenId = pending.current?.tokenId
+
     if (!tokenId || document.visibilityState !== 'visible') {
       return
     }
     // Workspace roles and the browser session can change while this tab is hidden.
     const result = await refetch({ cancelRefetch: false })
     const delivery = pending.current
+
     if (
       document.visibilityState !== 'visible' ||
       delivery?.tokenId !== tokenId ||
@@ -51,6 +57,7 @@ export function useBotTokenDelivery(refetch: RefetchBot) {
     ) {
       return
     }
+
     const token = result.data.tokens.find((token) => token.id === tokenId)
     pending.current = undefined
     setAwaitingReveal(false)
@@ -78,6 +85,7 @@ export function useBotTokenDelivery(refetch: RefetchBot) {
     window.addEventListener('pageshow', activate)
     window.addEventListener('pagehide', freeze)
     document.addEventListener('visibilitychange', visibilityChanged)
+
     return () => {
       lifecycle.current.active = false
       lifecycle.current.generation++

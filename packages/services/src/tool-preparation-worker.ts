@@ -73,6 +73,7 @@ function prepareSchema(root: unknown, credentialHeader: string | null) {
     mirrorReachable: boolean,
   ): unknown {
     nodes += 1
+
     if (nodes > 10_000 || depth > 32) {
       throw new Error('Schema work bound')
     }
@@ -94,6 +95,7 @@ function prepareSchema(root: unknown, credentialHeader: string | null) {
       ) {
         throw new Error('Unsupported reference')
       }
+
       let target: unknown = root
       for (const segment of value.$ref.slice(2).split('/')) {
         if (!object(target)) {
@@ -101,9 +103,11 @@ function prepareSchema(root: unknown, credentialHeader: string | null) {
         }
 
         const key = segment.replace(/~1/g, '/').replace(/~0/g, '~')
+
         if (!Object.hasOwn(target, key)) {
           throw new Error('Missing reference')
         }
+
         target = target[key]
       }
 
@@ -127,6 +131,7 @@ function prepareSchema(root: unknown, credentialHeader: string | null) {
       if (key === 'pattern' && (typeof item !== 'string' || item.length > 512)) {
         throw new Error('Pattern bound')
       }
+
       if (key === 'x-mcp-header') {
         if (
           !mirrorReachable ||
@@ -142,11 +147,13 @@ function prepareSchema(root: unknown, credentialHeader: string | null) {
         ) {
           throw new Error('Unsupported header mirror')
         }
+
         mirrors.add(item.toLowerCase())
       } else if (['properties', '$defs', 'definitions'].includes(key)) {
         if (!object(item)) {
           throw new Error('Invalid schema map')
         }
+
         output[key] = Object.fromEntries(
           Object.entries(item).map(([name, child]) => {
             return [name, walk(child, depth + 1, refs, key === 'properties' && depth === 0)]
@@ -158,6 +165,7 @@ function prepareSchema(root: unknown, credentialHeader: string | null) {
         if (!Array.isArray(item) || item.length > 16) {
           throw new Error('Combinator bound')
         }
+
         output[key] = item.map((child) => {
           return walk(child, depth + 1, refs, false)
         })
@@ -175,22 +183,28 @@ function prepareSchema(root: unknown, credentialHeader: string | null) {
   let expandedNodes = 0
   while (pending.length > 0) {
     const item = pending.pop()
+
     if (!item) {
       break
     }
+
     expandedNodes += 1
+
     if (expandedNodes > 10_000 || item.depth > 32) {
       throw new Error('Expanded schema work bound')
     }
+
     if (typeof item.value === 'object' && item.value !== null) {
       for (const value of Object.values(item.value)) {
         pending.push({ value, depth: item.depth + 1 })
+
         if (pending.length > 10_000) {
           throw new Error('Expanded schema node bound')
         }
       }
     }
   }
+
   if (Buffer.byteLength(expanded) > 256 * 1024) {
     throw new Error('Expanded schema bound')
   }
@@ -198,7 +212,9 @@ function prepareSchema(root: unknown, credentialHeader: string | null) {
   if (!object(prepared) && typeof prepared !== 'boolean') {
     throw new Error('Invalid schema')
   }
+
   const dialect = object(root) ? root.$schema : undefined
+
   return (dialect === 'http://json-schema.org/draft-07/schema#' ? draft7 : ajv).compile(prepared)
 }
 
@@ -207,6 +223,7 @@ if (object(input) && object(input.catalog)) {
   const { catalog } = input
   const [error, result] = await tryCatch(async () => {
     const validation = await import('./catalog-validation.js')
+
     if (catalog.kind === 'seedDigest') {
       return {
         digest: validation.digest(
@@ -214,6 +231,7 @@ if (object(input) && object(input.catalog)) {
         ),
       }
     }
+
     if (
       catalog.kind === 'snapshot' &&
       typeof catalog.envelope === 'string' &&
@@ -221,10 +239,12 @@ if (object(input) && object(input.catalog)) {
     ) {
       return validation.verifyCatalog(catalog.envelope, catalog.publicKeys)
     }
+
     if (catalog.kind === 'definition') {
       const { parseStrictJson } = await import('./strict-json.js')
       const value =
         typeof catalog.document === 'string' ? parseStrictJson(catalog.document, 32) : catalog.value
+
       if (
         typeof catalog.localId === 'string' &&
         typeof catalog.localRevision === 'number' &&
@@ -239,8 +259,10 @@ if (object(input) && object(input.catalog)) {
           prepareSchema,
         )
       }
+
       return validation.validateDefinition(value, prepareSchema)
     }
+
     throw new Error('Invalid catalog job')
   })
   parentPort?.postMessage(error ? { catalogError: true } : result)
@@ -289,6 +311,7 @@ const results = await Promise.all(
       if (typeof tool.unavailableReason === 'string') {
         throw new Error(tool.unavailableReason)
       }
+
       if (
         names.filter((name) => {
           return name === tool.name
@@ -301,6 +324,7 @@ const results = await Promise.all(
       ) {
         throw new Error('Unsupported tool')
       }
+
       prepareSchema(
         tool.inputSchema,
         typeof input.credentialHeader === 'string' ? input.credentialHeader : null,
@@ -319,6 +343,7 @@ const results = await Promise.all(
           }
         }
       }
+
       return toolDefinitionFingerprint(adapter, tool, input.targetRevision)
     })
 

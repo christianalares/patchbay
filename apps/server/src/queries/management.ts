@@ -9,6 +9,7 @@ export function list() {
     retry: false,
     queryFn: async () => {
       const result = await serverFns.management.list()
+
       return unwrapOwnerResult(result)
     },
   })

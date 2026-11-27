@@ -19,6 +19,7 @@ export const Route = createFileRoute('/_public/invitations/$invitationId/')({
           queryOptions.invitations.inspect(parsed.data.invitationId),
         )
       : null
+
     return { invitation }
   },
   errorComponent: () => {
@@ -36,6 +37,7 @@ function Invitation() {
   const acceptInvitationMutation = useMutation(mutationOptions.invitations.accept())
   const acceptError = acceptInvitationMutation.error
   const acceptErrorCode = acceptError instanceof RequestResultError ? acceptError.code : undefined
+
   if (!invitation || acceptErrorCode === 'INVITATION_UNAVAILABLE') {
     return (
       <main>
@@ -56,6 +58,7 @@ function Invitation() {
     (failed
       ? 'GitHub could not verify the recipient email. Try again with the GitHub account that has this invitation’s email verified.'
       : undefined)
+
   return (
     <main className="mx-auto max-w-md">
       <h1 className="text-3xl font-semibold">
@@ -94,8 +97,9 @@ function Invitation() {
                   acceptInvitationMutation.mutate(
                     { invitationId, consentId: recipient.consentId },
                     {
-                      onSuccess: ({ workspaceId }) =>
-                        window.location.assign(`/workspaces/${workspaceId}`),
+                      onSuccess: ({ workspaceId }) => {
+                        return window.location.assign(`/workspaces/${workspaceId}`)
+                      },
                     },
                   )
                 }}

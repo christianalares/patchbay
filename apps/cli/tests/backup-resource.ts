@@ -9,6 +9,7 @@ import { expect, installationCliPath } from './installation.js'
 export function backupDriverEntry() {
   const serverEntry = join(installationCliPath, '../../../server/dist/runtime/start.js')
   const services = createRequire(serverEntry).resolve('@patchbay/services')
+
   return createRequire(services).resolve('better-sqlite3')
 }
 
@@ -35,6 +36,7 @@ Database.prototype.backup = function(destination, options = {}) {
   } });
 };`,
   )
+
   return {
     environment: {
       NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --import ${preload}`,
@@ -62,11 +64,13 @@ Database.prototype.backup = function(destination, options = {}) {
       expect(stageInfo.mode & 0o777).toBe(0o700)
       const fileInfo = await stat(join(stage, 'snapshot.sqlite'))
       expect(fileInfo.mode & 0o777).toBe(0o600)
+
       return stage
     },
     async leftovers() {
       const { readdir } = await import('node:fs/promises')
       const directoryEntries = await readdir(installation.dataDir)
+
       return directoryEntries.filter((name) => name.startsWith('.backup-'))
     },
     async source() {

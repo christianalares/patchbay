@@ -51,6 +51,7 @@ async function rpc(resource: string, token: string, name: string, args: unknown 
         .map((line) => line.slice(5))
         .join('\n')
     : text
+
   return JSON.parse(payload)
 }
 
@@ -69,6 +70,7 @@ async function policyHarness(
       ...(input === undefined ? {} : { body: JSON.stringify(input) }),
     })
     const body = await response.json()
+
     return { status: response.status, body }
   }
   const created = await request('connections', 'POST', {
@@ -87,6 +89,7 @@ async function policyHarness(
   const group = await app.group('Policy users')
   async function mode(mode: string) {
     const current = await request(`access-groups/${group.id}`)
+
     return request(`access-groups/${group.id}/grants/${work.id}`, 'PUT', {
       revision: current.body.revision,
       mode,
@@ -101,6 +104,7 @@ async function policyHarness(
   }
   const searched = await search(work.id)
   const item = searched.result.structuredContent.items[0]
+
   return {
     ...app,
     createGroup: app.group,
@@ -721,6 +725,7 @@ syncBuiltinESMExports();`,
       await expect
         .poll(async () => {
           const count = await readFile(counter, 'utf8')
+
           return Number(count)
         })
         .toBe(4)
@@ -821,14 +826,17 @@ function policyControls(
   async function inventory() {
     const result = await h.request(path)
     expect(result.status).toBe(200)
+
     return result.body
   }
   async function currentTool(toolId: string) {
     const current = await inventory()
     const tool = current.tools.find((tool: { id: string }) => tool.id === toolId)
     expect(tool).toBeDefined()
+
     return { current, tool }
   }
+
   return {
     inventory,
     async write(change: { selected?: boolean; blocked?: boolean }, toolId = h.item.toolId) {
@@ -840,6 +848,7 @@ function policyControls(
         observationRevision: tool.observationRevision,
       })
       expect(result.status).toBe(200)
+
       return result.body
     },
     async classify(classification: string, toolId = h.item.toolId) {
@@ -855,6 +864,7 @@ function policyControls(
         },
       )
       expect(result.status).toBe(200)
+
       return result.body
     },
   }
@@ -1537,9 +1547,11 @@ test('atomic policy saves reject stale, duplicate and foreign edits without appl
         }
       })
     const [readTool, writeTool] = changes
+
     if (!readTool || !writeTool) {
       throw new Error('Expected two available fixture tools')
     }
+
     const path = `access-groups/${h.group.id}/grants/${h.work.id}/tools`
     const stale = await h.request(path, 'PUT', {
       revision: current.revision,
@@ -1679,9 +1691,11 @@ test('compact table distinguishes inherited access from effects and bulk edits a
       ['read-a', 'read-only'],
     ] as const) {
       const tool = observed.tools.find((tool) => tool.name === name)
+
       if (!tool) {
         throw new Error('Expected a controlled tool to review')
       }
+
       const reviewed = await h.request(
         `connections/${h.work.id}/tools/${tool.id}/classification`,
         'PUT',
@@ -1782,9 +1796,9 @@ test('bulk policy controls bound a save to 50 rows and leave other tools availab
 }) => {
   const h = await policyHarness(installation, page)
   try {
-    h.upstream.controls.tools = Array.from({ length: 60 }, (_, index) =>
-      compactTool(`tool-${String(index).padStart(2, '0')}`),
-    )
+    h.upstream.controls.tools = Array.from({ length: 60 }, (_, index) => {
+      return compactTool(`tool-${String(index).padStart(2, '0')}`)
+    })
     expect((await h.request(`connections/${h.work.id}/probe`, 'POST')).status).toBe(200)
     await openOwnerPolicyGroup(page, installation.url)
     await page.getByRole('link', { name: 'Manage Work tools', exact: true }).click()

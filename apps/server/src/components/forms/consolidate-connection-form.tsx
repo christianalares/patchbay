@@ -35,6 +35,7 @@ export function ConsolidateConnectionForm({
     validators: { onSubmit: inputValidators.connections.consolidateForm },
     onSubmit: ({ value }) => onSubmit(value),
   })
+
   return (
     <form
       id={id}

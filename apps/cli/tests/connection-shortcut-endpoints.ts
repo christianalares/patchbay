@@ -9,9 +9,11 @@ export function shortcutResource(resource: string) {
   const endpoint = new URL(resource)
   const groupId = path?.[1] ? shortcutUuid.parse(path[1]) : null
   const canonical = `${endpoint.origin}/mcp${groupId ? `/${groupId}` : ''}`
+
   if (!path || endpoint.href !== canonical) {
     throw new Error('Expected a configured Patchbay MCP resource URL')
   }
+
   return { url: endpoint.href, groupId }
 }
 
@@ -50,16 +52,19 @@ export async function collectCatalogs<Client extends { endpoint: string }, Resul
     let detail = 'No callable server for the configured endpoint'
     for (const client of aliases) {
       const [error, result] = await tryCatch(() => readCatalog(client))
+
       if (!error) {
         fresh.set(endpoint, result)
         break
       }
+
       detail = error.message
     }
     if (!fresh.has(endpoint)) {
       unavailable.push({ endpoint, detail })
     }
   }
+
   return { fresh, unavailable }
 }
 
@@ -94,15 +99,19 @@ export async function readShortcutInventory(input: Client | EndpointSetup, promp
       .map(({ url }) => url),
   )
   const humanSources = new Set(inventory.sources?.map((key) => `harness:${key}`))
+
   if ([...humanSources].some((source) => !isHarnessEndpoint(source))) {
     throw new Error('Expected stable configured human sources')
   }
-  const callableHumanSources = clients.flatMap(({ humanSource }) =>
-    humanSource ? [humanSource] : [],
-  )
+
+  const callableHumanSources = clients.flatMap(({ humanSource }) => {
+    return humanSource ? [humanSource] : []
+  })
+
   if (new Set(callableHumanSources).size !== callableHumanSources.length) {
     throw new Error('Configured human sources must have distinct keys')
   }
+
   const configured = new Set([...urls, ...humanSources, ...clients.map(({ endpoint }) => endpoint)])
   const aliases = new Map<string, string>()
   for (const { verifiedAlias, endpoint } of clients) {
@@ -123,6 +132,7 @@ export async function readShortcutInventory(input: Client | EndpointSetup, promp
     async (client) => {
       const protocol = await client.bootstrap(prompt)
       const catalog = await protocol.catalog()
+
       return { protocol, catalog }
     },
     [...urls, ...humanSources],
@@ -134,9 +144,11 @@ export async function readShortcutInventory(input: Client | EndpointSetup, promp
     const freshScopes = new Map<string, Catalog | undefined>()
     for (const { catalog } of fresh.values()) {
       const scope = humanScope(catalog)
+
       if (!scope) {
         continue
       }
+
       if (!freshScopes.has(scope)) {
         freshScopes.set(scope, catalog)
       } else if (JSON.stringify(freshScopes.get(scope)) !== JSON.stringify(catalog)) {
@@ -145,6 +157,7 @@ export async function readShortcutInventory(input: Client | EndpointSetup, promp
     }
     for (const [endpoint, catalog] of Object.entries(saved)) {
       const scope = humanScope(catalog)
+
       if (scope) {
         if (!fresh.has(endpoint)) {
           // Publish known updates under unavailable aliases too, so a later run
@@ -159,12 +172,15 @@ export async function readShortcutInventory(input: Client | EndpointSetup, promp
         }
         continue
       }
+
       const mapped = aliases.get(endpoint)
       const key =
         mapped && catalogMatchesResource(catalog, shortcutResource(mapped)) ? mapped : endpoint
+
       if (fresh.has(key)) {
         continue
       }
+
       if (configured.has(key)) {
         // Keep the saved keys distinct until the URL supplies a replacement.
         retained.set(endpoint, catalog)
@@ -179,10 +195,12 @@ export async function readShortcutInventory(input: Client | EndpointSetup, promp
     const latest = Object.fromEntries(
       [...retained].sort(([left], [right]) => left.localeCompare(right)),
     )
+
     return { latest, unverifiedRemovals, ...contributions(latest, fresh) }
   }
 
   const protocols = [...fresh.values()].map(({ protocol }) => protocol)
+
   return { protocols, unavailable, reconcile }
 }
 
@@ -225,6 +243,7 @@ function contributions(
       names.set(name, identity)
     }
   }
+
   return { desired, catalogConflicts }
 }
 
@@ -235,14 +254,17 @@ export async function readBundle({ entry, sources }: Contribution) {
     const [error, content] = await tryCatch(() => {
       return protocol.bundle(catalog, entry)
     })
+
     if (!error) {
       return content
     }
+
     failure = error
     if (isStaleRevision(error)) {
       stale = error
     }
   }
+
   throw stale ?? failure
 }
 

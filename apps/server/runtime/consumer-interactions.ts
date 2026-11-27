@@ -39,12 +39,16 @@ export function consumerInteractions(
   peer: (request: import('node:http').IncomingMessage) => string,
 ): Parameters<Provider['use']>[0] {
   const cookieName = `pb_consumer_proof${cookieSuffix}`
+
   return async (ctx, next) => {
     const matched = /^\/interaction\/([^/]+)(?:\/(enroll|approve|cancel|forget))?$/.exec(ctx.path)
+
     if (!matched) {
       await next()
+
       return
     }
+
     ctx.set('Cache-Control', 'no-store')
     ctx.set('Referrer-Policy', 'no-referrer')
     ctx.set('Content-Security-Policy', consumerContentSecurityPolicy)
@@ -59,6 +63,7 @@ export function consumerInteractions(
       )
     }
     const details = await provider.interactionDetails(ctx.req, ctx.res)
+
     if (
       details.uid !== uid ||
       typeof details.params.resource !== 'string' ||
@@ -67,12 +72,15 @@ export function consumerInteractions(
     ) {
       throw new OperationError('INVALID_ENROLLMENT', 'Start client authorization again.')
     }
+
     const resource = details.params.resource
     const groupId = resource.slice(`${origin}/mcp/`.length)
     const group = service.currentGroup(groupId)
+
     if (!group || resource !== `${origin}/mcp/${group.id}`) {
       throw new OperationError('INVALID_ENROLLMENT', 'Start client authorization again.')
     }
+
     const existing = savedState
     const state = existing
       ? interactionSchema.parse(existing)
@@ -85,6 +93,7 @@ export function consumerInteractions(
           resource,
           done: false,
         }
+
     if (
       state.done ||
       state.groupId !== group.id ||
@@ -98,6 +107,7 @@ export function consumerInteractions(
         'This interaction is no longer available. Start again.',
       )
     }
+
     if (!existing) {
       service.records.set(
         'EnrollmentInteraction',
@@ -112,13 +122,12 @@ export function consumerInteractions(
     const handle = ctx.cookies.get(cookieName, { signed: false })
     const storedBundle = handle && service.records.get('BrowserBundle', handle)
     const entries = storedBundle
-      ? bundleSchema
-          .parse(storedBundle)
-          .entries.filter(
-            (entry) =>
-              entry.expiresAt > Date.now() &&
-              service.currentGroup(entry.groupId)?.generation === entry.generation,
+      ? bundleSchema.parse(storedBundle).entries.filter((entry) => {
+          return (
+            entry.expiresAt > Date.now() &&
+            service.currentGroup(entry.groupId)?.generation === entry.generation
           )
+        })
       : []
     const proven = entries.some(
       (entry) => entry.groupId === group.id && entry.generation === group.generation,
@@ -138,6 +147,7 @@ export function consumerInteractions(
         maxAge: 7 * 86400_000,
       })
     }
+
     if (ctx.method === 'GET' && !action) {
       if (details.prompt.name === 'login' && proven) {
         await provider.interactionFinished(
@@ -147,8 +157,10 @@ export function consumerInteractions(
           { mergeWithLastSubmission: false },
         )
         ctx.respond = false
+
         return
       }
+
       const client = await provider.Client.find(state.clientId)
       const redirect = new URL(state.redirect)
       ctx.type = 'html'
@@ -164,8 +176,10 @@ export function consumerInteractions(
         refresh: client?.grantTypeAllowed('refresh_token') ?? false,
         connections: proven ? service.preview(group.id) : [],
       })
+
       return
     }
+
     if (
       ctx.method !== 'POST' ||
       !action ||
@@ -181,9 +195,12 @@ export function consumerInteractions(
           message: "Use this browser's same-origin authorization page.",
         },
       }
+
       return
     }
+
     const input = inputSchema.safeParse(body(ctx.req))
+
     if (
       !input.success ||
       input.data.nonce !== state.nonce ||
@@ -196,8 +213,10 @@ export function consumerInteractions(
           message: 'Refresh this authorization page and try again.',
         },
       }
+
       return
     }
+
     if (action === 'enroll') {
       if (!input.data.password || !service.verifyPassword(group.id, input.data.password)) {
         ctx.status = 401
@@ -207,8 +226,10 @@ export function consumerInteractions(
             message: 'The Enrollment Password is invalid. Ask the Owner for the current password.',
           },
         }
+
         return
       }
+
       rotate([
         ...entries.filter((entry) => entry.groupId !== group.id),
         {
@@ -225,8 +246,10 @@ export function consumerInteractions(
         { mergeWithLastSubmission: false },
       )
       ctx.body = { location }
+
       return
     }
+
     if (action === 'cancel') {
       state.done = true
       service.records.set('EnrollmentInteraction', uid, state, 600)
@@ -240,13 +263,17 @@ export function consumerInteractions(
         { mergeWithLastSubmission: false },
       )
       ctx.body = { location }
+
       return
     }
+
     if (action === 'forget') {
       rotate(entries.filter((entry) => entry.groupId !== group.id))
       ctx.body = { location: `/oauth/interaction/${uid}` }
+
       return
     }
+
     if (
       !proven ||
       details.prompt.name !== 'consent' ||
@@ -259,8 +286,10 @@ export function consumerInteractions(
           message: "Verify the group's Enrollment Password again.",
         },
       }
+
       return
     }
+
     state.done = true
     service.records.set('EnrollmentInteraction', uid, state, 600)
     const grant = new provider.Grant({
@@ -285,18 +314,21 @@ export function consumerInteractions(
       resource,
       client?.clientName ?? state.clientId,
     )
-    const [error, location] = await tryCatch(() =>
-      provider.interactionResult(
+    const [error, location] = await tryCatch(() => {
+      return provider.interactionResult(
         ctx.req,
         ctx.res,
         { consent: { grantId: id } },
         { mergeWithLastSubmission: true },
-      ),
-    )
+      )
+    })
+
     if (error) {
       service.revoke(id)
+
       throw error
     }
+
     ctx.body = { location }
   }
 }

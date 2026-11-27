@@ -35,11 +35,13 @@ export function createCollaborativeAuthDatabase(db: BetterSQLite3Database) {
     if (transactionScope.getStore()?.active) {
       return Promise.resolve().then(operation)
     }
+
     const pending = settled.then(operation)
     settled = pending.then(
       () => {},
       () => {},
     )
+
     return pending
   }
 
@@ -56,9 +58,11 @@ export function createCollaborativeAuthDatabase(db: BetterSQLite3Database) {
       try {
         const result = await transactionScope.run(scope, operation)
         db.run(sql`COMMIT`)
+
         return result
       } catch (error) {
         db.run(sql`ROLLBACK`)
+
         throw error
       } finally {
         scope.active = false
@@ -127,6 +131,7 @@ export function createCollaborativeAuthDatabase(db: BetterSQLite3Database) {
           ),
         )
         .get()
+
       if (!current) {
         throw new OperationError('UNAUTHORIZED', 'Sign in with GitHub to continue.')
       }

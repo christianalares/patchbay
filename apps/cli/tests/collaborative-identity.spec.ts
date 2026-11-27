@@ -31,6 +31,7 @@ async function issueSetup(installation: Installation, name = 'setup-code') {
   const file = await stat(output)
   expect(file.mode & 0o777).toBe(0o600)
   expect(result.stdout + result.stderr).not.toContain(code)
+
   return code
 }
 
@@ -72,6 +73,7 @@ async function createSharedWorkspace(page: Page, name: string) {
   await page.getByRole('button', { name: 'Create Shared Workspace' }).click()
   await expect(page.getByRole('heading', { name, exact: true })).toBeVisible()
   await expect(page).toHaveURL(/\/workspaces\/[0-9a-f-]{36}$/)
+
   return page.url()
 }
 
@@ -522,8 +524,9 @@ test('an unavailable Workspace lookup keeps the picker and offers retry', async 
     })
     await personalLink.click()
     await expect(page).toHaveURL(personal)
-    const inspect = (request: URL) =>
-      request.pathname.startsWith('/_serverFn/') && request.search.includes(id)
+    const inspect = (request: URL) => {
+      return request.pathname.startsWith('/_serverFn/') && request.search.includes(id)
+    }
     await page.route(inspect, (route) => route.abort())
     await picker.getByRole('link', { name: 'Studio' }).click()
     const alert = page.getByRole('alert')
@@ -744,9 +747,11 @@ test('legacy Start setup leaves the collaborative proof-attempt budget available
     await page.getByRole('button', { name: 'Create Owner' }).click()
     const original = await sent
     const originalBody = original.postData()
+
     if (!originalBody) {
       throw new Error('Expected the legacy Start setup request body.')
     }
+
     await expect(page.getByRole('alert')).toContainText('invalid or expired')
     await ownerServer.stop()
 
@@ -1043,6 +1048,7 @@ test('setup rejects a different browser and only one racing confirmation can cla
     const authorization = githubAuthorizationSchema.parse(JSON.parse(body))
     const upstream = await github.authorize(new URL(authorization.url))
     const callback = upstream.headers.get('location')
+
     if (!callback) {
       throw new Error('Expected a GitHub authorization redirect.')
     }
@@ -1163,6 +1169,7 @@ test('collaborative mode is explicit and its startup validates credentials and d
       const response = await httpRequest(`${installation.url}/health/ready`, {
         headers: { Host: 'dashboard.example' },
       }).catch(() => null)
+
       return response?.status
     })
     .toBe(200)

@@ -55,6 +55,7 @@ export function supportsOAuthSetupValues(
 ) {
   const reserved =
     /^(response_type|client_id|redirect_uri|scope|state|code_challenge|code_challenge_method|resource|iss|code|error|error_description|error_uri)$/i
+
   return (
     !Object.keys(setup.authorizationParameters).some((name) => reserved.test(name)) &&
     // A provider may explicitly allow a scope annotation on its callback.
@@ -132,6 +133,7 @@ export const upstreamOAuthFormSchema = z
         path: ['setupJson'],
         message: 'Enter valid OAuth setup JSON.',
       })
+
       return
     }
     if (!upstreamOAuthSetupSchema.safeParse(setup).success) {

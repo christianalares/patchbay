@@ -27,6 +27,7 @@ export function UpstreamOAuthForm({
       return onSubmit(value, action.current)
     },
   })
+
   return (
     <form
       id={id}

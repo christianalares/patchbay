@@ -11,6 +11,7 @@ async function run() {
   }
 
   const [entry, ...args] = process.argv.slice(2)
+
   if (!entry) {
     return
   }

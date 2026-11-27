@@ -15,11 +15,14 @@ process.once('message', (input: { secret: Buffer; salt: Buffer }) => {
     },
     (error, key) => {
       input.secret.fill(0)
+
       if (error) {
         process.exitCode = 1
         process.disconnect()
+
         return
       }
+
       process.send?.(key, () => {
         key.fill(0)
         process.disconnect()

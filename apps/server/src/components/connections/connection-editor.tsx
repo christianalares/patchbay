@@ -64,9 +64,11 @@ export function ConnectionEditor({
       }
   const pending = createConnectionMutation.isPending || editConnectionMutation.isPending
   const error = createConnectionMutation.error ?? editConnectionMutation.error
+
   if (scope && error && connectionAccessDenied(error)) {
     return <p role="alert">{error.message}</p>
   }
+
   function save(input: typeof inputValidators.connections.form._input) {
     const settings = inputValidators.connections.form.parse(input)
     if (connection) {
@@ -80,6 +82,7 @@ export function ConnectionEditor({
       })
     }
   }
+
   return (
     <PageContent>
       <PageHeader>
@@ -149,6 +152,7 @@ export function ConnectionMcpSetup({ advanced = false }: { advanced?: boolean })
   const routes = useConnectionRoutes()
   const scope = useConnectionWorkspace()
   const simple = !!scope || !advanced
+
   return (
     <main className="space-y-6">
       <Link {...routes.add()} className="text-sm text-muted-foreground hover:underline">

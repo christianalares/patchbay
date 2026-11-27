@@ -37,7 +37,13 @@
           "options": {
             "paths": {
               "lucide-react": "Use the typed Icon registry."
-            }
+            },
+            "patterns": [
+              {
+                "group": ["lucide-react/**"],
+                "message": "Use the typed Icon registry."
+              }
+            ]
           }
         }
       },

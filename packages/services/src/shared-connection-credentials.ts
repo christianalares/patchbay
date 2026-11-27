@@ -38,6 +38,7 @@ export function workspaceCredentialProvenance(
 ): WorkspaceCredentialProvenance | null {
   const workspaceId = saved.workspaceId
   const organizationId = workspaceId && sharedWorkspaceOrganizationId(db, workspaceId)
+
   if (!organizationId) {
     if (teamControl) {
       throw new OperationError(
@@ -45,11 +46,14 @@ export function workspaceCredentialProvenance(
         'Team control can only be confirmed in a Shared Workspace.',
       )
     }
+
     return null
   }
+
   if (!('workspaceId' in authority) || authority.workspaceId !== workspaceId) {
     throw workspaceConnectionPaused()
   }
+
   authority.assertWorkspace('manage')
   const member = db
     .select({ id: collaborativeMember.id, role: collaborativeMember.role })
@@ -61,9 +65,11 @@ export function workspaceCredentialProvenance(
       ),
     )
     .get()
+
   if (!member || (member.role !== 'owner' && member.role !== 'admin')) {
     throw workspaceConnectionPaused()
   }
+
   const binding = {
     connectionId: saved.id,
     scopeId,
@@ -72,6 +78,7 @@ export function workspaceCredentialProvenance(
     userId: authority.userId,
     provider,
   }
+
   if (teamControl) {
     return {
       ...binding,
@@ -79,6 +86,7 @@ export function workspaceCredentialProvenance(
       attestation: { endpoint: saved.endpoint, ...teamControl },
     }
   }
+
   return { ...binding, authority: 'member' }
 }
 
@@ -96,6 +104,7 @@ function hasUnownedCredential(db: BetterSQLite3Database, saved: Saved, organizat
     ) {
       return false
     }
+
     if (provenance.authority === 'team') {
       return (
         provenance.attestation?.independent === true &&
@@ -103,9 +112,11 @@ function hasUnownedCredential(db: BetterSQLite3Database, saved: Saved, organizat
         provenance.attestation.resource.length > 0
       )
     }
+
     if (provenance.authority !== 'member' || !provenance.memberId || !provenance.userId) {
       return false
     }
+
     return !!db
       .select({ id: collaborativeMember.id })
       .from(collaborativeMember)
@@ -136,7 +147,9 @@ export function hasUnownedWorkspaceCredential(db: BetterSQLite3Database, saved: 
   if (!saved.workspaceId || (!saved.encryptedCredential && saved.credentialScopes.length === 0)) {
     return false
   }
+
   const organizationId = sharedWorkspaceOrganizationId(db, saved.workspaceId)
+
   return !!organizationId && hasUnownedCredential(db, saved, organizationId)
 }
 
@@ -150,13 +163,14 @@ export function pauseConnectionsWithoutCredentialAuthority(
     .from(connection)
     .where(eq(connection.workspaceId, workspaceId))
     .all()
-    .filter(
-      (saved) =>
-        !saved.workspaceCredentialPaused && hasUnownedCredential(db, saved, organizationId),
-    )
+    .filter((saved) => {
+      return !saved.workspaceCredentialPaused && hasUnownedCredential(db, saved, organizationId)
+    })
+
   if (affected.length === 0) {
     return
   }
+
   const ids = affected.map(({ id }) => id)
   db.update(connection)
     .set({

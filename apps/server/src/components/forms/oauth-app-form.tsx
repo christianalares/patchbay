@@ -28,6 +28,7 @@ export function OAuthAppForm({
     validators: { onSubmit: publicClient ? publicSchema : schema },
     onSubmit: ({ value }) => onSubmit(value),
   })
+
   return (
     <form
       id={id}
@@ -44,6 +45,7 @@ export function OAuthAppForm({
           if (publicClient && name === 'clientSecret') {
             return null
           }
+
           return (
             <form.Field key={name} name={name}>
               {(field) => {

@@ -15,6 +15,7 @@ function management(installation: Installation, cookie: string) {
       ...(input === undefined ? {} : { body: JSON.stringify(input) }),
     })
     const body = await response.json()
+
     return { status: response.status, body }
   }
 }
@@ -74,6 +75,7 @@ async function retainedInstallation(
     const created = await request('connections', 'POST', settings(name))
     expect(created.status, JSON.stringify(name)).toBe(200)
     expect(created.body.name).toBe(name)
+
     return created.body
   }
   const work = await create('Notion.Work')
@@ -165,6 +167,7 @@ async function retainedInstallation(
         status: 200,
         body: grants.body,
       })
+
       return current
     },
   }
@@ -185,9 +188,11 @@ test('distinct retained Connection names reserve their shortcuts after upgrade a
   installation,
 }) => {
   test.skip(!retainedLauncher, 'Requires the pre-shortcut-names release launcher.')
+
   if (!retainedLauncher) {
     return
   }
+
   test.setTimeout(60_000)
   const retainedLabels = [
     ['---Build..  Logs!--', 'build logs'],
@@ -258,9 +263,11 @@ test('a collided migration leaves the restore unpublished and the source readabl
   installation,
 }) => {
   test.skip(!retainedLauncher, 'Requires the pre-shortcut-names release launcher.')
+
   if (!retainedLauncher) {
     return
   }
+
   test.setTimeout(60_000)
   const retained = await retainedInstallation(installation, retainedLauncher, 'NOTION--Work')
   const occupiedTarget = await retained.restore(installation.dataDir)

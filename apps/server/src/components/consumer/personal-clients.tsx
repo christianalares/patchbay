@@ -14,6 +14,7 @@ export function PersonalClients({ personalId }: { personalId: string }) {
   const clients = useQuery(queryOptions.consumer.personalAuthorizations(personalId))
   const accessDenied = workspaceAccessDenied(clients.error)
   const data = accessDenied ? undefined : clients.data
+
   return (
     <main className="min-w-0 space-y-5">
       <PageHeading
@@ -66,6 +67,7 @@ export function PersonalClients({ personalId }: { personalId: string }) {
                 <TableBody>
                   {data.items.map((item) => {
                     const authorized = item.status === 'active'
+
                     return (
                       <TableRow key={item.id}>
                         <TableCell className="whitespace-normal">

@@ -26,6 +26,7 @@ export function CredentialScopeTokenForm({
     validators: { onSubmit: inputValidators.connections.scopeTokenForm },
     onSubmit: ({ value }) => onSubmit(value.secret, value.teamResource),
   })
+
   return (
     <form
       id={id}

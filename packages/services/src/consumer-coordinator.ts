@@ -14,12 +14,14 @@ export function createConsumerCoordinator(work: BackupFence, assertAvailable?: (
       { retryAfterSeconds: 1 },
     )
   }
+
   return {
     async run<T>(operation: () => T | Promise<T>): Promise<T> {
       return work.run(async () => {
         if (pending >= 64) {
           throw busy()
         }
+
         pending++
         let cancelled = false
         let timer: ReturnType<typeof setTimeout> | undefined
@@ -32,16 +34,20 @@ export function createConsumerCoordinator(work: BackupFence, assertAvailable?: (
         const current = tail
           .then(() => {
             clearTimeout(timer)
+
             if (cancelled) {
               throw busy()
             }
+
             assertAvailable?.()
+
             return operation()
           })
           .finally(() => {
             pending--
           })
         tail = current.catch(() => undefined)
+
         return Promise.race([current, timeout])
       })
     },

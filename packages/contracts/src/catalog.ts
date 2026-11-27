@@ -20,6 +20,7 @@ export const catalogTextSchema = z
   .refine((value) => {
     return [...value].every((character) => {
       const code = character.charCodeAt(0)
+
       return code === 9 || code === 10 || (code > 31 && code !== 127)
     })
   })
@@ -28,6 +29,7 @@ const targetUrl = z
   .max(2048)
   .refine((value) => {
     const url = new URL(value)
+
     return (
       ['https:', 'http:'].includes(url.protocol) &&
       !url.username &&
@@ -159,6 +161,7 @@ export function catalogOAuthPublicSetup(setup: z.infer<typeof catalogSetupSchema
   if (setup.authentication.type !== 'oauth-code') {
     return null
   }
+
   const {
     authorizationEndpoint,
     tokenEndpoint,
@@ -167,6 +170,7 @@ export function catalogOAuthPublicSetup(setup: z.infer<typeof catalogSetupSchema
     resourceMetadataEndpoint,
     ...auth
   } = setup.authentication.setup
+
   return {
     ...auth,
     ...(resourceMetadataEndpoint
@@ -284,6 +288,7 @@ export const catalogUpdateFormSchema = catalogCreateFormSchema
     if (!input.oauthSetupJson.trim()) {
       return
     }
+
     let parsed: unknown
     try {
       parsed = JSON.parse(input.oauthSetupJson)

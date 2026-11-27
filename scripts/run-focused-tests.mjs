@@ -10,9 +10,11 @@ if (!selection.some((argument) => argument.endsWith('.spec.ts'))) {
 
 for (const args of [['build'], ['--filter', '@patchbay/cli', 'test', ...selection]]) {
   const result = spawnSync('pnpm', args, { stdio: 'inherit' })
+
   if (result.error) {
     throw result.error
   }
+
   if (result.status !== 0) {
     process.exit(result.status ?? 1)
   }

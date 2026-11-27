@@ -197,6 +197,7 @@ export function WorkspaceConnectionLayout({ id }: { id: string }) {
 
 export function WorkspaceConnectionOverview({ id }: { id: string }) {
   const destination = useContext(ConnectionWorkspaceContext)
+
   return destination?.manage ? (
     <ConnectionCheck id={id} showAuthenticationLink={false} />
   ) : (
@@ -210,10 +211,13 @@ export function WorkspaceConnectionTools({ id }: { id: string }) {
   const destination = useContext(ConnectionWorkspaceContext)
   const scope = useConnectionWorkspace()
   const query = useQuery(queryOptions.connections.inspect(id, scope))
+
   if (query.error || !query.data) {
     return null
   }
+
   const { tools } = query.data
+
   return (
     <section aria-label="Observed tools" className="space-y-2">
       <h2 className="font-semibold">Observed tools</h2>
@@ -264,9 +268,11 @@ export function WorkspaceConnectionAuthentication({
 }) {
   const scope = useConnectionWorkspace()
   const query = useQuery(queryOptions.connections.inspect(id, scope))
+
   if (connectionAccessDenied(query.error) || !query.data) {
     return null
   }
+
   return (
     <WorkspaceAuthenticationDraft
       initial={query.data}
@@ -287,6 +293,7 @@ function WorkspaceAuthenticationDraft({
 }) {
   const [connection] = useState(initial)
   const destination = useContext(ConnectionWorkspaceContext)
+
   if (connection.credential.type === 'oauth') {
     return (
       <UpstreamOAuthManager
@@ -298,11 +305,13 @@ function WorkspaceAuthenticationDraft({
       />
     )
   }
+
   if (connection.credential.type === 'none') {
     return (
       <p className="text-sm text-muted-foreground">This Connection has no saved credentials.</p>
     )
   }
+
   return (
     <>
       {destination?.kind === 'shared' && (
@@ -316,9 +325,11 @@ function WorkspaceAuthenticationDraft({
 export function WorkspaceConnectionSettings({ id }: { id: string }) {
   const scope = useConnectionWorkspace()
   const query = useQuery(queryOptions.connections.inspect(id, scope))
+
   if (connectionAccessDenied(query.error) || !query.data || !scope) {
     return null
   }
+
   return <WorkspaceSettingsDraft latest={query.data} scope={scope} />
 }
 
@@ -330,6 +341,7 @@ function WorkspaceSettingsDraft({
   scope: ConnectionWorkspace
 }) {
   const [connection] = useState(latest)
+
   return (
     <div className="space-y-6">
       <ConnectionEditor connection={connection} />

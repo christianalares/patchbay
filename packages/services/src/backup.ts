@@ -37,6 +37,7 @@ export function backupFailure(code = 'BACKUP_FAILED') {
 
 export function backupSecretBytes(input: string) {
   const bytes = Buffer.from(input, 'utf8')
+
   if (
     bytes.length < 16 ||
     bytes.length > 1024 ||
@@ -44,16 +45,19 @@ export function backupSecretBytes(input: string) {
     bytes.toString('utf8') !== input
   ) {
     bytes.fill(0)
+
     throw new OperationError(
       'INPUT_INVALID',
       'Supply a backup secret of 16–1024 UTF-8 bytes without NUL or line breaks. Keep it separately; it cannot be recovered or reset.',
     )
   }
+
   return bytes
 }
 
 export function backupOrigin(value: string | undefined | null) {
   const url = value && URL.canParse(value) ? new URL(value) : null
+
   if (
     !url ||
     !['https:', 'http:'].includes(url.protocol) ||
@@ -68,6 +72,7 @@ export function backupOrigin(value: string | undefined | null) {
       'The stopped installation has no saved canonical origin. Supply its exact --origin URL for recovery metadata; this does not change hosting configuration.',
     )
   }
+
   return url.origin
 }
 
@@ -97,14 +102,17 @@ export async function deriveKey(secret: Buffer, salt: Buffer, signal: AbortSigna
     }
     await closed
     signal.throwIfAborted()
+
     if (!result) {
       throw backupFailure()
     }
+
     return result
   } catch (error) {
     child.kill('SIGKILL')
     await closed.catch(() => {})
     result?.fill(0)
+
     throw error
   } finally {
     signal.removeEventListener('abort', abort)
@@ -119,6 +127,7 @@ async function fileDigest(path: string, signal: AbortSignal) {
   })) {
     hash.update(chunk)
   }
+
   return hash.digest('hex')
 }
 
@@ -147,14 +156,17 @@ export function createBackupService(
           'Online backup requires a Management Credential and current Owner password on this request.',
         )
       }
+
       authorization.authority.assert()
       const parsed = backupExportSchema.safeParse(input)
+
       if (!parsed.success) {
         throw new OperationError(
           'INPUT_INVALID',
           'Supply only backupSecret and the current Owner password in protected JSON input.',
         )
       }
+
       const secret = backupSecretBytes(parsed.data.backupSecret)
       try {
         const proof = await options.owner.verifyCurrentPassword(
@@ -162,6 +174,7 @@ export function createBackupService(
           peer,
           authorization.authority,
         )
+
         return await service.export({
           secret,
           origin,
@@ -203,12 +216,14 @@ export function createBackupService(
       if (stopping || active) {
         throw backupFailure('BACKUP_BUSY')
       }
+
       if (input.online && performance.now() - lastOnlineStart < 60_000) {
         throw new OperationError(
           'BACKUP_RATE_LIMITED',
           'Online backup starts are limited to one per minute. Retry explicitly later, or stop the server for local export.',
         )
       }
+
       input.assert?.()
       if (input.online) {
         lastOnlineStart = performance.now()
@@ -237,6 +252,7 @@ export function createBackupService(
         if (disposed) {
           return
         }
+
         disposed = true
         clearTimeout(timer)
         clearInterval(authorityCheck)
@@ -279,6 +295,7 @@ export function createBackupService(
           const captureDeadline = input.online ? performance.now() + 10_000 : deadline
           const check = () => {
             signal.throwIfAborted()
+
             if (performance.now() >= captureDeadline) {
               throw backupFailure('BACKUP_TIMEOUT')
             }
@@ -288,39 +305,51 @@ export function createBackupService(
           const keyPath = join(dataDir, 'installation.key')
           const publicationPath = join(dataDir, 'installation-state.json')
           const keyInfo = await stat(keyPath)
+
           if (keyInfo.size !== 32) {
             throw incompleteState()
           }
+
           const publicationInfo = await stat(publicationPath)
+
           if (publicationInfo.size > 4096) {
             throw incompleteState()
           }
+
           const pageSize = Number(database.pragma('page_size', { simple: true }))
           const pageCount = Number(database.pragma('page_count', { simple: true }))
+
           if (pageCount * pageSize > maxDatabase) {
             throw backupFailure('BACKUP_TOO_LARGE')
           }
+
           const exportTime = new Date().toISOString()
           await database.backup(path, {
             progress({ totalPages }) {
               check()
+
               if (totalPages * pageSize > maxDatabase) {
                 throw backupFailure('BACKUP_TOO_LARGE')
               }
+
               return 100
             },
           })
           check()
           const pathInfo = await stat(path)
+
           if (pathInfo.size > maxDatabase) {
             throw backupFailure('BACKUP_TOO_LARGE')
           }
+
           const installationKey = await readFile(keyPath)
           snapshotKey = installationKey
           const publication = await readFile(publicationPath)
+
           if (installationKey.length !== 32 || publication.length > 4096) {
             throw incompleteState()
           }
+
           const snapshot = new Database(path, {
             readonly: true,
             fileMustExist: true,
@@ -336,14 +365,18 @@ export function createBackupService(
               })
               .from(installation)
               .get()
+
             if (!saved) {
               throw incompleteState()
             }
+
             verifyInstallationKey(installationKey, saved.installationId, saved.keyVerifier)
             const marker = await readPublication(dataDir, installationKey)
+
             if (marker?.phase !== 'published') {
               throw incompleteState()
             }
+
             verifyPublicationIdentity(marker, saved)
             captured = {
               installationId: saved.installationId,
@@ -390,9 +423,11 @@ export function createBackupService(
             components,
           }),
         )
+
         if (manifest.length > 65536) {
           throw backupFailure('BACKUP_TOO_LARGE')
         }
+
         const length =
           4 + manifest.length + 32 + captured.publication.length + components.database.length
         const header = Buffer.alloc(48)
@@ -420,6 +455,7 @@ export function createBackupService(
           signal.throwIfAborted()
           input.assert?.()
         }
+
         return {
           receipt,
           signal,
@@ -455,10 +491,12 @@ export function createBackupService(
       } catch (error) {
         input.secret.fill(0)
         await dispose()
+
         throw error instanceof OperationError ? error : backupFailure()
       }
     },
   }
+
   return service
 }
 
@@ -475,6 +513,7 @@ export async function exportStoppedInstallation(
   ) {
     throw incompleteState()
   }
+
   const dataDir = prepareStorage(directory)
   const release = await acquireInstallationLock(dataDir)
   let database: Database.Database | undefined
@@ -500,6 +539,7 @@ export async function exportStoppedInstallation(
       signal,
     })
     const dispose = artifact.dispose
+
     return {
       ...artifact,
       async dispose() {
@@ -514,6 +554,7 @@ export async function exportStoppedInstallation(
   } catch (error) {
     database?.close()
     release()
+
     throw error
   }
 }

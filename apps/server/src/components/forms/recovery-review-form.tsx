@@ -30,6 +30,7 @@ export function RecoveryReviewForm({
     validators: { onSubmit: schema },
     onSubmit: ({ value }) => onSubmit(value),
   })
+
   return (
     <form
       id={id}

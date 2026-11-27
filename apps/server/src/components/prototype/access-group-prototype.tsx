@@ -39,6 +39,7 @@ export function ClientsTable({
 }) {
   const visibleClients = clients.filter((client) => allGroups || client.group === search.group)
   const showDenied = !allGroups && search.group === 'bookkeeping'
+
   return (
     <div className="prototype-table-surface">
       <Table aria-label={allGroups ? 'All clients' : 'Clients in this Access Group'}>
@@ -58,6 +59,7 @@ export function ClientsTable({
         <TableBody>
           {visibleClients.map((client) => {
             const isRevoked = client.revoked || revoked.has(client.id)
+
             return (
               <TableRow key={client.id} className={isRevoked ? 'text-muted-foreground' : undefined}>
                 <TableCell>
@@ -129,6 +131,7 @@ export function ConnectionsTable({
     search.group === 'bookkeeping' && !allConnections
       ? [connections[2], connections[0], connections[1]]
       : connections
+
   return (
     <div className="prototype-table-surface">
       <Table
@@ -154,6 +157,7 @@ export function ConnectionsTable({
           {orderedConnections.map((connection) => {
             const policy = policies[search.group][connection.id]
             const noAccess = policy.mode === 'No access' && !allConnections
+
             return (
               <TableRow key={connection.id} data-no-access={noAccess}>
                 <TableCell>
@@ -302,6 +306,7 @@ function GroupOverview({
                 const apps = connections.filter((connection) => {
                   return policies[other.id][connection.id].mode !== 'No access'
                 })
+
                 return (
                   <Card key={other.id} className="prototype-other-group">
                     <CardContent>
@@ -363,6 +368,7 @@ export function AccessGroupPrototype({
   onGroupChange: (group: DashboardSearch['group']) => void
 }) {
   const group = getGroup(search.group)
+
   return (
     <>
       <PageHeading
@@ -414,6 +420,7 @@ export function AccessGroupPrototype({
             const count = clients.filter((client) => {
               return client.group === item.id && !client.revoked && !revoked.has(client.id)
             }).length
+
             return (
               <TabsTrigger key={item.id} value={item.id}>
                 {item.name}

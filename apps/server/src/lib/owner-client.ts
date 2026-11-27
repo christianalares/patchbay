@@ -16,6 +16,7 @@ export const ownerAuthClient = createAuthClient({
 
 export function authError(error: unknown) {
   const parsed = failureSchema.safeParse({ error })
+
   return parsed.success
     ? new RequestResultError(parsed.data.error.code, parsed.data.error.message)
     : new RequestResultError(

@@ -43,6 +43,7 @@ export function compileCatalogGuidance(input: {
     'connection inspect --id UUID',
     'connection probe --id UUID',
   ]
+
   return {
     ...reference,
     mode: input.mode,

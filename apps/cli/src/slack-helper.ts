@@ -19,6 +19,7 @@ const configuration = z.strictObject({
 const directory = join(homedir(), '.patchbay-slack-helper')
 async function privateDirectory(path = directory) {
   const info = await lstat(path)
+
   if (!info.isDirectory() || info.uid !== process.getuid?.() || (info.mode & 0o077) !== 0) {
     throw new OperationError(
       'SLACK_HELPER_UNSAFE',
@@ -34,6 +35,7 @@ export async function readSlackHelper() {
   )
   try {
     const info = await file.stat()
+
     if (
       !info.isFile() ||
       info.nlink !== 1 ||
@@ -46,7 +48,9 @@ export async function readSlackHelper() {
         'Install the Slack helper again using a private configuration file.',
       )
     }
+
     const text = await file.readFile('utf8')
+
     return configuration.parse(JSON.parse(text))
   } finally {
     await file.close()
@@ -59,6 +63,7 @@ export async function installSlackHelper(args: string[]) {
       'The dashboard launcher is available on macOS. Use patchbay slack connect --url HTTPS_ORIGIN on this platform.',
     )
   }
+
   const { values } = parseArgs({
     args,
     options: {
@@ -71,20 +76,24 @@ export async function installSlackHelper(args: string[]) {
   const origin = slackTarget(values.url ?? '')
   const installation = await slackInstallation(origin)
   const executable = values.executable ?? join(homedir(), '.local', 'bin', 'slackcli')
+
   if (!isAbsolute(executable) || (values.browser && !isAbsolute(values.browser))) {
     throw new OperationError(
       'INPUT_INVALID',
       'SlackCLI and browser executable paths must be absolute.',
     )
   }
+
   const native = fileURLToPath(new URL('./slack-helper-native', import.meta.url))
   const [nativeError] = await tryCatch(() => lstat(native))
+
   if (nativeError) {
     throw new OperationError(
       'SLACK_HELPER_UNAVAILABLE',
       'Use a macOS Patchbay release containing the Slack helper launcher.',
     )
   }
+
   await mkdir(directory, { recursive: true, mode: 0o700 })
   await privateDirectory()
   const app = join(directory, 'Patchbay Slack Login.app')

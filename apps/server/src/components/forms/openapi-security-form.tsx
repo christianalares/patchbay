@@ -24,6 +24,7 @@ export function OpenapiSecurityForm({
       return onSubmit(value)
     },
   })
+
   return (
     <form
       id={id}

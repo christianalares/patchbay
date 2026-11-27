@@ -16,9 +16,11 @@ export function createPublicConsumer(
   config: Awaited<ReturnType<typeof readConfiguration>>,
 ) {
   const ingress = config.publicIngress
+
   if (ingress?.kind !== 'access-group') {
     return undefined
   }
+
   const publicConfig = {
     ...config,
     origin: ingress.origin,
@@ -40,9 +42,11 @@ export function createPublicConsumer(
       c.env.incoming.rawHeaders,
       c.env.incoming.socket.remoteAddress,
     )
+
     if (response) {
       return response
     }
+
     return new Response(null, { status: 404 })
   })
   const assets = new Hono()
@@ -68,13 +72,16 @@ export function createPublicConsumer(
       path === '/assets/consumer.css'
     )
   }
+
   return createServer(async (request, response) => {
     const path = request.url?.split('?')[0] ?? ''
     // Match the raw target before URL normalization, decoding, or app routing.
     if (!allowed(path)) {
       response.writeHead(404, { 'Cache-Control': 'no-store' }).end()
+
       return
     }
+
     const headers = new Headers()
     for (const [name, value] of Object.entries(request.headers)) {
       if (typeof value === 'string') {
@@ -84,15 +91,20 @@ export function createPublicConsumer(
     const [hostError] = await tryCatch(() => {
       ownerAuth.assertCanonicalHost(headers, request.rawHeaders)
     })
+
     if (hostError) {
       response.writeHead(403, { 'Cache-Control': 'no-store' }).end()
+
       return
     }
+
     if (path.startsWith('/assets/')) {
       response.setHeader('Cache-Control', 'no-store')
       await assetListener(request, response)
+
       return
     }
+
     const [error] = await tryCatch(async () => {
       const handled = await consumer.node(request, response)
       if (!handled) {

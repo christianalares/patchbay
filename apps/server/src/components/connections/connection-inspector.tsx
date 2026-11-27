@@ -17,6 +17,7 @@ export function ConnectionInspector({
 }) {
   const connectionQuery = useQuery(queryOptions.connections.inspect(id))
   const connection = connectionQuery.data
+
   return (
     <PageContent>
       <PageHeader>

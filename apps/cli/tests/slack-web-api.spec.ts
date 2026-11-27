@@ -15,6 +15,7 @@ test('Slack Web API offers browser-only user authorization for read access acros
       })
       const body = await response.json()
       expect(response.status, JSON.stringify(body)).toBe(200)
+
       return body
     }
     const catalog = await request('catalog')
@@ -259,6 +260,7 @@ test('Slack setup stays in Connections and later workspaces go straight to autho
     await page.context().addCookies(
       app.cookie.split('; ').map((pair) => {
         const at = pair.indexOf('=')
+
         return {
           name: pair.slice(0, at),
           value: pair.slice(at + 1),
@@ -372,7 +374,9 @@ test('Slack setup stays in Connections and later workspaces go straight to autho
       if (response.request().method() !== 'GET' || !response.url().includes('/_serverFn/')) {
         return false
       }
+
       const body = await response.text()
+
       return body.includes('135.246')
     })
     await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))

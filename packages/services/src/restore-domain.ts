@@ -112,12 +112,14 @@ export function boundRestoreRows(database: Database.Database) {
       count: number
     }
     count += rowCount.count
+
     if (
       count > 250_000 ||
       (['connection', 'access_group'].includes(name) && rowCount.count > 2000)
     ) {
       throw restoreFailure()
     }
+
     for (const column of columns) {
       // SQL names come exclusively from the already matched release schema.
       const size = database
@@ -138,9 +140,11 @@ export function boundRestoreRows(database: Database.Database) {
                   ? 4 * 1024 * 1024
                   : 512 * 1024
       total += size.total
+
       if (size.maximum > maximum || total > 256 * 1024 * 1024) {
         throw restoreFailure()
       }
+
       const values = database
         .prepare(
           `SELECT "${column.name}" AS value, CAST("${column.name}" AS BLOB) AS bytes, typeof("${column.name}") AS storage FROM "${name}"`,
@@ -152,12 +156,15 @@ export function boundRestoreRows(database: Database.Database) {
           bytes: Buffer | null
           storage: string
         }
+
         if (value === null) {
           if (column.notnull) {
             throw restoreFailure()
           }
+
           continue
         }
+
         if (column.type.toLowerCase() === 'integer' || column.type.toLowerCase() === 'numeric') {
           if (
             typeof value !== 'number' ||
@@ -167,6 +174,7 @@ export function boundRestoreRows(database: Database.Database) {
           ) {
             throw restoreFailure()
           }
+
           if (
             /generation|revision/.test(column.name) &&
             (value === Number.MAX_SAFE_INTEGER ||
@@ -189,6 +197,7 @@ export function boundRestoreRows(database: Database.Database) {
           ) {
             throw restoreFailure()
           }
+
           if (
             (name === 'connection' &&
               [
@@ -207,6 +216,7 @@ export function boundRestoreRows(database: Database.Database) {
             restoreJson(bytes)
           }
         }
+
         if (
           [
             'available',
@@ -233,9 +243,11 @@ export async function validateRestoreDomain(database: Database.Database) {
   const db = drizzle(database)
   const identities = db.select().from(installation).all()
   const identity = identities[0]
+
   if (identities.length !== 1 || identity?.singleton !== 1) {
     throw restoreFailure()
   }
+
   for (const attempt of db.select().from(ownerAttempt).all()) {
     z.uuid().parse(attempt.id)
     z.enum(['setup', 'password']).parse(attempt.purpose)
@@ -252,9 +264,11 @@ export async function validateRestoreDomain(database: Database.Database) {
   for (const outcome of db.select().from(toolCallOutcome).all()) {
     activityItemSchema.parse(outcome)
   }
+
   if ((database.prepare('SELECT count(*) FROM verification').pluck().get() as number) !== 0) {
     throw restoreFailure('BACKUP_INCOMPATIBLE')
   }
+
   const groups = db.select().from(accessGroup).all()
   for (const group of groups) {
     z.uuid().parse(group.id)
@@ -266,6 +280,7 @@ export async function validateRestoreDomain(database: Database.Database) {
   const savedOwners = db.select().from(owner).all()
   const users = db.select().from(user).all()
   const accounts = db.select().from(account).all()
+
   if (
     savedOwners.length > 1 ||
     users.length !== savedOwners.length ||
@@ -277,8 +292,10 @@ export async function validateRestoreDomain(database: Database.Database) {
   ) {
     throw restoreFailure()
   }
+
   for (const saved of users) {
     ownerIdentifierSchema.parse(saved.email)
+
     if (saved.email !== saved.email.trim().toLowerCase() || saved.image !== null) {
       throw restoreFailure('BACKUP_INCOMPATIBLE')
     }
@@ -287,13 +304,17 @@ export async function validateRestoreDomain(database: Database.Database) {
   for (const saved of connections) {
     z.uuid().parse(saved.id)
     const settings = validateRestoreConnectionSettings(saved)
+
     if (!saved.workspaceId && saved.shortcutName !== deriveConnectionShortcutName(saved.name)) {
       throw restoreFailure()
     }
+
     z.enum(['ready', 'reauth-required']).parse(saved.credentialStatus)
+
     if (saved.credentialType === 'none' && saved.encryptedCredential !== null) {
       throw restoreFailure()
     }
+
     if (saved.oauthBinding) {
       z.strictObject({
         issuer: z.url().max(2048),
@@ -305,6 +326,7 @@ export async function validateRestoreDomain(database: Database.Database) {
       if (saved.adapter !== 'openapi') {
         throw restoreFailure()
       }
+
       parse(saved.openapiDocument)
       await prepareOpenapi(
         saved.openapiDocument,
@@ -323,24 +345,30 @@ export async function validateRestoreDomain(database: Database.Database) {
       z.uuid().parse(tool.id)
       z.string().min(1).max(4096).parse(tool.name)
       z.enum(['unknown', 'read-only', 'mutating']).parse(tool.ownerClassification)
+
       if (names.has(tool.name)) {
         throw restoreFailure()
       }
+
       names.add(tool.name)
+
       if (
         tool.credentialId !== null &&
         !saved.credentialScopes.some((scope) => scope.id === tool.credentialId)
       ) {
         throw restoreFailure()
       }
+
       fingerprint.parse(tool.fingerprint)
       fingerprint.parse(tool.classificationFingerprint)
+
       if (
         tool.classificationObservationRevision !== null &&
         tool.classificationObservationRevision > tool.observationRevision
       ) {
         throw restoreFailure()
       }
+
       if (tool.definition !== null) {
         const definition = z
           .object({
@@ -349,9 +377,11 @@ export async function validateRestoreDomain(database: Database.Database) {
           })
           .passthrough()
           .parse(parse(tool.definition))
+
         if (definition.name !== tool.name) {
           throw restoreFailure()
         }
+
         if (
           tool.available &&
           tool.fingerprint !==
@@ -373,6 +403,7 @@ export async function validateRestoreDomain(database: Database.Database) {
         ) {
           throw restoreFailure()
         }
+
         await prepareTools(
           [definition],
           saved.targetRevision,
@@ -388,12 +419,14 @@ export async function validateRestoreDomain(database: Database.Database) {
   }
   for (const policy of db.select().from(toolPolicy).all()) {
     fingerprint.parse(policy.selectedFingerprint)
+
     if ((policy.selectedFingerprint === null) !== (policy.selectedRevision === null)) {
       throw restoreFailure()
     }
   }
   for (const enrollment of db.select().from(consumerEnrollment).all()) {
     const group = groups.find((entry) => entry.id === enrollment.groupId)
+
     if (
       !group ||
       group.generation !== enrollment.generation ||
@@ -408,6 +441,7 @@ export async function validateRestoreDomain(database: Database.Database) {
       .regex(/^[a-f0-9]{64}$/)
       .parse(authorization.epoch)
     const group = groups.find((entry) => entry.id === authorization.groupId)
+
     if (
       authorization.expiresAt <= authorization.createdAt ||
       (group &&
@@ -420,6 +454,7 @@ export async function validateRestoreDomain(database: Database.Database) {
   }
   for (const attempt of db.select().from(upstreamOAuthAttempt).all()) {
     z.enum(['pending', 'consumed', 'staged', 'cancelled']).parse(attempt.status)
+
     if (
       !/^[a-f0-9]{64}$/.test(attempt.authorityEpoch) ||
       attempt.connectionRevision < 1 ||
@@ -458,6 +493,7 @@ export async function validateRestoreDomain(database: Database.Database) {
           .get(saved.singleton) as string,
       ),
     )
+
     if (
       saved.singleton !== 1 ||
       Object.keys(state.histories).length > 100 ||
@@ -465,8 +501,10 @@ export async function validateRestoreDomain(database: Database.Database) {
     ) {
       throw restoreFailure()
     }
+
     if (state.source) {
       pinnedKeys(state.source.publicKeys)
+
       if (!Object.hasOwn(state.histories, state.source.catalogId)) {
         throw restoreFailure()
       }
@@ -480,6 +518,7 @@ export async function validateRestoreDomain(database: Database.Database) {
         if (candidate.providerId !== id) {
           throw restoreFailure()
         }
+
         if (candidate.definitionJson === '') {
           if (
             candidate.status !== 'withdrawn' ||
@@ -498,9 +537,12 @@ export async function validateRestoreDomain(database: Database.Database) {
           ) {
             throw restoreFailure()
           }
+
           continue
         }
+
         const definition = parse(candidate.definitionJson)
+
         if (
           candidate.providerId !== id ||
           candidate.digest !== digest(canonical(['patchbay.provider-definition.v1', definition])) ||
@@ -518,6 +560,7 @@ export async function validateRestoreDomain(database: Database.Database) {
     if (saved.singleton !== 1) {
       throw restoreFailure()
     }
+
     restoreReportSchema.parse(saved.value)
   }
   for (const saved of db.select().from(restoreHistory).all()) {

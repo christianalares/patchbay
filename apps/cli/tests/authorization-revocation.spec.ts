@@ -22,6 +22,7 @@ async function revocationHarness(
       ...(input === undefined ? {} : { body: JSON.stringify(input) }),
     })
     const text = await response.text()
+
     return {
       status: response.status,
       body: response.headers.get('content-type')?.includes('application/json')
@@ -48,9 +49,11 @@ async function revocationHarness(
   expect(granted.status).toBe(200)
   const tokens = await client.enroll(page, group.resource, group.password)
   const [authorization] = await app.authorizations(group.id)
+
   if (!authorization) {
     throw new Error('The authorized client must be listed')
   }
+
   async function rpc(token: string, name: string, args: unknown = {}, resource = group.resource) {
     const response = await fetch(resource, {
       method: 'POST',
@@ -75,6 +78,7 @@ async function revocationHarness(
           .map((line) => line.slice(5))
           .join('\n')
       : text
+
     return { status: response.status, body: JSON.parse(payload) }
   }
   const searched = await rpc(tokens.access_token, 'patchbay.search', {
@@ -82,6 +86,7 @@ async function revocationHarness(
   })
   expect(searched.status).toBe(200)
   const item = searched.body.result.structuredContent.items[0]
+
   return {
     ...app,
     createGroup: app.group,
@@ -178,9 +183,11 @@ test('revocation rejects pending codes and every rotated descendant across resta
     const code = await h.client.authorize(page, h.group.resource)
     const afterCode = await h.authorizations(h.group.id)
     const pending = afterCode.find((item) => !beforeCode.some((old) => old.id === item.id))
+
     if (!pending) {
       throw new Error('Pending code authorization must be listed')
     }
+
     const codeRevoked = await h.revoke(h.group.id, pending.id)
     expect(codeRevoked.status).toBe(200)
     const exchange = await h.client.exchange(code.code, code.verifier, h.group.resource)
@@ -353,6 +360,7 @@ syncBuiltinESMExports();`,
     await expect
       .poll(async () => {
         const value = await readFile(counter, 'utf8')
+
         return Number(value)
       })
       .toBe(4)
@@ -389,9 +397,11 @@ for (const operation of ['code exchange', 'refresh rotation'] as const) {
             : await h.client.enroll(page, h.group.resource)
         const listed = await h.authorizations(h.group.id)
         const selected = listed.find((item) => !before.some((old) => old.id === item.id))
+
         if (!selected) {
           throw new Error('New independent authorization must be listed')
         }
+
         const issuance =
           'code' in approved
             ? h.client.exchange(approved.code, approved.verifier, h.group.resource)
@@ -725,9 +735,11 @@ for (const operation of ['code exchange', 'refresh'] as const) {
         const code = await h.client.authorize(page, h.group.resource)
         const after = await h.authorizations(h.group.id)
         const selected = after.find((item) => !before.some((old) => old.id === item.id))
+
         if (!selected) {
           throw new Error('Code authorization must be listed')
         }
+
         authorizationId = selected.id
         input = new URLSearchParams({
           grant_type: 'authorization_code',

@@ -9,5 +9,6 @@ export const Route = createFileRoute(
 
 function Screen() {
   const { connectionId } = Route.useParams()
+
   return <WorkspaceConnectionTools id={connectionId} />
 }

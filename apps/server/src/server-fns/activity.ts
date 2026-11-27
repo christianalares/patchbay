@@ -7,8 +7,10 @@ export const list = createServerFn({ method: 'GET' })
   .validator(activityListSchema)
   .handler(({ context, data }) => {
     setResponseHeader('Cache-Control', 'no-store')
+
     return result(async () => {
       const authority = await context.ownerAuth.authorize(getRequest().headers)
+
       return context.installation.activity.list(authority, data)
     })
   })

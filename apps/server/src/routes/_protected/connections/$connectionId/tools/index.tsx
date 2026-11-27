@@ -5,5 +5,6 @@ export const Route = createFileRoute('/_protected/connections/$connectionId/tool
 })
 function Screen() {
   const { connectionId } = Route.useParams()
+
   return <ConnectionInspector id={connectionId} section="tools" />
 }

@@ -18,6 +18,7 @@ export const Route = createFileRoute('/_public/login/')({
   } => {
     const github =
       input.github === 'failed' || input.github === 'signup-closed' ? input.github : undefined
+
     return {
       ...(github ? { github } : {}),
       ...(input.returnTo === undefined ? {} : { returnTo: ownerReturnPath(input.returnTo) }),
@@ -28,9 +29,11 @@ export const Route = createFileRoute('/_public/login/')({
 function Login() {
   const { data: status } = useSuspenseQuery(queryOptions.installation.status())
   const { github } = Route.useSearch()
+
   if (status.mode === 'collaborative') {
     return <CollaborativeLogin setupRequired={status.setup === 'required'} error={github} />
   }
+
   return <OwnerLogin />
 }
 
@@ -38,6 +41,7 @@ function OwnerLogin() {
   const navigate = useNavigate()
   const { returnTo } = Route.useSearch()
   const loginOwnerMutation = useMutation(mutationOptions.owner.login())
+
   return (
     <main className="mx-auto max-w-md">
       <Icon name="shield" className="mb-4 size-7 text-primary" />

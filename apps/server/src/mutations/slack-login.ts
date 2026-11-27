@@ -16,6 +16,7 @@ export function approve() {
         data: input,
         headers,
       })
+
       return unwrapOwnerResult(result)
     },
     onSuccess: (data, _input, _result, context) => {
@@ -30,6 +31,7 @@ export function select() {
         data: input,
         headers,
       })
+
       return unwrapOwnerResult(result)
     },
     onSuccess: (data, _input, _result, context) => {
@@ -44,6 +46,7 @@ export function cancel() {
         data: input,
         headers,
       })
+
       return unwrapOwnerResult(result)
     },
     onSuccess: (data, _input, _result, context) => {

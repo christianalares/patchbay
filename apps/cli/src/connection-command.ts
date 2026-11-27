@@ -48,14 +48,17 @@ export async function connectionCommand(args: string[]) {
         'Choose either stopped-local --data-dir or an online target/profile.',
       )
     }
+
     const client = await managementClient(values)
     let input: unknown = {}
     if (values['input-stdin']) {
       input = await readJsonInput()
     }
+
     if (typeof input !== 'object' || input === null) {
       throw new OperationError('INPUT_INVALID', 'Supply a JSON object.')
     }
+
     let result: unknown
     const path = values.id ? `connections/${encodeURIComponent(values.id)}` : 'connections'
     if (['oauth-guidance', 'oauth-prompt'].includes(operation ?? '') && values.id) {
@@ -76,22 +79,27 @@ export async function connectionCommand(args: string[]) {
           const status = upstreamOAuthGuidanceStatusSchema.parse(response)
           guide = values['saved-setup'] ? status.saved : (status.applied ?? status.saved)
         }
+
         if (!guide) {
           throw new OperationError(
             'UPSTREAM_OAUTH_SETUP_REQUIRED',
             'Preview non-secret app details through --input-stdin to obtain the callback before registering an app.',
           )
         }
+
         if (!values.json) {
           process.stdout.write(`${guide.prompt}\n`)
+
           return
         }
+
         result = guide
       }
     } else if (operation === 'oauth-status' && values.id) {
       result = await client.request(`${path}/oauth`)
     } else if (operation === 'oauth-authorize' && values.id) {
       const status = await client.request(`${path}/oauth`)
+
       if (
         typeof status !== 'object' ||
         status === null ||
@@ -103,6 +111,7 @@ export async function connectionCommand(args: string[]) {
           'The installation did not return a canonical Owner authorization page.',
         )
       }
+
       result = {
         url: status.authorizationPage,
         browserOwnerSessionRequired: true,
@@ -153,6 +162,7 @@ export async function connectionCommand(args: string[]) {
       )
     }
     process.stdout.write(`${JSON.stringify(result)}\n`)
+
     return
   }
 
@@ -184,6 +194,7 @@ export async function connectionCommand(args: string[]) {
     }
 
     const authority = await installation.owner.verifyLocalPassword(input.password)
+
     if (operation === 'import-openapi' && values.id && values.document && values.revision) {
       const document = await readJsonDocument(values.document, 'openapi')
       const result = await installation.connections.importOpenapi(authority, {
@@ -192,6 +203,7 @@ export async function connectionCommand(args: string[]) {
         document,
       })
       process.stdout.write(`${JSON.stringify(result)}\n`)
+
       return
     }
 
@@ -214,10 +226,13 @@ export async function connectionCommand(args: string[]) {
         ...(values['scope-id'] ? { scopeId: values['scope-id'] } : {}),
       })
       process.stdout.write(`${JSON.stringify(result)}\n`)
+
       return
     }
+
     if (operation === 'list') {
       process.stdout.write(`${JSON.stringify(installation.connections.list(authority))}\n`)
+
       return
     }
 
@@ -225,6 +240,7 @@ export async function connectionCommand(args: string[]) {
       process.stdout.write(
         `${JSON.stringify(installation.connections.inspect(authority, values.id))}\n`,
       )
+
       return
     }
 
@@ -236,6 +252,7 @@ export async function connectionCommand(args: string[]) {
     ) {
       const removed = await installation.connections.remove(authority, values.id, input.revision)
       process.stdout.write(`${JSON.stringify(removed)}\n`)
+
       return
     }
 
@@ -251,12 +268,14 @@ export async function connectionCommand(args: string[]) {
         id: values.id,
       })
       process.stdout.write(`${JSON.stringify(saved)}\n`)
+
       return
     }
 
     if (operation === 'probe' && values.id) {
       const result = await installation.connections.probe(authority, values.id)
       process.stdout.write(`${JSON.stringify(result)}\n`)
+
       return
     }
 

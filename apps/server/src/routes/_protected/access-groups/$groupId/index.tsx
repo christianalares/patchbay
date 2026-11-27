@@ -5,5 +5,6 @@ export const Route = createFileRoute('/_protected/access-groups/$groupId/')({
 })
 function Screen() {
   const { groupId } = Route.useParams()
+
   return <AccessGroupInspector key={groupId} id={groupId} />
 }

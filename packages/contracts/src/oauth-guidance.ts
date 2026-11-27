@@ -7,6 +7,7 @@ const plainText = z
   .refine((value) => {
     return [...value].every((character) => {
       const code = character.charCodeAt(0)
+
       return code === 9 || code === 10 || (code > 31 && code !== 127)
     })
   })
@@ -18,6 +19,7 @@ export const oauthGuidanceLinkSchema = z.strictObject({
     .max(2048)
     .refine((value) => {
       const url = new URL(value)
+
       return url.protocol === 'https:' && !url.username && !url.password
     }),
 })

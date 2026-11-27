@@ -130,9 +130,11 @@ test('an occupied public port or missing group cannot leave a partial installati
   occupied.listen(0, '127.0.0.1')
   await once(occupied, 'listening')
   const address = occupied.address()
+
   if (!address || typeof address === 'string') {
     throw new Error('Expected a port')
   }
+
   const flags = [
     '--origin',
     app.origin,

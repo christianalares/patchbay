@@ -80,11 +80,12 @@ Use `--executable /absolute/path/to/slackcli` or `--browser /absolute/path/to/ch
 
 ```sh
 pnpm exec playwright install chromium
-pnpm typecheck
-pnpm lint
+pnpm quality
 pnpm test
 pnpm release
 ```
+
+`pnpm quality` runs the formatting, lint, import organization and type checks used on pull requests. Use `pnpm format` to apply formatting. See the [code style guide](docs/agents/code-style.md#enforcement).
 
 `pnpm test` builds the workspace and runs real CLI/HTTP/browser integration tests with temporary durable state, followed by a fresh-install build-cache regression. `pnpm test:build-cache` runs that regression alone; it checks the public Owner journey on cold builds and restored builds. Workspace linking and cache requirements are defined in the [architecture guide](docs/agents/architecture.md#organize-by-responsibility). `pnpm test:installation --grep 'a restart'` runs a targeted test against an existing build.
 

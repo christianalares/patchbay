@@ -32,6 +32,7 @@ export function ToolReview({
     ? undefined
     : connectionQuery.data?.tools.find((tool) => tool.id === toolId)
   const pending = classifyMutation.isPending || probeMutation.isPending
+
   return (
     <PageContent>
       {scope ? (

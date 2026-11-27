@@ -5,6 +5,7 @@ import { createServer } from 'node:http'
 export function catalogKey() {
   const { publicKey, privateKey } = generateKeyPairSync('ed25519')
   const der = publicKey.export({ format: 'der', type: 'spki' })
+
   return {
     publicKey: der.toString('base64url'),
     privateKey,
@@ -67,9 +68,11 @@ export async function catalogFixture() {
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   const address = server.address()
+
   if (!address || typeof address === 'string') {
     throw new Error('Expected address')
   }
+
   const fixture = {
     aborted: () => aborted,
     url: `http://127.0.0.1:${address.port}/catalog`,
@@ -108,6 +111,7 @@ export async function catalogFixture() {
       body = envelope
       status = 200
       responseHeaders = {}
+
       return envelope
     },
     snapshot(
@@ -132,15 +136,18 @@ export async function catalogFixture() {
         definitions,
         tombstones,
       })
+
       return fixture.signPayload(payload, options.keys ?? [key])
     },
     close() {
       this.release()
       server.closeAllConnections()
+
       return new Promise<void>((resolve) => server.close(() => resolve()))
     },
   }
   fixture.snapshot(41)
+
   return fixture
 }
 
@@ -166,6 +173,7 @@ export async function catalogHarness(
       ...(input === undefined ? {} : { body: JSON.stringify(input) }),
     })
     const responseBody = await response.json()
+
     return { status: response.status, body: responseBody }
   }
   async function configure(sourceValue: unknown) {
@@ -181,6 +189,7 @@ export async function catalogHarness(
       confirmation: preview.body.confirmation,
     })
     expect(saved.status, JSON.stringify(saved.body)).toBe(200)
+
     return saved.body
   }
   const configuration = {
@@ -193,10 +202,12 @@ export async function catalogHarness(
   await configure(configuration)
   async function refresh() {
     await installation.advanceClock(61_000)
+
     return request('/refresh', {})
   }
   const refreshResponse = await refresh()
   expect(refreshResponse.status).toBe(200)
+
   return {
     ...runtime,
     server,

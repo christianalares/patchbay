@@ -17,12 +17,14 @@ const headers = { 'X-Patchbay-Request': '1' }
 
 const fetchInvitation: CustomFetch = async (url, init) => {
   const response = await fetch(url, init)
+
   if (response.status === 413) {
     throw new RequestResultError(
       'INVITATION_TOO_LARGE',
       'This invitation is too large. Select fewer tools or Connections and try again.',
     )
   }
+
   return response
 }
 
@@ -35,6 +37,7 @@ export function issue(scope: ConnectionWorkspace) {
         headers,
         fetch: fetchInvitation,
       })
+
       return unwrapRequestResult(result)
     },
     onError(error, _input, _result, { client }) {
@@ -49,6 +52,7 @@ export function signIn() {
   return mutationOptions({
     mutationFn: async (input: z.input<typeof workspaceInvitationIdSchema>) => {
       const body = await postIdentity('invitation', input)
+
       return githubAuthorizationSchema.parse(body)
     },
   })
@@ -58,6 +62,7 @@ export function accept() {
   return mutationOptions({
     mutationFn: async (data: z.input<typeof workspaceInvitationAcceptSchema>) => {
       const result = await serverFns.invitations.accept({ data, headers })
+
       return unwrapRequestResult(result)
     },
   })

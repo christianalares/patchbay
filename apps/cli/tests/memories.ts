@@ -31,9 +31,11 @@ export async function memoriesJson(text: string): Promise<unknown> {
   const [error, value] = await tryCatch(() => {
     return JSON.parse(text) as unknown
   })
+
   if (error) {
     throw new Error('Invalid JSON at the Memories verification boundary')
   }
+
   return value
 }
 
@@ -63,6 +65,7 @@ export async function memoriesRpc(resource: string, token: string, name: string,
         .join('\n')
     : text
   const value = await memoriesJson(payload)
+
   return envelopeSchema.parse(value)
 }
 
@@ -70,9 +73,11 @@ export async function memoryPayload(result: Awaited<ReturnType<typeof memoriesRp
   expect(result.error?.data?.code).toBeUndefined()
   expect(result.result?.isError ?? false).toBe(false)
   const text = result.result?.content.find((item) => item.type === 'text')?.text
+
   if (!text) {
     throw new Error('Memories returned no text result')
   }
+
   return memoriesJson(text)
 }
 
@@ -100,6 +105,7 @@ export async function memoriesConsumer(
       })
       expect(response.status).toBe(200)
       const value: unknown = await response.json()
+
       return schema.parse(value)
     }
     const created = await management('connections', z.object({ id: z.string() }), {
@@ -129,9 +135,11 @@ export async function memoriesConsumer(
         }),
       )
       const tool = inventory.tools.find((item) => item.name === name)
+
       if (!tool) {
         throw new Error('Required Memories tool missing')
       }
+
       await management(
         `access-groups/${group.id}/grants/${connection.id}/tools/${tool.id}`,
         z.unknown(),
@@ -153,9 +161,11 @@ export async function memoriesConsumer(
     }
     function call(name: string, args: unknown) {
       const tool = connection.tools.find((item) => item.name === name)
+
       if (!tool) {
         throw new Error('Required Memories tool missing')
       }
+
       return rpc('patchbay.call', {
         connectionId: connection.id,
         toolId: tool.id,
@@ -163,9 +173,11 @@ export async function memoriesConsumer(
         arguments: args,
       })
     }
+
     return { app, client, connection, group, management, rpc, call, select }
   } catch (error) {
     await client.close()
+
     throw error
   }
 }

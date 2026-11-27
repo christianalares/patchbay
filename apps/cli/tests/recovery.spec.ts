@@ -50,12 +50,15 @@ test('stopped local recovery replaces login and revokes every old browser sessio
   expect(before.status).toBe(200)
   const previousOwner = await before.json()
   const firstCookie = cookies[0]
+
   if (!firstCookie) {
     throw new Error('Expected an authenticated browser cookie')
   }
+
   await page.context().addCookies(
     firstCookie.split('; ').map((pair) => {
       const separator = pair.indexOf('=')
+
       return {
         name: pair.slice(0, separator),
         value: pair.slice(separator + 1),

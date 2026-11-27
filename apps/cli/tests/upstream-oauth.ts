@@ -76,15 +76,18 @@ export async function upstreamOAuthFixture(sameOriginResource = false, publicOri
           : {}),
       })
       response.writeHead(upstream.status, Object.fromEntries(upstream.headers))
-      response.end(Buffer.from(await upstream.arrayBuffer()))
+      const body = await upstream.arrayBuffer()
+      response.end(Buffer.from(body))
     } else if (url.pathname === '/metadata') {
       if (controls.metadataMode === 'redirect') {
         response.writeHead(302, {
           Location: `${origin}/forbidden-metadata-target`,
         })
         response.end()
+
         return
       }
+
       response.end(
         JSON.stringify({
           issuer: controls.metadataMode === 'issuer' ? `${origin}/foreign` : origin,
@@ -137,8 +140,10 @@ export async function upstreamOAuthFixture(sameOriginResource = false, publicOri
           Location: `${origin}/forbidden-token-target`,
         })
         response.end()
+
         return
       }
+
       if (controls.tokenMode === 'oversize') {
         response.end(
           JSON.stringify({
@@ -147,8 +152,10 @@ export async function upstreamOAuthFixture(sameOriginResource = false, publicOri
             padding: 'x'.repeat(66_000),
           }),
         )
+
         return
       }
+
       if (['invalid', 'invalid_client'].includes(controls.tokenMode)) {
         response.writeHead(400)
         response.end(
@@ -157,8 +164,10 @@ export async function upstreamOAuthFixture(sameOriginResource = false, publicOri
             error_description: 'provider-error-secret-canary',
           }),
         )
+
         return
       }
+
       let account = ''
       if (body.get('grant_type') === 'authorization_code') {
         const code = body.get('code') ?? ''
@@ -167,6 +176,7 @@ export async function upstreamOAuthFixture(sameOriginResource = false, publicOri
         const challenge = createHash('sha256')
           .update(body.get('code_verifier') ?? '')
           .digest('base64url')
+
         if (
           !authorization ||
           authorization.get('code_challenge') !== challenge ||
@@ -175,8 +185,10 @@ export async function upstreamOAuthFixture(sameOriginResource = false, publicOri
         ) {
           response.writeHead(400)
           response.end('{"error":"invalid_grant"}')
+
           return
         }
+
         account = authorization.get('account') ?? 'private'
       } else {
         const old = body.get('refresh_token') ?? ''
@@ -184,9 +196,11 @@ export async function upstreamOAuthFixture(sameOriginResource = false, publicOri
         if (!controls.omitRefresh) {
           refreshTokens.delete(old)
         }
+
         if (!account) {
           response.writeHead(400)
           response.end('{"error":"invalid_grant"}')
+
           return
         }
       }
@@ -197,10 +211,13 @@ export async function upstreamOAuthFixture(sameOriginResource = false, publicOri
           held.push(resolve)
         })
       }
+
       if (controls.tokenMode === 'lost') {
         request.socket.destroy()
+
         return
       }
+
       const access = `access-${account}-${body.get('grant_type') === 'refresh_token' ? 'rotated-' : ''}secret-canary${controls.uniqueTokens ? `-${randomUUID()}` : ''}${controls.largeRotation && body.get('grant_type') === 'refresh_token' ? 'x'.repeat(3400) : ''}`
       accessTokens.set(access, account)
       const tokens = {
@@ -265,16 +282,22 @@ export async function upstreamOAuthFixture(sameOriginResource = false, publicOri
         response.end(
           '{"error":"invalid_client_metadata","error_description":"registration-secret-canary"}',
         )
+
         return
       }
+
       if (controls.registrationMode === 'malformed') {
         response.end('{"client_id":null,"client_secret":"registration-secret-canary"}')
+
         return
       }
+
       if (controls.registrationMode === 'lost') {
         request.socket.destroy()
+
         return
       }
+
       const registration = JSON.parse(Buffer.concat(chunks).toString())
       response.end(
         JSON.stringify({
@@ -296,9 +319,11 @@ export async function upstreamOAuthFixture(sameOriginResource = false, publicOri
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   const address = server.address()
+
   if (!address || typeof address === 'string') {
     throw new Error('Expected listener')
   }
+
   const transportOrigin = `http://127.0.0.1:${address.port}`
   origin = publicOrigin ?? transportOrigin
   if (sameOriginResource) {
@@ -311,6 +336,7 @@ export async function upstreamOAuthFixture(sameOriginResource = false, publicOri
       allowLoopbackHttp: true,
     }
   }
+
   return {
     resource,
     origin,
@@ -353,11 +379,14 @@ export async function upstreamOAuthFixture(sameOriginResource = false, publicOri
     },
     async callback(authorizationUrl: string) {
       const requested = new URL(authorizationUrl)
+
       if (requested.origin !== origin) {
         throw new Error('Expected the fixture authorization origin.')
       }
+
       const target = new URL(requested.pathname + requested.search, transportOrigin)
       const response = await fetch(target, { redirect: 'manual' })
+
       return new URL(response.headers.get('location') ?? '')
     },
     async close() {
@@ -438,5 +467,6 @@ export async function connectUpstream(
   })
   expect(applied.status).toBe(200)
   const appliedBody = await applied.json()
+
   return { ...connection, revision: appliedBody.revision }
 }

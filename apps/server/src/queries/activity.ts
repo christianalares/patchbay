@@ -11,6 +11,7 @@ export function list(input: typeof activityListSchema._input = {}) {
     staleTime: 0,
     queryFn: async () => {
       const result = await serverFns.activity.list({ data: input })
+
       return unwrapOwnerResult(result)
     },
   })

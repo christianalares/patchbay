@@ -14,6 +14,7 @@ export function readUpstreamResponse(
 ) {
   return new Promise<Response>((resolve, reject) => {
     const status = incoming.statusCode ?? 500
+
     if (status >= 300 && (status < 400 || (profile !== 'oauth' && profile !== 'metadata'))) {
       incoming.destroy()
       if (status < 400) {
@@ -40,6 +41,7 @@ export function readUpstreamResponse(
           ),
         )
       }
+
       return
     }
 
@@ -52,9 +54,11 @@ export function readUpstreamResponse(
           : encoding === 'br'
             ? createBrotliDecompress()
             : null
+
     if (encoding && !decompressor && encoding !== 'identity') {
       incoming.destroy()
       reject(invalid('The upstream uses an unsupported encoding.'))
+
       return
     }
 
@@ -120,8 +124,10 @@ export function readUpstreamResponse(
             ? error
             : invalid('The upstream response is not valid UTF-8 or supported MCP data.'),
         )
+
         return
       }
+
       resolve(response)
     })
   })
@@ -159,9 +165,11 @@ function assertJsonDepth(text: string) {
   if (!text.trim()) {
     return
   }
+
   if (exceedsJsonDepth(text, 32)) {
     throw invalid('The upstream response exceeds the supported nesting depth.')
   }
+
   inspectProtocol(JSON.parse(text))
 }
 
@@ -169,11 +177,14 @@ function inspectProtocol(value: unknown) {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     throw invalid('Unsupported upstream protocol message.')
   }
+
   if ('method' in value && 'id' in value) {
     throw invalid('The upstream requested an unsupported interaction.')
   }
+
   if ('result' in value && typeof value.result === 'object' && value.result !== null) {
     const result = value.result
+
     if (
       ('resultType' in result && result.resultType !== 'complete') ||
       ['task', 'inputRequests', 'inputRequired', 'inputResponses'].some((key) => {
@@ -182,6 +193,7 @@ function inspectProtocol(value: unknown) {
     ) {
       throw invalid('The upstream returned unsupported task or interaction control.')
     }
+
     if (
       '_meta' in result &&
       typeof result._meta === 'object' &&

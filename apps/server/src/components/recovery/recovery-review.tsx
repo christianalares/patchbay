@@ -19,6 +19,7 @@ function GroupReview({ group }: { group: RestoreReport['groups'][number] }) {
   const groupsQuery = useSuspenseQuery(queryOptions.accessGroups.list())
   const reviewGroupMutation = useMutation(mutationOptions.restore.review())
   const current = groupsQuery.data.find((entry) => entry.id === group.id)
+
   return (
     <section aria-label={`Access Group ${group.name}`} className="space-y-4 rounded-md border p-4">
       <h3 className="font-semibold">Access Group {group.name}</h3>
@@ -66,6 +67,7 @@ function ConnectionReview({ connection }: { connection: RestoreReport['connectio
   const reviewConnectionMutation = useMutation(mutationOptions.restore.review())
   const probeConnectionMutation = useMutation(mutationOptions.connections.probe())
   const current = connectionsQuery.data.find((entry) => entry.id === connection.id)
+
   return (
     <section
       aria-label={`Connection ${connection.name}`}
@@ -165,6 +167,7 @@ function CatalogReview({ catalog }: { catalog: RestoreReport['catalog'] }) {
   const catalogQuery = useSuspenseQuery(queryOptions.catalog.browse())
   const reviewCatalogMutation = useMutation(mutationOptions.restore.review())
   const refreshCatalogMutation = useMutation(mutationOptions.catalog.refresh())
+
   return (
     <section aria-label="Catalog trust" className="space-y-4 rounded-md border p-4">
       <h3 className="font-semibold">Catalog trust</h3>
@@ -228,6 +231,7 @@ export function RecoveryReview({ report }: { report: RestoreReport | null }) {
   if (!report) {
     return null
   }
+
   return (
     <Card>
       <CardContent className="space-y-5">

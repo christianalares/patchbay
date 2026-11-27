@@ -31,31 +31,45 @@ export async function slackFixture() {
         releaseAuth = resolve
       })
     }
+
     if (controls.mode === 'redirect') {
       res.writeHead(302, { Location: 'https://foreign.example/api/auth.test' }).end()
+
       return
     }
+
     if (controls.mode === 'disconnect' && method !== 'auth.test') {
       req.socket.destroy()
+
       return
     }
+
     res.setHeader('Content-Type', 'application/json; charset=utf-8')
+
     if (controls.mode === 'rate-limit' && method !== 'auth.test') {
       res.writeHead(429, { 'Retry-After': '1' }).end('{"ok":false,"error":"ratelimited"}')
+
       return
     }
+
     if (controls.mode === 'expired') {
       res.end('{"ok":false,"error":"invalid_auth"}')
+
       return
     }
+
     if (controls.mode === 'large' && method !== 'auth.test') {
       res.end(JSON.stringify({ ok: true, value: 'a'.repeat(4 * 1024 * 1024) }))
+
       return
     }
+
     if (controls.mode === 'deep' && method !== 'auth.test') {
       res.end(`{"ok":true,"value":${'['.repeat(40)}0${']'.repeat(40)}}`)
+
       return
     }
+
     res.end(
       JSON.stringify(
         method === 'auth.test'
@@ -73,10 +87,13 @@ export async function slackFixture() {
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   const address = server.address()
+
   if (!address || typeof address === 'string') {
     throw new Error('Missing Slack fixture address')
   }
+
   const origin = `http://127.0.0.1:${address.port}`
+
   return {
     origin,
     calls,
@@ -141,6 +158,7 @@ export async function slackHarness(installation: Parameters<typeof consumerInsta
       ...(input === undefined ? {} : { body: JSON.stringify(input) }),
     })
     const body = await response.json()
+
     return { status: response.status, body }
   }
   async function connect(name = 'Slack Work') {
@@ -149,8 +167,10 @@ export async function slackHarness(installation: Parameters<typeof consumerInsta
       name,
     })
     expect(result.status, JSON.stringify(result.body)).toBe(200)
+
     return result.body
   }
+
   return {
     ...app,
     upstream,

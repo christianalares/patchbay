@@ -26,6 +26,7 @@ export async function createGrantStudio(page: Page, name = 'Grant Studio') {
   await page.getByLabel('Workspace name').fill(name)
   await page.getByRole('button', { name: 'Create Shared Workspace' }).click()
   await expect(page.getByRole('heading', { name })).toBeVisible()
+
   return new URL(page.url()).pathname
 }
 
@@ -130,11 +131,14 @@ export async function personalInstallation(
   async function ready() {
     if (!proxy) {
       await server.ready()
+
       return
     }
+
     await expect
       .poll(async () => {
         const response = await proxy.request('/health/ready')
+
         return response.status
       })
       .toBe(200)
@@ -145,6 +149,7 @@ export async function personalInstallation(
     'Content-Type': 'application/json',
     'X-Patchbay-Request': '1',
   }
+
   return {
     github,
     upstream,
@@ -165,6 +170,7 @@ export async function personalInstallation(
       })
       expect(response.status(), await response.text()).toBe(201)
       const { id, revision } = await response.json()
+
       return {
         connectionId: String(id),
         revision: Number(revision),
@@ -207,6 +213,7 @@ export async function delegate(
     resource,
   )
   expect(response.status, await response.clone().text()).toBe(200)
+
   return (await response.json()) as {
     access_token: string
     refresh_token: string
@@ -225,6 +232,7 @@ export async function connectMcp(resource: string, token: string) {
       requestInit: { headers: { Authorization: `Bearer ${token}` } },
     }),
   )
+
   return client
 }
 
@@ -245,10 +253,13 @@ export async function findOnlyTool(client: Client, connection: { connectionId: s
       }>
     }
   ).items
+
   if (!item) {
     throw new Error('Fixture Connection tool is unavailable.')
   }
+
   const { connectionId, toolId, definitionFingerprint } = item
+
   return { connectionId, toolId, definitionFingerprint }
 }
 
@@ -267,9 +278,11 @@ export async function findTool(client: Client, connectionId: string, toolName: s
       }>
     }
   ).items.find((tool) => tool.toolName === toolName)
+
   if (!item) {
     throw new Error(`Expected permitted tool ${toolName}.`)
   }
+
   return {
     connectionId: item.connectionId,
     toolId: item.toolId,

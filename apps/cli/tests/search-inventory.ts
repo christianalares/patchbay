@@ -14,5 +14,6 @@ export function externalSearchItems<
     { toolId: shortcutGet.id, toolName: shortcutGet.name },
     { toolId: shortcutList.id, toolName: shortcutList.name },
   ])
+
   return items.filter((item) => item.connectionId !== id)
 }

@@ -8,6 +8,7 @@ export const Route = createFileRoute('/_protected/connections/$connectionId')({
 function ConnectionLayout() {
   const { connectionId } = Route.useParams()
   const connection = useQuery(queryOptions.connections.inspect(connectionId))
+
   return (
     <main className="min-w-0 space-y-7">
       <Link to="/connections" className="text-sm text-muted-foreground hover:underline">

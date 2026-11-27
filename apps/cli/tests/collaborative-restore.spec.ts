@@ -63,10 +63,11 @@ test('stopped collaborative restore requires fresh authority and Workspace polic
   const archive = join(installation.directory, 'collaborative.pby')
   const destination = join(installation.directory, 'restored')
   let archivedClient: Awaited<ReturnType<typeof controlledClient>> | undefined
-  const launch = (args: string[], input?: string) =>
-    installation.launch(args, false, input).result()
-  const restore = (dataDir: string, input = archive, targetOrigin = origin) =>
-    launch(
+  const launch = (args: string[], input?: string) => {
+    return installation.launch(args, false, input).result()
+  }
+  const restore = (dataDir: string, input = archive, targetOrigin = origin) => {
+    return launch(
       [
         'backup',
         'restore',
@@ -82,13 +83,15 @@ test('stopped collaborative restore requires fresh authority and Workspace polic
       ],
       restoreBackupSecret,
     )
+  }
   const get = (browserPage: Page, path: string) => browserPage.request.get(origin + path)
-  const post = (browserPage: Page, path: string, data: object = {}) =>
-    browserPage.request.post(origin + path, { headers, data })
+  const post = (browserPage: Page, path: string, data: object = {}) => {
+    return browserPage.request.post(origin + path, { headers, data })
+  }
   const workspaceId = (path: string) => path.split('/').at(-1) ?? ''
   const toolTraffic = () => delegated.resource.calls.filter(({ method }) => method === 'tools/call')
-  const sendMcp = (token: string, port = installation.port, host = new URL(origin).host) =>
-    httpRequest(`http://127.0.0.1:${port}/mcp`, {
+  const sendMcp = (token: string, port = installation.port, host = new URL(origin).host) => {
+    return httpRequest(`http://127.0.0.1:${port}/mcp`, {
       method: 'POST',
       headers: {
         Host: host,
@@ -107,6 +110,7 @@ test('stopped collaborative restore requires fresh authority and Workspace polic
         },
       }),
     })
+  }
   try {
     const personal = await app.claim(page)
     const original = await installation.status()
@@ -160,7 +164,9 @@ test('stopped collaborative restore requires fresh authority and Workspace polic
       if (!target) {
         throw new Error('Expected a provider tool target.')
       }
+
       const { name: _name, ...binding } = target
+
       return client.callTool({
         name: 'patchbay.call',
         arguments: { ...binding, arguments: { query: 'Restore fixture' } },
@@ -248,16 +254,17 @@ test('stopped collaborative restore requires fresh authority and Workspace polic
       recoveryFile,
     ])
     expect(oldProof.code, oldProof.stderr).toBe(0)
-    const recoveryCode = (await readFile(recoveryFile, 'utf8')).trim()
+    const recoveryOutput = await readFile(recoveryFile, 'utf8')
+    const recoveryCode = recoveryOutput.trim()
     await app.restart()
     const recovery = await post(staleBrowser, '/api/identity/recovery', {
       code: recoveryCode,
     })
     expect(recovery.status(), await recovery.text()).toBe(200)
-    const recoveryUrl = githubAuthorizationSchema.parse(await recovery.json()).url
-    const recoveryRedirect = (await app.github.authorize(new URL(recoveryUrl))).headers.get(
-      'location',
-    )
+    const recoveryBody: unknown = await recovery.json()
+    const recoveryUrl = githubAuthorizationSchema.parse(recoveryBody).url
+    const authorization = await app.github.authorize(new URL(recoveryUrl))
+    const recoveryRedirect = authorization.headers.get('location')
     expect(recoveryRedirect).toBeTruthy()
     await app.stop()
     const exported = await launch(exportArgs, restoreBackupSecret)
@@ -299,11 +306,15 @@ test('stopped collaborative restore requires fresh authority and Workspace polic
     expect(restoreResult.stdout).not.toContain(humanTokens.access_token)
 
     const invalid = join(installation.directory, 'invalid-grants.pby')
-    await transformArtifact(archive, invalid, restoreBackupSecret, ({ components }) =>
-      damageSnapshot(components, join(installation.directory, 'invalid.sqlite'), (database) => {
-        database.prepare('UPDATE bot_connection_grant SET connection_id = ?').run(staticId)
-      }),
-    )
+    await transformArtifact(archive, invalid, restoreBackupSecret, ({ components }) => {
+      return damageSnapshot(
+        components,
+        join(installation.directory, 'invalid.sqlite'),
+        (database) => {
+          database.prepare('UPDATE bot_connection_grant SET connection_id = ?').run(staticId)
+        },
+      )
+    })
     const invalidDestination = join(installation.directory, 'invalid-restored')
     const rejected = await restore(invalidDestination, invalid)
     expect(rejected.stderr).toContain('BACKUP_INVALID')
@@ -363,11 +374,12 @@ test('stopped collaborative restore requires fresh authority and Workspace polic
     await expect(invitee.getByRole('heading', { name: 'Personal Workspace' })).toBeVisible()
     expect(await installation.status()).toMatchObject({ setup: 'complete' })
     expect((await get(invitee, `/api${studio}`)).ok()).toBe(false)
-    const configureSignup = (actor: Page) =>
-      actor.request.patch(`${origin}/api/installation/public-signup`, {
+    const configureSignup = (actor: Page) => {
+      return actor.request.patch(`${origin}/api/installation/public-signup`, {
         headers,
         data: { publicSignup: false },
       })
+    }
     expect((await configureSignup(invitee)).ok()).toBe(true)
     app.github.select(operator)
     await signIn(page, origin, operator.email)

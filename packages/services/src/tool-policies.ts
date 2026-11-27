@@ -30,9 +30,11 @@ export function createToolPolicyService(
   function inventory(authority: OwnerAuthority, input: unknown) {
     authority.assert()
     const parsed = toolPolicyInventorySchema.safeParse(input)
+
     if (!parsed.success) {
       throw invalid()
     }
+
     const { id, connectionId } = parsed.data
     const group = db.select().from(accessGroup).where(eq(accessGroup.id, id)).get()
     const grant = db
@@ -40,12 +42,14 @@ export function createToolPolicyService(
       .from(accessGroupGrant)
       .where(and(eq(accessGroupGrant.groupId, id), eq(accessGroupGrant.connectionId, connectionId)))
       .get()
+
     if (!group || !grant) {
       throw new OperationError(
         'ACCESS_GROUP_UNAVAILABLE',
         'Refresh the Access Group and its Connection grants.',
       )
     }
+
     const tools = db
       .select()
       .from(connectionTool)
@@ -54,6 +58,7 @@ export function createToolPolicyService(
       .all()
       .map((tool) => {
         const policy = savedToolPolicy(db, id, tool.id)
+
         return {
           ...observedTool(tool),
           blocked: policy?.blocked ?? false,
@@ -76,9 +81,11 @@ export function createToolPolicyService(
       .from(connection)
       .where(eq(connection.id, connectionId))
       .get()
+
     if (!target) {
       throw new OperationError('CONNECTION_UNAVAILABLE', 'Refresh the shared Connections list.')
     }
+
     return {
       groupName: group.name,
       connection: target,
@@ -97,16 +104,20 @@ export function createToolPolicyService(
   ) {
     return coordinator.run(() => {
       authority.assert()
+
       return db.transaction((tx) => {
         const current = inventory(authority, {
           id: args.id,
           connectionId: args.connectionId,
         })
+
         if (current.revision !== args.revision) {
           throw changed()
         }
+
         for (const change of args.changes) {
           const tool = current.tools.find((tool) => tool.id === change.toolId)
+
           if (
             !tool ||
             tool.fingerprint !== change.definitionFingerprint ||
@@ -114,9 +125,11 @@ export function createToolPolicyService(
           ) {
             throw changed()
           }
+
           if (change.selected && !tool.available) {
             throw invalid()
           }
+
           const previous = savedToolPolicy(db, args.id, change.toolId)
           const record = {
             groupId: args.id,
@@ -158,6 +171,7 @@ export function createToolPolicyService(
           .set({ revision: current.revision + 1 })
           .where(eq(accessGroup.id, args.id))
           .run()
+
         return inventory(authority, {
           id: args.id,
           connectionId: args.connectionId,
@@ -165,15 +179,19 @@ export function createToolPolicyService(
       })
     })
   }
+
   return {
     inventory,
     classify(authority: ConnectionAuthority, input: unknown) {
       assertConnectionAuthority(authority)
       const parsed = toolClassificationWriteSchema.safeParse(input)
+
       if (!parsed.success) {
         throw invalid()
       }
+
       const args = parsed.data
+
       return coordinator.run(() => {
         assertConnectionAuthority(authority)
         const workspaceId = connectionWorkspaceId(authority)
@@ -193,6 +211,7 @@ export function createToolPolicyService(
           )
           .get()
         const tool = observed?.tool
+
         if (
           !tool?.available ||
           !tool.definition ||
@@ -205,6 +224,7 @@ export function createToolPolicyService(
             'The tool definition or classification changed. Probe and refresh policy, review the current definition and classification, and try again.',
           )
         }
+
         db.update(connectionTool)
           .set({
             ownerClassification: args.classification,
@@ -214,6 +234,7 @@ export function createToolPolicyService(
           })
           .where(eq(connectionTool.id, tool.id))
           .run()
+
         return {
           connectionId: args.connectionId,
           toolId: tool.id,
@@ -225,18 +246,23 @@ export function createToolPolicyService(
     save(authority: OwnerAuthority, input: unknown) {
       authority.assert()
       const parsed = toolPolicySaveSchema.safeParse(input)
+
       if (!parsed.success) {
         throw invalid()
       }
+
       return save(authority, parsed.data)
     },
     write(authority: OwnerAuthority, input: unknown) {
       authority.assert()
       const parsed = toolPolicyWriteSchema.safeParse(input)
+
       if (!parsed.success) {
         throw invalid()
       }
+
       const { id, connectionId, revision, ...change } = parsed.data
+
       return save(authority, { id, connectionId, revision, changes: [change] })
     },
   }
