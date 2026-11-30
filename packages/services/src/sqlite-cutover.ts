@@ -78,11 +78,16 @@ function postgresRecord(table: PostgresSnapshotTable, row: Record<string, unknow
 
 function requireOnlyBundledCatalogCache(database: Database.Database) {
   const cached = database.prepare('SELECT value FROM catalog_state').pluck().get()
+
   if (cached === undefined) {
     return
   }
 
-  const state = restoreCatalogStateSchema.parse(restoreJson(Buffer.from(cached as string)))
+  if (typeof cached !== 'string') {
+    throw restoreFailure()
+  }
+
+  const state = restoreCatalogStateSchema.parse(restoreJson(Buffer.from(cached)))
   const seed = new Set(catalogSeed.definitions.map(canonical))
   if (
     canonical({ ...state, bundled: {} }) !== canonical(emptyCatalog()) ||
@@ -105,9 +110,9 @@ export function writeSqliteCutoverSnapshot(database: Database.Database, stage: s
   const copied = new Set<string>(
     names.filter((name) => name !== 'restore_state' && name !== 'restore_history'),
   )
-  const tables = database.prepare("SELECT name FROM sqlite_schema WHERE type = 'table'").all() as {
-    name: string
-  }[]
+  const tables = database
+    .prepare<[], { name: string }>("SELECT name FROM sqlite_schema WHERE type = 'table'")
+    .all()
 
   // The authenticated decoder matched sqlite_schema against the release before calling here.
   // Refuse populated tables without a supported destination, including prior recovery state.
@@ -140,14 +145,15 @@ export function writeSqliteCutoverSnapshot(database: Database.Database, stage: s
       write(`${index === 0 ? '' : ','}"${name}":[`)
       if (copied.has(name)) {
         let separator = ''
-        for (const value of database.prepare(`SELECT * FROM "${name}"`).iterate()) {
+        const records = database.prepare<[], Record<string, unknown>>(`SELECT * FROM "${name}"`)
+        for (const value of records.iterate()) {
           rows++
+
           if (rows > maxPostgresSnapshotRows) {
             throw unsupportedSqliteCutover()
           }
-          write(
-            `${separator}${JSON.stringify(postgresRecord(name, value as Record<string, unknown>))}`,
-          )
+
+          write(`${separator}${JSON.stringify(postgresRecord(name, value))}`)
           separator = ','
         }
       }

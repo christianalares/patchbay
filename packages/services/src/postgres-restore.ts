@@ -2,9 +2,10 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { open, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { restoreReportSchema } from '@patchbay/contracts'
-import { OperationError } from '@patchbay/utils'
+import { OperationError, tryCatch } from '@patchbay/utils'
 import { sql } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
+import { ZodError } from 'zod'
 import { verifyInstallationKey } from './installation-key.js'
 import {
   readPublication,
@@ -33,7 +34,12 @@ import {
   postgresSnapshotRecords,
   retiredPostgresRecords,
 } from './postgres-snapshot-records.js'
-import { type BackupManifest, restoreFailure, serializeRestoreReport } from './restore-format.js'
+import {
+  type BackupManifest,
+  restoreFailure,
+  serializeRestoreReport,
+  unsupportedSqliteCutover,
+} from './restore-format.js'
 import { allowsCollaborativeOrigin } from './server-configuration.js'
 import { incompatiblePostgresDestination } from './stopped-postgres.js'
 
@@ -242,12 +248,17 @@ export async function commitPostgresRestore(input: {
       throw restoreFailure()
     }
     const bytes = await readFile(join(stage, postgresSnapshotName), { signal })
-    let snapshot: PostgresSnapshot
-    try {
-      snapshot = parsePostgresSnapshot(bytes)
-    } finally {
-      bytes.fill(0)
+    const [parseError, snapshot] = await tryCatch(() => parsePostgresSnapshot(bytes))
+    bytes.fill(0)
+
+    if (parseError) {
+      if (manifest.version === 1 && parseError instanceof ZodError) {
+        throw unsupportedSqliteCutover()
+      }
+
+      throw parseError
     }
+
     const identity = snapshot.installation[0]?.row
     if (
       !identity ||

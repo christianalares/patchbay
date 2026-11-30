@@ -84,13 +84,18 @@ async function sync(path: string) {
   }
 }
 async function validateChild(
-  stage: string,
-  manifest: unknown,
-  origin: string,
-  password: string | undefined,
+  input: {
+    stage: string
+    manifest: BackupManifest
+    origin: string
+    password?: string
+    fromSqlite?: boolean
+  },
   signal: AbortSignal,
-  fromSqlite = false,
 ) {
+  const { stage, fromSqlite = false } = input
+  const env: NodeJS.ProcessEnv = { ...process.env, TMPDIR: stage, SQLITE_TMPDIR: stage }
+  delete env.PATCHBAY_DATABASE_URL
   const child = fork(fileURLToPath(new URL('./restore-validation.js', import.meta.url)), [], {
     stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
     serialization: 'advanced',
@@ -98,7 +103,7 @@ async function validateChild(
       ...process.execArgv.filter((value) => !value.startsWith('--max-old-space-size')),
       '--max-old-space-size=256',
     ],
-    env: { ...process.env, TMPDIR: stage, SQLITE_TMPDIR: stage },
+    env,
   })
   const closed = once(child, 'close')
   const abort = () => child.kill('SIGKILL')
@@ -109,7 +114,7 @@ async function validateChild(
   })
   try {
     signal.throwIfAborted()
-    child.send({ stage, manifest, origin, password, fromSqlite })
+    child.send({ ...input, fromSqlite })
     await closed
     signal.throwIfAborted()
 
@@ -210,6 +215,7 @@ export async function restoreInstallation(options: {
     const version = header.readUInt16BE(8)
     const sqliteArchive = version === 1 && Boolean(options.postgres) === Boolean(options.fromSqlite)
     const postgresArchive = version === 2 && options.postgres && !options.fromSqlite
+
     if (header.readUInt16BE(10) !== 1 || !(sqliteArchive || postgresArchive)) {
       throw new OperationError(
         'BACKUP_UNSUPPORTED',
@@ -347,8 +353,9 @@ export async function restoreInstallation(options: {
           'PostgreSQL collaborative restore uses fresh local Operator setup. Omit Owner password input.',
         )
       }
+
       if (manifest.version === 1) {
-        await validateChild(stage, manifest, origin, undefined, signal, true)
+        await validateChild({ stage, manifest, origin, fromSqlite: true }, signal)
         for (const suffix of ['', '-wal', '-shm', '-journal']) {
           await rm(join(stage, `patchbay.sqlite${suffix}`), { force: true })
         }
@@ -373,7 +380,15 @@ export async function restoreInstallation(options: {
       postgres = restored.database
       report = restored.report
     } else {
-      await validateChild(stage, manifest, origin, options.password, signal)
+      await validateChild(
+        {
+          stage,
+          manifest,
+          origin,
+          ...(options.password === undefined ? {} : { password: options.password }),
+        },
+        signal,
+      )
       const reportFile = await open(join(stage, 'restore-report.json'), 'r')
       try {
         const reportStat = await reportFile.stat()

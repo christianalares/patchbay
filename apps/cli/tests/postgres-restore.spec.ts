@@ -2,7 +2,12 @@ import { access, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
-import { installationStatusSchema, restoreReportSchema } from '@patchbay/contracts'
+import {
+  catalogDigestSchema,
+  installationStatusSchema,
+  restoredWorkspacePolicySchema,
+  restoreReportSchema,
+} from '@patchbay/contracts'
 import type { Browser } from '@playwright/test'
 import { controlledClient } from './consumer-client.js'
 import { friend, githubFixture, operator } from './github-fixture.js'
@@ -42,6 +47,11 @@ function proxyFetch(proxy: Awaited<ReturnType<typeof createTlsProxy>>): typeof f
 
 async function rehearseRestore(browser: Browser, fromSqlite: boolean) {
   test.skip(!postgresBin, 'Set PATCHBAY_TEST_POSTGRES_BIN to the PostgreSQL bin directory.')
+  const retainedSqliteLauncher = process.env.PATCHBAY_TEST_SQLITE_CUTOVER_LAUNCHER
+  test.skip(
+    fromSqlite && !retainedSqliteLauncher,
+    'Set PATCHBAY_TEST_SQLITE_CUTOVER_LAUNCHER to the retained SQLite release launcher.',
+  )
   test.setTimeout(150_000)
   const source = await createPostgresDatabase()
   const target = await createPostgresDatabase()
@@ -76,7 +86,7 @@ async function rehearseRestore(browser: Browser, fromSqlite: boolean) {
       return installation.launch(args, false, input, { PATCHBAY_DATABASE_URL: database }).result()
     }
     const retainedLauncher = fromSqlite
-      ? process.env.PATCHBAY_TEST_SQLITE_CUTOVER_LAUNCHER
+      ? retainedSqliteLauncher
       : process.env.PATCHBAY_TEST_POSTGRES_PRE_RECOVERY_LAUNCHER
     const serve = async (dataDir: string, database: string | undefined, launcher?: string) => {
       const server = installation.launch(
@@ -214,6 +224,14 @@ async function rehearseRestore(browser: Browser, fromSqlite: boolean) {
     expect(created.status(), await created.text()).toBe(201)
     const { id: connectionId } = await created.json()
     const detail = `${dashboard.origin}${studio}/connections/${connectionId}`
+    if (fromSqlite) {
+      const observed = await oldPage.request.post(
+        `${dashboard.origin}/api${studio}/connections/${connectionId}/probe`,
+        { headers, data: {} },
+      )
+      expect(observed.ok(), await observed.text()).toBe(true)
+    }
+
     await oldPage.goto(`${detail}/access`)
     const grant = oldPage.getByRole('row').filter({ hasText: operator.email })
     await grant.getByRole('button', { name: 'Edit grant' }).click()
@@ -254,8 +272,8 @@ async function rehearseRestore(browser: Browser, fromSqlite: boolean) {
       archive,
       '--backup-secret-stdin',
     ]
-    const exportSource = () =>
-      installation
+    const exportSource = () => {
+      return installation
         .launch(
           exportArgs,
           false,
@@ -264,6 +282,7 @@ async function rehearseRestore(browser: Browser, fromSqlite: boolean) {
           fromSqlite ? retainedLauncher : undefined,
         )
         .result()
+    }
     const busy = await exportSource()
     expect(busy.stderr).toContain('INSTALLATION_BUSY')
     await server.stop()
@@ -316,11 +335,14 @@ async function rehearseRestore(browser: Browser, fromSqlite: boolean) {
       secret = restoreBackupSecret,
       input = archive,
     ) => cli(restoreFlags(dataDir, input), database, secret)
+    const beforeAttempt = upstream.calls.length
     if (fromSqlite) {
-      expect(
-        (await cli(restoreFlags(destination, archive, false), target.url, restoreBackupSecret))
-          .stderr,
-      ).toContain('BACKUP_UNSUPPORTED')
+      const noMigrationFlag = await cli(
+        restoreFlags(destination, archive, false),
+        target.url,
+        restoreBackupSecret,
+      )
+      expect(noMigrationFlag.stderr).toContain('BACKUP_UNSUPPORTED')
       const missingDatabase = await installation
         .launch(restoreFlags(destination, archive), false, restoreBackupSecret)
         .result()
@@ -329,13 +351,13 @@ async function rehearseRestore(browser: Browser, fromSqlite: boolean) {
         'CREATE TABLE public.kept (id integer); INSERT INTO public.kept VALUES (93);',
       )
     }
-    expect((await restore(destination, source.url)).stderr).toContain('RESTORE_DATABASE_NOT_EMPTY')
-    expect(
-      (await restore(destination, target.url, 'incorrect restore passphrase')).stderr,
-    ).toContain('BACKUP_INVALID')
+    const occupied = await restore(destination, source.url)
+    expect(occupied.stderr).toContain('RESTORE_DATABASE_NOT_EMPTY')
+    const badSecret = await restore(destination, target.url, 'incorrect restore passphrase')
+    expect(badSecret.stderr).toContain('BACKUP_INVALID')
     await expect(access(destination)).rejects.toMatchObject({ code: 'ENOENT' })
     if (fromSqlite) {
-      await source.execute('SELECT id FROM public.kept WHERE id = 93;')
+      await source.execute('SELECT 1 / (count(*) = 1)::integer FROM public.kept WHERE id = 93;')
       const incompatible = join(installation.directory, 'configured-catalog.pby')
       await transformArtifact(
         archive,
@@ -349,9 +371,13 @@ async function rehearseRestore(browser: Browser, fromSqlite: boolean) {
           )
         },
       )
-      expect(
-        (await restore(destination, target.url, restoreBackupSecret, incompatible)).stderr,
-      ).toContain('SQLITE_SOURCE_UNSUPPORTED')
+      const refusedProfile = await restore(
+        destination,
+        target.url,
+        restoreBackupSecret,
+        incompatible,
+      )
+      expect(refusedProfile.stderr).toContain('SQLITE_SOURCE_UNSUPPORTED')
       await expect(access(destination)).rejects.toMatchObject({ code: 'ENOENT' })
 
       const preload = join(installation.directory, 'interrupt-cutover.mjs')
@@ -365,12 +391,18 @@ const services = createRequire(${JSON.stringify(installationCliPath)}).resolve('
 const { Client } = createRequire(services)('pg')
 const query = Client.prototype.query
 Client.prototype.query = function (statement, ...args) {
-  if ((statement?.text ?? '').includes('INSERT INTO public."installation"')) {
-    writeFileSync(${JSON.stringify(reached)}, 'interrupted')
-    process.kill(process.pid, 'SIGTERM')
-    return Promise.reject(new Error('Interrupted before destination commit'))
+  const result = query.call(this, statement, ...args)
+  if (!(statement?.text ?? '').includes('INSERT INTO public."installation"')) {
+    return result
   }
-  return query.call(this, statement, ...args)
+  return result.then(async (inserted) => {
+    writeFileSync(${JSON.stringify(reached)}, 'interrupted')
+    await new Promise((resolve) => {
+      process.once('SIGTERM', resolve)
+      process.kill(process.pid, 'SIGTERM')
+    })
+    return inserted
+  })
 }
 `,
       )
@@ -381,8 +413,10 @@ Client.prototype.query = function (statement, ...args) {
         })
         .result()
       expect(interrupted.code, interrupted.stderr).toBe(1)
-      expect(await readFile(reached, 'utf8'), interrupted.stderr).toBe('interrupted')
+      const interruption = await readFile(reached, 'utf8')
+      expect(interruption, interrupted.stderr).toBe('interrupted')
       await expect(access(destination)).rejects.toMatchObject({ code: 'ENOENT' })
+      expect(upstream.calls).toHaveLength(beforeAttempt)
 
       server = await serve(installation.dataDir, sourceDatabase, retainedLauncher)
       expect(await status()).toMatchObject({
@@ -391,9 +425,8 @@ Client.prototype.query = function (statement, ...args) {
         setup: 'complete',
       })
       const restarted = await connect(old.tokens.access_token)
-      expect((await invoke(restarted, 'rollback to SQLite')).content).toEqual([
-        { type: 'text', text: 'Selected account result' },
-      ])
+      const recovered = await invoke(restarted, 'rollback to SQLite')
+      expect(recovered.content).toEqual([{ type: 'text', text: 'Selected account result' }])
       expect(upstream.calls.at(-1)).toMatchObject({
         authorization: `Bearer ${canary}`,
         arguments: { query: 'rollback to SQLite' },
@@ -547,14 +580,19 @@ Client.prototype.query = function (statement, ...args) {
     await server.stop()
     const inspected = await review(studio)
     expect(inspected.code, inspected.stderr).toBe(0)
-    const { acknowledgmentDigest, policy } = JSON.parse(inspected.stdout)
+    const receipt: { acknowledgmentDigest?: unknown; policy?: unknown } = JSON.parse(
+      inspected.stdout,
+    )
+    const acknowledgmentDigest = catalogDigestSchema.parse(receipt.acknowledgmentDigest)
     if (fromSqlite) {
+      const policy = restoredWorkspacePolicySchema.parse(receipt.policy)
+      const [member] = policy.members
       expect(policy.members).toEqual([
         expect.objectContaining({ email: operator.email, role: 'owner' }),
       ])
       expect(policy.grants).toEqual([
         expect.objectContaining({
-          subjectId: policy.members[0].id,
+          subjectId: member?.id,
           subjectKind: 'member',
           connectionId,
           mode: 'selected',
