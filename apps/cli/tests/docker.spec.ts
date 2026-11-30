@@ -190,7 +190,9 @@ test('Docker Compose preserves credentials and consumer authority across restart
     const original = await status()
     expect(original).toMatchObject({ ready: true, setup: 'complete' })
     await page.goto(origin)
-    await expect(page.getByText(original.installationId, { exact: false })).toBeVisible()
+    await expect(
+      page.getByRole('main').getByText(original.installationId, { exact: true }),
+    ).toBeVisible()
 
     const cookie = await login(origin)
     const ownerHeaders = browserHeaders(origin, cookie)
