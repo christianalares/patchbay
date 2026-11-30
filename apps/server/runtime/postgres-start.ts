@@ -25,13 +25,16 @@ export async function startPostgres(
     throw storageCapabilityUnavailable()
   }
 
-  const github = readCollaborativeConfiguration(config, process.env)
+  const github = readCollaborativeConfiguration(config, process.env, true)
   const installation = await openPostgresInstallation(
     config.dataDir,
     connectionString,
     'initialize',
   )
   try {
+    if (!github && (await installation.getStatus()).setup !== 'required') {
+      readCollaborativeConfiguration(config, process.env)
+    }
     const identity = github ? installation.authenticateCollaborative(github) : null
     const mcpEnabled = config.origin.startsWith('https:') || config.devConsumerOAuth
     const consumer = await createConsumerAdapter(

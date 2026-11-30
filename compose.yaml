@@ -1,23 +1,42 @@
 services:
+  postgres:
+    image: postgres:18.6-bookworm@sha256:f1ea2a1a4fb7b68d4836be1fdcb8a6466a89b072158bf9d97663600538c294c5
+    environment:
+      POSTGRES_USER: patchbay
+      POSTGRES_DB: patchbay
+      POSTGRES_PASSWORD: ${PATCHBAY_POSTGRES_PASSWORD:?Set a URL-safe PostgreSQL password}
+    volumes:
+      - database:/var/lib/postgresql
+    networks:
+      - storage
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "patchbay", "-d", "patchbay"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+    restart: unless-stopped
   patchbay:
     image: ${PATCHBAY_IMAGE:-patchbay:0.1.0}
     build:
       context: .
+    depends_on:
+      postgres:
+        condition: service_healthy
     environment:
-      PATCHBAY_ORIGIN: ${PATCHBAY_ORIGIN:-http://localhost:7331}
-      PATCHBAY_HOST: 0.0.0.0
-      PATCHBAY_PORT: "7331"
-      PATCHBAY_DATA_DIR: /var/lib/patchbay
+      - PATCHBAY_DATABASE_URL=postgresql://patchbay:${PATCHBAY_POSTGRES_PASSWORD}@postgres:5432/patchbay
+      - PATCHBAY_ORIGIN=${PATCHBAY_ORIGIN:?Set the advertised HTTPS dashboard origin}
+      - PATCHBAY_MCP_ORIGIN=${PATCHBAY_MCP_ORIGIN:?Set the advertised HTTPS MCP origin}
+      - PATCHBAY_MCP_PORT=4000
+      - PATCHBAY_GITHUB_CLIENT_ID
+      - PATCHBAY_GITHUB_CLIENT_SECRET
     ports:
-      - "${PATCHBAY_PUBLISH_HOST:-127.0.0.1}:${PATCHBAY_PUBLISH_PORT:-7331}:7331"
+      - "127.0.0.1:${PATCHBAY_PUBLISH_PORT:-7331}:7331"
+      - "127.0.0.1:${PATCHBAY_MCP_PUBLISH_PORT:-4000}:4000"
+    networks:
+      - default
+      - storage
     volumes:
       - installation:/var/lib/patchbay
-    healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:7331/health/ready').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
-      interval: 10s
-      timeout: 3s
-      start_period: 30s
-      retries: 3
     restart: unless-stopped
     stop_grace_period: 10s
     security_opt:
@@ -26,3 +45,7 @@ services:
       - ALL
 volumes:
   installation:
+  database:
+networks:
+  storage:
+    internal: true

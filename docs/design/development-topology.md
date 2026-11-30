@@ -21,16 +21,19 @@ verifies root startup, shutdown, and restart through an isolated installation.
 
 Development binds to loopback by default and supports explicit advertised
 HTTPS origins for an operator-configured reverse proxy. Each run has one
-canonical MCP resource URL. The isolated SQLite development installation
-starts before GitHub OAuth configuration and Installation Operator setup. Root
-`pnpm dev` selects SQLite even when the parent environment configures
-`PATCHBAY_DATABASE_URL` for foreground serving.
+canonical MCP resource URL. Root `pnpm dev` uses the explicitly configured
+`PATCHBAY_DEV_DATABASE_URL` for PostgreSQL and ignores the foreground
+`PATCHBAY_DATABASE_URL`. Use a dedicated development database and private
+directory for each checkout. Without the development URL, root dev uses
+the SQLite compatibility path. Both start before GitHub OAuth configuration
+and Installation Operator setup. See the [development setup](../../README.md#develop-the-full-stack)
+for the stopped CLI and test instructions.
 Follow [ADR 0033](../adr/0033-use-a-dedicated-hosted-mcp-origin.md) for the OAuth
 split and [the collaborative contract](collaborative-pilot-contract.md#human-mcp-client-callbacks)
 for callback hostname restrictions.
 
-The subsequent PostgreSQL milestone uses the same Compose release for a home
-Mac or VPS and managed PostgreSQL for SaaS. See
-[ADR 0034](../adr/0034-use-postgres-for-saas-and-self-hosting.md). Configured
+The same application release runs on a home machine or VPS with Compose and
+with managed PostgreSQL for SaaS. See [Docker operations](../operations/docker.md)
+and [ADR 0034](../adr/0034-use-postgres-for-saas-and-self-hosting.md). Configured
 network Connections continue to follow the
 [internal Connection contract](upstream-profiles-contract.md#endpoint-and-credential-authority).

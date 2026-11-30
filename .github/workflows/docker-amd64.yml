@@ -36,7 +36,7 @@ jobs:
       - name: Build and load the selected image
         run: |
           docker buildx build --platform linux/amd64 --load --tag "$PATCHBAY_DOCKER_IMAGE" --progress plain . > /tmp/patchbay-native-build.log 2>&1
-      - name: Execute the unchanged public Compose journey
+      - name: Verify Compose, external PostgreSQL, and SQLite compatibility
         run: node scripts/verify-docker-image.mjs "$PATCHBAY_DOCKER_IMAGE" "$PATCHBAY_DOCKER_PLATFORM" "$PATCHBAY_DOCKER_EVIDENCE_DIR"
       - name: Retain image and build evidence
         if: always()

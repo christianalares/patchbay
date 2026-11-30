@@ -116,7 +116,15 @@ async function verify() {
 
   await save('native.log', native.stdout + native.stderr)
 
-  const args = ['--filter', '@patchbay/cli', 'exec', 'playwright', 'test', 'tests/docker.spec.ts']
+  const args = [
+    '--filter',
+    '@patchbay/cli',
+    'exec',
+    'playwright',
+    'test',
+    'tests/docker.spec.ts',
+    'tests/docker-postgres.spec.ts',
+  ]
   receipt.command = ['pnpm', ...args]
   const result = await command('pnpm', args, 360_000)
   await save('compose.log', result.stdout + result.stderr)

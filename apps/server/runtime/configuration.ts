@@ -13,7 +13,10 @@ export function readDevelopmentConfiguration(args: string[], env: NodeJS.Process
   const origin = env.PATCHBAY_ORIGIN ?? `http://localhost:${port}`
   const mcpOrigin = env.PATCHBAY_MCP_ORIGIN ?? `http://localhost:${mcpPort}`
   const workspace = fileURLToPath(new URL('../../../../', import.meta.url))
-  const dataDir = env.PATCHBAY_DEV_DATA_DIR ?? '.patchbay-dev'
+  const databaseUrl = env.PATCHBAY_DEV_DATABASE_URL
+  const dataDir =
+    env.PATCHBAY_DEV_DATA_DIR ??
+    (databaseUrl === undefined ? '.patchbay-dev' : '.patchbay-dev-postgres')
   const loopbackHttp =
     URL.parse(origin)?.protocol === 'http:' || URL.parse(mcpOrigin)?.protocol === 'http:'
 
@@ -32,7 +35,7 @@ export function readDevelopmentConfiguration(args: string[], env: NodeJS.Process
       ...(loopbackHttp ? ['--dev-consumer-oauth'] : []),
       ...args,
     ],
-    { ...env, PATCHBAY_DATABASE_URL: undefined },
+    { ...env, PATCHBAY_DATABASE_URL: databaseUrl },
   )
 }
 

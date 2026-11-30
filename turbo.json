@@ -12,6 +12,7 @@
       "persistent": true,
       "passThroughEnv": [
         "NODE_OPTIONS",
+        "PATCHBAY_DEV_DATABASE_URL",
         "PATCHBAY_DEV_DATA_DIR",
         "PATCHBAY_HOST",
         "PATCHBAY_PORT",

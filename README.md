@@ -57,9 +57,16 @@ human MCP resource is `http://localhost:4000/mcp`. Ctrl-C stops all three.
 The dashboard is built before the server starts. Restart the dev command to
 pick up dashboard or server changes.
 
-The collaborative SQLite installation defaults to `.patchbay-dev/` in this
-checkout. Set `PATCHBAY_DEV_DATA_DIR` to use another development directory.
-Relative paths resolve from the workspace root.
+For PostgreSQL development, start PostgreSQL 18 separately and create an
+empty database reserved for this checkout. Set `PATCHBAY_DEV_DATABASE_URL`
+to its private connection URL, with an explicit host, database and user.
+Patchbay runs the same migrations used by the release. The PostgreSQL
+development key and state default to `.patchbay-dev-postgres/`. With the
+development URL unset, `pnpm dev` uses the SQLite compatibility path at
+`.patchbay-dev/`. Set `PATCHBAY_DEV_DATA_DIR` to choose another private
+directory. Relative paths resolve from the workspace root. Root dev
+ignores the foreground `PATCHBAY_DATABASE_URL`.
+
 The dashboard setup page is available before you configure GitHub. To claim
 the installation, register the dashboard's `/api/auth/callback/github` in
 your development GitHub OAuth App and set `PATCHBAY_GITHUB_CLIENT_ID` and
@@ -68,10 +75,13 @@ your development GitHub OAuth App and set `PATCHBAY_GITHUB_CLIENT_ID` and
 
 ```sh
 pnpm --filter @patchbay/cli build
-pnpm patchbay operator setup --data-dir "${PATCHBAY_DEV_DATA_DIR:-.patchbay-dev}" --output /path/to/new/private-code-file
+PATCHBAY_DATABASE_URL="$PATCHBAY_DEV_DATABASE_URL" pnpm patchbay operator setup \
+  --data-dir "${PATCHBAY_DEV_DATA_DIR:-.patchbay-dev-postgres}" \
+  --output /path/to/new/private-code-file
 ```
 
-Use the same data directory for the CLI and the dev server. Restart
+For SQLite development, unset `PATCHBAY_DATABASE_URL` for the stopped CLI
+and use the matching SQLite development directory. Restart
 `pnpm dev` and finish the GitHub setup at `/setup`. Use a client callback
 hostname different from the dashboard hostname, such as a `localhost`
 callback with `PATCHBAY_ORIGIN=http://127.0.0.1:3001`.
@@ -84,7 +94,8 @@ human MCP HTTPS origins. Forward each Host to its own port and set
 [development topology](docs/design/development-topology.md) and the
 [human client callback rules](docs/design/collaborative-pilot-contract.md#human-mcp-client-callbacks).
 
-Run `pnpm test:dev` for the isolated root-command and OAuth proxy journeys.
+Run `PATCHBAY_TEST_POSTGRES_BIN=/path/to/postgres/bin pnpm test:dev` for the
+isolated root-command and OAuth proxy journeys on PostgreSQL and SQLite.
 
 ## macOS background service
 

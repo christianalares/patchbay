@@ -1,4 +1,3 @@
-import { execFile } from 'node:child_process'
 import { createHash, randomUUID, X509Certificate } from 'node:crypto'
 import { once } from 'node:events'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
@@ -10,31 +9,14 @@ import { fileURLToPath } from 'node:url'
 import { tryCatch } from '@patchbay/utils'
 import { chromium, expect, test } from '@playwright/test'
 import { controlledClient } from './consumer-client.js'
+import { command } from './docker-command.js'
 import { browserHeaders, identifier, issue, login, password } from './management.js'
 import { createTlsProxy } from './tls-proxy.js'
 
 const image = process.env.PATCHBAY_DOCKER_IMAGE
 const platform = process.env.PATCHBAY_DOCKER_PLATFORM
-const root = fileURLToPath(new URL('../../../', import.meta.url))
+const sqliteCompose = fileURLToPath(new URL('./fixtures/sqlite-compose.yaml', import.meta.url))
 const cli = fileURLToPath(new URL('../dist/main.js', import.meta.url))
-
-function command(program: string, args: string[], input?: string, env = process.env) {
-  return new Promise<{ stdout: string; stderr: string }>((resolve, reject) => {
-    const child = execFile(
-      program,
-      args,
-      { env, timeout: 90_000, maxBuffer: 4 * 1024 * 1024 },
-      (error, stdout, stderr) => {
-        if (error) {
-          reject(error)
-        } else {
-          resolve({ stdout: stdout.trim(), stderr: stderr.trim() })
-        }
-      },
-    )
-    child.stdin?.end(input)
-  })
-}
 
 async function availablePort() {
   const server = createServer()
@@ -138,16 +120,7 @@ test('Docker Compose preserves credentials and consumer authority across restart
   const compose = async (args: string[], input?: string) => {
     const result = await command(
       'docker',
-      [
-        'compose',
-        '--project-name',
-        name,
-        '--file',
-        join(root, 'compose.yaml'),
-        '--file',
-        override,
-        ...args,
-      ],
+      ['compose', '--project-name', name, '--file', sqliteCompose, '--file', override, ...args],
       input,
       env,
     )

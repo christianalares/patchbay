@@ -1,0 +1,20 @@
+services:
+  patchbay:
+    image: ${PATCHBAY_IMAGE:-patchbay:0.1.0}
+    environment:
+      PATCHBAY_ORIGIN: ${PATCHBAY_ORIGIN:-http://localhost:7331}
+      PATCHBAY_HOST: 0.0.0.0
+      PATCHBAY_PORT: "7331"
+      PATCHBAY_DATA_DIR: /var/lib/patchbay
+    ports:
+      - "${PATCHBAY_PUBLISH_HOST:-127.0.0.1}:${PATCHBAY_PUBLISH_PORT:-7331}:7331"
+    volumes:
+      - installation:/var/lib/patchbay
+    restart: unless-stopped
+    stop_grace_period: 10s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+volumes:
+  installation:

@@ -5,6 +5,7 @@ node_modules
 **/.output
 **/.turbo
 .patchbay-dev
+.patchbay-dev-postgres
 **/*.tsbuildinfo
 release
 playwright-report

@@ -16,10 +16,13 @@ ENV NODE_ENV=production \
     PATCHBAY_HOST=0.0.0.0 \
     PATCHBAY_PORT=7331
 COPY --from=build /opt/patchbay /opt/patchbay
+COPY scripts/docker-readiness.mjs /opt/patchbay/healthcheck.mjs
 RUN mkdir -m 0700 /var/lib/patchbay && chown node:node /var/lib/patchbay
 USER node
 WORKDIR /opt/patchbay
 VOLUME ["/var/lib/patchbay"]
-EXPOSE 7331
+EXPOSE 7331 4000
+HEALTHCHECK --interval=5s --timeout=3s --start-period=30s \
+  CMD ["node", "/opt/patchbay/healthcheck.mjs"]
 ENTRYPOINT ["/opt/patchbay/bin/patchbay"]
 CMD ["serve"]
