@@ -43,6 +43,12 @@ export const personalAuthorizations = createServerFn({ method: 'GET' })
   .validator(workspaceIdSchema)
   .handler(({ context, data }) => {
     return result(async () => {
+      if (context.workspaceServices) {
+        const { identity, userClients } = context.workspaceServices
+        const authority = await identity.clientAuthority(getRequest().headers)
+
+        return userClients.authorizations(authority, data)
+      }
       const { clients, identity } = userClients(context)
       const authority = await identity.clientAuthority(getRequest().headers)
 
@@ -56,6 +62,12 @@ export const setClientWorkspaceAccess = createServerFn({ method: 'POST' })
     return result(async () => {
       const { headers } = getRequest()
       assertCollaborativeMutation(headers, context.origin)
+      if (context.workspaceServices) {
+        const { identity, userClients } = context.workspaceServices
+        const authority = await identity.clientAuthority(headers)
+
+        return userClients.setWorkspaceAccess(authority, data)
+      }
       const { clients, identity } = userClients(context)
       const authority = await identity.clientAuthority(headers)
 
@@ -69,6 +81,12 @@ export const revokePersonalAuthorization = createServerFn({ method: 'POST' })
     return result(async () => {
       const { headers } = getRequest()
       assertCollaborativeMutation(headers, context.origin)
+      if (context.workspaceServices) {
+        const { identity, userClients } = context.workspaceServices
+        const authority = await identity.clientAuthority(headers)
+
+        return userClients.revokeAuthorization(authority, data)
+      }
       const { clients, identity } = userClients(context)
       const authority = await identity.clientAuthority(headers)
 

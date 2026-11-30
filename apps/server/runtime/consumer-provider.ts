@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
 import Provider, { errors, interactionPolicy } from 'oidc-provider'
 import type { readConfiguration } from './configuration.js'
 import { validBrowserOrigin } from './consumer-cors.js'
@@ -6,7 +7,7 @@ import { consumerAuthMethods as authMethods, consumerScopes as scopes } from './
 import { consumerProtocolStore } from './consumer-protocol-store.js'
 
 const day = 86400
-export function createConsumerProvider(
+export async function createConsumerProvider(
   service: ConsumerProtocolService,
   config: Awaited<ReturnType<typeof readConfiguration>>,
   profile: ConsumerProtocolProfile,
@@ -14,7 +15,17 @@ export function createConsumerProvider(
 ) {
   const issuer = `${config.origin}/oauth`
   const development = config.devConsumerOAuth && new URL(config.origin).protocol === 'http:'
-  const { keys, adapter } = consumerProtocolStore(service, issuer, profile)
+  // oidc-provider TTL callbacks are synchronous. Cache only the expiry read
+  // during this request. Every authorization decision still reads live storage.
+  const requestExpiries = new AsyncLocalStorage<Map<string, number | undefined>>()
+  const { keys, adapter, binding } = await consumerProtocolStore(
+    service,
+    issuer,
+    profile,
+    (id, expiresAt) => {
+      requestExpiries.getStore()?.set(id, expiresAt)
+    },
+  )
   const policy = interactionPolicy.base()
   const loginPrompt = policy.get('login')
   const consentPrompt = policy.get('consent')
@@ -40,10 +51,10 @@ export function createConsumerProvider(
     ),
   )
   function remaining(grantId: string | undefined, maximum: number) {
-    const saved = grantId && service.binding(grantId)
+    const expiresAt = grantId && requestExpiries.getStore()?.get(grantId)
 
-    return saved
-      ? Math.max(0, Math.min(maximum, Math.floor((saved.expiresAt - Date.now()) / 1000)))
+    return expiresAt
+      ? Math.max(0, Math.min(maximum, Math.floor((expiresAt - Date.now()) / 1000)))
       : 0
   }
   const provider = new Provider(issuer, {
@@ -101,6 +112,10 @@ export function createConsumerProvider(
             ctx.oidc.entities.AuthorizationCode?.grantId ??
             ctx.oidc.entities.RefreshToken?.grantId
 
+          if (grantId) {
+            await binding(grantId)
+          }
+
           return {
             scope: 'mcp',
             audience: resource,
@@ -119,20 +134,20 @@ export function createConsumerProvider(
       url: (_ctx, interaction) => `/oauth/interaction/${interaction.uid}`,
     },
     findAccount: async (_ctx, id) => {
-      return profile.accountAvailable(id)
+      return (await profile.accountAvailable(id))
         ? { accountId: id, claims: async () => ({ sub: id }) }
         : undefined
     },
     loadExistingGrant: async (ctx) => {
       const id = ctx.oidc.result?.consent?.grantId
 
-      return id && service.binding(id) ? provider.Grant.find(id) : undefined
+      return id && (await binding(id)) ? provider.Grant.find(id) : undefined
     },
     issueRefreshToken: async (_ctx, client, code) => {
       return (
         client.grantTypeAllowed('refresh_token') &&
         !!code.grantId &&
-        !!service.binding(code.grantId)
+        !!(await binding(code.grantId))
       )
     },
     expiresWithSession: () => false,
@@ -155,6 +170,7 @@ export function createConsumerProvider(
       }
     },
   })
+  provider.use((_ctx, next) => requestExpiries.run(new Map(), next))
   provider.proxy = true
   provider.silent = true
 

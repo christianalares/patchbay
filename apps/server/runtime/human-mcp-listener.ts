@@ -4,7 +4,7 @@ import type { createConsumerAdapter } from './consumer-adapter.js'
 import { ownerFailure, ownerFailureStatus } from './owner-failure.js'
 
 export function createHumanMcpListener(
-  resource: ReturnType<typeof createConsumerAdapter>['fetch'],
+  resource: Awaited<ReturnType<typeof createConsumerAdapter>>['fetch'],
   isReady: () => boolean,
 ) {
   const listener = getRequestListener(

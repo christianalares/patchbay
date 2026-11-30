@@ -42,7 +42,7 @@ export const create = createServerFn({ method: 'POST' })
   .validator(workspaceCreateSchema)
   .handler(({ context, data }) => {
     return result(async () => {
-      const operations = workspaces(context.requireSqlite().collaborativeAuth)
+      const operations = workspaces(context.identity)
       const { headers } = getRequest()
       assertCollaborativeMutation(headers, context.origin)
 

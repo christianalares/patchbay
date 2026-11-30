@@ -5,11 +5,15 @@ import {
   check,
   index,
   integer,
+  jsonb,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
 } from 'drizzle-orm/pg-core'
+
+import type { SavedCredentialScope, WorkspaceCredentialProvenance } from './schema.js'
 
 export const installation = pgTable(
   'installation',
@@ -178,5 +182,199 @@ export const workspace = pgTable(
         sql`(${table.personalOwnerId} IS NULL) != (${table.organizationId} IS NULL)`,
       ),
     ]
+  },
+)
+
+export const collaborativeMember = pgTable(
+  'collaborative_member',
+  {
+    id: text().primaryKey(),
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => collaborativeOrganization.id, { onDelete: 'cascade' }),
+    userId: text('user_id')
+      .notNull()
+      .references(() => collaborativeUser.id, { onDelete: 'cascade' }),
+    role: text({ enum: ['owner', 'admin', 'member'] }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+  },
+  (table) => {
+    return [
+      uniqueIndex('collaborative_organization_member').on(table.organizationId, table.userId),
+      index('collaborative_member_user').on(table.userId),
+      check('collaborative_member_role', sql`${table.role} IN ('owner', 'admin', 'member')`),
+    ]
+  },
+)
+
+export const userClientAuthorization = pgTable(
+  'user_client_authorization',
+  {
+    id: text().primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => collaborativeUser.id, { onDelete: 'cascade' }),
+    clientId: text('client_id').notNull(),
+    resource: text().notNull(),
+    epoch: text().notNull(),
+    label: text().notNull(),
+    createdAt: bigint('created_at', { mode: 'number' }).notNull(),
+    expiresAt: bigint('expires_at', { mode: 'number' }).notNull(),
+    revokedAt: bigint('revoked_at', { mode: 'number' }),
+    autoIncludeSharedWorkspaces: boolean('auto_include_shared_workspaces').notNull().default(true),
+  },
+  (table) => [index('user_client_authorization_user').on(table.userId)],
+)
+
+export const userClientWorkspaceAccess = pgTable(
+  'user_client_workspace_access',
+  {
+    authorizationId: text('authorization_id')
+      .notNull()
+      .references(() => userClientAuthorization.id, { onDelete: 'cascade' }),
+    workspaceId: text('workspace_id')
+      .notNull()
+      .references(() => workspace.id, { onDelete: 'cascade' }),
+    enabled: boolean().notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.authorizationId, table.workspaceId] })],
+)
+
+export const connection = pgTable(
+  'connection',
+  {
+    adapter: text().notNull().default('remote-mcp'),
+    securityScheme: text('security_scheme').notNull().default(''),
+    securitySelections: jsonb('security_selections')
+      .$type<Record<string, string>>()
+      .notNull()
+      .default({}),
+    openapiDocument: text('openapi_document'),
+    id: text().primaryKey(),
+    workspaceId: text('workspace_id').references(() => workspace.id),
+    name: text().notNull(),
+    shortcutName: text('shortcut_name').notNull(),
+    providerName: text('provider_name').notNull(),
+    endpoint: text().notNull(),
+    network: text().notNull(),
+    allowPlaintextCredentials: boolean('allow_plaintext_credentials').notNull(),
+    protocolVersion: text('protocol_version').notNull(),
+    credentialType: text('credential_type').notNull(),
+    credentialStatus: text('credential_status').notNull().default('ready'),
+    headerName: text('header_name'),
+    encryptedCredential: text('encrypted_credential'),
+    workspaceCredentialProvenance: jsonb(
+      'workspace_credential_provenance',
+    ).$type<WorkspaceCredentialProvenance>(),
+    workspaceCredentialPaused: boolean('workspace_credential_paused').notNull().default(false),
+    credentialGeneration: integer('credential_generation').notNull().default(1),
+    credentialRevision: integer('credential_revision').notNull().default(1),
+    oauthRefreshPending: boolean('oauth_refresh_pending').notNull().default(false),
+    oauthBinding: jsonb('oauth_binding').$type<{
+      issuer: string
+      appId: string
+      resource: string
+    }>(),
+    revision: integer().notNull().default(1),
+    targetRevision: integer('target_revision').notNull().default(1),
+    sourceIdentity: text('source_identity'),
+    credentialScopes: jsonb('credential_scopes')
+      .$type<SavedCredentialScope[]>()
+      .notNull()
+      .default([]),
+  },
+  (table) => {
+    return [
+      uniqueIndex('connection_shortcut_name_unique')
+        .on(table.shortcutName)
+        .where(sql`${table.workspaceId} is null`),
+      uniqueIndex('workspace_connection_shortcut_name_unique')
+        .on(table.workspaceId, table.shortcutName)
+        .where(sql`${table.workspaceId} is not null`),
+      uniqueIndex('shared_connection_shortcut_name_unique')
+        .on(table.shortcutName)
+        .where(
+          sql`${table.workspaceId} is not null and ${table.shortcutName} not like 'pbc-personal-%'`,
+        ),
+    ]
+  },
+)
+
+export const connectionTool = pgTable('connection_tool', {
+  credentialId: text('credential_id'),
+  id: text().primaryKey(),
+  connectionId: text('connection_id')
+    .notNull()
+    .references(() => connection.id, { onDelete: 'cascade' }),
+  name: text().notNull(),
+  available: boolean().notNull(),
+  fingerprint: text(),
+  reason: text(),
+  definition: text(),
+  observationRevision: integer('observation_revision').notNull().default(1),
+  ownerClassification: text('owner_classification', {
+    enum: ['unknown', 'read-only', 'mutating'],
+  })
+    .notNull()
+    .default('unknown'),
+  classificationFingerprint: text('classification_fingerprint'),
+  classificationObservationRevision: integer('classification_observation_revision'),
+  classificationRevision: integer('classification_revision').notNull().default(1),
+})
+
+export const memberConnectionGrant = pgTable(
+  'member_connection_grant',
+  {
+    memberId: text('member_id')
+      .notNull()
+      .references(() => collaborativeMember.id, { onDelete: 'cascade' }),
+    connectionId: text('connection_id')
+      .notNull()
+      .references(() => connection.id, { onDelete: 'cascade' }),
+    mode: text({ enum: ['all', 'selected', 'read-only'] }).notNull(),
+    revision: text().notNull(),
+    selections: jsonb()
+      .$type<Record<string, { selectedFingerprint: string; selectedRevision: number }>>()
+      .notNull(),
+  },
+  (table) => {
+    return [
+      primaryKey({ columns: [table.memberId, table.connectionId] }),
+      index('member_connection_grant_connection').on(table.connectionId),
+      check('member_connection_grant_mode', sql`${table.mode} IN ('all', 'selected', 'read-only')`),
+    ]
+  },
+)
+
+export const consumerRecord = pgTable(
+  'consumer_record',
+  {
+    id: text().primaryKey(),
+    model: text().notNull(),
+    payload: text().notNull(),
+    expiresAt: bigint('expires_at', { mode: 'number' }),
+    consumedAt: bigint('consumed_at', { mode: 'number' }),
+    grantId: text('grant_id'),
+    uid: text(),
+  },
+  (table) => {
+    return [
+      index('consumer_record_grant').on(table.grantId),
+      index('consumer_record_uid').on(table.model, table.uid),
+    ]
+  },
+)
+
+export const consumerAttempt = pgTable(
+  'consumer_attempt',
+  {
+    id: text().primaryKey(),
+    purpose: text().notNull(),
+    peer: text().notNull(),
+    groupId: text('group_id'),
+    attemptedAt: bigint('attempted_at', { mode: 'number' }).notNull(),
+  },
+  (table) => {
+    return [index('consumer_attempt_window').on(table.purpose, table.attemptedAt)]
   },
 )

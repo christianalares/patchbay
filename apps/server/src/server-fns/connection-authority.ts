@@ -41,3 +41,25 @@ export function connectionAuthority(
 
   return ownerAuth.authorize(headers)
 }
+
+export function workspaceConnectionAuthority(
+  context: Register['server']['requestContext'],
+  identity: NonNullable<Register['server']['requestContext']['workspaceServices']>['identity'],
+  scope: ConnectionWorkspace | undefined,
+  mutation = false,
+): ReturnType<
+  NonNullable<
+    Register['server']['requestContext']['workspaceServices']
+  >['identity']['connectionAuthority']
+> {
+  if (!scope) {
+    throw new OperationError('WORKSPACE_UNAVAILABLE', 'Workspace not found.')
+  }
+
+  const { headers } = getRequest()
+  if (mutation) {
+    assertCollaborativeMutation(headers, context.origin)
+  }
+
+  return identity.connectionAuthority(scope.workspaceId, headers, scope.personalId)
+}

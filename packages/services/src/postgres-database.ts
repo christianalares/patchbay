@@ -101,7 +101,13 @@ export async function openPostgresDatabase(connectionString: string) {
     return current.db
   }
 
-  return { db, run, transaction, requireTransaction, ownershipLost: lost.signal, close }
+  const current = () => {
+    const active = scope.getStore()
+
+    return active?.active ? active.db : db
+  }
+
+  return { db, current, run, transaction, requireTransaction, ownershipLost: lost.signal, close }
 }
 
 function postgresUnavailable() {

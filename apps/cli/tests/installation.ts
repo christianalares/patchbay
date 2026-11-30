@@ -167,7 +167,7 @@ export async function createInstallation(defaultEnvironment: Record<string, stri
 
         return exited
       },
-      async ready() {
+      async ready(probe = () => fetch(`${url}/health/ready`)) {
         const [readinessError] = await tryCatch(() => {
           return expect
             .poll(
@@ -176,9 +176,7 @@ export async function createInstallation(defaultEnvironment: Record<string, stri
                   throw new Error('Server process exited before readiness')
                 }
 
-                const [error, response] = await tryCatch(() => {
-                  return fetch(`${url}/health/ready`)
-                })
+                const [error, response] = await tryCatch(probe)
 
                 if (error) {
                   return 0

@@ -204,7 +204,7 @@ export function createCollaborativeAdapter(
   })
   app.post('/api/workspaces', async (c) => {
     const input = await mutationInput(c.req.raw)
-    const workspace = await requireFullIdentity().workspaces.create(input, c.req.raw.headers)
+    const workspace = await identity.workspaces.create(input, c.req.raw.headers)
 
     return c.json(workspace, 201)
   })

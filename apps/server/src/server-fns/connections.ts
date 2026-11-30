@@ -16,13 +16,23 @@ import { OperationError } from '@patchbay/utils'
 import { createServerFn } from '@tanstack/react-start'
 import { getRequest } from '@tanstack/react-start/server'
 import { connectionWorkspaceSchema } from '../lib/connection-workspace'
-import { connectionAuthority, scopedInput } from './connection-authority'
+import {
+  connectionAuthority,
+  scopedInput,
+  workspaceConnectionAuthority,
+} from './connection-authority'
 import { result } from './result'
 
 export const list = createServerFn({ method: 'GET' })
   .validator(connectionWorkspaceSchema.optional())
   .handler(({ context, data }) => {
     return result(async () => {
+      if (context.workspaceServices) {
+        const { identity, connections } = context.workspaceServices
+        const authority = await workspaceConnectionAuthority(context, identity, data)
+
+        return connections.list(authority)
+      }
       const authority = await connectionAuthority(context, data)
 
       return context.requireSqlite().installation.connections.list(authority)
@@ -49,6 +59,12 @@ export const inspect = createServerFn({ method: 'GET' })
   .validator(scopedInput(connectionIdSchema))
   .handler(({ context, data: { scope, input } }) => {
     return result(async () => {
+      if (context.workspaceServices) {
+        const { identity, connections } = context.workspaceServices
+        const authority = await workspaceConnectionAuthority(context, identity, scope)
+
+        return connections.inspect(authority, input.id)
+      }
       const authority = await connectionAuthority(context, scope)
 
       return context.requireSqlite().installation.connections.inspect(authority, input.id)
@@ -88,6 +104,12 @@ export const create = createServerFn({ method: 'POST' })
   .validator(scopedInput(connectionSettingsSchema))
   .handler(({ context, data: { scope, input } }) => {
     return result(async () => {
+      if (context.workspaceServices) {
+        const { identity, connections } = context.workspaceServices
+        const authority = await workspaceConnectionAuthority(context, identity, scope, true)
+
+        return connections.create(authority, input)
+      }
       const authority = await connectionAuthority(context, scope, true)
 
       return context.requireSqlite().installation.connections.create(authority, input)
@@ -97,6 +119,12 @@ export const edit = createServerFn({ method: 'POST' })
   .validator(scopedInput(connectionEditSchema))
   .handler(({ context, data: { scope, input } }) => {
     return result(async () => {
+      if (context.workspaceServices) {
+        const { identity, connections } = context.workspaceServices
+        const authority = await workspaceConnectionAuthority(context, identity, scope, true)
+
+        return connections.edit(authority, input)
+      }
       const authority = await connectionAuthority(context, scope, true)
 
       return context.requireSqlite().installation.connections.edit(authority, input)
@@ -106,6 +134,12 @@ export const probe = createServerFn({ method: 'POST' })
   .validator(scopedInput(connectionIdSchema))
   .handler(({ context, data: { scope, input } }) => {
     return result(async () => {
+      if (context.workspaceServices) {
+        const { identity, connections } = context.workspaceServices
+        const authority = await workspaceConnectionAuthority(context, identity, scope, true)
+
+        return connections.probe(authority, input.id)
+      }
       const authority = await connectionAuthority(context, scope, true)
 
       return context.requireSqlite().installation.connections.probe(authority, input.id)
@@ -115,6 +149,12 @@ export const remove = createServerFn({ method: 'POST' })
   .validator(scopedInput(connectionRemoveSchema))
   .handler(({ context, data: { scope, input } }) => {
     return result(async () => {
+      if (context.workspaceServices) {
+        const { identity, connections } = context.workspaceServices
+        const authority = await workspaceConnectionAuthority(context, identity, scope, true)
+
+        return connections.remove(authority, input.id, input.revision)
+      }
       const authority = await connectionAuthority(context, scope, true)
 
       return context

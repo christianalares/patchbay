@@ -70,12 +70,32 @@ export function workspaceCredentialProvenance(
     throw workspaceConnectionPaused()
   }
 
+  return staticCredentialProvenance(
+    saved,
+    scopeId,
+    generation,
+    provider,
+    member.id,
+    authority.userId,
+    teamControl,
+  )
+}
+
+export function staticCredentialProvenance(
+  saved: Pick<Saved, 'id' | 'endpoint'>,
+  scopeId: string | null,
+  generation: number,
+  provider: WorkspaceCredentialProvenance['provider'],
+  memberId: string,
+  userId: string,
+  teamControl?: StaticCredential['teamControl'],
+): WorkspaceCredentialProvenance {
   const binding = {
     connectionId: saved.id,
     scopeId,
     generation,
-    memberId: member.id,
-    userId: authority.userId,
+    memberId,
+    userId,
     provider,
   }
 

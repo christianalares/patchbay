@@ -1,6 +1,10 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { oauthClientRegistrationSchema } from '@patchbay/contracts'
-import type { CollaborativeAuthentication, Installation } from '@patchbay/services'
+import type {
+  CollaborativeAuthentication,
+  Installation,
+  PostgresInstallation,
+} from '@patchbay/services'
 import { isOperationError, tryCatch } from '@patchbay/utils'
 import { errors } from 'oidc-provider'
 import { z } from 'zod'
@@ -27,30 +31,32 @@ import { personalConsumerInteractions } from './personal-consumer-interactions.j
 
 const object = z.record(z.string(), z.unknown())
 
-export function createConsumerAdapter(
-  installation: Installation,
+export async function createConsumerAdapter(
+  installation: Pick<Installation, 'tools' | 'bots'> | Pick<PostgresInstallation, 'tools'>,
   config: Awaited<ReturnType<typeof readConfiguration>>,
-  ownerAuth: ReturnType<typeof createOwnerAdapter>,
-  protocol?:
+  ownerAuth: Pick<
+    ReturnType<typeof createOwnerAdapter>,
+    'assertRequestHost' | 'assertCanonicalHost' | 'authorizeManagement'
+  >,
+  protocol:
     | { kind: 'group'; service: ConsumerService; cookieSuffix: string }
     | {
         kind: 'personal'
         service: UserClients
         cookieSuffix: string
-        identity: CollaborativeAuthentication | null
+        identity: Pick<CollaborativeAuthentication, 'clientSession' | 'startConsumerSignIn'> | null
       },
 ) {
   const personal = protocol?.kind === 'personal' ? protocol : undefined
-  const groups = protocol?.kind === 'group' ? protocol.service : installation.consumer
-  const service = personal?.service ?? groups
+  const service = protocol.service
   const issuer = `${config.origin}/oauth`
   const resourceOrigin = personal ? (config.humanMcp?.origin ?? config.origin) : config.origin
   const humanResource = `${resourceOrigin}/mcp`
   const browserHostname = new URL(config.origin).hostname.replace(/\.$/, '')
   if (personal) {
     personal.service.configure(issuer, humanResource)
-  } else {
-    groups.configure(issuer)
+  } else if (protocol.kind === 'group') {
+    protocol.service.configure(issuer)
   }
   const development = config.devConsumerOAuth && new URL(config.origin).protocol === 'http:'
   const enabled = config.origin.startsWith('https:') || config.devConsumerOAuth
@@ -65,26 +71,25 @@ export function createConsumerAdapter(
       })
     }
   }
-  const resourceGroup = (resource: unknown) => {
-    return consumerResourceGroup(groups, config.origin, resource)
-  }
-  const profile: ConsumerProtocolProfile = personal
-    ? {
-        kind: 'personal',
-        acceptsResource: (resource) => resource === humanResource,
-        accountAvailable: personal.service.availableAccount,
-      }
-    : {
-        kind: 'group',
-        acceptsResource: (resource) => !!resourceGroup(resource),
-        accountAvailable: (id) => !!groups.groupForAccount(id),
-        groupAccountForResource(resource) {
-          const group = resourceGroup(resource)
+  const profile: ConsumerProtocolProfile =
+    protocol.kind === 'personal'
+      ? {
+          kind: 'personal',
+          acceptsResource: (resource) => resource === humanResource,
+          accountAvailable: protocol.service.availableAccount,
+        }
+      : {
+          kind: 'group',
+          acceptsResource: (resource) =>
+            !!consumerResourceGroup(protocol.service, config.origin, resource),
+          accountAvailable: (id) => !!protocol.service.groupForAccount(id),
+          groupAccountForResource(resource) {
+            const group = consumerResourceGroup(protocol.service, config.origin, resource)
 
-          return group && groups.account(group.id, group.generation)
-        },
-      }
-  const provider = createConsumerProvider(service, config, profile, protocol?.cookieSuffix)
+            return group && protocol.service.account(group.id, group.generation)
+          },
+        }
+  const provider = await createConsumerProvider(service, config, profile, protocol.cookieSuffix)
   // Installed in this order: bounded read, mutation queue, validated profile, provider router.
   provider.use(async (ctx, next) => {
     ctx.set('Cache-Control', 'no-store')
@@ -199,13 +204,13 @@ export function createConsumerAdapter(
         (request) => bodies.get(request),
       ),
     )
-  } else if (!personal) {
+  } else if (protocol.kind === 'group') {
     provider.use(
       consumerInteractions(
         provider,
-        groups,
+        protocol.service,
         config.origin,
-        protocol?.cookieSuffix ?? '',
+        protocol.cookieSuffix ?? '',
         development,
         (request) => bodies.get(request),
         (request) => peers.get(request) ?? 'unknown',
@@ -227,7 +232,7 @@ export function createConsumerAdapter(
     }
 
     if (ctx.method === 'GET' && ctx.path === '/authorize') {
-      service.reserve('authorize', peer)
+      await service.reserve('authorize', peer)
       const params = new URLSearchParams(ctx.querystring)
       const scope = params.get('scope')?.split(' ') ?? []
 
@@ -253,7 +258,7 @@ export function createConsumerAdapter(
       }
     }
     if (ctx.method === 'POST' && ['/token', '/revoke', '/register'].includes(ctx.path)) {
-      service.reserve(
+      await service.reserve(
         ctx.path === '/register' ? 'register' : ctx.path === '/token' ? 'token' : 'revoke',
         peer,
       )

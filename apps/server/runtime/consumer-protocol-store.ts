@@ -8,45 +8,43 @@ const keySchema = z.object({
   keys: z.array(z.record(z.string(), z.unknown())),
   cookies: z.array(z.string()),
 })
-export function consumerProtocolStore(
+export async function consumerProtocolStore(
   service: ConsumerProtocolService,
   issuer: string,
   profile: ConsumerProtocolProfile,
+  onBinding: (id: string, expiry: number | undefined) => void,
 ) {
   const records = service.records
-  const storedKeys = records.get('Keys', issuer)
+  const storedKeys = await records.get('Keys', issuer)
+  async function createKeys() {
+    for (const model of ['Client', 'Grant', 'Session', 'BrowserBundle']) {
+      if ((await records.list(model)).length) {
+        throw new Error(
+          'Consumer protocol keys are missing. Restore the installation state before serving.',
+        )
+      }
+    }
+    const privateKey = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({
+      format: 'jwk',
+    })
+    const value = {
+      keys: [{ ...privateKey, kid: randomBytes(16).toString('hex'), alg: 'RS256', use: 'sig' }],
+      cookies: [randomBytes(32).toString('base64url')],
+    }
+    await records.set('Keys', issuer, value)
 
-  if (
-    !storedKeys &&
-    ['Client', 'Grant', 'Session', 'BrowserBundle'].some((model) => records.list(model).length > 0)
-  ) {
-    throw new Error(
-      'Consumer protocol keys are missing. Restore the installation state before serving.',
-    )
+    return value
+  }
+  const keys = storedKeys ? keySchema.parse(storedKeys) : await createKeys()
+
+  async function binding(id: string) {
+    const current = await service.binding(id)
+    onBinding(id, current?.expiresAt)
+
+    return current
   }
 
-  const keys = storedKeys
-    ? keySchema.parse(storedKeys)
-    : (() => {
-        const privateKey = generateKeyPairSync('rsa', {
-          modulusLength: 2048,
-        }).privateKey.export({ format: 'jwk' })
-        const value = {
-          keys: [
-            {
-              ...privateKey,
-              kid: randomBytes(16).toString('hex'),
-              alg: 'RS256',
-              use: 'sig',
-            },
-          ],
-          cookies: [randomBytes(32).toString('base64url')],
-        }
-        records.set('Keys', issuer, value)
-
-        return value
-      })()
-  function usable(model: string, id: string, value: AdapterPayload | undefined) {
+  async function usable(model: string, id: string, value: AdapterPayload | undefined) {
     if (!value) {
       return undefined
     }
@@ -55,14 +53,14 @@ export function consumerProtocolStore(
       model === 'Interaction' &&
       profile.kind === 'group' &&
       (typeof value.patchbayAccountId !== 'string' ||
-        !profile.accountAvailable(value.patchbayAccountId))
+        !(await profile.accountAvailable(value.patchbayAccountId)))
     ) {
       return undefined
     }
 
     const grantId = model === 'Grant' ? id : value.grantId
 
-    if (grantId && !service.binding(grantId)) {
+    if (grantId && !(await binding(grantId))) {
       return undefined
     }
 
@@ -70,7 +68,7 @@ export function consumerProtocolStore(
       return undefined
     }
 
-    if (value.accountId && !profile.accountAvailable(value.accountId)) {
+    if (value.accountId && !(await profile.accountAvailable(value.accountId))) {
       return undefined
     }
 
@@ -79,10 +77,11 @@ export function consumerProtocolStore(
 
   return {
     keys,
+    binding,
     adapter: (model: string): Adapter => {
       return {
         async upsert(id, payload, expiresIn) {
-          if (model !== 'Grant' && payload.grantId && !service.binding(payload.grantId)) {
+          if (model !== 'Grant' && payload.grantId && !(await binding(payload.grantId))) {
             throw new errors.InvalidGrant('Authorization is no longer available')
           }
 
@@ -91,23 +90,21 @@ export function consumerProtocolStore(
             const accountId = profile.groupAccountForResource(
               params.success ? params.data.resource : undefined,
             )
-            const existing = records.get(model, id)
+            const existing = await records.get(model, id)
 
             if (!accountId || (existing && existing.patchbayAccountId !== accountId)) {
               throw new errors.InvalidGrant('Enrollment is no longer available')
             }
 
-            records.set(model, id, { ...payload, patchbayAccountId: accountId }, expiresIn)
+            await records.set(model, id, { ...payload, patchbayAccountId: accountId }, expiresIn)
           } else if (model === 'Client') {
-            service.pruneRegistrations()
-            const active = service.activeClientIds()
+            await service.pruneRegistrations()
+            const active = await service.activeClientIds()
 
             if (
-              records
-                .list('Client')
-                .filter(
-                  (client) => typeof client.client_id === 'string' && !active.has(client.client_id),
-                ).length >= 1000
+              (await records.list('Client')).filter(
+                (client) => typeof client.client_id === 'string' && !active.has(client.client_id),
+              ).length >= 1000
             ) {
               throw Object.assign(
                 new errors.TemporarilyUnavailable(
@@ -117,24 +114,24 @@ export function consumerProtocolStore(
               )
             }
 
-            records.set(model, id, {
+            await records.set(model, id, {
               ...payload,
               patchbayCreatedAt: Date.now(),
             })
           } else {
-            records.set(model, id, payload, expiresIn)
+            await records.set(model, id, payload, expiresIn)
           }
         },
         async find(id) {
           if (model === 'Client') {
-            service.pruneRegistrations()
+            await service.pruneRegistrations()
           }
-          const value = records.get(model, id)
+          const value = await records.get(model, id)
 
           return usable(model, id, value ? payloadSchema.parse(value) : undefined)
         },
         async findByUid(uid) {
-          const value = records.byUid(model, uid)
+          const value = await records.byUid(model, uid)
 
           return value
             ? usable(model, String(value.jti ?? ''), payloadSchema.parse(value))
@@ -144,17 +141,17 @@ export function consumerProtocolStore(
           return undefined
         },
         async consume(id) {
-          records.consume(model, id)
+          await records.consume(model, id)
         },
         async destroy(id) {
           if (model === 'Grant') {
-            service.revoke(id)
+            await service.revoke(id)
           } else {
-            records.remove(model, id)
+            await records.remove(model, id)
           }
         },
         async revokeByGrantId(id) {
-          service.revoke(id)
+          await service.revoke(id)
         },
       }
     },

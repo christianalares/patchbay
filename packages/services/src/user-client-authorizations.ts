@@ -33,7 +33,7 @@ type WorkspaceAccessDefaults = Pick<SavedAuthorization, 'autoIncludeSharedWorksp
   workspaceId: string
 }
 
-function includedByDefault(authorization: WorkspaceAccessDefaults, workspaceId: string) {
+export function includedByDefault(authorization: WorkspaceAccessDefaults, workspaceId: string) {
   return workspaceId === authorization.workspaceId || authorization.autoIncludeSharedWorkspaces
 }
 
@@ -60,7 +60,7 @@ export function userClientSelectsWorkspace(
   return selection?.enabled ?? includedByDefault(authorization, workspaceId)
 }
 
-function clientAuthorizationUnavailable() {
+export function clientAuthorizationUnavailable() {
   return new OperationError(
     'CLIENT_AUTHORIZATION_UNAVAILABLE',
     'This Client Authorization is unavailable.',

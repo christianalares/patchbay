@@ -3,6 +3,8 @@ import { getRequestListener } from '@hono/node-server'
 import { openPostgresInstallation, storageCapabilityUnavailable } from '@patchbay/services'
 import { createCollaborativeAdapter } from './collaborative-adapter.js'
 import { readCollaborativeConfiguration, type readConfiguration } from './configuration.js'
+import { createConsumerAdapter } from './consumer-adapter.js'
+import { isConsumerIssuerMetadata } from './consumer-resource.js'
 import {
   createDashboardApp,
   limitDashboardBody,
@@ -10,19 +12,16 @@ import {
   protectCollaborativeDashboard,
   publicDashboard,
 } from './dashboard-runtime.js'
+import { createHumanMcpListener } from './human-mcp-listener.js'
 import { reportReady, runListeners } from './listeners.js'
+import { assertCanonicalHost, assertRequestHost } from './request-host.js'
+import { createWorkspaceConnectionAdapter } from './workspace-connection-adapter.js'
 
 export async function startPostgres(
   config: Awaited<ReturnType<typeof readConfiguration>>,
   connectionString: string,
 ) {
-  if (
-    config.humanMcp ||
-    config.publicIngress ||
-    config.devCatalog ||
-    config.devUpstreamOAuth ||
-    config.devConsumerOAuth
-  ) {
+  if (config.publicIngress || config.devCatalog || config.devUpstreamOAuth) {
     throw storageCapabilityUnavailable()
   }
 
@@ -34,9 +33,31 @@ export async function startPostgres(
   )
   try {
     const identity = github ? installation.authenticateCollaborative(github) : null
+    const consumer = await createConsumerAdapter(
+      installation,
+      config,
+      {
+        assertRequestHost,
+        assertCanonicalHost(headers, rawHeaders, origin = config.origin) {
+          assertCanonicalHost(origin, headers, rawHeaders)
+        },
+        async authorizeManagement() {
+          throw storageCapabilityUnavailable()
+        },
+      },
+      { kind: 'personal', service: installation.userClients, identity, cookieSuffix: '_personal' },
+    )
     const dashboard = await loadDashboard(
       {
         identity,
+        ...(identity && {
+          workspaceServices: {
+            identity,
+            connections: installation.connections,
+            memberConnectionGrants: installation.memberConnectionGrants,
+            userClients: installation.userClients,
+          },
+        }),
         installationStatus: installation.getStatus,
         requireSqlite() {
           throw storageCapabilityUnavailable()
@@ -50,9 +71,25 @@ export async function startPostgres(
     let ready = false
     const app = createDashboardApp()
     protectCollaborativeDashboard(app, config.origin)
+    app.use(async (c, next) => {
+      if (identity && (!config.humanMcp || isConsumerIssuerMetadata(c.req.path))) {
+        const request = c.env.incoming
+        const response = await consumer.fetch(
+          c.req.raw,
+          request.rawHeaders,
+          request.socket.remoteAddress,
+          request.url?.split('?')[0],
+        )
+        if (response) {
+          return response
+        }
+      }
+      await next()
+    })
     app.use(limitDashboardBody)
     if (identity) {
       app.route('/', createCollaborativeAdapter(identity, config.origin))
+      app.route('/', createWorkspaceConnectionAdapter(installation, identity, config.origin))
     }
     app.route(
       '/',
@@ -64,8 +101,8 @@ export async function startPostgres(
       if (
         path.startsWith('/_serverFn/') ||
         (c.req.method === 'GET' &&
-          (['/', '/login', '/setup', '/setup/confirm', '/workspaces'].includes(path) ||
-            /^\/workspaces\/[^/]+$/.test(path)))
+          (['/', '/login', '/setup', '/setup/confirm', '/workspaces', '/clients'].includes(path) ||
+            /^\/workspaces\/[^/]+(?:\/connections(?:\/.*)?)?$/.test(path)))
       ) {
         return dashboard(c)
       }
@@ -73,10 +110,26 @@ export async function startPostgres(
       return c.notFound()
     })
 
+    const listener = getRequestListener(app.fetch)
+    const server = createServer((request, response) => {
+      void consumer.node(request, response).then((handled) => {
+        if (!handled) {
+          return listener(request, response)
+        }
+      })
+    })
+    const isReady = () => ready && !installation.ownershipLost.aborted
+    const humanMcp = config.humanMcp && {
+      server: createHumanMcpListener(consumer.fetch, isReady),
+      port: config.humanMcp.port,
+      host: config.host,
+      portOption: '--mcp-port',
+    }
     await runListeners(
       [
+        ...(humanMcp ? [humanMcp] : []),
         {
-          server: createServer(getRequestListener(app.fetch)),
+          server,
           port: config.port,
           host: config.host,
           portOption: '--port',
@@ -91,6 +144,12 @@ export async function startPostgres(
         },
         stop() {
           ready = false
+          installation.work.stop()
+          installation.tools.closeAdmission()
+          installation.connections.stop()
+        },
+        abort() {
+          installation.tools.abortAll()
         },
       },
     )

@@ -2,6 +2,7 @@ import type {
   CollaborativeAuthentication,
   Installation,
   PostgresAuthentication,
+  PostgresInstallation,
 } from '@patchbay/services'
 import type { readConfiguration } from '../runtime/configuration'
 import type { OwnerAdapter } from '../runtime/owner-adapter'
@@ -17,6 +18,12 @@ declare module '@tanstack/react-router' {
           PostgresAuthentication,
           'currentWorkspace' | 'readConfirmation' | 'workspaces'
         > | null
+        workspaceServices?: {
+          identity: Pick<PostgresAuthentication, 'connectionAuthority' | 'clientAuthority'>
+          connections: PostgresInstallation['connections']
+          memberConnectionGrants: PostgresInstallation['memberConnectionGrants']
+          userClients: PostgresInstallation['userClients']
+        }
         requireSqlite: () => {
           installation: Installation
           ownerAuth: OwnerAdapter

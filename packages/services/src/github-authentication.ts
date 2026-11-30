@@ -53,6 +53,7 @@ export function createGitHubAuthentication(
   persistence: IdentityPersistence,
   config: { origin: string; clientId: string; clientSecret: string },
   invitations?: ReturnType<typeof createWorkspaceInvitations>,
+  organizations = !!invitations,
 ) {
   const { origin, clientId, clientSecret } = config
   const secureCookies = new URL(origin).protocol === 'https:'
@@ -155,7 +156,7 @@ export function createGitHubAuthentication(
     trustedOrigins: [origin],
     database: persistence.adapter,
     plugins: [
-      ...(invitations ? [organization({ creatorRole: 'owner' })] : []),
+      ...(organizations ? [organization({ creatorRole: 'owner' })] : []),
       {
         id: 'patchbay-github-identity',
         init(context) {

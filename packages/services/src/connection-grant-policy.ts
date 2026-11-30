@@ -49,6 +49,19 @@ export function resolveConnectionGrantSelections(
       ),
     )
     .all()
+  return grantSelections(args, tools, current)
+}
+
+export function grantSelections(
+  args: typeof connectionGrantPolicySchema._output,
+  tools: ObservedTool[],
+  current?: GrantPolicy,
+) {
+  const selections: GrantPolicy['selections'] = { ...current?.selections }
+  if (args.mode !== 'selected' || args.changes.length === 0) {
+    return selections
+  }
+
   const byId = new Map(tools.map((tool) => [tool.id, tool]))
   for (const change of args.changes) {
     const tool = byId.get(change.toolId)
@@ -154,7 +167,7 @@ export function summarizeGrant(
   }
 }
 
-function policyChanged() {
+export function policyChanged() {
   return new OperationError(
     'TOOL_POLICY_CHANGED',
     'The grant or tool definition changed. Refresh access and review it before trying again.',

@@ -7,11 +7,9 @@ import type { consumerSecrets } from './consumer-secrets.js'
 import { consumerRecord } from './schema.js'
 
 const object = z.record(z.string(), z.unknown())
-export function consumerRecords(
-  db: BetterSQLite3Database,
+export function consumerRecordCodec(
   secrets: ReturnType<typeof consumerSecrets>,
   namespace: () => string,
-  work: Pick<BackupFence, 'assertWritable'>,
 ) {
   const lookup = (model: string, id: string) => secrets.index(`model:${namespace()}:${model}`, id)
   function read(
@@ -28,6 +26,48 @@ export function consumerRecords(
       ...(saved.consumedAt === null ? {} : { consumed: saved.consumedAt }),
     }
   }
+
+  function encode(
+    model: string,
+    key: string,
+    payload: Record<string, unknown>,
+    seconds: number | undefined,
+    consumedAt: number | null,
+  ) {
+    return {
+      id: key,
+      model: `${namespace()}:${model}`,
+      payload: secrets.seal(`model:${namespace()}:${model}`, key, payload),
+      expiresAt: seconds === undefined ? null : Date.now() + seconds * 1000,
+      consumedAt: consumedAt,
+      grantId:
+        typeof payload.grantId === 'string'
+          ? secrets.index(`grant:${namespace()}`, payload.grantId)
+          : null,
+      uid:
+        typeof payload.uid === 'string'
+          ? secrets.index(`uid:${namespace()}:${model}`, payload.uid)
+          : null,
+    }
+  }
+
+  return {
+    lookup,
+    read,
+    encode,
+    model: (model: string) => `${namespace()}:${model}`,
+    uid: (model: string, uid: string) => secrets.index(`uid:${namespace()}:${model}`, uid),
+    grant: (grantId: string) => secrets.index(`grant:${namespace()}`, grantId),
+  }
+}
+
+export function consumerRecords(
+  db: BetterSQLite3Database,
+  secrets: ReturnType<typeof consumerSecrets>,
+  namespace: () => string,
+  work: Pick<BackupFence, 'assertWritable'>,
+) {
+  const { lookup, read, encode } = consumerRecordCodec(secrets, namespace)
 
   return {
     get(model: string, id: string) {
@@ -58,21 +98,7 @@ export function consumerRecords(
       db.delete(consumerRecord).where(lt(consumerRecord.expiresAt, Date.now())).run()
       const key = lookup(model, id)
       const saved = db.select().from(consumerRecord).where(eq(consumerRecord.id, key)).get()
-      const data = {
-        id: key,
-        model: `${namespace()}:${model}`,
-        payload: secrets.seal(`model:${namespace()}:${model}`, key, payload),
-        expiresAt: seconds === undefined ? null : Date.now() + seconds * 1000,
-        consumedAt: saved?.consumedAt ?? null,
-        grantId:
-          typeof payload.grantId === 'string'
-            ? secrets.index(`grant:${namespace()}`, payload.grantId)
-            : null,
-        uid:
-          typeof payload.uid === 'string'
-            ? secrets.index(`uid:${namespace()}:${model}`, payload.uid)
-            : null,
-      }
+      const data = encode(model, key, payload, seconds, saved?.consumedAt ?? null)
       db.insert(consumerRecord)
         .values(data)
         .onConflictDoUpdate({ target: consumerRecord.id, set: data })
@@ -138,17 +164,36 @@ export function pruneClientRegistrations(
   }>,
   activeBinding: (id: string) => boolean,
 ) {
+  for (const id of expiredClientRegistrations(store.list('Client'), references, (reference) =>
+    activeBinding(reference.id),
+  )) {
+    store.remove('Client', id)
+  }
+}
+
+export function expiredClientRegistrations<
+  R extends {
+    clientId: string
+    expiresAt: number
+    revokedAt: number | null
+  },
+>(
+  clients: Record<string, unknown>[],
+  references: readonly R[],
+  activeBinding: (reference: R) => boolean,
+) {
+  const expired: string[] = []
   const active = new Set<string>()
   const ended = new Map<string, number>()
   for (const reference of references) {
-    if (activeBinding(reference.id)) {
+    if (activeBinding(reference)) {
       active.add(reference.clientId)
     } else {
       const endedAt = Math.min(reference.expiresAt, reference.revokedAt ?? reference.expiresAt)
       ended.set(reference.clientId, Math.max(ended.get(reference.clientId) ?? 0, endedAt))
     }
   }
-  for (const client of store.list('Client')) {
+  for (const client of clients) {
     if (typeof client.client_id !== 'string' || typeof client.patchbayCreatedAt !== 'number') {
       throw new OperationError(
         'CONSUMER_STORAGE_UNAVAILABLE',
@@ -158,7 +203,8 @@ export function pruneClientRegistrations(
 
     const unreferencedAt = Math.max(client.patchbayCreatedAt, ended.get(client.client_id) ?? 0)
     if (!active.has(client.client_id) && unreferencedAt + 30 * 86400_000 <= Date.now()) {
-      store.remove('Client', client.client_id)
+      expired.push(client.client_id)
     }
   }
+  return expired
 }

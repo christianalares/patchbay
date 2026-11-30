@@ -90,7 +90,7 @@ async function start() {
     const collaborativeAuth = collaborativeConfig
       ? installation.authenticateCollaborative(collaborativeConfig)
       : null
-    const consumer = createConsumerAdapter(
+    const consumer = await createConsumerAdapter(
       installation,
       config,
       ownerAuth,
@@ -101,14 +101,14 @@ async function start() {
             identity: collaborativeAuth,
             cookieSuffix: '_personal',
           }
-        : undefined,
+        : { kind: 'group', service: installation.consumer, cookieSuffix: '' },
     )
     const publicConsumer = ingress?.kind === 'access-group' ? ingress : undefined
     let startupComplete = false
     const publicServer =
       ingress?.kind === 'bot'
         ? createPublicBot(installation, ingress, () => startupComplete)
-        : createPublicConsumer(installation, config)
+        : await createPublicConsumer(installation, config)
     const humanMcpListener = config.humanMcp && {
       server: createHumanMcpListener(consumer.fetch, () => startupComplete),
       port: config.humanMcp.port,

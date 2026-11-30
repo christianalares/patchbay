@@ -8,6 +8,13 @@
       "when": 1796041336852,
       "tag": "0000_collaborative-installation",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796042979576,
+      "tag": "0001_light_loa",
+      "breakpoints": true
     }
   ]
 }
