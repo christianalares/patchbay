@@ -55,6 +55,6 @@ The native backend manages the same foreground server used by other packaging. C
 
 Validate server environment/configuration at a defined startup boundary, then pass typed configuration to shared code. Avoid scattered raw environment reads and prevent browser imports of server-only configuration, credentials, database access, and service implementations. Browser-safe contracts may be shared separately.
 
-SQLite through Drizzle is installation-owned durable storage. Keep database files and required key material in the configured data directory, including when packaged for containers. Target one active application instance per installation; a local database file is not a shared multi-replica service.
+Use Drizzle for the selected backend. SQLite keeps database files in the installation data directory. Opt-in PostgreSQL uses a dedicated database and keeps the installation key and publication in the durable data directory. Run one active application instance per installation. See the [installation contract](../design/installation-contract.md#durable-storage-and-migrations).
 
 Local, tailnet, and public hosting use ordinary configurable listen/origin settings. Do not hardwire Tailscale or a cloud provider into the domain model. The [Owner request-origin rules](../design/owner-access-contract.md#origin-proxy-and-browser-request-boundaries) distinguish host-independent dashboard access and browser-bound upstream callbacks from the advertised consumer OAuth identity.

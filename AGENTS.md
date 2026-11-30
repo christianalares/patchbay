@@ -20,7 +20,7 @@ Keep a single authoritative rule in the appropriate guide and link to it from ot
 - Use pnpm workspaces with Turborepo for the server, CLI, and shared libraries. Workspace packages share one domain glossary; package boundaries do not imply additional deployed services. See [ADR 0011](docs/adr/0011-pnpm-workspaces-and-turborepo.md).
 - Keep shared validation and permission enforcement behind every entry point. Access Group changes apply live, and each Client Authorization belongs to one group.
 - Keep administrator access separate from consumer enrollment. Consumer accounts and personal dashboards are future work.
-- Use SQLite through Drizzle with a durable installation data directory. Do not introduce an external database requirement or multiple independent replicas by copying another project's topology.
+- Storage changes follow the [installation contract](docs/design/installation-contract.md#durable-storage-and-migrations) for backend selection, local key custody, and exclusive installation ownership.
 
 ## Working in this repository
 

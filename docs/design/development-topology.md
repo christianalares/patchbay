@@ -22,7 +22,9 @@ verifies root startup, shutdown, and restart through an isolated installation.
 Development binds to loopback by default and supports explicit advertised
 HTTPS origins for an operator-configured reverse proxy. Each run has one
 canonical MCP resource URL. The isolated SQLite development installation
-starts before GitHub OAuth configuration and Installation Operator setup.
+starts before GitHub OAuth configuration and Installation Operator setup. Root
+`pnpm dev` selects SQLite even when the parent environment configures
+`PATCHBAY_DATABASE_URL` for foreground serving.
 Follow [ADR 0033](../adr/0033-use-a-dedicated-hosted-mcp-origin.md) for the OAuth
 split and [the collaborative contract](collaborative-pilot-contract.md#human-mcp-client-callbacks)
 for callback hostname restrictions.

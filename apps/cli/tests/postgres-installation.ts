@@ -1,13 +1,44 @@
 import { execFile } from 'node:child_process'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
-import { availableLoopbackPort, installationEnvironment } from './installation.js'
+import {
+  availableLoopbackPort,
+  installationCliPath,
+  installationEnvironment,
+} from './installation.js'
 
 const run = promisify(execFile)
 
 export const postgresBin = process.env.PATCHBAY_TEST_POSTGRES_BIN
+
+export async function interruptPostgresIdentityInsert(directory: string) {
+  const preload = join(directory, 'interrupt-postgres-identity.mjs')
+  const reached = join(directory, 'postgres-identity-insert-reached')
+  const server = join(dirname(installationCliPath), '../../server/dist/runtime/start.js')
+  const services = createRequire(server).resolve('@patchbay/services')
+  await writeFile(
+    preload,
+    `import { writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+const { Client } = createRequire(${JSON.stringify(services)})('pg')
+const query = Client.prototype.query
+Client.prototype.query = function (statement, ...args) {
+  if (statement?.text?.startsWith('insert into "installation"')) {
+    writeFileSync(${JSON.stringify(reached)}, 'interrupted')
+    process.kill(process.pid, 'SIGKILL')
+    return
+  }
+  return query.call(this, statement, ...args)
+}
+`,
+  )
+
+  return { nodeOptions: `--import ${pathToFileURL(preload).href}`, reached }
+}
 
 export async function createPostgresDatabase() {
   if (!postgresBin) {

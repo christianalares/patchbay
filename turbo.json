@@ -13,7 +13,6 @@
       "passThroughEnv": [
         "NODE_OPTIONS",
         "PATCHBAY_DEV_DATA_DIR",
-        "PATCHBAY_DATABASE_URL",
         "PATCHBAY_HOST",
         "PATCHBAY_PORT",
         "PATCHBAY_ORIGIN",

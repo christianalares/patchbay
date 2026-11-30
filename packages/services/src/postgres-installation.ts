@@ -4,9 +4,8 @@ import { fileURLToPath } from 'node:url'
 import { installationStatusSchema } from '@patchbay/contracts'
 import { OperationError, tryCatch } from '@patchbay/utils'
 import { eq, sql } from 'drizzle-orm'
-import { readMigrationFiles } from 'drizzle-orm/migrator'
+import { type MigrationMeta, readMigrationFiles } from 'drizzle-orm/migrator'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
-import { migrate } from 'drizzle-orm/node-postgres/migrator'
 import { keyVerifier, readInstallationKey, verifyInstallationKey } from './installation-key.js'
 import { acquireInstallationLock } from './installation-lock.js'
 import {
@@ -71,12 +70,12 @@ export async function openPostgresInstallation(
         )
       },
       async getStatus() {
+        const operator = await operatorSetup.currentOperator()
+
         return {
           ...status,
           mode: 'collaborative' as const,
-          setup: (await operatorSetup.currentOperator())
-            ? ('complete' as const)
-            : ('required' as const),
+          setup: operator ? ('complete' as const) : ('required' as const),
         }
       },
       async recordOrigin(origin: string) {
@@ -133,8 +132,10 @@ async function initialize(db: NodePgDatabase, dataDir: string, mode: 'initialize
   }
 
   const [error] = await tryCatch(async () => {
+    const migrations = readMigrationFiles({ migrationsFolder })
+    let applied = 0
     if (state.installed) {
-      await verifyPostgresMigrations(db)
+      applied = await verifyPostgresMigrations(db, migrations)
       const [saved] = await db.select().from(installation)
       verifyInstallationKey(key, saved?.installationId ?? '', saved?.keyVerifier ?? null)
       verifyPublicationIdentity(publication, saved)
@@ -142,9 +143,29 @@ async function initialize(db: NodePgDatabase, dataDir: string, mode: 'initialize
       if (!collaborative || saved?.authorityEpoch !== publication.authorityEpoch) {
         throw incompatibleState()
       }
+    } else {
+      await db.execute(sql`CREATE SCHEMA IF NOT EXISTS drizzle`)
+      await db.execute(sql`
+        CREATE TABLE drizzle.__drizzle_migrations (
+          id serial PRIMARY KEY,
+          hash text NOT NULL,
+          created_at bigint NOT NULL
+        )
+      `)
     }
 
-    await migrate(db, { migrationsFolder })
+    // The driver migrator opens its own transaction on the session. Execute the
+    // journal here so DDL, history, and the initial installation commit together.
+    for (const migration of migrations.slice(applied)) {
+      for (const statement of migration.sql) {
+        await db.execute(sql.raw(statement))
+      }
+      await db.execute(sql`
+        INSERT INTO drizzle.__drizzle_migrations (hash, created_at)
+        VALUES (${migration.hash}, ${migration.folderMillis})
+      `)
+    }
+
     if (!state.installed) {
       await db.insert(installation).values({
         installationId: publication.installationId,
@@ -170,8 +191,7 @@ async function initialize(db: NodePgDatabase, dataDir: string, mode: 'initialize
   return { key, status, publication }
 }
 
-async function verifyPostgresMigrations(db: NodePgDatabase) {
-  const supported = readMigrationFiles({ migrationsFolder })
+async function verifyPostgresMigrations(db: NodePgDatabase, supported: readonly MigrationMeta[]) {
   const { rows } = await db.execute<{ hash: string; created_at: string }>(
     sql`SELECT hash, created_at FROM drizzle.__drizzle_migrations ORDER BY created_at`,
   )
@@ -190,4 +210,6 @@ async function verifyPostgresMigrations(db: NodePgDatabase) {
   ) {
     throw incompatibleState()
   }
+
+  return rows.length
 }

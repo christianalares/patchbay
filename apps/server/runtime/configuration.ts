@@ -32,7 +32,7 @@ export function readDevelopmentConfiguration(args: string[], env: NodeJS.Process
       ...(loopbackHttp ? ['--dev-consumer-oauth'] : []),
       ...args,
     ],
-    env,
+    { ...env, PATCHBAY_DATABASE_URL: undefined },
   )
 }
 

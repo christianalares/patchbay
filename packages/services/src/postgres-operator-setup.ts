@@ -48,7 +48,12 @@ export function createPostgresOperatorSetup(storage: PostgresDatabase, installat
 
   async function validContinuation(db: NodePgDatabase, browser: string | undefined, id: string) {
     const browserDigest = proofs.browserDigest(browser)
-    if (!browserDigest || (await currentOperator(db))) {
+    if (!browserDigest) {
+      return null
+    }
+
+    const current = await currentOperator(db)
+    if (current) {
       return null
     }
 
@@ -87,15 +92,13 @@ export function createPostgresOperatorSetup(storage: PostgresDatabase, installat
       )
       .where(and(eq(collaborativeSession.id, sessionId), eq(collaborativeSession.userId, userId)))
 
-    if (
-      !session?.continuationId ||
-      session.expiresAt.getTime() <= Date.now() ||
-      !(await validContinuation(db, browser, session.continuationId))
-    ) {
+    if (!session?.continuationId || session.expiresAt.getTime() <= Date.now()) {
       return null
     }
 
-    return session.githubAccountId
+    const continuation = await validContinuation(db, browser, session.continuationId)
+
+    return continuation ? session.githubAccountId : null
   }
 
   return {
@@ -123,7 +126,8 @@ export function createPostgresOperatorSetup(storage: PostgresDatabase, installat
     },
     async issue(purpose, deliver) {
       requireSetup(purpose)
-      requireOperatorState(purpose, await storage.run(currentOperator))
+      const current = await storage.run(currentOperator)
+      requireOperatorState(purpose, current)
       const proof = await proofs.issue(purpose, 0, deliver)
       await storage.transaction(async (db) => {
         await db.delete(operatorSetupContinuation)
@@ -138,9 +142,11 @@ export function createPostgresOperatorSetup(storage: PostgresDatabase, installat
     async begin(purpose, input, peer) {
       requireSetup(purpose)
       const continuation = await storage.transaction(async (db) => {
-        requireOperatorState(purpose, await currentOperator(db))
+        const current = await currentOperator(db)
+        requireOperatorState(purpose, current)
         await reserveAttempt(db, peer)
-        const result = proofs.continuation(purpose, input, await activeProof(db, 0))
+        const proof = await activeProof(db, 0)
+        const result = proofs.continuation(purpose, input, proof)
         if (result) {
           await db.insert(operatorSetupContinuation).values(result.record)
         }
@@ -159,7 +165,8 @@ export function createPostgresOperatorSetup(storage: PostgresDatabase, installat
       requireSetup(purpose)
       const requested = readOperatorConfirmation(input)
       await storage.transaction(async (db) => {
-        const current = requireOperatorState(purpose, await currentOperator(db))
+        const current = await currentOperator(db)
+        requireOperatorState(purpose, current)
         const account = await pendingAccount(db, browser, sessionId, userId)
         const binding = confirmOperatorBinding(purpose, requested, account, userId, current)
         await db.insert(installationOperator).values(binding)

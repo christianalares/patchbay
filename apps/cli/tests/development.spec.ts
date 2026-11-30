@@ -122,6 +122,7 @@ test('root dev starts and restarts all three entry points before GitHub setup', 
     PATCHBAY_PORT: String(dashboardPort),
     PATCHBAY_MCP_PORT: String(mcpPort),
     PATCHBAY_DATA_DIR: join(installation.directory, 'unused-installation'),
+    PATCHBAY_DATABASE_URL: 'postgresql://unused@127.0.0.1:1/unused',
   }
   let installationId: string | undefined
 
@@ -140,6 +141,7 @@ test('root dev starts and restarts all three entry points before GitHub setup', 
       expect(current).toMatchObject({ mode: 'collaborative', setup: 'required' })
       installationId ??= current.installationId
       expect(current.installationId).toBe(installationId)
+      await access(join(installation.dataDir, 'patchbay.sqlite'))
       const discovery = await fetch(metadata)
       expect(await discovery.json()).toMatchObject({
         resource: `${resourceOrigin}/mcp`,

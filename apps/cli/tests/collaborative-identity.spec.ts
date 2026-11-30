@@ -1,11 +1,19 @@
 import { readFile, rename, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { githubAuthorizationSchema, workspaceIdSchema } from '@patchbay/contracts'
+import {
+  githubAuthorizationSchema,
+  installationStatusSchema,
+  workspaceIdSchema,
+} from '@patchbay/contracts'
 import type { APIRequestContext, Browser, BrowserContext, Page } from '@playwright/test'
 import { friend, githubFixture, operator } from './github-fixture.js'
 import { httpRequest } from './http.js'
 import { createInstallation, expect, test } from './installation.js'
-import { createPostgresDatabase, postgresBin } from './postgres-installation.js'
+import {
+  createPostgresDatabase,
+  interruptPostgresIdentityInsert,
+  postgresBin,
+} from './postgres-installation.js'
 
 type Installation = Awaited<ReturnType<typeof createInstallation>>
 
@@ -820,6 +828,51 @@ postgresTest.describe('PostgreSQL collaborative installation', () => {
     'Set PATCHBAY_TEST_POSTGRES_BIN to run against disposable PostgreSQL.',
   )
   postgresTest.describe.configure({ timeout: 60_000 })
+
+  postgresTest(
+    'interruption after migration SQL recovers the same installation identity',
+    async ({ installation }) => {
+      const fault = await interruptPostgresIdentityInsert(installation.directory)
+      const github = await githubFixture(installation.url)
+      try {
+        const args = serveArguments(installation)
+        const interrupted = await installation
+          .launch(args, false, undefined, {
+            ...github.environment,
+            NODE_OPTIONS: `${github.environment.NODE_OPTIONS ?? ''} ${fault.nodeOptions}`,
+          })
+          .result()
+        expect(interrupted.code).toBe(1)
+        expect(await readFile(fault.reached, 'utf8')).toBe('interrupted')
+        const publicationPath = join(installation.dataDir, 'installation-state.json')
+        const initializingText = await readFile(publicationPath, 'utf8')
+        const initializing: unknown = JSON.parse(initializingText)
+        expect(initializing).toMatchObject({ phase: 'initializing', storage: 'postgresql' })
+        const identity = installationStatusSchema
+          .pick({ installationId: true, createdAt: true })
+          .parse(initializing)
+
+        const recovered = installation.launch(args, false, undefined, github.environment)
+        await recovered.ready()
+        const status = await installation.status()
+        expect(status).toMatchObject({
+          ...identity,
+          setup: 'required',
+        })
+        const publishedText = await readFile(publicationPath, 'utf8')
+        expect(JSON.parse(publishedText)).toMatchObject({
+          phase: 'published',
+        })
+        await recovered.stop()
+
+        const restarted = installation.launch(args, false, undefined, github.environment)
+        await restarted.ready()
+        expect(await installation.status()).toEqual(status)
+      } finally {
+        await github.close()
+      }
+    },
+  )
 
   postgresTest(
     'private CLI proof links GitHub and retains the Personal Workspace after restart',

@@ -215,7 +215,8 @@ export function createGitHubAuthentication(
             const invitation = requestFlow?.invitationMatch
             let valid: boolean
             if (continuation) {
-              valid = (await callbackSetup(requestFlow?.browser, continuation)) !== null
+              const checked = await callbackSetup(requestFlow?.browser, continuation)
+              valid = checked !== null
             } else if (invitation) {
               valid = invitations?.allowsRegistration(invitation) === true
             } else {
@@ -250,13 +251,16 @@ export function createGitHubAuthentication(
         create: {
           before: async () => {
             const requestFlow = flow.getStore()
-            const continuation = requestFlow?.callbackContinuation
-
-            if (
-              !requestFlow ||
-              (continuation && !(await callbackSetup(requestFlow.browser, continuation)))
-            ) {
+            if (!requestFlow) {
               return false
+            }
+
+            const continuation = requestFlow.callbackContinuation
+            if (continuation) {
+              const checked = await callbackSetup(requestFlow.browser, continuation)
+              if (!checked) {
+                return false
+              }
             }
 
             return { data: { setupContinuationId: continuation ?? null } }
@@ -306,12 +310,13 @@ export function createGitHubAuthentication(
       return null
     }
 
+    const operator = await persistence.serialize(setup.currentOperator)
+
     return personalWorkspaceSchema.parse({
       id: personal.id,
       email: proof.user.email,
       githubLogin: proof.user.name,
-      installationOperator:
-        (await persistence.serialize(setup.currentOperator))?.userId === proof.user.id,
+      installationOperator: operator?.userId === proof.user.id,
     })
   }
 
@@ -354,7 +359,8 @@ export function createGitHubAuthentication(
           throw new OperationError('UNAUTHORIZED', 'Sign in with GitHub to continue.')
         }
 
-        if ((await setup.currentOperator())?.userId !== proof.user.id) {
+        const operator = await setup.currentOperator()
+        if (operator?.userId !== proof.user.id) {
           throw new OperationError(
             'FORBIDDEN',
             'Only the Installation Operator can change public signup.',
