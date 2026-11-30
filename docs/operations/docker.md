@@ -24,7 +24,7 @@ PATCHBAY_ORIGIN=https://app.example.com
 PATCHBAY_MCP_ORIGIN=https://mcp.example.com
 ```
 
-Choose a stable Compose project name. The two host listeners publish on `127.0.0.1` only. The defaults are port 7331 for the dashboard and 4000 for human MCP, overridable with `PATCHBAY_PUBLISH_PORT` and `PATCHBAY_MCP_PUBLISH_PORT`. The image listens on ports 7331 and 4000 inside the container. PostgreSQL listens on the private storage network and publishes no host port. Compose waits for PostgreSQL's TCP listener. The image checks `/health/ready` against its internal dashboard socket with the canonical advertised Host.
+Choose a stable Compose project name. The two host listeners publish on `127.0.0.1` only. The defaults are port 7331 for the dashboard and 4000 for human MCP, overridable with `PATCHBAY_PUBLISH_PORT` and `PATCHBAY_MCP_PUBLISH_PORT`. The image listens on ports 7331 and 4000 inside the container. PostgreSQL listens on the private storage network and publishes no host port. Compose waits for PostgreSQL's TCP listener and probes `/health/ready` on the internal dashboard socket with the canonical advertised Host.
 
 Use your HTTPS proxy to forward the dashboard origin to `http://127.0.0.1:7331` and the MCP origin to `http://127.0.0.1:4000`, substituting your chosen host ports. Preserve the original `Host` including a non-default port, `Origin`, cookies and authorization headers. Set `X-Forwarded-Proto: https` and keep MCP event streams unbuffered. The dashboard origin serves the browser sign-in, consent and OAuth issuer. Clients use `https://mcp.example.com/mcp` and discover the dashboard issuer from protected resource metadata.
 
@@ -41,12 +41,11 @@ A fresh server can become ready and show `/setup` before GitHub is configured. C
 
 ```sh
 docker compose stop patchbay
-docker compose run --rm --no-deps patchbay operator setup \
+docker compose run --no-deps --name patchbay-setup-proof patchbay operator setup \
   --data-dir /var/lib/patchbay --output /var/lib/patchbay/setup-code
-(umask 077
- set -C
- docker compose run --rm --no-deps -T --entrypoint cat patchbay \
-   /var/lib/patchbay/setup-code > "$HOME/patchbay-setup-code")
+proof_dir=$(mktemp -d)
+docker cp patchbay-setup-proof:/var/lib/patchbay/setup-code "$proof_dir/setup-code"
+docker rm patchbay-setup-proof
 docker compose up --detach --no-build --wait
 ```
 
@@ -131,7 +130,7 @@ Supply these application settings through your platform's private configuration:
 | `PATCHBAY_DATA_DIR` | Durable private application directory, by default `/var/lib/patchbay` |
 | `PATCHBAY_GITHUB_CLIENT_ID`, `PATCHBAY_GITHUB_CLIENT_SECRET` | The GitHub OAuth App for the dashboard origin |
 
-Pair the private application volume with that database and use the same proxy rules as Compose. With a local container supervisor, select the same release tag and pass the settings via a private env file:
+Pair the private application volume with that database and use the same proxy rules as Compose. Configure the supervisor's readiness probe to connect to the internal dashboard port and send the advertised dashboard Host. When using the environment settings above, the image includes `node /opt/patchbay/healthcheck.mjs` for that probe. If supplying listener or origin CLI flags, configure the probe for the same effective values. With a local container supervisor, select the same release tag and pass the settings via a private env file:
 
 ```sh
 docker volume create patchbay-installation
@@ -146,7 +145,15 @@ Use the same image, database network/configuration and volume for stopped one-sh
 
 ## SQLite compatibility
 
-The image still runs existing SQLite installations without a database URL. Keep the entire original directory on its existing volume and use the previous SQLite configuration and [Owner and backup commands](../../README.md#encrypted-installation-export). The PostgreSQL Compose configuration requires a matched PostgreSQL database and directory. Follow the tested migration procedure for the cutover tracked in [#93](https://github.com/christianalares/patchbay/issues/93).
+The image still runs existing SQLite installations without a database URL. Keep the entire original directory on its existing volume and use the [Owner and backup commands](../../README.md#encrypted-installation-export). To stay on SQLite with an existing Compose project, use its original Compose file and project name with the new image tag. If you need the original file, retrieve the SQLite Compose configuration from the integration baseline:
+
+```sh
+git show 5978f1df228d091d5180d42490790ad7220a5b1f:compose.yaml > /path/to/private/sqlite-compose.yaml
+docker compose --project-name EXISTING_PROJECT --env-file /path/to/private/sqlite.env \
+  -f /path/to/private/sqlite-compose.yaml up --detach --no-build --wait
+```
+
+Keep the original origin and listener settings in `sqlite.env` and set `PATCHBAY_IMAGE` to the new loaded image. To move the installation to PostgreSQL, follow the cutover tracked in [#93](https://github.com/christianalares/patchbay/issues/93).
 
 ## Verify a built image locally
 
@@ -156,4 +163,4 @@ With the pinned workspace dependencies and Playwright Chromium installed, run `p
 node scripts/verify-docker-image.mjs patchbay:0.1.0 linux/arm64 /tmp/new-patchbay-evidence
 ```
 
-The driver records source hashes, image identity, native Linux Node and SQLite execution, and the public tests for Compose restart/replacement and stopped recovery, the same image on an independently managed disposable PostgreSQL service, and retained SQLite compatibility. Select `linux/amd64` for the native x64 image. The repository's pinned Docker workflow also runs the journeys on a native Ubuntu x64 runner when dispatched, without publishing a container image.
+The driver records source hashes, image identity, native Linux Node and SQLite execution, and the public tests for Compose restart/replacement and stopped recovery, the same image on an independently managed disposable PostgreSQL service, and SQLite compatibility. Set `PATCHBAY_DOCKER_SQLITE_BASE_IMAGE` to a loaded earlier SQLite image of the selected platform to seed the SQLite journey before upgrading it to the release under verification. Select `linux/amd64` for the native x64 image. The repository's pinned Docker workflow also runs the journeys on a native Ubuntu x64 runner when dispatched, without publishing a container image.

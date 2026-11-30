@@ -2,7 +2,11 @@ import { createServer } from 'node:http'
 import { getRequestListener } from '@hono/node-server'
 import { openPostgresInstallation, storageCapabilityUnavailable } from '@patchbay/services'
 import { createCollaborativeAdapter } from './collaborative-adapter.js'
-import { readCollaborativeConfiguration, type readConfiguration } from './configuration.js'
+import {
+  githubConfigurationRequired,
+  readCollaborativeConfiguration,
+  type readConfiguration,
+} from './configuration.js'
 import { createConsumerAdapter } from './consumer-adapter.js'
 import { isConsumerIssuerMetadata } from './consumer-resource.js'
 import {
@@ -31,10 +35,15 @@ export async function startPostgres(
     connectionString,
     'initialize',
   )
+
   try {
-    if (!github && (await installation.getStatus()).setup !== 'required') {
-      readCollaborativeConfiguration(config, process.env)
+    if (!github) {
+      const status = await installation.getStatus()
+      if (status.setup !== 'required') {
+        throw githubConfigurationRequired()
+      }
     }
+
     const identity = github ? installation.authenticateCollaborative(github) : null
     const mcpEnabled = config.origin.startsWith('https:') || config.devConsumerOAuth
     const consumer = await createConsumerAdapter(

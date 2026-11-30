@@ -142,6 +142,7 @@ export function githubServer(origin: string) {
 
     response.writeHead(404).end('{}')
   })
+
   return {
     server,
     select(account: GitHubPerson) {

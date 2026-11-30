@@ -121,6 +121,7 @@ const developmentTest = test.extend<{
   database: async ({ backend }, use) => {
     test.skip(backend === 'PostgreSQL' && !postgresBin, 'Set PATCHBAY_TEST_POSTGRES_BIN.')
     const database = backend === 'PostgreSQL' ? await createPostgresDatabase() : undefined
+
     try {
       await use(database)
     } finally {
@@ -174,6 +175,7 @@ async function verifyDevelopmentStartup({
       expect(current).toMatchObject({ mode: 'collaborative', setup: 'required' })
       installationId ??= current.installationId
       expect(current.installationId).toBe(installationId)
+
       const sqlite = access(join(installation.dataDir, 'patchbay.sqlite'))
       if (database) {
         await expect(sqlite).rejects.toMatchObject({ code: 'ENOENT' })
@@ -198,8 +200,10 @@ async function verifyDevelopmentStartup({
       } else {
         await sqlite
       }
+
       const discovery = await fetch(metadata)
-      expect(await discovery.json()).toMatchObject({
+      const protectedResource = await discovery.json()
+      expect(protectedResource).toMatchObject({
         resource: `${resourceOrigin}/mcp`,
         authorization_servers: [`${dashboard}/oauth`],
       })
@@ -546,13 +550,15 @@ for (const backend of ['SQLite', 'PostgreSQL'] as const) {
     developmentTest.use({ backend })
     developmentTest(
       'root dev starts and restarts all three entry points before GitHub setup',
-      async ({ installation, page, database }) =>
-        verifyDevelopmentStartup({ installation, page, database }),
+      async ({ installation, page, database }) => {
+        return verifyDevelopmentStartup({ installation, page, database })
+      },
     )
     developmentTest(
       'split HTTPS human MCP uses dashboard sign-in, exact resource and live authorization',
-      async ({ installation, browser, database }) =>
-        verifySplitHttpsDevelopment({ installation, browser, database }),
+      async ({ installation, browser, database }) => {
+        return verifySplitHttpsDevelopment({ installation, browser, database })
+      },
     )
   })
 }

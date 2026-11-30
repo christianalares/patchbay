@@ -22,7 +22,5 @@ USER node
 WORKDIR /opt/patchbay
 VOLUME ["/var/lib/patchbay"]
 EXPOSE 7331 4000
-HEALTHCHECK --interval=5s --timeout=3s --start-period=30s \
-  CMD ["node", "/opt/patchbay/healthcheck.mjs"]
 ENTRYPOINT ["/opt/patchbay/bin/patchbay"]
 CMD ["serve"]

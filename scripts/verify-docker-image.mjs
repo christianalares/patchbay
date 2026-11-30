@@ -23,6 +23,8 @@ const receipt = {
   startedAt: new Date().toISOString(),
 }
 const started = performance.now()
+// biome-ignore lint/suspicious/noUndeclaredEnvVars: this driver runs directly outside Turborepo.
+const sqliteSeedImage = process.env.PATCHBAY_DOCKER_SQLITE_BASE_IMAGE
 
 async function command(program, args, timeout = 60_000) {
   return execute(program, args, {
@@ -72,6 +74,17 @@ async function verify() {
 
   if (info.Os !== 'linux' || info.Architecture !== target.split('/')[1]) {
     throw new Error('The loaded image does not match the selected target.')
+  }
+
+  if (sqliteSeedImage) {
+    const seed = await command('docker', [
+      'image',
+      'inspect',
+      '--format',
+      '{{.Id}}',
+      sqliteSeedImage,
+    ])
+    receipt.sqliteSeedImage = { tag: sqliteSeedImage, id: seed.stdout.trim() }
   }
 
   const nativeProgram = `
@@ -152,6 +165,21 @@ try {
 
   const finalImage = await command('docker', ['image', 'inspect', '--format', '{{.Id}}', image])
   receipt.endImageId = finalImage.stdout.trim()
+  if (sqliteSeedImage && receipt.sqliteSeedImage) {
+    const finalSeed = await command('docker', [
+      'image',
+      'inspect',
+      '--format',
+      '{{.Id}}',
+      sqliteSeedImage,
+    ])
+    receipt.sqliteSeedImage.endId = finalSeed.stdout.trim()
+    if (receipt.sqliteSeedImage.id !== receipt.sqliteSeedImage.endId) {
+      receipt.exit = 1
+      process.exitCode = 1
+    }
+  }
+
   if (
     receipt.endHead !== receipt.sourceHead ||
     receipt.changedInputs.length > 0 ||

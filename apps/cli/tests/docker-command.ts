@@ -14,6 +14,16 @@ export function command(program: string, args: string[], input?: string, env = p
         }
       },
     )
+
     child.stdin?.end(input)
   })
+}
+
+export async function dockerOutput(
+  args: string[],
+  { input, env }: { input?: string; env?: NodeJS.ProcessEnv } = {},
+) {
+  const result = await command('docker', args, input, env)
+
+  return result.stdout
 }

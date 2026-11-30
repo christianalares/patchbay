@@ -59,10 +59,7 @@ export function readCollaborativeConfiguration(
   }
 
   if (!clientId || !clientSecret || !/^\S+$/.test(clientId) || !/^\S+$/.test(clientSecret)) {
-    throw new OperationError(
-      'CONFIG_INVALID',
-      'A collaborative installation requires PATCHBAY_GITHUB_CLIENT_ID and PATCHBAY_GITHUB_CLIENT_SECRET together.',
-    )
+    throw githubConfigurationRequired()
   }
 
   const origin = new URL(config.origin)
@@ -75,4 +72,11 @@ export function readCollaborativeConfiguration(
   }
 
   return { origin: origin.origin, clientId, clientSecret }
+}
+
+export function githubConfigurationRequired() {
+  return new OperationError(
+    'CONFIG_INVALID',
+    'A collaborative installation requires PATCHBAY_GITHUB_CLIENT_ID and PATCHBAY_GITHUB_CLIENT_SECRET together.',
+  )
 }

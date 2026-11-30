@@ -1,6 +1,7 @@
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
-import { restoreReportSchema } from '@patchbay/contracts'
+import { connectionIdSchema, restoreReportSchema } from '@patchbay/contracts'
 import { expect, test } from '@playwright/test'
+import { z } from 'zod'
 import { controlledClient } from './consumer-client.js'
 import { dataDir, restoredDataDir, withDockerRelease } from './docker-postgres-installation.js'
 import { operator } from './github-fixture.js'
@@ -14,6 +15,10 @@ import { restoreBackupSecret } from './restore-fixture.js'
 
 const image = process.env.PATCHBAY_DOCKER_IMAGE ?? ''
 const platform = process.env.PATCHBAY_DOCKER_PLATFORM ?? ''
+const tokensSchema = z.object({ access_token: z.string().min(1), refresh_token: z.string().min(1) })
+const workspaceReviewSchema = z.object({
+  acknowledgmentDigest: z.string().regex(/^sha256:[a-f0-9]{64}$/),
+})
 
 for (const mode of ['compose', 'external'] as const) {
   test(`PostgreSQL release serves the dashboard and protected MCP with ${mode} storage`, async ({
@@ -22,7 +27,7 @@ for (const mode of ['compose', 'external'] as const) {
     test.skip(!image || !platform, 'Select a built image and target platform explicitly')
     test.setTimeout(240_000)
 
-    await withDockerRelease(mode, image, platform, async (release) => {
+    await withDockerRelease({ mode, image, platform }, async (release) => {
       const { dashboard, mcp } = release
       const resource = `${mcp.origin}/mcp`
       const headers = {
@@ -34,6 +39,7 @@ for (const mode of ['compose', 'external'] as const) {
       const client = new Client({ name: 'Packaged MCP fixture', version: '1' })
       const freshClient = new Client({ name: 'Recovered packaged MCP fixture', version: '1' })
       const registrations: Array<Awaited<ReturnType<typeof controlledClient>>> = []
+
       try {
         await release.github.intercept(context)
         const page = await context.newPage()
@@ -45,7 +51,7 @@ for (const mode of ['compose', 'external'] as const) {
           await expect(page.getByRole('heading', { name: 'Personal Workspace' })).toBeVisible()
         }
 
-        const original =
+        const initialStatus =
           await test.step('Start before GitHub and claim using the stopped image CLI', async () => {
             await release.start({ githubEnabled: false })
             await page.goto(`${dashboard.origin}/setup`)
@@ -69,7 +75,8 @@ for (const mode of ['compose', 'external'] as const) {
 
         const metadataPath = '/.well-known/oauth-protected-resource/mcp'
         const discovery = await mcp.request(metadataPath)
-        expect(await discovery.json()).toMatchObject({
+        const metadata = await discovery.json()
+        expect(metadata).toMatchObject({
           resource,
           authorization_servers: [`${dashboard.origin}/oauth`],
         })
@@ -85,12 +92,13 @@ for (const mode of ['compose', 'external'] as const) {
           '/api/management/v1/credentials',
           '/oauth/token',
         ]) {
-          expect((await mcp.request(path)).status, path).toBe(404)
+          const denied = await mcp.request(path)
+          expect(denied.status, path).toBe(404)
         }
-        expect(
-          (await dashboard.request('/health/ready', { headers: { Host: 'localhost:7331' } }))
-            .status,
-        ).toBe(403)
+        const wrongHost = await dashboard.request('/health/ready', {
+          headers: { Host: 'localhost:7331' },
+        })
+        expect(wrongHost.status).toBe(403)
 
         await page.goto(`${dashboard.origin}/workspaces`)
         const workspace = await createGrantStudio(page, 'Packaged Workspace')
@@ -98,8 +106,9 @@ for (const mode of ['compose', 'external'] as const) {
           headers,
           data: workspaceConnectionSettings('Packaged Connection', release.upstreamCredential),
         })
-        expect(created.status(), await created.text()).toBe(201)
-        const { id } = await created.json()
+        expect(created.status()).toBe(201)
+        const connection: unknown = await created.json()
+        const { id } = connectionIdSchema.strip().parse(connection)
         const detail = `${dashboard.origin}${workspace}/connections/${id}`
         await page.goto(`${detail}/access`)
         const grant = page.getByRole('row').filter({ hasText: operator.email })
@@ -137,14 +146,14 @@ for (const mode of ['compose', 'external'] as const) {
             `${dashboard.origin}/mcp`,
           )
           expect(wrong.status).toBe(400)
-          expect(await wrong.json()).toMatchObject({ error: 'invalid_target' })
-          const tokens = await oauth.exchange(code, authorization.verifier, resource)
-          expect(tokens.status, await tokens.clone().text()).toBe(200)
+          const wrongResource = await wrong.json()
+          expect(wrongResource).toMatchObject({ error: 'invalid_target' })
 
-          return {
-            oauth,
-            tokens: (await tokens.json()) as { access_token: string; refresh_token: string },
-          }
+          const exchange = await oauth.exchange(code, authorization.verifier, resource)
+          expect(exchange.status).toBe(200)
+          const payload: unknown = await exchange.json()
+
+          return { oauth, tokens: tokensSchema.parse(payload) }
         }
 
         const logout = await page.request.post(`${dashboard.origin}/api/identity/logout`, {
@@ -154,15 +163,20 @@ for (const mode of ['compose', 'external'] as const) {
         expect(logout.status()).toBe(200)
         const originalAuthorization = await authorize('Packaged client', true)
         const bearer = { Authorization: `Bearer ${originalAuthorization.tokens.access_token}` }
-        expect((await dashboard.request('/mcp', { headers: bearer })).status).toBe(404)
-        const connect = (mcpClient: Client, token: string) =>
-          mcpClient.connect(
+        const wrongListener = await dashboard.request('/mcp', { headers: bearer })
+        expect(wrongListener.status).toBe(404)
+
+        const connect = (mcpClient: Client, token: string) => {
+          return mcpClient.connect(
             new StreamableHTTPClientTransport(new URL(resource), {
               requestInit: { headers: { Authorization: `Bearer ${token}` } },
             }),
           )
+        }
+
         await connect(client, originalAuthorization.tokens.access_token)
-        expect((await client.listTools()).tools.map(({ name }) => name)).toEqual([
+        const listed = await client.listTools()
+        expect(listed.tools.map(({ name }) => name)).toEqual([
           'patchbay.call',
           'patchbay.describe',
           'patchbay.search',
@@ -175,6 +189,7 @@ for (const mode of ['compose', 'external'] as const) {
         await page.getByRole('button', { name: 'Save grant' }).click()
         await expect(grant.getByText('All tools', { exact: true })).toBeVisible()
         const tool = await findTool(client, id, 'search')
+
         const invoke = async (mcpClient: Client) => {
           const result = await mcpClient.callTool({
             name: 'patchbay.call',
@@ -182,36 +197,43 @@ for (const mode of ['compose', 'external'] as const) {
           })
           expect(result.content).toEqual([{ type: 'text', text: 'Docker selected account' }])
         }
+
         await invoke(client)
-        expect(await release.upstreamEvidence()).toEqual({ invocations: 1, rejectedCredentials: 0 })
+        const called = await release.upstreamEvidence()
+        expect(called).toEqual({ invocations: 1, rejectedCredentials: 0 })
         await release.checkLogs(originalAuthorization.tokens.access_token)
 
-        if (mode === 'external') {
+        if (release.mode === 'external') {
           await page.goto(`${dashboard.origin}/clients`)
           const row = page.getByRole('row').filter({ hasText: 'Packaged client' })
           await row.getByRole('button', { name: 'Revoke authorization' }).click()
           await page.getByRole('button', { name: 'Confirm revocation' }).click()
           await expect(row).toContainText('Inactive')
-          expect((await mcp.request('/mcp', { headers: bearer })).status).toBe(401)
+          const revoked = await mcp.request('/mcp', { headers: bearer })
+          expect(revoked.status).toBe(401)
 
           return
         }
 
         await test.step('Restart and replace both Compose containers with their retained volumes', async () => {
-          const before = await release.appId()
-          const database = await release.databaseId()
+          const originalApp = await release.appId()
+          const originalDatabase = await release.databaseId()
           await release.restart()
-          expect(await release.appId()).toBe(before)
+          const restartedApp = await release.appId()
+          expect(restartedApp).toBe(originalApp)
           await invoke(client)
           await release.start({ recreate: true })
-          expect(await release.appId()).not.toBe(before)
-          expect(await release.databaseId()).not.toBe(database)
+          const replacementApp = await release.appId()
+          const replacementDatabase = await release.databaseId()
+          expect(replacementApp).not.toBe(originalApp)
+          expect(replacementDatabase).not.toBe(originalDatabase)
           await expect(release.status()).resolves.toMatchObject({
-            installationId: original.installationId,
+            installationId: initialStatus.installationId,
             setup: 'complete',
           })
           await invoke(client)
-          expect(await release.upstreamEvidence()).toEqual({
+          const calls = await release.upstreamEvidence()
+          expect(calls).toEqual({
             invocations: 3,
             rejectedCredentials: 0,
           })
@@ -231,27 +253,25 @@ for (const mode of ['compose', 'external'] as const) {
               `${dataDir}/${archive}`,
               '--backup-secret-stdin',
             ],
-            restoreBackupSecret,
+            { input: restoreBackupSecret },
           )
-          const restored = restoreReportSchema.parse(
-            JSON.parse(await release.restore(archive, restoreBackupSecret)),
-          )
+          const report = await release.restore(archive, restoreBackupSecret)
+          const restored = restoreReportSchema.parse(JSON.parse(report))
           expect(restored).toMatchObject({
-            installationId: original.installationId,
+            installationId: initialStatus.installationId,
             collaborative: { operator: 'local-setup-required' },
           })
           const code = await release.setup(restoredDataDir)
           await release.start()
-          expect((await mcp.request('/mcp', { headers: bearer })).status).toBe(401)
-          expect(
-            (
-              await originalAuthorization.oauth.refresh(
-                originalAuthorization.tokens.refresh_token,
-                resource,
-              )
-            ).ok,
-          ).toBe(false)
-          expect((await page.request.get(`${dashboard.origin}/api/workspaces`)).ok()).toBe(false)
+          const archivedToken = await mcp.request('/mcp', { headers: bearer })
+          expect(archivedToken.status).toBe(401)
+          const archivedRefresh = await originalAuthorization.oauth.refresh(
+            originalAuthorization.tokens.refresh_token,
+            resource,
+          )
+          expect(archivedRefresh.ok).toBe(false)
+          const archivedSession = await page.request.get(`${dashboard.origin}/api/workspaces`)
+          expect(archivedSession.ok()).toBe(false)
           await claim(code)
           const fresh = await authorize('Recovered packaged client')
           await connect(freshClient, fresh.tokens.access_token)
@@ -267,7 +287,8 @@ for (const mode of ['compose', 'external'] as const) {
             workspace.split('/').at(-1) ?? '',
             '--json',
           ]
-          const review = JSON.parse(await release.stoppedCli(reviewArgs))
+          const reviewOutput = await release.stoppedCli(reviewArgs)
+          const review = workspaceReviewSchema.parse(JSON.parse(reviewOutput))
           await release.stoppedCli([...reviewArgs, '--acknowledge', review.acknowledgmentDigest])
           await release.start()
           await page.goto(detail)
@@ -280,9 +301,11 @@ for (const mode of ['compose', 'external'] as const) {
           await expect(page.getByRole('status')).toContainText(
             'Tools refreshed. 1 supported tools.',
           )
-          expect(await findTool(freshClient, id, 'search')).toEqual(tool)
+          const restoredTool = await findTool(freshClient, id, 'search')
+          expect(restoredTool).toEqual(tool)
           await invoke(freshClient)
-          expect(await release.upstreamEvidence()).toEqual({
+          const calls = await release.upstreamEvidence()
+          expect(calls).toEqual({
             invocations: 4,
             rejectedCredentials: 0,
           })
