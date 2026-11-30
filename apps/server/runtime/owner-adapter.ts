@@ -1,45 +1,9 @@
 import { type Installation, invalidCredentials, OwnerFailure } from '@patchbay/services'
 import { tryCatch } from '@patchbay/utils'
+import { assertCanonicalHost, assertRequestHost, forbidden } from './request-host.js'
 
 export function createOwnerAdapter(installation: Installation, origin: string) {
   const sessions = new Map<string, ReturnType<typeof installation.authenticateOwner>>()
-
-  function assertRequestHost(headers: Headers, rawHeaders?: readonly string[]) {
-    if (
-      rawHeaders &&
-      rawHeaders.filter(
-        (_value, index) => index % 2 === 0 && rawHeaders[index]?.toLowerCase() === 'host',
-      ).length !== 1
-    ) {
-      throw forbidden()
-    }
-
-    const host = headers.get('host')
-
-    if (!host || /[/\\?#@\s]/.test(host)) {
-      throw forbidden()
-    }
-
-    if (!URL.canParse(`http://${host}`)) {
-      throw forbidden()
-    }
-
-    return host
-  }
-
-  function assertCanonicalHost(
-    headers: Headers,
-    rawHeaders?: readonly string[],
-    expectedOrigin = origin,
-  ) {
-    const host = assertRequestHost(headers, rawHeaders)
-    const canonical = new URL(expectedOrigin)
-    const authority = new URL(`${canonical.protocol}//${host}`)
-
-    if (authority.host !== canonical.host) {
-      throw forbidden()
-    }
-  }
 
   function requestOrigin(headers: Headers) {
     const host = assertRequestHost(headers)
@@ -180,7 +144,9 @@ export function createOwnerAdapter(installation: Installation, origin: string) {
 
   return {
     assertAuthority,
-    assertCanonicalHost,
+    assertCanonicalHost(headers: Headers, rawHeaders?: readonly string[], expectedOrigin = origin) {
+      assertCanonicalHost(expectedOrigin, headers, rawHeaders)
+    },
     assertRequestHost,
     requestOrigin,
     authorizeManagement,
@@ -335,11 +301,5 @@ function responseHeaders(response: Response) {
   }
 
   return headers
-}
-function forbidden() {
-  return new OwnerFailure(
-    'FORBIDDEN',
-    'Use the same Patchbay origin and a same-origin JSON request.',
-  )
 }
 export type OwnerAdapter = ReturnType<typeof createOwnerAdapter>

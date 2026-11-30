@@ -1,11 +1,4 @@
-import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
-import {
-  type OperatorProofPurpose,
-  operatorConfirmationInputSchema,
-  operatorSetupSchema,
-  publicSignupSettingsSchema,
-} from '@patchbay/contracts'
-import { OperationError } from '@patchbay/utils'
+import type { OperatorProofPurpose } from '@patchbay/contracts'
 import { and, eq } from 'drizzle-orm'
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
 import {
@@ -16,56 +9,31 @@ import {
   operatorSetupContinuation,
   operatorSetupProof,
 } from './collaborative-schema.js'
+import {
+  activeOperatorProof,
+  confirmOperatorBinding,
+  invalidOperatorProof,
+  matchesOperatorContinuation,
+  operatorProofs,
+  operatorSignupSettings,
+  readOperatorConfirmation,
+  requireOperatorState,
+} from './operator-proof-policy.js'
 import type { createOwnerService } from './owner.js'
-
-function invalidProof(purpose: OperatorProofPurpose) {
-  return new OperationError(
-    purpose === 'setup' ? 'INVALID_SETUP_CODE' : 'INVALID_RECOVERY_CODE',
-    `The ${purpose} code is invalid or expired. Issue a new code locally with Patchbay stopped.`,
-  )
-}
 
 export function createOperatorSetup(
   db: BetterSQLite3Database,
   installationId: string,
   reserveAttempt: ReturnType<typeof createOwnerService>['reserveAttempt'],
 ) {
-  function digest(purpose: 'code' | 'recovery-code' | 'browser', value: string) {
-    return createHash('sha256')
-      .update(`patchbay-operator-setup-v1\0${installationId}\0${purpose}\0${value}`)
-      .digest('hex')
-  }
-
-  function codeDigest(purpose: OperatorProofPurpose, code: string) {
-    // Retain the setup digest domain so already issued claim codes still work.
-    return digest(purpose === 'setup' ? 'code' : 'recovery-code', code)
-  }
+  const proofs = operatorProofs(installationId)
 
   function currentOperator() {
     return db.select().from(installationOperator).get()
   }
 
-  function requireOperatorState(purpose: OperatorProofPurpose) {
-    const current = currentOperator()
-
-    if (purpose === 'setup' && current) {
-      throw new OperationError('SETUP_COMPLETE', 'An Installation Operator is already linked.')
-    }
-
-    if (purpose === 'recovery' && !current) {
-      throw new OperationError(
-        'SETUP_REQUIRED',
-        'Claim the installation before recovering Installation Operator access.',
-      )
-    }
-
-    return current
-  }
-
   function activeProof(generation: number) {
-    const proof = db.select().from(operatorSetupProof).get()
-
-    return proof && proof.generation === generation && proof.expiresAt > Date.now() ? proof : null
+    return activeOperatorProof(db.select().from(operatorSetupProof).get(), generation)
   }
 
   function validContinuation(
@@ -73,12 +41,13 @@ export function createOperatorSetup(
     id: string,
     expectedPurpose?: OperatorProofPurpose,
   ) {
-    if (!browser || !/^[A-Za-z0-9_-]{43}$/.test(browser)) {
+    const browserDigest = proofs.browserDigest(browser)
+
+    if (!browserDigest) {
       return null
     }
 
     const current = currentOperator()
-    // Generation zero is reserved for the initial installation claim.
     const purpose = current ? 'recovery' : 'setup'
     const proof = activeProof(current?.generation ?? 0)
 
@@ -89,19 +58,10 @@ export function createOperatorSetup(
     const continuation = db
       .select()
       .from(operatorSetupContinuation)
-      .where(eq(operatorSetupContinuation.browserDigest, digest('browser', browser)))
+      .where(eq(operatorSetupContinuation.browserDigest, browserDigest))
       .get()
 
-    if (
-      !continuation ||
-      continuation.id !== id ||
-      continuation.proofDigest !== proof.digest ||
-      continuation.generation !== proof.generation
-    ) {
-      return null
-    }
-
-    return continuation.id
+    return matchesOperatorContinuation(continuation, id, proof) ? id : null
   }
 
   function pendingAccount(
@@ -147,36 +107,15 @@ export function createOperatorSetup(
       return db.select().from(collaborativeMode).get()?.publicSignup === true
     },
     configurePublicSignup(input: unknown) {
-      const settings = publicSignupSettingsSchema.safeParse(input)
+      const settings = operatorSignupSettings(input)
+      db.update(collaborativeMode).set(settings).where(eq(collaborativeMode.singleton, 1)).run()
 
-      if (!settings.success) {
-        throw new OperationError(
-          'INPUT_INVALID',
-          'Submit only the publicSignup setting as a boolean.',
-        )
-      }
-
-      db.update(collaborativeMode)
-        .set(settings.data)
-        .where(eq(collaborativeMode.singleton, 1))
-        .run()
-
-      return settings.data
+      return settings
     },
     validContinuation,
     async issue(purpose: OperatorProofPurpose, deliver: (code: string) => Promise<void>) {
-      const current = requireOperatorState(purpose)
-      const command = purpose === 'setup' ? 'setup' : 'recover'
-      const code = `pb_operator_${command}_${randomBytes(32).toString('base64url')}`
-      // The stopped CLI holds the installation lock through delivery and commit.
-      await deliver(code)
-
-      const expiresAt = Date.now() + 15 * 60 * 1000
-      const proof = {
-        digest: codeDigest(purpose, code),
-        expiresAt,
-        generation: current?.generation ?? 0,
-      }
+      const current = requireOperatorState(purpose, currentOperator())
+      const proof = await proofs.issue(purpose, current?.generation ?? 0, deliver)
       db.transaction((tx) => {
         tx.delete(operatorSetupContinuation).run()
         tx.insert(operatorSetupProof)
@@ -188,37 +127,24 @@ export function createOperatorSetup(
           .run()
       })
 
-      return { expiresAt: new Date(expiresAt).toISOString() }
+      return { expiresAt: new Date(proof.expiresAt).toISOString() }
     },
     begin(purpose: OperatorProofPurpose, input: unknown, peer: string) {
-      const current = requireOperatorState(purpose)
+      const current = requireOperatorState(purpose, currentOperator())
       reserveAttempt('setup', peer)
-      const parsed = operatorSetupSchema.safeParse(input)
-      const proof = activeProof(current?.generation ?? 0)
+      const continuation = proofs.continuation(
+        purpose,
+        input,
+        activeProof(current?.generation ?? 0),
+      )
 
-      if (
-        !parsed.success ||
-        !proof ||
-        !timingSafeEqual(
-          Buffer.from(proof.digest, 'hex'),
-          Buffer.from(codeDigest(purpose, parsed.data.code), 'hex'),
-        )
-      ) {
-        throw invalidProof(purpose)
+      if (!continuation) {
+        throw invalidOperatorProof(purpose)
       }
 
-      const browser = randomBytes(32).toString('base64url')
-      const id = randomUUID()
-      db.insert(operatorSetupContinuation)
-        .values({
-          id,
-          browserDigest: digest('browser', browser),
-          proofDigest: proof.digest,
-          generation: proof.generation,
-        })
-        .run()
+      db.insert(operatorSetupContinuation).values(continuation.record).run()
 
-      return { browser, id }
+      return { browser: continuation.browser, id: continuation.record.id }
     },
     confirm(
       purpose: OperatorProofPurpose,
@@ -227,38 +153,12 @@ export function createOperatorSetup(
       sessionId: string,
       userId: string,
     ) {
-      const requested = operatorConfirmationInputSchema.safeParse(input)
-
-      if (!requested.success) {
-        throw new OperationError(
-          'INPUT_INVALID',
-          'Confirm the GitHub account shown on the confirmation page.',
-        )
-      }
+      const requested = readOperatorConfirmation(input)
 
       db.transaction((tx) => {
-        const current = requireOperatorState(purpose)
+        const current = requireOperatorState(purpose, currentOperator())
         const githubAccountId = pendingAccount(purpose, browser, sessionId, userId)
-
-        if (!githubAccountId) {
-          throw invalidProof(purpose)
-        }
-
-        if (githubAccountId !== requested.data.githubAccountId) {
-          throw new OperationError(
-            purpose === 'setup' ? 'SETUP_ACCOUNT_CHANGED' : 'RECOVERY_ACCOUNT_CHANGED',
-            'The GitHub account has changed. Reload the confirmation page and review the account.',
-          )
-        }
-
-        if (current?.userId === userId) {
-          throw new OperationError(
-            'OPERATOR_ACCOUNT_UNCHANGED',
-            'This GitHub account is already the Installation Operator. Continue recovery with a different account.',
-          )
-        }
-
-        const binding = { userId, generation: (current?.generation ?? 0) + 1 }
+        const binding = confirmOperatorBinding(purpose, requested, githubAccountId, userId, current)
         tx.insert(installationOperator)
           .values(binding)
           .onConflictDoUpdate({
@@ -273,4 +173,10 @@ export function createOperatorSetup(
   }
 }
 
-export type OperatorSetup = ReturnType<typeof createOperatorSetup>
+type SqliteOperatorSetup = ReturnType<typeof createOperatorSetup>
+
+export type OperatorSetup = {
+  [K in keyof SqliteOperatorSetup]: (
+    ...args: Parameters<SqliteOperatorSetup[K]>
+  ) => ReturnType<SqliteOperatorSetup[K]> | Promise<Awaited<ReturnType<SqliteOperatorSetup[K]>>>
+}

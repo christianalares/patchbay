@@ -6,7 +6,11 @@ import {
   upstreamOAuthGuidanceReceiptSchema,
   upstreamOAuthGuidanceStatusSchema,
 } from '@patchbay/contracts'
-import { openInstallation } from '@patchbay/services'
+import {
+  openInstallation,
+  readStorageConfiguration,
+  requireSqliteStorage,
+} from '@patchbay/services'
 import { OperationError } from '@patchbay/utils'
 import { readJsonDocument } from './json-document.js'
 import { managementClient, targetOptions } from './management-client.js'
@@ -180,6 +184,7 @@ export async function connectionCommand(args: string[]) {
     )
   }
 
+  requireSqliteStorage(readStorageConfiguration(process.env))
   const installation = await openInstallation(values['data-dir'] ?? join(homedir(), '.patchbay'))
   try {
     const input = await readJsonInput()

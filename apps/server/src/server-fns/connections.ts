@@ -25,24 +25,24 @@ export const list = createServerFn({ method: 'GET' })
     return result(async () => {
       const authority = await connectionAuthority(context, data)
 
-      return context.installation.connections.list(authority)
+      return context.requireSqlite().installation.connections.list(authority)
     })
   })
 export const slackCliProfiles = createServerFn({ method: 'GET' }).handler(({ context }) => {
   return result(async () => {
-    const authority = await context.ownerAuth.authorize(getRequest().headers)
+    const authority = await context.requireSqlite().ownerAuth.authorize(getRequest().headers)
 
-    return context.installation.slackCli.list(authority)
+    return context.requireSqlite().installation.slackCli.list(authority)
   })
 })
 export const connectSlack = createServerFn({ method: 'POST' })
   .validator(slackCliSelectionSchema)
   .handler(({ context, data }) => {
     return result(async () => {
-      context.ownerAuth.assertBrowserMutation(getRequest().headers)
-      const authority = await context.ownerAuth.authorize(getRequest().headers)
+      context.requireSqlite().ownerAuth.assertBrowserMutation(getRequest().headers)
+      const authority = await context.requireSqlite().ownerAuth.authorize(getRequest().headers)
 
-      return context.installation.slackCli.connect(authority, data)
+      return context.requireSqlite().installation.slackCli.connect(authority, data)
     })
   })
 export const inspect = createServerFn({ method: 'GET' })
@@ -51,7 +51,7 @@ export const inspect = createServerFn({ method: 'GET' })
     return result(async () => {
       const authority = await connectionAuthority(context, scope)
 
-      return context.installation.connections.inspect(authority, input.id)
+      return context.requireSqlite().installation.connections.inspect(authority, input.id)
     })
   })
 export const restoreReview = createServerFn({ method: 'GET' })
@@ -64,7 +64,9 @@ export const restoreReview = createServerFn({ method: 'GET' })
         throw new OperationError('WORKSPACE_UNAVAILABLE', 'Workspace not found.')
       }
 
-      return context.installation.restore.workspaceConnectionReview(authority, input.id)
+      return context
+        .requireSqlite()
+        .installation.restore.workspaceConnectionReview(authority, input.id)
     })
   })
 export const confirmRestoreReview = createServerFn({ method: 'POST' })
@@ -77,7 +79,9 @@ export const confirmRestoreReview = createServerFn({ method: 'POST' })
         throw new OperationError('WORKSPACE_UNAVAILABLE', 'Workspace not found.')
       }
 
-      return context.installation.restore.reviewWorkspaceConnection(authority, input)
+      return context
+        .requireSqlite()
+        .installation.restore.reviewWorkspaceConnection(authority, input)
     })
   })
 export const create = createServerFn({ method: 'POST' })
@@ -86,7 +90,7 @@ export const create = createServerFn({ method: 'POST' })
     return result(async () => {
       const authority = await connectionAuthority(context, scope, true)
 
-      return context.installation.connections.create(authority, input)
+      return context.requireSqlite().installation.connections.create(authority, input)
     })
   })
 export const edit = createServerFn({ method: 'POST' })
@@ -95,7 +99,7 @@ export const edit = createServerFn({ method: 'POST' })
     return result(async () => {
       const authority = await connectionAuthority(context, scope, true)
 
-      return context.installation.connections.edit(authority, input)
+      return context.requireSqlite().installation.connections.edit(authority, input)
     })
   })
 export const probe = createServerFn({ method: 'POST' })
@@ -104,7 +108,7 @@ export const probe = createServerFn({ method: 'POST' })
     return result(async () => {
       const authority = await connectionAuthority(context, scope, true)
 
-      return context.installation.connections.probe(authority, input.id)
+      return context.requireSqlite().installation.connections.probe(authority, input.id)
     })
   })
 export const remove = createServerFn({ method: 'POST' })
@@ -113,7 +117,9 @@ export const remove = createServerFn({ method: 'POST' })
     return result(async () => {
       const authority = await connectionAuthority(context, scope, true)
 
-      return context.installation.connections.remove(authority, input.id, input.revision)
+      return context
+        .requireSqlite()
+        .installation.connections.remove(authority, input.id, input.revision)
     })
   })
 
@@ -123,7 +129,9 @@ export const oauthStatus = createServerFn({ method: 'GET' })
     return result(async () => {
       const authority = await connectionAuthority(context, scope)
 
-      return context.installation.upstreamOAuth.status(authority, input.id, context.origin)
+      return context
+        .requireSqlite()
+        .installation.upstreamOAuth.status(authority, input.id, context.origin)
     })
   })
 export const configureOAuth = createServerFn({ method: 'POST' })
@@ -132,12 +140,14 @@ export const configureOAuth = createServerFn({ method: 'POST' })
     return result(async () => {
       const authority = await connectionAuthority(context, scope, true)
 
-      return context.installation.upstreamOAuth.configure(
-        authority,
-        context.origin,
-        context.upstreamOAuthDevelopment,
-        input,
-      )
+      return context
+        .requireSqlite()
+        .installation.upstreamOAuth.configure(
+          authority,
+          context.origin,
+          context.upstreamOAuthDevelopment,
+          input,
+        )
     })
   })
 
@@ -145,20 +155,20 @@ export const addScope = createServerFn({ method: 'POST' })
   .validator(connectionScopeAddSchema)
   .handler(({ context, data }) => {
     return result(async () => {
-      context.ownerAuth.assertBrowserMutation(getRequest().headers)
-      const authority = await context.ownerAuth.authorize(getRequest().headers)
+      context.requireSqlite().ownerAuth.assertBrowserMutation(getRequest().headers)
+      const authority = await context.requireSqlite().ownerAuth.authorize(getRequest().headers)
 
-      return context.installation.connections.addScope(authority, data)
+      return context.requireSqlite().installation.connections.addScope(authority, data)
     })
   })
 export const removeScope = createServerFn({ method: 'POST' })
   .validator(connectionScopeRemoveSchema)
   .handler(({ context, data }) => {
     return result(async () => {
-      context.ownerAuth.assertBrowserMutation(getRequest().headers)
-      const authority = await context.ownerAuth.authorize(getRequest().headers)
+      context.requireSqlite().ownerAuth.assertBrowserMutation(getRequest().headers)
+      const authority = await context.requireSqlite().ownerAuth.authorize(getRequest().headers)
 
-      return context.installation.connections.removeScope(authority, data)
+      return context.requireSqlite().installation.connections.removeScope(authority, data)
     })
   })
 export const replaceScope = createServerFn({ method: 'POST' })
@@ -167,34 +177,34 @@ export const replaceScope = createServerFn({ method: 'POST' })
     return result(async () => {
       const authority = await connectionAuthority(context, scope, true)
 
-      return context.installation.connections.replaceScope(authority, input)
+      return context.requireSqlite().installation.connections.replaceScope(authority, input)
     })
   })
 export const consolidate = createServerFn({ method: 'POST' })
   .validator(connectionConsolidateSchema)
   .handler(({ context, data }) => {
     return result(async () => {
-      context.ownerAuth.assertBrowserMutation(getRequest().headers)
-      const authority = await context.ownerAuth.authorize(getRequest().headers)
+      context.requireSqlite().ownerAuth.assertBrowserMutation(getRequest().headers)
+      const authority = await context.requireSqlite().ownerAuth.authorize(getRequest().headers)
 
-      return context.installation.connections.consolidate(authority, data)
+      return context.requireSqlite().installation.connections.consolidate(authority, data)
     })
   })
 
 export const slackApp = createServerFn({ method: 'GET' }).handler(({ context }) => {
   return result(async () => {
-    const authority = await context.ownerAuth.authorize(getRequest().headers)
+    const authority = await context.requireSqlite().ownerAuth.authorize(getRequest().headers)
 
-    return context.installation.upstreamOAuth.appRegistration(authority)
+    return context.requireSqlite().installation.upstreamOAuth.appRegistration(authority)
   })
 })
 export const saveSlackApp = createServerFn({ method: 'POST' })
   .validator(slackAppRegistrationWriteSchema)
   .handler(({ context, data }) => {
     return result(async () => {
-      context.ownerAuth.assertBrowserMutation(getRequest().headers)
-      const authority = await context.ownerAuth.authorize(getRequest().headers)
+      context.requireSqlite().ownerAuth.assertBrowserMutation(getRequest().headers)
+      const authority = await context.requireSqlite().ownerAuth.authorize(getRequest().headers)
 
-      return context.installation.upstreamOAuth.saveAppRegistration(authority, data)
+      return context.requireSqlite().installation.upstreamOAuth.saveAppRegistration(authority, data)
     })
   })

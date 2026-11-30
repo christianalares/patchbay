@@ -23,7 +23,11 @@ export const inspect = createServerFn({ method: 'GET' })
   .validator(workspaceInvitationIdSchema)
   .handler(({ context, data }) => {
     return result(async () => {
-      return context.collaborativeAuth?.invitations.inspect(data, getRequest().headers) ?? null
+      return (
+        context
+          .requireSqlite()
+          .collaborativeAuth?.invitations.inspect(data, getRequest().headers) ?? null
+      )
     })
   })
 
@@ -33,7 +37,7 @@ export const issue = createServerFn({ method: 'POST' })
     return result(async () => {
       const { headers } = getRequest()
       assertCollaborativeMutation(headers, context.origin)
-      const invitations = requireInvitations(context.collaborativeAuth)
+      const invitations = requireInvitations(context.requireSqlite().collaborativeAuth)
       const { invitationId } = await invitations.issue(data, headers)
 
       return {
@@ -48,7 +52,7 @@ export const accept = createServerFn({ method: 'POST' })
     return result(async () => {
       const { headers } = getRequest()
       assertCollaborativeMutation(headers, context.origin)
-      const invitations = requireInvitations(context.collaborativeAuth)
+      const invitations = requireInvitations(context.requireSqlite().collaborativeAuth)
 
       return invitations.accept(data, headers)
     })

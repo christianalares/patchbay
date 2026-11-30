@@ -13,24 +13,24 @@ import type {} from '../request-context'
 import { result } from './result'
 export const registrations = createServerFn({ method: 'GET' }).handler(({ context }) => {
   return result(async () => {
-    const authority = await context.ownerAuth.authorize(getRequest().headers)
+    const authority = await context.requireSqlite().ownerAuth.authorize(getRequest().headers)
 
-    return context.installation.consumer.registrations(authority)
+    return context.requireSqlite().installation.consumer.registrations(authority)
   })
 })
 export const removeRegistration = createServerFn({ method: 'POST' })
   .validator(oauthClientIdSchema)
   .handler(({ context, data }) => {
     return result(async () => {
-      context.ownerAuth.assertBrowserMutation(getRequest().headers)
-      const authority = await context.ownerAuth.authorize(getRequest().headers)
+      context.requireSqlite().ownerAuth.assertBrowserMutation(getRequest().headers)
+      const authority = await context.requireSqlite().ownerAuth.authorize(getRequest().headers)
 
-      return context.installation.consumer.removeRegistration(authority, data)
+      return context.requireSqlite().installation.consumer.removeRegistration(authority, data)
     })
   })
 
 function userClients(context: Register['server']['requestContext']) {
-  const { collaborativeAuth, installation } = context
+  const { collaborativeAuth, installation } = context.requireSqlite()
 
   if (!collaborativeAuth || !installation.userClients) {
     throw new OperationError('UNAUTHORIZED', 'Sign in to a collaborative installation.')

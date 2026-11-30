@@ -1,7 +1,7 @@
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
-import { readServerConfiguration } from '@patchbay/services'
+import { readServerConfiguration, requireSqliteStorage } from '@patchbay/services'
 import { OperationError, tryCatch } from '@patchbay/utils'
 import { createServiceManager } from './service-manager.js'
 
@@ -83,6 +83,9 @@ export async function serviceCommand(args: string[]) {
 
   const config =
     operation === 'install' ? await readServerConfiguration(startupFlags, process.env) : undefined
+  if (config) {
+    requireSqliteStorage(config.storage)
+  }
   const receipt = await manager.run(operation, serviceDir, config)
 
   process.stdout.write(

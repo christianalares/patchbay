@@ -11,9 +11,12 @@ import {
   writePublication,
 } from './installation-publication.js'
 
-export async function readInstallationKey(dataDir: string) {
+export async function readInstallationKey(
+  dataDir: string,
+  databaseExists = existsSync(join(dataDir, 'patchbay.sqlite')),
+  storage?: 'postgresql',
+) {
   const path = join(dataDir, 'installation.key')
-  const databaseExists = existsSync(join(dataDir, 'patchbay.sqlite'))
   const publicationExists = existsSync(join(dataDir, publicationName))
 
   if (!existsSync(path)) {
@@ -36,7 +39,7 @@ export async function readInstallationKey(dataDir: string) {
 
       const publication = await readPublication(dataDir, stagedKey)
 
-      if (publication?.phase !== 'initializing') {
+      if (publication?.phase !== 'initializing' || publication.storage !== storage) {
         throw unavailableKey()
       }
     } else {
@@ -49,7 +52,7 @@ export async function readInstallationKey(dataDir: string) {
       })
       // The initializing record must never outlive its only recoverable key name.
       syncStoragePath(dataDir)
-      writePublication(dataDir, key, newPublication())
+      writePublication(dataDir, key, newPublication(storage))
     }
 
     publishInitializedFile(stagedPath, path)

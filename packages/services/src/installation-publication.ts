@@ -16,13 +16,15 @@ const identitySchema = installationStatusSchema.pick({
 type InstallationIdentity = ReturnType<typeof identitySchema.parse>
 type Publication = InstallationIdentity & {
   phase: 'initializing' | 'published'
+  storage?: 'postgresql'
 }
 
-export function newPublication(): Publication {
+export function newPublication(storage?: 'postgresql'): Publication {
   return {
     phase: 'initializing',
     installationId: randomUUID(),
     createdAt: new Date().toISOString(),
+    ...(storage ? { storage } : {}),
   }
 }
 
@@ -43,6 +45,7 @@ export async function readPublication(dataDir: string, key: Buffer) {
       value.version !== 1 ||
       !('phase' in value) ||
       (value.phase !== 'initializing' && value.phase !== 'published') ||
+      ('storage' in value && value.storage !== 'postgresql') ||
       !('verifier' in value) ||
       typeof value.verifier !== 'string' ||
       !/^[a-f0-9]{64}$/.test(value.verifier)
@@ -51,7 +54,11 @@ export async function readPublication(dataDir: string, key: Buffer) {
     }
 
     const identity = identitySchema.parse(value)
-    const publication: Publication = { ...identity, phase: value.phase }
+    const publication: Publication = {
+      ...identity,
+      phase: value.phase,
+      ...('storage' in value ? { storage: 'postgresql' } : {}),
+    }
     const expected = Buffer.from(publicationVerifier(key, publication), 'hex')
     const actual = Buffer.from(value.verifier, 'hex')
 
@@ -105,6 +112,7 @@ function publicationVerifier(key: Buffer, publication: Publication) {
         publication.phase,
         publication.installationId,
         publication.createdAt,
+        ...(publication.storage ? [publication.storage] : []),
       ]),
     )
     .digest('hex')

@@ -72,7 +72,7 @@ export function installationEnvironment(environment: Record<string, string> = {}
   return { ...env, ...environment }
 }
 
-export async function createInstallation() {
+export async function createInstallation(defaultEnvironment: Record<string, string> = {}) {
   const temporary = await mkdtemp(join(tmpdir(), 'patchbay-test-'))
   const directory = await realpath(temporary)
   const dataDir = join(directory, 'state')
@@ -92,7 +92,7 @@ export async function createInstallation() {
     environment: Record<string, string> = {},
     launcher?: string,
   ) {
-    const env = installationEnvironment(environment)
+    const env = installationEnvironment({ ...defaultEnvironment, ...environment })
 
     if (clockEnabled) {
       env.NODE_OPTIONS = `${env.NODE_OPTIONS ?? ''} --import ${clockPath}`

@@ -1,12 +1,34 @@
-import { readFile, stat, writeFile } from 'node:fs/promises'
+import { readFile, rename, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { githubAuthorizationSchema, workspaceIdSchema } from '@patchbay/contracts'
-import type { APIRequestContext, Page } from '@playwright/test'
+import type { APIRequestContext, Browser, BrowserContext, Page } from '@playwright/test'
 import { friend, githubFixture, operator } from './github-fixture.js'
 import { httpRequest } from './http.js'
 import { createInstallation, expect, test } from './installation.js'
+import { createPostgresDatabase, postgresBin } from './postgres-installation.js'
 
 type Installation = Awaited<ReturnType<typeof createInstallation>>
+
+const postgresTest = test.extend<{ database: Awaited<ReturnType<typeof createPostgresDatabase>> }>({
+  // Playwright requires an object pattern to declare fixture dependencies.
+  // biome-ignore lint/correctness/noEmptyPattern: this fixture has no dependencies
+  database: async ({}, use) => {
+    const database = await createPostgresDatabase()
+    try {
+      await use(database)
+    } finally {
+      await database.dispose()
+    }
+  },
+  installation: async ({ database }, use) => {
+    const installation = await createInstallation({ PATCHBAY_DATABASE_URL: database.url })
+    try {
+      await use(installation)
+    } finally {
+      await installation.dispose()
+    }
+  },
+})
 
 function serveArguments(installation: Installation) {
   return [
@@ -789,7 +811,159 @@ test('private CLI proof links GitHub and returns to the same Personal Workspace 
   page,
   context,
 }) => {
+  await verifyOperatorRestart(installation, page, context)
+})
+
+postgresTest.describe('PostgreSQL collaborative installation', () => {
+  postgresTest.skip(
+    !postgresBin,
+    'Set PATCHBAY_TEST_POSTGRES_BIN to run against disposable PostgreSQL.',
+  )
+  postgresTest.describe.configure({ timeout: 60_000 })
+
+  postgresTest(
+    'private CLI proof links GitHub and retains the Personal Workspace after restart',
+    async ({ installation, page, context }) => {
+      await verifyOperatorRestart(installation, page, context, async () => {
+        await expect(stat(join(installation.dataDir, 'patchbay.sqlite'))).rejects.toMatchObject({
+          code: 'ENOENT',
+        })
+      })
+    },
+  )
+
+  postgresTest(
+    'setup rejects another browser and commits only one racing confirmation',
+    async ({ installation, browser, page, context }) => {
+      await verifyOperatorConfirmationRace(installation, browser, page, context)
+    },
+  )
+
+  postgresTest(
+    'a failed GitHub account insert rolls back registration and the Personal Workspace',
+    async ({ database, installation, page, context }) => {
+      const code = await issueSetup(installation)
+      const github = await githubFixture(installation.url)
+      try {
+        await github.intercept(context)
+        await installation
+          .launch(serveArguments(installation), false, undefined, github.environment)
+          .ready()
+        // Force the account insert to fail after Better Auth creates the User and the hook creates the Workspace.
+        await database.execute(
+          'ALTER TABLE collaborative_account ADD CONSTRAINT fixture_reject_account CHECK (false)',
+        )
+        await page.goto(`${installation.url}/setup`)
+        await page.getByLabel('Setup code', { exact: true }).fill(code)
+        await page.getByRole('button', { name: 'Continue with GitHub' }).click()
+        await expect(page).toHaveURL(`${installation.url}/setup?github=failed`)
+        expect((await installation.status()).setup).toBe('required')
+        expect((await page.request.get(`${installation.url}/api/workspaces`)).status()).toBe(401)
+
+        await database.execute(
+          'ALTER TABLE collaborative_account DROP CONSTRAINT fixture_reject_account',
+        )
+        await reachConfirmation(page, installation.url, code)
+        await page.getByRole('button', { name: 'Confirm Installation Operator' }).click()
+        await expect(page.getByRole('heading', { name: 'Personal Workspace' })).toBeVisible()
+        await expect(page.getByText('Installation Operator', { exact: true })).toBeVisible()
+      } finally {
+        await github.close()
+      }
+    },
+  )
+
+  postgresTest(
+    'requires matching local custody, owns one database session, and stops on ownership loss',
+    async ({ database, installation }) => {
+      const github = await githubFixture(installation.url)
+      const alternate = await createInstallation()
+      try {
+        const args = serveArguments(installation)
+        const server = installation.launch(args, false, undefined, github.environment)
+        await server.ready()
+        const original = await installation.status()
+        expect(original.setup).toBe('required')
+
+        const otherServer = alternate.launch(serveArguments(alternate), false, undefined, {
+          ...github.environment,
+          PATCHBAY_DATABASE_URL: database.url,
+        })
+        await expectCliError(otherServer, 'INSTALLATION_BUSY')
+        const proof = join(alternate.directory, 'proof')
+        const setup = [
+          'operator',
+          'setup',
+          '--data-dir',
+          alternate.dataDir,
+          '--output',
+          proof,
+          '--json',
+        ]
+        await expectCliError(installation.launch(setup), 'INSTALLATION_BUSY')
+        await expect(stat(proof)).rejects.toMatchObject({ code: 'ENOENT' })
+        expect((await fetch(`${installation.url}/mcp`)).status).toBe(404)
+        await expectCliError(
+          installation.launch(['backup', 'export', '--data-dir', installation.dataDir]),
+          'STORAGE_CAPABILITY_UNAVAILABLE',
+        )
+        await server.stop()
+
+        const key = join(installation.dataDir, 'installation.key')
+        await rename(key, `${key}.retained`)
+        await expectCliError(
+          installation.launch(args, false, undefined, github.environment),
+          'KEY_UNAVAILABLE',
+        )
+        await expect(stat(key)).rejects.toMatchObject({ code: 'ENOENT' })
+        await rename(`${key}.retained`, key)
+        await expectCliError(
+          alternate.launch(args, false, undefined, github.environment),
+          'STATE_INCOMPLETE',
+        )
+        await expect(stat(join(installation.dataDir, 'patchbay.sqlite'))).rejects.toMatchObject({
+          code: 'ENOENT',
+        })
+
+        await database.execute('CREATE DATABASE wrong_installation')
+        const wrongDatabase = new URL(database.url)
+        wrongDatabase.pathname = '/wrong_installation'
+        await expectCliError(
+          installation.launch(args, false, undefined, {
+            ...github.environment,
+            PATCHBAY_DATABASE_URL: wrongDatabase.href,
+          }),
+          'STATE_INCOMPLETE',
+        )
+
+        const restarted = installation.launch(args, false, undefined, github.environment)
+        await restarted.ready()
+        expect(await installation.status()).toEqual(original)
+        await database.stop()
+        await expectCliError(restarted, 'POSTGRES_UNAVAILABLE')
+        await expect(fetch(`${installation.url}/health/ready`)).rejects.toThrow()
+      } finally {
+        await alternate.dispose()
+        await github.close()
+      }
+    },
+  )
+})
+
+async function expectCliError(command: ReturnType<Installation['launch']>, code: string) {
+  const result = await command.result()
+  expect(result.code, result.stderr).toBe(1)
+  expect(JSON.parse(result.stderr)).toMatchObject({ error: { code } })
+}
+
+async function verifyOperatorRestart(
+  installation: Installation,
+  page: Page,
+  context: BrowserContext,
+  verifyStorage?: () => Promise<void>,
+) {
   const code = await issueSetup(installation)
+  await verifyStorage?.()
   const github = await githubFixture(installation.url)
   try {
     await github.intercept(context)
@@ -825,10 +999,11 @@ test('private CLI proof links GitHub and returns to the same Personal Workspace 
     await page.getByRole('button', { name: 'Sign in with GitHub' }).click()
     await expect(page).toHaveURL(workspace)
     await expect(page.getByRole('heading', { name: 'Personal Workspace' })).toBeVisible()
+    await expect(page.getByText('Installation Operator', { exact: true })).toBeVisible()
   } finally {
     await github.close()
   }
-})
+}
 
 test('public signup is private by default and grants each new GitHub User only a Personal Workspace', async ({
   installation,
@@ -1006,6 +1181,15 @@ test('setup rejects a different browser and only one racing confirmation can cla
   page,
   context,
 }) => {
+  await verifyOperatorConfirmationRace(installation, browser, page, context)
+})
+
+async function verifyOperatorConfirmationRace(
+  installation: Installation,
+  browser: Browser,
+  page: Page,
+  context: BrowserContext,
+) {
   const code = await issueSetup(installation)
   const github = await githubFixture(installation.url)
   const second = await browser.newContext()
@@ -1093,7 +1277,7 @@ test('setup rejects a different browser and only one racing confirmation can cla
     await second.close()
     await github.close()
   }
-})
+}
 
 test('collaborative mode is explicit and its startup validates credentials and dashboard origin', async ({
   installation,

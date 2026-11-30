@@ -1,9 +1,9 @@
 import { createServerFn } from '@tanstack/react-start'
 import type {} from '../request-context'
 
-export const status = createServerFn({ method: 'GET' }).handler(({ context }) => {
+export const status = createServerFn({ method: 'GET' }).handler(async ({ context }) => {
   return {
-    ...context.installation.getStatus(),
-    githubConfigured: context.collaborativeAuth !== null,
+    ...(await context.installationStatus()),
+    githubConfigured: context.identity !== null,
   }
 })

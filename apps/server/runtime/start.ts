@@ -1,16 +1,11 @@
-import { once } from 'node:events'
 import { createServer } from 'node:http'
-import { fileURLToPath } from 'node:url'
-import type { HttpBindings } from '@hono/node-server'
 import { getRequestListener } from '@hono/node-server'
 import { getConnInfo } from '@hono/node-server/conninfo'
-import { serveStatic } from '@hono/node-server/serve-static'
 import { accessGroupResetSchema } from '@patchbay/contracts'
 import { botTokenPrefix, openInstallation } from '@patchbay/services'
 import { isOperationError, OperationError, tryCatch } from '@patchbay/utils'
-import { type Context, Hono, type Next } from 'hono'
+import type { Next } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
-import type {} from '../src/request-context.js'
 import { createBackupAdapter } from './backup-adapter.js'
 import { createCollaborativeAdapter } from './collaborative-adapter.js'
 import {
@@ -20,9 +15,18 @@ import {
 } from './configuration.js'
 import { createConsumerAdapter } from './consumer-adapter.js'
 import { createConsumerResource, isConsumerIssuerMetadata } from './consumer-resource.js'
+import {
+  createDashboardApp,
+  type DashboardContext,
+  limitDashboardBody,
+  loadDashboard,
+  protectCollaborativeDashboard,
+  publicDashboard,
+} from './dashboard-runtime.js'
 import { createHumanMcpListener } from './human-mcp-listener.js'
+import { reportReady, runListeners } from './listeners.js'
 import { createOwnerAdapter } from './owner-adapter.js'
-import { ownerFailure, ownerFailureStatus } from './owner-failure.js'
+import { startPostgres } from './postgres-start.js'
 import { createPublicBot } from './public-bot.js'
 import { createPublicConsumer } from './public-consumer.js'
 import { createUpstreamOAuthAdapter, flowBindings } from './upstream-oauth-adapter.js'
@@ -34,6 +38,9 @@ async function start() {
   const config = await (development
     ? readDevelopmentConfiguration(args.slice(1), process.env)
     : readConfiguration(args, process.env))
+  if (config.storage.kind === 'postgresql') {
+    return startPostgres(config, config.storage.connectionString)
+  }
   const installation = await openInstallation(config.dataDir, {
     ...(development
       ? { collaborative: 'initialize' }
@@ -79,12 +86,6 @@ async function start() {
           development && installation.getStatus().setup === 'required',
         )
       : null
-    const entryUrl = new URL('../server/server.js', import.meta.url)
-    const {
-      default: entry,
-    }: {
-      default: typeof import('@tanstack/react-start/server-entry').default
-    } = await import(entryUrl.href)
     const ownerAuth = createOwnerAdapter(installation, config.origin)
     const collaborativeAuth = collaborativeConfig
       ? installation.authenticateCollaborative(collaborativeConfig)
@@ -124,48 +125,19 @@ async function start() {
     if (config.devConsumerOAuth) {
       process.stderr.write('Consumer OAuth loopback development mode enabled.\n')
     }
-    const app = new Hono<{ Bindings: HttpBindings }>()
-    const limitDashboardBody = bodyLimit({
-      maxSize: 16_384,
-      onError: (c) => {
-        return c.json(
-          {
-            error: {
-              code: 'INPUT_TOO_LARGE',
-              message: 'Use a request under 16 KiB.',
-            },
-          },
-          413,
-        )
+    const app = createDashboardApp()
+    const dashboard = await loadDashboard(
+      {
+        identity: collaborativeAuth,
+        installationStatus: installation.getStatus,
+        requireSqlite: () => ({ installation, ownerAuth, collaborativeAuth }),
+        consumerOrigin: config.origin,
+        publicConsumer,
+        upstreamOAuthDevelopment: config.devUpstreamOAuth,
       },
-    })
-    app.onError((error, c) => {
-      const failure = ownerFailure(error)
-      const status = ownerFailureStatus(failure.code)
-      if (failure.retryAfterSeconds) {
-        c.header('Retry-After', String(failure.retryAfterSeconds))
-      }
-      c.header('Cache-Control', 'no-store')
-
-      return c.req.path.startsWith('/api/auth/')
-        ? c.json({ code: failure.code, message: failure.message }, status)
-        : c.json({ error: { code: failure.code, message: failure.message } }, status)
-    })
-    function dashboard(c: Context<{ Bindings: HttpBindings }>) {
-      return entry.fetch(c.req.raw, {
-        context: {
-          installation,
-          collaborativeAuth,
-          origin: collaborative ? config.origin : ownerAuth.requestOrigin(c.req.raw.headers),
-          consumerOrigin: config.origin,
-          publicConsumer,
-          upstreamOAuthDevelopment: config.devUpstreamOAuth,
-          ownerAuth,
-          peer: getConnInfo(c).remote.address ?? 'unknown',
-        },
-      })
-    }
-    async function consumerResource(c: Context<{ Bindings: HttpBindings }>, next: Next) {
+      (headers) => (collaborative ? config.origin : ownerAuth.requestOrigin(headers)),
+    )
+    async function consumerResource(c: DashboardContext, next: Next) {
       const request = c.env.incoming
       const fetchResource =
         !config.humanMcp || isConsumerIssuerMetadata(c.req.path)
@@ -189,29 +161,9 @@ async function start() {
 
       await next()
     }
-    const publicDashboard = new Hono<{ Bindings: HttpBindings }>()
-    publicDashboard.get('/health/ready', (c) => c.json({ ready: true }))
-    publicDashboard.get('/api/installation/status', (c) => {
-      c.header('Cache-Control', 'no-store')
-
-      return c.json(installation.getStatus())
-    })
-    publicDashboard.use(
-      '/assets/*',
-      serveStatic({
-        root: fileURLToPath(new URL('../client', import.meta.url)),
-      }),
-    )
-
+    const publicRoutes = publicDashboard(installation.getStatus)
     if (collaborative) {
-      app.use(async (c, next) => {
-        ownerAuth.assertCanonicalHost(c.req.raw.headers, c.env.incoming.rawHeaders)
-        await next()
-        if (!c.req.path.startsWith('/assets/')) {
-          c.header('Cache-Control', c.req.path === '/mcp' ? 'private, no-store' : 'no-store')
-          c.header('Referrer-Policy', 'no-referrer')
-        }
-      })
+      protectCollaborativeDashboard(app, config.origin)
       app.use(consumerResource)
       app.use(limitDashboardBody)
       if (collaborativeAuth) {
@@ -229,7 +181,7 @@ async function start() {
           ),
         )
       }
-      app.route('/', publicDashboard)
+      app.route('/', publicRoutes)
       app.all('*', (c) => {
         const path = c.req.path.replace(/\/$/, '') || '/'
 
@@ -1003,7 +955,7 @@ async function start() {
       return c.json(result)
     })
     if (!collaborative) {
-      app.route('/', publicDashboard)
+      app.route('/', publicRoutes)
       app.all('*', dashboard)
     }
 
@@ -1029,96 +981,29 @@ async function start() {
       ...(humanMcpListener ? [humanMcpListener] : []),
       { server, port: config.port, host: config.host, portOption: '--port' },
     ]
-    const closeListeners = async () => {
-      for (const listener of listeners) {
-        listener.server.closeAllConnections()
-        await new Promise<void>((resolve) => {
-          listener.server.close(() => resolve())
-        })
-      }
-    }
-    for (const listener of listeners) {
-      const [listenError] = await tryCatch(async () => {
-        listener.server.listen(listener.port, listener.host)
-        await once(listener.server, 'listening')
-      })
-
-      if (listenError) {
-        await closeListeners()
-
-        throw new OperationError(
-          'LISTEN_FAILED',
-          `Could not listen on the configured host/port. Stop the process using that port, choose ${listener.portOption}, or check --host and local permissions.`,
-        )
-      }
-    }
-
-    try {
-      installation.recordOrigin(config.origin)
-      const send = process.send?.bind(process)
-      if (send) {
-        await new Promise<void>((resolve, reject) => {
-          send({ type: 'patchbay.ready' }, (error) => {
-            if (error) {
-              reject(error)
-
-              return
-            }
-
-            resolve()
-          })
-        })
-      }
-      startupComplete = true
-      if (development && config.humanMcp) {
-        process.stdout.write(
-          `Dashboard: ${config.origin}\nHuman MCP: ${config.humanMcp.origin}/mcp\n`,
-        )
-      }
-    } catch (error) {
-      await closeListeners()
-
-      throw error
-    }
-
-    let shutdownTimer: ReturnType<typeof setTimeout> | undefined
-    const shutdown = () => {
-      if (shutdownTimer) {
-        return
-      }
-
-      installation.backup.stop()
-      installation.work.stop()
-      installation.tools.closeAdmission()
-      installation.catalog.stop()
-      for (const listener of listeners) {
-        listener.server.close()
-      }
-      shutdownTimer = setTimeout(() => {
+    await runListeners(listeners, {
+      async ready() {
+        installation.recordOrigin(config.origin)
+        await reportReady()
+        startupComplete = true
+        if (development && config.humanMcp) {
+          process.stdout.write(
+            `Dashboard: ${config.origin}\nHuman MCP: ${config.humanMcp.origin}/mcp\n`,
+          )
+        }
+      },
+      stop() {
+        installation.backup.stop()
+        installation.work.stop()
+        installation.tools.closeAdmission()
+        installation.catalog.stop()
+      },
+      abort() {
         installation.tools.abortAll()
         installation.connections.stop()
         installation.upstreamOAuth.stop()
-        for (const listener of listeners) {
-          listener.server.closeAllConnections()
-        }
-      }, 5_000)
-      shutdownTimer.unref()
-    }
-
-    process.on('SIGINT', shutdown)
-    process.on('SIGTERM', shutdown)
-
-    try {
-      await Promise.all(
-        listeners.map((listener) => {
-          return once(listener.server, 'close')
-        }),
-      )
-    } finally {
-      clearTimeout(shutdownTimer)
-      process.off('SIGINT', shutdown)
-      process.off('SIGTERM', shutdown)
-    }
+      },
+    })
   } finally {
     clearInterval(retention)
     installation.catalog.stop()

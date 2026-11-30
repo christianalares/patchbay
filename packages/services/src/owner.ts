@@ -1,10 +1,17 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { browserOwnerSetupSchema, ownerChangeSchema, ownerSetupSchema } from '@patchbay/contracts'
-import { isOperationError, OperationError, tryCatch } from '@patchbay/utils'
+import { isOperationError, tryCatch } from '@patchbay/utils'
 import { hashPassword, verifyPassword } from 'better-auth/crypto'
 import { and, count, eq, gt, lt } from 'drizzle-orm'
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
 import type { BackupFence } from './backup-fence.js'
+import {
+  OwnerFailure,
+  ownerAttemptLimit,
+  ownerAttemptLimitReached,
+  ownerAttemptWindowMs,
+  ownerPeerAttemptLimit,
+} from './owner-attempt-policy.js'
 import {
   account,
   collaborativeMode,
@@ -17,15 +24,7 @@ import {
   user,
 } from './schema.js'
 
-export class OwnerFailure extends OperationError {
-  constructor(
-    code: string,
-    message: string,
-    readonly retryAfterSeconds?: number,
-  ) {
-    super(code, message)
-  }
-}
+export { OwnerFailure } from './owner-attempt-policy.js'
 
 export function invalidCredentials() {
   return new OwnerFailure('INVALID_CREDENTIALS', 'The identifier or password is incorrect.')
@@ -126,7 +125,7 @@ export function createOwnerService(
     db.transaction((tx) => {
       const now = Date.now()
       tx.delete(ownerAttempt)
-        .where(lt(ownerAttempt.attemptedAt, now - 300_000))
+        .where(lt(ownerAttempt.attemptedAt, now - ownerAttemptWindowMs))
         .run()
       const attempts = tx
         .select({ total: count() })
@@ -139,22 +138,22 @@ export function createOwnerService(
         .where(and(eq(ownerAttempt.purpose, purpose), eq(ownerAttempt.peer, peer)))
         .get()
 
-      if ((attempts?.total ?? 0) >= 10 || (peerAttempts?.total ?? 0) >= 30) {
+      if (
+        (attempts?.total ?? 0) >= ownerAttemptLimit ||
+        (peerAttempts?.total ?? 0) >= ownerPeerAttemptLimit
+      ) {
         const first = tx
           .select()
           .from(ownerAttempt)
           .where(
-            and(eq(ownerAttempt.purpose, purpose), gt(ownerAttempt.attemptedAt, now - 300_000)),
+            and(
+              eq(ownerAttempt.purpose, purpose),
+              gt(ownerAttempt.attemptedAt, now - ownerAttemptWindowMs),
+            ),
           )
           .orderBy(ownerAttempt.attemptedAt)
           .get()
-        const retry = Math.max(1, Math.ceil(((first?.attemptedAt ?? now) + 300_000 - now) / 1000))
-
-        throw new OwnerFailure(
-          'RATE_LIMITED',
-          'Too many attempts. Wait before trying again.',
-          retry,
-        )
+        throw ownerAttemptLimitReached(now, first?.attemptedAt ?? now)
       }
 
       tx.insert(ownerAttempt).values({ id: randomUUID(), purpose, peer, attemptedAt: now }).run()

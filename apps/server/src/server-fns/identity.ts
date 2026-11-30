@@ -8,7 +8,7 @@ export const workspace = createServerFn({ method: 'GET' }).handler(({ context })
   return result(async () => {
     const { headers } = getRequest()
 
-    return context.collaborativeAuth?.currentWorkspace(headers) ?? null
+    return context.identity?.currentWorkspace(headers) ?? null
   })
 })
 
@@ -18,6 +18,6 @@ export const operatorConfirmation = createServerFn({ method: 'GET' })
     return result(async () => {
       const { headers } = getRequest()
 
-      return context.collaborativeAuth?.readConfirmation(purpose, headers) ?? null
+      return context.identity?.readConfirmation(purpose, headers) ?? null
     })
   })

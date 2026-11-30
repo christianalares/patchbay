@@ -9,8 +9,8 @@ export const list = createServerFn({ method: 'GET' })
     setResponseHeader('Cache-Control', 'no-store')
 
     return result(async () => {
-      const authority = await context.ownerAuth.authorize(getRequest().headers)
+      const authority = await context.requireSqlite().ownerAuth.authorize(getRequest().headers)
 
-      return context.installation.activity.list(authority, data)
+      return context.requireSqlite().installation.activity.list(authority, data)
     })
   })

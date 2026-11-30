@@ -7,6 +7,8 @@ import {
   backupSecretBytes,
   exportStoppedInstallation,
   maxBackupBytes,
+  readStorageConfiguration,
+  requireSqliteStorage,
   restoreInstallation,
   reviewStoppedWorkspace,
 } from '@patchbay/services'
@@ -266,6 +268,10 @@ export async function backupCommand(args: string[]) {
       json: { type: 'boolean' },
     },
   })
+
+  if (values['data-dir'] !== undefined) {
+    requireSqliteStorage(readStorageConfiguration(process.env))
+  }
 
   if (operation === 'review-workspace') {
     const { 'data-dir': dataDir, workspace, acknowledge, json, ...other } = values

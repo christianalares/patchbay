@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { accessGroupIdSchema, botIdSchema } from '@patchbay/contracts'
 import { OperationError, tryCatch } from '@patchbay/utils'
+import { readStorageConfiguration } from './storage-configuration.js'
 
 export const defaultServerPort = 7331
 
@@ -302,6 +303,7 @@ export async function readServerConfiguration(
   }
 
   return {
+    storage: readStorageConfiguration(env),
     activityTrustedProxies,
     humanMcp,
     publicIngress,

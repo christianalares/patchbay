@@ -1,7 +1,11 @@
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
-import { openInstallation } from '@patchbay/services'
+import {
+  openInstallation,
+  readStorageConfiguration,
+  requireSqliteStorage,
+} from '@patchbay/services'
 import { OperationError } from '@patchbay/utils'
 import { onlineOwnerCommand } from './online-owner-command.js'
 import { openPrivateOutput, writePrivateFile } from './secret-output.js'
@@ -84,6 +88,7 @@ export async function ownerCommand(args: string[]) {
     )
   }
 
+  requireSqliteStorage(readStorageConfiguration(process.env))
   const installation = await openInstallation(values['data-dir'] ?? join(homedir(), '.patchbay'))
   try {
     if (installation.operatorSetup) {
