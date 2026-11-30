@@ -19,6 +19,7 @@ function ConnectionsLayout() {
         kind: selectedWorkspace.kind,
         manage: canManageConnections(selectedWorkspace),
         providerIntegrations: selectedWorkspace.providerIntegrations,
+        toolClassification: selectedWorkspace.capabilities.toolClassification,
       }}
     >
       <Outlet />

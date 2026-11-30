@@ -210,6 +210,27 @@ async function verifyDevelopmentStartup({
         resource: `${resourceOrigin}/mcp`,
         authorization_servers: [`${dashboard}/oauth`],
       })
+      const issuer = new URL(protectedResource.authorization_servers[0])
+      const issuerResponse = await fetch(
+        new URL(`/.well-known/oauth-authorization-server${issuer.pathname}`, issuer),
+      )
+      expect(issuerResponse.status).toBe(200)
+      const issuerMetadata = await issuerResponse.json()
+      expect(issuerMetadata).toMatchObject({
+        issuer: issuer.href,
+        authorization_endpoint: `${issuer.href}/authorize`,
+        token_endpoint: `${issuer.href}/token`,
+        registration_endpoint: `${issuer.href}/register`,
+      })
+      for (const [endpoint, method] of [
+        [issuerMetadata.authorization_endpoint, 'GET'],
+        [issuerMetadata.registration_endpoint, 'POST'],
+        [issuerMetadata.token_endpoint, 'POST'],
+      ]) {
+        const unavailable = await fetch(endpoint, { method })
+        expect(unavailable.status).toBe(503)
+        expect(await unavailable.json()).toEqual({ error: 'temporarily_unavailable' })
+      }
       const challenge = await fetch(`${resourceOrigin}/mcp`)
       expect(challenge.status).toBe(401)
       expect(challenge.headers.get('www-authenticate')).toContain(`resource_metadata="${metadata}"`)

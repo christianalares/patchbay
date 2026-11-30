@@ -76,6 +76,7 @@ export async function startPostgres(
         }),
         installationStatus: installation.getStatus,
         providerIntegrations: false,
+        workspaceCapabilities: { administration: false, bots: false, toolClassification: false },
         requireSqlite() {
           throw storageCapabilityUnavailable()
         },
@@ -86,10 +87,18 @@ export async function startPostgres(
       () => config.origin,
     )
     let ready = false
+    const isReady = () => ready && !installation.ownershipLost.aborted
     const app = createDashboardApp()
     protectCollaborativeDashboard(app, config.origin)
     app.use(async (c, next) => {
-      if (identity && mcpEnabled && (!config.humanMcp || isConsumerIssuerMetadata(c.req.path))) {
+      if (c.req.path !== '/health/ready' && !isReady()) {
+        return c.json({ ready: false }, 503)
+      }
+
+      await next()
+    })
+    app.use(async (c, next) => {
+      if (mcpEnabled && (!config.humanMcp || isConsumerIssuerMetadata(c.req.path))) {
         const request = c.env.incoming
         const response = await consumer.fetch(
           c.req.raw,
@@ -108,10 +117,7 @@ export async function startPostgres(
       app.route('/', createCollaborativeAdapter(identity, config.origin))
       app.route('/', createWorkspaceConnectionAdapter(installation, identity, config.origin))
     }
-    app.route(
-      '/',
-      publicDashboard(installation.getStatus, () => ready && !installation.ownershipLost.aborted),
-    )
+    app.route('/', publicDashboard(installation.getStatus, isReady))
     app.all('*', (c) => {
       const path = c.req.path.replace(/\/$/, '') || '/'
 
@@ -129,7 +135,7 @@ export async function startPostgres(
 
     const listener = getRequestListener(app.fetch)
     const server = createServer((request, response) => {
-      if (!mcpEnabled) {
+      if (!mcpEnabled || !isReady()) {
         return listener(request, response)
       }
 
@@ -141,7 +147,6 @@ export async function startPostgres(
     })
     // Canonical Host validation must see the complete raw header list.
     server.maxHeadersCount = 0
-    const isReady = () => ready && !installation.ownershipLost.aborted
     const humanMcp = config.humanMcp && {
       server: createHumanMcpListener(consumer.fetch, isReady),
       port: config.humanMcp.port,
@@ -162,6 +167,7 @@ export async function startPostgres(
         ownershipLost: installation.ownershipLost,
         async ready() {
           await installation.recordOrigin(config.origin)
+          installation.ownershipLost.throwIfAborted()
           await reportReady()
           ready = true
         },

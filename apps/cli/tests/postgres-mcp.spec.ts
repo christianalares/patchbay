@@ -1,11 +1,16 @@
 import { mkdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
-import { connectionIdSchema } from '@patchbay/contracts'
+import { connectionIdSchema, connectionRemoveSchema } from '@patchbay/contracts'
 import { controlledClient } from './consumer-client.js'
 import { githubFixture, operator } from './github-fixture.js'
 import { availableLoopbackPort, createInstallation, expect, test } from './installation.js'
-import { assertToolDenied, createGrantStudio, findTool } from './personal-mcp-fixture.js'
+import {
+  assertToolDenied,
+  createGrantStudio,
+  findTool,
+  workspaceConnectionSettings,
+} from './personal-mcp-fixture.js'
 import { createPostgresDatabase, postgresBin } from './postgres-installation.js'
 import { createTlsProxy } from './tls-proxy.js'
 import { upstreamFixture } from './upstream.js'
@@ -109,14 +114,40 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
     await page.getByRole('button', { name: 'Continue with GitHub' }).click()
     await page.getByRole('button', { name: 'Confirm Installation Operator' }).click()
     await expect(page.getByRole('heading', { name: 'Personal Workspace' })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Bots', exact: true })).toHaveCount(0)
 
     await page.goto(`${dashboard.origin}/workspaces`)
     const studio = await createGrantStudio(page, 'PostgreSQL Studio')
+    await expect(page.getByRole('link', { name: 'Bots', exact: true })).toHaveCount(0)
+    await expect(page.getByRole('link', { name: 'Invite member', exact: true })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Save Workspace name' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Save Shortcut Prefix' })).toHaveCount(0)
+    await expect(page.getByRole('heading', { name: 'Workspace members' })).toHaveCount(0)
+    for (const route of ['bots', 'invite']) {
+      const unavailable = await context.request.get(`${dashboard.origin}${studio}/${route}`)
+      expect(unavailable.status()).toBe(404)
+    }
+
     const headers = {
       Origin: dashboard.origin,
       'Content-Type': 'application/json',
       'X-Patchbay-Request': '1',
     }
+    const connectionsUrl = `${dashboard.origin}/api${studio}/connections`
+    const disposable = await context.request.post(connectionsUrl, {
+      headers,
+      data: workspaceConnectionSettings('Disposable Connection', 'discarded-fixture-token'),
+    })
+    expect(disposable.status()).toBe(201)
+    const disposableBody = await disposable.json()
+    const { id: disposableId, revision } = connectionRemoveSchema.strip().parse(disposableBody)
+    const removed = await context.request.delete(`${connectionsUrl}/${disposableId}`, {
+      headers,
+      data: { revision },
+    })
+    expect(removed.status()).toBe(200)
+    expect(await removed.json()).toEqual({ removed: true, connectionId: disposableId })
+
     await page.getByRole('link', { name: 'Connections', exact: true }).click()
     await page.getByRole('link', { name: 'Add Connection', exact: true }).click()
     await expect(page.getByRole('radio', { name: 'Sign in with OAuth', exact: true })).toHaveCount(
@@ -206,14 +237,42 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
         expect(search.structuredContent).toMatchObject({ items: [] })
         expect(upstream.calls).toEqual([])
 
-        await page.goto(`${dashboard.origin}${studio}/connections/${connectionId}/access`)
+        await page.goto(`${dashboard.origin}${connectionPath}`)
+        await page.getByRole('button', { name: 'Refresh tools', exact: true }).click()
+        await expect(page.getByText(/Tools refreshed\./)).toBeVisible()
+        await page.getByRole('link', { name: 'Tools', exact: true }).click()
+        await expect(page.getByText('search', { exact: true })).toBeVisible()
+        await expect(page.getByRole('link', { name: 'Review search', exact: true })).toHaveCount(0)
+        await page.getByRole('link', { name: 'Access', exact: true }).click()
         const grant = page.getByRole('row').filter({ hasText: operator.email })
         await expect(grant.getByText('No grant', { exact: true })).toBeVisible()
+        await grant.getByRole('button', { name: 'Edit grant' }).click()
+        await expect(page.getByRole('radio', { name: 'Read-only', exact: true })).toBeChecked()
+        await expect(page.getByText(/Unclassified tools stay blocked/)).toBeVisible()
+        await expect(page.getByText(/Choose Selected tools for specific tools/)).toBeVisible()
+        await page.getByRole('button', { name: 'Save grant' }).click()
+        await expect(grant.getByText('Read-only', { exact: true })).toBeVisible()
+        const readOnlySearch = await mcp.callTool({ name: 'patchbay.search', arguments: {} })
+        expect(readOnlySearch.structuredContent).toMatchObject({ items: [] })
+
+        await grant.getByRole('button', { name: 'Edit grant' }).click()
+        await page.getByRole('radio', { name: 'Selected tools', exact: true }).check()
+        await page.getByRole('checkbox', { name: 'search', exact: true }).check()
+        await page.getByRole('button', { name: 'Save grant' }).click()
+        await expect(grant.getByText('Selected tools', { exact: true })).toBeVisible()
+        const target = await findTool(mcp, connectionId, 'search')
+        const accessPage = page.url()
+        const review = await page.goto(
+          `${dashboard.origin}${connectionPath}/tools/${target.toolId}`,
+        )
+        expect(review?.status()).toBe(404)
+        await page.goto(accessPage)
+
         await grant.getByRole('button', { name: 'Edit grant' }).click()
         await page.getByRole('radio', { name: 'All tools', exact: true }).check()
         await page.getByRole('button', { name: 'Save grant' }).click()
         await expect(grant.getByText('All tools', { exact: true })).toBeVisible()
-        const target = await findTool(mcp, connectionId, 'search')
+        expect(await findTool(mcp, connectionId, 'search')).toEqual(target)
         const called = await mcp.callTool({
           name: 'patchbay.call',
           arguments: { ...target, arguments: { query: 'postgres' } },

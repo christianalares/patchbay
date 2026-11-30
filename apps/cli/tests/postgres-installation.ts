@@ -15,16 +15,20 @@ const run = promisify(execFile)
 
 export const postgresBin = process.env.PATCHBAY_TEST_POSTGRES_BIN
 
+function postgresDriverAnchor() {
+  const server = join(dirname(installationCliPath), '../../server/dist/runtime/start.js')
+
+  return createRequire(server).resolve('@patchbay/services')
+}
+
 export async function interruptPostgresIdentityInsert(directory: string) {
   const preload = join(directory, 'interrupt-postgres-identity.mjs')
   const reached = join(directory, 'postgres-identity-insert-reached')
-  const server = join(dirname(installationCliPath), '../../server/dist/runtime/start.js')
-  const services = createRequire(server).resolve('@patchbay/services')
   await writeFile(
     preload,
     `import { writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-const { Client } = createRequire(${JSON.stringify(services)})('pg')
+const { Client } = createRequire(${JSON.stringify(postgresDriverAnchor())})('pg')
 const query = Client.prototype.query
 Client.prototype.query = function (statement, ...args) {
   if (statement?.text?.startsWith('insert into "installation"')) {
@@ -38,6 +42,39 @@ Client.prototype.query = function (statement, ...args) {
   )
 
   return { nodeOptions: `--import ${pathToFileURL(preload).href}`, reached }
+}
+
+export async function pausePostgresOriginRecording(directory: string) {
+  const preload = join(directory, 'pause-postgres-origin.mjs')
+  const reached = join(directory, 'postgres-origin-update-reached')
+  const released = join(directory, 'postgres-origin-update-released')
+  await writeFile(
+    preload,
+    `import { existsSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { setTimeout as delay } from 'node:timers/promises'
+const { Client } = createRequire(${JSON.stringify(postgresDriverAnchor())})('pg')
+const query = Client.prototype.query
+Client.prototype.query = function (statement, ...args) {
+  if (!statement?.text?.startsWith('update "installation" set "recovery_origin"')) {
+    return query.call(this, statement, ...args)
+  }
+  writeFileSync(${JSON.stringify(reached)}, 'waiting')
+  return (async () => {
+    while (!existsSync(${JSON.stringify(released)})) {
+      await delay(20)
+    }
+    return query.call(this, statement, ...args)
+  })()
+}
+`,
+  )
+
+  return {
+    nodeOptions: `--import ${pathToFileURL(preload).href}`,
+    reached,
+    release: () => writeFile(released, ''),
+  }
 }
 
 export async function createPostgresDatabase() {

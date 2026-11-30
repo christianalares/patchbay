@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs'
 import { readFile, rename, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
@@ -8,10 +9,11 @@ import {
 import type { APIRequestContext, Browser, BrowserContext, Page } from '@playwright/test'
 import { friend, githubFixture, operator } from './github-fixture.js'
 import { httpRequest } from './http.js'
-import { createInstallation, expect, test } from './installation.js'
+import { availableLoopbackPort, createInstallation, expect, test } from './installation.js'
 import {
   createPostgresDatabase,
   interruptPostgresIdentityInsert,
+  pausePostgresOriginRecording,
   postgresBin,
 } from './postgres-installation.js'
 
@@ -828,6 +830,77 @@ postgresTest.describe('PostgreSQL collaborative installation', () => {
     'Set PATCHBAY_TEST_POSTGRES_BIN to run against disposable PostgreSQL.',
   )
   postgresTest.describe.configure({ timeout: 60_000 })
+
+  postgresTest(
+    'keeps dashboard and MCP unavailable until startup has completed',
+    async ({ database, installation, page }) => {
+      const pause = await pausePostgresOriginRecording(installation.directory)
+      const mcpPort = await availableLoopbackPort()
+      const mcp = `http://localhost:${mcpPort}`
+      const server = installation.launch(
+        [
+          ...serveArguments(installation),
+          '--dev-consumer-oauth',
+          '--mcp-origin',
+          mcp,
+          '--mcp-port',
+          String(mcpPort),
+        ],
+        false,
+        undefined,
+        { NODE_OPTIONS: pause.nodeOptions },
+      )
+      const statusUrl = `${installation.url}/api/installation/status`
+      const readyUrl = `${installation.url}/health/ready`
+
+      try {
+        await expect
+          .poll(() => {
+            if (server.child.exitCode !== null) {
+              throw new Error(`Patchbay exited before origin recording: ${server.output().stderr}`)
+            }
+
+            return existsSync(pause.reached)
+          })
+          .toBe(true)
+        const health = await page.request.get(readyUrl)
+        expect(health.status()).toBe(503)
+        expect(await health.json()).toEqual({ ready: false })
+        expect((await page.request.get(`${mcp}/mcp`)).status()).toBe(503)
+        const status = await page.request.get(statusUrl, { timeout: 3_000 })
+        expect(status.status()).toBe(503)
+        expect(await status.json()).toEqual({ ready: false })
+        expect((await page.goto(installation.url, { timeout: 3_000 }))?.status()).toBe(503)
+        expect((await page.goto(`${installation.url}/setup`, { timeout: 3_000 }))?.status()).toBe(
+          503,
+        )
+      } finally {
+        await pause.release()
+      }
+
+      await server.ready()
+      const snapshot = await installation.status()
+      expect(snapshot).toMatchObject({ ready: true, mode: 'collaborative', setup: 'required' })
+      const cli = await installation
+        .launch(['status', '--url', installation.url, '--json'])
+        .result()
+      expect(cli.code, cli.stderr).toBe(0)
+      expect(JSON.parse(cli.stdout)).toEqual(snapshot)
+      await page.goto(installation.url)
+      await expect(page.getByRole('heading', { name: 'Installation status' })).toBeVisible()
+      await expect(page.getByText('Ready', { exact: true })).toBeVisible()
+      expect((await page.request.get(`${mcp}/mcp`)).status()).toBe(401)
+
+      await database.stop()
+      const lost = await server.result()
+      expect(lost.code, lost.stderr).toBe(1)
+      expect(lost.stderr).toContain('"code":"POSTGRES_UNAVAILABLE"')
+      await expect(fetch(statusUrl)).rejects.toThrow()
+      await expect(fetch(readyUrl)).rejects.toThrow()
+      await expect(fetch(installation.url)).rejects.toThrow()
+      await expect(fetch(`${mcp}/mcp`)).rejects.toThrow()
+    },
+  )
 
   postgresTest(
     'interruption after migration SQL recovers the same installation identity',

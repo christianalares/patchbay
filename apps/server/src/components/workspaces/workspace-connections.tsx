@@ -231,7 +231,7 @@ export function WorkspaceConnectionTools({ id }: { id: string }) {
             return (
               <li className="space-y-1 px-4 py-2 text-sm" key={tool.id}>
                 <p className="font-medium">{tool.name}</p>
-                {destination?.manage && (
+                {destination?.manage && destination.toolClassification && (
                   <Link
                     to="/workspaces/$workspaceId/connections/$connectionId/tools/$toolId"
                     params={{

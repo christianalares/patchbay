@@ -40,7 +40,11 @@ export const inspect = createServerFn({ method: 'GET' })
         data.personalId,
       )
 
-      return { ...workspace, providerIntegrations: context.providerIntegrations }
+      return {
+        ...workspace,
+        providerIntegrations: context.providerIntegrations,
+        capabilities: context.workspaceCapabilities,
+      }
     })
   })
 

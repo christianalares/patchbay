@@ -350,7 +350,7 @@ export function createPostgresConnections(
           assertRevision(saved, revision)
           await db.delete(connection).where(eq(connection.id, id))
 
-          return { removed: true as const }
+          return { removed: true as const, connectionId: id }
         }),
       )
     },

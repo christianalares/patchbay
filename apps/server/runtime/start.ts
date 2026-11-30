@@ -131,6 +131,7 @@ async function start() {
         identity: collaborativeAuth,
         installationStatus: installation.getStatus,
         providerIntegrations: true,
+        workspaceCapabilities: { administration: true, bots: true, toolClassification: true },
         requireSqlite: () => ({ installation, ownerAuth, collaborativeAuth }),
         consumerOrigin: config.origin,
         publicConsumer,
