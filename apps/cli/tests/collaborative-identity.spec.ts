@@ -9,7 +9,13 @@ import {
 import type { APIRequestContext, Browser, BrowserContext, Page } from '@playwright/test'
 import { friend, githubFixture, operator } from './github-fixture.js'
 import { httpRequest } from './http.js'
-import { availableLoopbackPort, createInstallation, expect, test } from './installation.js'
+import {
+  availableLoopbackPort,
+  createInstallation,
+  expect,
+  test,
+  testCommandTimeoutMs,
+} from './installation.js'
 import {
   createPostgresDatabase,
   interruptPostgresIdentityInsert,
@@ -855,13 +861,18 @@ postgresTest.describe('PostgreSQL collaborative installation', () => {
 
       try {
         await expect
-          .poll(() => {
-            if (server.child.exitCode !== null) {
-              throw new Error(`Patchbay exited before origin recording: ${server.output().stderr}`)
-            }
+          .poll(
+            () => {
+              if (server.child.exitCode !== null) {
+                throw new Error(
+                  `Patchbay exited before origin recording: ${server.output().stderr}`,
+                )
+              }
 
-            return existsSync(pause.reached)
-          })
+              return existsSync(pause.reached)
+            },
+            { timeout: testCommandTimeoutMs },
+          )
           .toBe(true)
         const health = await page.request.get(readyUrl)
         expect(health.status()).toBe(503)

@@ -14,7 +14,7 @@ import Database from 'better-sqlite3'
 export const installationCliPath =
   process.env.PATCHBAY_TEST_CLI ?? fileURLToPath(new URL('../dist/main.js', import.meta.url))
 
-const testCommandTimeoutMs = Number(process.env.PATCHBAY_TEST_COMMAND_TIMEOUT_MS ?? 5_000)
+export const testCommandTimeoutMs = Number(process.env.PATCHBAY_TEST_COMMAND_TIMEOUT_MS ?? 5_000)
 if (
   !Number.isInteger(testCommandTimeoutMs) ||
   testCommandTimeoutMs < 5_000 ||
