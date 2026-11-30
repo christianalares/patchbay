@@ -1,4 +1,4 @@
-import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
+import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { installationStatusSchema } from '@patchbay/contracts'
@@ -14,18 +14,24 @@ const identitySchema = installationStatusSchema.pick({
 })
 
 type InstallationIdentity = ReturnType<typeof identitySchema.parse>
-type Publication = InstallationIdentity & {
+type PublicationStorage =
+  | { storage?: undefined }
+  | { storage: 'postgresql'; authorityEpoch: string }
+type PublicationIdentity = InstallationIdentity & {
   phase: 'initializing' | 'published'
-  storage?: 'postgresql'
 }
+type Publication = PublicationIdentity & PublicationStorage
 
 export function newPublication(storage?: 'postgresql'): Publication {
-  return {
+  const identity: PublicationIdentity = {
     phase: 'initializing',
     installationId: randomUUID(),
     createdAt: new Date().toISOString(),
-    ...(storage ? { storage } : {}),
   }
+
+  return storage
+    ? { ...identity, storage, authorityEpoch: randomBytes(32).toString('hex') }
+    : identity
 }
 
 export async function readPublication(dataDir: string, key: Buffer) {
@@ -45,7 +51,6 @@ export async function readPublication(dataDir: string, key: Buffer) {
       value.version !== 1 ||
       !('phase' in value) ||
       (value.phase !== 'initializing' && value.phase !== 'published') ||
-      ('storage' in value && value.storage !== 'postgresql') ||
       !('verifier' in value) ||
       typeof value.verifier !== 'string' ||
       !/^[a-f0-9]{64}$/.test(value.verifier)
@@ -57,7 +62,7 @@ export async function readPublication(dataDir: string, key: Buffer) {
     const publication: Publication = {
       ...identity,
       phase: value.phase,
-      ...('storage' in value ? { storage: 'postgresql' } : {}),
+      ...readPublicationStorage(value),
     }
     const expected = Buffer.from(publicationVerifier(key, publication), 'hex')
     const actual = Buffer.from(value.verifier, 'hex')
@@ -74,6 +79,24 @@ export async function readPublication(dataDir: string, key: Buffer) {
   }
 
   return publication
+}
+
+function readPublicationStorage(value: object): PublicationStorage {
+  if (!('storage' in value) && !('authorityEpoch' in value)) {
+    return {}
+  }
+
+  if (
+    !('storage' in value) ||
+    value.storage !== 'postgresql' ||
+    !('authorityEpoch' in value) ||
+    typeof value.authorityEpoch !== 'string' ||
+    !/^[a-f0-9]{64}$/.test(value.authorityEpoch)
+  ) {
+    throw incompleteState()
+  }
+
+  return { storage: value.storage, authorityEpoch: value.authorityEpoch }
 }
 
 export function writePublication(dataDir: string, key: Buffer, publication: Publication) {
@@ -112,7 +135,7 @@ function publicationVerifier(key: Buffer, publication: Publication) {
         publication.phase,
         publication.installationId,
         publication.createdAt,
-        ...(publication.storage ? [publication.storage] : []),
+        ...(publication.storage ? [publication.storage, publication.authorityEpoch] : []),
       ]),
     )
     .digest('hex')

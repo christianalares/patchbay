@@ -6,16 +6,13 @@ import {
   workspaceRenameSchema,
   workspaceShortcutPrefixEditSchema,
 } from '@patchbay/contracts'
-import type { CollaborativeAuthentication, PostgresAuthentication } from '@patchbay/services'
 import { OperationError } from '@patchbay/utils'
 import { createServerFn } from '@tanstack/react-start'
 import { getRequest } from '@tanstack/react-start/server'
 import { assertCollaborativeMutation } from '../../runtime/collaborative-request'
 import { result } from './result'
 
-function workspaces<
-  T extends CollaborativeAuthentication['workspaces'] | PostgresAuthentication['workspaces'],
->(auth: { workspaces: T } | null) {
+function workspaces<T>(auth: { workspaces: T } | null) {
   if (!auth) {
     throw new OperationError('WORKSPACE_UNAVAILABLE', 'Workspace not found.')
   }

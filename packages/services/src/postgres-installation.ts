@@ -1,4 +1,3 @@
-import { randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -42,7 +41,7 @@ export async function openPostgresInstallation(
 
     const database = await openPostgresDatabase(connectionString)
     storage = database
-    const { key, status, authorityEpoch, publication } = await database.transaction(async (db) => {
+    const { key, status, publication } = await database.transaction(async (db) => {
       return initialize(db, dataDir, mode)
     })
 
@@ -66,7 +65,7 @@ export async function openPostgresInstallation(
           database,
           key,
           status.installationId,
-          authorityEpoch,
+          publication.authorityEpoch,
           operatorSetup,
           config,
         )
@@ -133,37 +132,28 @@ async function initialize(db: NodePgDatabase, dataDir: string, mode: 'initialize
     throw incompleteState()
   }
 
-  const [error, authorityEpoch] = await tryCatch(async () => {
+  const [error] = await tryCatch(async () => {
     if (state.installed) {
       await verifyPostgresMigrations(db)
       const [saved] = await db.select().from(installation)
       verifyInstallationKey(key, saved?.installationId ?? '', saved?.keyVerifier ?? null)
       verifyPublicationIdentity(publication, saved)
       const [collaborative] = await db.select().from(collaborativeMode)
-      if (
-        !collaborative ||
-        !saved?.authorityEpoch ||
-        !/^[a-f0-9]{64}$/.test(saved.authorityEpoch)
-      ) {
+      if (!collaborative || saved?.authorityEpoch !== publication.authorityEpoch) {
         throw incompatibleState()
       }
-
-      await migrate(db, { migrationsFolder })
-
-      return saved.authorityEpoch
     }
 
     await migrate(db, { migrationsFolder })
-    const epoch = randomBytes(32).toString('hex')
-    await db.insert(installation).values({
-      installationId: publication.installationId,
-      createdAt: publication.createdAt,
-      keyVerifier: keyVerifier(key, publication.installationId),
-      authorityEpoch: epoch,
-    })
-    await db.insert(collaborativeMode).values({ singleton: 1 })
-
-    return epoch
+    if (!state.installed) {
+      await db.insert(installation).values({
+        installationId: publication.installationId,
+        createdAt: publication.createdAt,
+        keyVerifier: keyVerifier(key, publication.installationId),
+        authorityEpoch: publication.authorityEpoch,
+      })
+      await db.insert(collaborativeMode).values({ singleton: 1 })
+    }
   })
 
   if (error) {
@@ -177,7 +167,7 @@ async function initialize(db: NodePgDatabase, dataDir: string, mode: 'initialize
     createdAt: publication.createdAt,
   })
 
-  return { key, status, authorityEpoch, publication }
+  return { key, status, publication }
 }
 
 async function verifyPostgresMigrations(db: NodePgDatabase) {
@@ -201,5 +191,3 @@ async function verifyPostgresMigrations(db: NodePgDatabase) {
     throw incompatibleState()
   }
 }
-
-export type PostgresInstallation = Awaited<ReturnType<typeof openPostgresInstallation>>

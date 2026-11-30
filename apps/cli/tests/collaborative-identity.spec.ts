@@ -936,6 +936,19 @@ postgresTest.describe('PostgreSQL collaborative installation', () => {
           'STATE_INCOMPLETE',
         )
 
+        await database.execute(`
+          ALTER TABLE installation ADD COLUMN fixture_saved_epoch text;
+          UPDATE installation SET fixture_saved_epoch = authority_epoch, authority_epoch = repeat('0', 64);
+        `)
+        await expectCliError(
+          installation.launch(args, false, undefined, github.environment),
+          'STATE_INCOMPATIBLE',
+        )
+        await database.execute(`
+          UPDATE installation SET authority_epoch = fixture_saved_epoch;
+          ALTER TABLE installation DROP COLUMN fixture_saved_epoch;
+        `)
+
         const restarted = installation.launch(args, false, undefined, github.environment)
         await restarted.ready()
         expect(await installation.status()).toEqual(original)
@@ -1268,6 +1281,19 @@ async function verifyOperatorConfirmationRace(
         assigned,
       )
     }
+    const [winner, other] = results[0].status() === 200 ? [page, secondPage] : [secondPage, page]
+    const winnerWorkspace = new URL(winner.url()).pathname.replace(
+      '/workspaces/',
+      '/api/workspaces/',
+    )
+    const crossWorkspace = await other.request.get(`${url}${winnerWorkspace}`)
+    expect(crossWorkspace.status()).toBe(404)
+    const signup = await other.request.patch(`${url}/api/installation/public-signup`, {
+      headers,
+      data: { publicSignup: true },
+    })
+    expect(signup.status()).toBe(403)
+
     const replay = await page.request.post(setupUrl, {
       headers,
       data: { code },

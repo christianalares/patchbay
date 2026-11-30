@@ -27,7 +27,8 @@ export async function openPostgresDatabase(connectionString: string) {
   const [error, acquired] = await tryCatch(async () => {
     await client.connect()
     await db.execute(sql`SET search_path TO public`)
-    // This advisory lock belongs to the same session that runs every query.
+    await db.execute(sql`SET synchronous_commit TO on`)
+    // The two int32 values encode "patchbay". The locking session runs every query.
     const result = await db.execute<{ acquired: boolean }>(
       sql`SELECT pg_catalog.pg_try_advisory_lock(1885434979, 1751277945) AS acquired`,
     )
@@ -45,6 +46,7 @@ export async function openPostgresDatabase(connectionString: string) {
         )
   }
 
+  // Unrelated requests wait for the current transaction on the sole owning session.
   let settled = Promise.resolve()
   const scope = new AsyncLocalStorage<{ db: Database; active: boolean }>()
 
