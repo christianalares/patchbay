@@ -20,6 +20,7 @@ export function personalConsumerInteractions(
   service: UserClients,
   identity: CollaborativeAuthentication,
   origin: string,
+  canonicalResource: string,
   body: (request: import('node:http').IncomingMessage) => unknown,
 ): Parameters<Provider['use']>[0] {
   return async (ctx, next) => {
@@ -39,7 +40,7 @@ export function personalConsumerInteractions(
 
     if (
       details.uid !== id ||
-      resource !== `${origin}/mcp` ||
+      resource !== canonicalResource ||
       typeof clientId !== 'string' ||
       typeof redirect !== 'string'
     ) {

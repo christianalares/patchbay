@@ -32,19 +32,26 @@ export function createConsumerAdapter(
   config: Awaited<ReturnType<typeof readConfiguration>>,
   ownerAuth: ReturnType<typeof createOwnerAdapter>,
   protocol?:
-    | { service: ConsumerService; cookieSuffix: string; identity?: never }
+    | { kind: 'group'; service: ConsumerService; cookieSuffix: string }
     | {
+        kind: 'personal'
         service: UserClients
         cookieSuffix: string
-        identity: CollaborativeAuthentication
+        identity: CollaborativeAuthentication | null
       },
 ) {
-  const personal = protocol?.identity ? protocol : undefined
-  const groups = protocol && !protocol.identity ? protocol.service : installation.consumer
+  const personal = protocol?.kind === 'personal' ? protocol : undefined
+  const groups = protocol?.kind === 'group' ? protocol.service : installation.consumer
   const service = personal?.service ?? groups
   const issuer = `${config.origin}/oauth`
+  const resourceOrigin = personal ? (config.humanMcp?.origin ?? config.origin) : config.origin
+  const humanResource = `${resourceOrigin}/mcp`
   const browserHostname = new URL(config.origin).hostname.replace(/\.$/, '')
-  service.configure(issuer)
+  if (personal) {
+    personal.service.configure(issuer, humanResource)
+  } else {
+    groups.configure(issuer)
+  }
   const development = config.devConsumerOAuth && new URL(config.origin).protocol === 'http:'
   const enabled = config.origin.startsWith('https:') || config.devConsumerOAuth
   const peers = new WeakMap<IncomingMessage, string>()
@@ -64,7 +71,7 @@ export function createConsumerAdapter(
   const profile: ConsumerProtocolProfile = personal
     ? {
         kind: 'personal',
-        acceptsResource: (resource) => resource === `${config.origin}/mcp`,
+        acceptsResource: (resource) => resource === humanResource,
         accountAvailable: personal.service.availableAccount,
       }
     : {
@@ -181,25 +188,30 @@ export function createConsumerAdapter(
   provider.use(async (_ctx, next) => {
     await service.coordinator.run(next)
   })
-  provider.use(
-    personal
-      ? personalConsumerInteractions(
-          provider,
-          personal.service,
-          personal.identity,
-          config.origin,
-          (request) => bodies.get(request),
-        )
-      : consumerInteractions(
-          provider,
-          groups,
-          config.origin,
-          protocol?.cookieSuffix ?? '',
-          development,
-          (request) => bodies.get(request),
-          (request) => peers.get(request) ?? 'unknown',
-        ),
-  )
+  if (personal?.identity) {
+    provider.use(
+      personalConsumerInteractions(
+        provider,
+        personal.service,
+        personal.identity,
+        config.origin,
+        humanResource,
+        (request) => bodies.get(request),
+      ),
+    )
+  } else if (!personal) {
+    provider.use(
+      consumerInteractions(
+        provider,
+        groups,
+        config.origin,
+        protocol?.cookieSuffix ?? '',
+        development,
+        (request) => bodies.get(request),
+        (request) => peers.get(request) ?? 'unknown',
+      ),
+    )
+  }
   provider.use(async (ctx, next) => {
     const peer = peers.get(ctx.req) ?? 'unknown'
 
@@ -351,6 +363,14 @@ export function createConsumerAdapter(
           ownerAuth.assertCanonicalHost(headers, request.rawHeaders)
         }
 
+        if (personal && !personal.identity) {
+          response
+            .writeHead(503, { 'Cache-Control': 'no-store', 'Content-Type': 'application/json' })
+            .end(JSON.stringify({ error: 'temporarily_unavailable' }))
+
+          return
+        }
+
         if (!enabled) {
           response.writeHead(503, { 'Content-Type': 'application/json' }).end(
             JSON.stringify({
@@ -425,9 +445,10 @@ export function createConsumerAdapter(
       kind: profile.kind === 'personal' ? 'personal' : 'access-group',
       service,
       provider,
+      resourceOrigin,
       assertCanonicalHost: ownerAuth.assertCanonicalHost,
       resolveResourcePath(path) {
-        const resource = config.origin + path
+        const resource = resourceOrigin + path
 
         return profile.acceptsResource(resource) ? resource : undefined
       },

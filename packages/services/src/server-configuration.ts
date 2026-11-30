@@ -19,6 +19,17 @@ type PublicIngress = { origin: string; port: number } & (
   | { kind: 'bot'; botId: string }
 )
 
+function sharesHost(first: URL, second: URL) {
+  return (
+    first.host === new URL(`${first.protocol}//${second.host}`).host ||
+    second.host === new URL(`${second.protocol}//${first.host}`).host
+  )
+}
+
+function loopbackHost(host: string) {
+  return ['127.0.0.1', 'localhost', '::1', '[::1]'].includes(host)
+}
+
 function validHost(host: string) {
   const labels = host.endsWith('.') ? host.slice(0, -1) : host
 
@@ -45,6 +56,8 @@ export async function readServerConfiguration(args: string[], env: NodeJS.Proces
         port: { type: 'string' },
         host: { type: 'string' },
         origin: { type: 'string' },
+        'mcp-origin': { type: 'string' },
+        'mcp-port': { type: 'string' },
         'public-origin': { type: 'string' },
         'public-access-group': { type: 'string' },
         'public-bot': { type: 'string' },
@@ -136,13 +149,54 @@ export async function readServerConfiguration(args: string[], env: NodeJS.Proces
 
   if (
     (devConsumerOAuth || devUpstreamOAuth) &&
-    (!['127.0.0.1', 'localhost', '::1'].includes(host) ||
-      !['127.0.0.1', 'localhost', '[::1]'].includes(parsedOrigin.hostname))
+    (!loopbackHost(host) || !loopbackHost(parsedOrigin.hostname))
   ) {
     throw new OperationError(
       'CONFIG_INVALID',
       'OAuth development flags require both a literal loopback listening address and advertised host.',
     )
+  }
+
+  let humanMcp: { origin: string; port: number } | undefined
+  const rawMcpPort = parsed.values['mcp-port'] ?? env.PATCHBAY_MCP_PORT
+  const rawMcpOrigin = parsed.values['mcp-origin'] ?? env.PATCHBAY_MCP_ORIGIN
+  if (rawMcpPort !== undefined || rawMcpOrigin !== undefined) {
+    const mcpPort = Number(rawMcpPort)
+    const mcpOrigin = rawMcpOrigin && URL.parse(rawMcpOrigin)
+
+    if (
+      !mcpOrigin ||
+      !allowsCollaborativeOrigin(mcpOrigin) ||
+      !allowsCollaborativeOrigin(parsedOrigin) ||
+      mcpOrigin.username ||
+      mcpOrigin.password ||
+      mcpOrigin.pathname !== '/' ||
+      mcpOrigin.search ||
+      mcpOrigin.hash ||
+      mcpOrigin.port === '0' ||
+      sharesHost(parsedOrigin, mcpOrigin) ||
+      !/^\d+$/.test(rawMcpPort ?? '') ||
+      mcpPort < 1 ||
+      mcpPort > 65535 ||
+      mcpPort === port
+    ) {
+      throw new OperationError(
+        'CONFIG_INVALID',
+        'Set --mcp-port and --mcp-origin (or PATCHBAY_MCP_PORT and PATCHBAY_MCP_ORIGIN) to a distinct local port and a distinct advertised Host at an HTTPS or loopback HTTP origin.',
+      )
+    }
+
+    if (
+      (devConsumerOAuth && !loopbackHost(mcpOrigin.hostname)) ||
+      (!devConsumerOAuth && (mcpOrigin.protocol === 'http:' || parsedOrigin.protocol === 'http:'))
+    ) {
+      throw new OperationError(
+        'CONFIG_INVALID',
+        'Split human MCP OAuth requires HTTPS or explicit loopback development on both origins.',
+      )
+    }
+
+    humanMcp = { origin: mcpOrigin.origin, port: mcpPort }
   }
 
   const devCatalog = parsed.values['dev-catalog'] ?? false
@@ -181,7 +235,8 @@ export async function readServerConfiguration(args: string[], env: NodeJS.Proces
       !Number.isInteger(publicPort) ||
       publicPort < 1 ||
       publicPort > 65535 ||
-      publicPort === port
+      publicPort === port ||
+      publicPort === humanMcp?.port
     ) {
       throw new OperationError(
         'CONFIG_INVALID',
@@ -198,7 +253,8 @@ export async function readServerConfiguration(args: string[], env: NodeJS.Proces
       publicOrigin.pathname !== '/' ||
       publicOrigin.search ||
       publicOrigin.hash ||
-      publicOrigin.origin === parsedOrigin.origin
+      publicOrigin.origin === parsedOrigin.origin ||
+      (humanMcp && sharesHost(publicOrigin, new URL(humanMcp.origin)))
     ) {
       throw new OperationError(
         'CONFIG_INVALID',
@@ -243,6 +299,7 @@ export async function readServerConfiguration(args: string[], env: NodeJS.Proces
 
   return {
     activityTrustedProxies,
+    humanMcp,
     publicIngress,
     slackCliWorkspaceFile: resolve(slackCliWorkspaceFile),
     devCatalog,

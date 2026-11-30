@@ -27,9 +27,13 @@ export function createOwnerAdapter(installation: Installation, origin: string) {
     return host
   }
 
-  function assertCanonicalHost(headers: Headers, rawHeaders?: readonly string[]) {
+  function assertCanonicalHost(
+    headers: Headers,
+    rawHeaders?: readonly string[],
+    expectedOrigin = origin,
+  ) {
     const host = assertRequestHost(headers, rawHeaders)
-    const canonical = new URL(origin)
+    const canonical = new URL(expectedOrigin)
     const authority = new URL(`${canonical.protocol}//${host}`)
 
     if (authority.host !== canonical.host) {

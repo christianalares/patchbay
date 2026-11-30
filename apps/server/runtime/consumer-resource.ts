@@ -57,10 +57,12 @@ type ResourceProfile =
       kind: 'access-group' | 'personal'
       service: ConsumerProtocolService
       provider: Provider
+      resourceOrigin: string
       assertCanonicalHost: OwnerAdapter['assertCanonicalHost']
       resolveResourcePath(path: string): string | undefined
     }
   | { kind: 'public-bot'; botId: string }
+  | { kind: 'private-bot'; assertCanonicalHost: OwnerAdapter['assertCanonicalHost'] }
 
 export function createConsumerResource(
   installation: Installation,
@@ -71,9 +73,10 @@ export function createConsumerResource(
   profile: ResourceProfile,
 ) {
   const { tools } = installation
-  const oauth = profile.kind === 'public-bot' ? undefined : profile
+  const oauth = profile.kind === 'personal' || profile.kind === 'access-group' ? profile : undefined
   const workspaceResource = profile.kind !== 'access-group'
-  const bots = workspaceResource ? installation.bots : null
+  const resourceOrigin = oauth?.resourceOrigin ?? config.origin
+  const bots = workspaceResource && resourceOrigin === config.origin ? installation.bots : null
   const issuer = `${config.origin}/oauth`
   const enabled = config.origin.startsWith('https:') || config.devConsumerOAuth
   const peers = new WeakMap<Request, string>()
@@ -199,11 +202,11 @@ export function createConsumerResource(
       return undefined
     }
 
-    const metadata = path.startsWith('/.well-known/oauth-protected-resource/')
+    const metadata = !!oauth && path.startsWith('/.well-known/oauth-protected-resource/')
     const resourcePath = metadata
       ? path.slice('/.well-known/oauth-protected-resource'.length)
       : path
-    const issuerMetadata = isConsumerIssuerMetadata(path)
+    const issuerMetadata = !!oauth && isConsumerIssuerMetadata(path)
     const matched = workspaceResource
       ? resourcePath === '/mcp'
       : /^\/mcp\/[a-f0-9-]{36}$/.test(resourcePath)
@@ -216,7 +219,13 @@ export function createConsumerResource(
       return Response.json({ error: 'not_found' }, { status: 404 })
     }
 
-    oauth?.assertCanonicalHost(request.headers, rawHeaders)
+    if (profile.kind !== 'public-bot') {
+      profile.assertCanonicalHost(
+        request.headers,
+        rawHeaders,
+        issuerMetadata ? config.origin : resourceOrigin,
+      )
+    }
 
     if (!enabled) {
       return Response.json(
@@ -269,10 +278,7 @@ export function createConsumerResource(
       )
     }
 
-    const resource =
-      profile.kind === 'public-bot'
-        ? `${config.origin}/mcp`
-        : profile.resolveResourcePath(resourcePath)
+    const resource = oauth ? oauth.resolveResourcePath(resourcePath) : `${resourceOrigin}/mcp`
 
     if (!resource) {
       return Response.json({ error: 'not_found' }, { status: 404 })
@@ -374,7 +380,7 @@ export function createConsumerResource(
       expectedResource: new URL(resource),
       ...(oauth
         ? {
-            resourceMetadataUrl: `${config.origin}/.well-known/oauth-protected-resource${resourcePath}`,
+            resourceMetadataUrl: `${resourceOrigin}/.well-known/oauth-protected-resource${resourcePath}`,
           }
         : {}),
     }

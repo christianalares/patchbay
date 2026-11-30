@@ -7,6 +7,7 @@
     "node": ">=24.15 <25"
   },
   "scripts": {
+    "dev": "exec turbo run dev",
     "draft:dashboard": "pnpm --filter @patchbay/server exec vite --host 127.0.0.1 --port 4173 --strictPort",
     "build": "turbo run build",
     "typecheck": "turbo run typecheck",

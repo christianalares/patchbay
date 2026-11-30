@@ -1,6 +1,27 @@
 {
   "$schema": "https://turbo.build/schema.json",
   "tasks": {
+    "dev": {
+      "cache": false,
+      "persistent": true,
+      "passThroughEnv": ["PATCHBAY_DEV_SITE_PORT"]
+    },
+    "@patchbay/server#dev": {
+      "dependsOn": ["build"],
+      "cache": false,
+      "persistent": true,
+      "passThroughEnv": [
+        "NODE_OPTIONS",
+        "PATCHBAY_DEV_DATA_DIR",
+        "PATCHBAY_HOST",
+        "PATCHBAY_PORT",
+        "PATCHBAY_ORIGIN",
+        "PATCHBAY_MCP_PORT",
+        "PATCHBAY_MCP_ORIGIN",
+        "PATCHBAY_GITHUB_CLIENT_ID",
+        "PATCHBAY_GITHUB_CLIENT_SECRET"
+      ]
+    },
     "build": {
       "dependsOn": ["^build"],
       "outputs": ["dist/**"]

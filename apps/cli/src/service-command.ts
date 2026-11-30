@@ -18,6 +18,8 @@ export async function serviceCommand(args: string[]) {
         host: { type: 'string' },
         port: { type: 'string' },
         origin: { type: 'string' },
+        'mcp-origin': { type: 'string' },
+        'mcp-port': { type: 'string' },
         'public-origin': { type: 'string' },
         'public-access-group': { type: 'string' },
         'public-bot': { type: 'string' },

@@ -9,7 +9,6 @@ export type ConsumerService = Omit<Installation['consumer'], 'protocol'>
 export type UserClients = NonNullable<Installation['userClients']>
 export type ConsumerProtocolService = Pick<
   ConsumerService,
-  | 'configure'
   | 'records'
   | 'cookieKey'
   | 'revoke'

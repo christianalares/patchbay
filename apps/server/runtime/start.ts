@@ -6,15 +6,21 @@ import { getRequestListener } from '@hono/node-server'
 import { getConnInfo } from '@hono/node-server/conninfo'
 import { serveStatic } from '@hono/node-server/serve-static'
 import { accessGroupResetSchema } from '@patchbay/contracts'
-import { openInstallation } from '@patchbay/services'
+import { botTokenPrefix, openInstallation } from '@patchbay/services'
 import { isOperationError, OperationError, tryCatch } from '@patchbay/utils'
 import { type Context, Hono, type Next } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import type {} from '../src/request-context.js'
 import { createBackupAdapter } from './backup-adapter.js'
 import { createCollaborativeAdapter } from './collaborative-adapter.js'
-import { readCollaborativeConfiguration, readConfiguration } from './configuration.js'
+import {
+  readCollaborativeConfiguration,
+  readConfiguration,
+  readDevelopmentConfiguration,
+} from './configuration.js'
 import { createConsumerAdapter } from './consumer-adapter.js'
+import { createConsumerResource, isConsumerIssuerMetadata } from './consumer-resource.js'
+import { createHumanMcpListener } from './human-mcp-listener.js'
 import { createOwnerAdapter } from './owner-adapter.js'
 import { ownerFailure, ownerFailureStatus } from './owner-failure.js'
 import { createPublicBot } from './public-bot.js'
@@ -23,8 +29,17 @@ import { createUpstreamOAuthAdapter, flowBindings } from './upstream-oauth-adapt
 import { createWorkspaceConnectionAdapter } from './workspace-connection-adapter.js'
 
 async function start() {
-  const config = await readConfiguration(process.argv.slice(2), process.env)
+  const args = process.argv.slice(2)
+  const development = args[0] === '--development'
+  const config = await (development
+    ? readDevelopmentConfiguration(args.slice(1), process.env)
+    : readConfiguration(args, process.env))
   const installation = await openInstallation(config.dataDir, {
+    ...(development
+      ? { collaborative: 'initialize' }
+      : config.humanMcp
+        ? { collaborative: 'existing' }
+        : {}),
     upstreamOAuthDevelopment: config.devUpstreamOAuth,
     catalogDevelopment: config.devCatalog,
     slackCliWorkspaceFile: config.slackCliWorkspaceFile,
@@ -56,8 +71,13 @@ async function start() {
       )
     }
 
-    const collaborativeConfig = installation.operatorSetup
-      ? readCollaborativeConfiguration(config, process.env)
+    const collaborative = !!installation.operatorSetup
+    const collaborativeConfig = collaborative
+      ? readCollaborativeConfiguration(
+          config,
+          process.env,
+          development && installation.getStatus().setup === 'required',
+        )
       : null
     const entryUrl = new URL('../server/server.js', import.meta.url)
     const {
@@ -73,8 +93,9 @@ async function start() {
       installation,
       config,
       ownerAuth,
-      collaborativeAuth && installation.userClients
+      installation.userClients
         ? {
+            kind: 'personal',
             service: installation.userClients,
             identity: collaborativeAuth,
             cookieSuffix: '_personal',
@@ -87,6 +108,18 @@ async function start() {
       ingress?.kind === 'bot'
         ? createPublicBot(installation, ingress, () => startupComplete)
         : createPublicConsumer(installation, config)
+    const humanMcpListener = config.humanMcp && {
+      server: createHumanMcpListener(consumer.fetch, () => startupComplete),
+      port: config.humanMcp.port,
+      host: config.host,
+    }
+    const privateBotResource =
+      config.humanMcp && collaborativeAuth
+        ? createConsumerResource(installation, config, {
+            kind: 'private-bot',
+            assertCanonicalHost: ownerAuth.assertCanonicalHost,
+          })
+        : undefined
     if (config.devConsumerOAuth) {
       process.stderr.write('Consumer OAuth loopback development mode enabled.\n')
     }
@@ -122,7 +155,7 @@ async function start() {
         context: {
           installation,
           collaborativeAuth,
-          origin: collaborativeAuth ? config.origin : ownerAuth.requestOrigin(c.req.raw.headers),
+          origin: collaborative ? config.origin : ownerAuth.requestOrigin(c.req.raw.headers),
           consumerOrigin: config.origin,
           publicConsumer,
           upstreamOAuthDevelopment: config.devUpstreamOAuth,
@@ -133,7 +166,16 @@ async function start() {
     }
     async function consumerResource(c: Context<{ Bindings: HttpBindings }>, next: Next) {
       const request = c.env.incoming
-      const response = await consumer.fetch(
+      const fetchResource =
+        !config.humanMcp || isConsumerIssuerMetadata(c.req.path)
+          ? consumer.fetch
+          : c.req
+                .header('authorization')
+                ?.match(/^Bearer (\S+)$/i)?.[1]
+                ?.startsWith(botTokenPrefix)
+            ? privateBotResource
+            : undefined
+      const response = await fetchResource?.(
         c.req.raw,
         request.rawHeaders,
         request.socket.remoteAddress,
@@ -160,7 +202,7 @@ async function start() {
       }),
     )
 
-    if (collaborativeAuth) {
+    if (collaborative) {
       app.use(async (c, next) => {
         ownerAuth.assertCanonicalHost(c.req.raw.headers, c.env.incoming.rawHeaders)
         await next()
@@ -171,19 +213,21 @@ async function start() {
       })
       app.use(consumerResource)
       app.use(limitDashboardBody)
-      app.route('/', createCollaborativeAdapter(collaborativeAuth, config.origin))
-      app.route(
-        '/',
-        createWorkspaceConnectionAdapter(installation, collaborativeAuth, config.origin),
-      )
-      app.route(
-        '/',
-        createUpstreamOAuthAdapter(
-          installation,
-          { identity: collaborativeAuth, origin: config.origin },
-          config.devUpstreamOAuth,
-        ),
-      )
+      if (collaborativeAuth) {
+        app.route('/', createCollaborativeAdapter(collaborativeAuth, config.origin))
+        app.route(
+          '/',
+          createWorkspaceConnectionAdapter(installation, collaborativeAuth, config.origin),
+        )
+        app.route(
+          '/',
+          createUpstreamOAuthAdapter(
+            installation,
+            { identity: collaborativeAuth, origin: config.origin },
+            config.devUpstreamOAuth,
+          ),
+        )
+      }
       app.route('/', publicDashboard)
       app.all('*', (c) => {
         const path = c.req.path.replace(/\/$/, '') || '/'
@@ -957,7 +1001,7 @@ async function start() {
 
       return c.json(result)
     })
-    if (!collaborativeAuth) {
+    if (!collaborative) {
       app.route('/', publicDashboard)
       app.all('*', dashboard)
     }
@@ -980,6 +1024,7 @@ async function start() {
             },
           ]
         : []),
+      ...(humanMcpListener ? [humanMcpListener] : []),
       { server, port: config.port, host: config.host },
     ]
     const closeListeners = async () => {
@@ -1002,7 +1047,7 @@ async function start() {
 
       throw new OperationError(
         'LISTEN_FAILED',
-        'Could not listen on the configured host/port. Stop the process using that port, change --port or --public-port, or check --host and local permissions.',
+        'Could not listen on the configured host/port. Stop the process using that port, change --port, --mcp-port or --public-port, or check --host and local permissions.',
       )
     }
 
@@ -1023,6 +1068,11 @@ async function start() {
         })
       }
       startupComplete = true
+      if (development && config.humanMcp) {
+        process.stdout.write(
+          `Dashboard: ${config.origin}\nHuman MCP: ${config.humanMcp.origin}/mcp\n`,
+        )
+      }
     } catch (error) {
       await closeListeners()
 

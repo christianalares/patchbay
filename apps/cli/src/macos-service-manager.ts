@@ -247,6 +247,9 @@ function argumentsFor(config: ServerConfiguration) {
     config.origin,
     '--slackcli-file',
     config.slackCliWorkspaceFile,
+    ...(config.humanMcp
+      ? ['--mcp-origin', config.humanMcp.origin, '--mcp-port', String(config.humanMcp.port)]
+      : []),
     ...(config.activityTrustedProxies.length
       ? ['--activity-trusted-proxies', config.activityTrustedProxies.join(',')]
       : []),

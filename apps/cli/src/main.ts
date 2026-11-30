@@ -38,9 +38,9 @@ async function main() {
   patchbay catalog update-preview|update-prepare|update-apply|update-cancel --profile NAME --input-stdin [--json]
   patchbay catalog import --profile NAME --document PATH [--id LOCAL_UUID --revision N] [--json]
   patchbay activity list --profile NAME [--group-id UUID] [--authorization-id ID] [--connection-id UUID] [--tool-id UUID] [--correlation-id UUID] [--outcome CATEGORY] [--from ISO_UTC] [--to ISO_UTC] [--limit 1-100] [--cursor CURSOR] [--json]
-  patchbay service install [--slackcli-file PATH] [--service-dir PATH] [--data-dir PATH] [--host HOST] [--port PORT] [--origin URL] [--activity-trusted-proxies IP,IP] [--public-origin HTTPS_ORIGIN --public-port PORT (--public-access-group UUID | --public-bot UUID)] [--json]
+  patchbay service install [--slackcli-file PATH] [--service-dir PATH] [--data-dir PATH] [--host HOST] [--port PORT] [--origin URL] [--mcp-origin URL --mcp-port PORT] [--activity-trusted-proxies IP,IP] [--public-origin HTTPS_ORIGIN --public-port PORT (--public-access-group UUID | --public-bot UUID)] [--json]
   patchbay service status|start|stop|restart|uninstall [--service-dir PATH] [--json]
-  patchbay serve [--data-dir PATH] [--host HOST] [--port PORT] [--origin URL] [--activity-trusted-proxies IP,IP] [--public-origin HTTPS_ORIGIN --public-port PORT (--public-access-group UUID | --public-bot UUID)] [--slackcli-file PATH] [--dev-consumer-oauth] [--dev-upstream-oauth] [--dev-catalog]
+  patchbay serve [--data-dir PATH] [--host HOST] [--port PORT] [--origin URL] [--mcp-origin URL --mcp-port PORT] [--activity-trusted-proxies IP,IP] [--public-origin HTTPS_ORIGIN --public-port PORT (--public-access-group UUID | --public-bot UUID)] [--slackcli-file PATH] [--dev-consumer-oauth] [--dev-upstream-oauth] [--dev-catalog]
   patchbay slack connect --url HTTPS_ORIGIN [--no-browser] [--id UUID] [--executable PATH] [--browser PATH] [--json]
   patchbay slack install-helper --url HTTPS_ORIGIN [--executable PATH] [--browser PATH] [--json]
   patchbay slack login [--executable ABSOLUTE_PATH] [--json]
@@ -81,6 +81,9 @@ data directory. Start serve with --origin and set PATCHBAY_GITHUB_CLIENT_ID and
 PATCHBAY_GITHUB_CLIENT_SECRET on the host. Register /api/auth/callback/github
 on that origin in your GitHub OAuth App. Public signup defaults to off. Use
 operator signup with the server stopped to change the setting.
+--mcp-origin and --mcp-port (or PATCHBAY_MCP_ORIGIN and PATCHBAY_MCP_PORT)
+optionally set a dedicated collaborative human MCP listener. Its /mcp
+protected resource advertises the dashboard origin as the authorization server.
 To replace a linked Installation Operator, stop Patchbay, run operator recover
 against the private data directory, and restart. Open /recovery on the configured
 origin and confirm the replacement GitHub account. Workspace roles are preserved.

@@ -1,6 +1,7 @@
 node_modules/
 dist/
 .turbo/
+.patchbay-dev/
 .output/
 .env
 .env.*

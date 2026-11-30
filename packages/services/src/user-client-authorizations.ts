@@ -221,16 +221,16 @@ export function createUserClientAuthorizations(
     account,
     availableAccount,
     cookieKey: secrets.cookieKey,
-    configure(value: string) {
-      if (issuer && issuer !== value) {
+    configure(canonicalIssuer: string, canonicalResource: string) {
+      if (issuer && (issuer !== canonicalIssuer || resource !== canonicalResource)) {
         throw new OperationError(
           'CONSUMER_UNAVAILABLE',
-          'The installation has one canonical consumer issuer.',
+          'The installation has one canonical human issuer and resource.',
         )
       }
 
-      issuer = value
-      resource = `${new URL(value).origin}/mcp`
+      issuer = canonicalIssuer
+      resource = canonicalResource
     },
     activeClientIds() {
       return new Set(
