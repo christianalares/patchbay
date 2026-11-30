@@ -1,4 +1,4 @@
-import type { RestoredWorkspacePolicy } from '@patchbay/contracts'
+import type { RestoredWorkspacePolicy, RestoreReport } from '@patchbay/contracts'
 import { OperationError } from '@patchbay/utils'
 import { asc, eq } from 'drizzle-orm'
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
@@ -131,7 +131,22 @@ export function inspectRestoredWorkspacePolicy(
   id: string,
   acknowledgment?: string,
 ) {
-  const report = restoreReport(db)
+  const inspected = stoppedWorkspacePolicy(restoreReport(db), id, acknowledgment)
+  if (acknowledgment !== undefined) {
+    assertMatchingWorkspacePolicy(
+      inspected.policy,
+      archivedWorkspacePolicies(db).find((saved) => saved.id === id),
+    )
+  }
+
+  return inspected
+}
+
+export function stoppedWorkspacePolicy(
+  report: RestoreReport | null,
+  id: string,
+  acknowledgment?: string,
+) {
   const policies = report?.collaborative?.workspaces ?? []
   const index = policies.findIndex((saved) => saved.id === id)
   const policy = policies[index]
@@ -152,19 +167,11 @@ export function inspectRestoredWorkspacePolicy(
         'Inspect the pending archived Workspace policy and acknowledge its current digest.',
       )
     }
-
-    const current = archivedWorkspacePolicies(db).find((saved) => saved.id === id)
-
-    if (canonical(current ?? null) !== canonical(policy)) {
-      throw new OperationError(
-        'RESTORE_REVIEW_REQUIRED',
-        'The saved Workspace differs from its archived policy. Review a matching restored copy before enabling access.',
-      )
-    }
   }
 
   return {
     index,
+    policy,
     receipt: {
       installationId,
       exportTime,
@@ -174,5 +181,17 @@ export function inspectRestoredWorkspacePolicy(
         ? { acknowledgmentDigest }
         : {}),
     },
+  }
+}
+
+export function assertMatchingWorkspacePolicy(
+  archived: RestoredWorkspacePolicy,
+  current: RestoredWorkspacePolicy | undefined,
+) {
+  if (canonical(current ?? null) !== canonical(archived)) {
+    throw new OperationError(
+      'RESTORE_REVIEW_REQUIRED',
+      'The saved Workspace differs from its archived policy. Review a matching restored copy before enabling access.',
+    )
   }
 }

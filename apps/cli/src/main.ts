@@ -103,8 +103,8 @@ Uninstall stops it and removes owned service files, preserving installation data
 Keep the installed Node and complete release at stable absolute paths.
 Other hosts use foreground serve with their host supervisor or Docker.
 
-Backup export encrypts a complete committed SQLite snapshot, installation key
-and published identity. Keep its separate 16–1024 UTF-8-byte secret safe: no
+Backup export encrypts a committed installation snapshot, key and published
+identity. Keep its separate 16–1024 UTF-8-byte secret safe: no
 reset, hint or escrow exists. Hidden export prompts confirm the backup secret.
 Private secret files require owned regular single-link mode0600 files in private
 storage. One terminal LF/CRLF is framing; spaces and Unicode are preserved.
@@ -125,6 +125,11 @@ review. Workspace managers review and repair each Connection before use. Issue
 fresh human authorizations and Bot tokens after recovery. --yes acknowledges authority
 reset for scripts. Existing directories are never overwritten or merged; after
 unconfirmed publication inspect the possible complete destination before retrying.
+PostgreSQL backup commands require PATCHBAY_DATABASE_URL for the selected
+database. Export and Workspace review require its stopped, matching installation
+directory. Restore requires a dedicated empty destination database and an absent
+private directory. Preserve both the database and staged files if publication
+is unconfirmed. SQLite backup and restore use the default storage selection.
 
 Owner recovery is local: stop Patchbay, run owner recover against its private
 data directory, restart with that same directory, then sign in at /login.

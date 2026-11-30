@@ -29,6 +29,7 @@ import {
 } from './postgres-connection-state.js'
 import type { PostgresDatabase } from './postgres-database.js'
 import { currentMemberGrants } from './postgres-member-grants.js'
+import { postgresConnectionRepair } from './postgres-recovery-state.js'
 import {
   collaborativeOrganization,
   connection,
@@ -131,7 +132,8 @@ export function createPostgresConsumerTools(
       throw toolUnavailable()
     }
 
-    if (await connectionPaused(db, saved)) {
+    const recovery = await postgresConnectionRepair(db, saved.id)
+    if ((recovery && recovery.state !== 'repaired') || (await connectionPaused(db, saved))) {
       throw toolUnavailable()
     }
 

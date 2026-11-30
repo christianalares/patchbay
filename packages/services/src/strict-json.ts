@@ -1,6 +1,7 @@
 // Preserve lexical evidence that JSON.parse discards. Used only by bounded workers.
-export function parseStrictJson(text: string, maxDepth = 128): unknown {
+export function parseStrictJson(text: string, maxDepth = 128, maxValues = Infinity): unknown {
   let offset = 0
+  let remaining = maxValues
   function fail(): never {
     throw new Error('Invalid strict JSON')
   }
@@ -49,7 +50,8 @@ export function parseStrictJson(text: string, maxDepth = 128): unknown {
     return value
   }
   function value(depth: number): unknown {
-    if (depth > maxDepth) {
+    remaining--
+    if (depth > maxDepth || remaining < 0) {
       fail()
     }
     whitespace()

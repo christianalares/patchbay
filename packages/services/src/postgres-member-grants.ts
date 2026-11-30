@@ -22,6 +22,7 @@ import {
   observedTools,
 } from './postgres-connection-state.js'
 import type { PostgresDatabase } from './postgres-database.js'
+import { postgresConnectionRepair, postgresWorkspaceReviewed } from './postgres-recovery-state.js'
 import {
   collaborativeMember,
   collaborativeUser,
@@ -42,6 +43,7 @@ export function currentMemberGrants(db: NodePgDatabase, userId: string, connecti
         eq(collaborativeMember.id, memberConnectionGrant.memberId),
         eq(collaborativeMember.organizationId, workspace.organizationId),
         eq(collaborativeMember.userId, userId),
+        postgresWorkspaceReviewed(workspace.id),
       ),
     )
     .where(connectionId ? eq(connection.id, connectionId) : undefined)
@@ -143,13 +145,15 @@ export function createPostgresMemberGrants(
             .orderBy(collaborativeUser.email, collaborativeMember.id)
           const tools = await observedTools(db, connectionId)
           const paused = await connectionPaused(db, saved)
+          const repair = await postgresConnectionRepair(db, saved.id)
+          const recoveryRequired = repair !== null && repair.state !== 'repaired'
 
           return {
             paused,
-            recoveryRequired: false,
+            recoveryRequired,
             members: rows.map(({ grant, ...member }) => ({
               ...member,
-              grant: summarizeGrant(grant, tools, paused),
+              grant: summarizeGrant(grant, tools, paused || recoveryRequired),
             })),
             tools: tools.map(summarizeGrantTool),
           }

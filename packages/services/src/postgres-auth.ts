@@ -20,6 +20,7 @@ import type { createConsumerCoordinator } from './consumer-coordinator.js'
 import { authHeaders, createGitHubAuthentication } from './github-authentication.js'
 import type { OperatorSetup } from './operator-setup.js'
 import type { PostgresDatabase } from './postgres-database.js'
+import { postgresWorkspaceReviewed } from './postgres-recovery-state.js'
 import {
   collaborativeAccount,
   collaborativeMember,
@@ -294,6 +295,7 @@ export function sharedWorkspaces(db: NodePgDatabase, userId: string) {
       and(
         eq(collaborativeMember.organizationId, collaborativeOrganization.id),
         eq(collaborativeMember.userId, userId),
+        postgresWorkspaceReviewed(workspace.id),
       ),
     )
     .$dynamic()

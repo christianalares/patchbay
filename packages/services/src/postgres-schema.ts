@@ -1,3 +1,4 @@
+import type { RestoreReport } from '@patchbay/contracts'
 import { sql } from 'drizzle-orm'
 import {
   bigint,
@@ -378,3 +379,20 @@ export const consumerAttempt = pgTable(
     return [index('consumer_attempt_window').on(table.purpose, table.attemptedAt)]
   },
 )
+
+export const restoreState = pgTable(
+  'restore_state',
+  {
+    singleton: integer().primaryKey().default(1),
+    value: jsonb().$type<RestoreReport>().notNull(),
+  },
+  (table) => [check('one_restore_state', sql`${table.singleton} = 1`)],
+)
+
+export const restoreHistory = pgTable('restore_history', {
+  id: text().primaryKey(),
+  category: text().notNull(),
+  restoredAt: bigint('restored_at', { mode: 'number' }).notNull(),
+  epoch: text().notNull(),
+  value: jsonb().$type<Record<string, unknown>>().notNull(),
+})

@@ -74,6 +74,13 @@ export const restoreReview = createServerFn({ method: 'GET' })
   .validator(scopedInput(connectionIdSchema))
   .handler(({ context, data: { scope, input } }) => {
     return result(async () => {
+      if (context.workspaceServices) {
+        const { identity, connections } = context.workspaceServices
+        const authority = await workspaceConnectionAuthority(context, identity, scope)
+
+        return connections.workspaceConnectionReview(authority, input.id)
+      }
+
       const authority = await connectionAuthority(context, scope)
 
       if (!('workspaceId' in authority)) {
@@ -89,6 +96,13 @@ export const confirmRestoreReview = createServerFn({ method: 'POST' })
   .validator(scopedInput(restoreWorkspaceConnectionReviewSchema))
   .handler(({ context, data: { scope, input } }) => {
     return result(async () => {
+      if (context.workspaceServices) {
+        const { identity, connections } = context.workspaceServices
+        const authority = await workspaceConnectionAuthority(context, identity, scope, true)
+
+        return connections.reviewWorkspaceConnection(authority, input)
+      }
+
       const authority = await connectionAuthority(context, scope, true)
 
       if (!('workspaceId' in authority)) {

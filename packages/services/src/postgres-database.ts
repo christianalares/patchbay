@@ -6,8 +6,13 @@ import { Client } from 'pg'
 
 type Database = NodePgDatabase
 
-export async function openPostgresDatabase(connectionString: string) {
-  const client = new Client({ connectionString, connectionTimeoutMillis: 5_000, keepAlive: true })
+export async function openPostgresDatabase(connectionString: string, offlineSignal?: AbortSignal) {
+  offlineSignal?.throwIfAborted()
+  const client = new Client({
+    connectionString,
+    connectionTimeoutMillis: 5_000,
+    keepAlive: true,
+  })
   const lost = new AbortController()
   let closing = false
   const loseOwnership = () => {
@@ -18,9 +23,18 @@ export async function openPostgresDatabase(connectionString: string) {
   client.on('error', loseOwnership)
   client.on('end', loseOwnership)
 
-  async function close() {
+  let closed: Promise<void> | undefined
+  const abort = () => {
+    lost.abort(postgresUnavailable())
+    void close()
+  }
+  offlineSignal?.addEventListener('abort', abort, { once: true })
+
+  function close() {
     closing = true
-    await client.end()
+    offlineSignal?.removeEventListener('abort', abort)
+    closed ??= client.end()
+    return closed
   }
 
   const db = drizzle(client)
@@ -28,6 +42,11 @@ export async function openPostgresDatabase(connectionString: string) {
     await client.connect()
     await db.execute(sql`SET search_path TO public`)
     await db.execute(sql`SET synchronous_commit TO on`)
+    if (offlineSignal) {
+      await db.execute(sql`SET statement_timeout TO '60s'`)
+      await db.execute(sql`SET lock_timeout TO '5s'`)
+      await db.execute(sql`SET time zone 'UTC'`)
+    }
     // The two int32 values encode "patchbay". The locking session runs every query.
     const result = await db.execute<{ acquired: boolean }>(
       sql`SELECT pg_catalog.pg_try_advisory_lock(1885434979, 1751277945) AS acquired`,
@@ -36,8 +55,9 @@ export async function openPostgresDatabase(connectionString: string) {
     return result.rows[0]?.acquired
   })
 
-  if (error || !acquired) {
+  if (error || !acquired || offlineSignal?.aborted) {
     await close()
+    offlineSignal?.throwIfAborted()
     throw error
       ? postgresUnavailable()
       : new OperationError(

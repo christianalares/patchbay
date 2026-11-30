@@ -397,7 +397,9 @@ export type { ConnectionAuthority } from './connection-authority.js'
 export { invalidCredentials, OwnerFailure } from './owner.js'
 export type { OwnerAuthentication } from './owner-auth.js'
 export type { PostgresAuthentication } from './postgres-auth.js'
+export { exportStoppedPostgres } from './postgres-backup.js'
 export { openPostgresInstallation, type PostgresInstallation } from './postgres-installation.js'
+export { reviewStoppedPostgresWorkspace } from './postgres-workspace-review.js'
 export { restoreInstallation } from './restore.js'
 export {
   allowsCollaborativeOrigin,

@@ -47,6 +47,20 @@ export const restoreManifestSchema = z.strictObject({
   }),
 })
 export type RestoreManifest = z.infer<typeof restoreManifestSchema>
+
+export const maxPostgresSnapshotBytes = 32 * 1024 * 1024
+export const postgresRestoreManifestSchema = restoreManifestSchema.extend({
+  version: z.literal(2),
+  storage: z.literal('postgresql'),
+  components: restoreManifestSchema.shape.components.extend({
+    database: restoreComponentSchema.extend({
+      length: z.int().positive().max(maxPostgresSnapshotBytes),
+    }),
+  }),
+})
+export type PostgresRestoreManifest = z.infer<typeof postgresRestoreManifestSchema>
+export type BackupManifest = RestoreManifest | PostgresRestoreManifest
+
 export function restoreFailure(code = 'BACKUP_INVALID') {
   return new OperationError(
     code,
@@ -55,12 +69,12 @@ export function restoreFailure(code = 'BACKUP_INVALID') {
       : 'The backup could not be authenticated or validated. Check the backup secret and complete artifact; no destination was published.',
   )
 }
-export function restoreJson(bytes: Buffer, depth = 32): unknown {
+export function restoreJson(bytes: Buffer, depth = 32, maxValues?: number): unknown {
   const text = new TextDecoder('utf-8', {
     fatal: true,
     ignoreBOM: true,
   }).decode(bytes)
-  const parsed = parseStrictJson(text, depth)
+  const parsed = parseStrictJson(text, depth, maxValues)
   function numbers(value: unknown) {
     if (
       typeof value === 'number' &&
