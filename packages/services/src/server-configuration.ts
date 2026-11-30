@@ -30,6 +30,23 @@ function loopbackHost(host: string) {
   return ['127.0.0.1', 'localhost', '::1', '[::1]'].includes(host)
 }
 
+function isHttpOrigin(origin: URL) {
+  return (
+    ['http:', 'https:'].includes(origin.protocol) &&
+    !origin.username &&
+    !origin.password &&
+    origin.pathname === '/' &&
+    !origin.search &&
+    !origin.hash
+  )
+}
+
+function portNumber(value: string | undefined) {
+  const port = Number(value)
+
+  return /^\d+$/.test(value ?? '') && port >= 1 && port <= 65535 ? port : undefined
+}
+
 function validHost(host: string) {
   const labels = host.endsWith('.') ? host.slice(0, -1) : host
 
@@ -42,7 +59,11 @@ function validHost(host: string) {
   )
 }
 
-export async function readServerConfiguration(args: string[], env: NodeJS.ProcessEnv) {
+export async function readServerConfiguration(
+  args: string[],
+  env: NodeJS.ProcessEnv,
+  { humanMcp: allowHumanMcp = false } = {},
+) {
   const [error, parsed] = await tryCatch(() => {
     return parseArgs({
       args,
@@ -75,9 +96,9 @@ export async function readServerConfiguration(args: string[], env: NodeJS.Proces
   }
 
   const rawPort = parsed.values.port ?? env.PATCHBAY_PORT ?? String(defaultServerPort)
-  const port = Number(rawPort)
+  const port = portNumber(rawPort)
 
-  if (!/^\d+$/.test(rawPort) || !Number.isInteger(port) || port < 1 || port > 65535) {
+  if (port === undefined) {
     throw new OperationError(
       'CONFIG_INVALID',
       'Port must be an integer from 1 to 65535. Set --port or PATCHBAY_PORT.',
@@ -129,15 +150,7 @@ export async function readServerConfiguration(args: string[], env: NodeJS.Proces
     () => new URL(explicitOrigin ?? `http://localhost:${port}`),
   )
 
-  if (
-    originError ||
-    !['http:', 'https:'].includes(parsedOrigin.protocol) ||
-    parsedOrigin.username ||
-    parsedOrigin.password ||
-    parsedOrigin.pathname !== '/' ||
-    parsedOrigin.search ||
-    parsedOrigin.hash
-  ) {
+  if (originError || !isHttpOrigin(parsedOrigin)) {
     throw new OperationError(
       'CONFIG_INVALID',
       'Set --origin or PATCHBAY_ORIGIN to an HTTP(S) origin without credentials, path, query, or fragment.',
@@ -158,26 +171,24 @@ export async function readServerConfiguration(args: string[], env: NodeJS.Proces
   }
 
   let humanMcp: { origin: string; port: number } | undefined
-  const rawMcpPort = parsed.values['mcp-port'] ?? env.PATCHBAY_MCP_PORT
-  const rawMcpOrigin = parsed.values['mcp-origin'] ?? env.PATCHBAY_MCP_ORIGIN
+  const rawMcpPort = allowHumanMcp
+    ? (parsed.values['mcp-port'] ?? env.PATCHBAY_MCP_PORT)
+    : undefined
+  const rawMcpOrigin = allowHumanMcp
+    ? (parsed.values['mcp-origin'] ?? env.PATCHBAY_MCP_ORIGIN)
+    : undefined
   if (rawMcpPort !== undefined || rawMcpOrigin !== undefined) {
-    const mcpPort = Number(rawMcpPort)
+    const mcpPort = portNumber(rawMcpPort)
     const mcpOrigin = rawMcpOrigin && URL.parse(rawMcpOrigin)
 
     if (
       !mcpOrigin ||
+      !isHttpOrigin(mcpOrigin) ||
       !allowsCollaborativeOrigin(mcpOrigin) ||
       !allowsCollaborativeOrigin(parsedOrigin) ||
-      mcpOrigin.username ||
-      mcpOrigin.password ||
-      mcpOrigin.pathname !== '/' ||
-      mcpOrigin.search ||
-      mcpOrigin.hash ||
       mcpOrigin.port === '0' ||
       sharesHost(parsedOrigin, mcpOrigin) ||
-      !/^\d+$/.test(rawMcpPort ?? '') ||
-      mcpPort < 1 ||
-      mcpPort > 65535 ||
+      mcpPort === undefined ||
       mcpPort === port
     ) {
       throw new OperationError(
@@ -225,16 +236,13 @@ export async function readServerConfiguration(args: string[], env: NodeJS.Proces
     const rawOrigin = parsed.values['public-origin'] ?? ''
     const group = accessGroupIdSchema.safeParse({ id: groupId })
     const bot = botIdSchema.safeParse({ botId })
-    const publicPort = Number(parsed.values['public-port'])
+    const publicPort = portNumber(parsed.values['public-port'])
 
     if (
       (groupId === undefined) === (botId === undefined) ||
       (!group.success && !bot.success) ||
       !URL.canParse(rawOrigin) ||
-      !/^\d+$/.test(parsed.values['public-port'] ?? '') ||
-      !Number.isInteger(publicPort) ||
-      publicPort < 1 ||
-      publicPort > 65535 ||
+      publicPort === undefined ||
       publicPort === port ||
       publicPort === humanMcp?.port
     ) {
@@ -247,12 +255,8 @@ export async function readServerConfiguration(args: string[], env: NodeJS.Proces
     const publicOrigin = new URL(rawOrigin)
 
     if (
+      !isHttpOrigin(publicOrigin) ||
       publicOrigin.protocol !== 'https:' ||
-      publicOrigin.username ||
-      publicOrigin.password ||
-      publicOrigin.pathname !== '/' ||
-      publicOrigin.search ||
-      publicOrigin.hash ||
       publicOrigin.origin === parsedOrigin.origin ||
       (humanMcp && sharesHost(publicOrigin, new URL(humanMcp.origin)))
     ) {

@@ -3,14 +3,14 @@ import { once } from 'node:events'
 import { access, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { networkInterfaces } from 'node:os'
-import { join } from 'node:path'
+import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import { tryCatch } from '@patchbay/utils'
 import { createBot, issueBotToken } from './bot-installation.js'
 import { controlledClient } from './consumer-client.js'
 import { githubFixture, operator } from './github-fixture.js'
-import { expect, test } from './installation.js'
+import { availableLoopbackPort, expect, installationEnvironment, test } from './installation.js'
 import {
   assertToolDenied,
   createGrantStudio,
@@ -20,30 +20,12 @@ import {
 import { createTlsProxy } from './tls-proxy.js'
 import { upstreamFixture } from './upstream.js'
 
-async function freePort() {
-  const server = createServer()
-  server.listen(0, '127.0.0.1')
-  await once(server, 'listening')
-  const address = server.address()
-  server.close()
-  await once(server, 'close')
-  if (!address || typeof address === 'string') {
-    throw new Error('Expected an isolated TCP port.')
-  }
-
-  return address.port
-}
+const workspaceRoot = fileURLToPath(new URL('../../../', import.meta.url))
 
 function runDevelopment(overrides: Record<string, string>) {
-  const env = { ...process.env }
-  for (const key of Object.keys(env)) {
-    if (key.startsWith('PATCHBAY_')) {
-      delete env[key]
-    }
-  }
   const child = spawn('pnpm', ['dev'], {
-    cwd: fileURLToPath(new URL('../../../', import.meta.url)),
-    env: { ...env, ...overrides },
+    cwd: workspaceRoot,
+    env: installationEnvironment({ NODE_OPTIONS: '', ...overrides }),
     detached: true,
     stdio: ['ignore', 'pipe', 'pipe'],
   })
@@ -60,6 +42,13 @@ function runDevelopment(overrides: Record<string, string>) {
     closed = true
   })
 
+  async function stop(signal: NodeJS.Signals) {
+    child.kill(signal)
+    await expect
+      .poll(() => closed, { message: `pnpm dev should stop after ${signal}`, timeout: 10_000 })
+      .toBe(true)
+  }
+
   return {
     async ready(probe: string | (() => Promise<Response>)) {
       await expect
@@ -68,9 +57,9 @@ function runDevelopment(overrides: Record<string, string>) {
             if (child.exitCode !== null || child.signalCode !== null) {
               throw new Error(`pnpm dev exited before readiness:\n${output}`)
             }
-            const [error, response] = await tryCatch(() =>
-              typeof probe === 'string' ? fetch(probe) : probe(),
-            )
+            const [error, response] = await tryCatch(() => {
+              return typeof probe === 'string' ? fetch(probe) : probe()
+            })
 
             return error ? 0 : response.status
           },
@@ -78,22 +67,36 @@ function runDevelopment(overrides: Record<string, string>) {
         )
         .toBe(200)
     },
-    async stop(signal: NodeJS.Signals) {
-      child.kill(signal)
+    stop,
+    async failure() {
       await expect
-        .poll(() => closed, { message: `pnpm dev should stop after ${signal}`, timeout: 10_000 })
+        .poll(() => closed, {
+          message: 'pnpm dev should exit after startup failure',
+          timeout: 30_000,
+        })
         .toBe(true)
+      expect(child.exitCode).not.toBe(0)
+
+      return output
     },
     async dispose() {
-      if (!closed) {
-        child.kill('SIGTERM')
+      if (closed) {
+        return
       }
-      const [error] = await tryCatch(() =>
-        expect.poll(() => closed, { timeout: 10_000 }).toBe(true),
-      )
+
+      const [error] = await tryCatch(() => stop('SIGTERM'))
       const pid = child.pid
-      if (error && pid) {
-        await tryCatch(() => process.kill(-pid, 'SIGKILL'))
+      if (error) {
+        const [killError] = await tryCatch(() => {
+          if (pid) {
+            process.kill(-pid, 'SIGKILL')
+          }
+        })
+        if (killError && (!('code' in killError) || killError.code !== 'ESRCH')) {
+          throw killError
+        }
+
+        throw error
       }
     },
   }
@@ -104,7 +107,11 @@ test('root dev starts and restarts all three entry points before GitHub setup', 
   page,
 }) => {
   test.setTimeout(90_000)
-  const [sitePort, dashboardPort, mcpPort] = await Promise.all([freePort(), freePort(), freePort()])
+  const [sitePort, dashboardPort, mcpPort] = await Promise.all([
+    availableLoopbackPort(),
+    availableLoopbackPort(),
+    availableLoopbackPort(),
+  ])
   const site = `http://localhost:${sitePort}`
   const dashboard = `http://localhost:${dashboardPort}`
   const resourceOrigin = `http://localhost:${mcpPort}`
@@ -133,7 +140,8 @@ test('root dev starts and restarts all three entry points before GitHub setup', 
       expect(current).toMatchObject({ mode: 'collaborative', setup: 'required' })
       installationId ??= current.installationId
       expect(current.installationId).toBe(installationId)
-      expect(await (await fetch(metadata)).json()).toMatchObject({
+      const discovery = await fetch(metadata)
+      expect(await discovery.json()).toMatchObject({
         resource: `${resourceOrigin}/mcp`,
         authorization_servers: [`${dashboard}/oauth`],
       })
@@ -165,6 +173,33 @@ test('root dev starts and restarts all three entry points before GitHub setup', 
   }
 })
 
+test('root dev releases the site and human MCP port when the dashboard cannot bind', async ({
+  installation,
+}) => {
+  test.setTimeout(45_000)
+  const [sitePort, mcpPort] = await Promise.all([availableLoopbackPort(), availableLoopbackPort()])
+  const occupied = createServer()
+  occupied.listen(installation.port, '127.0.0.1')
+  await once(occupied, 'listening')
+  const development = runDevelopment({
+    PATCHBAY_DEV_DATA_DIR: installation.dataDir,
+    PATCHBAY_DEV_SITE_PORT: String(sitePort),
+    PATCHBAY_PORT: String(installation.port),
+    PATCHBAY_MCP_PORT: String(mcpPort),
+  })
+
+  try {
+    const failure = await development.failure()
+    expect(failure).toContain('LISTEN_FAILED')
+    expect(failure).toContain('choose --port')
+    await expect(fetch(`http://localhost:${sitePort}`)).rejects.toThrow()
+    await expect(fetch(`http://localhost:${mcpPort}/mcp`)).rejects.toThrow()
+  } finally {
+    occupied.close()
+    await Promise.all([once(occupied, 'close'), development.dispose()])
+  }
+})
+
 function proxyFetch(proxy: Awaited<ReturnType<typeof createTlsProxy>>): typeof fetch {
   return async (input, init) => {
     const request = new Request(input, init)
@@ -185,47 +220,57 @@ test('split HTTPS human MCP uses dashboard sign-in, exact resource and live auth
   browser,
 }) => {
   test.setTimeout(90_000)
-  const [sitePort, mcpPort] = await Promise.all([freePort(), freePort()])
-  const mcpDirectory = join(installation.directory, 'mcp-proxy')
-  await mkdir(mcpDirectory)
-  const dashboard = await createTlsProxy(installation.directory, installation.url, '127.0.0.1')
-  const mcpProxy = await createTlsProxy(mcpDirectory, `http://127.0.0.1:${mcpPort}`, 'localhost')
-  const resource = `${mcpProxy.origin}/mcp`
-  const github = await githubFixture(dashboard.origin)
-  const upstream = await upstreamFixture()
-  const context = await browser.newContext({ ignoreHTTPSErrors: true })
-  const setupCode = join(installation.directory, 'setup-code')
-  const setup = await installation
-    .launch(['operator', 'setup', '--data-dir', installation.dataDir, '--output', setupCode])
-    .result()
-  expect(setup.code, setup.stderr).toBe(0)
-
-  // Turbo forwards NODE_OPTIONS, so load the endpoint mappings in the fixture preloader.
-  const preload = join(installation.directory, 'development-transport.mjs')
-  const githubTransport = new URL('./fixtures/github-transport.mjs', import.meta.url).href
-  const notionTransport = new URL('./fixtures/notion-transport.mjs', import.meta.url).href
-  await writeFile(
-    preload,
-    [
-      `process.env.PATCHBAY_TEST_GITHUB_ORIGIN = ${JSON.stringify(github.environment.PATCHBAY_TEST_GITHUB_ORIGIN)}`,
-      `process.env.PATCHBAY_TEST_NOTION_ORIGIN = ${JSON.stringify(new URL(upstream.endpoint).origin)}`,
-      `await import(${JSON.stringify(githubTransport)})`,
-      `await import(${JSON.stringify(notionTransport)})`,
-    ].join('\n'),
-  )
-
-  const development = runDevelopment({
-    PATCHBAY_DEV_DATA_DIR: installation.dataDir,
-    PATCHBAY_DEV_SITE_PORT: String(sitePort),
-    PATCHBAY_PORT: String(installation.port),
-    PATCHBAY_MCP_PORT: String(mcpPort),
-    PATCHBAY_ORIGIN: dashboard.origin,
-    PATCHBAY_MCP_ORIGIN: mcpProxy.origin,
-    PATCHBAY_GITHUB_CLIENT_ID: github.environment.PATCHBAY_GITHUB_CLIENT_ID,
-    PATCHBAY_GITHUB_CLIENT_SECRET: github.environment.PATCHBAY_GITHUB_CLIENT_SECRET,
-    NODE_OPTIONS: `--import ${preload}`,
-  })
+  const cleanup: Array<() => Promise<unknown>> = []
   try {
+    const [sitePort, mcpPort] = await Promise.all([
+      availableLoopbackPort(),
+      availableLoopbackPort(),
+    ])
+    const mcpDirectory = join(installation.directory, 'mcp-proxy')
+    await mkdir(mcpDirectory)
+    const dashboard = await createTlsProxy(installation.directory, installation.url, '127.0.0.1')
+    cleanup.push(dashboard.close)
+    const mcpProxy = await createTlsProxy(mcpDirectory, `http://127.0.0.1:${mcpPort}`, 'localhost')
+    cleanup.push(mcpProxy.close)
+    const resource = `${mcpProxy.origin}/mcp`
+    const github = await githubFixture(dashboard.origin)
+    cleanup.push(github.close)
+    const upstream = await upstreamFixture()
+    cleanup.push(upstream.close)
+    const context = await browser.newContext({ ignoreHTTPSErrors: true })
+    cleanup.push(() => context.close())
+    const setupCode = join(installation.directory, 'setup-code')
+    const setup = await installation
+      .launch(['operator', 'setup', '--data-dir', installation.dataDir, '--output', setupCode])
+      .result()
+    expect(setup.code, setup.stderr).toBe(0)
+
+    // Turbo forwards NODE_OPTIONS, so load the endpoint mappings in the fixture preloader.
+    const preload = join(installation.directory, 'development-transport.mjs')
+    const githubTransport = new URL('./fixtures/github-transport.mjs', import.meta.url).href
+    const notionTransport = new URL('./fixtures/notion-transport.mjs', import.meta.url).href
+    await writeFile(
+      preload,
+      [
+        `process.env.PATCHBAY_TEST_GITHUB_ORIGIN = ${JSON.stringify(github.environment.PATCHBAY_TEST_GITHUB_ORIGIN)}`,
+        `process.env.PATCHBAY_TEST_NOTION_ORIGIN = ${JSON.stringify(new URL(upstream.endpoint).origin)}`,
+        `await import(${JSON.stringify(githubTransport)})`,
+        `await import(${JSON.stringify(notionTransport)})`,
+      ].join('\n'),
+    )
+
+    const development = runDevelopment({
+      PATCHBAY_DEV_DATA_DIR: relative(workspaceRoot, installation.dataDir),
+      PATCHBAY_DEV_SITE_PORT: String(sitePort),
+      PATCHBAY_PORT: String(installation.port),
+      PATCHBAY_MCP_PORT: String(mcpPort),
+      PATCHBAY_ORIGIN: dashboard.origin,
+      PATCHBAY_MCP_ORIGIN: mcpProxy.origin,
+      PATCHBAY_GITHUB_CLIENT_ID: github.environment.PATCHBAY_GITHUB_CLIENT_ID,
+      PATCHBAY_GITHUB_CLIENT_SECRET: github.environment.PATCHBAY_GITHUB_CLIENT_SECRET,
+      NODE_OPTIONS: `--import ${preload}`,
+    })
+    cleanup.push(() => development.dispose())
     await development.ready(() => dashboard.request('/health/ready'))
     const metadataPath = '/.well-known/oauth-protected-resource/mcp'
     const issuerPath = '/.well-known/oauth-authorization-server/oauth'
@@ -234,11 +279,15 @@ test('split HTTPS human MCP uses dashboard sign-in, exact resource and live auth
     expect(challenge.headers.get('www-authenticate')).toContain(
       `resource_metadata="${mcpProxy.origin}${metadataPath}"`,
     )
-    expect(await (await mcpProxy.request(metadataPath)).json()).toMatchObject({
+    const discovery = await mcpProxy.request(metadataPath)
+    const metadata = await discovery.json()
+    expect(metadata).toMatchObject({
       resource,
       authorization_servers: [`${dashboard.origin}/oauth`],
     })
-    expect(await (await dashboard.request(issuerPath)).json()).toMatchObject({
+    const issuerDiscovery = await dashboard.request(issuerPath)
+    const issuerMetadata = await issuerDiscovery.json()
+    expect(issuerMetadata).toMatchObject({
       issuer: `${dashboard.origin}/oauth`,
       authorization_endpoint: `${dashboard.origin}/oauth/authorize`,
       token_endpoint: `${dashboard.origin}/oauth/token`,
@@ -254,37 +303,31 @@ test('split HTTPS human MCP uses dashboard sign-in, exact resource and live auth
       issuerPath,
       '/oauth/authorize',
     ]) {
-      expect(
-        (
-          await mcpProxy.request(path, {
-            headers: {
-              Host: new URL(dashboard.origin).host,
-              'X-Forwarded-Host': new URL(dashboard.origin).host,
-            },
-          })
-        ).status,
-        path,
-      ).toBe(404)
+      const denied = await mcpProxy.request(path, {
+        headers: {
+          Host: new URL(dashboard.origin).host,
+          'X-Forwarded-Host': new URL(dashboard.origin).host,
+        },
+      })
+      expect(denied.status, path).toBe(404)
     }
-    expect((await mcpProxy.request('/oauth/token', { method: 'POST' })).status).toBe(404)
-    expect((await dashboard.request(metadataPath)).status).toBe(404)
-    expect(
-      (
-        await mcpProxy.request('/mcp', {
-          headers: {
-            Host: new URL(dashboard.origin).host,
-            'X-Forwarded-Host': new URL(mcpProxy.origin).host,
-          },
-        })
-      ).status,
-    ).toBe(403)
+    const wrongListenerToken = await mcpProxy.request('/oauth/token', { method: 'POST' })
+    const wrongListenerMetadata = await dashboard.request(metadataPath)
+    expect(wrongListenerToken.status).toBe(404)
+    expect(wrongListenerMetadata.status).toBe(404)
+    const wrongHost = await mcpProxy.request('/mcp', {
+      headers: {
+        Host: new URL(dashboard.origin).host,
+        'X-Forwarded-Host': new URL(mcpProxy.origin).host,
+      },
+    })
+    expect(wrongHost.status).toBe(403)
 
     await github.intercept(context)
     const page = await context.newPage()
     await page.goto(`${dashboard.origin}/setup`)
-    await page
-      .getByLabel('Setup code', { exact: true })
-      .fill((await readFile(setupCode, 'utf8')).trim())
+    const codeContents = await readFile(setupCode, 'utf8')
+    await page.getByLabel('Setup code', { exact: true }).fill(codeContents.trim())
     await page.getByRole('button', { name: 'Continue with GitHub' }).click()
     await page.getByRole('button', { name: 'Confirm Installation Operator' }).click()
     await expect(page.getByRole('heading', { name: 'Personal Workspace' })).toBeVisible()
@@ -299,13 +342,10 @@ test('split HTTPS human MCP uses dashboard sign-in, exact resource and live auth
       }),
     )
     await botClient.close()
-    expect(
-      (
-        await mcpProxy.request('/mcp', {
-          headers: { Authorization: `Bearer ${botToken}` },
-        })
-      ).status,
-    ).toBe(401)
+    const botDenied = await mcpProxy.request('/mcp', {
+      headers: { Authorization: `Bearer ${botToken}` },
+    })
+    expect(botDenied.status).toBe(401)
 
     await page.goto(`${dashboard.origin}/workspaces`)
     const studio = await createGrantStudio(page, 'Development Studio')
@@ -339,7 +379,8 @@ test('split HTTPS human MCP uses dashboard sign-in, exact resource and live auth
       const wrongResource = `${dashboard.origin}/mcp`
       const wrongAuthorization = client.authorization(wrongResource)
       const wrongUrl = new URL(wrongAuthorization.url)
-      expect((await dashboard.request(wrongUrl.pathname + wrongUrl.search)).status).toBe(400)
+      const wrongConsent = await dashboard.request(wrongUrl.pathname + wrongUrl.search)
+      expect(wrongConsent.status).toBe(400)
       const authorization = client.authorization(resource)
       const exchanges = github.tokenExchanges
       await page.goto(authorization.url)
@@ -362,7 +403,8 @@ test('split HTTPS human MCP uses dashboard sign-in, exact resource and live auth
       expect(matching.status, await matching.clone().text()).toBe(200)
       const { access_token: token } = await matching.json()
       const bearer = { Authorization: `Bearer ${token}` }
-      expect((await dashboard.request('/mcp', { headers: bearer })).status).toBe(404)
+      const wrongListenerResource = await dashboard.request('/mcp', { headers: bearer })
+      expect(wrongListenerResource.status).toBe(404)
 
       const mcp = new Client({ name: 'Split-origin MCP fixture', version: '1' })
       await mcp.connect(
@@ -372,14 +414,14 @@ test('split HTTPS human MCP uses dashboard sign-in, exact resource and live auth
         }),
       )
       try {
-        expect((await mcp.listTools()).tools.map(({ name }) => name)).toEqual([
+        const listed = await mcp.listTools()
+        expect(listed.tools.map(({ name }) => name)).toEqual([
           'patchbay.call',
           'patchbay.describe',
           'patchbay.search',
         ])
-        expect(
-          (await mcp.callTool({ name: 'patchbay.search', arguments: {} })).structuredContent,
-        ).toMatchObject({ items: [] })
+        const search = await mcp.callTool({ name: 'patchbay.search', arguments: {} })
+        expect(search.structuredContent).toMatchObject({ items: [] })
 
         await page.goto(`${dashboard.origin}${studio}/connections/${connectionId}/access`)
         const grant = page.getByRole('row').filter({ hasText: operator.email })
@@ -411,7 +453,8 @@ test('split HTTPS human MCP uses dashboard sign-in, exact resource and live auth
         await row.getByRole('button', { name: 'Revoke authorization' }).click()
         await page.getByRole('button', { name: 'Confirm revocation' }).click()
         await expect(row.getByText('Inactive', { exact: true })).toBeVisible()
-        expect((await mcpProxy.request('/mcp', { headers: bearer })).status).toBe(401)
+        const revoked = await mcpProxy.request('/mcp', { headers: bearer })
+        expect(revoked.status).toBe(401)
         await expect(mcp.listTools()).rejects.toThrow()
       } finally {
         await mcp.close()
@@ -421,13 +464,6 @@ test('split HTTPS human MCP uses dashboard sign-in, exact resource and live auth
     }
     await development.stop('SIGTERM')
   } finally {
-    await Promise.all([
-      development.dispose(),
-      context.close(),
-      github.close(),
-      upstream.close(),
-      dashboard.close(),
-      mcpProxy.close(),
-    ])
+    await Promise.all(cleanup.map((close) => close()))
   }
 })

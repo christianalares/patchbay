@@ -59,6 +59,7 @@ pick up dashboard or server changes.
 
 The collaborative SQLite installation defaults to `.patchbay-dev/` in this
 checkout. Set `PATCHBAY_DEV_DATA_DIR` to use another development directory.
+Relative paths resolve from the workspace root.
 The dashboard setup page is available before you configure GitHub. To claim
 the installation, register the dashboard's `/api/auth/callback/github` in
 your development GitHub OAuth App and set `PATCHBAY_GITHUB_CLIENT_ID` and
@@ -67,7 +68,7 @@ your development GitHub OAuth App and set `PATCHBAY_GITHUB_CLIENT_ID` and
 
 ```sh
 pnpm --filter @patchbay/cli build
-pnpm patchbay operator setup --data-dir "$PWD/.patchbay-dev" --output /path/to/new/private-code-file
+pnpm patchbay operator setup --data-dir "${PATCHBAY_DEV_DATA_DIR:-.patchbay-dev}" --output /path/to/new/private-code-file
 ```
 
 Use the same data directory for the CLI and the dev server. Restart
@@ -82,6 +83,8 @@ human MCP HTTPS origins. Forward each Host to its own port and set
 `PATCHBAY_PORT`, or `PATCHBAY_MCP_PORT` to change the local ports. See the
 [development topology](docs/design/development-topology.md) and the
 [human client callback rules](docs/design/collaborative-pilot-contract.md#human-mcp-client-callbacks).
+
+Run `pnpm test:dev` for the isolated root-command and OAuth proxy journeys.
 
 ## macOS background service
 

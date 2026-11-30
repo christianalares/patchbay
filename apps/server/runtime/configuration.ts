@@ -1,24 +1,26 @@
+import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { allowsCollaborativeOrigin, readServerConfiguration } from '@patchbay/services'
 import { OperationError } from '@patchbay/utils'
 
-export { readServerConfiguration as readConfiguration }
+export function readConfiguration(args: string[], env: NodeJS.ProcessEnv) {
+  return readServerConfiguration(args, env, { humanMcp: true })
+}
 
 export function readDevelopmentConfiguration(args: string[], env: NodeJS.ProcessEnv) {
   const port = env.PATCHBAY_PORT ?? '3001'
   const mcpPort = env.PATCHBAY_MCP_PORT ?? '4000'
   const origin = env.PATCHBAY_ORIGIN ?? `http://localhost:${port}`
   const mcpOrigin = env.PATCHBAY_MCP_ORIGIN ?? `http://localhost:${mcpPort}`
-  const dataDir =
-    env.PATCHBAY_DEV_DATA_DIR ??
-    fileURLToPath(new URL('../../../../.patchbay-dev', import.meta.url))
+  const workspace = fileURLToPath(new URL('../../../../', import.meta.url))
+  const dataDir = env.PATCHBAY_DEV_DATA_DIR ?? '.patchbay-dev'
   const loopbackHttp =
     URL.parse(origin)?.protocol === 'http:' || URL.parse(mcpOrigin)?.protocol === 'http:'
 
-  return readServerConfiguration(
+  return readConfiguration(
     [
       '--data-dir',
-      dataDir,
+      dataDir.trim() ? resolve(workspace, dataDir) : dataDir,
       '--origin',
       origin,
       '--port',

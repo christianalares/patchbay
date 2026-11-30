@@ -4,6 +4,7 @@ node_modules
 **/dist
 **/.output
 **/.turbo
+.patchbay-dev
 **/*.tsbuildinfo
 release
 playwright-report

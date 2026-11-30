@@ -41,10 +41,7 @@ export const test = base.extend<{
   },
 })
 
-export async function createInstallation() {
-  const temporary = await mkdtemp(join(tmpdir(), 'patchbay-test-'))
-  const directory = await realpath(temporary)
-  const dataDir = join(directory, 'state')
+export async function availableLoopbackPort() {
   const socket = createServer()
   socket.listen(0, '127.0.0.1')
   await once(socket, 'listening')
@@ -57,6 +54,29 @@ export async function createInstallation() {
   const port = address.port
   socket.close()
   await once(socket, 'close')
+
+  return port
+}
+
+export function installationEnvironment(environment: Record<string, string> = {}) {
+  const env = { ...process.env }
+  delete env.FORCE_COLOR
+  delete env.NO_COLOR
+
+  for (const name of Object.keys(env)) {
+    if (name.startsWith('PATCHBAY_')) {
+      delete env[name]
+    }
+  }
+
+  return { ...env, ...environment }
+}
+
+export async function createInstallation() {
+  const temporary = await mkdtemp(join(tmpdir(), 'patchbay-test-'))
+  const directory = await realpath(temporary)
+  const dataDir = join(directory, 'state')
+  const port = await availableLoopbackPort()
   const url = `http://127.0.0.1:${port}`
   const processes: ChildProcess[] = []
   let clockOffset = 0
@@ -72,17 +92,7 @@ export async function createInstallation() {
     environment: Record<string, string> = {},
     launcher?: string,
   ) {
-    const env = { ...process.env }
-    delete env.FORCE_COLOR
-    delete env.NO_COLOR
-
-    for (const name of Object.keys(env)) {
-      if (name.startsWith('PATCHBAY_')) {
-        delete env[name]
-      }
-    }
-
-    Object.assign(env, environment)
+    const env = installationEnvironment(environment)
 
     if (clockEnabled) {
       env.NODE_OPTIONS = `${env.NODE_OPTIONS ?? ''} --import ${clockPath}`

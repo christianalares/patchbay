@@ -112,6 +112,7 @@ async function start() {
       server: createHumanMcpListener(consumer.fetch, () => startupComplete),
       port: config.humanMcp.port,
       host: config.host,
+      portOption: '--mcp-port',
     }
     const privateBotResource =
       config.humanMcp && collaborativeAuth
@@ -1021,11 +1022,12 @@ async function start() {
               server: publicServer,
               port: ingress.port,
               host: '127.0.0.1',
+              portOption: '--public-port',
             },
           ]
         : []),
       ...(humanMcpListener ? [humanMcpListener] : []),
-      { server, port: config.port, host: config.host },
+      { server, port: config.port, host: config.host, portOption: '--port' },
     ]
     const closeListeners = async () => {
       for (const listener of listeners) {
@@ -1035,20 +1037,20 @@ async function start() {
         })
       }
     }
-    const [listenError] = await tryCatch(async () => {
-      for (const listener of listeners) {
+    for (const listener of listeners) {
+      const [listenError] = await tryCatch(async () => {
         listener.server.listen(listener.port, listener.host)
         await once(listener.server, 'listening')
+      })
+
+      if (listenError) {
+        await closeListeners()
+
+        throw new OperationError(
+          'LISTEN_FAILED',
+          `Could not listen on the configured host/port. Stop the process using that port, choose ${listener.portOption}, or check --host and local permissions.`,
+        )
       }
-    })
-
-    if (listenError) {
-      await closeListeners()
-
-      throw new OperationError(
-        'LISTEN_FAILED',
-        'Could not listen on the configured host/port. Stop the process using that port, change --port, --mcp-port or --public-port, or check --host and local permissions.',
-      )
     }
 
     try {
