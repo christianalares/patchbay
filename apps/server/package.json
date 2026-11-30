@@ -7,7 +7,7 @@
     "dist"
   ],
   "scripts": {
-    "dev": "node --import ../../scripts/dev-lifecycle.mjs dist/runtime/start.js --development",
+    "dev": "exec node --import ../../scripts/dev-lifecycle.mjs dist/runtime/start.js --development",
     "build": "vite build && vite build --config vite.consumer.config.ts && tsc -p tsconfig.runtime.json",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.runtime.json --noEmit",
     "lint": "biome check src runtime vite.config.ts vite.consumer.config.ts"

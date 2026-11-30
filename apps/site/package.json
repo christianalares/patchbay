@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "node --import ../../scripts/dev-lifecycle.mjs node_modules/vite/bin/vite.js",
+    "dev": "exec node --import ../../scripts/dev-lifecycle.mjs node_modules/vite/bin/vite.js",
     "build": "vite build",
     "typecheck": "tsc --noEmit"
   },
