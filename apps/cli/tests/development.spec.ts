@@ -168,8 +168,11 @@ async function verifyDevelopmentStartup({
       await page.goto(site)
       await expect(page.getByRole('heading', { name: 'Patchbay', exact: true })).toBeVisible()
       await page.goto(`${dashboard}/setup`)
-      await expect(page.getByRole('heading', { name: 'Claim the installation' })).toBeVisible()
-      await expect(page.getByText('PATCHBAY_GITHUB_CLIENT_ID', { exact: true })).toBeVisible()
+      const setupPanel = page.getByRole('main')
+      await expect(
+        setupPanel.getByRole('heading', { name: 'Claim the installation' }),
+      ).toBeVisible()
+      await expect(setupPanel.getByText('PATCHBAY_GITHUB_CLIENT_ID', { exact: true })).toBeVisible()
       const status = await fetch(`${dashboard}/api/installation/status`)
       const current = await status.json()
       expect(current).toMatchObject({ mode: 'collaborative', setup: 'required' })

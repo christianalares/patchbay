@@ -55,10 +55,13 @@ for (const mode of ['compose', 'external'] as const) {
           await test.step('Start before GitHub and claim using the stopped image CLI', async () => {
             await release.start({ githubEnabled: false })
             await page.goto(`${dashboard.origin}/setup`)
+            const setupPanel = page.getByRole('main')
             await expect(
-              page.getByRole('heading', { name: 'Claim the installation' }),
+              setupPanel.getByRole('heading', { name: 'Claim the installation' }),
             ).toBeVisible()
-            await expect(page.getByText('PATCHBAY_GITHUB_CLIENT_ID', { exact: true })).toBeVisible()
+            await expect(
+              setupPanel.getByText('PATCHBAY_GITHUB_CLIENT_ID', { exact: true }),
+            ).toBeVisible()
             const status = await release.status()
             expect(status).toMatchObject({ mode: 'collaborative', setup: 'required' })
             await release.stop()
