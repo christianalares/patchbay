@@ -956,10 +956,22 @@ postgresTest.describe('PostgreSQL collaborative installation', () => {
         await expectCliError(installation.launch(setup), 'INSTALLATION_BUSY')
         await expect(stat(proof)).rejects.toMatchObject({ code: 'ENOENT' })
         expect((await fetch(`${installation.url}/mcp`)).status).toBe(404)
-        await expectCliError(
-          installation.launch(['backup', 'export', '--data-dir', installation.dataDir]),
-          'STORAGE_CAPABILITY_UNAVAILABLE',
+        const encryptedBackup = join(installation.directory, 'live-backup.pby')
+        const exportWhileServing = installation.launch(
+          [
+            'backup',
+            'export',
+            '--data-dir',
+            installation.dataDir,
+            '--output',
+            encryptedBackup,
+            '--backup-secret-stdin',
+          ],
+          false,
+          'fixture backup passphrase',
         )
+        await expectCliError(exportWhileServing, 'INSTALLATION_BUSY')
+        await expect(stat(encryptedBackup)).rejects.toMatchObject({ code: 'ENOENT' })
         await server.stop()
 
         const key = join(installation.dataDir, 'installation.key')

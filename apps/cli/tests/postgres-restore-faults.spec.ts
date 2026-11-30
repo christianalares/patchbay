@@ -1,5 +1,5 @@
 import { access, mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { expect, installationCliPath, test } from './installation.js'
 import { createPostgresDatabase, postgresBin } from './postgres-installation.js'
@@ -133,14 +133,13 @@ test('PostgreSQL restore refuses foreign data and preserves a matching stage aft
 
     const preload = join(installation.directory, 'postgres-restore-interruption.mjs')
     const intercepted = join(installation.directory, 'postgres-restore-intercepted')
-    const runtime = join(dirname(installationCliPath), '../../server/dist/runtime/start.js')
     const fixture = (phase: 'insert' | 'commit') => {
       return writeFile(
         preload,
         `
 import { writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-const services = createRequire(${JSON.stringify(runtime)}).resolve('@patchbay/services')
+const services = createRequire(${JSON.stringify(installationCliPath)}).resolve('@patchbay/services')
 const { Client } = createRequire(services)('pg')
 const query = Client.prototype.query
 Client.prototype.query = function (statement, ...args) {
@@ -241,6 +240,10 @@ syncBuiltinESMExports()
 
         const usable = await cli(proof(selected), database.url)
         expect(usable.code, usable.stderr).toBe(0)
+        if (phase === 'rename') {
+          await rename(selected, final)
+        }
+
         const retry = await restore(
           archive,
           join(installation.directory, `retry-${phase}`),
