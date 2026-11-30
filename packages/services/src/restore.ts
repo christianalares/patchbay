@@ -14,7 +14,8 @@ import {
 } from './connection-shortcut-name.js'
 import { acquireInstallationLock } from './installation-lock.js'
 import type { PostgresDatabase } from './postgres-database.js'
-import { commitPostgresRestore, postgresSnapshotName } from './postgres-restore.js'
+import { commitPostgresRestore } from './postgres-restore.js'
+import { postgresSnapshotName } from './postgres-snapshot.js'
 import {
   assertRestoreVersion,
   type BackupManifest,
@@ -24,6 +25,7 @@ import {
   restoreFailure,
   restoreJson,
   restoreManifestSchema,
+  unsupportedSqliteCutover,
 } from './restore-format.js'
 
 function destinationExists() {
@@ -87,6 +89,7 @@ async function validateChild(
   origin: string,
   password: string | undefined,
   signal: AbortSignal,
+  fromSqlite = false,
 ) {
   const child = fork(fileURLToPath(new URL('./restore-validation.js', import.meta.url)), [], {
     stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
@@ -106,7 +109,7 @@ async function validateChild(
   })
   try {
     signal.throwIfAborted()
-    child.send({ stage, manifest, origin, password })
+    child.send({ stage, manifest, origin, password, fromSqlite })
     await closed
     signal.throwIfAborted()
 
@@ -132,6 +135,10 @@ async function validateChild(
         throw retainedConnectionShortcutNameConflict()
       }
 
+      if (code === 'SQLITE_SOURCE_UNSUPPORTED') {
+        throw unsupportedSqliteCutover()
+      }
+
       throw restoreFailure(code === 'BACKUP_INCOMPATIBLE' ? code : undefined)
     }
 
@@ -151,6 +158,7 @@ export async function restoreInstallation(options: {
   secret: Buffer
   signal: AbortSignal
   postgres?: string
+  fromSqlite?: boolean
 }) {
   const { secret } = options
   const signal = AbortSignal.any([options.signal, AbortSignal.timeout(180_000)])
@@ -200,15 +208,12 @@ export async function restoreInstallation(options: {
     }
 
     const version = header.readUInt16BE(8)
-    if (
-      (version !== 1 && version !== 2) ||
-      header.readUInt16BE(10) !== 1 ||
-      (version === 2 && !options.postgres) ||
-      (version === 1 && options.postgres)
-    ) {
+    const sqliteArchive = version === 1 && Boolean(options.postgres) === Boolean(options.fromSqlite)
+    const postgresArchive = version === 2 && options.postgres && !options.fromSqlite
+    if (header.readUInt16BE(10) !== 1 || !(sqliteArchive || postgresArchive)) {
       throw new OperationError(
         'BACKUP_UNSUPPORTED',
-        'Select the matching backup engine. Version 1 uses SQLite without PATCHBAY_DATABASE_URL, and PostgreSQL version 2 requires PATCHBAY_DATABASE_URL for a dedicated empty destination.',
+        'Version 1 restores to SQLite without PATCHBAY_DATABASE_URL. To migrate a supported SQLite backup, set PATCHBAY_DATABASE_URL and use --from-sqlite. PostgreSQL version 2 requires PATCHBAY_DATABASE_URL without --from-sqlite.',
       )
     }
 
@@ -335,12 +340,18 @@ export async function restoreInstallation(options: {
       await payload.close()
     }
     let report: typeof restoreReportSchema._output
-    if (manifest.version === 2 && options.postgres) {
+    if (options.postgres) {
       if (options.password !== undefined) {
         throw new OperationError(
           'INPUT_INVALID',
           'PostgreSQL collaborative restore uses fresh local Operator setup. Omit Owner password input.',
         )
+      }
+      if (manifest.version === 1) {
+        await validateChild(stage, manifest, origin, undefined, signal, true)
+        for (const suffix of ['', '-wal', '-shm', '-journal']) {
+          await rm(join(stage, `patchbay.sqlite${suffix}`), { force: true })
+        }
       }
       const staging = stage
       const restored = await commitPostgresRestore({

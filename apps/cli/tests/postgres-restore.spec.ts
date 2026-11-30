@@ -1,10 +1,18 @@
-import { access, mkdir, readFile } from 'node:fs/promises'
+import { access, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import { installationStatusSchema, restoreReportSchema } from '@patchbay/contracts'
+import type { Browser } from '@playwright/test'
 import { controlledClient } from './consumer-client.js'
 import { friend, githubFixture, operator } from './github-fixture.js'
-import { availableLoopbackPort, createInstallation, expect, test } from './installation.js'
+import {
+  availableLoopbackPort,
+  createInstallation,
+  expect,
+  installationCliPath,
+  test,
+} from './installation.js'
 import {
   assertToolDenied,
   createGrantStudio,
@@ -12,7 +20,7 @@ import {
   workspaceConnectionSettings,
 } from './personal-mcp-fixture.js'
 import { createPostgresDatabase, postgresBin } from './postgres-installation.js'
-import { transformArtifact } from './restore-artifact.js'
+import { damageSnapshot, transformArtifact } from './restore-artifact.js'
 import { restoreBackupSecret } from './restore-fixture.js'
 import { createTlsProxy } from './tls-proxy.js'
 import { upstreamFixture } from './upstream.js'
@@ -32,14 +40,16 @@ function proxyFetch(proxy: Awaited<ReturnType<typeof createTlsProxy>>): typeof f
   }
 }
 
-test('stopped PostgreSQL backup restores a credential-backed Shared Workspace under fresh authority', async ({
-  browser,
-}) => {
+async function rehearseRestore(browser: Browser, fromSqlite: boolean) {
   test.skip(!postgresBin, 'Set PATCHBAY_TEST_POSTGRES_BIN to the PostgreSQL bin directory.')
   test.setTimeout(150_000)
   const source = await createPostgresDatabase()
   const target = await createPostgresDatabase()
   const installation = await createInstallation()
+  const sourceDatabase = fromSqlite ? undefined : source.url
+  const storage = (database: string | undefined): Record<string, string> => {
+    return database === undefined ? {} : { PATCHBAY_DATABASE_URL: database }
+  }
   const cleanup: Array<() => Promise<unknown>> = []
   try {
     const mcpPort = await availableLoopbackPort()
@@ -54,7 +64,7 @@ test('stopped PostgreSQL backup restores a credential-backed Shared Workspace un
     const upstream = await upstreamFixture()
     cleanup.push(upstream.close)
     const resource = `${mcp.origin}/mcp`
-    const archive = join(installation.directory, 'postgres.pby')
+    const archive = join(installation.directory, 'source.pby')
     const destination = join(installation.directory, 'restored')
     const canary = 'private-postgres-restore-canary'
     const headers = {
@@ -62,11 +72,13 @@ test('stopped PostgreSQL backup restores a credential-backed Shared Workspace un
       'Content-Type': 'application/json',
       'X-Patchbay-Request': '1',
     }
-    const cli = (args: string[], database = source.url, input?: string) => {
+    const cli = (args: string[], database: string, input?: string) => {
       return installation.launch(args, false, input, { PATCHBAY_DATABASE_URL: database }).result()
     }
-    const retainedLauncher = process.env.PATCHBAY_TEST_POSTGRES_PRE_RECOVERY_LAUNCHER
-    const serve = async (dataDir: string, database: string, launcher?: string) => {
+    const retainedLauncher = fromSqlite
+      ? process.env.PATCHBAY_TEST_SQLITE_CUTOVER_LAUNCHER
+      : process.env.PATCHBAY_TEST_POSTGRES_PRE_RECOVERY_LAUNCHER
+    const serve = async (dataDir: string, database: string | undefined, launcher?: string) => {
       const server = installation.launch(
         [
           'serve',
@@ -85,7 +97,7 @@ test('stopped PostgreSQL backup restores a credential-backed Shared Workspace un
         undefined,
         {
           ...github.environment,
-          PATCHBAY_DATABASE_URL: database,
+          ...storage(database),
           PATCHBAY_TEST_NOTION_ORIGIN: new URL(upstream.endpoint).origin,
           NODE_OPTIONS: `${github.environment.NODE_OPTIONS} --import ${new URL('./fixtures/notion-transport.mjs', import.meta.url).href}`,
         },
@@ -97,7 +109,7 @@ test('stopped PostgreSQL backup restores a credential-backed Shared Workspace un
     }
     const setup = async (
       dataDir: string,
-      database: string,
+      database: string | undefined,
       filename: string,
       launcher?: string,
     ) => {
@@ -107,7 +119,7 @@ test('stopped PostgreSQL backup restores a credential-backed Shared Workspace un
           ['operator', 'setup', '--data-dir', dataDir, '--output', output],
           false,
           undefined,
-          { PATCHBAY_DATABASE_URL: database },
+          storage(database),
           launcher,
         )
         .result()
@@ -173,11 +185,11 @@ test('stopped PostgreSQL backup restores a credential-backed Shared Workspace un
 
     const oldCode = await setup(
       installation.dataDir,
-      source.url,
+      sourceDatabase,
       'setup-original',
       retainedLauncher,
     )
-    let server = await serve(installation.dataDir, source.url, retainedLauncher)
+    let server = await serve(installation.dataDir, sourceDatabase, retainedLauncher)
     const status = async () => {
       const response = await dashboard.request('/api/installation/status')
       const body: unknown = await response.json()
@@ -205,10 +217,14 @@ test('stopped PostgreSQL backup restores a credential-backed Shared Workspace un
     await oldPage.goto(`${detail}/access`)
     const grant = oldPage.getByRole('row').filter({ hasText: operator.email })
     await grant.getByRole('button', { name: 'Edit grant' }).click()
-    await oldPage.getByRole('radio', { name: 'All tools', exact: true }).check()
+    const grantMode = fromSqlite ? 'Selected tools' : 'All tools'
+    await oldPage.getByRole('radio', { name: grantMode, exact: true }).check()
+    if (fromSqlite) {
+      await oldPage.getByRole('checkbox', { name: 'search', exact: true }).check()
+    }
     await oldPage.getByRole('button', { name: 'Save grant' }).click()
-    await expect(grant.getByText('All tools', { exact: true })).toBeVisible()
-    const old = await authorize(oldPage, 'Archived PostgreSQL client')
+    await expect(grant.getByText(grantMode, { exact: true })).toBeVisible()
+    const old = await authorize(oldPage, 'Archived client')
     const oldMcp = await connect(old.tokens.access_token)
     const binding = await findTool(oldMcp, connectionId, 'search')
     const invoke = (client: Client, query: string) => {
@@ -221,9 +237,9 @@ test('stopped PostgreSQL backup restores a credential-backed Shared Workspace un
     expect(called.content).toEqual([{ type: 'text', text: 'Selected account result' }])
     expect(upstream.calls.at(-1)).toMatchObject({ authorization: `Bearer ${canary}` })
 
-    const retired = await authorize(oldPage, 'Retired PostgreSQL client')
+    const retired = await authorize(oldPage, 'Retired client')
     await oldPage.goto(`${dashboard.origin}/clients`)
-    const retiredRow = oldPage.getByRole('row').filter({ hasText: 'Retired PostgreSQL client' })
+    const retiredRow = oldPage.getByRole('row').filter({ hasText: 'Retired client' })
     await retiredRow.getByRole('button', { name: 'Revoke authorization' }).click()
     await oldPage.getByRole('button', { name: 'Confirm revocation' }).click()
     await expect(retiredRow).toContainText('Inactive')
@@ -238,17 +254,28 @@ test('stopped PostgreSQL backup restores a credential-backed Shared Workspace un
       archive,
       '--backup-secret-stdin',
     ]
-    const busy = await cli(exportArgs, source.url, restoreBackupSecret)
+    const exportSource = () =>
+      installation
+        .launch(
+          exportArgs,
+          false,
+          restoreBackupSecret,
+          storage(sourceDatabase),
+          fromSqlite ? retainedLauncher : undefined,
+        )
+        .result()
+    const busy = await exportSource()
     expect(busy.stderr).toContain('INSTALLATION_BUSY')
     await server.stop()
-    const exported = await cli(exportArgs, source.url, restoreBackupSecret)
+    const exported = await exportSource()
     expect(exported.code, exported.stderr).toBe(0)
     expect(exported.stdout).not.toContain(canary)
 
-    function restoreFlags(dataDir: string, input: string) {
+    function restoreFlags(dataDir: string, input: string, convert = fromSqlite) {
       return [
         'backup',
         'restore',
+        ...(convert ? ['--from-sqlite'] : []),
         '--input',
         input,
         '--data-dir',
@@ -261,7 +288,7 @@ test('stopped PostgreSQL backup restores a credential-backed Shared Workspace un
       ]
     }
 
-    if (retainedLauncher) {
+    if (retainedLauncher && !fromSqlite) {
       const oldReader = await installation
         .launch(
           restoreFlags(destination, archive),
@@ -289,25 +316,105 @@ test('stopped PostgreSQL backup restores a credential-backed Shared Workspace un
       secret = restoreBackupSecret,
       input = archive,
     ) => cli(restoreFlags(dataDir, input), database, secret)
-    const before = upstream.calls.length
+    if (fromSqlite) {
+      expect(
+        (await cli(restoreFlags(destination, archive, false), target.url, restoreBackupSecret))
+          .stderr,
+      ).toContain('BACKUP_UNSUPPORTED')
+      const missingDatabase = await installation
+        .launch(restoreFlags(destination, archive), false, restoreBackupSecret)
+        .result()
+      expect(missingDatabase.stderr).toContain('INPUT_INVALID')
+      await source.execute(
+        'CREATE TABLE public.kept (id integer); INSERT INTO public.kept VALUES (93);',
+      )
+    }
     expect((await restore(destination, source.url)).stderr).toContain('RESTORE_DATABASE_NOT_EMPTY')
     expect(
       (await restore(destination, target.url, 'incorrect restore passphrase')).stderr,
     ).toContain('BACKUP_INVALID')
     await expect(access(destination)).rejects.toMatchObject({ code: 'ENOENT' })
-    const invalidBinding = join(installation.directory, 'invalid-credential.pby')
-    await transformArtifact(archive, invalidBinding, restoreBackupSecret, ({ components }) => {
-      const snapshot = JSON.parse(components[2]?.toString('utf8') ?? '')
-      const envelope = JSON.parse(snapshot.connection[0].encrypted_credential)
-      envelope[2] = Buffer.alloc(16).toString('base64')
-      snapshot.connection[0].encrypted_credential = JSON.stringify(envelope)
-      components[2] = Buffer.from(JSON.stringify(snapshot))
-    })
-    expect(
-      (await restore(destination, target.url, restoreBackupSecret, invalidBinding)).stderr,
-    ).toContain('CREDENTIAL_UNAVAILABLE')
-    await expect(access(destination)).rejects.toMatchObject({ code: 'ENOENT' })
+    if (fromSqlite) {
+      await source.execute('SELECT id FROM public.kept WHERE id = 93;')
+      const incompatible = join(installation.directory, 'configured-catalog.pby')
+      await transformArtifact(
+        archive,
+        incompatible,
+        restoreBackupSecret,
+        async ({ components }) => {
+          await damageSnapshot(
+            components,
+            join(installation.directory, 'configured-catalog.sqlite'),
+            "UPDATE catalog_state SET value = json_set(value, '$.revision', 1)",
+          )
+        },
+      )
+      expect(
+        (await restore(destination, target.url, restoreBackupSecret, incompatible)).stderr,
+      ).toContain('SQLITE_SOURCE_UNSUPPORTED')
+      await expect(access(destination)).rejects.toMatchObject({ code: 'ENOENT' })
 
+      const preload = join(installation.directory, 'interrupt-cutover.mjs')
+      const reached = join(installation.directory, 'interrupted-before-commit')
+      await writeFile(
+        preload,
+        `
+import { writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+const services = createRequire(${JSON.stringify(installationCliPath)}).resolve('@patchbay/services')
+const { Client } = createRequire(services)('pg')
+const query = Client.prototype.query
+Client.prototype.query = function (statement, ...args) {
+  if ((statement?.text ?? '').includes('INSERT INTO public."installation"')) {
+    writeFileSync(${JSON.stringify(reached)}, 'interrupted')
+    process.kill(process.pid, 'SIGTERM')
+    return Promise.reject(new Error('Interrupted before destination commit'))
+  }
+  return query.call(this, statement, ...args)
+}
+`,
+      )
+      const interrupted = await installation
+        .launch(restoreFlags(destination, archive), false, restoreBackupSecret, {
+          PATCHBAY_DATABASE_URL: target.url,
+          NODE_OPTIONS: `--import ${pathToFileURL(preload).href}`,
+        })
+        .result()
+      expect(interrupted.code, interrupted.stderr).toBe(1)
+      expect(await readFile(reached, 'utf8'), interrupted.stderr).toBe('interrupted')
+      await expect(access(destination)).rejects.toMatchObject({ code: 'ENOENT' })
+
+      server = await serve(installation.dataDir, sourceDatabase, retainedLauncher)
+      expect(await status()).toMatchObject({
+        installationId: original.installationId,
+        createdAt: original.createdAt,
+        setup: 'complete',
+      })
+      const restarted = await connect(old.tokens.access_token)
+      expect((await invoke(restarted, 'rollback to SQLite')).content).toEqual([
+        { type: 'text', text: 'Selected account result' },
+      ])
+      expect(upstream.calls.at(-1)).toMatchObject({
+        authorization: `Bearer ${canary}`,
+        arguments: { query: 'rollback to SQLite' },
+      })
+      await server.stop()
+    } else {
+      const invalidBinding = join(installation.directory, 'invalid-credential.pby')
+      await transformArtifact(archive, invalidBinding, restoreBackupSecret, ({ components }) => {
+        const snapshot = JSON.parse(components[2]?.toString('utf8') ?? '')
+        const envelope = JSON.parse(snapshot.connection[0].encrypted_credential)
+        envelope[2] = Buffer.alloc(16).toString('base64')
+        snapshot.connection[0].encrypted_credential = JSON.stringify(envelope)
+        components[2] = Buffer.from(JSON.stringify(snapshot))
+      })
+      expect(
+        (await restore(destination, target.url, restoreBackupSecret, invalidBinding)).stderr,
+      ).toContain('CREDENTIAL_UNAVAILABLE')
+      await expect(access(destination)).rejects.toMatchObject({ code: 'ENOENT' })
+    }
+
+    const before = upstream.calls.length
     const restored = await restore()
     expect(restored.code, restored.stderr).toBe(0)
     const report = restoreReportSchema.parse(JSON.parse(restored.stdout))
@@ -353,11 +460,19 @@ test('stopped PostgreSQL backup restores a credential-backed Shared Workspace un
       },
     )
     const damagedDestination = join(installation.directory, 'refused-history')
-    const refusedHistory = await restore(
-      damagedDestination,
+    if (fromSqlite) {
+      const wrongMode = await restore(
+        damagedDestination,
+        target.url,
+        restoreBackupSecret,
+        restoredArchive,
+      )
+      expect(wrongMode.stderr).toContain('BACKUP_UNSUPPORTED')
+    }
+    const refusedHistory = await cli(
+      restoreFlags(damagedDestination, damagedHistory, false),
       target.url,
       restoreBackupSecret,
-      damagedHistory,
     )
     expect(refusedHistory.stderr).toContain('BACKUP_INVALID')
     await expect(access(damagedDestination)).rejects.toMatchObject({ code: 'ENOENT' })
@@ -432,7 +547,25 @@ test('stopped PostgreSQL backup restores a credential-backed Shared Workspace un
     await server.stop()
     const inspected = await review(studio)
     expect(inspected.code, inspected.stderr).toBe(0)
-    const { acknowledgmentDigest } = JSON.parse(inspected.stdout)
+    const { acknowledgmentDigest, policy } = JSON.parse(inspected.stdout)
+    if (fromSqlite) {
+      expect(policy.members).toEqual([
+        expect.objectContaining({ email: operator.email, role: 'owner' }),
+      ])
+      expect(policy.grants).toEqual([
+        expect.objectContaining({
+          subjectId: policy.members[0].id,
+          subjectKind: 'member',
+          connectionId,
+          mode: 'selected',
+          selections: {
+            [binding.toolId]: expect.objectContaining({
+              selectedFingerprint: binding.definitionFingerprint,
+            }),
+          },
+        }),
+      ])
+    }
     expect((await review(studio, `sha256:${'0'.repeat(64)}`)).stderr).toContain(
       'RESTORE_REVIEW_REQUIRED',
     )
@@ -496,4 +629,17 @@ test('stopped PostgreSQL backup restores a credential-backed Shared Workspace un
       await source.dispose()
     }
   }
-})
+}
+
+for (const scenario of [
+  {
+    sqlite: false,
+    name: 'stopped PostgreSQL backup restores a credential-backed Shared Workspace under fresh authority',
+  },
+  {
+    sqlite: true,
+    name: 'stopped SQLite backup migrates a credential-backed Shared Workspace and can roll back an interrupted cutover',
+  },
+]) {
+  test(scenario.name, ({ browser }) => rehearseRestore(browser, scenario.sqlite))
+}

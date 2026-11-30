@@ -260,6 +260,7 @@ export async function backupCommand(args: string[]) {
       acknowledge: { type: 'string' },
       output: { type: 'string' },
       input: { type: 'string' },
+      'from-sqlite': { type: 'boolean' },
       yes: { type: 'boolean' },
       'input-stdin': { type: 'boolean' },
       origin: { type: 'string' },
@@ -277,6 +278,16 @@ export async function backupCommand(args: string[]) {
 
   const storage = values['data-dir'] === undefined ? null : readStorageConfiguration(process.env)
   const postgres = storage?.kind === 'postgresql' ? storage.connectionString : undefined
+
+  if (
+    values['from-sqlite'] &&
+    (operation !== 'restore' || !postgres || values['password-stdin'] || values['password-file'])
+  ) {
+    throw new OperationError(
+      'INPUT_INVALID',
+      'Use --from-sqlite only with backup restore and PATCHBAY_DATABASE_URL for a dedicated empty PostgreSQL destination. The collaborative source uses fresh Operator setup.',
+    )
+  }
 
   if (operation === 'review-workspace') {
     const { 'data-dir': dataDir, workspace, acknowledge, json, ...other } = values
@@ -396,6 +407,7 @@ export async function backupCommand(args: string[]) {
           origin,
           ...(password === undefined ? {} : { password }),
           ...(postgres === undefined ? {} : { postgres }),
+          ...(values['from-sqlite'] ? { fromSqlite: true } : {}),
           secret,
           signal: controller.signal,
         })

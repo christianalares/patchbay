@@ -34,7 +34,8 @@ import { validateRestoreConnectionSettings } from './restore-profiles.js'
 import { workspaceCredentialSource } from './shared-connection-credentials.js'
 import { toolDefinitionFingerprint } from './tool-fingerprint.js'
 
-const maxRows = 50_000
+export const postgresSnapshotName = 'postgres.json'
+export const maxPostgresSnapshotRows = 50_000
 const maxRow = 1024 * 1024 + 4096
 const tables = Object.keys(postgresSnapshotRecords) as PostgresSnapshotTable[]
 const recoveryTables = new Set(['restore_history', 'restore_state'])
@@ -83,7 +84,7 @@ export async function boundPostgresSnapshot(
   signal: AbortSignal,
 ) {
   let remaining = maxPostgresSnapshotBytes - 1024
-  let remainingRows = maxRows
+  let remainingRows = maxPostgresSnapshotRows
   const plan = new Map<PostgresSnapshotTable, number>()
   for (const name of tables) {
     signal.throwIfAborted()
@@ -186,7 +187,7 @@ export function parsePostgresSnapshot(bytes: Buffer): PostgresSnapshot {
     if (name !== 'restore_state') {
       count += values.length
     }
-    if (count > maxRows || (name === 'restore_state' && values.length > 1)) {
+    if (count > maxPostgresSnapshotRows || (name === 'restore_state' && values.length > 1)) {
       throw restoreFailure()
     }
     const rowLimit = postgresRowLimit(name)

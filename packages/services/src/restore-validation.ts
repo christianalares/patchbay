@@ -27,6 +27,7 @@ import {
   restoreJson,
   restoreManifestSchema,
   serializeRestoreReport,
+  unsupportedSqliteCutover,
 } from './restore-format.js'
 import { archiveWorkspaceConnectionEvidence } from './restore-workspace-evidence.js'
 import { archivedWorkspacePolicies } from './restore-workspace-policy.js'
@@ -47,6 +48,7 @@ import {
   upstreamOAuthSetup,
 } from './schema.js'
 import { allowsCollaborativeOrigin } from './server-configuration.js'
+import { sqliteCutoverMigrationCount, writeSqliteCutoverSnapshot } from './sqlite-cutover.js'
 import { preparedSetupSchema } from './upstream-oauth-profile.js'
 
 const folder = fileURLToPath(new URL('../drizzle', import.meta.url))
@@ -55,6 +57,7 @@ const messageSchema = z.strictObject({
   manifest: restoreManifestSchema,
   origin: z.string(),
   password: z.string().optional(),
+  fromSqlite: z.boolean(),
 })
 
 function schemaObjects(database: Database.Database) {
@@ -145,7 +148,7 @@ function validateRows(database: Database.Database) {
 }
 
 async function validate(input: unknown) {
-  const { stage, manifest, origin, password } = messageSchema.parse(input)
+  const { stage, manifest, origin, password, fromSqlite } = messageSchema.parse(input)
   const database = new Database(join(stage, 'patchbay.sqlite'), {
     fileMustExist: true,
   })
@@ -164,8 +167,16 @@ async function validate(input: unknown) {
       throw restoreFailure()
     }
 
-    validateSchema(database, manifest.migrations.length)
     const migrations = readMigrationFiles({ migrationsFolder: folder })
+    if (
+      fromSqlite &&
+      (manifest.migrations.length !== sqliteCutoverMigrationCount ||
+        migrations.length !== sqliteCutoverMigrationCount)
+    ) {
+      throw unsupportedSqliteCutover()
+    }
+
+    validateSchema(database, manifest.migrations.length)
     const applied = database
       .prepare('SELECT hash, created_at FROM __drizzle_migrations ORDER BY created_at')
       .all() as { hash: string; created_at: number }[]
@@ -236,6 +247,19 @@ async function validate(input: unknown) {
     validateSchema(database, migrations.length)
     validateRows(database)
     await validateRestoreDomain(database)
+    if (fromSqlite) {
+      try {
+        if (!collaborative) {
+          throw unsupportedSqliteCutover()
+        }
+
+        writeSqliteCutoverSnapshot(database, stage)
+        return
+      } finally {
+        key.fill(0)
+      }
+    }
+
     const savedOwner = db.select().from(owner).get()
     const credential =
       savedOwner && db.select().from(account).where(eq(account.userId, savedOwner.userId)).get()

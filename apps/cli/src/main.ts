@@ -28,7 +28,7 @@ async function main() {
     process.stdout.write(`Patchbay — start and inspect one installation
 
   patchbay backup export --url URL|--profile NAME --output NEW_PRIVATE_FILE [--backup-secret-stdin|--backup-secret-file PATH] [--password-stdin|--password-file PATH] [--json]
-  patchbay backup restore --input FILE --data-dir NEW_ABSOLUTE_PATH --origin URL [--backup-secret-stdin|--backup-secret-file PATH] [--password-stdin|--password-file PATH] [--yes] [--json]
+  patchbay backup restore --input FILE --data-dir NEW_ABSOLUTE_PATH --origin URL [--from-sqlite] [--backup-secret-stdin|--backup-secret-file PATH] [--password-stdin|--password-file PATH] [--yes] [--json]
   patchbay backup review-workspace --data-dir PATH --workspace UUID [--acknowledge DIGEST] [--json]
   patchbay backup repairs --url URL|--profile NAME [--json]
   patchbay backup review-group|review-connection|review-catalog --url URL|--profile NAME --input-stdin [--json]
@@ -76,6 +76,8 @@ serve runs in the foreground; Ctrl-C stops it. Defaults: ~/.patchbay,
 PATCHBAY_ORIGIN provide defaults; explicit flags take precedence.
 Owner access follows the visited host. --origin advertises consumer OAuth.
 Keep data on durable storage.
+To migrate a stopped collaborative SQLite backup, restore with --from-sqlite
+and set PATCHBAY_DATABASE_URL to a dedicated empty PostgreSQL database.
 For a fresh collaborative installation, run operator setup in a separate
 data directory. Start serve with --origin and set PATCHBAY_GITHUB_CLIENT_ID and
 PATCHBAY_GITHUB_CLIENT_SECRET on the host. Register /api/auth/callback/github

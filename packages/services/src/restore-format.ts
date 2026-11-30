@@ -61,6 +61,13 @@ export const postgresRestoreManifestSchema = restoreManifestSchema.extend({
 export type PostgresRestoreManifest = z.infer<typeof postgresRestoreManifestSchema>
 export type BackupManifest = RestoreManifest | PostgresRestoreManifest
 
+export function unsupportedSqliteCutover() {
+  return new OperationError(
+    'SQLITE_SOURCE_UNSUPPORTED',
+    'SQLite cutover requires the supported collaborative release and data profile. Use the SQLite backup with a compatible SQLite release for other profiles.',
+  )
+}
+
 export function restoreFailure(code = 'BACKUP_INVALID') {
   return new OperationError(
     code,

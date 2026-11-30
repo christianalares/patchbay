@@ -23,6 +23,7 @@ import {
   boundPostgresSnapshot,
   parsePostgresSnapshot,
   postgresSnapshotMigrationCount,
+  postgresSnapshotName,
   postgresTable,
   validatePostgresSnapshot,
 } from './postgres-snapshot.js'
@@ -32,15 +33,9 @@ import {
   postgresSnapshotRecords,
   retiredPostgresRecords,
 } from './postgres-snapshot-records.js'
-import {
-  type PostgresRestoreManifest,
-  restoreFailure,
-  serializeRestoreReport,
-} from './restore-format.js'
+import { type BackupManifest, restoreFailure, serializeRestoreReport } from './restore-format.js'
 import { allowsCollaborativeOrigin } from './server-configuration.js'
 import { incompatiblePostgresDestination } from './stopped-postgres.js'
-
-export const postgresSnapshotName = 'postgres.json'
 
 async function requireEmptyDatabase(db: NodePgDatabase) {
   const {
@@ -139,7 +134,7 @@ async function importPostgresSnapshot(
 
 async function buildReport(
   db: NodePgDatabase,
-  manifest: PostgresRestoreManifest,
+  manifest: BackupManifest,
   snapshot: PostgresSnapshot,
   origin: string,
   restoredAt: number,
@@ -218,7 +213,7 @@ async function buildReport(
 export async function commitPostgresRestore(input: {
   stage: string
   plaintext: string
-  manifest: PostgresRestoreManifest
+  manifest: BackupManifest
   connectionString: string
   origin: string
   signal: AbortSignal
@@ -232,13 +227,18 @@ export async function commitPostgresRestore(input: {
     )
   }
 
-  const count = postgresSnapshotMigrationCount(manifest.migrations)
+  const migrations = postgresMigrations()
+  const count =
+    manifest.version === 2 ? postgresSnapshotMigrationCount(manifest.migrations) : migrations.length
   const key = await readFile(join(stage, 'installation.key'), { signal })
   let storage: Awaited<ReturnType<typeof openPostgresDatabase>> | undefined
   let committed = false
   try {
     const publication = await readPublication(stage, key)
-    if (publication?.storage !== 'postgresql' || publication.phase !== 'published') {
+    if (
+      publication?.phase !== 'published' ||
+      publication.storage !== (manifest.version === 2 ? 'postgresql' : undefined)
+    ) {
       throw restoreFailure()
     }
     const bytes = await readFile(join(stage, postgresSnapshotName), { signal })
@@ -251,7 +251,8 @@ export async function commitPostgresRestore(input: {
     const identity = snapshot.installation[0]?.row
     if (
       !identity ||
-      publication.authorityEpoch !== identity.authorityEpoch ||
+      (publication.storage === 'postgresql' &&
+        publication.authorityEpoch !== identity.authorityEpoch) ||
       identity.installationId !== manifest.installationId ||
       identity.createdAt !== manifest.createdAt
     ) {
@@ -268,7 +269,6 @@ export async function commitPostgresRestore(input: {
     const report = await database.transaction(async (db) => {
       await requireEmptyDatabase(db)
       await createPostgresJournal(db)
-      const migrations = postgresMigrations()
       await applyPostgresMigrations(db, migrations)
       const resetCounts = await importPostgresSnapshot(
         db,
@@ -284,7 +284,7 @@ export async function commitPostgresRestore(input: {
       // A successful recovery can itself be backed up, including its new report and retired authority.
       await boundPostgresSnapshot(db, migrations.length, signal)
 
-      writePublication(stage, key, { ...publication, authorityEpoch: epoch })
+      writePublication(stage, key, { ...publication, storage: 'postgresql', authorityEpoch: epoch })
       await rm(join(stage, postgresSnapshotName))
       await rm(input.plaintext)
       for (const name of ['installation.key', 'restore-report.json']) {
