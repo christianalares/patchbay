@@ -153,7 +153,7 @@ docker compose --project-name EXISTING_PROJECT --env-file /path/to/private/sqlit
   -f /path/to/private/sqlite-compose.yaml up --detach --no-build --wait
 ```
 
-Keep the original origin and listener settings in `sqlite.env` and set `PATCHBAY_IMAGE` to the new loaded image. To move the installation to PostgreSQL, follow the cutover tracked in [#93](https://github.com/christianalares/patchbay/issues/93).
+Keep the original origin and listener settings in `sqlite.env` and set `PATCHBAY_IMAGE` to the new loaded image. To move the installation to PostgreSQL, follow the [SQLite-to-PostgreSQL cutover guide](../design/sqlite-postgres-cutover.md).
 
 ## Verify a built image locally
 
