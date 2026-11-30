@@ -2,7 +2,10 @@ import { OperationError } from '@patchbay/utils'
 import { and, eq, sql } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import { collaborativeMember, connection, connectionTool, workspace } from './postgres-schema.js'
-import { workspaceConnectionPaused } from './shared-connection-credentials.js'
+import {
+  workspaceConnectionPaused,
+  workspaceCredentialSource,
+} from './shared-connection-credentials.js'
 import { storageCapabilityUnavailable } from './storage-configuration.js'
 import { toolObservationChanges } from './tool-observations.js'
 import { assertWorkspaceConnectionNetwork } from './workspace-connection-network.js'
@@ -41,24 +44,14 @@ export async function connectionPaused(db: NodePgDatabase, saved: SavedConnectio
   if (!scope.organizationId) {
     return false
   }
-  const provenance = saved.workspaceCredentialProvenance
-  if (
-    !provenance ||
-    provenance.connectionId !== saved.id ||
-    provenance.scopeId !== null ||
-    provenance.generation !== saved.credentialGeneration
-  ) {
-    return true
-  }
-  if (provenance.authority === 'team') {
-    return (
-      provenance.attestation?.independent !== true ||
-      provenance.attestation.endpoint !== saved.endpoint ||
-      !provenance.attestation.resource
-    )
-  }
-  if (provenance.authority !== 'member' || !provenance.memberId || !provenance.userId) {
-    return true
+  const source = workspaceCredentialSource(
+    saved,
+    saved.workspaceCredentialProvenance,
+    null,
+    saved.credentialGeneration,
+  )
+  if (!source || source.kind === 'team') {
+    return !source
   }
 
   const [member] = await db
@@ -66,8 +59,8 @@ export async function connectionPaused(db: NodePgDatabase, saved: SavedConnectio
     .from(collaborativeMember)
     .where(
       and(
-        eq(collaborativeMember.id, provenance.memberId),
-        eq(collaborativeMember.userId, provenance.userId),
+        eq(collaborativeMember.id, source.memberId),
+        eq(collaborativeMember.userId, source.userId),
         eq(collaborativeMember.organizationId, scope.organizationId),
       ),
     )
@@ -117,11 +110,8 @@ export async function installObservation(
   connectionId: string,
   tools: Parameters<typeof toolObservationChanges>[1],
 ) {
-  const { missing, records } = toolObservationChanges(
-    connectionId,
-    tools,
-    await observedTools(db, connectionId),
-  )
+  const previous = await observedTools(db, connectionId)
+  const { missing, records } = toolObservationChanges(connectionId, tools, previous)
   for (const old of missing) {
     await db
       .update(connectionTool)

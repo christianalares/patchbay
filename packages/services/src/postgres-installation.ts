@@ -75,13 +75,7 @@ export async function openPostgresInstallation(
       userClients,
       work,
     )
-    const connections = createPostgresConnections(
-      database,
-      key,
-      status.installationId,
-      coordinator,
-      work,
-    )
+    const connections = createPostgresConnections(database, key, status.installationId, coordinator)
     const memberConnectionGrants = createPostgresMemberGrants(database, coordinator)
     opened = true
 

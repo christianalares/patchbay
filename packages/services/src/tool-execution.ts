@@ -6,6 +6,17 @@ import type { BackupFence } from './backup-fence.js'
 import type { createConsumerCoordinator } from './consumer-coordinator.js'
 import { consumerAttempt } from './schema.js'
 
+export const toolAttemptWindowMs = 60_000
+
+export function assertToolAttemptLimit(attempts: { peer: string }[], authorizationId: string) {
+  if (
+    attempts.length >= 600 ||
+    attempts.filter(({ peer }) => peer === authorizationId).length >= 120
+  ) {
+    throw toolCapacityFailure()
+  }
+}
+
 export function toolCapacityFailure() {
   return Object.assign(
     new OperationError('SERVER_BUSY', 'Tool calls are busy. Retry after one second.'),
@@ -169,24 +180,19 @@ export function sqliteToolAttempts(db: BetterSQLite3Database) {
       .where(
         and(
           eq(consumerAttempt.purpose, 'tool-call'),
-          gt(consumerAttempt.attemptedAt, Date.now() - 60_000),
+          gt(consumerAttempt.attemptedAt, Date.now() - toolAttemptWindowMs),
         ),
       )
       .all()
 
-    if (
-      attempts.length >= 600 ||
-      attempts.filter((entry) => entry.peer === authorizationId).length >= 120
-    ) {
-      throw toolCapacityFailure()
-    }
+    assertToolAttemptLimit(attempts, authorizationId)
 
     db.transaction(() => {
       db.delete(consumerAttempt)
         .where(
           and(
             eq(consumerAttempt.purpose, 'tool-call'),
-            lt(consumerAttempt.attemptedAt, Date.now() - 60_000),
+            lt(consumerAttempt.attemptedAt, Date.now() - toolAttemptWindowMs),
           ),
         )
         .run()

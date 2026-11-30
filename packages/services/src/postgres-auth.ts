@@ -10,7 +10,11 @@ import type { BetterAuthOptions, DBAdapter, DBTransactionAdapter } from 'better-
 import { and, eq, gt } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import type { CollaborativeAuthentication } from './collaborative-auth.js'
-import { personalWorkspaceSummary, workspaceUnavailable } from './collaborative-workspaces.js'
+import {
+  assertWorkspaceRole,
+  personalWorkspaceSummary,
+  workspaceUnavailable,
+} from './collaborative-workspaces.js'
 import type { WorkspaceConnectionAuthority } from './connection-authority.js'
 import type { createConsumerCoordinator } from './consumer-coordinator.js'
 import { authHeaders, createGitHubAuthentication } from './github-authentication.js'
@@ -52,14 +56,12 @@ export function createPostgresAuthentication(
 
   function adapter(options: BetterAuthOptions): DBAdapter {
     const base = adapt(storage.db, options)
-    const scoped = new Proxy(base, {
-      get(_target, key: keyof typeof base) {
-        return adapt(storage.current(), options)[key]
-      },
-    })
-
     return {
-      ...serializeAuthAdapter(scoped, (operation) => storage.run(() => operation())),
+      ...serializeAuthAdapter(
+        base,
+        (operation) => storage.run(operation),
+        () => adapt(storage.current(), options),
+      ),
       transaction<T>(callback: (tx: DBTransactionAdapter) => Promise<T>) {
         // Bind Better Auth and the Personal Workspace hook to the same transaction.
         return storage.transaction((tx) => callback(adapt(tx, options)))
@@ -321,12 +323,7 @@ export async function requireWorkspaceAccess(
       throw workspaceUnavailable()
     }
 
-    if (access === 'manage' && shared.role === 'member') {
-      throw new OperationError(
-        'FORBIDDEN',
-        'Only Workspace Owners and Admins can manage this Workspace’s resources.',
-      )
-    }
+    assertWorkspaceRole(shared.role, access)
 
     return shared
   })

@@ -10,6 +10,7 @@ import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import type { BackupFence } from './backup-fence.js'
 import { connectionSecretStore } from './connection-secret.js'
 import { connectionSettings } from './connection-settings.js'
+import { dispatchUnderConsumerAuthority } from './consumer-coordinator.js'
 import {
   type ConsumerToolAuthority,
   definitionSchema,
@@ -31,13 +32,17 @@ import { currentMemberGrants } from './postgres-member-grants.js'
 import {
   collaborativeOrganization,
   connection,
-  type connectionTool,
+  connectionTool,
   consumerAttempt,
   workspace,
 } from './postgres-schema.js'
 import type { PostgresUserClients } from './postgres-user-clients.js'
 import { discoverRemoteTools } from './remote-mcp.js'
-import { createToolExecution, toolCapacityFailure } from './tool-execution.js'
+import {
+  assertToolAttemptLimit,
+  createToolExecution,
+  toolAttemptWindowMs,
+} from './tool-execution.js'
 import { invokeRemoteTool } from './tool-invocation.js'
 import { effectiveClassification, effectiveToolPolicy } from './tool-policy.js'
 import { validateToolValue } from './tool-preparation.js'
@@ -62,24 +67,19 @@ export function createPostgresConsumerTools(
         const now = Date.now()
         const recent = and(
           eq(consumerAttempt.purpose, 'tool-call'),
-          gt(consumerAttempt.attemptedAt, now - 60_000),
+          gt(consumerAttempt.attemptedAt, now - toolAttemptWindowMs),
         )
         const attempts = await db
           .select({ peer: consumerAttempt.peer })
           .from(consumerAttempt)
           .where(recent)
-        if (
-          attempts.length >= 600 ||
-          attempts.filter(({ peer }) => peer === authorizationId).length >= 120
-        ) {
-          throw toolCapacityFailure()
-        }
+        assertToolAttemptLimit(attempts, authorizationId)
         await db
           .delete(consumerAttempt)
           .where(
             and(
               eq(consumerAttempt.purpose, 'tool-call'),
-              lt(consumerAttempt.attemptedAt, now - 60_000),
+              lt(consumerAttempt.attemptedAt, now - toolAttemptWindowMs),
             ),
           )
         await db
@@ -116,9 +116,9 @@ export function createPostgresConsumerTools(
     }
   }
 
-  async function eligible(db: NodePgDatabase, auth: Binding, id: string) {
+  async function readConsumerConnectionAccess(db: NodePgDatabase, auth: Binding, id: string) {
     const [saved] = await db.select().from(connection).where(eq(connection.id, id))
-    if (!saved?.workspaceId || (await connectionPaused(db, saved))) {
+    if (!saved?.workspaceId) {
       throw toolUnavailable()
     }
 
@@ -128,6 +128,10 @@ export function createPostgresConsumerTools(
       (!current && saved.workspaceId !== auth.workspaceId) ||
       !(await clients.selectedWorkspace(auth, saved.workspaceId))
     ) {
+      throw toolUnavailable()
+    }
+
+    if (await connectionPaused(db, saved)) {
       throw toolUnavailable()
     }
 
@@ -141,23 +145,47 @@ export function createPostgresConsumerTools(
     return { saved, workspaceId, mode, policyRevision: grant?.revision, allowed }
   }
 
+  async function searchInventory(db: NodePgDatabase, auth: Binding, id: string) {
+    const access = await readConsumerConnectionAccess(db, auth, id)
+    const tools = await observedTools(db, id)
+    if (access.mode !== 'all' && !tools.some(access.allowed)) {
+      throw toolUnavailable()
+    }
+
+    return { ...access, tools }
+  }
+
   // All accesses run inside the coordinator. The storage transaction is a short
   // local snapshot, released before remote work begins.
-  function read(context: ConsumerToolAuthority, id: string, toolId?: string) {
+  function read(
+    context: ConsumerToolAuthority,
+    id: string,
+    toolId?: string,
+    requireDefinition = true,
+  ) {
     return storage.transaction(async (db) => {
       const auth = await assertAuthority(context)
-      const access = await eligible(db, auth, id)
-      await assertConnectionReady(db, access.saved)
-      const observed = await observedTools(db, id)
-      const tool = toolId
-        ? observed.find((tool) => tool.id === toolId && access.allowed(tool))
-        : undefined
-      if (
-        (toolId && !tool) ||
-        (!toolId && access.mode !== 'all' && !observed.some(access.allowed))
-      ) {
-        throw toolUnavailable()
+      const access = await readConsumerConnectionAccess(db, auth, id)
+      let tool: Tool | undefined
+      if (toolId) {
+        const [candidate] = await db
+          .select()
+          .from(connectionTool)
+          .where(and(eq(connectionTool.id, toolId), eq(connectionTool.connectionId, id)))
+        const mustAllow =
+          requireDefinition || access.policyRevision !== undefined || access.mode !== 'all'
+        if (!candidate || (mustAllow && !access.allowed(candidate))) {
+          throw toolUnavailable()
+        }
+        tool = candidate
+      } else if (access.mode !== 'all') {
+        const tools = await observedTools(db, id)
+        if (!tools.some(access.allowed)) {
+          throw toolUnavailable()
+        }
       }
+
+      await assertConnectionReady(db, access.saved)
       assertAuthorizationTime(context, auth.expiresAt)
 
       return { ...access, tool, authorizationExpiry: auth.expiresAt }
@@ -165,14 +193,14 @@ export function createPostgresConsumerTools(
   }
 
   function dispatch(check: () => Promise<void>, start: () => Promise<Response>) {
-    return coordinator
-      .run(async () => {
+    return dispatchUnderConsumerAuthority(
+      coordinator,
+      async () => {
         await check()
         storage.ownershipLost.throwIfAborted()
-
-        return { response: start() }
-      })
-      .then(({ response }) => response)
+      },
+      start,
+    )
   }
 
   async function persistRejection(error: Error, saved: Connection) {
@@ -188,14 +216,14 @@ export function createPostgresConsumerTools(
     signal: AbortSignal,
     toolId?: string,
   ) {
-    const { saved } = await coordinator.run(() => read(context, id, toolId))
+    const { saved } = await coordinator.run(() => read(context, id, toolId, false))
     const settings = connectionSettings(saved)
     const secret = saved.encryptedCredential
       ? await secrets.decrypt(saved, saved.encryptedCredential)
       : null
     const discoverySignal = AbortSignal.any([signal, AbortSignal.timeout(10_000)])
     const check = async () => {
-      const current = await read(context, id, toolId)
+      const current = await read(context, id, toolId, false)
       if (!sameConnectionBinding(current.saved, saved)) {
         throw toolDefinitionChanged()
       }
@@ -292,7 +320,7 @@ export function createPostgresConsumerTools(
             const items = []
             const revisions = []
             for (const id of discovered) {
-              const [error, access] = await tryCatch(() => eligible(db, auth, id))
+              const [error, access] = await tryCatch(() => searchInventory(db, auth, id))
               if (error) {
                 if (
                   !args.connectionId &&
@@ -304,9 +332,8 @@ export function createPostgresConsumerTools(
                 throw error
               }
 
-              const { saved, workspaceId, allowed, policyRevision } = access
+              const { saved, workspaceId, allowed, policyRevision, tools } = access
               await assertConnectionReady(db, saved)
-              const tools = await observedTools(db, id)
               const label = await workspaceName(db, workspaceId)
               revisions.push([
                 id,
@@ -346,7 +373,7 @@ export function createPostgresConsumerTools(
             }
             if (!revisions.length) {
               for (const [id, error] of rejected) {
-                const [unavailable] = await tryCatch(() => eligible(db, auth, id))
+                const [unavailable] = await tryCatch(() => searchInventory(db, auth, id))
                 if (!unavailable) {
                   throw error
                 }

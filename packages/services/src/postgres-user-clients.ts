@@ -169,11 +169,9 @@ export function createPostgresUserClients(
       work.assertWritable()
       const clients = await records.list('Client')
       const saved = await references()
-      const activeIds = new Set(
-        (await Promise.all(saved.filter(active).map((item) => binding(item.id)))).flatMap((item) =>
-          item ? [item.id] : [],
-        ),
-      )
+      const bindings = await Promise.all(saved.filter(active).map((item) => binding(item.id)))
+      const activeIds = new Set(bindings.flatMap((item) => (item ? [item.id] : [])))
+
       for (const id of expiredClientRegistrations(clients, saved, (item) =>
         activeIds.has(item.id),
       )) {
@@ -257,25 +255,41 @@ export function createPostgresUserClients(
           { id: personalId, name: personalWorkspaceName, kind: 'personal' as const },
           ...shared.map(({ id, name }) => ({ id, name, kind: 'shared' as const })),
         ]
+        const authorizations = await references(userId)
         const items = await Promise.all(
-          (await references(userId)).map(async (saved) => {
+          authorizations.map(async (saved) => {
             const access = await binding(saved.id)
+            let workspaceAccess = null
+            if (access) {
+              const rows = await storage.run((db) => {
+                return db
+                  .select({
+                    workspaceId: userClientWorkspaceAccess.workspaceId,
+                    enabled: userClientWorkspaceAccess.enabled,
+                  })
+                  .from(userClientWorkspaceAccess)
+                  .where(eq(userClientWorkspaceAccess.authorizationId, access.id))
+              })
+              const selections = new Map(
+                rows.map(({ workspaceId, enabled }) => [workspaceId, enabled]),
+              )
+              workspaceAccess = {
+                autoIncludeSharedWorkspaces: access.autoIncludeSharedWorkspaces,
+                workspaces: workspaces.map((entry) => {
+                  return {
+                    ...entry,
+                    enabled: selections.get(entry.id) ?? includedByDefault(access, entry.id),
+                  }
+                }),
+              }
+            }
+
             return {
               id: saved.id,
               label: saved.label,
               status: access ? ('active' as const) : ('inactive' as const),
               createdAt: new Date(saved.createdAt).toISOString(),
-              workspaceAccess: access
-                ? {
-                    autoIncludeSharedWorkspaces: access.autoIncludeSharedWorkspaces,
-                    workspaces: await Promise.all(
-                      workspaces.map(async (entry) => ({
-                        ...entry,
-                        enabled: await selectedWorkspace(access, entry.id),
-                      })),
-                    ),
-                  }
-                : null,
+              workspaceAccess,
             }
           }),
         )
@@ -337,7 +351,9 @@ export function createPostgresUserClients(
       return coordinator.run(async () => {
         await authority.assert()
         const { authorizationId } = personalClientRevokeSchema.parse(input)
-        if ((await lookup(authorizationId))?.userId !== authority.userId) {
+        const saved = await lookup(authorizationId)
+
+        if (saved?.userId !== authority.userId) {
           throw clientAuthorizationUnavailable()
         }
         await revoke(authorizationId)

@@ -128,14 +128,18 @@ export function requireWorkspaceAccess(
 
   const { summary, memberId } = requireSharedWorkspace(db, id, userId)
 
-  if (access === 'manage' && summary.role !== 'owner' && summary.role !== 'admin') {
+  assertWorkspaceRole(summary.role, access)
+
+  return memberId
+}
+
+export function assertWorkspaceRole(role: string, access: 'read' | 'manage') {
+  if (access === 'manage' && role !== 'owner' && role !== 'admin') {
     throw new OperationError(
       'FORBIDDEN',
       "Only Workspace Owners and Admins can manage this Workspace's resources.",
     )
   }
-
-  return memberId
 }
 
 export function createCollaborativeWorkspaces(

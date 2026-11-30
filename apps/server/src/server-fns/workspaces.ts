@@ -34,7 +34,13 @@ export const inspect = createServerFn({ method: 'GET' })
   )
   .handler(({ context, data }) => {
     return result(async () => {
-      return workspaces(context.identity).inspect(data, getRequest().headers, data.personalId)
+      const workspace = await workspaces(context.identity).inspect(
+        data,
+        getRequest().headers,
+        data.personalId,
+      )
+
+      return { ...workspace, providerIntegrations: context.providerIntegrations }
     })
   })
 

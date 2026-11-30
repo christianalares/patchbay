@@ -33,6 +33,7 @@ export async function startPostgres(
   )
   try {
     const identity = github ? installation.authenticateCollaborative(github) : null
+    const mcpEnabled = config.origin.startsWith('https:') || config.devConsumerOAuth
     const consumer = await createConsumerAdapter(
       installation,
       config,
@@ -47,6 +48,9 @@ export async function startPostgres(
       },
       { kind: 'personal', service: installation.userClients, identity, cookieSuffix: '_personal' },
     )
+    if (config.devConsumerOAuth) {
+      process.stderr.write('Consumer OAuth loopback development mode enabled.\n')
+    }
     const dashboard = await loadDashboard(
       {
         identity,
@@ -59,6 +63,7 @@ export async function startPostgres(
           },
         }),
         installationStatus: installation.getStatus,
+        providerIntegrations: false,
         requireSqlite() {
           throw storageCapabilityUnavailable()
         },
@@ -72,7 +77,7 @@ export async function startPostgres(
     const app = createDashboardApp()
     protectCollaborativeDashboard(app, config.origin)
     app.use(async (c, next) => {
-      if (identity && (!config.humanMcp || isConsumerIssuerMetadata(c.req.path))) {
+      if (identity && mcpEnabled && (!config.humanMcp || isConsumerIssuerMetadata(c.req.path))) {
         const request = c.env.incoming
         const response = await consumer.fetch(
           c.req.raw,
@@ -112,12 +117,18 @@ export async function startPostgres(
 
     const listener = getRequestListener(app.fetch)
     const server = createServer((request, response) => {
+      if (!mcpEnabled) {
+        return listener(request, response)
+      }
+
       void consumer.node(request, response).then((handled) => {
         if (!handled) {
           return listener(request, response)
         }
       })
     })
+    // Canonical Host validation must see the complete raw header list.
+    server.maxHeadersCount = 0
     const isReady = () => ready && !installation.ownershipLost.aborted
     const humanMcp = config.humanMcp && {
       server: createHumanMcpListener(consumer.fetch, isReady),

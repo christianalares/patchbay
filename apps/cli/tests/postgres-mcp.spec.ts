@@ -1,15 +1,11 @@
 import { mkdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
+import { connectionIdSchema } from '@patchbay/contracts'
 import { controlledClient } from './consumer-client.js'
 import { githubFixture, operator } from './github-fixture.js'
 import { availableLoopbackPort, createInstallation, expect, test } from './installation.js'
-import {
-  assertToolDenied,
-  createGrantStudio,
-  findTool,
-  workspaceConnectionSettings,
-} from './personal-mcp-fixture.js'
+import { assertToolDenied, createGrantStudio, findTool } from './personal-mcp-fixture.js'
 import { createPostgresDatabase, postgresBin } from './postgres-installation.js'
 import { createTlsProxy } from './tls-proxy.js'
 import { upstreamFixture } from './upstream.js'
@@ -121,13 +117,30 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
       'Content-Type': 'application/json',
       'X-Patchbay-Request': '1',
     }
-    const added = await context.request.post(`${dashboard.origin}/api${studio}/connections`, {
-      headers,
-      data: workspaceConnectionSettings('PostgreSQL MCP fixture', 'postgres-fixture-canary'),
+    await page.getByRole('link', { name: 'Connections', exact: true }).click()
+    await page.getByRole('link', { name: 'Add Connection', exact: true }).click()
+    await expect(page.getByRole('radio', { name: 'Sign in with OAuth', exact: true })).toHaveCount(
+      0,
+    )
+    await page.getByLabel('Connection name', { exact: true }).fill('PostgreSQL MCP fixture')
+    await page.getByLabel('Server URL', { exact: true }).fill('https://mcp.notion.com/mcp')
+    await page.getByText('Advanced settings', { exact: true }).click()
+    await page.getByLabel('Protocol revision', { exact: true }).click()
+    await page.getByRole('option', { name: '2026-07-28', exact: true }).click()
+    await page.getByRole('radio', { name: 'Bearer token', exact: true }).click()
+    await page.getByLabel('Header value or token', { exact: true }).fill('postgres-fixture-canary')
+    await page.getByRole('button', { name: 'Save Connection', exact: true }).click()
+    await expect(
+      page.getByRole('heading', { name: 'PostgreSQL MCP fixture', exact: true }),
+    ).toBeVisible()
+    const connectionPath = new URL(page.url()).pathname
+    const { id: connectionId } = connectionIdSchema.parse({
+      id: connectionPath.split('/').filter(Boolean).at(-1),
     })
-    expect(added.status(), await added.text()).toBe(201)
-    expect(await added.text()).not.toContain('postgres-fixture-canary')
-    const { id: connectionId } = await added.json()
+    const saved = await context.request.get(`${dashboard.origin}/api${connectionPath}`)
+    expect(saved.status()).toBe(200)
+    const savedBody = await saved.text()
+    expect(savedBody).not.toContain('postgres-fixture-canary')
     const signedOut = await context.request.post(`${dashboard.origin}/api/identity/logout`, {
       headers,
       data: {},
@@ -278,34 +291,49 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
         expect(upstream.calls).toHaveLength(beforeDenied)
         await addGrant()
 
-        const listCount = () =>
-          upstream.calls.filter(({ method }) => method === 'tools/list').length
-        const beforeList = listCount()
-        upstream.controls.holdList = true
+        const discoverCount = () =>
+          upstream.calls.filter(({ method }) => method === 'server/discover').length
+        const invocationHandshake = discoverCount() + 2
+        upstream.controls.holdDiscoverNumber = invocationHandshake
         const pending = invoke('preparing before revocation').then(
           (value) => ({ value }),
           (error: unknown) => ({ error }),
         )
-        await expect.poll(listCount).toBe(beforeList + 1)
+        await expect.poll(discoverCount).toBe(invocationHandshake)
         await page.getByRole('link', { name: 'Clients', exact: true }).click()
         const row = page.getByRole('row').filter({ hasText: 'PostgreSQL client' })
         await expect(page.getByText(resource, { exact: true })).toBeVisible()
         await row.getByRole('button', { name: 'Revoke authorization' }).click()
         await page.getByRole('button', { name: 'Confirm revocation' }).click()
         await expect(row.getByText('Inactive', { exact: true })).toBeVisible()
-        upstream.controls.holdList = false
+        delete upstream.controls.holdDiscoverNumber
         upstream.release()
-        expect(await pending).toMatchObject({ error: { data: { code: 'TOOL_UNAVAILABLE' } } })
+        const denied = await pending
+        expect(denied).toMatchObject({ error: { data: { code: 'TOOL_UNAVAILABLE' } } })
+        expect(denied).not.toMatchObject({ error: { data: { mayHaveExecuted: true } } })
         expect(callCount()).toBe(2)
         expect((await client.refresh(rotatedRefresh, resource)).status).toBe(400)
         const revoked = await mcpProxy.request('/mcp', { headers: bearer })
         expect(revoked.status).toBe(401)
         await expect(mcp.listTools()).rejects.toThrow()
+        await expect(invoke('after revocation')).rejects.toThrow()
+        expect(callCount()).toBe(2)
         await server.stop()
         server = serve()
         await ready()
         expect((await mcpProxy.request('/mcp', { headers: bearer })).status).toBe(401)
         expect((await client.refresh(rotatedRefresh, resource)).status).toBe(400)
+
+        const oneTime = client.authorization(resource)
+        await page.goto(oneTime.url)
+        await page.getByRole('button', { name: 'Authorize client', exact: true }).click()
+        await expect(page.getByRole('heading', { name: 'Client callback received' })).toBeVisible()
+        const oneTimeCode = client.callbacks.at(-1)?.searchParams.get('code') ?? ''
+        const outcomes = await Promise.all([
+          client.exchange(oneTimeCode, oneTime.verifier, resource),
+          client.exchange(oneTimeCode, oneTime.verifier, resource),
+        ])
+        expect(outcomes.map(({ status }) => status).sort()).toEqual([200, 400])
       } finally {
         await mcp.close()
       }

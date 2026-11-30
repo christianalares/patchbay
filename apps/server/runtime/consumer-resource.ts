@@ -84,6 +84,19 @@ export function createConsumerResource(
   const enabled = config.origin.startsWith('https:') || config.devConsumerOAuth
   const peers = new WeakMap<Request, string>()
   const clientAddress = createActivityClientAddress(config.activityTrustedProxies)
+  async function allowsBrowserOrigin(origin: string, clientId?: string) {
+    if (!validBrowserOrigin(origin)) {
+      return false
+    }
+    if (origin === config.origin) {
+      return true
+    }
+
+    const registered = oauth && (await registeredOrigins(oauth.service, clientId))
+
+    return registered?.has(origin) ?? false
+  }
+
   const mcp = createMcpHandler(
     ({ authInfo, requestInfo }) => {
       const server = new McpServer(
@@ -302,11 +315,7 @@ export function createConsumerResource(
     const origin = request.headers.get('origin')
 
     if (request.method === 'OPTIONS' && oauth) {
-      if (
-        !origin ||
-        !validBrowserOrigin(origin) ||
-        (origin !== config.origin && !(await registeredOrigins(oauth.service)).has(origin))
-      ) {
+      if (!origin || !(await allowsBrowserOrigin(origin))) {
         return Response.json({ error: 'access_denied' }, { status: 403 })
       }
 
@@ -408,12 +417,7 @@ export function createConsumerResource(
       : verified
 
     if (authInfo instanceof Response) {
-      if (
-        origin &&
-        validBrowserOrigin(origin) &&
-        (origin === config.origin ||
-          (oauth && (await registeredOrigins(oauth.service)).has(origin)))
-      ) {
+      if (origin && (await allowsBrowserOrigin(origin))) {
         for (const [name, value] of Object.entries(mcpCors(origin))) {
           authInfo.headers.set(name, value)
         }
@@ -425,15 +429,14 @@ export function createConsumerResource(
       return authInfo
     }
 
-    if (
-      origin !== null &&
-      (!validBrowserOrigin(origin) ||
-        (origin !== config.origin &&
-          (!oauth ||
-            authInfo.extra?.kind === 'bot' ||
-            !(await registeredOrigins(oauth.service, authInfo.clientId)).has(origin))))
-    ) {
-      return Response.json({ error: 'access_denied' }, { status: 403 })
+    if (origin !== null) {
+      const allowed =
+        authInfo.extra?.kind === 'bot'
+          ? origin === config.origin
+          : await allowsBrowserOrigin(origin, authInfo.clientId)
+      if (!allowed) {
+        return Response.json({ error: 'access_denied' }, { status: 403 })
+      }
     }
 
     let parsedBody: unknown

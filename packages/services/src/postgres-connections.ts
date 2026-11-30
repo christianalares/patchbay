@@ -7,7 +7,6 @@ import {
 import { isOperationError, OperationError, tryCatch } from '@patchbay/utils'
 import { and, eq, isNotNull, ne } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
-import type { BackupFence } from './backup-fence.js'
 import { connectionSecretStore } from './connection-secret.js'
 import {
   configureConnection,
@@ -16,7 +15,10 @@ import {
   inputInvalid,
 } from './connection-settings.js'
 import { connectionShortcutNameConflict, scopedShortcutName } from './connection-shortcut-name.js'
-import type { createConsumerCoordinator } from './consumer-coordinator.js'
+import {
+  type createConsumerCoordinator,
+  dispatchUnderConsumerAuthority,
+} from './consumer-coordinator.js'
 import { type PostgresWorkspaceAuthority, requireWorkspaceAccess } from './postgres-auth.js'
 import {
   assertConnectionReady,
@@ -32,12 +34,11 @@ import type { PostgresDatabase } from './postgres-database.js'
 import { connection, workspace } from './postgres-schema.js'
 import { discoverRemoteTools } from './remote-mcp.js'
 import {
-  staticCredentialProvenance,
+  bindWorkspaceCredentialProvenance,
   workspaceConnectionPaused,
 } from './shared-connection-credentials.js'
 import { storageCapabilityUnavailable } from './storage-configuration.js'
 import { observedTool } from './tool-policy.js'
-import { assertTargetResolvable } from './upstream-target.js'
 
 type Saved = typeof connection.$inferSelect
 
@@ -46,7 +47,6 @@ export function createPostgresConnections(
   key: Buffer,
   installationId: string,
   coordinator: ReturnType<typeof createConsumerCoordinator>,
-  work: BackupFence,
 ) {
   const secrets = connectionSecretStore(key, installationId)
   const stopped = new AbortController()
@@ -90,7 +90,7 @@ export function createPostgresConnections(
     if (member && !member.shortcutPrefix) {
       throw new OperationError('WORKSPACE_UNAVAILABLE', 'Workspace not found.')
     }
-    const { saved, settings, targetChanged } = configureConnection(
+    const { saved, targetChanged } = configureConnection(
       input,
       secrets,
       (name) => {
@@ -130,7 +130,7 @@ export function createPostgresConnections(
         )
       }
       if (credential.secret !== undefined && member) {
-        saved.workspaceCredentialProvenance = staticCredentialProvenance(
+        saved.workspaceCredentialProvenance = bindWorkspaceCredentialProvenance(
           saved,
           null,
           saved.credentialGeneration,
@@ -146,7 +146,7 @@ export function createPostgresConnections(
       saved.workspaceCredentialPaused = false
     }
 
-    return { saved, settings, targetChanged }
+    return { saved, targetChanged }
   }
 
   function assertRevision(saved: Saved, revision: number) {
@@ -185,11 +185,10 @@ export function createPostgresConnections(
         await authority.assertWorkspace('read')
         return storage.run(async (db) => {
           const saved = await connectionInWorkspace(db, authority.workspaceId, id)
-          return {
-            ...(await summary(db, saved)),
-            botGrantsAvailable: false,
-            tools: (await observedTools(db, id)).map(observedTool),
-          }
+          const details = await summary(db, saved)
+          const tools = await observedTools(db, id)
+
+          return { ...details, botGrantsAvailable: false, tools: tools.map(observedTool) }
         })
       })
     },
@@ -211,33 +210,19 @@ export function createPostgresConnections(
       }
       const { id, revision, ...settings } = parsed.data
 
-      return work.run(async () => {
-        const candidate = await coordinator.run(() =>
-          storage.transaction(async (db) => {
-            await authority.assertWorkspace('manage')
-            const existing = await connectionInWorkspace(db, authority.workspaceId, id)
-            assertRevision(existing, revision)
-            return configure(db, authority, settings, existing)
-          }),
-        )
-        await assertTargetResolvable(
-          candidate.settings,
-          AbortSignal.any([stopped.signal, AbortSignal.timeout(10_000)]),
-        )
+      return coordinator.run(() => {
+        return storage.transaction(async (db) => {
+          await authority.assertWorkspace('manage')
+          const existing = await connectionInWorkspace(db, authority.workspaceId, id)
+          assertRevision(existing, revision)
+          const { saved, targetChanged } = await configure(db, authority, settings, existing)
+          await db.update(connection).set(saved).where(eq(connection.id, id))
+          if (targetChanged) {
+            await installObservation(db, id, [])
+          }
 
-        return coordinator.run(() =>
-          storage.transaction(async (db) => {
-            await authority.assertWorkspace('manage')
-            const existing = await connectionInWorkspace(db, authority.workspaceId, id)
-            assertRevision(existing, revision)
-            const { saved, targetChanged } = await configure(db, authority, settings, existing)
-            await db.update(connection).set(saved).where(eq(connection.id, id))
-            if (targetChanged) {
-              await installObservation(db, id, [])
-            }
-            return summary(db, saved)
-          }),
-        )
+          return summary(db, saved)
+        })
       })
     },
     remove(authority: PostgresWorkspaceAuthority, id: string, revision: number) {
@@ -277,7 +262,9 @@ export function createPostgresConnections(
           ? await secrets.decrypt(saved, saved.encryptedCredential)
           : null
         const check = async () => {
-          if (!sameConnectionBinding(await read(), saved)) {
+          const current = await read()
+
+          if (!sameConnectionBinding(current, saved)) {
             throw new OperationError(
               'CONNECTION_CHANGED',
               'The Connection changed. Refresh its settings and try again.',
@@ -294,13 +281,7 @@ export function createPostgresConnections(
             signal,
             () => signal.throwIfAborted(),
             undefined,
-            (start) =>
-              coordinator
-                .run(async () => {
-                  await check()
-                  return { response: start() }
-                })
-                .then(({ response }) => response),
+            (start) => dispatchUnderConsumerAuthority(coordinator, check, start),
           ),
         )
         if (error) {

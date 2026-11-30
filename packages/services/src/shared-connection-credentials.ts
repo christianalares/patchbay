@@ -70,7 +70,7 @@ export function workspaceCredentialProvenance(
     throw workspaceConnectionPaused()
   }
 
-  return staticCredentialProvenance(
+  return bindWorkspaceCredentialProvenance(
     saved,
     scopeId,
     generation,
@@ -81,7 +81,7 @@ export function workspaceCredentialProvenance(
   )
 }
 
-export function staticCredentialProvenance(
+export function bindWorkspaceCredentialProvenance(
   saved: Pick<Saved, 'id' | 'endpoint'>,
   scopeId: string | null,
   generation: number,
@@ -110,31 +110,45 @@ export function staticCredentialProvenance(
   return { ...binding, authority: 'member' }
 }
 
+export function workspaceCredentialSource(
+  saved: Pick<Saved, 'id' | 'endpoint'>,
+  provenance: WorkspaceCredentialProvenance | null | undefined,
+  scopeId: string | null,
+  generation: number,
+) {
+  if (
+    !provenance ||
+    provenance.connectionId !== saved.id ||
+    provenance.scopeId !== scopeId ||
+    provenance.generation !== generation
+  ) {
+    return undefined
+  }
+
+  if (provenance.authority === 'team') {
+    return provenance.attestation?.independent === true &&
+      provenance.attestation.endpoint === saved.endpoint &&
+      provenance.attestation.resource.length > 0
+      ? { kind: 'team' as const }
+      : undefined
+  }
+
+  if (provenance.authority !== 'member' || !provenance.memberId || !provenance.userId) {
+    return undefined
+  }
+
+  return { kind: 'member' as const, memberId: provenance.memberId, userId: provenance.userId }
+}
+
 function hasUnownedCredential(db: BetterSQLite3Database, saved: Saved, organizationId: string) {
   function hasAuthority(
     provenance: WorkspaceCredentialProvenance | null | undefined,
     scopeId: string | null,
     generation: number,
   ) {
-    if (
-      !provenance ||
-      provenance.connectionId !== saved.id ||
-      provenance.scopeId !== scopeId ||
-      provenance.generation !== generation
-    ) {
-      return false
-    }
-
-    if (provenance.authority === 'team') {
-      return (
-        provenance.attestation?.independent === true &&
-        provenance.attestation.endpoint === saved.endpoint &&
-        provenance.attestation.resource.length > 0
-      )
-    }
-
-    if (provenance.authority !== 'member' || !provenance.memberId || !provenance.userId) {
-      return false
+    const source = workspaceCredentialSource(saved, provenance, scopeId, generation)
+    if (!source || source.kind === 'team') {
+      return source?.kind === 'team'
     }
 
     return !!db
@@ -142,8 +156,8 @@ function hasUnownedCredential(db: BetterSQLite3Database, saved: Saved, organizat
       .from(collaborativeMember)
       .where(
         and(
-          eq(collaborativeMember.id, provenance.memberId),
-          eq(collaborativeMember.userId, provenance.userId),
+          eq(collaborativeMember.id, source.memberId),
+          eq(collaborativeMember.userId, source.userId),
           eq(collaborativeMember.organizationId, organizationId),
         ),
       )

@@ -100,9 +100,10 @@ export async function consumerProtocolStore(
           } else if (model === 'Client') {
             await service.pruneRegistrations()
             const active = await service.activeClientIds()
+            const clients = await records.list('Client')
 
             if (
-              (await records.list('Client')).filter(
+              clients.filter(
                 (client) => typeof client.client_id === 'string' && !active.has(client.client_id),
               ).length >= 1000
             ) {

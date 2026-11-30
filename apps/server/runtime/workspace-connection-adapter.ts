@@ -54,7 +54,9 @@ export function createWorkspaceConnectionAdapter<Authority>(
       c.req.raw.headers,
     )
 
-    return c.json(await connections.list(authority))
+    const listed = await connections.list(authority)
+
+    return c.json(listed)
   })
 
   app.get(detail, async (c) => {
@@ -63,7 +65,9 @@ export function createWorkspaceConnectionAdapter<Authority>(
       c.req.raw.headers,
     )
 
-    return c.json(await connections.inspect(authority, c.req.param('id')))
+    const saved = await connections.inspect(authority, c.req.param('id'))
+
+    return c.json(saved)
   })
 
   app.post(collection, async (c) => {
