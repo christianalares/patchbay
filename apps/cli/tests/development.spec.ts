@@ -33,7 +33,11 @@ const workspaceRoot = fileURLToPath(new URL('../../../', import.meta.url))
 function runDevelopment(overrides: Record<string, string>) {
   const child = spawn('pnpm', ['dev'], {
     cwd: workspaceRoot,
-    env: installationEnvironment({ NODE_OPTIONS: '', ...overrides }),
+    env: installationEnvironment({
+      NODE_OPTIONS: '',
+      PATCHBAY_DEV_ENV_FILE: '/dev/null',
+      ...overrides,
+    }),
     detached: true,
     stdio: ['ignore', 'pipe', 'pipe'],
   })
@@ -357,14 +361,19 @@ async function verifySplitHttpsDevelopment({
       ].join('\n'),
     )
 
+    const envFile = join(installation.directory, 'development.env')
+    await writeFile(
+      envFile,
+      `PATCHBAY_ORIGIN=${dashboard.origin}\nPATCHBAY_MCP_ORIGIN=${mcpProxy.origin}\n`,
+    )
+
     const development = runDevelopment({
+      PATCHBAY_DEV_ENV_FILE: envFile,
       PATCHBAY_DEV_DATA_DIR: relative(workspaceRoot, installation.dataDir),
       ...(database && { PATCHBAY_DEV_DATABASE_URL: database.url }),
       PATCHBAY_DEV_SITE_PORT: String(sitePort),
       PATCHBAY_PORT: String(installation.port),
       PATCHBAY_MCP_PORT: String(mcpPort),
-      PATCHBAY_ORIGIN: dashboard.origin,
-      PATCHBAY_MCP_ORIGIN: mcpProxy.origin,
       PATCHBAY_GITHUB_CLIENT_ID: github.environment.PATCHBAY_GITHUB_CLIENT_ID,
       PATCHBAY_GITHUB_CLIENT_SECRET: github.environment.PATCHBAY_GITHUB_CLIENT_SECRET,
       NODE_OPTIONS: `--import ${preload}`,

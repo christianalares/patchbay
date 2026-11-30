@@ -57,6 +57,13 @@ human MCP resource is `http://localhost:4000/mcp`. Ctrl-C stops all three.
 The dashboard is built before the server starts. Restart the dev command to
 pick up dashboard or server changes.
 
+`pnpm dev` loads an optional `.env` from the workspace root. Exported shell
+variables take precedence.
+
+To reach the Vite site through a reverse proxy, set
+`__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS` in `.env` to the proxy hostname.
+Use a hostname without a scheme or port.
+
 For PostgreSQL development, start PostgreSQL 18 separately and create an
 empty database reserved for this checkout. Set `PATCHBAY_DEV_DATABASE_URL`
 to its private connection URL, with an explicit host, database and user.
@@ -70,7 +77,7 @@ ignores the foreground `PATCHBAY_DATABASE_URL`.
 The dashboard setup page is available before you configure GitHub. To claim
 the installation, register the dashboard's `/api/auth/callback/github` in
 your development GitHub OAuth App and set `PATCHBAY_GITHUB_CLIENT_ID` and
-`PATCHBAY_GITHUB_CLIENT_SECRET` in the shell that runs the server. Stop
+`PATCHBAY_GITHUB_CLIENT_SECRET` in `.env` or in the shell. Stop
 `pnpm dev` and issue the private setup code from the workspace root:
 
 ```sh
