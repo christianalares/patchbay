@@ -17,22 +17,26 @@ import {
 } from './schema.js'
 import { effectiveClassification } from './tool-policy.js'
 
-export function archivedWorkspacePolicies(db: BetterSQLite3Database) {
+type WorkspacePolicyRows = {
+  workspaces: Pick<RestoredWorkspacePolicy, 'id' | 'name'>[]
+  members: (RestoredWorkspacePolicy['members'][number] & { workspaceId: string })[]
+  bots?: (RestoredWorkspacePolicy['bots'][number] & { workspaceId: string })[]
+  connections: (Pick<RestoredWorkspacePolicy['connections'][number], 'id' | 'name'> & {
+    workspaceId: string | null
+  })[]
+  tools: (Parameters<typeof effectiveClassification>[0] & {
+    connectionId: string
+    id: string
+    name: string
+  })[]
+  grants: (RestoredWorkspacePolicy['grants'][number] & { workspaceId: string | null })[]
+}
+
+export function workspacePoliciesFromRows(rows: WorkspacePolicyRows) {
   const policies = new Map<string, RestoredWorkspacePolicy>()
-  for (const row of db
-    .select({
-      id: workspace.id,
-      name: collaborativeOrganization.name,
-    })
-    .from(workspace)
-    .innerJoin(
-      collaborativeOrganization,
-      eq(workspace.organizationId, collaborativeOrganization.id),
-    )
-    .orderBy(asc(workspace.id))
-    .all()) {
-    policies.set(row.id, {
-      ...row,
+  for (const scope of rows.workspaces) {
+    policies.set(scope.id, {
+      ...scope,
       state: 'review-required',
       members: [],
       bots: [],
@@ -40,7 +44,50 @@ export function archivedWorkspacePolicies(db: BetterSQLite3Database) {
       grants: [],
     })
   }
-  for (const { workspaceId, ...member } of db
+  for (const { workspaceId, ...member } of rows.members) {
+    policies.get(workspaceId)?.members.push(member)
+  }
+  for (const { workspaceId, ...saved } of rows.bots ?? []) {
+    policies.get(workspaceId)?.bots.push(saved)
+  }
+
+  const connections = new Map<string, RestoredWorkspacePolicy['connections'][number]>()
+  for (const { workspaceId, ...saved } of rows.connections) {
+    const policy = workspaceId && policies.get(workspaceId)
+    if (policy) {
+      const archived = { ...saved, tools: [] }
+      policy.connections.push(archived)
+      connections.set(saved.id, archived)
+    }
+  }
+  for (const tool of rows.tools) {
+    connections.get(tool.connectionId)?.tools.push({
+      id: tool.id,
+      name: tool.name,
+      classification: effectiveClassification(tool).value,
+      available: tool.available,
+    })
+  }
+  for (const { workspaceId, ...grant } of rows.grants) {
+    if (workspaceId) {
+      policies.get(workspaceId)?.grants.push(grant)
+    }
+  }
+
+  return [...policies.values()]
+}
+
+export function archivedWorkspacePolicies(db: BetterSQLite3Database) {
+  const workspaces = db
+    .select({ id: workspace.id, name: collaborativeOrganization.name })
+    .from(workspace)
+    .innerJoin(
+      collaborativeOrganization,
+      eq(workspace.organizationId, collaborativeOrganization.id),
+    )
+    .orderBy(asc(workspace.id))
+    .all()
+  const members = db
     .select({
       workspaceId: workspace.id,
       id: collaborativeMember.id,
@@ -52,34 +99,18 @@ export function archivedWorkspacePolicies(db: BetterSQLite3Database) {
     .innerJoin(workspace, eq(workspace.organizationId, collaborativeMember.organizationId))
     .innerJoin(collaborativeUser, eq(collaborativeUser.id, collaborativeMember.userId))
     .orderBy(asc(collaborativeMember.id))
-    .all()) {
-    policies.get(workspaceId)?.members.push(member)
-  }
-  for (const { workspaceId, ...saved } of db
+    .all()
+  const bots = db
     .select({ workspaceId: bot.workspaceId, id: bot.id, name: bot.name })
     .from(bot)
     .orderBy(asc(bot.id))
-    .all()) {
-    policies.get(workspaceId)?.bots.push(saved)
-  }
-  const connections = new Map<string, RestoredWorkspacePolicy['connections'][number]>()
-  for (const { id, name, workspaceId } of db
-    .select({
-      id: connection.id,
-      name: connection.name,
-      workspaceId: connection.workspaceId,
-    })
+    .all()
+  const connections = db
+    .select({ id: connection.id, name: connection.name, workspaceId: connection.workspaceId })
     .from(connection)
     .orderBy(asc(connection.id))
-    .all()) {
-    const policy = workspaceId && policies.get(workspaceId)
-    if (policy) {
-      const saved = { id, name, tools: [] }
-      policy.connections.push(saved)
-      connections.set(id, saved)
-    }
-  }
-  for (const tool of db
+    .all()
+  const tools = db
     .select({
       connectionId: connectionTool.connectionId,
       id: connectionTool.id,
@@ -93,19 +124,13 @@ export function archivedWorkspacePolicies(db: BetterSQLite3Database) {
     })
     .from(connectionTool)
     .orderBy(asc(connectionTool.id))
-    .all()) {
-    connections.get(tool.connectionId)?.tools.push({
-      id: tool.id,
-      name: tool.name,
-      classification: effectiveClassification(tool).value,
-      available: tool.available,
-    })
-  }
+    .all()
+  const grants: WorkspacePolicyRows['grants'] = []
   for (const [subjectKind, table, subjectId] of [
     ['member', memberConnectionGrant, memberConnectionGrant.memberId],
     ['bot', botConnectionGrant, botConnectionGrant.botId],
   ] as const) {
-    for (const { workspaceId, ...grant } of db
+    const rows = db
       .select({
         workspaceId: connection.workspaceId,
         connectionId: table.connectionId,
@@ -116,14 +141,13 @@ export function archivedWorkspacePolicies(db: BetterSQLite3Database) {
       .from(table)
       .innerJoin(connection, eq(connection.id, table.connectionId))
       .orderBy(asc(table.connectionId), asc(subjectId))
-      .all()) {
-      if (workspaceId) {
-        policies.get(workspaceId)?.grants.push({ subjectKind, ...grant })
-      }
+      .all()
+    for (const row of rows) {
+      grants.push({ ...row, subjectKind })
     }
   }
 
-  return [...policies.values()]
+  return workspacePoliciesFromRows({ workspaces, members, bots, connections, tools, grants })
 }
 
 export function inspectRestoredWorkspacePolicy(

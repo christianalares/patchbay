@@ -502,12 +502,12 @@ export async function backupCommand(args: string[]) {
         await receive(
           values.output,
           artifact.bytes(),
-          controller.signal,
+          artifact.signal,
           artifact.receipt.formatVersion,
         )
         await artifact.dispose()
 
-        if (controller.signal.aborted) {
+        if (artifact.signal.aborted) {
           throw unconfirmedPublication()
         }
 

@@ -10,7 +10,11 @@ import { canonical } from './catalog-validation.js'
 import { connectionSecretStore } from './connection-secret.js'
 import { scopedShortcutName } from './connection-shortcut-name.js'
 import { definitionSchema } from './consumer-tools.js'
-import { postgresMigrationIdentity, postgresMigrations } from './postgres-migrations.js'
+import {
+  hasPostgresRecoverySchema,
+  postgresMigrationIdentity,
+  postgresMigrations,
+} from './postgres-migrations.js'
 import {
   type PostgresSnapshot,
   type PostgresSnapshotRow,
@@ -18,6 +22,7 @@ import {
   postgresSnapshotRecords,
   retiredPostgresRecords,
 } from './postgres-snapshot-records.js'
+import { validateRestoredConsumerRecord } from './restore-credentials.js'
 import {
   maxPostgresSnapshotBytes,
   maxRestoreReportBytes,
@@ -52,64 +57,104 @@ export function postgresTable(name: PostgresSnapshotTable) {
   return sql`public.${sql.identifier(postgresSnapshotRecords[name].name)}`
 }
 
+export async function assertPostgresSnapshotRelations(db: NodePgDatabase, applied: number) {
+  const expected = tables
+    .filter((name) => hasPostgresRecoverySchema(applied) || !recoveryTables.has(name))
+    .sort()
+  const { rows } = await db.execute<{ name: string; regular: boolean }>(sql`
+    SELECT relname AS name,
+      relkind = 'r' AND relpersistence = 'p' AND NOT relrowsecurity
+        AND NOT relhassubclass AND NOT relhasrules AS regular
+    FROM pg_catalog.pg_class
+    WHERE relnamespace = 'public'::pg_catalog.regnamespace AND relkind NOT IN ('i', 'I', 't')
+    LIMIT ${expected.length + 1}
+  `)
+  if (
+    rows.some((row) => !row.regular) ||
+    canonical(rows.map(({ name }) => name).sort()) !== canonical(expected)
+  ) {
+    throw restoreFailure('BACKUP_INCOMPATIBLE')
+  }
+}
+
+export async function boundPostgresSnapshot(
+  db: NodePgDatabase,
+  applied: number,
+  signal: AbortSignal,
+) {
+  let remaining = maxPostgresSnapshotBytes - 1024
+  let remainingRows = maxRows
+  const plan = new Map<PostgresSnapshotTable, number>()
+  for (const name of tables) {
+    signal.throwIfAborted()
+    if (!hasPostgresRecoverySchema(applied) && recoveryTables.has(name)) {
+      continue
+    }
+
+    const limit = name === 'restore_state' ? 1 : remainingRows
+    const query = postgresSnapshotRows(name)
+    const {
+      rows: [size],
+    } = await db.execute<{ bytes: string; largest: number; count: number }>(sql`
+      SELECT coalesce(sum(octet_length(value)), 0) AS bytes,
+        coalesce(max(octet_length(value)), 0) AS largest, count(*)::integer AS count
+      FROM (${query} LIMIT ${limit + 1}) AS bounded
+    `)
+    if (
+      !size ||
+      size.largest > postgresRowLimit(name) ||
+      size.count > limit ||
+      Number(size.bytes) + size.count > remaining
+    ) {
+      throw restoreFailure('BACKUP_INCOMPATIBLE')
+    }
+
+    plan.set(name, size.count)
+    remaining -= Number(size.bytes) + size.count
+    if (name !== 'restore_state') {
+      remainingRows -= size.count
+    }
+  }
+
+  return plan
+}
+
+function postgresRowLimit(name: PostgresSnapshotTable) {
+  return name === 'restore_state' ? maxRestoreReportBytes + 1024 : maxRow
+}
+
+function postgresSnapshotRows(name: PostgresSnapshotTable) {
+  return sql`SELECT row_to_json(saved)::text AS value FROM ${postgresTable(name)} AS saved`
+}
+
 export async function capturePostgresSnapshot(
   db: NodePgDatabase,
   applied: number,
   file: FileHandle,
   signal: AbortSignal,
 ) {
-  const expected = tables.filter((name) => applied >= 3 || !recoveryTables.has(name)).sort()
-  const { rows: relations } = await db.execute<{ name: string }>(sql`
-    SELECT relname AS name
-    FROM pg_catalog.pg_class
-    WHERE relnamespace = 'public'::pg_catalog.regnamespace AND relkind NOT IN ('i', 'I', 't')
-    LIMIT ${expected.length + 1}
-  `)
-  if (canonical(relations.map(({ name }) => name).sort()) !== canonical(expected)) {
-    throw restoreFailure('BACKUP_INCOMPATIBLE')
-  }
-
-  let remaining = maxPostgresSnapshotBytes - 1024
-  let remainingRows = maxRows
+  // Size and capture share the same repeatable-read snapshot.
+  const plan = await boundPostgresSnapshot(db, applied, signal)
   await file.writeFile('{')
   for (const [index, name] of tables.entries()) {
     signal.throwIfAborted()
     await file.writeFile(`${index ? ',' : ''}"${name}":[`)
-    if (applied >= 3 || !recoveryTables.has(name)) {
-      const relation = postgresTable(name)
-      // The same repeatable-read snapshot is used for sizing and reading. No unbounded result crosses into Node.
-      const query = sql`SELECT row_to_json(saved)::text AS value FROM ${relation} AS saved`
-      const {
-        rows: [size],
-      } = await db.execute<{ bytes: string; largest: number; count: number }>(sql`
-        SELECT coalesce(sum(octet_length(value)), 0) AS bytes,
-          coalesce(max(octet_length(value)), 0) AS largest, count(*)::integer AS count
-        FROM (${query} LIMIT ${remainingRows + 1}) AS bounded
-      `)
-      const rowLimit = name === 'restore_state' ? maxRestoreReportBytes + 1024 : maxRow
-      if (
-        !size ||
-        size.largest > rowLimit ||
-        size.count > remainingRows ||
-        Number(size.bytes) + size.count > remaining
-      ) {
-        throw restoreFailure('BACKUP_INCOMPATIBLE')
-      }
-      remaining -= Number(size.bytes) + size.count
-      remainingRows -= size.count
-
-      // Single rows can be large. The cursor bounds each network read while avoiding a second scan.
+    const expected = plan.get(name) ?? 0
+    if (expected > 0) {
+      const query = postgresSnapshotRows(name)
+      // Single rows can be large. The cursor bounds each network read.
       await db.execute(sql`DECLARE patchbay_snapshot NO SCROLL CURSOR FOR ${query}`)
       try {
         let count = 0
-        while (count < size.count) {
+        while (count < expected) {
           signal.throwIfAborted()
           const { rows } = await db.execute<{ value: string }>(sql`FETCH 8 FROM patchbay_snapshot`)
-          if (!rows.length) {
+          if (!rows.length || rows.length > expected - count) {
             throw restoreFailure()
           }
           for (const { value } of rows) {
-            await file.writeFile(`${count++ ? ',' : ''}${value}`)
+            await file.writeFile(`${count ? ',' : ''}${value}`)
+            count++
           }
         }
       } finally {
@@ -138,11 +183,13 @@ export function parsePostgresSnapshot(bytes: Buffer): PostgresSnapshot {
     if (!Array.isArray(values)) {
       throw restoreFailure()
     }
-    count += values.length
-    if (count > maxRows) {
+    if (name !== 'restore_state') {
+      count += values.length
+    }
+    if (count > maxRows || (name === 'restore_state' && values.length > 1)) {
       throw restoreFailure()
     }
-    const rowLimit = name === 'restore_state' ? maxRestoreReportBytes + 1024 : maxRow
+    const rowLimit = postgresRowLimit(name)
 
     return [
       name,
@@ -294,7 +341,8 @@ export async function validatePostgresSnapshot(
     snapshot.installation.length !== 1 ||
     snapshot.collaborative_mode.length !== 1 ||
     snapshot.restore_state.length > 1 ||
-    (migrationCount < 3 && (snapshot.restore_state.length || snapshot.restore_history.length))
+    (!hasPostgresRecoverySchema(migrationCount) &&
+      (snapshot.restore_state.length || snapshot.restore_history.length))
   ) {
     throw restoreFailure()
   }
@@ -365,8 +413,16 @@ export async function validatePostgresSnapshot(
       }
     }
   }
+  const epoch = snapshot.installation[0]?.row.authorityEpoch
+  for (const { row } of snapshot.consumer_record) {
+    signal.throwIfAborted()
+    validateRestoredConsumerRecord(row, key, installationId, epoch)
+  }
   for (const { row } of snapshot.restore_history) {
     signal.throwIfAborted()
-    retiredPostgresRecords[row.category].parse(row.value)
+    const retired = retiredPostgresRecords[row.category].parse(row.value)
+    if (row.category === 'consumer_record') {
+      validateRestoredConsumerRecord(retired.row, key, installationId, row.epoch)
+    }
   }
 }

@@ -40,7 +40,7 @@ import {
 } from './postgres-recovery-state.js'
 import { connection, workspace } from './postgres-schema.js'
 import { discoverRemoteTools } from './remote-mcp.js'
-import { restoreReviewRequired } from './restore-repairs.js'
+import { restoreReviewRequired, workspaceConnectionReviewBinding } from './restore-repairs.js'
 import {
   bindWorkspaceCredentialProvenance,
   workspaceConnectionPaused,
@@ -61,11 +61,10 @@ export function createPostgresConnections(
   let activeProbes = 0
 
   async function summary(db: NodePgDatabase, saved: Saved) {
-    return connectionSummary(saved, {
-      catalog: null,
-      paused: await connectionPaused(db, saved),
-      restoreState: (await postgresConnectionRepair(db, saved.id))?.state ?? null,
-    })
+    const paused = await connectionPaused(db, saved)
+    const repair = await postgresConnectionRepair(db, saved.id)
+
+    return connectionSummary(saved, { catalog: null, paused, restoreState: repair?.state ?? null })
   }
 
   async function configure(
@@ -73,6 +72,7 @@ export function createPostgresConnections(
     authority: PostgresWorkspaceAuthority,
     input: unknown,
     existing?: Saved,
+    restoringCredential = false,
   ) {
     if (existing) {
       assertSupportedConnection(existing)
@@ -86,16 +86,14 @@ export function createPostgresConnections(
     if (adapter !== 'remote-mcp' || !['none', 'bearer', 'header'].includes(credential.type)) {
       throw storageCapabilityUnavailable()
     }
-    if (
-      existing &&
-      (await connectionPaused(db, existing)) &&
-      !(
-        (credential.type === 'bearer' || credential.type === 'header') &&
-        credential.secret !== undefined
-      )
-    ) {
+    const paused = existing && (await connectionPaused(db, existing))
+    const replacingCredential =
+      (credential.type === 'bearer' || credential.type === 'header') &&
+      credential.secret !== undefined
+    if (paused && !(restoringCredential && replacingCredential)) {
       throw workspaceConnectionPaused()
     }
+
     const member = await requireWorkspaceAccess(
       storage,
       authority.workspaceId,
@@ -195,20 +193,18 @@ export function createPostgresConnections(
       throw restoreReviewRequired()
     }
 
-    const binding = {
-      id,
-      category: repair.category,
-      endpoint: repair.endpoint,
-      network: repair.network,
-      account: repair.account,
-      resource: repair.resource,
-      newCallback: repair.newCallback,
-      oauthSetup: repair.oauthSetup,
-      providerBindings: evidence.providerBindings,
-      coupling: repair.coupling,
-      revision: saved.revision,
-      exportTime: report.exportTime,
-    }
+    const shared = await requireWorkspaceAccess(
+      storage,
+      authority.workspaceId,
+      authority.userId,
+      'manage',
+    )
+    const binding = workspaceConnectionReviewBinding(
+      repair,
+      saved,
+      report.exportTime,
+      shared === null,
+    )
     const bindingDigest = digest(
       canonical([
         authority.epoch,
@@ -229,27 +225,39 @@ export function createPostgresConnections(
       stopped.abort()
     },
     workspaceConnectionReview(authority: PostgresWorkspaceAuthority, id: string) {
+      if (!connectionIdSchema.safeParse({ id }).success) {
+        throw inputInvalid()
+      }
+
       return coordinator.run(() => storage.transaction((db) => archivedBinding(db, authority, id)))
     },
     reviewWorkspaceConnection(authority: PostgresWorkspaceAuthority, input: unknown) {
-      return coordinator.run(() =>
-        storage.transaction(async (db) => {
+      return coordinator.run(() => {
+        return storage.transaction(async (db) => {
           const parsed = restoreWorkspaceConnectionReviewSchema.safeParse(input)
           if (!parsed.success) {
             throw restoreReviewRequired()
           }
+
           const { id, revision, bindingDigest } = parsed.data
           const review = await archivedBinding(db, authority, id)
-          if (
-            review?.revision !== revision ||
-            review.bindingDigest !== bindingDigest ||
-            !(await setPostgresConnectionRepair(db, id, 'review-required', 'test-required'))
-          ) {
+          if (review?.revision !== revision || review.bindingDigest !== bindingDigest) {
             throw restoreReviewRequired()
           }
+
+          const updated = await setPostgresConnectionRepair(
+            db,
+            id,
+            'review-required',
+            'test-required',
+          )
+          if (!updated) {
+            throw restoreReviewRequired()
+          }
+
           return { reviewed: true, id }
-        }),
-      )
+        })
+      })
     },
     list(authority: PostgresWorkspaceAuthority) {
       return coordinator.run(async () => {
@@ -308,7 +316,13 @@ export function createPostgresConnections(
           if (repair?.state === 'review-required') {
             throw restoreReviewRequired()
           }
-          const { saved, targetChanged } = await configure(db, authority, settings, existing)
+          const { saved, targetChanged } = await configure(
+            db,
+            authority,
+            settings,
+            existing,
+            repair?.state === 'test-required',
+          )
           if (
             repair?.state === 'test-required' &&
             (saved.endpoint !== existing.endpoint ||

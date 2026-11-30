@@ -6,6 +6,11 @@ import { incompatibleState } from './migrations.js'
 
 const migrationsFolder = fileURLToPath(new URL('../drizzle-postgres', import.meta.url))
 
+export function hasPostgresRecoverySchema(appliedMigrations: number) {
+  // Migration 0002, after the two collaborative installation migrations.
+  return appliedMigrations >= 3
+}
+
 export function postgresMigrations() {
   return readMigrationFiles({ migrationsFolder })
 }

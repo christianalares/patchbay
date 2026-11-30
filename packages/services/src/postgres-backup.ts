@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { mkdtemp, open, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import { OperationError } from '@patchbay/utils'
+import { OperationError, tryCatch } from '@patchbay/utils'
 import { sql } from 'drizzle-orm'
 import { backupComponent, backupFailure, backupOrigin, deriveKey, encryptBackup } from './backup.js'
 import { postgresMigrationIdentity } from './postgres-migrations.js'
@@ -45,7 +45,7 @@ export async function exportStoppedPostgres(
     }
   }
 
-  try {
+  const [error, artifact] = await tryCatch(async () => {
     stage = await mkdtemp(join(source.dataDir, '.backup-'))
     const path = join(stage, 'postgres.json')
     const file = await open(path, 'wx', 0o600)
@@ -56,11 +56,7 @@ export async function exportStoppedPostgres(
         const history = migrations.map(postgresMigrationIdentity)
         const applied = postgresSnapshotMigrationCount(history)
         const exportTime = new Date().toISOString()
-        try {
-          await capturePostgresSnapshot(db, applied, file, signal)
-        } finally {
-          await file.close()
-        }
+        await capturePostgresSnapshot(db, applied, file, signal)
 
         return {
           version: 2 as const,
@@ -115,10 +111,19 @@ export async function exportStoppedPostgres(
       signal,
       dispose,
     })
-  } catch (error) {
-    await dispose()
+  })
+  secret.fill(0)
+  if (error) {
+    const [cleanupError] = await tryCatch(dispose)
+    if (cleanupError) {
+      throw new OperationError(
+        'BACKUP_CLEANUP_REQUIRED',
+        'The PostgreSQL export did not finish. A private .backup- staging directory may contain plaintext. Inspect and remove it as the owning account with the source stopped.',
+      )
+    }
+
     throw error instanceof OperationError ? error : backupFailure()
-  } finally {
-    secret.fill(0)
   }
+
+  return artifact
 }

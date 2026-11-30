@@ -16,28 +16,31 @@ test('PostgreSQL restore refuses foreign data and preserves a matching stage aft
   const origin = installation.url
   const archive = join(installation.directory, 'source.pby')
   const destination = join(installation.directory, 'restored')
-  const proof = (where: string) => [
-    'operator',
-    'setup',
-    '--data-dir',
-    where,
-    '--output',
-    join(installation.directory, `proof-${where.split('/').at(-1)}`),
-  ]
-  const cli = (args: string[], dsn: string, secret?: string, nodeOptions?: string) =>
-    installation
+  const proof = (where: string) => {
+    return [
+      'operator',
+      'setup',
+      '--data-dir',
+      where,
+      '--output',
+      join(installation.directory, `proof-${where.split('/').at(-1)}`),
+    ]
+  }
+  const cli = (args: string[], dsn: string, secret?: string, nodeOptions?: string) => {
+    return installation
       .launch(args, false, secret, {
         PATCHBAY_DATABASE_URL: dsn,
         ...(nodeOptions ? { NODE_OPTIONS: nodeOptions } : {}),
       })
       .result()
+  }
   const restore = (
     input = archive,
     dataDir = destination,
     dsn = target.url,
     nodeOptions?: string,
-  ) =>
-    cli(
+  ) => {
+    return cli(
       [
         'backup',
         'restore',
@@ -54,8 +57,12 @@ test('PostgreSQL restore refuses foreign data and preserves a matching stage aft
       restoreBackupSecret,
       nodeOptions,
     )
-  const staging = async () =>
-    (await readdir(installation.directory)).filter((name) => name.startsWith('.patchbay-restore-'))
+  }
+  const staging = async () => {
+    const names = await readdir(installation.directory)
+
+    return names.filter((name) => name.startsWith('.patchbay-restore-'))
+  }
   const exportArgs = [
     'backup',
     'export',
@@ -73,6 +80,16 @@ test('PostgreSQL restore refuses foreign data and preserves a matching stage aft
     expect(initialized.code, initialized.stderr).toBe(0)
     expect((await cli(exportArgs, target.url, restoreBackupSecret)).code).toBe(1)
     await expect(access(archive)).rejects.toMatchObject({ code: 'ENOENT' })
+    await source.execute(
+      'ALTER TABLE collaborative_mode RENAME TO mode_fixture; CREATE VIEW collaborative_mode AS SELECT * FROM mode_fixture;',
+    )
+    expect((await cli(exportArgs, source.url, restoreBackupSecret)).stderr).toContain(
+      'BACKUP_INCOMPATIBLE',
+    )
+    await expect(access(archive)).rejects.toMatchObject({ code: 'ENOENT' })
+    await source.execute(
+      'DROP VIEW collaborative_mode; ALTER TABLE mode_fixture RENAME TO collaborative_mode;',
+    )
     const exported = await cli(exportArgs, source.url, restoreBackupSecret)
     expect(exported.code, exported.stderr).toBe(0)
 
@@ -117,8 +134,8 @@ test('PostgreSQL restore refuses foreign data and preserves a matching stage aft
     const preload = join(installation.directory, 'postgres-restore-interruption.mjs')
     const intercepted = join(installation.directory, 'postgres-restore-intercepted')
     const runtime = join(dirname(installationCliPath), '../../server/dist/runtime/start.js')
-    const fixture = (phase: 'insert' | 'commit') =>
-      writeFile(
+    const fixture = (phase: 'insert' | 'commit') => {
+      return writeFile(
         preload,
         `
 import { writeFileSync } from 'node:fs'
@@ -144,6 +161,7 @@ Client.prototype.query = function (statement, ...args) {
 }
 `,
       )
+    }
     const nodeOptions = `--import ${pathToFileURL(preload).href}`
     await fixture('insert')
     const interrupted = await restore(archive, destination, target.url, nodeOptions)
@@ -179,6 +197,60 @@ Client.prototype.query = function (statement, ...args) {
     const recovered = await cli(proof(destination), target.url)
     expect(recovered.code, recovered.stderr).toBe(0)
     expect((await restore()).stderr).toContain('RESTORE_DESTINATION_EXISTS')
+
+    for (const phase of ['rename', 'sync'] as const) {
+      const database = await createPostgresDatabase()
+      try {
+        const final = join(installation.directory, `restore-${phase}`)
+        await writeFile(
+          preload,
+          `
+import fs from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
+const phase = ${JSON.stringify(phase)}
+const parent = ${JSON.stringify(installation.directory)}
+const final = ${JSON.stringify(final)}
+const rename = fs.promises.rename
+const open = fs.promises.open
+fs.promises.rename = async (from, to) => {
+  if (phase === 'rename' && to === final) throw new Error('Interrupted before publishing the restored directory')
+  return rename(from, to)
+}
+fs.promises.open = async (file, ...args) => {
+  const handle = await open(file, ...args)
+  if (phase === 'sync' && file === parent && fs.existsSync(final)) {
+    handle.sync = async () => { throw new Error('Interrupted after publishing the restored directory') }
+  }
+  return handle
+}
+syncBuiltinESMExports()
+`,
+        )
+        const failed = await restore(archive, final, database.url, nodeOptions)
+        expect(failed.code, failed.stderr).toBe(1)
+        expect(failed.stderr).toContain('RESTORE_PUBLICATION_UNCONFIRMED')
+        const names = await staging()
+        let selected = final
+        if (phase === 'rename') {
+          await expect(access(final)).rejects.toMatchObject({ code: 'ENOENT' })
+          expect(names).toHaveLength(1)
+          selected = join(installation.directory, names[0] ?? '')
+        } else {
+          expect(names).toEqual([])
+        }
+
+        const usable = await cli(proof(selected), database.url)
+        expect(usable.code, usable.stderr).toBe(0)
+        const retry = await restore(
+          archive,
+          join(installation.directory, `retry-${phase}`),
+          database.url,
+        )
+        expect(retry.stderr).toContain('RESTORE_DATABASE_NOT_EMPTY')
+      } finally {
+        await database.dispose()
+      }
+    }
   } finally {
     await target.dispose()
     await source.dispose()

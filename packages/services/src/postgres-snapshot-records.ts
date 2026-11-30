@@ -1,5 +1,6 @@
 import {
   catalogDigestSchema,
+  connectionSettingsSchema,
   restoredGrantSelectionsSchema,
   restoreReportSchema,
   workspaceCreateSchema,
@@ -161,8 +162,8 @@ export const postgresSnapshotRecords = {
       id: z.uuid(),
       workspaceId: z.uuid(),
       adapter: z.literal('remote-mcp'),
-      securityScheme: z.literal(''),
-      securitySelections: z.strictObject({}),
+      securityScheme: connectionSettingsSchema.shape.securityScheme.removeDefault(),
+      securitySelections: connectionSettingsSchema.shape.securitySelections.removeDefault(),
       openapiDocument: z.null(),
       name: z.string().min(1).max(100),
       shortcutName: z.string().min(1).max(64),

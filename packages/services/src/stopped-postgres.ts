@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { OperationError } from '@patchbay/utils'
+import { sql } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import { verifyInstallationKey } from './installation-key.js'
 import { acquireInstallationLock } from './installation-lock.js'
@@ -14,6 +15,8 @@ import {
 import { openPostgresDatabase, type PostgresDatabase } from './postgres-database.js'
 import { postgresMigrations, verifyPostgresMigrations } from './postgres-migrations.js'
 import { collaborativeMode, installation } from './postgres-schema.js'
+import { assertPostgresSnapshotRelations } from './postgres-snapshot.js'
+import { restoreFailure } from './restore-format.js'
 import { prepareStorage } from './storage.js'
 
 export async function openStoppedPostgres(
@@ -45,12 +48,16 @@ export async function openStoppedPostgres(
     if (
       existsSync(join(dataDir, 'patchbay.sqlite')) ||
       !existsSync(keyPath) ||
-      !existsSync(markerPath) ||
-      (await stat(keyPath)).size !== 32 ||
-      (await stat(markerPath)).size > 4096
+      !existsSync(markerPath)
     ) {
       throw incompleteState()
     }
+    const keyInfo = await stat(keyPath)
+    const markerInfo = await stat(markerPath)
+    if (keyInfo.size !== 32 || markerInfo.size > 4096) {
+      throw incompleteState()
+    }
+
     const retainedKey = await readFile(keyPath)
     key = retainedKey
     const publication = await readPublication(dataDir, retainedKey)
@@ -70,8 +77,20 @@ export async function openStoppedPostgres(
       key: retainedKey,
       close,
       async verify(db: NodePgDatabase) {
+        const {
+          rows: [journal],
+        } = await db.execute<{ regular: boolean }>(sql`
+          SELECT relkind = 'r' AND relpersistence = 'p' AND NOT relrowsecurity
+            AND NOT relhassubclass AND NOT relhasrules AS regular
+          FROM pg_catalog.pg_class
+          WHERE oid = pg_catalog.to_regclass('drizzle.__drizzle_migrations')
+        `)
+        if (!journal?.regular) {
+          throw restoreFailure('BACKUP_INCOMPATIBLE')
+        }
         const migrations = postgresMigrations()
         const applied = await verifyPostgresMigrations(db, migrations)
+        await assertPostgresSnapshotRelations(db, applied)
         const identities = await db.select().from(installation).limit(2)
         const saved = identities[0]
         const [mode] = await db.select().from(collaborativeMode)

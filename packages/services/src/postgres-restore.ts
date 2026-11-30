@@ -20,6 +20,7 @@ import {
 import { archivedPostgresWorkspacePolicies } from './postgres-recovery-state.js'
 import { restoreState } from './postgres-schema.js'
 import {
+  boundPostgresSnapshot,
   parsePostgresSnapshot,
   postgresSnapshotMigrationCount,
   postgresTable,
@@ -267,7 +268,8 @@ export async function commitPostgresRestore(input: {
     const report = await database.transaction(async (db) => {
       await requireEmptyDatabase(db)
       await createPostgresJournal(db)
-      await applyPostgresMigrations(db, postgresMigrations())
+      const migrations = postgresMigrations()
+      await applyPostgresMigrations(db, migrations)
       const resetCounts = await importPostgresSnapshot(
         db,
         snapshot,
@@ -279,6 +281,9 @@ export async function commitPostgresRestore(input: {
       const next = await buildReport(db, manifest, snapshot, origin, restoredAt, resetCounts)
       const reportText = serializeRestoreReport(next)
       await db.insert(restoreState).values({ value: next })
+      // A successful recovery can itself be backed up, including its new report and retired authority.
+      await boundPostgresSnapshot(db, migrations.length, signal)
+
       writePublication(stage, key, { ...publication, authorityEpoch: epoch })
       await rm(join(stage, postgresSnapshotName))
       await rm(input.plaintext)

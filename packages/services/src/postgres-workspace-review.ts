@@ -2,6 +2,7 @@ import { restoreStoppedWorkspaceReviewSchema } from '@patchbay/contracts'
 import { OperationError } from '@patchbay/utils'
 import { eq, sql } from 'drizzle-orm'
 import { incompleteState } from './installation-publication.js'
+import { hasPostgresRecoverySchema } from './postgres-migrations.js'
 import {
   archivedPostgresWorkspacePolicies,
   postgresRestoreReport,
@@ -37,7 +38,9 @@ export async function reviewStoppedPostgresWorkspace(
           : sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ`,
       )
       const { saved, migrations } = await source.verify(db)
-      const report = migrations.length >= 3 ? await postgresRestoreReport(db) : null
+      const report = hasPostgresRecoverySchema(migrations.length)
+        ? await postgresRestoreReport(db)
+        : null
       const { receipt, policy, index } = stoppedWorkspacePolicy(report, workspaceId, acknowledgment)
       if (receipt.installationId !== saved.installationId) {
         throw incompleteState()

@@ -133,7 +133,12 @@ export function createPostgresConsumerTools(
     }
 
     const recovery = await postgresConnectionRepair(db, saved.id)
-    if ((recovery && recovery.state !== 'repaired') || (await connectionPaused(db, saved))) {
+    if (recovery && recovery.state !== 'repaired') {
+      throw toolUnavailable()
+    }
+
+    const paused = await connectionPaused(db, saved)
+    if (paused) {
       throw toolUnavailable()
     }
 

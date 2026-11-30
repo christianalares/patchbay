@@ -1,4 +1,4 @@
-import { type RestoredWorkspacePolicy, restoreReportSchema } from '@patchbay/contracts'
+import { restoreReportSchema } from '@patchbay/contracts'
 import { eq, sql } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import {
@@ -11,7 +11,7 @@ import {
   restoreState,
   workspace,
 } from './postgres-schema.js'
-import { effectiveClassification } from './tool-policy.js'
+import { workspacePoliciesFromRows } from './restore-workspace-policy.js'
 
 const connectionRepairSchema = restoreReportSchema.shape.connections.element
 
@@ -57,29 +57,17 @@ export async function setPostgresConnectionRepair(
 }
 
 export async function archivedPostgresWorkspacePolicies(db: NodePgDatabase, id?: string) {
-  const scopes = await db
+  const selected = id === undefined ? undefined : eq(workspace.id, id)
+  const workspaces = await db
     .select({ id: workspace.id, name: collaborativeOrganization.name })
     .from(workspace)
     .innerJoin(
       collaborativeOrganization,
       eq(collaborativeOrganization.id, workspace.organizationId),
     )
-    .where(id === undefined ? undefined : eq(workspace.id, id))
+    .where(selected)
     .orderBy(workspace.id)
-  const policies = new Map<string, RestoredWorkspacePolicy>(
-    scopes.map((scope) => [
-      scope.id,
-      {
-        ...scope,
-        state: 'review-required',
-        members: [],
-        bots: [],
-        connections: [],
-        grants: [],
-      },
-    ]),
-  )
-  for (const { workspaceId, ...member } of await db
+  const members = await db
     .select({
       workspaceId: workspace.id,
       id: collaborativeMember.id,
@@ -90,38 +78,31 @@ export async function archivedPostgresWorkspacePolicies(db: NodePgDatabase, id?:
     .from(collaborativeMember)
     .innerJoin(workspace, eq(workspace.organizationId, collaborativeMember.organizationId))
     .innerJoin(collaborativeUser, eq(collaborativeUser.id, collaborativeMember.userId))
-    .where(id === undefined ? undefined : eq(workspace.id, id))
-    .orderBy(collaborativeMember.id)) {
-    policies.get(workspaceId)?.members.push(member)
-  }
-  const archived = new Map<string, RestoredWorkspacePolicy['connections'][number]>()
-  for (const { workspaceId, ...saved } of await db
+    .where(selected)
+    .orderBy(collaborativeMember.id)
+  const target = id === undefined ? undefined : eq(connection.workspaceId, id)
+  const connections = await db
     .select({ workspaceId: connection.workspaceId, id: connection.id, name: connection.name })
     .from(connection)
-    .where(id === undefined ? undefined : eq(connection.workspaceId, id))
-    .orderBy(connection.id)) {
-    const policy = workspaceId && policies.get(workspaceId)
-    if (policy) {
-      const snapshot = { ...saved, tools: [] }
-      policy.connections.push(snapshot)
-      archived.set(saved.id, snapshot)
-    }
-  }
-  const target = id === undefined ? undefined : eq(connection.workspaceId, id)
-  for (const { tool } of await db
-    .select({ tool: connectionTool })
+    .where(target)
+    .orderBy(connection.id)
+  const tools = await db
+    .select({
+      connectionId: connectionTool.connectionId,
+      id: connectionTool.id,
+      name: connectionTool.name,
+      available: connectionTool.available,
+      fingerprint: connectionTool.fingerprint,
+      observationRevision: connectionTool.observationRevision,
+      ownerClassification: connectionTool.ownerClassification,
+      classificationFingerprint: connectionTool.classificationFingerprint,
+      classificationObservationRevision: connectionTool.classificationObservationRevision,
+    })
     .from(connectionTool)
     .innerJoin(connection, eq(connection.id, connectionTool.connectionId))
     .where(target)
-    .orderBy(connectionTool.id)) {
-    archived.get(tool.connectionId)?.tools.push({
-      id: tool.id,
-      name: tool.name,
-      classification: effectiveClassification(tool).value,
-      available: tool.available,
-    })
-  }
-  for (const { workspaceId, ...grant } of await db
+    .orderBy(connectionTool.id)
+  const grants = await db
     .select({
       workspaceId: connection.workspaceId,
       connectionId: memberConnectionGrant.connectionId,
@@ -132,11 +113,13 @@ export async function archivedPostgresWorkspacePolicies(db: NodePgDatabase, id?:
     .from(memberConnectionGrant)
     .innerJoin(connection, eq(connection.id, memberConnectionGrant.connectionId))
     .where(target)
-    .orderBy(memberConnectionGrant.connectionId, memberConnectionGrant.memberId)) {
-    if (workspaceId) {
-      policies.get(workspaceId)?.grants.push({ subjectKind: 'member', ...grant })
-    }
-  }
+    .orderBy(memberConnectionGrant.connectionId, memberConnectionGrant.memberId)
 
-  return [...policies.values()]
+  return workspacePoliciesFromRows({
+    workspaces,
+    members,
+    connections,
+    tools,
+    grants: grants.map((row) => ({ ...row, subjectKind: 'member' })),
+  })
 }
