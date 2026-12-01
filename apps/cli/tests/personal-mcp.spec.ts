@@ -1133,6 +1133,7 @@ test("a sibling sign-in clears the previous User's open Client authorization ale
     await page.goBack()
     await expect(alert).toHaveCount(0)
     await expect(page.getByRole('heading', { name: 'Workspace not found' })).toBeVisible()
+    await visitWorkspaceDirectory(page)
     await expect(page.getByRole('link', { name: 'Personal Workspace (Personal)' })).toHaveAttribute(
       'href',
       currentWorkspace,

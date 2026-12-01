@@ -44,7 +44,13 @@ import {
   restoreConnectionReady,
   restrictedRestoredWorkspaces,
 } from './restore-repairs.js'
-import { accessGroupGrant, connection, connectionTool, toolCallOutcome } from './schema.js'
+import {
+  accessGroupGrant,
+  collaborativeUser,
+  connection,
+  connectionTool,
+  toolCallOutcome,
+} from './schema.js'
 import { workspaceConnectionIsPaused } from './shared-connection-credentials.js'
 import { invokeSlackTool } from './slack-session.js'
 import { createToolExecution, sqliteToolAttempts } from './tool-execution.js'
@@ -916,7 +922,15 @@ export function createConsumerToolService(
         identify?.({
           workspaceId: prepared.saved.workspaceId,
           userId: 'userId' in actor ? actor.userId : null,
-          actor: 'botName' in actor ? actor.botName : actor.label,
+          actor:
+            'botName' in actor
+              ? actor.botName
+              : (db
+                  .select({ name: collaborativeUser.name })
+                  .from(collaborativeUser)
+                  .where(eq(collaborativeUser.id, actor.userId))
+                  .get()?.name ?? 'Workspace member'),
+          ...('userId' in actor && { clientLabel: actor.label }),
           connection: prepared.saved.name,
           tool: tool.name,
         })

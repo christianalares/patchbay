@@ -17,7 +17,9 @@ export function WorkspaceActivity({ personalId }: { personalId: string }) {
   })
   const rows = visible
     .flatMap((space, i) =>
-      (queries[i]?.error ? [] : (queries[i]?.data ?? [])).map((entry) => ({ ...entry, space })),
+      (queries[i]?.error ? [] : (queries[i]?.data ?? []))
+        .filter((entry) => space.role !== 'member' || entry.own)
+        .map((entry) => ({ ...entry, space })),
     )
     .sort((a, b) => b.at - a.at)
   const error = directory.error ?? queries.find((query) => query.error)?.error
@@ -55,8 +57,8 @@ export function WorkspaceActivity({ personalId }: { personalId: string }) {
                   {entry.connection} · {entry.tool}
                 </span>
                 <span className="block text-xs text-muted-foreground">
-                  {entry.own ? 'You · ' : ''}
-                  {entry.actor} ·{' '}
+                  {entry.own ? 'You' : entry.actor}
+                  {entry.clientLabel ? ` · ${entry.clientLabel}` : ''} ·{' '}
                   <time dateTime={new Date(entry.at).toISOString()}>
                     {new Date(entry.at).toLocaleString()}
                   </time>

@@ -527,7 +527,7 @@ test('Owner pins trusted source and discovers signed additions without contactin
   }
 })
 
-import { login } from './management.js'
+import { browserHeaders, identifier, login, password } from './management.js'
 import { upstreamFixture } from './upstream.js'
 
 test('catalog creation pins independent Connections and newer setup remains pending through outage/restart', async ({
@@ -2154,5 +2154,51 @@ test('saving OAuth app details retains the selected catalog recipe without follo
   } finally {
     await server.stop()
     await upstream.close()
+  }
+})
+
+test('the app library browses a growing catalog and searches beyond the first page', async ({
+  installation,
+  page,
+}) => {
+  const app = await consumerInstallation(installation)
+  try {
+    for (let index = 1; index <= 25; index++) {
+      const number = String(index).padStart(2, '0')
+      const response = await page.request.post(
+        `${installation.url}/api/management/v1/catalog/local/import`,
+        {
+          headers: app.headers,
+          data: { ...definition(`workspace-notes-${number}`), name: `Notes ${number}` },
+        },
+      )
+      expect(response.status()).toBe(200)
+    }
+    const session = await page.request.post(`${installation.url}/api/auth/sign-in/email`, {
+      headers: browserHeaders(installation.url),
+      data: { email: identifier, password },
+    })
+    expect(session.status()).toBe(200)
+    await page.goto(`${installation.url}/connections/new`)
+    await page.getByRole('button', { name: 'Custom apps', exact: true }).click()
+    const last = page.getByRole('link', { name: 'Notes 25 (custom app)', exact: true })
+    await expect(
+      page.getByRole('link', { name: 'Notes 24 (custom app)', exact: true }),
+    ).toBeVisible()
+    await expect(last).toHaveCount(0)
+    await page.getByRole('button', { name: /Show more apps/ }).click()
+    await expect(last).toBeVisible()
+    await page.getByRole('button', { name: 'All apps' }).click()
+    await expect(last).toHaveCount(0)
+    const search = page.getByRole('searchbox', { name: 'Search apps' })
+    await search.fill('Notes 25')
+    await expect(last).toBeVisible()
+    await search.fill('unmatched-app')
+    await expect(page.getByText('No apps match your search.', { exact: false })).toBeVisible()
+    await search.fill('Google Drive')
+    await expect(page.getByRole('article', { name: 'Google Drive availability' })).toBeVisible()
+    await expect(page.getByText('No apps match your search.', { exact: false })).toHaveCount(0)
+  } finally {
+    await app.server.stop()
   }
 })

@@ -405,6 +405,7 @@ test('same-name Workspace controls retain confirmed Clients data after a failed 
     await joinGrantStudio(page, member, app.github, friend, 'Workspace Member', origin + studio)
     await setFriendGrant(page, `${origin}${studio}/connections/${shared.connectionId}/access`, true)
     await member.goto(`${origin}/workspaces`)
+    await visitPersonalWorkspace(member)
     await expect(member.getByText(`@${friend.login}`)).toBeVisible()
     const memberPersonal = new URL(member.url()).pathname
     const memberPersonalId = workspaceId(memberPersonal)

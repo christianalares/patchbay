@@ -32,6 +32,7 @@ import { currentMemberGrants } from './postgres-member-grants.js'
 import { postgresConnectionRepair } from './postgres-recovery-state.js'
 import {
   collaborativeOrganization,
+  collaborativeUser,
   connection,
   connectionTool,
   consumerAttempt,
@@ -481,10 +482,17 @@ export function createPostgresConsumerTools(
           ) {
             throw toolDefinitionChanged()
           }
+          const [actorName] = await storage.run((db) =>
+            db
+              .select({ name: collaborativeUser.name })
+              .from(collaborativeUser)
+              .where(eq(collaborativeUser.id, actor.userId)),
+          )
           identify({
             workspaceId,
             userId: actor.userId,
-            actor: actor.label,
+            actor: actorName?.name ?? 'Workspace member',
+            clientLabel: actor.label,
             connection: saved.name,
             tool: tool.name,
           })

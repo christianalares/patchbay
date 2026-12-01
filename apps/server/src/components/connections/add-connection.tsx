@@ -12,18 +12,74 @@ import {
   useConnectionRoutes,
   useConnectionWorkspace,
 } from './connection-workspace'
-import { UpcomingApps } from './upcoming-apps'
+import { UpcomingApps, upcomingMatches } from './upcoming-apps'
 
 const pageSize = 24
-const categories = new Map([
-  ['gmail', 'Communication'],
-  ['slack', 'Communication'],
-  ['calendar', 'Productivity'],
-  ['notion', 'Productivity'],
-  ...['github', 'neon', 'cloudflare', 'railway', 'supabase', 'trigger', 'vercel'].map(
-    (id): [string, string] => [id, 'Developer tools'],
-  ),
+const bundledAppDetails = new Map<string, { category: string; description: string }>([
+  [
+    'calendar',
+    { category: 'Productivity', description: 'Browse your Google calendars and read events.' },
+  ],
+  [
+    'cloudflare',
+    {
+      category: 'Developer tools',
+      description: 'Work with the Cloudflare resources you choose to share.',
+    },
+  ],
+  [
+    'github',
+    {
+      category: 'Developer tools',
+      description: 'Work with repositories, issues, and pull requests.',
+    },
+  ],
+  [
+    'gmail',
+    { category: 'Communication', description: 'Search your Gmail inbox and read messages.' },
+  ],
+  [
+    'neon',
+    {
+      category: 'Developer tools',
+      description: 'Explore your Neon Postgres projects with read access.',
+    },
+  ],
+  [
+    'notion',
+    {
+      category: 'Productivity',
+      description: 'Access pages and databases in your Notion workspace.',
+    },
+  ],
+  [
+    'railway',
+    { category: 'Developer tools', description: 'Connect to your Railway projects and services.' },
+  ],
+  [
+    'slack',
+    {
+      category: 'Communication',
+      description: 'Read channels, direct messages, and threads in Slack.',
+    },
+  ],
+  [
+    'supabase',
+    {
+      category: 'Developer tools',
+      description: 'Connect to the database tools for a Supabase project.',
+    },
+  ],
+  [
+    'trigger',
+    { category: 'Developer tools', description: 'Run Trigger.dev tasks and inspect their logs.' },
+  ],
+  [
+    'vercel',
+    { category: 'Developer tools', description: 'Inspect projects, deployments, and build logs.' },
+  ],
 ])
+
 export function AddConnection({
   personalId,
   destinationId,
@@ -39,20 +95,27 @@ export function AddConnection({
   const [search, setSearch] = useState('')
   const [category, setCategory] = useState('All apps')
   const [limit, setLimit] = useState(pageSize)
-  const apps = (library.error ? [] : (library.data ?? [])).map((app) => ({
-    ...app,
-    category:
-      app.origin === 'bundled' ? (categories.get(app.providerId) ?? 'Other') : 'Custom apps',
-  }))
+  const apps = (library.error ? [] : (library.data ?? [])).map((app) => {
+    const details = app.origin === 'bundled' ? bundledAppDetails.get(app.providerId) : undefined
+    return {
+      ...app,
+      category: details?.category ?? (app.origin === 'bundled' ? 'Other' : 'Custom apps'),
+      description: details?.description ?? app.summary,
+    }
+  })
   const groups = ['All apps', ...new Set(apps.map((app) => app.category).sort())]
   const term = search.trim().toLowerCase()
   const matches = apps
     .filter(
       (app) =>
         (category === 'All apps' || app.category === category) &&
-        [app.name, app.summary, app.category].join(' ').toLowerCase().includes(term),
+        [app.name, app.description, app.summary, app.category]
+          .join(' ')
+          .toLowerCase()
+          .includes(term),
     )
     .sort((a, b) => Number(b.available) - Number(a.available) || a.name.localeCompare(b.name))
+  const upcoming = category === 'All apps' ? upcomingMatches(search) : []
   const custom = chooseWorkspace
     ? linkOptions({ to: '/connections/new/destination', search: { kind: 'mcp' } })
     : routes.mcp()
@@ -60,8 +123,16 @@ export function AddConnection({
     <PageContent>
       <PageHeader>
         <ConnectionDestination />
-        <PageTitle>Add connection</PageTitle>
-        <PageDescription>Browse the app library or connect a custom MCP server.</PageDescription>
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="space-y-2">
+            <PageTitle>Add connection</PageTitle>
+            <PageDescription>Choose an app to connect to your workspace.</PageDescription>
+          </div>
+          <Link {...custom} className={buttonVariants({ variant: 'outline' })}>
+            <Icon name="plus" />
+            Add MCP server
+          </Link>
+        </div>
       </PageHeader>
       <div className="space-y-3">
         <div className="relative max-w-xl">
@@ -135,7 +206,7 @@ export function AddConnection({
                   )}
                 </span>
                 <span className="line-clamp-2 text-sm leading-5 text-muted-foreground">
-                  {app.summary}
+                  {app.description}
                 </span>
               </span>
               <span className="mt-auto text-xs text-muted-foreground">
@@ -187,7 +258,7 @@ export function AddConnection({
           Show more apps ({matches.length - limit} remaining)
         </Button>
       )}
-      {!library.isPending && !library.error && !matches.length && (
+      {!library.isPending && !library.error && !matches.length && !upcoming.length && (
         <p className="rounded-xl border border-dashed p-6 text-sm text-muted-foreground">
           No apps match your search.{' '}
           <Button
@@ -201,18 +272,7 @@ export function AddConnection({
           </Button>
         </p>
       )}
-      <Link
-        {...custom}
-        className="group flex items-center gap-4 rounded-xl border border-dashed p-4 hover:bg-muted/50"
-      >
-        <ProviderLogo />
-        <span className="flex-1">
-          <span className="block text-sm font-semibold">Add MCP server</span>
-          <span className="text-xs text-muted-foreground">Connect a custom server by URL.</span>
-        </span>
-        <Icon name="arrowRight" className="size-4" />
-      </Link>
-      {category === 'All apps' && <UpcomingApps search={search} />}
+      <UpcomingApps matches={upcoming} />
       {!scope && (
         <details>
           <summary className="cursor-pointer text-sm text-muted-foreground">Advanced</summary>

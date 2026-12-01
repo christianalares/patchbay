@@ -135,8 +135,8 @@ async function startProofPage(
 
 async function confirmInBrowser(page: Page) {
   await page.getByRole('button', { name: 'Confirm Installation Operator' }).click()
-  await expect(page).toHaveURL(/\/workspaces\/[0-9a-f-]{36}$/)
   await visitPersonalWorkspace(page)
+  await expect(page).toHaveURL(/\/workspaces\/[0-9a-f-]{36}$/)
   await expect(page.getByText('Installation Operator', { exact: true })).toBeVisible()
 
   return page.url()
@@ -345,6 +345,7 @@ test("private stopped-server recovery rotates installation authority and leaves 
     github.select(operator)
     await signOutAccount(page)
     await page.getByRole('button', { name: 'Sign in with GitHub' }).click()
+    await visitPersonalWorkspace(page)
     await expect(page).toHaveURL(formerPersonal)
     await expect(page.getByText(operator.email, { exact: true })).toBeVisible()
     await expect(page.getByText('Installation Operator', { exact: true })).toHaveCount(0)
@@ -458,6 +459,7 @@ test('only a browser and its bound GitHub account can complete recovery, and two
     github.select(operator)
     await page.goto(`${url}/login`)
     await page.getByRole('button', { name: 'Sign in with GitHub' }).click()
+    await visitPersonalWorkspace(page)
     await expect(page.getByText('Installation Operator', { exact: true })).toBeVisible()
     expect((await confirmRecovery(page.request, url, operator.id)).status()).toBe(400)
     await startProofPage(page, url, 'recovery', recovery)
@@ -479,6 +481,7 @@ test('only a browser and its bound GitHub account can complete recovery, and two
     expect((await submitCode(page.request, url, recovery)).status()).toBe(400)
     expect((await confirmRecovery(second.request, url, friend.id)).status()).toBe(400)
     await second.goto(`${url}/workspaces`)
+    await visitPersonalWorkspace(second)
     await expect(second).toHaveURL(existingPersonal)
     await expect(second.getByText('Installation Operator', { exact: true })).toBeVisible()
     const owned = await second.request.get(`${url}/api/workspaces/${existingShared.id}`)

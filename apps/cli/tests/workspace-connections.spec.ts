@@ -524,7 +524,7 @@ test('Shared Workspace Admins manage Connections and ordinary Members have read 
     await expect(invitee.getByText(`@${account.login}`, { exact: true })).toBeVisible()
     await invitee.getByRole('button', { name: 'Accept invitation' }).click()
     await expect(invitee).toHaveURL(workspace)
-    await expect(invitee.getByText(role, { exact: true })).toBeVisible()
+    await expect(invitee.locator('[data-slot="badge"]').filter({ hasText: role })).toBeVisible()
   }
 })
 

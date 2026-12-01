@@ -116,7 +116,7 @@ function WorkspaceSidebar({ profile }: { profile: Profile }) {
         {logout.error && (
           <QueryError title="Sign out could not be confirmed" message={logout.error.message} />
         )}
-        <Collapsible className="flex flex-col-reverse gap-1">
+        <Collapsible key={pathname} className="flex flex-col-reverse gap-1">
           <CollapsibleTrigger
             aria-label={`Account menu for ${profile.githubLogin}`}
             className="flex w-full items-center gap-2.5 rounded-lg p-2 text-left hover:bg-sidebar-accent"

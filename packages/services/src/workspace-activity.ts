@@ -5,6 +5,7 @@ import type { WorkspaceConnectionAuthority } from './connection-authority.js'
 export type WorkspaceCall = {
   workspaceId: string
   userId: string | null
+  clientLabel?: string
   actor: string
   connection: string
   tool: string

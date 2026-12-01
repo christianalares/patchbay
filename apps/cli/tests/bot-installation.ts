@@ -222,7 +222,10 @@ export async function authorizeNotionConnection(
       body: `<a href="${callback.href.replaceAll('&', '&amp;')}">Approve fixture access</a>`,
     })
   })
-  await page.getByRole('link', { name: 'Connections', exact: true }).click()
+  await page
+    .getByRole('navigation', { name: 'Workspace resources' })
+    .getByRole('link', { name: 'Connections', exact: true })
+    .click()
   await page.getByRole('link', { name: 'Add Connection', exact: true }).click()
   await page.getByRole('link', { name: 'Notion', exact: true }).click()
   await page.getByRole('button', { name: 'Continue', exact: true }).click()

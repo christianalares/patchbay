@@ -131,7 +131,7 @@ async function browseWorkspaceLibrary(installation: Installation, page: Page, po
     await server.ready()
     await reachConfirmation(page, installation.url, code)
     await page.getByRole('button', { name: 'Confirm Installation Operator' }).click()
-    await expect(page).toHaveURL(installation.url + '/connections')
+    await expect(page).toHaveURL(`${installation.url}/connections`)
     const navigation = page.getByRole('navigation', { name: 'Main navigation' })
     await expect(navigation.getByRole('link')).toHaveText([
       'Workspaces',
@@ -148,16 +148,18 @@ async function browseWorkspaceLibrary(installation: Installation, page: Page, po
     await navigation.getByRole('link', { name: 'Connections' }).click()
     await page.getByRole('link', { name: 'Add Connection' }).click()
     await expect(page.getByRole('link', { name: 'GitHub', exact: true })).toBeVisible()
-    await test
-      .info()
-      .attach('app-library-desktop', { body: await page.screenshot(), contentType: 'image/png' })
+    await page.screenshot({
+      path: test.info().outputPath('app-library-desktop.png'),
+      animations: 'disabled',
+    })
     const desktop = page.viewportSize()
     await page.setViewportSize({ width: 390, height: 844 })
     await expect(page.getByRole('searchbox', { name: 'Search apps' })).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
-    await test
-      .info()
-      .attach('app-library-mobile', { body: await page.screenshot(), contentType: 'image/png' })
+    await page.screenshot({
+      path: test.info().outputPath('app-library-mobile.png'),
+      animations: 'disabled',
+    })
     if (desktop) {
       await page.setViewportSize(desktop)
     }
@@ -166,7 +168,7 @@ async function browseWorkspaceLibrary(installation: Installation, page: Page, po
     await expect(page.getByRole('link', { name: 'Supabase', exact: true })).toHaveCount(0)
     await page.getByRole('link', { name: 'GitHub', exact: true }).click()
     await page.getByRole('link', { name: 'Studio', exact: true }).click()
-    await expect(page).toHaveURL(new RegExp(new URL(studio).pathname + '/connections/new/app'))
+    await expect(page).toHaveURL(new RegExp(`${new URL(studio).pathname}/connections/new/app`))
     await page.reload()
     await expect(page.getByText('Destination: Studio (Shared Workspace)')).toBeVisible()
     if (postgres) {
@@ -177,7 +179,7 @@ async function browseWorkspaceLibrary(installation: Installation, page: Page, po
     await page.getByLabel('Filter by workspace').selectOption({ label: 'Studio' })
     await page.getByRole('link', { name: 'Add Connection' }).click()
     await page.getByRole('link', { name: /Add MCP server/ }).click()
-    await expect(page).toHaveURL(studio + '/connections/new/mcp')
+    await expect(page).toHaveURL(`${studio}/connections/new/mcp`)
     await page.getByLabel('Connection name').fill('Studio tools')
     await page.getByLabel('Server URL').fill('https://example.com/mcp')
     await page.getByRole('button', { name: 'Save Connection' }).click()
@@ -391,6 +393,7 @@ test('Workspace routes and public operations enforce current membership independ
       id,
       kind: 'shared',
       name: 'Private Studio',
+      shortcutPrefix: 'private-studio',
       role: 'owner',
     })
     expect(
@@ -433,8 +436,11 @@ test('Workspace routes and public operations enforce current membership independ
         id: new URL(otherPersonal).pathname.split('/').at(-1),
         kind: 'personal',
         name: 'Personal Workspace',
+        shortcutPrefix: 'personal',
       },
-      shared: [{ id: ownId, name: 'Friend Studio', role: 'owner' }],
+      shared: [
+        { id: ownId, name: 'Friend Studio', role: 'owner', shortcutPrefix: 'friend-workspace' },
+      ],
     })
     const direct = await outsider.goto(studio)
     expect(direct?.status()).toBe(404)
@@ -596,15 +602,15 @@ test("denied Workspace navigation drops the previous User's workspace links", as
     const shared = await createSharedWorkspace(page, 'Previous User Studio')
     const directory = page.getByRole('main')
 
-    // Keep the existing picker data while its next public refresh is pending.
+    // Hold the directory refresh to verify that an access denial clears the previous session.
     const listResponse = page.waitForResponse(async (response) => {
-      return (
-        response.ok() &&
-        response.url().includes('/_serverFn/') &&
-        (await response.text()).includes('Previous User Studio')
-      )
+      if (!response.ok() || !response.url().includes('/_serverFn/')) {
+        return false
+      }
+      const body = await response.text()
+      return body.includes('Previous User Studio') && body.includes('capabilities')
     })
-    await page.goto(`${url}/workspaces`)
+    await visitWorkspaceDirectory(page)
     const listUrl = (await listResponse).url()
     await expect(directory.getByRole('link', { name: 'Previous User Studio' })).toBeVisible()
     await page.route(listUrl, async (route) => {

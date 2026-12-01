@@ -12,7 +12,8 @@ export function ClientBots({ personalId }: { personalId: string }) {
     directory.data && !directory.error && directory.data.capabilities.bots
       ? workspaceChoices(directory.data).filter((space) => space.role !== 'member')
       : []
-  const visible = spaces.filter((space) => !filter || filter === space.id)
+  const selected = spaces.find((space) => space.id === filter)
+  const visible = selected ? [selected] : spaces
   const results = useQueries({
     queries: visible.map((space) => queryOptions.bots.list({ personalId, workspaceId: space.id })),
   })
@@ -37,7 +38,7 @@ export function ClientBots({ personalId }: { personalId: string }) {
   }
   return (
     <section className="space-y-4">
-      <WorkspaceFilter spaces={spaces} value={filter} onChange={setFilter} />
+      <WorkspaceFilter spaces={spaces} value={selected?.id ?? ''} onChange={setFilter} />
       {visible.map((space, i) => {
         const result = results[i]
         return (

@@ -1,10 +1,13 @@
 import { expect, type Page } from '@playwright/test'
 
 export async function visitWorkspaceDirectory(page: Page) {
-  await page
-    .getByRole('navigation', { name: 'Main navigation' })
-    .getByRole('link', { name: 'Workspaces', exact: true })
-    .click()
+  const navigation = page.getByRole('navigation', { name: 'Main navigation' })
+  const previousRelease = page.getByRole('navigation', { name: 'Workspace picker' })
+  await expect(navigation.or(previousRelease).first()).toBeVisible()
+  if (await previousRelease.isVisible()) {
+    return
+  }
+  await navigation.getByRole('link', { name: 'Workspaces', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Workspaces', exact: true })).toBeVisible()
 }
 

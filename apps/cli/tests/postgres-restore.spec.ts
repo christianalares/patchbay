@@ -550,6 +550,7 @@ Client.prototype.query = function (statement, ...args) {
     const freshPage = await openPage()
     await freshPage.goto(`${dashboard.origin}/login`)
     await freshPage.getByRole('button', { name: 'Sign in with GitHub' }).click()
+    await visitPersonalWorkspace(freshPage)
     await expect(freshPage).toHaveURL(`${dashboard.origin}${personal}`)
     const detailResponse = () =>
       freshPage.request.get(`${dashboard.origin}/api${studio}/connections/${connectionId}`)

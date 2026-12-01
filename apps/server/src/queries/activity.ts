@@ -22,6 +22,8 @@ export function recent(scope: ConnectionWorkspace) {
   return queryOptions({
     queryKey: ['workspaces', scope.personalId, 'activity', scope.workspaceId],
     meta: { protected: true, ...workspaceConnectionMeta(scope) },
+    gcTime: 0,
+    staleTime: 0,
     retry: false,
     queryFn: async ({ signal }) => {
       const response = await serverFns.activity.recent({ data: scope, signal })
