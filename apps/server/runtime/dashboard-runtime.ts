@@ -7,7 +7,7 @@ import { type Context, Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import type {} from '../src/request-context.js'
 import { ownerFailure, ownerFailureStatus } from './owner-failure.js'
-import { assertCanonicalHost } from './request-host.js'
+import { assertCanonicalHost, assertRequestHost } from './request-host.js'
 
 type RequestContext = Register['server']['requestContext']
 export type DashboardContext = Context<{ Bindings: HttpBindings }>
@@ -55,9 +55,21 @@ export function createDashboardApp() {
 export function protectCollaborativeDashboard(
   app: ReturnType<typeof createDashboardApp>,
   origin: string,
+  readinessHost?: string,
 ) {
   app.use(async (c, next) => {
-    assertCanonicalHost(origin, c.req.raw.headers, c.env.incoming.rawHeaders)
+    const { headers } = c.req.raw
+    const { rawHeaders } = c.env.incoming
+    const isReadinessProbe =
+      readinessHost !== undefined &&
+      c.req.method === 'GET' &&
+      c.req.path === '/health/ready' &&
+      assertRequestHost(headers, rawHeaders).toLowerCase() === readinessHost
+
+    if (!isReadinessProbe) {
+      assertCanonicalHost(origin, headers, rawHeaders)
+    }
+
     await next()
     if (!c.req.path.startsWith('/assets/')) {
       c.header('Cache-Control', c.req.path === '/mcp' ? 'private, no-store' : 'no-store')

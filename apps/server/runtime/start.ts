@@ -165,7 +165,7 @@ async function start() {
     }
     const publicRoutes = publicDashboard(installation.getStatus)
     if (collaborative) {
-      protectCollaborativeDashboard(app, config.origin)
+      protectCollaborativeDashboard(app, config.origin, config.readinessHost)
       app.use(consumerResource)
       app.use(limitDashboardBody)
       if (collaborativeAuth) {

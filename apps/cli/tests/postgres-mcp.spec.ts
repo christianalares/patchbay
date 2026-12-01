@@ -78,6 +78,7 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
         undefined,
         {
           ...github.environment,
+          PATCHBAY_READINESS_HOST: 'healthcheck.railway.app',
           PATCHBAY_TEST_NOTION_ORIGIN: new URL(upstream.endpoint).origin,
           NODE_OPTIONS: `${github.environment.NODE_OPTIONS} --import ${new URL('./fixtures/notion-transport.mjs', import.meta.url).href}`,
         },
@@ -85,6 +86,17 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
     let server = serve()
     const ready = () => server.ready(() => dashboard.request('/health/ready'))
     await ready()
+    const probeHeaders = { Host: 'healthcheck.railway.app' }
+    const probe = await dashboard.request('/health/ready', { headers: probeHeaders })
+    expect(probe.status).toBe(200)
+    await expect(probe.json()).resolves.toEqual({ ready: true })
+    const unexpectedProbe = await dashboard.request('/health/ready', {
+      headers: { Host: 'unexpected.example' },
+    })
+    expect(unexpectedProbe.status).toBe(403)
+    const setupOnProbeHost = await dashboard.request('/setup', { headers: probeHeaders })
+    expect(setupOnProbeHost.status).toBe(403)
+
     const metadataPath = '/.well-known/oauth-protected-resource/mcp'
     const issuerPath = '/.well-known/oauth-authorization-server/oauth'
     const challenge = await mcpProxy.request('/mcp')

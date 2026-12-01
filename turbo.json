@@ -27,6 +27,9 @@
       "dependsOn": ["^build"],
       "outputs": ["dist/**"]
     },
+    "@patchbay/site#build": {
+      "outputs": ["dist/**", ".output/**"]
+    },
     "typecheck": {
       "dependsOn": ["^build"],
       "outputs": []
