@@ -21,7 +21,6 @@ COPY --chmod=755 scripts/railway-start.sh /opt/patchbay/railway-start.sh
 RUN mkdir -m 0700 /var/lib/patchbay && chown node:node /var/lib/patchbay
 USER node
 WORKDIR /opt/patchbay
-VOLUME ["/var/lib/patchbay"]
 EXPOSE 7331 4000
 ENTRYPOINT ["/opt/patchbay/bin/patchbay"]
 CMD ["serve"]

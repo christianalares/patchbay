@@ -67,7 +67,7 @@ Copy the exact origins reported by Serve, omitting the default HTTPS port for th
 
 ## Keep the database and private directory together
 
-Retain the `database` volume mounted at `/var/lib/postgresql` for PostgreSQL 18 and the `installation` volume mounted at `/var/lib/patchbay`. The application directory holds the installation key, authenticated publication record and local lock, even though application rows are in PostgreSQL. Empty named volumes inherit the image's private application-directory ownership. If your platform supplies an existing directory or bind mount, prepare that directory as UID/GID 1000 with mode 0700 and retain the private files. Keep one running Patchbay process for each matched database and directory.
+Retain the `database` volume mounted at `/var/lib/postgresql` for PostgreSQL 18 and the `installation` volume mounted at `/var/lib/patchbay`. The application directory holds the installation key, authenticated publication record and local lock, even though application rows are in PostgreSQL. Compose declares both mounts. When running the image directly, pass the private application volume explicitly. Empty named volumes inherit the image's private application-directory ownership. If your platform supplies an existing directory or bind mount, prepare that directory as UID/GID 1000 with mode 0700 and retain the private files. Keep one running Patchbay process for each matched database and directory.
 
 ```sh
 docker compose restart patchbay

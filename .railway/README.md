@@ -34,6 +34,8 @@ Add the CNAME and verification TXT records returned by Railway to the `patchbay.
 
 Railway builds `site` and `patchbay` from `christianalares/patchbay` on `v2`. Both staging services use **Wait for CI** and deploy after GitHub Actions checks complete on the pushed commit. Apply infrastructure changes through the reviewed plan before merging application changes that depend on them. Production releases are manual.
 
+Initial provisioning can start the first build when Railway connects the source. If the read-back plan still shows `source.checkSuites` changes after creating the services, apply that follow-up plan and verify the setting on both services before accepting a staging build as evidence of CI gating.
+
 Grant the Railway GitHub App access to the private repository before applying the staging plan. Check the commit SHA in each Railway deployment against the successful `Quality` push run on `v2`. [GitHub autodeploys](https://docs.railway.com/deployments/github-autodeploys)
 
 Create a separate GitHub OAuth App per environment using the dashboard origin plus `/api/auth/callback/github`. Store `PATCHBAY_GITHUB_CLIENT_ID` and `PATCHBAY_GITHUB_CLIENT_SECRET` on that environment's `patchbay` service. The IaC preserves those values. The dashboard can serve `/setup` before credentials are configured. The existing [Installation Operator setup](../docs/operations/docker.md#claim-the-installation) needs a stopped Patchbay process with access to the matching PostgreSQL database and installation volume. A configured GitHub claim flow is a separate application change.
