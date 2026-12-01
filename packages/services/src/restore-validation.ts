@@ -8,7 +8,7 @@ import { hashPassword, verifyPassword } from 'better-auth/crypto'
 import Database from 'better-sqlite3'
 import { eq, sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/better-sqlite3'
-import { readMigrationFiles } from 'drizzle-orm/migrator'
+import { type MigrationMeta, readMigrationFiles } from 'drizzle-orm/migrator'
 import { z } from 'zod'
 import { createBackupFence } from './backup-fence.js'
 import { pinnedKeys } from './catalog-validation.js'
@@ -27,6 +27,7 @@ import {
   restoreJson,
   restoreManifestSchema,
   serializeRestoreReport,
+  unsupportedSqliteCutover,
 } from './restore-format.js'
 import { archiveWorkspaceConnectionEvidence } from './restore-workspace-evidence.js'
 import { archivedWorkspacePolicies } from './restore-workspace-policy.js'
@@ -47,6 +48,7 @@ import {
   upstreamOAuthSetup,
 } from './schema.js'
 import { allowsCollaborativeOrigin } from './server-configuration.js'
+import { sqliteCutoverMigrationCount, writeSqliteCutoverSnapshot } from './sqlite-cutover.js'
 import { preparedSetupSchema } from './upstream-oauth-profile.js'
 
 const folder = fileURLToPath(new URL('../drizzle', import.meta.url))
@@ -55,6 +57,7 @@ const messageSchema = z.strictObject({
   manifest: restoreManifestSchema,
   origin: z.string(),
   password: z.string().optional(),
+  fromSqlite: z.boolean(),
 })
 
 function schemaObjects(database: Database.Database) {
@@ -70,10 +73,9 @@ function schemaObjects(database: Database.Database) {
     .prepare('SELECT type, name, tbl_name, sql FROM sqlite_schema ORDER BY type, name')
     .all()
 }
-function validateSchema(database: Database.Database, head: number) {
-  const migrations = readMigrationFiles({ migrationsFolder: folder })
+function validateSchema(database: Database.Database, migrations: MigrationMeta[], head: number) {
   // Keep supported release histories explicit alongside the current profile.
-  const retainedHeads = [21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36]
+  const retainedHeads = [21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37]
 
   if (head !== migrations.length && !retainedHeads.includes(head)) {
     throw restoreFailure('BACKUP_INCOMPATIBLE')
@@ -145,7 +147,7 @@ function validateRows(database: Database.Database) {
 }
 
 async function validate(input: unknown) {
-  const { stage, manifest, origin, password } = messageSchema.parse(input)
+  const { stage, manifest, origin, password, fromSqlite } = messageSchema.parse(input)
   const database = new Database(join(stage, 'patchbay.sqlite'), {
     fileMustExist: true,
   })
@@ -164,8 +166,12 @@ async function validate(input: unknown) {
       throw restoreFailure()
     }
 
-    validateSchema(database, manifest.migrations.length)
     const migrations = readMigrationFiles({ migrationsFolder: folder })
+    if (fromSqlite && manifest.migrations.length !== sqliteCutoverMigrationCount) {
+      throw unsupportedSqliteCutover()
+    }
+
+    validateSchema(database, migrations, manifest.migrations.length)
     const applied = database
       .prepare('SELECT hash, created_at FROM __drizzle_migrations ORDER BY created_at')
       .all() as { hash: string; created_at: number }[]
@@ -226,16 +232,32 @@ async function validate(input: unknown) {
       throw restoreFailure()
     }
 
-    await migrateInstallation(db, folder)
+    if (!fromSqlite) {
+      await migrateInstallation(db, folder)
+      validateSchema(database, migrations, migrations.length)
+      validateRows(database)
+    }
     const collaborative = !!db.select().from(collaborativeMode).get()
 
     if (collaborative && !allowsCollaborativeOrigin(new URL(origin))) {
       throw new OperationError('RESTORE_ORIGIN_INVALID', 'The dashboard needs a supported origin.')
     }
 
-    validateSchema(database, migrations.length)
-    validateRows(database)
     await validateRestoreDomain(database)
+
+    if (fromSqlite) {
+      try {
+        if (!collaborative) {
+          throw unsupportedSqliteCutover()
+        }
+
+        writeSqliteCutoverSnapshot(database, stage)
+        return
+      } finally {
+        key.fill(0)
+      }
+    }
+
     const savedOwner = db.select().from(owner).get()
     const credential =
       savedOwner && db.select().from(account).where(eq(account.userId, savedOwner.userId)).get()

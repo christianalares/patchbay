@@ -1,0 +1,367 @@
+import { randomUUID } from 'node:crypto'
+import {
+  clientWorkspaceAccessSchema,
+  personalClientRevokeSchema,
+  personalWorkspaceName,
+  workspaceIdSchema,
+} from '@patchbay/contracts'
+import { OperationError } from '@patchbay/utils'
+import { and, eq, gt, isNull, lt } from 'drizzle-orm'
+import type { BackupFence } from './backup-fence.js'
+import type { createConsumerCoordinator } from './consumer-coordinator.js'
+import { expiredClientRegistrations } from './consumer-records.js'
+import { consumerSecrets } from './consumer-secrets.js'
+import {
+  assertActiveSession,
+  githubPersonalWorkspace,
+  requireWorkspaceAccess,
+  sharedWorkspaces,
+} from './postgres-auth.js'
+import { postgresConsumerRecords } from './postgres-consumer-records.js'
+import type { PostgresDatabase } from './postgres-database.js'
+import {
+  consumerAttempt,
+  userClientAuthorization,
+  userClientWorkspaceAccess,
+} from './postgres-schema.js'
+import {
+  clientAuthorizationUnavailable,
+  includedByDefault,
+  type UserClientAuthority,
+} from './user-client-authorizations.js'
+
+type SavedAuthorization = typeof userClientAuthorization.$inferSelect
+type Binding = SavedAuthorization & { workspaceId: string }
+type Authority = Omit<UserClientAuthority, 'assert'> & { assert(): void | Promise<void> }
+
+export function createPostgresUserClients(
+  storage: PostgresDatabase,
+  key: Buffer,
+  installationId: string,
+  epoch: string,
+  coordinator: ReturnType<typeof createConsumerCoordinator>,
+  work: BackupFence,
+) {
+  const secrets = consumerSecrets(key, installationId, epoch)
+  let issuer: string | undefined
+  let resource: string | undefined
+  const records = postgresConsumerRecords(
+    storage,
+    secrets,
+    () => {
+      if (!issuer) {
+        throw new OperationError('CONSUMER_UNAVAILABLE', 'Configure the consumer issuer first.')
+      }
+
+      return `user:${issuer}:${epoch}`
+    },
+    work.assertWritable,
+  )
+
+  function lookup(id: string) {
+    return storage.run(async (db) => {
+      const [saved] = await db
+        .select()
+        .from(userClientAuthorization)
+        .where(and(eq(userClientAuthorization.id, id), eq(userClientAuthorization.epoch, epoch)))
+      return saved
+    })
+  }
+
+  function references(userId?: string) {
+    return storage.run((db) =>
+      db
+        .select()
+        .from(userClientAuthorization)
+        .where(
+          and(
+            eq(userClientAuthorization.epoch, epoch),
+            userId ? eq(userClientAuthorization.userId, userId) : undefined,
+          ),
+        )
+        .orderBy(userClientAuthorization.createdAt),
+    )
+  }
+
+  function active(saved: SavedAuthorization) {
+    return saved.resource === resource && saved.revokedAt === null && saved.expiresAt > Date.now()
+  }
+
+  async function binding(id: string): Promise<Binding | undefined> {
+    const saved = await lookup(id)
+    if (!saved || !active(saved)) {
+      return undefined
+    }
+
+    const personal = await githubPersonalWorkspace(storage, saved.userId)
+
+    return personal && { ...saved, workspaceId: personal.id }
+  }
+
+  function revoke(id: string) {
+    work.assertWritable()
+
+    return storage.transaction(async (db) => {
+      await db
+        .update(userClientAuthorization)
+        .set({ revokedAt: Date.now() })
+        .where(
+          and(
+            eq(userClientAuthorization.id, id),
+            eq(userClientAuthorization.epoch, epoch),
+            isNull(userClientAuthorization.revokedAt),
+          ),
+        )
+      await records.revoke(id)
+      await records.remove('Grant', id)
+    })
+  }
+
+  async function selectedWorkspace(authorization: Binding, workspaceId: string) {
+    const [selection] = await storage.run((db) =>
+      db
+        .select({ enabled: userClientWorkspaceAccess.enabled })
+        .from(userClientWorkspaceAccess)
+        .where(
+          and(
+            eq(userClientWorkspaceAccess.authorizationId, authorization.id),
+            eq(userClientWorkspaceAccess.workspaceId, workspaceId),
+          ),
+        ),
+    )
+
+    return selection?.enabled ?? includedByDefault(authorization, workspaceId)
+  }
+
+  return {
+    coordinator,
+    records,
+    binding,
+    revoke,
+    selectedWorkspace,
+    cookieKey: secrets.cookieKey,
+    account(userId: string) {
+      return `user:${epoch}:${userId}`
+    },
+    async availableAccount(accountId: string) {
+      const prefix = `user:${epoch}:`
+      return (
+        accountId.startsWith(prefix) &&
+        !!(await githubPersonalWorkspace(storage, accountId.slice(prefix.length)))
+      )
+    },
+    configure(canonicalIssuer: string, canonicalResource: string) {
+      if (issuer && (issuer !== canonicalIssuer || resource !== canonicalResource)) {
+        throw new OperationError(
+          'CONSUMER_UNAVAILABLE',
+          'The installation has one canonical human issuer and resource.',
+        )
+      }
+      issuer = canonicalIssuer
+      resource = canonicalResource
+    },
+    async activeClientIds() {
+      const saved = await references()
+      const bindings = await Promise.all(saved.filter(active).map((item) => binding(item.id)))
+      return new Set(bindings.flatMap((item) => (item ? [item.clientId] : [])))
+    },
+    async pruneRegistrations() {
+      work.assertWritable()
+      const clients = await records.list('Client')
+      const saved = await references()
+      const bindings = await Promise.all(saved.filter(active).map((item) => binding(item.id)))
+      const activeIds = new Set(bindings.flatMap((item) => (item ? [item.id] : [])))
+
+      for (const id of expiredClientRegistrations(clients, saved, (item) =>
+        activeIds.has(item.id),
+      )) {
+        await records.remove('Client', id)
+      }
+    },
+    reserve(purpose: 'register' | 'authorize' | 'token' | 'revoke', peer: string) {
+      work.assertWritable()
+      const registration = purpose === 'register'
+      const window = registration ? 3600_000 : 60_000
+
+      return storage.transaction(async (db) => {
+        const now = Date.now()
+        await db.delete(consumerAttempt).where(lt(consumerAttempt.attemptedAt, now - 3600_000))
+        const attempts = await db
+          .select({ peer: consumerAttempt.peer })
+          .from(consumerAttempt)
+          .where(
+            and(
+              eq(consumerAttempt.purpose, purpose),
+              gt(consumerAttempt.attemptedAt, now - window),
+            ),
+          )
+        if (
+          attempts.length >= (registration ? 200 : 600) ||
+          attempts.filter((attempt) => attempt.peer === peer).length >= (registration ? 20 : 120)
+        ) {
+          throw new OperationError(
+            'CONSUMER_RATE_LIMITED',
+            `Too many ${purpose} attempts. Retry after ${Math.ceil(window / 1000)} seconds.`,
+          )
+        }
+
+        await db
+          .insert(consumerAttempt)
+          .values({ id: randomUUID(), purpose, peer, attemptedAt: now })
+      })
+    },
+    createAuthorization({
+      sessionId,
+      ...consent
+    }: Pick<SavedAuthorization, 'id' | 'userId' | 'clientId' | 'resource' | 'label'> & {
+      sessionId: string
+    }) {
+      work.assertWritable()
+
+      return storage.transaction(async (db) => {
+        await assertActiveSession(storage, consent.userId, sessionId)
+        if (
+          consent.resource !== resource ||
+          !(await githubPersonalWorkspace(storage, consent.userId)) ||
+          !(await records.get('Client', consent.clientId))
+        ) {
+          throw new OperationError('INVALID_ENROLLMENT', 'Start client authorization again.')
+        }
+
+        const createdAt = Date.now()
+        await db.insert(userClientAuthorization).values({
+          ...consent,
+          epoch,
+          createdAt,
+          expiresAt: createdAt + 365 * 86400_000,
+        })
+      })
+    },
+    authorizations(authority: Authority, input: unknown) {
+      return coordinator.run(async () => {
+        await authority.assert()
+        const { userId, personalId } = authority
+        if (workspaceIdSchema.parse(input).id !== personalId) {
+          throw new OperationError(
+            'UNAUTHORIZED',
+            'Your GitHub session changed. Sign in again to see your Clients.',
+          )
+        }
+        if (!resource) {
+          throw new OperationError('CONSUMER_UNAVAILABLE', 'Configure the consumer issuer first.')
+        }
+        const shared = await storage.run((db) => sharedWorkspaces(db, userId))
+        const workspaces = [
+          { id: personalId, name: personalWorkspaceName, kind: 'personal' as const },
+          ...shared.map(({ id, name }) => ({ id, name, kind: 'shared' as const })),
+        ]
+        const authorizations = await references(userId)
+        const items = await Promise.all(
+          authorizations.map(async (saved) => {
+            const access = await binding(saved.id)
+            let workspaceAccess = null
+            if (access) {
+              const rows = await storage.run((db) => {
+                return db
+                  .select({
+                    workspaceId: userClientWorkspaceAccess.workspaceId,
+                    enabled: userClientWorkspaceAccess.enabled,
+                  })
+                  .from(userClientWorkspaceAccess)
+                  .where(eq(userClientWorkspaceAccess.authorizationId, access.id))
+              })
+              const selections = new Map(
+                rows.map(({ workspaceId, enabled }) => [workspaceId, enabled]),
+              )
+              workspaceAccess = {
+                autoIncludeSharedWorkspaces: access.autoIncludeSharedWorkspaces,
+                workspaces: workspaces.map((entry) => {
+                  return {
+                    ...entry,
+                    enabled: selections.get(entry.id) ?? includedByDefault(access, entry.id),
+                  }
+                }),
+              }
+            }
+
+            return {
+              id: saved.id,
+              label: saved.label,
+              status: access ? ('active' as const) : ('inactive' as const),
+              createdAt: new Date(saved.createdAt).toISOString(),
+              workspaceAccess,
+            }
+          }),
+        )
+
+        return { resource, items }
+      })
+    },
+    setWorkspaceAccess(authority: Authority, input: unknown) {
+      return coordinator.run(() =>
+        storage.transaction(async (db) => {
+          await authority.assert()
+          const change = clientWorkspaceAccessSchema.parse(input)
+          const { authorizationId, personalId, enabled } = change
+          if (personalId !== authority.personalId) {
+            throw new OperationError(
+              'UNAUTHORIZED',
+              'Your GitHub session changed. Sign in again to manage your Clients.',
+            )
+          }
+          const access = await binding(authorizationId)
+          if (access?.userId !== authority.userId) {
+            throw clientAuthorizationUnavailable()
+          }
+          if (change.kind === 'automatic') {
+            if (enabled !== access.autoIncludeSharedWorkspaces) {
+              const current = await sharedWorkspaces(db, access.userId)
+              const selections = current.map(({ id }) => ({
+                authorizationId,
+                workspaceId: id,
+                enabled: access.autoIncludeSharedWorkspaces,
+              }))
+              if (selections.length) {
+                await db.insert(userClientWorkspaceAccess).values(selections).onConflictDoNothing()
+              }
+              await db
+                .update(userClientAuthorization)
+                .set({ autoIncludeSharedWorkspaces: enabled })
+                .where(eq(userClientAuthorization.id, authorizationId))
+            }
+          } else {
+            await requireWorkspaceAccess(storage, change.workspaceId, authority.userId, 'read')
+            await db
+              .insert(userClientWorkspaceAccess)
+              .values({ authorizationId, workspaceId: change.workspaceId, enabled })
+              .onConflictDoUpdate({
+                target: [
+                  userClientWorkspaceAccess.authorizationId,
+                  userClientWorkspaceAccess.workspaceId,
+                ],
+                set: { enabled },
+              })
+          }
+
+          return { saved: true }
+        }),
+      )
+    },
+    revokeAuthorization(authority: Authority, input: unknown) {
+      return coordinator.run(async () => {
+        await authority.assert()
+        const { authorizationId } = personalClientRevokeSchema.parse(input)
+        const saved = await lookup(authorizationId)
+
+        if (saved?.userId !== authority.userId) {
+          throw clientAuthorizationUnavailable()
+        }
+        await revoke(authorizationId)
+
+        return { revoked: true }
+      })
+    },
+  }
+}
+
+export type PostgresUserClients = ReturnType<typeof createPostgresUserClients>

@@ -7,10 +7,10 @@ export function validBrowserOrigin(origin: string) {
     new URL(origin).origin === origin
   )
 }
-export function registeredOrigins(service: ConsumerProtocolService, clientId?: string) {
+export async function registeredOrigins(service: ConsumerProtocolService, clientId?: string) {
   const clients = clientId
-    ? [service.records.get('Client', clientId)]
-    : service.records.list('Client')
+    ? [await service.records.get('Client', clientId)]
+    : await service.records.list('Client')
 
   return new Set(
     clients.flatMap((client) => {

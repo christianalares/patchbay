@@ -13,24 +13,24 @@ import type {} from '../request-context'
 import { result } from './result'
 export const registrations = createServerFn({ method: 'GET' }).handler(({ context }) => {
   return result(async () => {
-    const authority = await context.ownerAuth.authorize(getRequest().headers)
+    const authority = await context.requireSqlite().ownerAuth.authorize(getRequest().headers)
 
-    return context.installation.consumer.registrations(authority)
+    return context.requireSqlite().installation.consumer.registrations(authority)
   })
 })
 export const removeRegistration = createServerFn({ method: 'POST' })
   .validator(oauthClientIdSchema)
   .handler(({ context, data }) => {
     return result(async () => {
-      context.ownerAuth.assertBrowserMutation(getRequest().headers)
-      const authority = await context.ownerAuth.authorize(getRequest().headers)
+      context.requireSqlite().ownerAuth.assertBrowserMutation(getRequest().headers)
+      const authority = await context.requireSqlite().ownerAuth.authorize(getRequest().headers)
 
-      return context.installation.consumer.removeRegistration(authority, data)
+      return context.requireSqlite().installation.consumer.removeRegistration(authority, data)
     })
   })
 
 function userClients(context: Register['server']['requestContext']) {
-  const { collaborativeAuth, installation } = context
+  const { collaborativeAuth, installation } = context.requireSqlite()
 
   if (!collaborativeAuth || !installation.userClients) {
     throw new OperationError('UNAUTHORIZED', 'Sign in to a collaborative installation.')
@@ -43,6 +43,12 @@ export const personalAuthorizations = createServerFn({ method: 'GET' })
   .validator(workspaceIdSchema)
   .handler(({ context, data }) => {
     return result(async () => {
+      if (context.workspaceServices) {
+        const { identity, userClients } = context.workspaceServices
+        const authority = await identity.clientAuthority(getRequest().headers)
+
+        return userClients.authorizations(authority, data)
+      }
       const { clients, identity } = userClients(context)
       const authority = await identity.clientAuthority(getRequest().headers)
 
@@ -56,6 +62,12 @@ export const setClientWorkspaceAccess = createServerFn({ method: 'POST' })
     return result(async () => {
       const { headers } = getRequest()
       assertCollaborativeMutation(headers, context.origin)
+      if (context.workspaceServices) {
+        const { identity, userClients } = context.workspaceServices
+        const authority = await identity.clientAuthority(headers)
+
+        return userClients.setWorkspaceAccess(authority, data)
+      }
       const { clients, identity } = userClients(context)
       const authority = await identity.clientAuthority(headers)
 
@@ -69,6 +81,12 @@ export const revokePersonalAuthorization = createServerFn({ method: 'POST' })
     return result(async () => {
       const { headers } = getRequest()
       assertCollaborativeMutation(headers, context.origin)
+      if (context.workspaceServices) {
+        const { identity, userClients } = context.workspaceServices
+        const authority = await identity.clientAuthority(headers)
+
+        return userClients.revokeAuthorization(authority, data)
+      }
       const { clients, identity } = userClients(context)
       const authority = await identity.clientAuthority(headers)
 

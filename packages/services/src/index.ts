@@ -75,7 +75,7 @@ export async function openInstallation(
     const key = await readInstallationKey(dataDir)
     let publication = existing ? null : await readPublication(dataDir, key)
 
-    if (!existing && publication?.phase !== 'initializing') {
+    if (!existing && (publication?.phase !== 'initializing' || publication.storage)) {
       throw incompleteState()
     }
 
@@ -101,6 +101,9 @@ export async function openInstallation(
           .get()
         verifyInstallationKey(key, saved?.installationId ?? '', saved?.keyVerifier ?? null)
         publication = await readPublication(dataDir, key)
+        if (publication?.storage) {
+          throw incompleteState()
+        }
         verifyPublicationIdentity(publication, saved)
       })
 
@@ -393,6 +396,10 @@ export type { CollaborativeAuthentication } from './collaborative-auth.js'
 export type { ConnectionAuthority } from './connection-authority.js'
 export { invalidCredentials, OwnerFailure } from './owner.js'
 export type { OwnerAuthentication } from './owner-auth.js'
+export type { PostgresAuthentication } from './postgres-auth.js'
+export { exportStoppedPostgres } from './postgres-backup.js'
+export { openPostgresInstallation, type PostgresInstallation } from './postgres-installation.js'
+export { reviewStoppedPostgresWorkspace } from './postgres-workspace-review.js'
 export { restoreInstallation } from './restore.js'
 export {
   allowsCollaborativeOrigin,
@@ -401,3 +408,9 @@ export {
 } from './server-configuration.js'
 export { readSlackCliSessions } from './slack-cli-sessions.js'
 export { reviewStoppedWorkspace } from './stopped-workspace-review.js'
+export {
+  readStorageConfiguration,
+  requireSqliteStorage,
+  type StorageConfiguration,
+  storageCapabilityUnavailable,
+} from './storage-configuration.js'

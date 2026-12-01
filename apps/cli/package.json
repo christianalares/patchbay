@@ -12,8 +12,9 @@
   "scripts": {
     "build": "tsc -p tsconfig.json && node scripts/build-slack-helper.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json",
-    "lint": "biome check src tests playwright.config.ts",
-    "test": "playwright test"
+    "lint": "biome check src tests playwright.config.ts playwright.dev.config.ts",
+    "test": "playwright test",
+    "test:dev": "playwright test --config playwright.dev.config.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/client": "2.3.1",

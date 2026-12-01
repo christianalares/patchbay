@@ -17,11 +17,15 @@ const modeHelp = {
     'Allows only tools with a current Read-only classification. Review effects in Tools.',
 }
 
+const readOnlyWithoutReview =
+  'Only tools with a current Read-only classification are allowed. Unclassified tools stay blocked. Effect review is unavailable here. Choose Selected tools for specific tools or All tools for every available tool, including new ones.'
+
 export function ConnectionGrantMode({
   id,
   value,
   pending,
   invalid = false,
+  toolClassification = true,
   onChange,
   onBlur = () => {},
 }: {
@@ -29,9 +33,13 @@ export function ConnectionGrantMode({
   value: SaveInput['mode']
   pending: boolean
   invalid?: boolean
+  toolClassification?: boolean
   onChange: (mode: SaveInput['mode']) => void
   onBlur?: () => void
 }) {
+  const help =
+    value === 'read-only' && !toolClassification ? readOnlyWithoutReview : modeHelp[value]
+
   return (
     <Field>
       <AccessModeChoices
@@ -44,7 +52,7 @@ export function ConnectionGrantMode({
         onBlur={onBlur}
       />
       <p id={`${id}-help`} className="text-sm text-muted-foreground">
-        {modeHelp[value]}
+        {help}
       </p>
     </Field>
   )

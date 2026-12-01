@@ -19,6 +19,8 @@ type Destination = ConnectionWorkspace & {
   name: string
   kind: 'personal' | 'shared'
   manage: boolean
+  providerIntegrations: boolean
+  toolClassification: boolean
 }
 
 export const ConnectionWorkspaceContext = createContext<Destination | undefined>(undefined)

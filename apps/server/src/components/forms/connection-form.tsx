@@ -15,6 +15,7 @@ export function ConnectionForm({
   defaults,
   simple = false,
   allowInternal = true,
+  allowProviderOAuth = true,
   allowTeamCredential = false,
   pending,
   error,
@@ -24,6 +25,7 @@ export function ConnectionForm({
   defaults: FormInput
   simple?: boolean
   allowInternal?: boolean
+  allowProviderOAuth?: boolean
   allowTeamCredential?: boolean
   pending: boolean
   error: string | undefined
@@ -278,18 +280,22 @@ export function ConnectionForm({
                             ['header', simple ? 'HTTP header' : 'Header API key'],
                             ['oauth', simple ? 'Sign in with OAuth' : 'Upstream OAuth'],
                           ] as const
-                        ).map(([value, label]) => {
-                          return (
-                            <Field
-                              key={value}
-                              orientation="horizontal"
-                              className="rounded-md border p-3"
-                            >
-                              <RadioGroupItem id={`${id}-credential-${value}`} value={value} />
-                              <FieldLabel htmlFor={`${id}-credential-${value}`}>{label}</FieldLabel>
-                            </Field>
-                          )
-                        })}
+                        )
+                          .filter(([value]) => value !== 'oauth' || allowProviderOAuth)
+                          .map(([value, label]) => {
+                            return (
+                              <Field
+                                key={value}
+                                orientation="horizontal"
+                                className="rounded-md border p-3"
+                              >
+                                <RadioGroupItem id={`${id}-credential-${value}`} value={value} />
+                                <FieldLabel htmlFor={`${id}-credential-${value}`}>
+                                  {label}
+                                </FieldLabel>
+                              </Field>
+                            )
+                          })}
                       </RadioGroup>
                       <FieldError id={`${id}-credential-error`} errors={field.state.meta.errors} />
                     </Field>

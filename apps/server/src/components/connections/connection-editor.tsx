@@ -27,7 +27,9 @@ export function ConnectionEditor({
 }) {
   const navigate = useNavigate()
   const scope = useConnectionWorkspace()
-  const shared = useContext(ConnectionWorkspaceContext)?.kind === 'shared'
+  const destination = useContext(ConnectionWorkspaceContext)
+  const shared = destination?.kind === 'shared'
+  const providerIntegrations = destination?.providerIntegrations ?? true
   const routes = useConnectionRoutes()
   const createConnectionMutation = useMutation(mutationOptions.connections.create(scope))
   const editConnectionMutation = useMutation(mutationOptions.connections.edit(scope))
@@ -123,6 +125,7 @@ export function ConnectionEditor({
           defaults={defaults}
           simple={simple}
           allowInternal={!scope}
+          allowProviderOAuth={providerIntegrations}
           allowTeamCredential={shared}
           pending={pending}
           error={error?.message}
@@ -135,7 +138,11 @@ export function ConnectionEditor({
           variant="outline"
           disabled={pending}
           onClick={() => {
-            return connection ? navigate(routes.details(connection.id)) : navigate(routes.add())
+            if (connection) {
+              return navigate(routes.details(connection.id))
+            }
+
+            return navigate(providerIntegrations ? routes.add() : routes.list())
           }}
         >
           Cancel
@@ -152,11 +159,15 @@ export function ConnectionMcpSetup({ advanced = false }: { advanced?: boolean })
   const routes = useConnectionRoutes()
   const scope = useConnectionWorkspace()
   const simple = !!scope || !advanced
+  const providerIntegrations = useContext(ConnectionWorkspaceContext)?.providerIntegrations ?? true
 
   return (
     <main className="space-y-6">
-      <Link {...routes.add()} className="text-sm text-muted-foreground hover:underline">
-        ← Choose an app
+      <Link
+        {...(providerIntegrations ? routes.add() : routes.list())}
+        className="text-sm text-muted-foreground hover:underline"
+      >
+        {providerIntegrations ? '← Choose an app' : '← Connections'}
       </Link>
       <ConnectionEditor key={String(simple)} connection={undefined} simple={simple} />
     </main>

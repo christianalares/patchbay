@@ -1,9 +1,7 @@
-import { randomUUID } from 'node:crypto'
 import {
   connectionEditSchema,
   connectionIdSchema,
   connectionSettingsSchema,
-  isReservedUpstreamHeader,
   openapiImportSchema,
   slackSessionImportSchema,
 } from '@patchbay/contracts'
@@ -22,6 +20,12 @@ import {
 import { discoverConnectionTools } from './connection-discovery.js'
 import { createConnectionScopeManagement } from './connection-scope-management.js'
 import { connectionSecretStore } from './connection-secret.js'
+import {
+  configureConnection,
+  connectionSettings,
+  connectionSummary,
+  inputInvalid,
+} from './connection-settings.js'
 import {
   availableConnectionShortcutName,
   connectionShortcutNameConflict,
@@ -51,11 +55,11 @@ import {
   workspaceConnectionPaused,
   workspaceCredentialProvenance,
 } from './shared-connection-credentials.js'
-import { discoverSlackTools, validateSlackWorkspace } from './slack-session.js'
+import { discoverSlackTools } from './slack-session.js'
 import { installToolObservation } from './tool-observations.js'
 import { observedTool } from './tool-policy.js'
 import { prepareOpenapi } from './tool-preparation.js'
-import { assertTargetResolvable, validateTarget } from './upstream-target.js'
+import { assertTargetResolvable } from './upstream-target.js'
 import { assertWorkspaceConnectionNetwork } from './workspace-connection-network.js'
 
 export function createConnectionService(
@@ -117,27 +121,6 @@ export function createConnectionService(
 
     return saved
   }
-  function settingsFrom(saved: typeof connection.$inferSelect) {
-    return connectionSettingsSchema.parse({
-      adapter: saved.adapter,
-      securityScheme: saved.securityScheme,
-      securitySelections: saved.securitySelections,
-      name: saved.name,
-      providerName: saved.providerName,
-      endpoint: saved.endpoint,
-      network: saved.network,
-      allowPlaintextCredentials: saved.allowPlaintextCredentials,
-      protocolVersion: saved.protocolVersion,
-      credential: {
-        type: saved.credentialType,
-        ...(saved.headerName
-          ? {
-              headerName: saved.headerName,
-            }
-          : {}),
-      },
-    })
-  }
   function saveNamedConnection(saved: typeof connection.$inferSelect, mode: 'insert' | 'update') {
     // Re-derive on publication because a Workspace prefix may have changed.
     const shortcutName = availableConnectionShortcutName(
@@ -168,142 +151,15 @@ export function createConnectionService(
     workspaceId: string | null = existing?.workspaceId ?? null,
     slackImport = false,
   ) {
-    const parsed = connectionSettingsSchema.safeParse(input)
-
-    if (!parsed.success) {
-      throw inputInvalid()
-    }
-
-    const settings = parsed.data
-    assertWorkspaceConnectionNetwork(workspaceId, settings)
-    const credential = settings.credential
-
-    if ((settings.adapter === 'slack-browser') !== (credential.type === 'slack-session')) {
-      throw inputInvalid()
-    }
-
-    if (settings.adapter === 'slack-browser') {
-      if (credential.type !== 'slack-session') {
-        throw inputInvalid()
-      }
-
-      validateSlackWorkspace(settings, slackDevelopment)
-
-      if (
-        !slackImport &&
-        (!existing ||
-          credential.secret !== undefined ||
-          existing.endpoint !== settings.endpoint ||
-          existing.adapter !== settings.adapter ||
-          existing.network !== settings.network ||
-          existing.protocolVersion !== settings.protocolVersion ||
-          existing.allowPlaintextCredentials !== settings.allowPlaintextCredentials ||
-          existing.securityScheme !== settings.securityScheme ||
-          JSON.stringify(existing.securitySelections) !==
-            JSON.stringify(settings.securitySelections))
-      ) {
-        throw new OperationError(
-          'SLACK_IMPORT_REQUIRED',
-          'Use the SlackCLI workspace import to connect or reconnect Slack. The imported workspace and user are verified before saving.',
-        )
-      }
-    }
-    validateTarget(settings, credential.type !== 'none')
-
-    if (credential.type === 'header' && isReservedUpstreamHeader(credential.headerName)) {
-      throw new OperationError('INPUT_INVALID', 'Choose a fixed non-reserved API key header name.')
-    }
-
-    const headerName = credential.type === 'header' ? credential.headerName : null
-    const bindingChanged =
-      existing &&
-      (existing.adapter !== settings.adapter ||
-        existing.securityScheme !== settings.securityScheme ||
-        existing.endpoint !== settings.endpoint ||
-        existing.network !== settings.network ||
-        existing.protocolVersion !== settings.protocolVersion ||
-        existing.credentialType !== credential.type ||
-        existing.headerName !== headerName)
-    const replacing =
-      credential.type !== 'none' && credential.type !== 'oauth' && credential.secret !== undefined
-
-    if (
-      credential.type !== 'none' &&
-      credential.type !== 'oauth' &&
-      !replacing &&
-      (!existing?.encryptedCredential || bindingChanged)
-    ) {
-      throw new OperationError(
-        'CREDENTIAL_REQUIRED',
-        'Supply a credential for the selected endpoint, protocol and header. Leave it blank only to retain an unchanged saved binding.',
-      )
-    }
-
-    const credentialChanged =
-      !!bindingChanged ||
-      replacing ||
-      (existing?.credentialType !== undefined && existing.credentialType !== credential.type)
-    const targetChanged =
-      credentialChanged ||
-      JSON.stringify(existing?.securitySelections ?? {}) !==
-        JSON.stringify(settings.securitySelections)
-    const id = existing?.id ?? randomUUID()
-    const shortcutName = availableConnectionShortcutName(db, settings.name, id, workspaceId)
-    const saved: typeof connection.$inferSelect = {
-      id,
+    return configureConnection(
+      input,
+      secrets,
+      (name, id) => availableConnectionShortcutName(db, name, id, workspaceId),
+      existing,
       workspaceId,
-      workspaceCredentialPaused: existing?.workspaceCredentialPaused ?? false,
-      workspaceCredentialProvenance: credentialChanged
-        ? null
-        : (existing?.workspaceCredentialProvenance ?? null),
-      sourceIdentity: existing?.sourceIdentity ?? null,
-      credentialScopes: existing?.credentialScopes ?? [],
-      openapiDocument: existing?.adapter === settings.adapter ? existing.openapiDocument : null,
-      adapter: settings.adapter,
-      securityScheme: settings.securityScheme,
-      securitySelections: settings.securitySelections,
-      name: settings.name,
-      shortcutName,
-      providerName: settings.providerName,
-      endpoint: settings.endpoint,
-      network: settings.network,
-      allowPlaintextCredentials: settings.allowPlaintextCredentials,
-      protocolVersion: settings.protocolVersion,
-      credentialType: credential.type,
-      headerName,
-      credentialStatus:
-        credentialChanged || !existing
-          ? credential.type === 'oauth'
-            ? 'reauth-required'
-            : 'ready'
-          : existing.credentialStatus,
-      encryptedCredential:
-        credential.type === 'none' ||
-        (credential.type === 'oauth' && existing?.credentialType !== 'oauth')
-          ? null
-          : (existing?.encryptedCredential ?? null),
-      credentialRevision:
-        (existing?.credentialRevision ?? 0) + (credentialChanged || !existing ? 1 : 0),
-      oauthBinding: existing?.oauthBinding ?? null,
-      oauthRefreshPending: existing?.oauthRefreshPending ?? false,
-      credentialGeneration:
-        (existing?.credentialGeneration ?? 0) + (existing ? (credentialChanged ? 1 : 0) : 1),
-      revision: (existing?.revision ?? 0) + 1,
-      targetRevision: (existing?.targetRevision ?? 0) + (existing ? (targetChanged ? 1 : 0) : 1),
-    }
-    if (
-      credential.type !== 'none' &&
-      credential.type !== 'oauth' &&
-      credential.secret !== undefined
-    ) {
-      saved.encryptedCredential = secrets.encrypt(saved, credential.secret)
-    }
-
-    return {
-      saved,
-      settings,
-      targetChanged,
-    }
+      slackImport,
+      slackDevelopment,
+    )
   }
   function recordStaticCredential(
     authority: ConnectionAuthority,
@@ -340,36 +196,13 @@ export function createConnectionService(
     }
   }
   function summary(saved: typeof connection.$inferSelect) {
-    const { credential, ...settings } = settingsFrom(saved)
-
-    return {
-      ...settings,
+    return connectionSummary(saved, {
       catalog: connectionCatalogStatus(db, saved.id),
-      sourceIdentity: saved.sourceIdentity,
       paused: workspaceConnectionIsPaused(db, saved),
-      credentialScopes: saved.credentialScopes.map(
-        ({ encryptedCredential: _encrypted, provenance: _provenance, ...scope }) => {
-          return {
-            ...scope,
-            configured: true,
-          }
-        },
-      ),
-      id: saved.id,
-      ...(saved.workspaceId
-        ? {
-            workspaceId: saved.workspaceId,
-            restoreState: restoreConnectionRepair(db, saved.id)?.state ?? null,
-          }
-        : {}),
-      revision: saved.revision,
-      credential: {
-        type: credential.type,
-        headerName: saved.headerName,
-        configured: saved.encryptedCredential !== null,
-        status: saved.credentialStatus,
-      },
-    }
+      restoreState: saved.workspaceId
+        ? (restoreConnectionRepair(db, saved.id)?.state ?? null)
+        : null,
+    })
   }
   function assertRevision(id: string, revision: number, workspaceId: string | null = null) {
     const saved = selected(id, workspaceId)
@@ -415,6 +248,7 @@ export function createConnectionService(
 
       return {
         ...summary(saved),
+        botGrantsAvailable: true,
         tools,
       }
     },
@@ -486,7 +320,7 @@ export function createConnectionService(
         }
         const discovery = beginDiscovery()
         try {
-          const settings = settingsFrom(saved)
+          const settings = connectionSettings(saved)
           const tools = await discoverSlackTools(
             settings,
             JSON.stringify(session),
@@ -782,7 +616,7 @@ export function createConnectionService(
 
         const tools = await prepareOpenapi(
           document,
-          settingsFrom(saved),
+          connectionSettings(saved),
           saved.targetRevision,
           AbortSignal.timeout(10_000),
           saved.credentialType === 'oauth' ? upstreamOAuth.profile(saved) : undefined,
@@ -816,7 +650,7 @@ export function createConnectionService(
           throw reauthRequired()
         }
 
-        const settings = settingsFrom(saved)
+        const settings = connectionSettings(saved)
         const oauthSnapshot =
           saved.credentialType === 'oauth'
             ? await upstreamOAuth.acquire(saved, AbortSignal.timeout(10_000), () => {
@@ -1066,7 +900,7 @@ export function createConnectionService(
       const profile = saved.credentialType === 'oauth' ? upstreamOAuth.profile(saved) : undefined
       const oldTools = await prepareOpenapi(
         saved.openapiDocument ?? '',
-        settingsFrom(saved),
+        connectionSettings(saved),
         saved.targetRevision,
         signal,
         profile,
@@ -1087,7 +921,7 @@ export function createConnectionService(
       return JSON.stringify(manifest(oldTools)) !== JSON.stringify(manifest(newTools))
     },
     validateUpdate(saved: typeof connection.$inferSelect, signal: AbortSignal) {
-      return assertTargetResolvable(settingsFrom(saved), signal)
+      return assertTargetResolvable(connectionSettings(saved), signal)
     },
     publishUpdate(
       authority: OwnerAuthority,
@@ -1199,13 +1033,6 @@ export function createConnectionService(
       return coordinator.run(() => operations.remove(authority, id, revision))
     },
   }
-}
-
-function inputInvalid() {
-  return new OperationError(
-    'INPUT_INVALID',
-    'Enter valid Connection settings, a supported protocol revision and a fixed credential profile.',
-  )
 }
 
 function reauthRequired() {

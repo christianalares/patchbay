@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
+import { createFileRoute, Link, notFound, useNavigate } from '@tanstack/react-router'
 import { QueryError } from '../../../../../components/dashboard/query-state'
 import { BotNameForm } from '../../../../../components/forms/bot-name-form'
 import { Button } from '../../../../../components/ui/button'
@@ -12,6 +12,11 @@ import { mutationOptions } from '../../../../../mutations'
 import { queryOptions } from '../../../../../queries'
 
 export const Route = createFileRoute('/_protected/workspaces/$workspaceId/bots/')({
+  beforeLoad: ({ context }) => {
+    if (!context.selectedWorkspace.capabilities.bots) {
+      throw notFound()
+    }
+  },
   component: Screen,
 })
 

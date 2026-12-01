@@ -1,0 +1,188 @@
+import { createServer } from 'node:http'
+import { getRequestListener } from '@hono/node-server'
+import { openPostgresInstallation, storageCapabilityUnavailable } from '@patchbay/services'
+import { createCollaborativeAdapter } from './collaborative-adapter.js'
+import {
+  githubConfigurationRequired,
+  readCollaborativeConfiguration,
+  type readConfiguration,
+} from './configuration.js'
+import { createConsumerAdapter } from './consumer-adapter.js'
+import { isConsumerIssuerMetadata } from './consumer-resource.js'
+import {
+  createDashboardApp,
+  limitDashboardBody,
+  loadDashboard,
+  protectCollaborativeDashboard,
+  publicDashboard,
+} from './dashboard-runtime.js'
+import { createHumanMcpListener } from './human-mcp-listener.js'
+import { reportReady, runListeners } from './listeners.js'
+import { assertCanonicalHost, assertRequestHost } from './request-host.js'
+import { createWorkspaceConnectionAdapter } from './workspace-connection-adapter.js'
+
+export async function startPostgres(
+  config: Awaited<ReturnType<typeof readConfiguration>>,
+  connectionString: string,
+) {
+  if (config.publicIngress || config.devCatalog || config.devUpstreamOAuth) {
+    throw storageCapabilityUnavailable()
+  }
+
+  const github = readCollaborativeConfiguration(config, process.env, true)
+  const installation = await openPostgresInstallation(
+    config.dataDir,
+    connectionString,
+    'initialize',
+  )
+
+  try {
+    if (!github) {
+      const status = await installation.getStatus()
+      if (status.setup !== 'required') {
+        throw githubConfigurationRequired()
+      }
+    }
+
+    const identity = github ? installation.authenticateCollaborative(github) : null
+    const mcpEnabled = config.origin.startsWith('https:') || config.devConsumerOAuth
+    const consumer = await createConsumerAdapter(
+      installation,
+      config,
+      {
+        assertRequestHost,
+        assertCanonicalHost(headers, rawHeaders, origin = config.origin) {
+          assertCanonicalHost(origin, headers, rawHeaders)
+        },
+        async authorizeManagement() {
+          throw storageCapabilityUnavailable()
+        },
+      },
+      { kind: 'personal', service: installation.userClients, identity, cookieSuffix: '_personal' },
+    )
+    if (config.devConsumerOAuth) {
+      process.stderr.write('Consumer OAuth loopback development mode enabled.\n')
+    }
+    const dashboard = await loadDashboard(
+      {
+        identity,
+        ...(identity && {
+          workspaceServices: {
+            identity,
+            connections: installation.connections,
+            memberConnectionGrants: installation.memberConnectionGrants,
+            userClients: installation.userClients,
+          },
+        }),
+        installationStatus: installation.getStatus,
+        providerIntegrations: false,
+        workspaceCapabilities: { administration: false, bots: false, toolClassification: false },
+        requireSqlite() {
+          throw storageCapabilityUnavailable()
+        },
+        consumerOrigin: config.origin,
+        publicConsumer: undefined,
+        upstreamOAuthDevelopment: false,
+      },
+      () => config.origin,
+    )
+    let ready = false
+    const isReady = () => ready && !installation.ownershipLost.aborted
+    const app = createDashboardApp()
+    protectCollaborativeDashboard(app, config.origin)
+    app.use(async (c, next) => {
+      if (c.req.path !== '/health/ready' && !isReady()) {
+        return c.json({ ready: false }, 503)
+      }
+
+      await next()
+    })
+    app.use(async (c, next) => {
+      if (mcpEnabled && (!config.humanMcp || isConsumerIssuerMetadata(c.req.path))) {
+        const request = c.env.incoming
+        const response = await consumer.fetch(
+          c.req.raw,
+          request.rawHeaders,
+          request.socket.remoteAddress,
+          request.url?.split('?')[0],
+        )
+        if (response) {
+          return response
+        }
+      }
+      await next()
+    })
+    app.use(limitDashboardBody)
+    if (identity) {
+      app.route('/', createCollaborativeAdapter(identity, config.origin))
+      app.route('/', createWorkspaceConnectionAdapter(installation, identity, config.origin))
+    }
+    app.route('/', publicDashboard(installation.getStatus, isReady))
+    app.all('*', (c) => {
+      const path = c.req.path.replace(/\/$/, '') || '/'
+
+      if (
+        path.startsWith('/_serverFn/') ||
+        (c.req.method === 'GET' &&
+          (['/', '/login', '/setup', '/setup/confirm', '/workspaces', '/clients'].includes(path) ||
+            /^\/workspaces\/[^/]+(?:\/connections(?:\/.*)?)?$/.test(path)))
+      ) {
+        return dashboard(c)
+      }
+
+      return c.notFound()
+    })
+
+    const listener = getRequestListener(app.fetch)
+    const server = createServer((request, response) => {
+      if (!mcpEnabled || !isReady()) {
+        return listener(request, response)
+      }
+
+      void consumer.node(request, response).then((handled) => {
+        if (!handled) {
+          return listener(request, response)
+        }
+      })
+    })
+    // Canonical Host validation must see the complete raw header list.
+    server.maxHeadersCount = 0
+    const humanMcp = config.humanMcp && {
+      server: createHumanMcpListener(consumer.fetch, isReady),
+      port: config.humanMcp.port,
+      host: config.host,
+      portOption: '--mcp-port',
+    }
+    await runListeners(
+      [
+        ...(humanMcp ? [humanMcp] : []),
+        {
+          server,
+          port: config.port,
+          host: config.host,
+          portOption: '--port',
+        },
+      ],
+      {
+        ownershipLost: installation.ownershipLost,
+        async ready() {
+          await installation.recordOrigin(config.origin)
+          installation.ownershipLost.throwIfAborted()
+          await reportReady()
+          ready = true
+        },
+        stop() {
+          ready = false
+          installation.work.stop()
+          installation.tools.closeAdmission()
+          installation.connections.stop()
+        },
+        abort() {
+          installation.tools.abortAll()
+        },
+      },
+    )
+  } finally {
+    await installation.close()
+  }
+}

@@ -33,7 +33,7 @@ type WorkspaceAccessDefaults = Pick<SavedAuthorization, 'autoIncludeSharedWorksp
   workspaceId: string
 }
 
-function includedByDefault(authorization: WorkspaceAccessDefaults, workspaceId: string) {
+export function includedByDefault(authorization: WorkspaceAccessDefaults, workspaceId: string) {
   return workspaceId === authorization.workspaceId || authorization.autoIncludeSharedWorkspaces
 }
 
@@ -60,7 +60,7 @@ export function userClientSelectsWorkspace(
   return selection?.enabled ?? includedByDefault(authorization, workspaceId)
 }
 
-function clientAuthorizationUnavailable() {
+export function clientAuthorizationUnavailable() {
   return new OperationError(
     'CLIENT_AUTHORIZATION_UNAVAILABLE',
     'This Client Authorization is unavailable.',
@@ -221,16 +221,16 @@ export function createUserClientAuthorizations(
     account,
     availableAccount,
     cookieKey: secrets.cookieKey,
-    configure(value: string) {
-      if (issuer && issuer !== value) {
+    configure(canonicalIssuer: string, canonicalResource: string) {
+      if (issuer && (issuer !== canonicalIssuer || resource !== canonicalResource)) {
         throw new OperationError(
           'CONSUMER_UNAVAILABLE',
-          'The installation has one canonical consumer issuer.',
+          'The installation has one canonical human issuer and resource.',
         )
       }
 
-      issuer = value
-      resource = `${new URL(value).origin}/mcp`
+      issuer = canonicalIssuer
+      resource = canonicalResource
     },
     activeClientIds() {
       return new Set(

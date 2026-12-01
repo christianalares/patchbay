@@ -3,8 +3,11 @@ import { createFileRoute, notFound } from '@tanstack/react-router'
 import { BotDetails } from '../../../../../../components/workspaces/bot-details'
 
 export const Route = createFileRoute('/_protected/workspaces/$workspaceId/bots/$botId/')({
-  beforeLoad: ({ params }) => {
-    if (!botIdSchema.safeParse({ botId: params.botId }).success) {
+  beforeLoad: ({ context, params }) => {
+    if (
+      !context.selectedWorkspace.capabilities.bots ||
+      !botIdSchema.safeParse({ botId: params.botId }).success
+    ) {
       throw notFound()
     }
   },

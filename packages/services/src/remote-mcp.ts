@@ -13,13 +13,14 @@ export async function discoverRemoteTools(
   signal: AbortSignal,
   assertCurrent: () => void,
   discoveryBudget?: DiscoveryBudget,
+  handoff?: (start: () => Promise<Response>) => Promise<Response>,
 ) {
   let outboundFailure: OperationError | undefined
   const boundedFetch = createTargetFetch(
     settings,
     signal,
     assertCurrent,
-    undefined,
+    handoff,
     undefined,
     discoveryBudget,
   )

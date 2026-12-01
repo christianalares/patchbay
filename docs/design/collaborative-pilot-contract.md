@@ -38,9 +38,11 @@ The Connection review shows provider evidence for its own Credential Scopes, inc
 
 ## Human MCP client callbacks
 
-Use the canonical `/mcp` resource at the configured dashboard origin. Register HTTP and HTTPS client callbacks on a different hostname from the dashboard. Browsers share cookies across ports on a hostname, so a callback on another port of the same host can receive the dashboard session cookie. [RFC 6265, section 8.5](https://www.rfc-editor.org/rfc/rfc6265.html#section-8.5)
+Use the canonical `/mcp` resource at the configured dashboard origin or a dedicated human MCP origin. Configure a dedicated listener with `--mcp-port` and `--mcp-origin` (or `PATCHBAY_MCP_PORT` and `PATCHBAY_MCP_ORIGIN`). That listener serves the human resource and its protected resource metadata. OAuth authorization, consent, token exchange, and authorization-server metadata stay at the dashboard origin. The resource identifier includes the exact configured origin and path. Private Bot tokens continue to use the dashboard origin. See [ADR 0033](../adr/0033-use-a-dedicated-hosted-mcp-origin.md) and the [development topology](development-topology.md).
 
-For loopback development, use `http://127.0.0.1:<port>` as the dashboard origin when the MCP client chooses `localhost` for its callback, and configure the GitHub OAuth App with the corresponding dashboard callback URL. Use the explicit `--dev-consumer-oauth` flag for the loopback HTTP MCP resource. Real client callback compatibility is tracked in [#81](https://github.com/christianalares/patchbay/issues/81).
+Register HTTP and HTTPS client callbacks on a different hostname from the dashboard. Browsers share cookies across ports on a hostname, so a callback on another port of the same host can receive the dashboard session cookie. [RFC 6265, section 8.5](https://www.rfc-editor.org/rfc/rfc6265.html#section-8.5)
+
+For loopback development, use `http://127.0.0.1:<port>` as the dashboard origin when the MCP client chooses `localhost` for its callback, and configure the GitHub OAuth App with the corresponding dashboard callback URL. Foreground serving uses the explicit `--dev-consumer-oauth` flag for a loopback HTTP MCP resource. Root `pnpm dev` enables that mode for its loopback HTTP origins. Real client callback compatibility is tracked in [#81](https://github.com/christianalares/patchbay/issues/81).
 
 ## Shared Connection credential ownership
 

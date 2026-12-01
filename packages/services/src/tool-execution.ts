@@ -6,6 +6,17 @@ import type { BackupFence } from './backup-fence.js'
 import type { createConsumerCoordinator } from './consumer-coordinator.js'
 import { consumerAttempt } from './schema.js'
 
+export const toolAttemptWindowMs = 60_000
+
+export function assertToolAttemptLimit(attempts: { peer: string }[], authorizationId: string) {
+  if (
+    attempts.length >= 600 ||
+    attempts.filter(({ peer }) => peer === authorizationId).length >= 120
+  ) {
+    throw toolCapacityFailure()
+  }
+}
+
 export function toolCapacityFailure() {
   return Object.assign(
     new OperationError('SERVER_BUSY', 'Tool calls are busy. Retry after one second.'),
@@ -18,7 +29,7 @@ export function serverStoppingFailure() {
 }
 
 export function createToolExecution(
-  db: BetterSQLite3Database,
+  reserve: (id: string, authorizationId: string) => void | Promise<void>,
   coordinator: ReturnType<typeof createConsumerCoordinator>,
   work: BackupFence,
 ) {
@@ -50,7 +61,7 @@ export function createToolExecution(
       let dispatched = false
       const controller = new AbortController()
       const deadline = Date.now() + 60_000
-      await coordinator.run(() => {
+      await coordinator.run(async () => {
         if (stopping) {
           throw serverStoppingFailure()
         }
@@ -63,42 +74,7 @@ export function createToolExecution(
           throw toolCapacityFailure()
         }
 
-        const attempts = db
-          .select()
-          .from(consumerAttempt)
-          .where(
-            and(
-              eq(consumerAttempt.purpose, 'tool-call'),
-              gt(consumerAttempt.attemptedAt, Date.now() - 60_000),
-            ),
-          )
-          .all()
-
-        if (
-          attempts.length >= 600 ||
-          attempts.filter((entry) => entry.peer === authorizationId).length >= 120
-        ) {
-          throw toolCapacityFailure()
-        }
-
-        db.transaction(() => {
-          db.delete(consumerAttempt)
-            .where(
-              and(
-                eq(consumerAttempt.purpose, 'tool-call'),
-                lt(consumerAttempt.attemptedAt, Date.now() - 60_000),
-              ),
-            )
-            .run()
-          db.insert(consumerAttempt)
-            .values({
-              id,
-              purpose: 'tool-call',
-              peer: authorizationId,
-              attemptedAt: Date.now(),
-            })
-            .run()
-        })
+        await reserve(id, authorizationId)
         active.set(id, { authorizationId, controller })
       })
       const signal = AbortSignal.any([controller.signal, callerSignal])
@@ -193,5 +169,41 @@ export function createToolExecution(
         active.delete(id)
       }
     },
+  }
+}
+
+export function sqliteToolAttempts(db: BetterSQLite3Database) {
+  return (id: string, authorizationId: string) => {
+    const attempts = db
+      .select()
+      .from(consumerAttempt)
+      .where(
+        and(
+          eq(consumerAttempt.purpose, 'tool-call'),
+          gt(consumerAttempt.attemptedAt, Date.now() - toolAttemptWindowMs),
+        ),
+      )
+      .all()
+
+    assertToolAttemptLimit(attempts, authorizationId)
+
+    db.transaction(() => {
+      db.delete(consumerAttempt)
+        .where(
+          and(
+            eq(consumerAttempt.purpose, 'tool-call'),
+            lt(consumerAttempt.attemptedAt, Date.now() - toolAttemptWindowMs),
+          ),
+        )
+        .run()
+      db.insert(consumerAttempt)
+        .values({
+          id,
+          purpose: 'tool-call',
+          peer: authorizationId,
+          attemptedAt: Date.now(),
+        })
+        .run()
+    })
   }
 }

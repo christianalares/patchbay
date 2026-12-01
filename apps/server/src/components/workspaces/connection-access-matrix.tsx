@@ -1,10 +1,11 @@
 import { workspaceRoleLabels } from '@patchbay/contracts'
 import { type UseQueryResult, useMutation, useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { useState } from 'react'
+import { useContext, useState } from 'react'
 import { type ConnectionWorkspace, connectionAccessDenied } from '../../lib/connection-workspace'
 import { type MutationInput, mutationOptions } from '../../mutations'
 import { type QueryOutput, queryOptions } from '../../queries'
+import { ConnectionWorkspaceContext } from '../connections/connection-workspace'
 import { QueryError } from '../dashboard/query-state'
 import { accessModeLabels } from '../forms/access-mode-choices'
 import { ConnectionGrantForm } from '../forms/connection-grant-form'
@@ -146,6 +147,7 @@ function ConnectionAccessMatrix({
   save: (id: string, input: SaveInput, onSuccess: () => void) => void
   remove: (id: string, input: RemoveInput, onSuccess: () => void) => void
 }) {
+  const toolClassification = useContext(ConnectionWorkspaceContext)?.toolClassification ?? true
   const [draft, setDraft] = useState<{
     subject: Subject
     tools: MemberMatrix['tools']
@@ -235,10 +237,11 @@ function ConnectionAccessMatrix({
                       {subject.grant?.allowedCount ?? 0}
                       {subject.grant?.reviewRequired && (
                         <p className="text-xs text-muted-foreground">
-                          Review required. Refresh tools, then{' '}
                           {subject.grant.mode === 'selected'
-                            ? 'approve the current tool definitions.'
-                            : 'review the current tool effects.'}
+                            ? 'Review required. Refresh tools, then approve the current tool definitions.'
+                            : toolClassification
+                              ? 'Review required. Refresh tools, then review the current tool effects.'
+                              : 'Read-only classification is out of date. Effect review is unavailable here.'}
                         </p>
                       )}
                     </TableCell>
@@ -276,6 +279,7 @@ function ConnectionAccessMatrix({
             }}
             grant={draft.subject.grant}
             tools={draft.tools}
+            toolClassification={toolClassification}
             pending={pending}
             error={error?.message}
             onSave={(input) => {

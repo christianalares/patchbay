@@ -6,7 +6,10 @@ permissions:
 jobs:
   quality:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
+    env:
+      PATCHBAY_TEST_POSTGRES_BIN: /usr/lib/postgresql/18/bin
+      PATCHBAY_TEST_COMMAND_TIMEOUT_MS: '20000'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -20,3 +23,19 @@ jobs:
           npm install --global pnpm@12.6.0
           pnpm install --frozen-lockfile
       - run: pnpm quality
+      - name: Install PostgreSQL 18 and Chromium
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl --fail --silent --show-error -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          printf '%s\n' 'deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt noble-pgdg main' | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends postgresql-18
+          for executable in initdb pg_ctl psql; do
+            test -x "$PATCHBAY_TEST_POSTGRES_BIN/$executable"
+          done
+          "$PATCHBAY_TEST_POSTGRES_BIN/postgres" --version
+          pnpm exec playwright install --with-deps chromium
+      - name: Verify migrations, identity, MCP, and recovery on disposable PostgreSQL
+        run: pnpm test:focused collaborative-identity.spec.ts postgres-mcp.spec.ts postgres-restore.spec.ts postgres-restore-faults.spec.ts --grep PostgreSQL
+      - name: Verify root development with PostgreSQL and SQLite
+        run: pnpm test:dev

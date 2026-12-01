@@ -19,6 +19,7 @@ import {
 } from './installation-publication.js'
 import { verifyMigrationHistory } from './migrations.js'
 import type { createOwnerService, OwnerAuthority } from './owner.js'
+import type { BackupManifest } from './restore-format.js'
 import { installation } from './schema.js'
 import { prepareStorage } from './storage.js'
 
@@ -428,66 +429,21 @@ export function createBackupService(
           throw backupFailure('BACKUP_TOO_LARGE')
         }
 
-        const length =
-          4 + manifest.length + 32 + captured.publication.length + components.database.length
-        const header = Buffer.alloc(48)
-        header.write('PBYBKUP\0', 0, 'ascii')
-        header.writeUInt16BE(1, 8)
-        header.writeUInt16BE(1, 10)
-        salt.copy(header, 12)
-        nonce.copy(header, 28)
-        header.writeBigUInt64BE(BigInt(length), 40)
-        const manifestLength = Buffer.alloc(4)
-        manifestLength.writeUInt32BE(manifest.length)
-        const cipher = createCipheriv('aes-256-gcm', key, nonce, {
-          authTagLength: 16,
-        })
-        cipher.setAAD(header)
-        const receipt = {
-          exportId: randomUUID(),
-          completed: true,
-          snapshotTime: captured.exportTime,
-          formatVersion: 1,
-          producerVersion: '0.1.0',
-          byteCount: length + 64,
-        }
-        const assert = () => {
-          signal.throwIfAborted()
-          input.assert?.()
-        }
-
-        return {
-          receipt,
+        return encryptBackup({
+          key,
+          salt,
+          nonce,
+          version: 1,
+          manifest,
+          exportTime: captured.exportTime,
+          installationKey: captured.installationKey,
+          publication: captured.publication,
+          payloadLength: components.database.length,
+          payload: () => createReadStream(path, { highWaterMark: 64 * 1024, signal }),
           signal,
           dispose,
-          async *bytes() {
-            try {
-              assert()
-              yield header
-              for (const bytes of [
-                manifestLength,
-                manifest,
-                captured.installationKey,
-                captured.publication,
-              ]) {
-                assert()
-                yield cipher.update(bytes)
-              }
-              for await (const chunk of createReadStream(path, {
-                highWaterMark: 64 * 1024,
-                signal,
-              })) {
-                assert()
-                yield cipher.update(chunk)
-              }
-              assert()
-              yield cipher.final()
-              yield cipher.getAuthTag()
-            } finally {
-              captured.installationKey.fill(0)
-            }
-          },
-        }
+          assert: input.assert,
+        })
       } catch (error) {
         input.secret.fill(0)
         await dispose()
@@ -498,6 +454,77 @@ export function createBackupService(
   }
 
   return service
+}
+
+export function backupComponent(bytes: Buffer) {
+  return { length: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }
+}
+
+export function encryptBackup<Version extends BackupManifest['version']>(input: {
+  key: Buffer
+  salt: Buffer
+  nonce: Buffer
+  version: Version
+  manifest: Buffer
+  exportTime: string
+  installationKey: Buffer
+  publication: Buffer
+  payloadLength: number
+  payload: () => AsyncIterable<Buffer>
+  signal: AbortSignal
+  dispose: () => Promise<void>
+  assert?: (() => void) | undefined
+}) {
+  const { signal, version, manifest, installationKey, publication } = input
+  const length =
+    4 + manifest.length + installationKey.length + publication.length + input.payloadLength
+  const header = Buffer.alloc(48)
+  header.write('PBYBKUP\0', 0, 'ascii')
+  header.writeUInt16BE(version, 8)
+  header.writeUInt16BE(1, 10)
+  input.salt.copy(header, 12)
+  input.nonce.copy(header, 28)
+  header.writeBigUInt64BE(BigInt(length), 40)
+  const prefix = Buffer.alloc(4)
+  prefix.writeUInt32BE(manifest.length)
+  const cipher = createCipheriv('aes-256-gcm', input.key, input.nonce, { authTagLength: 16 })
+  cipher.setAAD(header)
+  const assert = () => {
+    signal.throwIfAborted()
+    input.assert?.()
+  }
+
+  return {
+    receipt: {
+      exportId: randomUUID(),
+      completed: true,
+      snapshotTime: input.exportTime,
+      formatVersion: version,
+      producerVersion: '0.1.0',
+      byteCount: length + 64,
+    },
+    signal,
+    dispose: input.dispose,
+    async *bytes() {
+      try {
+        assert()
+        yield header
+        for (const bytes of [prefix, manifest, installationKey, publication]) {
+          assert()
+          yield cipher.update(bytes)
+        }
+        for await (const chunk of input.payload()) {
+          assert()
+          yield cipher.update(chunk)
+        }
+        assert()
+        yield cipher.final()
+        yield cipher.getAuthTag()
+      } finally {
+        installationKey.fill(0)
+      }
+    },
+  }
 }
 
 export async function exportStoppedInstallation(

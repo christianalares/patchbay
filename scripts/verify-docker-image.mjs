@@ -23,6 +23,8 @@ const receipt = {
   startedAt: new Date().toISOString(),
 }
 const started = performance.now()
+// biome-ignore lint/suspicious/noUndeclaredEnvVars: this driver runs directly outside Turborepo.
+const sqliteSeedImage = process.env.PATCHBAY_DOCKER_SQLITE_BASE_IMAGE
 
 async function command(program, args, timeout = 60_000) {
   return execute(program, args, {
@@ -74,6 +76,17 @@ async function verify() {
     throw new Error('The loaded image does not match the selected target.')
   }
 
+  if (sqliteSeedImage) {
+    const seed = await command('docker', [
+      'image',
+      'inspect',
+      '--format',
+      '{{.Id}}',
+      sqliteSeedImage,
+    ])
+    receipt.sqliteSeedImage = { tag: sqliteSeedImage, id: seed.stdout.trim() }
+  }
+
   const nativeProgram = `
     const { createRequire } = require('node:module');
     const { realpathSync } = require('node:fs');
@@ -116,7 +129,15 @@ async function verify() {
 
   await save('native.log', native.stdout + native.stderr)
 
-  const args = ['--filter', '@patchbay/cli', 'exec', 'playwright', 'test', 'tests/docker.spec.ts']
+  const args = [
+    '--filter',
+    '@patchbay/cli',
+    'exec',
+    'playwright',
+    'test',
+    'tests/docker.spec.ts',
+    'tests/docker-postgres.spec.ts',
+  ]
   receipt.command = ['pnpm', ...args]
   const result = await command('pnpm', args, 360_000)
   await save('compose.log', result.stdout + result.stderr)
@@ -144,6 +165,21 @@ try {
 
   const finalImage = await command('docker', ['image', 'inspect', '--format', '{{.Id}}', image])
   receipt.endImageId = finalImage.stdout.trim()
+  if (sqliteSeedImage && receipt.sqliteSeedImage) {
+    const finalSeed = await command('docker', [
+      'image',
+      'inspect',
+      '--format',
+      '{{.Id}}',
+      sqliteSeedImage,
+    ])
+    receipt.sqliteSeedImage.endId = finalSeed.stdout.trim()
+    if (receipt.sqliteSeedImage.id !== receipt.sqliteSeedImage.endId) {
+      receipt.exit = 1
+      process.exitCode = 1
+    }
+  }
+
   if (
     receipt.endHead !== receipt.sourceHead ||
     receipt.changedInputs.length > 0 ||

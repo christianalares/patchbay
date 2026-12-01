@@ -53,3 +53,18 @@ export function createConsumerCoordinator(work: BackupFence, assertAvailable?: (
     },
   }
 }
+
+export async function dispatchUnderConsumerAuthority(
+  coordinator: ReturnType<typeof createConsumerCoordinator>,
+  check: () => Promise<void>,
+  start: () => Promise<Response>,
+) {
+  const { response } = await coordinator.run(async () => {
+    await check()
+
+    // The coordinator releases as soon as the native request has started.
+    return { response: start() }
+  })
+
+  return response
+}

@@ -21,6 +21,9 @@ export const Route = createFileRoute('/_protected/workspaces/$workspaceId/')({
 
 function Workspace() {
   const { personalId, personalWorkspace, selectedWorkspace } = Route.useRouteContext()
+  const showBots =
+    selectedWorkspace.capabilities.bots &&
+    (selectedWorkspace.kind === 'personal' || selectedWorkspace.role !== 'member')
 
   return (
     <main>
@@ -40,7 +43,7 @@ function Workspace() {
         >
           Connections
         </Link>
-        {(selectedWorkspace.kind === 'personal' || selectedWorkspace.role !== 'member') && (
+        {showBots && (
           <Link to="/workspaces/$workspaceId/bots" params={{ workspaceId: selectedWorkspace.id }}>
             Bots
           </Link>
@@ -72,13 +75,14 @@ function SharedWorkspace({
   const editShortcutPrefixMutation = useMutation(
     mutationOptions.workspaces.editShortcutPrefix(personalId),
   )
+  const canAdminister = workspace.capabilities.administration && workspace.role !== 'member'
 
   return (
     <>
       <Badge className="mt-3" variant="secondary">
         {workspaceRoleLabels[workspace.role]}
       </Badge>
-      {workspace.role !== 'member' && (
+      {canAdminister && (
         <Card className="mt-6">
           <CardHeader>
             <CardTitle>Workspace settings</CardTitle>
@@ -159,9 +163,7 @@ function SharedWorkspace({
           </CardContent>
         </Card>
       )}
-      {workspace.role !== 'member' && (
-        <WorkspaceMembers scope={{ personalId, workspaceId: workspace.id }} />
-      )}
+      {canAdminister && <WorkspaceMembers scope={{ personalId, workspaceId: workspace.id }} />}
     </>
   )
 }

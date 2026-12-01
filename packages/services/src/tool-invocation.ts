@@ -16,6 +16,7 @@ export async function invokeRemoteTool(
   discoveryDeadline: number,
   assertPrepared: () => void,
   handoff: (start: () => Promise<Response>) => Promise<Response>,
+  handshake?: (start: () => Promise<Response>) => Promise<Response>,
 ) {
   const preparation = new AbortController()
   const preparationTimeout = () => {
@@ -41,13 +42,15 @@ export async function invokeRemoteTool(
   const expectedArguments = JSON.stringify(args)
   let used = false
   let dispatched = false
+  const startHandshake = (start: () => Promise<Response>) =>
+    handshake ? handshake(start) : start()
   const boundedFetch = createTargetFetch(
     settings,
     AbortSignal.any([signal, preparation.signal]),
     assertBeforeNative,
     (start, init) => {
       if (init?.method !== 'POST' && !used) {
-        return start()
+        return startHandshake(start)
       }
 
       if (typeof init?.body !== 'string') {
@@ -82,7 +85,7 @@ export async function invokeRemoteTool(
         throw new OperationError('UPSTREAM_INVALID_RESULT', 'Unsupported upstream continuation.')
       }
 
-      return start()
+      return startHandshake(start)
     },
   )
   const { client, transport } = createUpstreamClient(settings, secret, async (...fetchArgs) => {

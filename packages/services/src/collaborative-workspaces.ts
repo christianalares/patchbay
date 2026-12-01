@@ -47,14 +47,16 @@ export function findPersonalWorkspace(db: BetterSQLite3Database, userId: string)
     .where(eq(workspace.personalOwnerId, userId))
     .get()
 
-  return (
-    personal && {
-      ...personal,
-      kind: 'personal' as const,
-      name: personalWorkspaceName,
-      shortcutPrefix: personalShortcutPrefix,
-    }
-  )
+  return personal && personalWorkspaceSummary(personal.id)
+}
+
+export function personalWorkspaceSummary(id: string) {
+  return {
+    id,
+    kind: 'personal' as const,
+    name: personalWorkspaceName,
+    shortcutPrefix: personalShortcutPrefix,
+  }
 }
 
 function sharedWorkspaces(db: BetterSQLite3Database, userId: string) {
@@ -126,14 +128,18 @@ export function requireWorkspaceAccess(
 
   const { summary, memberId } = requireSharedWorkspace(db, id, userId)
 
-  if (access === 'manage' && summary.role !== 'owner' && summary.role !== 'admin') {
+  assertWorkspaceRole(summary.role, access)
+
+  return memberId
+}
+
+export function assertWorkspaceRole(role: string, access: 'read' | 'manage') {
+  if (access === 'manage' && role !== 'owner' && role !== 'admin') {
     throw new OperationError(
       'FORBIDDEN',
       "Only Workspace Owners and Admins can manage this Workspace's resources.",
     )
   }
-
-  return memberId
 }
 
 export function createCollaborativeWorkspaces(
@@ -416,6 +422,6 @@ function workspaceName(input: unknown) {
   return parsed.data.name
 }
 
-function workspaceUnavailable() {
+export function workspaceUnavailable() {
   return new OperationError('WORKSPACE_UNAVAILABLE', 'Workspace not found.')
 }

@@ -8,14 +8,18 @@ import {
   workspaceInvitationIdSchema,
   workspaceInvitationPath,
 } from '@patchbay/contracts'
-import type { CollaborativeAuthentication } from '@patchbay/services'
+import {
+  type CollaborativeAuthentication,
+  type PostgresAuthentication,
+  storageCapabilityUnavailable,
+} from '@patchbay/services'
 import { OperationError, tryCatch } from '@patchbay/utils'
 import { Hono } from 'hono'
 import { serialize } from 'hono/utils/cookie'
 import { assertCollaborativeMutation } from './collaborative-request.js'
 
 export function createCollaborativeAdapter(
-  identity: CollaborativeAuthentication,
+  identity: CollaborativeAuthentication | PostgresAuthentication,
   configuredOrigin: string,
 ) {
   const origin = new URL(configuredOrigin)
@@ -28,6 +32,14 @@ export function createCollaborativeAdapter(
     path: '/',
   } as const
   const app = new Hono<{ Bindings: HttpBindings }>()
+
+  function requireFullIdentity() {
+    if (!('invitations' in identity)) {
+      throw storageCapabilityUnavailable()
+    }
+
+    return identity
+  }
 
   function assertMutation(headers: Headers) {
     assertCollaborativeMutation(headers, origin.origin)
@@ -111,7 +123,7 @@ export function createCollaborativeAdapter(
   })
   app.post('/api/identity/invitation', async (c) => {
     const input = await mutationInput(c.req.raw)
-    const response = await identity.invitations.startSignIn(input, c.req.raw.headers)
+    const response = await requireFullIdentity().invitations.startSignIn(input, c.req.raw.headers)
 
     return authorization(response)
   })
@@ -205,13 +217,16 @@ export function createCollaborativeAdapter(
     return c.json(workspace)
   })
   app.get('/api/workspaces/:workspaceId/members', async (c) => {
-    const members = await identity.workspaces.members(c.req.param('workspaceId'), c.req.raw.headers)
+    const members = await requireFullIdentity().workspaces.members(
+      c.req.param('workspaceId'),
+      c.req.raw.headers,
+    )
 
     return c.json(members)
   })
   app.delete('/api/workspaces/:workspaceId/members/:memberId', async (c) => {
     assertMutation(c.req.raw.headers)
-    const removed = await identity.workspaces.removeMember(
+    const removed = await requireFullIdentity().workspaces.removeMember(
       {
         id: c.req.param('workspaceId'),
         memberId: c.req.param('memberId'),
@@ -223,7 +238,7 @@ export function createCollaborativeAdapter(
   })
   app.patch('/api/workspaces/:workspaceId', async (c) => {
     const input = await mutationInput(c.req.raw)
-    const workspace = await identity.workspaces.rename(
+    const workspace = await requireFullIdentity().workspaces.rename(
       c.req.param('workspaceId'),
       input,
       c.req.raw.headers,

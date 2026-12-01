@@ -13,12 +13,19 @@ import {
   retainedConnectionShortcutNameConflict,
 } from './connection-shortcut-name.js'
 import { acquireInstallationLock } from './installation-lock.js'
+import type { PostgresDatabase } from './postgres-database.js'
+import { commitPostgresRestore } from './postgres-restore.js'
+import { postgresSnapshotName } from './postgres-snapshot.js'
 import {
   assertRestoreVersion,
+  type BackupManifest,
+  maxPostgresSnapshotBytes,
   maxRestoreReportBytes,
+  postgresRestoreManifestSchema,
   restoreFailure,
   restoreJson,
   restoreManifestSchema,
+  unsupportedSqliteCutover,
 } from './restore-format.js'
 
 function destinationExists() {
@@ -77,12 +84,18 @@ async function sync(path: string) {
   }
 }
 async function validateChild(
-  stage: string,
-  manifest: unknown,
-  origin: string,
-  password: string | undefined,
+  input: {
+    stage: string
+    manifest: BackupManifest
+    origin: string
+    password?: string
+    fromSqlite?: boolean
+  },
   signal: AbortSignal,
 ) {
+  const { stage, fromSqlite = false } = input
+  const env: NodeJS.ProcessEnv = { ...process.env, TMPDIR: stage, SQLITE_TMPDIR: stage }
+  delete env.PATCHBAY_DATABASE_URL
   const child = fork(fileURLToPath(new URL('./restore-validation.js', import.meta.url)), [], {
     stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
     serialization: 'advanced',
@@ -90,7 +103,7 @@ async function validateChild(
       ...process.execArgv.filter((value) => !value.startsWith('--max-old-space-size')),
       '--max-old-space-size=256',
     ],
-    env: { ...process.env, TMPDIR: stage, SQLITE_TMPDIR: stage },
+    env,
   })
   const closed = once(child, 'close')
   const abort = () => child.kill('SIGKILL')
@@ -101,7 +114,7 @@ async function validateChild(
   })
   try {
     signal.throwIfAborted()
-    child.send({ stage, manifest, origin, password })
+    child.send({ ...input, fromSqlite })
     await closed
     signal.throwIfAborted()
 
@@ -127,6 +140,10 @@ async function validateChild(
         throw retainedConnectionShortcutNameConflict()
       }
 
+      if (code === 'SQLITE_SOURCE_UNSUPPORTED') {
+        throw unsupportedSqliteCutover()
+      }
+
       throw restoreFailure(code === 'BACKUP_INCOMPATIBLE' ? code : undefined)
     }
 
@@ -145,6 +162,8 @@ export async function restoreInstallation(options: {
   password?: string
   secret: Buffer
   signal: AbortSignal
+  postgres?: string
+  fromSqlite?: boolean
 }) {
   const { secret } = options
   const signal = AbortSignal.any([options.signal, AbortSignal.timeout(180_000)])
@@ -154,6 +173,8 @@ export async function restoreInstallation(options: {
   let stage: string | undefined
   let release: (() => void) | undefined
   let published = false
+  let postgresCommitAttempted = false
+  let postgres: PostgresDatabase | undefined
   let derived: Buffer | undefined
   let result: typeof restoreReportSchema._output | undefined
   let failure: OperationError | undefined
@@ -191,13 +212,21 @@ export async function restoreInstallation(options: {
       throw restoreFailure()
     }
 
-    if (header.readUInt16BE(8) !== 1 || header.readUInt16BE(10) !== 1) {
-      throw restoreFailure('BACKUP_UNSUPPORTED')
+    const version = header.readUInt16BE(8)
+    const sqliteArchive = version === 1 && Boolean(options.postgres) === Boolean(options.fromSqlite)
+    const postgresArchive = version === 2 && options.postgres && !options.fromSqlite
+
+    if (header.readUInt16BE(10) !== 1 || !(sqliteArchive || postgresArchive)) {
+      throw new OperationError(
+        'BACKUP_UNSUPPORTED',
+        'Version 1 restores to SQLite without PATCHBAY_DATABASE_URL. To migrate a supported SQLite backup, set PATCHBAY_DATABASE_URL and use --from-sqlite. PostgreSQL version 2 requires PATCHBAY_DATABASE_URL without --from-sqlite.',
+      )
     }
 
     const length = header.readBigUInt64BE(40)
 
-    if (length + 64n !== BigInt(info.size) || length > BigInt(maxBackupBytes - 64) || length < 4n) {
+    const maxPayload = version === 2 ? maxPostgresSnapshotBytes + 128 * 1024 : maxBackupBytes
+    if (length + 64n !== BigInt(info.size) || length > BigInt(maxPayload - 64) || length < 4n) {
       throw restoreFailure()
     }
 
@@ -244,7 +273,7 @@ export async function restoreInstallation(options: {
     derived = undefined
     signal.throwIfAborted()
     const payload = await open(plaintext, 'r')
-    let manifest: typeof restoreManifestSchema._output
+    let manifest: BackupManifest
     try {
       const prefix = Buffer.alloc(4)
       await payload.read(prefix, 0, 4, 0)
@@ -257,14 +286,19 @@ export async function restoreInstallation(options: {
       const json = Buffer.alloc(manifestLength)
       await payload.read(json, 0, manifestLength, 4)
       const manifestValue = restoreJson(json, 16)
-      assertRestoreVersion(manifestValue)
-      manifest = restoreManifestSchema.parse(manifestValue)
+      if (version === 1) {
+        assertRestoreVersion(manifestValue)
+        manifest = restoreManifestSchema.parse(manifestValue)
+      } else {
+        manifest = postgresRestoreManifestSchema.parse(manifestValue)
+      }
 
       if (
         backupOrigin(manifest.canonicalOrigin) !== manifest.canonicalOrigin ||
         manifest.components.key.length !== 32 ||
+        manifest.components.publication.length < 1 ||
         manifest.components.publication.length > 4096 ||
-        manifest.components.database.length < 512
+        (manifest.version === 1 && manifest.components.database.length < 512)
       ) {
         throw restoreFailure()
       }
@@ -273,7 +307,7 @@ export async function restoreInstallation(options: {
       for (const [component, name] of [
         ['key', 'installation.key'],
         ['publication', 'installation-state.json'],
-        ['database', 'patchbay.sqlite'],
+        ['database', manifest.version === 1 ? 'patchbay.sqlite' : postgresSnapshotName],
       ] as const) {
         const declaration = manifest.components[component]
 
@@ -311,34 +345,77 @@ export async function restoreInstallation(options: {
     } finally {
       await payload.close()
     }
-    await validateChild(stage, manifest, origin, options.password, signal)
-    const reportFile = await open(join(stage, 'restore-report.json'), 'r')
     let report: typeof restoreReportSchema._output
-    try {
-      const reportStat = await reportFile.stat()
-
-      if (reportStat.size > maxRestoreReportBytes + 1) {
-        throw restoreFailure()
+    if (options.postgres) {
+      if (options.password !== undefined) {
+        throw new OperationError(
+          'INPUT_INVALID',
+          'PostgreSQL collaborative restore uses fresh local Operator setup. Omit Owner password input.',
+        )
       }
 
-      const reportBytes = await reportFile.readFile()
-      report = restoreReportSchema.parse(restoreJson(reportBytes))
-    } finally {
-      await reportFile.close()
+      if (manifest.version === 1) {
+        await validateChild({ stage, manifest, origin, fromSqlite: true }, signal)
+        for (const suffix of ['', '-wal', '-shm', '-journal']) {
+          await rm(join(stage, `patchbay.sqlite${suffix}`), { force: true })
+        }
+      }
+      const staging = stage
+      const restored = await commitPostgresRestore({
+        stage,
+        plaintext,
+        manifest,
+        connectionString: options.postgres,
+        origin,
+        signal,
+        async beforeCommit() {
+          await sync(staging)
+          // Persist the recovery-stage name before the remote COMMIT can execute.
+          await sync(destination.parentPath)
+          await absent(destination.path)
+          signal.throwIfAborted()
+          postgresCommitAttempted = true
+        },
+      })
+      postgres = restored.database
+      report = restored.report
+    } else {
+      await validateChild(
+        {
+          stage,
+          manifest,
+          origin,
+          ...(options.password === undefined ? {} : { password: options.password }),
+        },
+        signal,
+      )
+      const reportFile = await open(join(stage, 'restore-report.json'), 'r')
+      try {
+        const reportStat = await reportFile.stat()
+
+        if (reportStat.size > maxRestoreReportBytes + 1) {
+          throw restoreFailure()
+        }
+
+        const reportBytes = await reportFile.readFile()
+        report = restoreReportSchema.parse(restoreJson(reportBytes))
+      } finally {
+        await reportFile.close()
+      }
+      await rm(plaintext)
+      for (const suffix of ['-wal', '-shm', '-journal']) {
+        await rm(join(stage, `patchbay.sqlite${suffix}`), { force: true })
+      }
+      for (const name of [
+        'patchbay.sqlite',
+        'installation.key',
+        'installation-state.json',
+        'restore-report.json',
+      ]) {
+        await sync(join(stage, name))
+      }
+      await sync(stage)
     }
-    await rm(plaintext)
-    for (const suffix of ['-wal', '-shm', '-journal']) {
-      await rm(join(stage, `patchbay.sqlite${suffix}`), { force: true })
-    }
-    for (const name of [
-      'patchbay.sqlite',
-      'installation.key',
-      'installation-state.json',
-      'restore-report.json',
-    ]) {
-      await sync(join(stage, name))
-    }
-    await sync(stage)
     const parent = await lstat(destination.parentPath)
 
     if (
@@ -351,6 +428,7 @@ export async function restoreInstallation(options: {
     }
 
     await absent(destination.path)
+    postgres?.ownershipLost.throwIfAborted()
     signal.throwIfAborted()
     await rename(stage, destination.path)
     published = true
@@ -374,10 +452,13 @@ export async function restoreInstallation(options: {
       throw restoreFailure()
     }
 
+    postgres?.ownershipLost.throwIfAborted()
     signal.throwIfAborted()
     result = report
   } catch (error) {
-    if (published) {
+    if (postgresCommitAttempted && stage) {
+      failure = unconfirmedPostgresRestore(stage, destination.path)
+    } else if (published) {
       failure = new OperationError(
         'RESTORE_PUBLICATION_UNCONFIRMED',
         'The complete restored directory may already be published. Preserve it and inspect with a normal locked start, status and new Owner login. Retry refuses existing destinations; do not overwrite or run both installations.',
@@ -394,16 +475,20 @@ export async function restoreInstallation(options: {
   } finally {
     derived?.fill(0)
     const [inputError] = await tryCatch(() => input.close())
+    const [databaseError] = await tryCatch(() => postgres?.close())
     const [lockError] = await tryCatch(() => release?.())
-    if (inputError || lockError) {
-      failure = published
-        ? new OperationError(
-            'RESTORE_PUBLICATION_UNCONFIRMED',
-            'A complete restored directory may already be published. Preserve it and inspect with a normal locked start and new Owner login before choosing another absent destination.',
-          )
-        : (failure ?? restoreFailure())
+    if (inputError || lockError || databaseError) {
+      failure =
+        postgresCommitAttempted && stage
+          ? unconfirmedPostgresRestore(stage, destination.path)
+          : published
+            ? new OperationError(
+                'RESTORE_PUBLICATION_UNCONFIRMED',
+                'A complete restored directory may already be published. Preserve it and inspect with a normal locked start and new Owner login before choosing another absent destination.',
+              )
+            : (failure ?? restoreFailure())
     }
-    if (stage && !published) {
+    if (stage && !published && !postgresCommitAttempted) {
       const cleanupPath = stage
       const [cleanupError] = await tryCatch(() => {
         return rm(cleanupPath, { recursive: true, force: true })
@@ -426,4 +511,11 @@ export async function restoreInstallation(options: {
   }
 
   return result
+}
+
+function unconfirmedPostgresRestore(stage: string, destination: string) {
+  return new OperationError(
+    'RESTORE_PUBLICATION_UNCONFIRMED',
+    `The PostgreSQL restore may have committed. Preserve the selected database and both paths: ${JSON.stringify(destination)} and ${JSON.stringify(stage)}. Keep both copies stopped. Inspect the final directory and matching database under ordinary installation ownership, or follow the documented staged recovery procedure. Any fresh retry needs another empty database and absent directory.`,
+  )
 }

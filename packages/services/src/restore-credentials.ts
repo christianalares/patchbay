@@ -260,6 +260,74 @@ function restoreConnectionRow(value: unknown) {
   }
 }
 
+export function validateRestoredConsumerRecord(
+  input: unknown,
+  key: Buffer,
+  installationId: string,
+  personalEpoch?: string,
+) {
+  const saved = restoredConsumerRecordSchema.parse(input)
+  const parts = /^((?:user:)?(https?:\/\/[^/]+\/oauth):([a-f0-9]{64})):([A-Za-z]+)$/.exec(
+    saved.model,
+  )
+  const namespace = parts?.[1]
+  const issuer = parts?.[2]
+  const epoch = parts?.[3]
+  const model = parts?.[4]
+
+  if (
+    !namespace ||
+    !issuer ||
+    !epoch ||
+    !model ||
+    (personalEpoch !== undefined && (epoch !== personalEpoch || !namespace.startsWith('user:')))
+  ) {
+    throw restoreFailure('BACKUP_INCOMPATIBLE')
+  }
+
+  const encryptionKey = Buffer.from(
+    hkdfSync('sha256', key, installationId, `patchbay-consumer-v1:${epoch}:encryption`, 32),
+  )
+  let bytes: Buffer | undefined
+  let payload: ReturnType<typeof protocolPayload>
+  try {
+    bytes = plaintext(
+      saved.payload,
+      encryptionKey,
+      ['patchbay-consumer-v1', installationId, epoch, `model:${saved.model}`, saved.id],
+      'base64url',
+    )
+    payload = protocolPayload(model, restoreJson(bytes), namespace.startsWith('user:'))
+  } finally {
+    encryptionKey.fill(0)
+    bytes?.fill(0)
+  }
+
+  const secrets = consumerSecrets(key, installationId, epoch)
+
+  if (
+    typeof payload.grantId === 'string'
+      ? saved.grantId !== secrets.index(`grant:${namespace}`, payload.grantId)
+      : personalEpoch !== undefined && saved.grantId !== null
+  ) {
+    throw restoreFailure()
+  }
+
+  if (
+    typeof payload.uid === 'string'
+      ? saved.uid !== secrets.index(`uid:${saved.model}`, payload.uid)
+      : personalEpoch !== undefined && saved.uid !== null
+  ) {
+    throw restoreFailure()
+  }
+
+  const id = model === 'Keys' ? issuer : model === 'Client' ? payload.client_id : payload.jti
+
+  if (typeof id === 'string' && saved.id !== secrets.index(`model:${saved.model}`, id)) {
+    throw restoreFailure()
+  }
+}
+
 export function validateRestoreCredentials(
   db: BetterSQLite3Database,
   key: Buffer,
@@ -539,52 +607,7 @@ export function validateRestoreCredentials(
       ...db.select().from(consumerRecord).all(),
       ...archived('consumer_record'),
     ]) {
-      const saved = restoredConsumerRecordSchema.parse(input)
-      const parts = /^((?:user:)?(https?:\/\/[^/]+\/oauth):([a-f0-9]{64})):([A-Za-z]+)$/.exec(
-        saved.model,
-      )
-      const namespace = parts?.[1]
-      const issuer = parts?.[2]
-      const epoch = parts?.[3]
-      const model = parts?.[4]
-
-      if (!namespace || !issuer || !epoch || !model) {
-        throw restoreFailure('BACKUP_INCOMPATIBLE')
-      }
-
-      const encryptionKey = Buffer.from(
-        hkdfSync('sha256', key, installationId, `patchbay-consumer-v1:${epoch}:encryption`, 32),
-      )
-      const bytes = plaintext(
-        saved.payload,
-        encryptionKey,
-        ['patchbay-consumer-v1', installationId, epoch, `model:${saved.model}`, saved.id],
-        'base64url',
-      )
-      encryptionKey.fill(0)
-      const payload = protocolPayload(model, restoreJson(bytes), namespace.startsWith('user:'))
-      bytes.fill(0)
-      const secrets = consumerSecrets(key, installationId, epoch)
-
-      if (
-        typeof payload.grantId === 'string' &&
-        saved.grantId !== secrets.index(`grant:${namespace}`, payload.grantId)
-      ) {
-        throw restoreFailure()
-      }
-
-      if (
-        typeof payload.uid === 'string' &&
-        saved.uid !== secrets.index(`uid:${saved.model}`, payload.uid)
-      ) {
-        throw restoreFailure()
-      }
-
-      const id = model === 'Keys' ? issuer : model === 'Client' ? payload.client_id : payload.jti
-
-      if (typeof id === 'string' && saved.id !== secrets.index(`model:${saved.model}`, id)) {
-        throw restoreFailure()
-      }
+      validateRestoredConsumerRecord(input, key, installationId)
     }
     for (const input of archived('owner-password')) {
       const saved = restoredAccountSchema.parse(input)

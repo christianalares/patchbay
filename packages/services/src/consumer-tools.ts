@@ -1,4 +1,4 @@
-import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import {
   activityClientMetadataSchema,
   builtInPatchbayConnection,
@@ -47,11 +47,12 @@ import {
 import { accessGroupGrant, connection, connectionTool, toolCallOutcome } from './schema.js'
 import { workspaceConnectionIsPaused } from './shared-connection-credentials.js'
 import { invokeSlackTool } from './slack-session.js'
-import { createToolExecution } from './tool-execution.js'
+import { createToolExecution, sqliteToolAttempts } from './tool-execution.js'
 import { invokeRemoteTool } from './tool-invocation.js'
 import { installToolObservation } from './tool-observations.js'
 import { effectiveClassification, effectiveToolPolicy, savedToolPolicy } from './tool-policy.js'
 import { prepareOpenapi, validateToolValue } from './tool-preparation.js'
+import { toolSearchPage } from './tool-search-page.js'
 import {
   type createUserClientAuthorizations,
   userClientSelectsWorkspace,
@@ -75,7 +76,7 @@ export type ConsumerToolAuthority =
 const openapiResponsesSchema = z.object({
   responses: z.array(z.object({ status: z.string(), media: z.string(), schema: z.json() })),
 })
-const definitionSchema = z.looseObject({
+export const definitionSchema = z.looseObject({
   name: z.string(),
   title: z.string().optional(),
   description: z.string().optional(),
@@ -88,7 +89,7 @@ export function toolUnavailable() {
     'This tool is unavailable under current access. Search the permitted tools again.',
   )
 }
-function invalid() {
+export function invalidToolInput() {
   return new OperationError(
     'INPUT_INVALID',
     'Supply only the documented tool arguments with valid identifiers and JSON values.',
@@ -105,7 +106,7 @@ export function createConsumerToolService(
   work: BackupFence,
   slackDevelopment = false,
 ) {
-  const execution = createToolExecution(db, consumer.coordinator, work)
+  const execution = createToolExecution(sqliteToolAttempts(db), consumer.coordinator, work)
   const secrets = connectionSecretStore(key, installationId)
   const shortcuts = createConnectionShortcuts(db, key, installationId)
   function authority(context: ConsumerToolAuthority) {
@@ -445,7 +446,7 @@ export function createConsumerToolService(
         current.oauthRefreshPending ||
         (saved.adapter === 'openapi' && current.revision !== saved.revision)
       ) {
-        throw changed()
+        throw toolDefinitionChanged()
       }
 
       discoverySignal.throwIfAborted()
@@ -544,7 +545,7 @@ export function createConsumerToolService(
       const parsed = searchSchema.safeParse(input)
 
       if (!parsed.success) {
-        throw invalid()
+        throw invalidToolInput()
       }
 
       const args = parsed.data
@@ -732,60 +733,16 @@ export function createConsumerToolService(
         }),
         items,
       ])
-      const revision = createHash('sha256').update(binding).digest('hex')
-      const cursorKey = createHmac('sha256', key)
-        .update(`patchbay-search-v1:${installationId}`)
-        .digest()
-      const sign = (payload: string) => {
-        return createHmac('sha256', cursorKey).update(payload).digest('base64url')
-      }
-      let offset = 0
-      if (args.cursor) {
-        try {
-          const [payload, signature] = args.cursor.split('.')
-
-          if (
-            !payload ||
-            !signature ||
-            Buffer.byteLength(signature) !== 43 ||
-            !timingSafeEqual(Buffer.from(signature), Buffer.from(sign(payload)))
-          ) {
-            throw invalid()
-          }
-
-          const cursor = z
-            .strictObject({
-              revision: z.string(),
-              offset: z.number().int().positive(),
-            })
-            .parse(JSON.parse(Buffer.from(payload, 'base64url').toString()))
-
-          if (cursor.revision !== revision || cursor.offset >= items.length) {
-            throw invalid()
-          }
-
-          offset = cursor.offset
-        } catch {
-          throw new OperationError(
-            'SEARCH_CHANGED',
-            'Search changed or the cursor is unavailable. Restart the search.',
-          )
-        }
-      }
-      const next = offset + args.limit
-      const payload = Buffer.from(JSON.stringify({ revision, offset: next })).toString('base64url')
+      const page = toolSearchPage(items, args, binding, key, installationId)
       authority(context)
 
-      return {
-        items: items.slice(offset, next),
-        ...(next < items.length ? { nextCursor: `${payload}.${sign(payload)}` } : {}),
-      }
+      return page
     },
     async describe(context: ConsumerToolAuthority, input: unknown, signal: AbortSignal) {
       const parsed = targetSchema.safeParse(input)
 
       if (!parsed.success) {
-        throw invalid()
+        throw invalidToolInput()
       }
 
       const { connectionId, toolId } = parsed.data
@@ -846,7 +803,7 @@ export function createConsumerToolService(
       const parsed = callSchema.safeParse(input)
 
       if (!parsed.success) {
-        throw invalid()
+        throw invalidToolInput()
       }
 
       const args = parsed.data
@@ -863,7 +820,7 @@ export function createConsumerToolService(
           }
 
           if (tool.definitionFingerprint !== args.definitionFingerprint) {
-            throw changed()
+            throw toolDefinitionChanged()
           }
 
           const scope = shortcutCatalogScope(context, authorization)
@@ -872,7 +829,7 @@ export function createConsumerToolService(
             const input = shortcutGetInput.safeParse(args.arguments)
 
             if (!input.success) {
-              throw invalid()
+              throw invalidToolInput()
             }
 
             const bundle = shortcuts.get(scope, input.data)
@@ -894,7 +851,7 @@ export function createConsumerToolService(
           const input = shortcutListInput.safeParse(args.arguments)
 
           if (!input.success) {
-            throw invalid()
+            throw invalidToolInput()
           }
 
           const page = shortcuts.list(
@@ -920,7 +877,7 @@ export function createConsumerToolService(
       const { tool, policyRevision } = permitted(context, args.connectionId, args.toolId)
 
       if (tool?.fingerprint !== args.definitionFingerprint) {
-        throw changed()
+        throw toolDefinitionChanged()
       }
 
       const definition = definitionSchema.parse(JSON.parse(tool.definition ?? 'null'))
@@ -947,7 +904,7 @@ export function createConsumerToolService(
           currentRoute.credentialRevision !== route.credentialRevision ||
           currentRoute.credentialStatus !== 'ready'
         ) {
-          throw changed()
+          throw toolDefinitionChanged()
         }
       }
       const [error, result] = await tryCatch(() => {
@@ -955,7 +912,14 @@ export function createConsumerToolService(
           prepared.saved.adapter === 'openapi'
             ? invokeOpenapiTool
             : prepared.saved.adapter === 'slack-browser'
-              ? (...input: Parameters<typeof invokeRemoteTool>) => {
+              ? (
+                  ...input: Required<Parameters<typeof invokeRemoteTool>> extends [
+                    ...infer Input,
+                    unknown,
+                  ]
+                    ? Input
+                    : never
+                ) => {
                   return invokeSlackTool(...input, slackDevelopment)
                 }
               : invokeRemoteTool
@@ -979,7 +943,7 @@ export function createConsumerToolService(
               current.saved.oauthRefreshPending ||
               current.saved.credentialGeneration !== prepared.saved.credentialGeneration
             ) {
-              throw changed()
+              throw toolDefinitionChanged()
             }
 
             assertLive()
@@ -1000,7 +964,7 @@ export function createConsumerToolService(
                   current.tool.classificationRevision !== tool.classificationRevision ||
                   current.policyRevision !== policyRevision
                 ) {
-                  throw changed()
+                  throw toolDefinitionChanged()
                 }
 
                 work.assertAdmission()
@@ -1174,7 +1138,7 @@ export function createConsumerToolService(
     },
   }
 }
-function changed() {
+export function toolDefinitionChanged() {
   return new OperationError(
     'TOOL_DEFINITION_CHANGED',
     "This tool's definition changed. Describe it again before making a new call.",

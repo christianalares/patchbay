@@ -6,8 +6,11 @@ import { parseArgs } from 'node:util'
 import {
   backupSecretBytes,
   exportStoppedInstallation,
+  exportStoppedPostgres,
   maxBackupBytes,
+  readStorageConfiguration,
   restoreInstallation,
+  reviewStoppedPostgresWorkspace,
   reviewStoppedWorkspace,
 } from '@patchbay/services'
 import { OperationError, tryCatch } from '@patchbay/utils'
@@ -148,7 +151,12 @@ function unconfirmedPublication() {
   )
 }
 
-async function receive(output: string, bytes: AsyncIterable<Uint8Array>, signal: AbortSignal) {
+async function receive(
+  output: string,
+  bytes: AsyncIterable<Uint8Array>,
+  signal: AbortSignal,
+  formatVersion = 1,
+) {
   const { path, parentPath, parent } = await checkOutput(output)
   signal.throwIfAborted()
   const temporary = join(parentPath, `.patchbay-backup-${randomUUID()}`)
@@ -177,7 +185,7 @@ async function receive(output: string, bytes: AsyncIterable<Uint8Array>, signal:
     if (
       header.length !== 48 ||
       !header.subarray(0, 8).equals(Buffer.from('PBYBKUP\0')) ||
-      header.readUInt16BE(8) !== 1 ||
+      header.readUInt16BE(8) !== formatVersion ||
       header.readUInt16BE(10) !== 1 ||
       header.readBigUInt64BE(40) + 64n !== BigInt(total)
     ) {
@@ -252,6 +260,7 @@ export async function backupCommand(args: string[]) {
       acknowledge: { type: 'string' },
       output: { type: 'string' },
       input: { type: 'string' },
+      'from-sqlite': { type: 'boolean' },
       yes: { type: 'boolean' },
       'input-stdin': { type: 'boolean' },
       origin: { type: 'string' },
@@ -267,6 +276,19 @@ export async function backupCommand(args: string[]) {
     },
   })
 
+  const storage = values['data-dir'] === undefined ? null : readStorageConfiguration(process.env)
+  const postgres = storage?.kind === 'postgresql' ? storage.connectionString : undefined
+
+  if (
+    values['from-sqlite'] &&
+    (operation !== 'restore' || !postgres || values['password-stdin'] || values['password-file'])
+  ) {
+    throw new OperationError(
+      'INPUT_INVALID',
+      'Use --from-sqlite only with backup restore and PATCHBAY_DATABASE_URL for a dedicated empty PostgreSQL destination. The collaborative source uses fresh Operator setup.',
+    )
+  }
+
   if (operation === 'review-workspace') {
     const { 'data-dir': dataDir, workspace, acknowledge, json, ...other } = values
 
@@ -277,10 +299,10 @@ export async function backupCommand(args: string[]) {
       )
     }
 
-    const receipt = await reviewStoppedWorkspace(dataDir, {
-      workspaceId: workspace,
-      acknowledgment: acknowledge,
-    })
+    const input = { workspaceId: workspace, acknowledgment: acknowledge }
+    const receipt = postgres
+      ? await reviewStoppedPostgresWorkspace(dataDir, postgres, input)
+      : await reviewStoppedWorkspace(dataDir, input)
     process.stdout.write(`${JSON.stringify(receipt, null, json ? undefined : 2)}\n`)
 
     return
@@ -384,6 +406,8 @@ export async function backupCommand(args: string[]) {
           dataDir,
           origin,
           ...(password === undefined ? {} : { password }),
+          ...(postgres === undefined ? {} : { postgres }),
+          ...(values['from-sqlite'] ? { fromSqlite: true } : {}),
           secret,
           signal: controller.signal,
         })
@@ -482,17 +506,20 @@ export async function backupCommand(args: string[]) {
   const timer = setTimeout(abort, 180_000)
   try {
     if (local) {
-      const artifact = await exportStoppedInstallation(
-        values['data-dir'] ?? '',
-        secret,
-        controller.signal,
-        values.origin,
-      )
+      const dataDir = values['data-dir'] ?? ''
+      const artifact = postgres
+        ? await exportStoppedPostgres(dataDir, postgres, secret, controller.signal, values.origin)
+        : await exportStoppedInstallation(dataDir, secret, controller.signal, values.origin)
       try {
-        await receive(values.output, artifact.bytes(), controller.signal)
+        await receive(
+          values.output,
+          artifact.bytes(),
+          artifact.signal,
+          artifact.receipt.formatVersion,
+        )
         await artifact.dispose()
 
-        if (controller.signal.aborted) {
+        if (artifact.signal.aborted) {
           throw unconfirmedPublication()
         }
 

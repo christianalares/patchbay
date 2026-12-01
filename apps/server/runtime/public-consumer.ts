@@ -11,7 +11,7 @@ import { createConsumerAdapter } from './consumer-adapter.js'
 import { isConsumerIssuerMetadata } from './consumer-resource.js'
 import { createOwnerAdapter } from './owner-adapter.js'
 
-export function createPublicConsumer(
+export async function createPublicConsumer(
   installation: Installation,
   config: Awaited<ReturnType<typeof readConfiguration>>,
 ) {
@@ -28,7 +28,8 @@ export function createPublicConsumer(
   }
   const ownerAuth = createOwnerAdapter(installation, ingress.origin)
   const service = installation.consumer.protocol(`${ingress.origin}/oauth`, ingress.accessGroupId)
-  const consumer = createConsumerAdapter(installation, publicConfig, ownerAuth, {
+  const consumer = await createConsumerAdapter(installation, publicConfig, ownerAuth, {
+    kind: 'group',
     service,
     cookieSuffix: `_public_${createHash('sha256').update(ingress.origin).digest('hex').slice(0, 16)}`,
   })

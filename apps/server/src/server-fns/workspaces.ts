@@ -6,14 +6,13 @@ import {
   workspaceRenameSchema,
   workspaceShortcutPrefixEditSchema,
 } from '@patchbay/contracts'
-import type { CollaborativeAuthentication } from '@patchbay/services'
 import { OperationError } from '@patchbay/utils'
 import { createServerFn } from '@tanstack/react-start'
 import { getRequest } from '@tanstack/react-start/server'
 import { assertCollaborativeMutation } from '../../runtime/collaborative-request'
 import { result } from './result'
 
-function workspaces(auth: Pick<CollaborativeAuthentication, 'workspaces'> | null) {
+function workspaces<T>(auth: { workspaces: T } | null) {
   if (!auth) {
     throw new OperationError('WORKSPACE_UNAVAILABLE', 'Workspace not found.')
   }
@@ -23,7 +22,7 @@ function workspaces(auth: Pick<CollaborativeAuthentication, 'workspaces'> | null
 
 export const list = createServerFn({ method: 'GET' }).handler(({ context }) => {
   return result(async () => {
-    return workspaces(context.collaborativeAuth).list(getRequest().headers)
+    return workspaces(context.identity).list(getRequest().headers)
   })
 })
 
@@ -35,11 +34,17 @@ export const inspect = createServerFn({ method: 'GET' })
   )
   .handler(({ context, data }) => {
     return result(async () => {
-      return workspaces(context.collaborativeAuth).inspect(
+      const workspace = await workspaces(context.identity).inspect(
         data,
         getRequest().headers,
         data.personalId,
       )
+
+      return {
+        ...workspace,
+        providerIntegrations: context.providerIntegrations,
+        capabilities: context.workspaceCapabilities,
+      }
     })
   })
 
@@ -47,7 +52,7 @@ export const create = createServerFn({ method: 'POST' })
   .validator(workspaceCreateSchema)
   .handler(({ context, data }) => {
     return result(async () => {
-      const operations = workspaces(context.collaborativeAuth)
+      const operations = workspaces(context.identity)
       const { headers } = getRequest()
       assertCollaborativeMutation(headers, context.origin)
 
@@ -59,7 +64,7 @@ export const rename = createServerFn({ method: 'POST' })
   .validator(workspaceRenameSchema)
   .handler(({ context, data }) => {
     return result(async () => {
-      const operations = workspaces(context.collaborativeAuth)
+      const operations = workspaces(context.requireSqlite().collaborativeAuth)
       const { headers } = getRequest()
       assertCollaborativeMutation(headers, context.origin)
 
@@ -71,7 +76,7 @@ export const editShortcutPrefix = createServerFn({ method: 'POST' })
   .validator(workspaceShortcutPrefixEditSchema)
   .handler(({ context, data }) => {
     return result(async () => {
-      const operations = workspaces(context.collaborativeAuth)
+      const operations = workspaces(context.requireSqlite().collaborativeAuth)
       const { headers } = getRequest()
       assertCollaborativeMutation(headers, context.origin)
 
@@ -83,7 +88,7 @@ export const members = createServerFn({ method: 'GET' })
   .validator(workspaceMembersRequestSchema)
   .handler(({ context, data }) => {
     return result(async () => {
-      return workspaces(context.collaborativeAuth).members(
+      return workspaces(context.requireSqlite().collaborativeAuth).members(
         data.id,
         getRequest().headers,
         data.personalId,
@@ -98,6 +103,10 @@ export const removeMember = createServerFn({ method: 'POST' })
       const { headers } = getRequest()
       assertCollaborativeMutation(headers, context.origin)
 
-      return workspaces(context.collaborativeAuth).removeMember(data, headers, data.personalId)
+      return workspaces(context.requireSqlite().collaborativeAuth).removeMember(
+        data,
+        headers,
+        data.personalId,
+      )
     })
   })

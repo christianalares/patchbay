@@ -19,6 +19,7 @@ export function ConnectionGrantForm({
   defaults,
   grant,
   tools,
+  toolClassification,
   pending,
   error,
   onSave,
@@ -27,6 +28,7 @@ export function ConnectionGrantForm({
   defaults: SaveInput
   grant: Matrix['members'][number]['grant']
   tools: Matrix['tools']
+  toolClassification: boolean
   pending: boolean
   error: string | undefined
   onSave: (input: SaveInput) => void
@@ -64,6 +66,7 @@ export function ConnectionGrantForm({
               value={field.state.value}
               pending={pending}
               invalid={field.state.meta.errors.length > 0}
+              toolClassification={toolClassification}
               onChange={field.handleChange}
               onBlur={field.handleBlur}
             />

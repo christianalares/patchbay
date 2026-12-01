@@ -136,6 +136,7 @@ export function createTargetFetch(
     const start = () => {
       return new Promise<Response>((resolve, reject) => {
         // No await separates durable authority/revision verification and network handoff.
+        requestSignal.throwIfAborted()
         assertCurrent()
         const outgoing = (target.protocol === 'https:' ? httpsRequest : httpRequest)(
           target,

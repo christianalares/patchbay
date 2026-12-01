@@ -15,7 +15,7 @@ import {
   consumerToolDefinitions,
   personalToolDefinitions,
 } from '@patchbay/contracts'
-import { botTokenPrefix, type Installation } from '@patchbay/services'
+import { botTokenPrefix, type Installation, type PostgresInstallation } from '@patchbay/services'
 import { exceedsJsonDepth, isOperationError, tryCatch } from '@patchbay/utils'
 import type Provider from 'oidc-provider'
 import { createActivityClientAddress } from './activity-client-address.js'
@@ -57,13 +57,15 @@ type ResourceProfile =
       kind: 'access-group' | 'personal'
       service: ConsumerProtocolService
       provider: Provider
+      resourceOrigin: string
       assertCanonicalHost: OwnerAdapter['assertCanonicalHost']
       resolveResourcePath(path: string): string | undefined
     }
   | { kind: 'public-bot'; botId: string }
+  | { kind: 'private-bot'; assertCanonicalHost: OwnerAdapter['assertCanonicalHost'] }
 
 export function createConsumerResource(
-  installation: Installation,
+  installation: Pick<Installation, 'tools' | 'bots'> | Pick<PostgresInstallation, 'tools'>,
   config: Pick<
     Awaited<ReturnType<typeof readConfiguration>>,
     'origin' | 'devConsumerOAuth' | 'activityTrustedProxies'
@@ -71,13 +73,30 @@ export function createConsumerResource(
   profile: ResourceProfile,
 ) {
   const { tools } = installation
-  const oauth = profile.kind === 'public-bot' ? undefined : profile
+  const oauth = profile.kind === 'personal' || profile.kind === 'access-group' ? profile : undefined
   const workspaceResource = profile.kind !== 'access-group'
-  const bots = workspaceResource ? installation.bots : null
+  const resourceOrigin = oauth?.resourceOrigin ?? config.origin
+  const bots =
+    workspaceResource && resourceOrigin === config.origin && 'bots' in installation
+      ? installation.bots
+      : null
   const issuer = `${config.origin}/oauth`
   const enabled = config.origin.startsWith('https:') || config.devConsumerOAuth
   const peers = new WeakMap<Request, string>()
   const clientAddress = createActivityClientAddress(config.activityTrustedProxies)
+  async function allowsBrowserOrigin(origin: string, clientId?: string) {
+    if (!validBrowserOrigin(origin)) {
+      return false
+    }
+    if (origin === config.origin) {
+      return true
+    }
+
+    const registered = oauth && (await registeredOrigins(oauth.service, clientId))
+
+    return registered?.has(origin) ?? false
+  }
+
   const mcp = createMcpHandler(
     ({ authInfo, requestInfo }) => {
       const server = new McpServer(
@@ -96,7 +115,7 @@ export function createConsumerResource(
               expiresAt: authInfo?.expiresAt ?? 0,
             }
       server.server.setRequestHandler('tools/list', async () => {
-        tools.assertAuthority(context)
+        await tools.assertAuthority(context)
         const validated = await specTypeSchemas.ListToolsResult['~standard'].validate({
           tools:
             context.kind === 'bot'
@@ -199,11 +218,11 @@ export function createConsumerResource(
       return undefined
     }
 
-    const metadata = path.startsWith('/.well-known/oauth-protected-resource/')
+    const metadata = !!oauth && path.startsWith('/.well-known/oauth-protected-resource/')
     const resourcePath = metadata
       ? path.slice('/.well-known/oauth-protected-resource'.length)
       : path
-    const issuerMetadata = isConsumerIssuerMetadata(path)
+    const issuerMetadata = !!oauth && isConsumerIssuerMetadata(path)
     const matched = workspaceResource
       ? resourcePath === '/mcp'
       : /^\/mcp\/[a-f0-9-]{36}$/.test(resourcePath)
@@ -216,7 +235,13 @@ export function createConsumerResource(
       return Response.json({ error: 'not_found' }, { status: 404 })
     }
 
-    oauth?.assertCanonicalHost(request.headers, rawHeaders)
+    if (profile.kind !== 'public-bot') {
+      profile.assertCanonicalHost(
+        request.headers,
+        rawHeaders,
+        issuerMetadata ? config.origin : resourceOrigin,
+      )
+    }
 
     if (!enabled) {
       return Response.json(
@@ -269,10 +294,7 @@ export function createConsumerResource(
       )
     }
 
-    const resource =
-      profile.kind === 'public-bot'
-        ? `${config.origin}/mcp`
-        : profile.resolveResourcePath(resourcePath)
+    const resource = oauth ? oauth.resolveResourcePath(resourcePath) : `${resourceOrigin}/mcp`
 
     if (!resource) {
       return Response.json({ error: 'not_found' }, { status: 404 })
@@ -293,11 +315,7 @@ export function createConsumerResource(
     const origin = request.headers.get('origin')
 
     if (request.method === 'OPTIONS' && oauth) {
-      if (
-        !origin ||
-        !validBrowserOrigin(origin) ||
-        (origin !== config.origin && !registeredOrigins(oauth.service).has(origin))
-      ) {
+      if (!origin || !(await allowsBrowserOrigin(origin))) {
         return Response.json({ error: 'access_denied' }, { status: 403 })
       }
 
@@ -342,7 +360,7 @@ export function createConsumerResource(
           }
 
           const value = await oauth.provider.AccessToken.find(token)
-          const authorization = value?.grantId && oauth.service.binding(value.grantId)
+          const authorization = value?.grantId && (await oauth.service.binding(value.grantId))
 
           if (
             !value ||
@@ -374,7 +392,7 @@ export function createConsumerResource(
       expectedResource: new URL(resource),
       ...(oauth
         ? {
-            resourceMetadataUrl: `${config.origin}/.well-known/oauth-protected-resource${resourcePath}`,
+            resourceMetadataUrl: `${resourceOrigin}/.well-known/oauth-protected-resource${resourcePath}`,
           }
         : {}),
     }
@@ -399,11 +417,7 @@ export function createConsumerResource(
       : verified
 
     if (authInfo instanceof Response) {
-      if (
-        origin &&
-        validBrowserOrigin(origin) &&
-        (origin === config.origin || (oauth && registeredOrigins(oauth.service).has(origin)))
-      ) {
+      if (origin && (await allowsBrowserOrigin(origin))) {
         for (const [name, value] of Object.entries(mcpCors(origin))) {
           authInfo.headers.set(name, value)
         }
@@ -415,15 +429,14 @@ export function createConsumerResource(
       return authInfo
     }
 
-    if (
-      origin !== null &&
-      (!validBrowserOrigin(origin) ||
-        (origin !== config.origin &&
-          (!oauth ||
-            authInfo.extra?.kind === 'bot' ||
-            !registeredOrigins(oauth.service, authInfo.clientId).has(origin))))
-    ) {
-      return Response.json({ error: 'access_denied' }, { status: 403 })
+    if (origin !== null) {
+      const allowed =
+        authInfo.extra?.kind === 'bot'
+          ? origin === config.origin
+          : await allowsBrowserOrigin(origin, authInfo.clientId)
+      if (!allowed) {
+        return Response.json({ error: 'access_denied' }, { status: 403 })
+      }
     }
 
     let parsedBody: unknown

@@ -1,8 +1,7 @@
-import { execFile } from 'node:child_process'
 import { createHash, randomUUID, X509Certificate } from 'node:crypto'
 import { once } from 'node:events'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
-import { createConnection, createServer } from 'node:net'
+import { createConnection } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { getCACertificates, setDefaultCACertificates } from 'node:tls'
@@ -10,47 +9,16 @@ import { fileURLToPath } from 'node:url'
 import { tryCatch } from '@patchbay/utils'
 import { chromium, expect, test } from '@playwright/test'
 import { controlledClient } from './consumer-client.js'
+import { command, dockerOutput } from './docker-command.js'
+import { availableLoopbackPort } from './installation.js'
 import { browserHeaders, identifier, issue, login, password } from './management.js'
 import { createTlsProxy } from './tls-proxy.js'
 
 const image = process.env.PATCHBAY_DOCKER_IMAGE
 const platform = process.env.PATCHBAY_DOCKER_PLATFORM
-const root = fileURLToPath(new URL('../../../', import.meta.url))
+const sqliteSeedImage = process.env.PATCHBAY_DOCKER_SQLITE_BASE_IMAGE
+const sqliteCompose = fileURLToPath(new URL('./fixtures/sqlite-compose.yaml', import.meta.url))
 const cli = fileURLToPath(new URL('../dist/main.js', import.meta.url))
-
-function command(program: string, args: string[], input?: string, env = process.env) {
-  return new Promise<{ stdout: string; stderr: string }>((resolve, reject) => {
-    const child = execFile(
-      program,
-      args,
-      { env, timeout: 90_000, maxBuffer: 4 * 1024 * 1024 },
-      (error, stdout, stderr) => {
-        if (error) {
-          reject(error)
-        } else {
-          resolve({ stdout: stdout.trim(), stderr: stderr.trim() })
-        }
-      },
-    )
-    child.stdin?.end(input)
-  })
-}
-
-async function availablePort() {
-  const server = createServer()
-  server.listen(0, '127.0.0.1')
-  await once(server, 'listening')
-  const address = server.address()
-
-  if (!address || typeof address === 'string') {
-    throw new Error('Expected TCP port')
-  }
-
-  server.close()
-  await once(server, 'close')
-
-  return address.port
-}
 
 async function rpc(
   resource: string,
@@ -97,7 +65,7 @@ test('Docker Compose preserves credentials and consumer authority across restart
   const network = `${name}-network`
   const upstream = `${name}-upstream`
   const temporary = await mkdtemp(join(tmpdir(), 'patchbay-docker-'))
-  const port = await availablePort()
+  const port = await availableLoopbackPort()
 
   const proxy = await createTlsProxy(temporary, `http://127.0.0.1:${port}`, '127.0.0.1')
   const origin = proxy.origin
@@ -118,7 +86,7 @@ test('Docker Compose preserves credentials and consumer authority across restart
 
   const env = {
     ...process.env,
-    PATCHBAY_IMAGE: image,
+    PATCHBAY_IMAGE: sqliteSeedImage ?? image,
     PATCHBAY_ORIGIN: origin,
     PATCHBAY_PUBLISH_PORT: String(port),
     PATCHBAY_PUBLISH_HOST: '127.0.0.1',
@@ -129,25 +97,12 @@ test('Docker Compose preserves credentials and consumer authority across restart
     `services:\n  patchbay:\n    platform: ${platform}\n    working_dir: /tmp\n    command: [serve]\nvolumes:\n  installation:\n    external: true\n    name: ${volume}\nnetworks:\n  default:\n    external: true\n    name: ${network}\n`,
   )
 
-  const docker = async (...args: string[]) => {
-    const result = await command('docker', args)
-
-    return result.stdout
-  }
+  const docker = (...args: string[]) => dockerOutput(args)
 
   const compose = async (args: string[], input?: string) => {
     const result = await command(
       'docker',
-      [
-        'compose',
-        '--project-name',
-        name,
-        '--file',
-        join(root, 'compose.yaml'),
-        '--file',
-        override,
-        ...args,
-      ],
+      ['compose', '--project-name', name, '--file', sqliteCompose, '--file', override, ...args],
       input,
       env,
     )
@@ -235,7 +190,9 @@ test('Docker Compose preserves credentials and consumer authority across restart
     const original = await status()
     expect(original).toMatchObject({ ready: true, setup: 'complete' })
     await page.goto(origin)
-    await expect(page.getByText(original.installationId, { exact: false })).toBeVisible()
+    await expect(
+      page.getByRole('main').getByText(original.installationId, { exact: true }),
+    ).toBeVisible()
 
     const cookie = await login(origin)
     const ownerHeaders = browserHeaders(origin, cookie)
@@ -317,6 +274,12 @@ test('Docker Compose preserves credentials and consumer authority across restart
     await call()
 
     const container = await compose(['ps', '--quiet', 'patchbay'])
+    if (sqliteSeedImage) {
+      const seedId = await docker('image', 'inspect', '--format', '{{.Id}}', sqliteSeedImage)
+      const runningImage = await docker('inspect', '--format', '{{.Image}}', container)
+      expect(runningImage).toBe(seedId)
+    }
+
     const [competitorError] = await tryCatch(() => {
       return command('docker', [
         'run',
@@ -376,9 +339,13 @@ test('Docker Compose preserves credentials and consumer authority across restart
       .toEqual(original)
     await call()
 
+    env.PATCHBAY_IMAGE = image
     await startApplication(true)
     const replacement = await compose(['ps', '--quiet', 'patchbay'])
     expect(replacement).not.toBe(container)
+    const releaseId = await docker('image', 'inspect', '--format', '{{.Id}}', image ?? '')
+    const replacementImage = await docker('inspect', '--format', '{{.Image}}', replacement)
+    expect(replacementImage).toBe(releaseId)
     const replacementStatus = await status()
     expect(replacementStatus).toEqual(original)
     const retainedConnection = await remoteCli([

@@ -123,6 +123,31 @@ function reviewInput<S extends z.ZodType>(schema: S, input: unknown): z.output<S
   return parsed.data
 }
 
+export function workspaceConnectionReviewBinding(
+  repair: RestoreReport['connections'][number],
+  saved: Pick<typeof connection.$inferSelect, 'endpoint' | 'network' | 'revision'>,
+  exportTime: string,
+  personal: boolean,
+) {
+  const evidence = repair.workspaceEvidence
+  return {
+    id: repair.id,
+    category: repair.category,
+    endpoint: saved.endpoint,
+    network: saved.network,
+    account: repair.account,
+    resource: repair.resource,
+    newCallback: repair.newCallback,
+    oauthSetup: repair.oauthSetup,
+    providerBindings: evidence?.providerBindings ?? [],
+    coupling:
+      'Shared provider apps or accounts may couple grants. Review and repair each Connection independently.',
+    revision: saved.revision,
+    exportTime,
+    ...(personal ? { personalBotGrants: evidence?.personalBotGrants ?? null } : {}),
+  }
+}
+
 export function createRestoreRepairService(
   db: BetterSQLite3Database,
   owner: ReturnType<typeof createOwnerService>,
@@ -151,22 +176,7 @@ export function createRestoreRepairService(
       throw restoreReviewRequired()
     }
 
-    const binding = {
-      id: repair.id,
-      category: repair.category,
-      endpoint: saved.endpoint,
-      network: saved.network,
-      account: repair.account,
-      resource: repair.resource,
-      newCallback: repair.newCallback,
-      oauthSetup: repair.oauthSetup,
-      providerBindings: evidence?.providerBindings ?? [],
-      coupling:
-        'Shared provider apps or accounts may couple grants. Review and repair each Connection independently.',
-      revision: saved.revision,
-      exportTime: report.exportTime,
-      ...(personal ? { personalBotGrants: evidence?.personalBotGrants ?? null } : {}),
-    }
+    const binding = workspaceConnectionReviewBinding(repair, saved, report.exportTime, personal)
 
     return {
       ...binding,

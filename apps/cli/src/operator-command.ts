@@ -1,5 +1,10 @@
 import { parseArgs } from 'node:util'
-import { openInstallation } from '@patchbay/services'
+import {
+  openInstallation,
+  openPostgresInstallation,
+  readStorageConfiguration,
+  storageCapabilityUnavailable,
+} from '@patchbay/services'
 import { OperationError, tryCatch } from '@patchbay/utils'
 import { openPrivateOutput, writeOutput, writePrivateFile } from './secret-output.js'
 
@@ -37,9 +42,14 @@ export async function operatorCommand(args: string[]) {
     )
   }
 
-  const installation = await openInstallation(directory, {
-    collaborative: operation === 'setup' ? 'initialize' : 'existing',
-  })
+  const storage = readStorageConfiguration(process.env)
+  if (storage.kind === 'postgresql' && operation === 'recover') {
+    throw storageCapabilityUnavailable()
+  }
+  const mode = operation === 'setup' ? 'initialize' : 'existing'
+  const installation = await (storage.kind === 'postgresql'
+    ? openPostgresInstallation(directory, storage.connectionString, mode)
+    : openInstallation(directory, { collaborative: mode }))
   try {
     if (!installation.operatorSetup) {
       throw new OperationError(
@@ -49,7 +59,7 @@ export async function operatorCommand(args: string[]) {
     }
 
     if (operation === 'signup') {
-      const settings = installation.operatorSetup.configurePublicSignup({
+      const settings = await installation.operatorSetup.configurePublicSignup({
         publicSignup: publicSignup === 'on',
       })
       process.stdout.write(

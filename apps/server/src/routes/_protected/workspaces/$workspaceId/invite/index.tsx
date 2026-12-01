@@ -15,7 +15,9 @@ export const Route = createFileRoute('/_protected/workspaces/$workspaceId/invite
   beforeLoad: ({ context }) => {
     const { selectedWorkspace, personalId } = context
     const roles =
-      selectedWorkspace.kind === 'shared' ? assignableInvitationRoles(selectedWorkspace.role) : []
+      selectedWorkspace.kind === 'shared' && selectedWorkspace.capabilities.administration
+        ? assignableInvitationRoles(selectedWorkspace.role)
+        : []
 
     if (roles.length === 0) {
       throw notFound()

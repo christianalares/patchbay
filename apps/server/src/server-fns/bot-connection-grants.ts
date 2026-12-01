@@ -16,7 +16,7 @@ export const matrix = createServerFn({ method: 'GET' })
     return result(async () => {
       const authority = await connectionAuthority(context, scope)
 
-      return context.installation.botConnectionGrants.matrix(authority, input)
+      return context.requireSqlite().installation.botConnectionGrants.matrix(authority, input)
     })
   })
 
@@ -26,7 +26,7 @@ export const save = createServerFn({ method: 'POST' })
     return result(async () => {
       const authority = await connectionAuthority(context, scope, true)
 
-      return context.installation.botConnectionGrants.save(authority, input)
+      return context.requireSqlite().installation.botConnectionGrants.save(authority, input)
     })
   })
 
@@ -36,6 +36,6 @@ export const remove = createServerFn({ method: 'POST' })
     return result(async () => {
       const authority = await connectionAuthority(context, scope, true)
 
-      return context.installation.botConnectionGrants.remove(authority, input)
+      return context.requireSqlite().installation.botConnectionGrants.remove(authority, input)
     })
   })

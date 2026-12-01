@@ -1,12 +1,35 @@
 import { connectionRemoveSchema } from '@patchbay/contracts'
-import type { CollaborativeAuthentication, Installation } from '@patchbay/services'
+import {
+  type Installation,
+  type PostgresInstallation,
+  storageCapabilityUnavailable,
+} from '@patchbay/services'
 import { OperationError, tryCatch } from '@patchbay/utils'
 import { Hono } from 'hono'
 import { assertCollaborativeMutation } from './collaborative-request.js'
 
-export function createWorkspaceConnectionAdapter(
-  installation: Installation,
-  identity: CollaborativeAuthentication,
+type WorkspaceConnections = Installation['connections'] | PostgresInstallation['connections']
+type Operation = 'list' | 'inspect' | 'create' | 'edit' | 'remove' | 'probe'
+
+export function createWorkspaceConnectionAdapter<Authority>(
+  installation: {
+    connections: {
+      [K in Operation]: (
+        authority: Authority,
+        ...args: Parameters<WorkspaceConnections[K]> extends [unknown, ...infer Rest] ? Rest : never
+      ) => ReturnType<WorkspaceConnections[K]>
+    } & Partial<{
+      addScope(
+        authority: Authority,
+        input: unknown,
+      ): ReturnType<Installation['connections']['addScope']>
+      replaceScope(
+        authority: Authority,
+        input: unknown,
+      ): ReturnType<Installation['connections']['replaceScope']>
+    }>
+  },
+  identity: { connectionAuthority(id: string, headers: Headers): Promise<Authority> },
   origin: string,
 ) {
   const app = new Hono()
@@ -31,7 +54,9 @@ export function createWorkspaceConnectionAdapter(
       c.req.raw.headers,
     )
 
-    return c.json(connections.list(authority))
+    const listed = await connections.list(authority)
+
+    return c.json(listed)
   })
 
   app.get(detail, async (c) => {
@@ -40,7 +65,9 @@ export function createWorkspaceConnectionAdapter(
       c.req.raw.headers,
     )
 
-    return c.json(connections.inspect(authority, c.req.param('id')))
+    const saved = await connections.inspect(authority, c.req.param('id'))
+
+    return c.json(saved)
   })
 
   app.post(collection, async (c) => {
@@ -94,6 +121,9 @@ export function createWorkspaceConnectionAdapter(
       c.req.param('workspaceId'),
       c.req.raw.headers,
     )
+    if (!connections.addScope) {
+      throw storageCapabilityUnavailable()
+    }
     const saved = await connections.addScope(authority, {
       ...input,
       id: c.req.param('id'),
@@ -108,6 +138,9 @@ export function createWorkspaceConnectionAdapter(
       c.req.param('workspaceId'),
       c.req.raw.headers,
     )
+    if (!connections.replaceScope) {
+      throw storageCapabilityUnavailable()
+    }
     const saved = await connections.replaceScope(authority, {
       ...input,
       id: c.req.param('id'),

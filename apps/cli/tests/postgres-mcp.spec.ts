@@ -1,0 +1,410 @@
+import { mkdir, readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
+import { connectionIdSchema, connectionRemoveSchema } from '@patchbay/contracts'
+import { controlledClient } from './consumer-client.js'
+import { githubFixture, operator } from './github-fixture.js'
+import { availableLoopbackPort, createInstallation, expect, test } from './installation.js'
+import {
+  assertToolDenied,
+  createGrantStudio,
+  findTool,
+  workspaceConnectionSettings,
+} from './personal-mcp-fixture.js'
+import { createPostgresDatabase, postgresBin } from './postgres-installation.js'
+import { createTlsProxy } from './tls-proxy.js'
+import { upstreamFixture } from './upstream.js'
+
+function proxyFetch(proxy: Awaited<ReturnType<typeof createTlsProxy>>): typeof fetch {
+  return async (input, init) => {
+    const request = new Request(input, init)
+    const url = new URL(request.url)
+    expect(url.origin).toBe(proxy.origin)
+    const body = request.body ? await request.text() : undefined
+
+    return proxy.request(url.pathname + url.search, {
+      method: request.method,
+      headers: Object.fromEntries(request.headers),
+      ...(body === undefined ? {} : { body }),
+    })
+  }
+}
+
+test('PostgreSQL human MCP uses a saved credential through live Shared Workspace grants', async ({
+  browser,
+}) => {
+  test.skip(!postgresBin, 'Set PATCHBAY_TEST_POSTGRES_BIN to the PostgreSQL bin directory.')
+  test.setTimeout(90_000)
+  const database = await createPostgresDatabase()
+  const installation = await createInstallation({ PATCHBAY_DATABASE_URL: database.url })
+  const cleanup: Array<() => Promise<unknown>> = []
+  try {
+    const mcpPort = await availableLoopbackPort()
+    const mcpDirectory = join(installation.directory, 'mcp-proxy')
+    await mkdir(mcpDirectory)
+    const dashboard = await createTlsProxy(installation.directory, installation.url, '127.0.0.1')
+    cleanup.push(dashboard.close)
+    const mcpProxy = await createTlsProxy(mcpDirectory, `http://127.0.0.1:${mcpPort}`, 'localhost')
+    cleanup.push(mcpProxy.close)
+    const resource = `${mcpProxy.origin}/mcp`
+    const github = await githubFixture(dashboard.origin)
+    cleanup.push(github.close)
+    const upstream = await upstreamFixture()
+    cleanup.push(upstream.close)
+    const context = await browser.newContext({ ignoreHTTPSErrors: true })
+    cleanup.push(() => context.close())
+    const setupCode = join(installation.directory, 'setup-code')
+    const setup = await installation
+      .launch(['operator', 'setup', '--data-dir', installation.dataDir, '--output', setupCode])
+      .result()
+    expect(setup.code, setup.stderr).toBe(0)
+
+    const serve = () =>
+      installation.launch(
+        [
+          'serve',
+          '--data-dir',
+          installation.dataDir,
+          '--port',
+          String(installation.port),
+          '--origin',
+          dashboard.origin,
+          '--mcp-port',
+          String(mcpPort),
+          '--mcp-origin',
+          mcpProxy.origin,
+        ],
+        false,
+        undefined,
+        {
+          ...github.environment,
+          PATCHBAY_TEST_NOTION_ORIGIN: new URL(upstream.endpoint).origin,
+          NODE_OPTIONS: `${github.environment.NODE_OPTIONS} --import ${new URL('./fixtures/notion-transport.mjs', import.meta.url).href}`,
+        },
+      )
+    let server = serve()
+    const ready = () => server.ready(() => dashboard.request('/health/ready'))
+    await ready()
+    const metadataPath = '/.well-known/oauth-protected-resource/mcp'
+    const issuerPath = '/.well-known/oauth-authorization-server/oauth'
+    const challenge = await mcpProxy.request('/mcp')
+    expect(challenge.status).toBe(401)
+    expect(challenge.headers.get('www-authenticate')).toContain(
+      `resource_metadata="${mcpProxy.origin}${metadataPath}"`,
+    )
+    const discovery = await mcpProxy.request(metadataPath)
+    const metadata = await discovery.json()
+    expect(metadata).toMatchObject({
+      resource,
+      authorization_servers: [`${dashboard.origin}/oauth`],
+    })
+    const issuerDiscovery = await dashboard.request(issuerPath)
+    const issuerMetadata = await issuerDiscovery.json()
+    expect(issuerMetadata).toMatchObject({
+      issuer: `${dashboard.origin}/oauth`,
+      authorization_endpoint: `${dashboard.origin}/oauth/authorize`,
+      token_endpoint: `${dashboard.origin}/oauth/token`,
+      registration_endpoint: `${dashboard.origin}/oauth/register`,
+    })
+    await github.intercept(context)
+    const page = await context.newPage()
+    await page.goto(`${dashboard.origin}/setup`)
+    const codeContents = await readFile(setupCode, 'utf8')
+    await page.getByLabel('Setup code', { exact: true }).fill(codeContents.trim())
+    await page.getByRole('button', { name: 'Continue with GitHub' }).click()
+    await page.getByRole('button', { name: 'Confirm Installation Operator' }).click()
+    await expect(page.getByRole('heading', { name: 'Personal Workspace' })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Bots', exact: true })).toHaveCount(0)
+
+    await page.goto(`${dashboard.origin}/workspaces`)
+    const studio = await createGrantStudio(page, 'PostgreSQL Studio')
+    await expect(page.getByRole('link', { name: 'Bots', exact: true })).toHaveCount(0)
+    await expect(page.getByRole('link', { name: 'Invite member', exact: true })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Save Workspace name' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Save Shortcut Prefix' })).toHaveCount(0)
+    await expect(page.getByRole('heading', { name: 'Workspace members' })).toHaveCount(0)
+    for (const route of ['bots', 'invite']) {
+      const unavailable = await context.request.get(`${dashboard.origin}${studio}/${route}`)
+      expect(unavailable.status()).toBe(404)
+    }
+
+    const headers = {
+      Origin: dashboard.origin,
+      'Content-Type': 'application/json',
+      'X-Patchbay-Request': '1',
+    }
+    const connectionsUrl = `${dashboard.origin}/api${studio}/connections`
+    const disposable = await context.request.post(connectionsUrl, {
+      headers,
+      data: workspaceConnectionSettings('Disposable Connection', 'discarded-fixture-token'),
+    })
+    expect(disposable.status()).toBe(201)
+    const disposableBody = await disposable.json()
+    const { id: disposableId, revision } = connectionRemoveSchema.strip().parse(disposableBody)
+    const removed = await context.request.delete(`${connectionsUrl}/${disposableId}`, {
+      headers,
+      data: { revision },
+    })
+    expect(removed.status()).toBe(200)
+    expect(await removed.json()).toEqual({ removed: true, connectionId: disposableId })
+
+    await page.getByRole('link', { name: 'Connections', exact: true }).click()
+    await page.getByRole('link', { name: 'Add Connection', exact: true }).click()
+    await expect(page.getByRole('radio', { name: 'Sign in with OAuth', exact: true })).toHaveCount(
+      0,
+    )
+    await page.getByLabel('Connection name', { exact: true }).fill('PostgreSQL MCP fixture')
+    await page.getByLabel('Server URL', { exact: true }).fill('https://mcp.notion.com/mcp')
+    await page.getByText('Advanced settings', { exact: true }).click()
+    await page.getByLabel('Protocol revision', { exact: true }).click()
+    await page.getByRole('option', { name: '2026-07-28', exact: true }).click()
+    await page.getByRole('radio', { name: 'Bearer token', exact: true }).click()
+    await page.getByLabel('Header value or token', { exact: true }).fill('postgres-fixture-canary')
+    await page.getByRole('button', { name: 'Save Connection', exact: true }).click()
+    await expect(
+      page.getByRole('heading', { name: 'PostgreSQL MCP fixture', exact: true }),
+    ).toBeVisible()
+    const connectionPath = new URL(page.url()).pathname
+    const { id: connectionId } = connectionIdSchema.parse({
+      id: connectionPath.split('/').filter(Boolean).at(-1),
+    })
+    const saved = await context.request.get(`${dashboard.origin}/api${connectionPath}`)
+    expect(saved.status()).toBe(200)
+    const savedBody = await saved.text()
+    expect(savedBody).not.toContain('postgres-fixture-canary')
+    const signedOut = await context.request.post(`${dashboard.origin}/api/identity/logout`, {
+      headers,
+      data: {},
+    })
+    expect(signedOut.status()).toBe(200)
+
+    const client = await controlledClient(
+      dashboard.origin,
+      'PostgreSQL client',
+      'none',
+      true,
+      'mcp',
+      proxyFetch(dashboard),
+      'localhost',
+    )
+    try {
+      const wrongResource = `${dashboard.origin}/mcp`
+      const wrongAuthorization = client.authorization(wrongResource)
+      const wrongUrl = new URL(wrongAuthorization.url)
+      const wrongConsent = await dashboard.request(wrongUrl.pathname + wrongUrl.search)
+      expect(wrongConsent.status).toBe(400)
+      const authorization = client.authorization(resource)
+      const exchanges = github.tokenExchanges
+      await page.goto(authorization.url)
+      await page.getByRole('button', { name: 'Sign in with GitHub' }).click()
+      const approve = page.getByRole('button', { name: 'Authorize client', exact: true })
+      await expect(approve).toBeVisible()
+      expect(new URL(page.url()).origin).toBe(dashboard.origin)
+      expect(github.tokenExchanges).toBe(exchanges + 1)
+      await approve.click()
+      await expect(page.getByRole('heading', { name: 'Client callback received' })).toBeVisible()
+      expect(client.callbackCookies).toEqual([undefined])
+      const callback = client.callbacks.at(-1)
+      expect(callback?.searchParams.get('iss')).toBe(`${dashboard.origin}/oauth`)
+      expect(callback?.searchParams.get('state')).toBe(authorization.state)
+      const code = callback?.searchParams.get('code') ?? ''
+      const mismatched = await client.exchange(code, authorization.verifier, wrongResource)
+      expect(mismatched.status).toBe(400)
+      expect(await mismatched.json()).toMatchObject({ error: 'invalid_target' })
+      const matching = await client.exchange(code, authorization.verifier, resource)
+      expect(matching.status, await matching.clone().text()).toBe(200)
+      const { access_token: token, refresh_token: refreshToken } = await matching.json()
+      expect(typeof refreshToken).toBe('string')
+      const bearer = { Authorization: `Bearer ${token}` }
+      const wrongListenerResource = await dashboard.request('/mcp', { headers: bearer })
+      expect(wrongListenerResource.status).toBe(404)
+
+      const mcp = new Client({ name: 'Split-origin MCP fixture', version: '1' })
+      await mcp.connect(
+        new StreamableHTTPClientTransport(new URL(resource), {
+          fetch: proxyFetch(mcpProxy),
+          requestInit: { headers: bearer },
+        }),
+      )
+      try {
+        const listed = await mcp.listTools()
+        expect(listed.tools.map(({ name }) => name)).toEqual([
+          'patchbay.call',
+          'patchbay.describe',
+          'patchbay.search',
+        ])
+        const search = await mcp.callTool({ name: 'patchbay.search', arguments: {} })
+        expect(search.structuredContent).toMatchObject({ items: [] })
+        expect(upstream.calls).toEqual([])
+
+        await page.goto(`${dashboard.origin}${connectionPath}`)
+        await page.getByRole('button', { name: 'Refresh tools', exact: true }).click()
+        await expect(page.getByText(/Tools refreshed\./)).toBeVisible()
+        await page.getByRole('link', { name: 'Tools', exact: true }).click()
+        await expect(page.getByText('search', { exact: true })).toBeVisible()
+        await expect(page.getByRole('link', { name: 'Review search', exact: true })).toHaveCount(0)
+        await page.getByRole('link', { name: 'Access', exact: true }).click()
+        const grant = page.getByRole('row').filter({ hasText: operator.email })
+        await expect(grant.getByText('No grant', { exact: true })).toBeVisible()
+        await grant.getByRole('button', { name: 'Edit grant' }).click()
+        await expect(page.getByRole('radio', { name: 'Read-only', exact: true })).toBeChecked()
+        await expect(page.getByText(/Unclassified tools stay blocked/)).toBeVisible()
+        await expect(page.getByText(/Choose Selected tools for specific tools/)).toBeVisible()
+        await page.getByRole('button', { name: 'Save grant' }).click()
+        await expect(grant.getByText('Read-only', { exact: true })).toBeVisible()
+        const readOnlySearch = await mcp.callTool({ name: 'patchbay.search', arguments: {} })
+        expect(readOnlySearch.structuredContent).toMatchObject({ items: [] })
+
+        await grant.getByRole('button', { name: 'Edit grant' }).click()
+        await page.getByRole('radio', { name: 'Selected tools', exact: true }).check()
+        await page.getByRole('checkbox', { name: 'search', exact: true }).check()
+        await page.getByRole('button', { name: 'Save grant' }).click()
+        await expect(grant.getByText('Selected tools', { exact: true })).toBeVisible()
+        const target = await findTool(mcp, connectionId, 'search')
+        const accessPage = page.url()
+        const review = await page.goto(
+          `${dashboard.origin}${connectionPath}/tools/${target.toolId}`,
+        )
+        expect(review?.status()).toBe(404)
+        await page.goto(accessPage)
+
+        await grant.getByRole('button', { name: 'Edit grant' }).click()
+        await page.getByRole('radio', { name: 'All tools', exact: true }).check()
+        await page.getByRole('button', { name: 'Save grant' }).click()
+        await expect(grant.getByText('All tools', { exact: true })).toBeVisible()
+        expect(await findTool(mcp, connectionId, 'search')).toEqual(target)
+        const called = await mcp.callTool({
+          name: 'patchbay.call',
+          arguments: { ...target, arguments: { query: 'postgres' } },
+        })
+        expect(called.content).toEqual([{ type: 'text', text: 'Selected account result' }])
+        expect(upstream.calls.filter(({ method }) => method === 'tools/call')).toMatchObject([
+          {
+            authorization: 'Bearer postgres-fixture-canary',
+            arguments: { query: 'postgres' },
+          },
+        ])
+
+        expect(JSON.stringify(called)).not.toContain('postgres-fixture-canary')
+        await server.stop()
+        server = serve()
+        await ready()
+        await page.reload()
+        await expect(grant.getByText('All tools', { exact: true })).toBeVisible()
+        expect(await findTool(mcp, connectionId, 'search')).toEqual(target)
+        expect((await client.refresh(refreshToken, `${resource}/`)).status).toBe(400)
+        const refreshed = await client.refresh(refreshToken, resource)
+        expect(refreshed.status, await refreshed.clone().text()).toBe(200)
+        const { refresh_token: rotatedRefresh } = await refreshed.json()
+        expect(typeof rotatedRefresh).toBe('string')
+        expect(rotatedRefresh).not.toBe(refreshToken)
+
+        const accessUrl = page.url()
+        await page.getByRole('link', { name: 'Clients', exact: true }).click()
+        const clientRow = page.getByRole('row').filter({ hasText: 'PostgreSQL client' })
+        await clientRow.getByRole('button', { name: 'Workspace access' }).click()
+        const selectedWorkspace = clientRow.getByRole('checkbox', {
+          name: 'PostgreSQL Studio (Shared)',
+        })
+        await expect(selectedWorkspace).toBeChecked()
+        await selectedWorkspace.click()
+        await expect(selectedWorkspace).not.toBeChecked()
+        await assertToolDenied(mcp, target)
+        await selectedWorkspace.click()
+        await expect(selectedWorkspace).toBeChecked()
+        await page.goto(accessUrl)
+
+        const invoke = (query: string) =>
+          mcp.callTool({
+            name: 'patchbay.call',
+            arguments: { ...target, arguments: { query } },
+          })
+        const callCount = () =>
+          upstream.calls.filter(({ method }) => method === 'tools/call').length
+        const removeGrant = async () => {
+          await grant.getByRole('button', { name: 'Edit grant' }).click()
+          await page.getByRole('button', { name: 'Remove grant' }).click()
+          await expect(grant.getByText('No grant', { exact: true })).toBeVisible()
+        }
+        const addGrant = async () => {
+          await grant.getByRole('button', { name: 'Edit grant' }).click()
+          await page.getByRole('radio', { name: 'All tools', exact: true }).check()
+          await page.getByRole('button', { name: 'Save grant' }).click()
+          await expect(grant.getByText('All tools', { exact: true })).toBeVisible()
+        }
+
+        upstream.controls.callMode = 'hold'
+        const dispatched = invoke('dispatched before grant removal').then(
+          (value) => ({ value }),
+          (error: unknown) => ({ error }),
+        )
+        await expect.poll(callCount).toBe(2)
+        await removeGrant()
+        delete upstream.controls.callMode
+        upstream.release()
+        expect(await dispatched).toMatchObject({
+          value: { content: [{ type: 'text', text: 'Selected account result' }] },
+        })
+        const beforeDenied = upstream.calls.length
+        await assertToolDenied(mcp, target)
+        expect(upstream.calls).toHaveLength(beforeDenied)
+        await addGrant()
+
+        const discoverCount = () =>
+          upstream.calls.filter(({ method }) => method === 'server/discover').length
+        const invocationHandshake = discoverCount() + 2
+        upstream.controls.holdDiscoverNumber = invocationHandshake
+        const pending = invoke('preparing before revocation').then(
+          (value) => ({ value }),
+          (error: unknown) => ({ error }),
+        )
+        await expect.poll(discoverCount).toBe(invocationHandshake)
+        await page.getByRole('link', { name: 'Clients', exact: true }).click()
+        const row = page.getByRole('row').filter({ hasText: 'PostgreSQL client' })
+        await expect(page.getByText(resource, { exact: true })).toBeVisible()
+        await row.getByRole('button', { name: 'Revoke authorization' }).click()
+        await page.getByRole('button', { name: 'Confirm revocation' }).click()
+        await expect(row.getByText('Inactive', { exact: true })).toBeVisible()
+        delete upstream.controls.holdDiscoverNumber
+        upstream.release()
+        const denied = await pending
+        expect(denied).toMatchObject({ error: { data: { code: 'TOOL_UNAVAILABLE' } } })
+        expect(denied).not.toMatchObject({ error: { data: { mayHaveExecuted: true } } })
+        expect(callCount()).toBe(2)
+        expect((await client.refresh(rotatedRefresh, resource)).status).toBe(400)
+        const revoked = await mcpProxy.request('/mcp', { headers: bearer })
+        expect(revoked.status).toBe(401)
+        await expect(mcp.listTools()).rejects.toThrow()
+        await expect(invoke('after revocation')).rejects.toThrow()
+        expect(callCount()).toBe(2)
+        await server.stop()
+        server = serve()
+        await ready()
+        expect((await mcpProxy.request('/mcp', { headers: bearer })).status).toBe(401)
+        expect((await client.refresh(rotatedRefresh, resource)).status).toBe(400)
+
+        const oneTime = client.authorization(resource)
+        await page.goto(oneTime.url)
+        await page.getByRole('button', { name: 'Authorize client', exact: true }).click()
+        await expect(page.getByRole('heading', { name: 'Client callback received' })).toBeVisible()
+        const oneTimeCode = client.callbacks.at(-1)?.searchParams.get('code') ?? ''
+        const outcomes = await Promise.all([
+          client.exchange(oneTimeCode, oneTime.verifier, resource),
+          client.exchange(oneTimeCode, oneTime.verifier, resource),
+        ])
+        expect(outcomes.map(({ status }) => status).sort()).toEqual([200, 400])
+      } finally {
+        await mcp.close()
+      }
+    } finally {
+      await client.close()
+    }
+    await server.stop()
+  } finally {
+    try {
+      await Promise.all([installation.dispose(), ...cleanup.map((close) => close())])
+    } finally {
+      await database.dispose()
+    }
+  }
+})

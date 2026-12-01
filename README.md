@@ -49,6 +49,61 @@ pnpm patchbay owner recover --data-dir "$HOME/.patchbay"
 
 The terminal offers the existing identifier and a hidden new-password prompt, and warns that every Owner session and Management Credential will be revoked. Restart with the same directory and sign in at `/login` with the replacement credentials. For unattended recovery, supply `--yes --password-stdin`; optionally select `--identifier EMAIL` and `--json`. Passwords are never arguments or environment inputs. Recovery requires the matching database/key, rejects remote URLs/profiles and a running server, and issues no session/token. A missing Owner requires setup; a lost installation key requires matching complete backup state. See the [T3 delivery record](docs/design/t3-delivery.md).
 
+## Develop the full stack
+
+From the workspace root, run `pnpm dev`. Open the placeholder site at
+`http://localhost:3000` and the dashboard at `http://localhost:3001`. The
+human MCP resource is `http://localhost:4000/mcp`. Ctrl-C stops all three.
+The dashboard is built before the server starts. Restart the dev command to
+pick up dashboard or server changes.
+
+`pnpm dev` loads an optional `.env` from the workspace root. Exported shell
+variables take precedence.
+
+To reach the Vite site through a reverse proxy, set
+`__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS` in `.env` to the proxy hostname.
+Use a hostname without a scheme or port.
+
+For PostgreSQL development, start PostgreSQL 18 separately and create an
+empty database reserved for this checkout. Set `PATCHBAY_DEV_DATABASE_URL`
+to its private connection URL, with an explicit host, database and user.
+Patchbay runs the same migrations used by the release. The PostgreSQL
+development key and state default to `.patchbay-dev-postgres/`. With the
+development URL unset, `pnpm dev` uses the SQLite compatibility path at
+`.patchbay-dev/`. Set `PATCHBAY_DEV_DATA_DIR` to choose another private
+directory. Relative paths resolve from the workspace root. Root dev
+ignores the foreground `PATCHBAY_DATABASE_URL`.
+
+The dashboard setup page is available before you configure GitHub. To claim
+the installation, register the dashboard's `/api/auth/callback/github` in
+your development GitHub OAuth App and set `PATCHBAY_GITHUB_CLIENT_ID` and
+`PATCHBAY_GITHUB_CLIENT_SECRET` in `.env` or in the shell. Stop
+`pnpm dev` and issue the private setup code from the workspace root:
+
+```sh
+pnpm --filter @patchbay/cli build
+PATCHBAY_DATABASE_URL="$PATCHBAY_DEV_DATABASE_URL" pnpm patchbay operator setup \
+  --data-dir "${PATCHBAY_DEV_DATA_DIR:-.patchbay-dev-postgres}" \
+  --output /path/to/new/private-code-file
+```
+
+For SQLite development, unset `PATCHBAY_DATABASE_URL` for the stopped CLI
+and use the matching SQLite development directory. Restart
+`pnpm dev` and finish the GitHub setup at `/setup`. Use a client callback
+hostname different from the dashboard hostname, such as a `localhost`
+callback with `PATCHBAY_ORIGIN=http://127.0.0.1:3001`.
+
+The listeners default to loopback. For a reverse proxy, set
+`PATCHBAY_ORIGIN` and `PATCHBAY_MCP_ORIGIN` to the advertised dashboard and
+human MCP HTTPS origins. Forward each Host to its own port and set
+`X-Forwarded-Proto: https` on dashboard requests. Set `PATCHBAY_DEV_SITE_PORT`,
+`PATCHBAY_PORT`, or `PATCHBAY_MCP_PORT` to change the local ports. See the
+[development topology](docs/design/development-topology.md) and the
+[human client callback rules](docs/design/collaborative-pilot-contract.md#human-mcp-client-callbacks).
+
+Run `PATCHBAY_TEST_POSTGRES_BIN=/path/to/postgres/bin pnpm test:dev` for the
+isolated root-command and OAuth proxy journeys on PostgreSQL and SQLite.
+
 ## macOS background service
 
 From a complete release at a stable path, install the same foreground server under the logged-in user's LaunchAgent:

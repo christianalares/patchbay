@@ -19,6 +19,18 @@ function Setup() {
   const { github } = Route.useSearch()
 
   if (status.mode === 'collaborative') {
+    if (!status.githubConfigured) {
+      return (
+        <main>
+          <h1 className="text-3xl font-semibold tracking-tight">Claim the installation</h1>
+          <p className="mt-3 text-sm text-muted-foreground">
+            Configure <code>PATCHBAY_GITHUB_CLIENT_ID</code> and{' '}
+            <code>PATCHBAY_GITHUB_CLIENT_SECRET</code> on the server before continuing with setup.
+          </p>
+        </main>
+      )
+    }
+
     return (
       <OperatorProofPage
         complete={status.setup === 'complete'}

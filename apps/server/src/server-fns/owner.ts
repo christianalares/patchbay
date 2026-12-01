@@ -7,7 +7,7 @@ import { result } from './result'
 export const current = createServerFn({ method: 'GET' }).handler(({ context }) => {
   const request = getRequest()
 
-  return result(() => context.ownerAuth.currentOwner(request.headers))
+  return result(() => context.requireSqlite().ownerAuth.currentOwner(request.headers))
 })
 export const setup = createServerFn({ method: 'POST' })
   .validator(browserOwnerSetupSchema)
@@ -15,6 +15,6 @@ export const setup = createServerFn({ method: 'POST' })
     const request = getRequest()
 
     return result(() => {
-      return context.ownerAuth.setup(data, request.headers, context.peer)
+      return context.requireSqlite().ownerAuth.setup(data, request.headers, context.peer)
     })
   })

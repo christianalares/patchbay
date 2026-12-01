@@ -17,7 +17,9 @@ export function connectionAuthority(
 ): Promise<ConnectionAuthority> {
   const { headers } = getRequest()
 
-  if (context.collaborativeAuth) {
+  const { collaborativeAuth, ownerAuth } = context.requireSqlite()
+
+  if (collaborativeAuth) {
     if (!scope) {
       throw new OperationError('WORKSPACE_UNAVAILABLE', 'Workspace not found.')
     }
@@ -26,11 +28,7 @@ export function connectionAuthority(
       assertCollaborativeMutation(headers, context.origin)
     }
 
-    return context.collaborativeAuth.connectionAuthority(
-      scope.workspaceId,
-      headers,
-      scope.personalId,
-    )
+    return collaborativeAuth.connectionAuthority(scope.workspaceId, headers, scope.personalId)
   }
 
   if (scope) {
@@ -38,8 +36,30 @@ export function connectionAuthority(
   }
 
   if (mutation) {
-    context.ownerAuth.assertBrowserMutation(headers)
+    ownerAuth.assertBrowserMutation(headers)
   }
 
-  return context.ownerAuth.authorize(headers)
+  return ownerAuth.authorize(headers)
+}
+
+export function workspaceConnectionAuthority(
+  context: Register['server']['requestContext'],
+  identity: NonNullable<Register['server']['requestContext']['workspaceServices']>['identity'],
+  scope: ConnectionWorkspace | undefined,
+  mutation = false,
+): ReturnType<
+  NonNullable<
+    Register['server']['requestContext']['workspaceServices']
+  >['identity']['connectionAuthority']
+> {
+  if (!scope) {
+    throw new OperationError('WORKSPACE_UNAVAILABLE', 'Workspace not found.')
+  }
+
+  const { headers } = getRequest()
+  if (mutation) {
+    assertCollaborativeMutation(headers, context.origin)
+  }
+
+  return identity.connectionAuthority(scope.workspaceId, headers, scope.personalId)
 }

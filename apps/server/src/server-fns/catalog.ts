@@ -20,14 +20,14 @@ export const guidance = createServerFn({ method: 'POST' })
     return result(async () => {
       const authority = await connectionAuthority(context, scope, true)
 
-      return context.installation.catalog.guidance(authority, context.origin, input)
+      return context.requireSqlite().installation.catalog.guidance(authority, context.origin, input)
     })
   })
 export const browse = createServerFn({ method: 'GET' }).handler(({ context }) => {
   return result(async () => {
-    const authority = await context.ownerAuth.authorize(getRequest().headers)
+    const authority = await context.requireSqlite().ownerAuth.authorize(getRequest().headers)
 
-    return context.installation.catalog.browse(authority)
+    return context.requireSqlite().installation.catalog.browse(authority)
   })
 })
 export const providerOptions = createServerFn({ method: 'GET' })
@@ -36,35 +36,35 @@ export const providerOptions = createServerFn({ method: 'GET' })
     return result(async () => {
       const authority = await connectionAuthority(context, data)
 
-      return context.installation.catalog.providerOptions(authority)
+      return context.requireSqlite().installation.catalog.providerOptions(authority)
     })
   })
 export const refresh = createServerFn({ method: 'POST' }).handler(({ context }) => {
   return result(async () => {
-    context.ownerAuth.assertBrowserMutation(getRequest().headers)
-    const authority = await context.ownerAuth.authorize(getRequest().headers)
+    context.requireSqlite().ownerAuth.assertBrowserMutation(getRequest().headers)
+    const authority = await context.requireSqlite().ownerAuth.authorize(getRequest().headers)
 
-    return context.installation.catalog.refresh(authority, getRequest().signal)
+    return context.requireSqlite().installation.catalog.refresh(authority, getRequest().signal)
   })
 })
 export const sourcePreview = createServerFn({ method: 'POST' })
   .validator(catalogSourcePreviewSchema)
   .handler(({ context, data }) => {
     return result(async () => {
-      context.ownerAuth.assertBrowserMutation(getRequest().headers)
-      const authority = await context.ownerAuth.authorize(getRequest().headers)
+      context.requireSqlite().ownerAuth.assertBrowserMutation(getRequest().headers)
+      const authority = await context.requireSqlite().ownerAuth.authorize(getRequest().headers)
 
-      return context.installation.catalog.sourcePreview(authority, data)
+      return context.requireSqlite().installation.catalog.sourcePreview(authority, data)
     })
   })
 export const configure = createServerFn({ method: 'POST' })
   .validator(catalogSourceWriteSchema)
   .handler(({ context, data }) => {
     return result(async () => {
-      context.ownerAuth.assertBrowserMutation(getRequest().headers)
-      const authority = await context.ownerAuth.authorize(getRequest().headers)
+      context.requireSqlite().ownerAuth.assertBrowserMutation(getRequest().headers)
+      const authority = await context.requireSqlite().ownerAuth.authorize(getRequest().headers)
 
-      return context.installation.catalog.configure(authority, data)
+      return context.requireSqlite().installation.catalog.configure(authority, data)
     })
   })
 export const createPreview = createServerFn({ method: 'POST' })
@@ -73,7 +73,7 @@ export const createPreview = createServerFn({ method: 'POST' })
     return result(async () => {
       const authority = await connectionAuthority(context, scope, true)
 
-      return context.installation.catalog.createPreview(authority, input)
+      return context.requireSqlite().installation.catalog.createPreview(authority, input)
     })
   })
 export const create = createServerFn({ method: 'POST' })
@@ -82,27 +82,27 @@ export const create = createServerFn({ method: 'POST' })
     return result(async () => {
       const authority = await connectionAuthority(context, scope, true)
 
-      return context.installation.catalog.create(authority, input)
+      return context.requireSqlite().installation.catalog.create(authority, input)
     })
   })
 export const fork = createServerFn({ method: 'POST' })
   .validator(catalogForkSchema)
   .handler(({ context, data }) => {
     return result(async () => {
-      context.ownerAuth.assertBrowserMutation(getRequest().headers)
-      const authority = await context.ownerAuth.authorize(getRequest().headers)
+      context.requireSqlite().ownerAuth.assertBrowserMutation(getRequest().headers)
+      const authority = await context.requireSqlite().ownerAuth.authorize(getRequest().headers)
 
-      return context.installation.catalog.fork(authority, data)
+      return context.requireSqlite().installation.catalog.fork(authority, data)
     })
   })
 export const withdraw = createServerFn({ method: 'POST' })
   .validator(catalogLocalWithdrawSchema)
   .handler(({ context, data }) => {
     return result(async () => {
-      context.ownerAuth.assertBrowserMutation(getRequest().headers)
-      const authority = await context.ownerAuth.authorize(getRequest().headers)
+      context.requireSqlite().ownerAuth.assertBrowserMutation(getRequest().headers)
+      const authority = await context.requireSqlite().ownerAuth.authorize(getRequest().headers)
 
-      return context.installation.catalog.withdrawLocal(authority, data)
+      return context.requireSqlite().installation.catalog.withdrawLocal(authority, data)
     })
   })
 
@@ -110,18 +110,18 @@ export const updatePreview = createServerFn({ method: 'POST' })
   .validator(catalogUpdatePreviewSchema)
   .handler(({ context, data }) => {
     return result(async () => {
-      context.ownerAuth.assertBrowserMutation(getRequest().headers)
-      const authority = await context.ownerAuth.authorize(getRequest().headers)
+      context.requireSqlite().ownerAuth.assertBrowserMutation(getRequest().headers)
+      const authority = await context.requireSqlite().ownerAuth.authorize(getRequest().headers)
 
-      return context.installation.catalog.updatePreview(authority, data)
+      return context.requireSqlite().installation.catalog.updatePreview(authority, data)
     })
   })
 export const updateAttempt = createServerFn({ method: 'GET' })
   .validator(catalogUpdateCancelSchema)
   .handler(({ context, data }) => {
     return result(async () => {
-      const authority = await context.ownerAuth.authorize(getRequest().headers)
+      const authority = await context.requireSqlite().ownerAuth.authorize(getRequest().headers)
 
-      return context.installation.catalog.updateAttempt(authority, data)
+      return context.requireSqlite().installation.catalog.updateAttempt(authority, data)
     })
   })

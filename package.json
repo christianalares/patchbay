@@ -7,6 +7,7 @@
     "node": ">=24.15 <25"
   },
   "scripts": {
+    "dev": "exec node --env-file-if-exists=\"${PATCHBAY_DEV_ENV_FILE:-.env}\" ./node_modules/turbo/bin/turbo run dev",
     "draft:dashboard": "pnpm --filter @patchbay/server exec vite --host 127.0.0.1 --port 4173 --strictPort",
     "build": "turbo run build",
     "typecheck": "turbo run typecheck",
@@ -14,7 +15,8 @@
     "format": "biome format --write .",
     "format:check": "biome format .",
     "quality": "biome check . && pnpm typecheck",
-    "test": "turbo run test && pnpm test:build-cache",
+    "test": "turbo run test && pnpm test:dev && pnpm test:build-cache",
+    "test:dev": "pnpm build && pnpm --filter @patchbay/cli test:dev",
     "test:focused": "node scripts/run-focused-tests.mjs",
     "test:smoke": "pnpm test:focused owner.spec.ts tool-dispatch.spec.ts authorization-revocation.spec.ts openapi.spec.ts dashboard.spec.ts --grep 'local Owner setup persists|consumer discovers fixed tools|same-provider grants change live|Owner revokes one listed authorization|Owner imports an OpenAPI Connection|connection pages support direct links'",
     "test:full": "pnpm test",

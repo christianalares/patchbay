@@ -18,8 +18,9 @@ const interactionState = nonceInput.extend({
 export function personalConsumerInteractions(
   provider: Provider,
   service: UserClients,
-  identity: CollaborativeAuthentication,
+  identity: Pick<CollaborativeAuthentication, 'clientSession' | 'startConsumerSignIn'>,
   origin: string,
+  canonicalResource: string,
   body: (request: import('node:http').IncomingMessage) => unknown,
 ): Parameters<Provider['use']>[0] {
   return async (ctx, next) => {
@@ -39,7 +40,7 @@ export function personalConsumerInteractions(
 
     if (
       details.uid !== id ||
-      resource !== `${origin}/mcp` ||
+      resource !== canonicalResource ||
       typeof clientId !== 'string' ||
       typeof redirect !== 'string'
     ) {
@@ -54,7 +55,7 @@ export function personalConsumerInteractions(
     }
     const user = await identity.clientSession(headers)
     const accountId = user && service.account(user.userId)
-    const stored = service.records.get('PersonalInteraction', id)
+    const stored = await service.records.get('PersonalInteraction', id)
     const state = stored && interactionState.parse(stored)
 
     if (state?.done) {
@@ -103,7 +104,7 @@ export function personalConsumerInteractions(
           }
       if (!state || (!state.sessionId && user)) {
         const seconds = Math.max(0, (details.exp ?? 0) - Math.floor(Date.now() / 1000))
-        service.records.set('PersonalInteraction', id, consent, seconds)
+        await service.records.set('PersonalInteraction', id, consent, seconds)
       }
       ctx.type = 'html'
       ctx.body = consumerInteractionDocument({
@@ -160,7 +161,7 @@ export function personalConsumerInteractions(
     }
 
     if (action === 'cancel') {
-      service.records.set('PersonalInteraction', id, { ...state, done: true }, 600)
+      await service.records.set('PersonalInteraction', id, { ...state, done: true }, 600)
       const location = await provider.interactionResult(
         ctx.req,
         ctx.res,
@@ -200,7 +201,7 @@ export function personalConsumerInteractions(
       throw unavailable()
     }
 
-    service.records.set('PersonalInteraction', id, { ...state, done: true }, 600)
+    await service.records.set('PersonalInteraction', id, { ...state, done: true }, 600)
     const grant = new provider.Grant({ clientId, accountId })
     grant.addResourceScope(resource, 'mcp')
     grant.addOIDCScope('mcp')
@@ -211,8 +212,8 @@ export function personalConsumerInteractions(
       grant.addOIDCScope('offline_access')
     }
     const grantId = await grant.save()
-    const [error, location] = await tryCatch(() => {
-      service.createAuthorization({
+    const [error, location] = await tryCatch(async () => {
+      await service.createAuthorization({
         id: grantId,
         userId: user.userId,
         sessionId: user.sessionId,
@@ -232,7 +233,7 @@ export function personalConsumerInteractions(
     })
 
     if (error) {
-      service.revoke(grantId)
+      await service.revoke(grantId)
 
       throw error
     }

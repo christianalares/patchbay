@@ -1,4 +1,9 @@
-import type { CollaborativeAuthentication, Installation } from '@patchbay/services'
+import type {
+  CollaborativeAuthentication,
+  Installation,
+  PostgresAuthentication,
+  PostgresInstallation,
+} from '@patchbay/services'
 import type { readConfiguration } from '../runtime/configuration'
 import type { OwnerAdapter } from '../runtime/owner-adapter'
 
@@ -6,17 +11,33 @@ declare module '@tanstack/react-router' {
   interface Register {
     server: {
       requestContext: {
-        installation: Installation
-        collaborativeAuth: Pick<
-          CollaborativeAuthentication,
-          | 'clientAuthority'
-          | 'connectionAuthority'
-          | 'currentWorkspace'
-          | 'invitations'
-          | 'readConfirmation'
-          | 'workspaces'
+        installationStatus: () =>
+          | ReturnType<Installation['getStatus']>
+          | Promise<ReturnType<Installation['getStatus']>>
+        identity: Pick<
+          PostgresAuthentication,
+          'currentWorkspace' | 'readConfirmation' | 'workspaces'
         > | null
-        ownerAuth: OwnerAdapter
+        providerIntegrations: boolean
+        workspaceCapabilities: {
+          administration: boolean
+          bots: boolean
+          toolClassification: boolean
+        }
+        workspaceServices?: {
+          identity: Pick<PostgresAuthentication, 'connectionAuthority' | 'clientAuthority'>
+          connections: PostgresInstallation['connections']
+          memberConnectionGrants: PostgresInstallation['memberConnectionGrants']
+          userClients: PostgresInstallation['userClients']
+        }
+        requireSqlite: () => {
+          installation: Installation
+          ownerAuth: OwnerAdapter
+          collaborativeAuth: Pick<
+            CollaborativeAuthentication,
+            'clientAuthority' | 'connectionAuthority' | 'invitations' | 'workspaces'
+          > | null
+        }
         peer: string
         origin: string
         consumerOrigin: string

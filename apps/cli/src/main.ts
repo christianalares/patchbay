@@ -28,7 +28,7 @@ async function main() {
     process.stdout.write(`Patchbay — start and inspect one installation
 
   patchbay backup export --url URL|--profile NAME --output NEW_PRIVATE_FILE [--backup-secret-stdin|--backup-secret-file PATH] [--password-stdin|--password-file PATH] [--json]
-  patchbay backup restore --input FILE --data-dir NEW_ABSOLUTE_PATH --origin URL [--backup-secret-stdin|--backup-secret-file PATH] [--password-stdin|--password-file PATH] [--yes] [--json]
+  patchbay backup restore --input FILE --data-dir NEW_ABSOLUTE_PATH --origin URL [--from-sqlite] [--backup-secret-stdin|--backup-secret-file PATH] [--password-stdin|--password-file PATH] [--yes] [--json]
   patchbay backup review-workspace --data-dir PATH --workspace UUID [--acknowledge DIGEST] [--json]
   patchbay backup repairs --url URL|--profile NAME [--json]
   patchbay backup review-group|review-connection|review-catalog --url URL|--profile NAME --input-stdin [--json]
@@ -40,7 +40,7 @@ async function main() {
   patchbay activity list --profile NAME [--group-id UUID] [--authorization-id ID] [--connection-id UUID] [--tool-id UUID] [--correlation-id UUID] [--outcome CATEGORY] [--from ISO_UTC] [--to ISO_UTC] [--limit 1-100] [--cursor CURSOR] [--json]
   patchbay service install [--slackcli-file PATH] [--service-dir PATH] [--data-dir PATH] [--host HOST] [--port PORT] [--origin URL] [--activity-trusted-proxies IP,IP] [--public-origin HTTPS_ORIGIN --public-port PORT (--public-access-group UUID | --public-bot UUID)] [--json]
   patchbay service status|start|stop|restart|uninstall [--service-dir PATH] [--json]
-  patchbay serve [--data-dir PATH] [--host HOST] [--port PORT] [--origin URL] [--activity-trusted-proxies IP,IP] [--public-origin HTTPS_ORIGIN --public-port PORT (--public-access-group UUID | --public-bot UUID)] [--slackcli-file PATH] [--dev-consumer-oauth] [--dev-upstream-oauth] [--dev-catalog]
+  patchbay serve [--data-dir PATH] [--host HOST] [--port PORT] [--origin URL] [--mcp-origin URL --mcp-port PORT] [--activity-trusted-proxies IP,IP] [--public-origin HTTPS_ORIGIN --public-port PORT (--public-access-group UUID | --public-bot UUID)] [--slackcli-file PATH] [--dev-consumer-oauth] [--dev-upstream-oauth] [--dev-catalog]
   patchbay slack connect --url HTTPS_ORIGIN [--no-browser] [--id UUID] [--executable PATH] [--browser PATH] [--json]
   patchbay slack install-helper --url HTTPS_ORIGIN [--executable PATH] [--browser PATH] [--json]
   patchbay slack login [--executable ABSOLUTE_PATH] [--json]
@@ -76,11 +76,16 @@ serve runs in the foreground; Ctrl-C stops it. Defaults: ~/.patchbay,
 PATCHBAY_ORIGIN provide defaults; explicit flags take precedence.
 Owner access follows the visited host. --origin advertises consumer OAuth.
 Keep data on durable storage.
+To migrate a stopped collaborative SQLite backup, restore with --from-sqlite
+and set PATCHBAY_DATABASE_URL to a dedicated empty PostgreSQL database.
 For a fresh collaborative installation, run operator setup in a separate
 data directory. Start serve with --origin and set PATCHBAY_GITHUB_CLIENT_ID and
 PATCHBAY_GITHUB_CLIENT_SECRET on the host. Register /api/auth/callback/github
 on that origin in your GitHub OAuth App. Public signup defaults to off. Use
 operator signup with the server stopped to change the setting.
+--mcp-origin and --mcp-port (or PATCHBAY_MCP_ORIGIN and PATCHBAY_MCP_PORT)
+optionally set a dedicated collaborative human MCP listener. Its /mcp
+protected resource advertises the dashboard origin as the authorization server.
 To replace a linked Installation Operator, stop Patchbay, run operator recover
 against the private data directory, and restart. Open /recovery on the configured
 origin and confirm the replacement GitHub account. Workspace roles are preserved.
@@ -100,8 +105,8 @@ Uninstall stops it and removes owned service files, preserving installation data
 Keep the installed Node and complete release at stable absolute paths.
 Other hosts use foreground serve with their host supervisor or Docker.
 
-Backup export encrypts a complete committed SQLite snapshot, installation key
-and published identity. Keep its separate 16–1024 UTF-8-byte secret safe: no
+Backup export encrypts a committed installation snapshot, key and published
+identity. Keep its separate 16–1024 UTF-8-byte secret safe: no
 reset, hint or escrow exists. Hidden export prompts confirm the backup secret.
 Private secret files require owned regular single-link mode0600 files in private
 storage. One terminal LF/CRLF is framing; spaces and Unicode are preserved.
@@ -122,6 +127,11 @@ review. Workspace managers review and repair each Connection before use. Issue
 fresh human authorizations and Bot tokens after recovery. --yes acknowledges authority
 reset for scripts. Existing directories are never overwritten or merged; after
 unconfirmed publication inspect the possible complete destination before retrying.
+PostgreSQL backup commands require PATCHBAY_DATABASE_URL for the selected
+database. Export and Workspace review require its stopped, matching installation
+directory. Restore requires a dedicated empty destination database and an absent
+private directory. Preserve both the database and staged files if publication
+is unconfirmed. SQLite backup and restore use the default storage selection.
 
 Owner recovery is local: stop Patchbay, run owner recover against its private
 data directory, restart with that same directory, then sign in at /login.
