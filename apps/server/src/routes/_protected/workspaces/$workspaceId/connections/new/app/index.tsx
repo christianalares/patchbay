@@ -3,6 +3,7 @@ import { createFileRoute, Link } from '@tanstack/react-router'
 import { ConnectionAppSetup } from '../../../../../../../components/connections/connection-app-setup'
 import { ConnectionEditor } from '../../../../../../../components/connections/connection-editor'
 import { connectionAppSearch } from '../../../../../../../components/connections/connection-workspace'
+import { workspaceAccessDenied } from '../../../../../../../lib/connection-workspace'
 import { queryOptions } from '../../../../../../../queries'
 
 export const Route = createFileRoute('/_protected/workspaces/$workspaceId/connections/new/app/')({
@@ -32,7 +33,7 @@ function StaticApp() {
       item.origin === search.origin &&
       item.setupId === search.setup,
   )
-  if (library.error) {
+  if (library.error && (!app || workspaceAccessDenied(library.error))) {
     return <p role="alert">{library.error.message}</p>
   }
   if (library.isPending) {
@@ -50,6 +51,7 @@ function StaticApp() {
       >
         ← Choose an app
       </Link>
+      {library.error && <p role="alert">{library.error.message} Your draft is retained.</p>}
       <ConnectionEditor
         key={app.providerId}
         simple

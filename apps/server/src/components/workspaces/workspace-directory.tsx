@@ -20,7 +20,7 @@ export function WorkspaceFilter({
   value,
   onChange,
 }: {
-  spaces: WorkspaceChoice[]
+  spaces: Pick<WorkspaceChoice, 'id' | 'name'>[]
   value: string
   onChange: (id: string) => void
 }) {

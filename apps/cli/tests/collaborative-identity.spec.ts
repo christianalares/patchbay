@@ -22,6 +22,11 @@ import {
   pausePostgresOriginRecording,
   postgresBin,
 } from './postgres-installation.js'
+import {
+  signOutAccount,
+  visitPersonalWorkspace,
+  visitWorkspaceDirectory,
+} from './workspace-navigation.js'
 
 type Installation = Awaited<ReturnType<typeof createInstallation>>
 
@@ -100,12 +105,9 @@ function submitConfirmation(client: APIRequestContext, origin: string, githubAcc
   })
 }
 
-function workspacePicker(page: Page) {
-  return page.getByRole('navigation', { name: 'Workspace picker' })
-}
-
 async function createSharedWorkspace(page: Page, name: string) {
-  await workspacePicker(page).getByRole('link', { name: 'Create Shared Workspace' }).click()
+  await visitWorkspaceDirectory(page)
+  await page.getByRole('link', { name: 'Create Shared Workspace' }).click()
   await expect(page.getByRole('heading', { name: 'Create Shared Workspace' })).toBeVisible()
   await page.getByLabel('Workspace name').fill(name)
   await page.getByRole('button', { name: 'Create Shared Workspace' }).click()
@@ -115,7 +117,105 @@ async function createSharedWorkspace(page: Page, name: string) {
   return page.url()
 }
 
-test('the Workspace picker opens a new Shared Workspace as its Workspace Owner', async ({
+async function browseWorkspaceLibrary(installation: Installation, page: Page, postgres: boolean) {
+  const code = await issueSetup(installation)
+  const github = await githubFixture(installation.url)
+  try {
+    await github.intercept(page.context())
+    const server = installation.launch(
+      serveArguments(installation),
+      false,
+      undefined,
+      github.environment,
+    )
+    await server.ready()
+    await reachConfirmation(page, installation.url, code)
+    await page.getByRole('button', { name: 'Confirm Installation Operator' }).click()
+    await expect(page).toHaveURL(installation.url + '/connections')
+    const navigation = page.getByRole('navigation', { name: 'Main navigation' })
+    await expect(navigation.getByRole('link')).toHaveText([
+      'Workspaces',
+      'Connections',
+      'Clients',
+      'Activity',
+    ])
+    await page.getByRole('button', { name: /Account menu for/ }).click()
+    await page.getByRole('link', { name: 'Profile', exact: true }).click()
+    await expect(page.getByRole('heading', { name: 'Profile' })).toBeVisible()
+    await expect(page.getByText(operator.email)).toBeVisible()
+    const studio = await createSharedWorkspace(page, 'Studio')
+    await expect(page.getByText(operator.login, { exact: true }).last()).toBeVisible()
+    await navigation.getByRole('link', { name: 'Connections' }).click()
+    await page.getByRole('link', { name: 'Add Connection' }).click()
+    await expect(page.getByRole('link', { name: 'GitHub', exact: true })).toBeVisible()
+    await test
+      .info()
+      .attach('app-library-desktop', { body: await page.screenshot(), contentType: 'image/png' })
+    const desktop = page.viewportSize()
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect(page.getByRole('searchbox', { name: 'Search apps' })).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+    await test
+      .info()
+      .attach('app-library-mobile', { body: await page.screenshot(), contentType: 'image/png' })
+    if (desktop) {
+      await page.setViewportSize(desktop)
+    }
+    await page.getByRole('button', { name: 'Developer tools', exact: true }).click()
+    await page.getByRole('searchbox', { name: 'Search apps' }).fill('github')
+    await expect(page.getByRole('link', { name: 'Supabase', exact: true })).toHaveCount(0)
+    await page.getByRole('link', { name: 'GitHub', exact: true }).click()
+    await page.getByRole('link', { name: 'Studio', exact: true }).click()
+    await expect(page).toHaveURL(new RegExp(new URL(studio).pathname + '/connections/new/app'))
+    await page.reload()
+    await expect(page.getByText('Destination: Studio (Shared Workspace)')).toBeVisible()
+    if (postgres) {
+      await expect(page.getByRole('heading', { name: 'Connect GitHub' })).toBeVisible()
+      await expect(page.getByLabel('Server URL')).toHaveValue('https://api.githubcopilot.com/mcp/')
+    }
+    await navigation.getByRole('link', { name: 'Connections' }).click()
+    await page.getByLabel('Filter by workspace').selectOption({ label: 'Studio' })
+    await page.getByRole('link', { name: 'Add Connection' }).click()
+    await page.getByRole('link', { name: /Add MCP server/ }).click()
+    await expect(page).toHaveURL(studio + '/connections/new/mcp')
+    await page.getByLabel('Connection name').fill('Studio tools')
+    await page.getByLabel('Server URL').fill('https://example.com/mcp')
+    await page.getByRole('button', { name: 'Save Connection' }).click()
+    await expect(page.getByRole('heading', { name: 'Studio tools', exact: true })).toBeVisible()
+    await navigation.getByRole('link', { name: 'Connections' }).click()
+    await expect(page.getByRole('link', { name: /Studio tools/ })).toBeVisible()
+    await page.getByLabel('Filter by workspace').selectOption({ label: 'Personal Workspace' })
+    await expect(page.getByRole('link', { name: /Studio tools/ })).toHaveCount(0)
+    await navigation.getByRole('link', { name: 'Activity' }).click()
+    await expect(page.getByLabel('Filter by workspace')).toHaveValue('')
+    await navigation.getByRole('link', { name: 'Clients' }).click()
+    await page.getByRole('tab', { name: 'Bots', exact: true }).click()
+    if (postgres) {
+      await expect(
+        page.getByText('Bot accounts are unavailable on this installation.'),
+      ).toBeVisible()
+    } else {
+      await expect(page.getByRole('link', { name: 'Manage Bots' })).toHaveCount(2)
+    }
+  } finally {
+    await github.close()
+  }
+}
+
+test('browse the app library and create a Connection across workspaces', async ({
+  installation,
+  page,
+}) => {
+  await browseWorkspaceLibrary(installation, page, false)
+})
+postgresTest(
+  'browse the app library and create a PostgreSQL Connection across workspaces',
+  async ({ installation, page }) => {
+    postgresTest.skip(!postgresBin, 'PostgreSQL binaries are required.')
+    await browseWorkspaceLibrary(installation, page, true)
+  },
+)
+test('the Workspace directory opens a new Shared Workspace as its Workspace Owner', async ({
   installation,
   page,
   context,
@@ -133,22 +233,25 @@ test('the Workspace picker opens a new Shared Workspace as its Workspace Owner',
     await server.ready()
     await reachConfirmation(page, installation.url, code)
     await page.getByRole('button', { name: 'Confirm Installation Operator' }).click()
-    await expect(page.getByRole('heading', { name: 'Personal Workspace' })).toBeVisible()
+    await visitPersonalWorkspace(page)
     const personal = page.url()
 
-    const picker = workspacePicker(page)
+    const directory = page.getByRole('main')
     const shared = await createSharedWorkspace(page, 'Studio')
-    await expect(page.getByText('Workspace Owner', { exact: true })).toBeVisible()
+    await expect(
+      page.locator('[data-slot="badge"]').filter({ hasText: 'Workspace Owner' }),
+    ).toBeVisible()
     expect(shared).not.toBe(personal)
-    await expect(picker.getByRole('link', { name: 'Studio' })).toHaveAttribute(
-      'aria-current',
-      'page',
-    )
-
-    await picker.getByRole('link', { name: 'Personal Workspace' }).click()
+    await expect(
+      page
+        .getByRole('navigation', { name: 'Main navigation' })
+        .getByRole('link', { name: 'Workspaces' }),
+    ).toHaveAttribute('aria-current', 'page')
+    await visitPersonalWorkspace(page)
     await expect(page).toHaveURL(personal)
     await expect(page.getByText(operator.email, { exact: true })).toBeVisible()
-    await picker.getByRole('link', { name: 'Studio' }).click()
+    await visitWorkspaceDirectory(page)
+    await directory.getByRole('link', { name: 'Studio' }).click()
     await expect(page).toHaveURL(shared)
 
     const sharedNamesake = await createSharedWorkspace(page, 'Personal Workspace')
@@ -158,11 +261,12 @@ test('the Workspace picker opens a new Shared Workspace as its Workspace Owner',
       exact: true,
     })
     await expect(namesakeHeading).toHaveAccessibleDescription('Shared')
-    const sharedLink = picker.getByRole('link', {
+    await visitWorkspaceDirectory(page)
+    const sharedLink = directory.getByRole('link', {
       name: 'Personal Workspace (Shared)',
       exact: true,
     })
-    const personalLink = picker.getByRole('link', {
+    const personalLink = directory.getByRole('link', {
       name: 'Personal Workspace (Personal)',
       exact: true,
     })
@@ -171,6 +275,7 @@ test('the Workspace picker opens a new Shared Workspace as its Workspace Owner',
     await personalLink.click()
     await expect(page).toHaveURL(personal)
     await expect(namesakeHeading).toHaveAccessibleDescription('Personal')
+    await visitWorkspaceDirectory(page)
     await sharedLink.click()
     await expect(page).toHaveURL(sharedNamesake)
     await expect(namesakeHeading).toHaveAccessibleDescription('Shared')
@@ -193,13 +298,13 @@ test('a Workspace rename keeps the deep link and each tab acts in its own Worksp
     await server.ready()
     await reachConfirmation(page, installation.url, code)
     await page.getByRole('button', { name: 'Confirm Installation Operator' }).click()
-    await expect(page.getByRole('heading', { name: 'Personal Workspace' })).toBeVisible()
+    await visitPersonalWorkspace(page)
     const personal = page.url()
 
     const studio = await createSharedWorkspace(page, 'Studio')
     const second = await context.newPage()
     await second.goto(personal)
-    await expect(second.getByRole('heading', { name: 'Personal Workspace' })).toBeVisible()
+    await visitPersonalWorkspace(second)
     const workshop = await createSharedWorkspace(second, 'Workshop')
     expect(workshop).not.toBe(studio)
 
@@ -219,13 +324,17 @@ test('a Workspace rename keeps the deep link and each tab acts in its own Worksp
     await Promise.all([page.reload(), second.reload()])
     await expect(page).toHaveURL(studio)
     await expect(page.getByRole('heading', { name: 'Studio North' })).toBeVisible()
-    await expect(page.getByText('Workspace Owner', { exact: true })).toBeVisible()
+    await expect(
+      page.locator('[data-slot="badge"]').filter({ hasText: 'Workspace Owner' }),
+    ).toBeVisible()
     await expect(second).toHaveURL(workshop)
     await expect(second.getByRole('heading', { name: 'Workshop South' })).toBeVisible()
-    await expect(
-      workspacePicker(second).getByRole('link', { name: 'Studio North' }),
-    ).toHaveAttribute('href', new URL(studio).pathname)
-    await workspacePicker(second).getByRole('link', { name: 'Personal Workspace' }).click()
+    await visitWorkspaceDirectory(second)
+    await expect(second.getByRole('link', { name: 'Studio North' })).toHaveAttribute(
+      'href',
+      new URL(studio).pathname,
+    )
+    await second.getByRole('link', { name: 'Personal Workspace' }).click()
     await expect(second).toHaveURL(personal)
     await expect(page).toHaveURL(studio)
   } finally {
@@ -267,7 +376,7 @@ test('Workspace routes and public operations enforce current membership independ
     await server.ready()
     await reachConfirmation(page, url, code)
     await page.getByRole('button', { name: 'Confirm Installation Operator' }).click()
-    await expect(page.getByRole('heading', { name: 'Personal Workspace' })).toBeVisible()
+    await visitPersonalWorkspace(page)
     const personal = page.url()
     const studio = await createSharedWorkspace(page, 'Private Studio')
     const { id } = workspaceIdSchema.parse({
@@ -295,6 +404,7 @@ test('Workspace routes and public operations enforce current membership independ
     github.select(friend)
     const outsider = await otherContext.newPage()
     await githubSignIn(outsider, url)
+    await visitPersonalWorkspace(outsider)
     await expect(outsider.getByText(friend.email, { exact: true })).toBeVisible()
     const otherPersonal = outsider.url()
     const created = await outsider.request.post(`${url}/api/workspaces`, {
@@ -329,9 +439,8 @@ test('Workspace routes and public operations enforce current membership independ
     const direct = await outsider.goto(studio)
     expect(direct?.status()).toBe(404)
     await expect(outsider.getByRole('heading', { name: 'Workspace not found' })).toBeVisible()
-    await expect(
-      workspacePicker(outsider).getByRole('link', { name: 'Friend Studio' }),
-    ).toBeVisible()
+    await visitWorkspaceDirectory(outsider)
+    await expect(outsider.getByRole('link', { name: 'Friend Studio' })).toBeVisible()
     await expect(outsider.getByText('Private Studio', { exact: true })).toHaveCount(0)
     expect((await outsider.request.get(endpoint)).status()).toBe(404)
     expect(
@@ -403,7 +512,7 @@ test('Workspace routes and public operations enforce current membership independ
     expect(rejectedRename.status(), await rejectedRename.text()).toBe(404)
 
     await page.goto(personal)
-    await expect(page.getByRole('heading', { name: 'Personal Workspace' })).toBeVisible()
+    await visitPersonalWorkspace(page)
     const inspectRequest = page.waitForRequest((request) => {
       return (
         request.method() === 'GET' &&
@@ -411,7 +520,8 @@ test('Workspace routes and public operations enforce current membership independ
         request.url().includes(id)
       )
     })
-    await workspacePicker(page).getByRole('link', { name: 'Studio One' }).click()
+    await visitWorkspaceDirectory(page)
+    await page.getByRole('link', { name: 'Studio One' }).click()
     const inspect = await inspectRequest
     await expect(page.getByRole('heading', { name: 'Studio One' })).toBeVisible()
     const mixedAuthority = await page.request.get(inspect.url(), {
@@ -435,6 +545,7 @@ test('Workspace routes and public operations enforce current membership independ
     await context.clearCookies()
     const newLogin = await context.newPage()
     await githubSignIn(newLogin, url)
+    await visitPersonalWorkspace(newLogin)
     await expect(newLogin).toHaveURL(otherPersonal)
     await page.getByLabel('Workspace name').fill('Stale tab rename')
     await page.getByRole('button', { name: 'Save Workspace name' }).click()
@@ -446,7 +557,7 @@ test('Workspace routes and public operations enforce current membership independ
   }
 })
 
-test("denied Workspace navigation drops the previous User's picker links", async ({
+test("denied Workspace navigation drops the previous User's workspace links", async ({
   installation,
   page,
   context,
@@ -481,10 +592,9 @@ test("denied Workspace navigation drops the previous User's picker links", async
     await server.ready()
     await reachConfirmation(page, url, code)
     await page.getByRole('button', { name: 'Confirm Installation Operator' }).click()
-    await expect(page.getByRole('heading', { name: 'Personal Workspace' })).toBeVisible()
-    const personal = page.url()
+    await visitPersonalWorkspace(page)
     const shared = await createSharedWorkspace(page, 'Previous User Studio')
-    const picker = workspacePicker(page)
+    const directory = page.getByRole('main')
 
     // Keep the existing picker data while its next public refresh is pending.
     const listResponse = page.waitForResponse(async (response) => {
@@ -494,9 +604,9 @@ test("denied Workspace navigation drops the previous User's picker links", async
         (await response.text()).includes('Previous User Studio')
       )
     })
-    await page.goto(personal)
+    await page.goto(`${url}/workspaces`)
     const listUrl = (await listResponse).url()
-    await expect(picker.getByRole('link', { name: 'Previous User Studio' })).toBeVisible()
+    await expect(directory.getByRole('link', { name: 'Previous User Studio' })).toBeVisible()
     await page.route(listUrl, async (route) => {
       await pickerPaused
       await route.continue()
@@ -506,6 +616,7 @@ test("denied Workspace navigation drops the previous User's picker links", async
     github.select(friend)
     const sibling = await context.newPage()
     await githubSignIn(sibling, url)
+    await visitPersonalWorkspace(sibling)
     await expect(sibling.getByText(friend.email, { exact: true })).toBeVisible()
     const friendPersonal = sibling.url()
     const created = await sibling.request.post(`${url}/api/workspaces`, {
@@ -514,23 +625,24 @@ test("denied Workspace navigation drops the previous User's picker links", async
     })
     expect(created.status()).toBe(201)
 
-    await picker.getByRole('link', { name: 'Previous User Studio' }).click()
+    await directory.getByRole('link', { name: 'Previous User Studio' }).click()
     await expect(page).toHaveURL(shared)
     await expect(page.getByRole('heading', { name: 'Workspace not found' })).toBeVisible()
-    await expect(picker.getByRole('link', { name: 'Previous User Studio' })).toHaveCount(0)
-    await expect(picker.getByRole('link', { name: 'Personal Workspace' })).toHaveAttribute(
+    await expect(page.getByText('Previous User Studio')).toHaveCount(0)
+    resumePickerRequests()
+    await visitWorkspaceDirectory(page)
+    await expect(directory.getByRole('link', { name: 'Personal Workspace' })).toHaveAttribute(
       'href',
       new URL(friendPersonal).pathname,
     )
-    resumePickerRequests()
-    await expect(picker.getByRole('link', { name: 'Current User Studio' })).toBeVisible()
+    await expect(directory.getByRole('link', { name: 'Current User Studio' })).toBeVisible()
   } finally {
     resumePickerRequests()
     await github.close()
   }
 })
 
-test('an unavailable Workspace lookup keeps the picker and offers retry', async ({
+test('an unavailable Workspace lookup keeps navigation and offers retry', async ({
   installation,
   page,
   context,
@@ -549,15 +661,16 @@ test('an unavailable Workspace lookup keeps the picker and offers retry', async 
     await server.ready()
     await reachConfirmation(page, url, code)
     await page.getByRole('button', { name: 'Confirm Installation Operator' }).click()
-    await expect(page.getByRole('heading', { name: 'Personal Workspace' })).toBeVisible()
+    await visitPersonalWorkspace(page)
     const personal = page.url()
     const studio = await createSharedWorkspace(page, 'Studio')
     const { id } = workspaceIdSchema.parse({
       id: new URL(studio).pathname.split('/').at(-1),
     })
 
-    const picker = workspacePicker(page)
-    const personalLink = picker.getByRole('link', {
+    const directory = page.getByRole('main')
+    await visitWorkspaceDirectory(page)
+    const personalLink = directory.getByRole('link', {
       name: 'Personal Workspace',
     })
     await personalLink.click()
@@ -566,11 +679,15 @@ test('an unavailable Workspace lookup keeps the picker and offers retry', async 
       return request.pathname.startsWith('/_serverFn/') && request.search.includes(id)
     }
     await page.route(inspect, (route) => route.abort())
-    await picker.getByRole('link', { name: 'Studio' }).click()
+    await visitWorkspaceDirectory(page)
+    await directory.getByRole('link', { name: 'Studio' }).click()
     const alert = page.getByRole('alert')
     await expect(alert).toContainText('Workspace could not be loaded')
-    await expect(personalLink).toBeVisible()
-    await expect(picker.getByRole('link', { name: 'Studio' })).toBeVisible()
+    await expect(
+      page
+        .getByRole('navigation', { name: 'Main navigation' })
+        .getByRole('link', { name: 'Workspaces' }),
+    ).toBeVisible()
     await page.unroute(inspect)
     await alert.getByRole('button', { name: 'Retry' }).click()
     await expect(page.getByRole('heading', { name: 'Studio' })).toBeVisible()
@@ -726,19 +843,21 @@ test('GitHub email endpoint failures preserve known sign-in and deny first-time 
     await server.ready()
     await reachConfirmation(page, url, code)
     await page.getByRole('button', { name: 'Confirm Installation Operator' }).click()
+    await visitPersonalWorkspace(page)
     await expect(page).toHaveURL(/\/workspaces\/[0-9a-f-]{36}$/)
     const workspace = page.url()
     const failures = ['network', 'json'] as const
     for (const emailFailure of failures) {
-      await page.getByRole('button', { name: 'Sign out' }).click()
+      await signOutAccount(page)
       await expect(page).toHaveURL(`${url}/login`)
       github.select({ ...operator, login: 'octocat-renamed', emailFailure })
       await githubSignIn(page, url)
+      await visitPersonalWorkspace(page)
       await expect(page).toHaveURL(workspace)
       await expect(page.getByText('@octocat-renamed', { exact: true })).toBeVisible()
     }
 
-    await page.getByRole('button', { name: 'Sign out' }).click()
+    await signOutAccount(page)
     await expect(page).toHaveURL(`${url}/login`)
     await server.stop()
     const setting = await installation
@@ -757,6 +876,7 @@ test('GitHub email endpoint failures preserve known sign-in and deny first-time 
 
     github.select(friend)
     await githubSignIn(page, url)
+    await visitPersonalWorkspace(page)
     await expect(page).toHaveURL(/\/workspaces\/[0-9a-f-]{36}$/)
     expect(page.url()).not.toBe(workspace)
   } finally {
@@ -1002,7 +1122,7 @@ postgresTest.describe('PostgreSQL collaborative installation', () => {
         )
         await reachConfirmation(page, installation.url, code)
         await page.getByRole('button', { name: 'Confirm Installation Operator' }).click()
-        await expect(page.getByRole('heading', { name: 'Personal Workspace' })).toBeVisible()
+        await visitPersonalWorkspace(page)
         await expect(page.getByText('Installation Operator', { exact: true })).toBeVisible()
       } finally {
         await github.close()
@@ -1143,9 +1263,10 @@ async function verifyOperatorRestart(
     await expect(page.getByText(operator.email, { exact: true })).toBeVisible()
     expect((await installation.status()).setup).toBe('required')
     await page.getByRole('button', { name: 'Confirm Installation Operator' }).click()
+    await visitPersonalWorkspace(page)
     await expect(page).toHaveURL(/\/workspaces\/[0-9a-f-]{36}$/)
     const workspace = page.url()
-    await expect(page.getByRole('heading', { name: 'Personal Workspace' })).toBeVisible()
+    await visitPersonalWorkspace(page)
     await expect(page.getByText('Installation Operator', { exact: true })).toBeVisible()
     expect((await installation.status()).setup).toBe('complete')
     expect(server.output().stdout + server.output().stderr).not.toContain(code)
@@ -1155,12 +1276,13 @@ async function verifyOperatorRestart(
     await restarted.ready()
     await page.reload()
     await expect(page).toHaveURL(workspace)
-    await expect(page.getByRole('heading', { name: 'Personal Workspace' })).toBeVisible()
-    await page.getByRole('button', { name: 'Sign out' }).click()
+    await visitPersonalWorkspace(page)
+    await signOutAccount(page)
     await expect(page).toHaveURL(`${installation.url}/login`)
     await page.getByRole('button', { name: 'Sign in with GitHub' }).click()
+    await visitPersonalWorkspace(page)
     await expect(page).toHaveURL(workspace)
-    await expect(page.getByRole('heading', { name: 'Personal Workspace' })).toBeVisible()
+    await visitPersonalWorkspace(page)
     await expect(page.getByText('Installation Operator', { exact: true })).toBeVisible()
   } finally {
     await github.close()
@@ -1182,9 +1304,10 @@ test('public signup is private by default and grants each new GitHub User only a
 
     await reachConfirmation(page, installation.url, code)
     await page.getByRole('button', { name: 'Confirm Installation Operator' }).click()
+    await visitPersonalWorkspace(page)
     await expect(page).toHaveURL(/\/workspaces\/[0-9a-f-]{36}$/)
     const operatorWorkspace = page.url()
-    await page.getByRole('button', { name: 'Sign out' }).click()
+    await signOutAccount(page)
     await expect(page).toHaveURL(`${installation.url}/login`)
 
     github.select(friend)
@@ -1213,6 +1336,7 @@ test('public signup is private by default and grants each new GitHub User only a
 
     github.select(friend)
     await githubSignIn(page, installation.url)
+    await visitPersonalWorkspace(page)
     await expect(page).toHaveURL(/\/workspaces\/[0-9a-f-]{36}$/)
     const friendWorkspace = page.url()
     expect(friendWorkspace).not.toBe(operatorWorkspace)
@@ -1222,7 +1346,7 @@ test('public signup is private by default and grants each new GitHub User only a
     expect((await page.request.get(`${installation.url}/api/management/v1/owner`)).status()).toBe(
       404,
     )
-    await page.getByRole('button', { name: 'Sign out' }).click()
+    await signOutAccount(page)
     await expect(page).toHaveURL(`${installation.url}/login`)
 
     await publicServer.stop()
@@ -1238,8 +1362,9 @@ test('public signup is private by default and grants each new GitHub User only a
       verified: false,
     })
     await githubSignIn(page, installation.url)
+    await visitPersonalWorkspace(page)
     await expect(page).toHaveURL(friendWorkspace)
-    await expect(page.getByRole('heading', { name: 'Personal Workspace' })).toBeVisible()
+    await visitPersonalWorkspace(page)
   } finally {
     await github.close()
   }
@@ -1273,6 +1398,7 @@ test('confirmation binds the account shown when the operator decides to claim', 
     await expect(page.getByRole('alert')).toContainText('GitHub account has changed')
     expect((await installation.status()).setup).toBe('required')
     await second.getByRole('button', { name: 'Confirm Installation Operator' }).click()
+    await visitPersonalWorkspace(second)
     await expect(second).toHaveURL(/\/workspaces\/[0-9a-f-]{36}$/)
     await expect(second.getByText(friend.email, { exact: true })).toBeVisible()
     await expect(second.getByText('Installation Operator', { exact: true })).toBeVisible()
@@ -1424,7 +1550,7 @@ async function verifyOperatorConfirmationRace(
     expect((await installation.status()).setup).toBe('complete')
     for (const [index, candidate] of [page, secondPage].entries()) {
       await candidate.goto(`${url}/workspaces`)
-      await expect(candidate.getByRole('heading', { name: 'Personal Workspace' })).toBeVisible()
+      await visitPersonalWorkspace(candidate)
       const assigned = results[index]?.status() === 200 ? 1 : 0
       await expect(candidate.getByText('Installation Operator', { exact: true })).toHaveCount(
         assigned,

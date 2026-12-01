@@ -22,13 +22,8 @@ export function ConnectionEditor({
   tokenOnly = false,
   preset,
 }: {
-  preset?: {
-    name: string
-    endpoint: string
-    protocolVersion: typeof inputValidators.connections.form._input.protocolVersion
-    credentialType: 'none' | 'bearer'
-    prerequisite: string
-  }
+  preset?: NonNullable<QueryOutput['catalog']['library'][number]['preset']> &
+    Pick<QueryOutput['catalog']['library'][number], 'name'>
   simple?: boolean
   tokenOnly?: boolean
   connection: QueryOutput['connections']['list'][number] | undefined

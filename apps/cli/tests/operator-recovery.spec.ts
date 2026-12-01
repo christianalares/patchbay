@@ -10,6 +10,7 @@ import {
 import type { APIRequestContext, Page } from '@playwright/test'
 import { friend, githubFixture, operator } from './github-fixture.js'
 import { type createInstallation, expect, installationCliPath, test } from './installation.js'
+import { signOutAccount, visitPersonalWorkspace } from './workspace-navigation.js'
 
 type Installation = Awaited<ReturnType<typeof createInstallation>>
 type GitHubFixture = Awaited<ReturnType<typeof githubFixture>>
@@ -135,7 +136,7 @@ async function startProofPage(
 async function confirmInBrowser(page: Page) {
   await page.getByRole('button', { name: 'Confirm Installation Operator' }).click()
   await expect(page).toHaveURL(/\/workspaces\/[0-9a-f-]{36}$/)
-  await expect(page.getByRole('heading', { name: 'Personal Workspace' })).toBeVisible()
+  await visitPersonalWorkspace(page)
   await expect(page.getByText('Installation Operator', { exact: true })).toBeVisible()
 
   return page.url()
@@ -223,6 +224,7 @@ test("private stopped-server recovery rotates installation authority and leaves 
     github.select(workspaceOwner)
     await ordinary.goto(`${url}/login`)
     await ordinary.getByRole('button', { name: 'Sign in with GitHub' }).click()
+    await visitPersonalWorkspace(ordinary)
     await expect(ordinary.getByText(workspaceOwner.email, { exact: true })).toBeVisible()
     const ordinaryShared = await createWorkspace(ordinary, url, 'Another Studio')
     const ordinaryDenied = await ordinary.request.patch(signup, {
@@ -336,11 +338,12 @@ test("private stopped-server recovery rotates installation authority and leaves 
       email: 'new-user@example.test',
     }
     github.select(signupProbe)
-    await ordinary.getByRole('button', { name: 'Sign out' }).click()
+    await signOutAccount(ordinary)
     await ordinary.getByRole('button', { name: 'Sign in with GitHub' }).click()
+    await visitPersonalWorkspace(ordinary)
     await expect(ordinary.getByText(signupProbe.email, { exact: true })).toBeVisible()
     github.select(operator)
-    await page.getByRole('button', { name: 'Sign out' }).click()
+    await signOutAccount(page)
     await page.getByRole('button', { name: 'Sign in with GitHub' }).click()
     await expect(page).toHaveURL(formerPersonal)
     await expect(page.getByText(operator.email, { exact: true })).toBeVisible()
@@ -426,6 +429,7 @@ test('only a browser and its bound GitHub account can complete recovery, and two
     github.select(friend)
     await second.goto(`${url}/login`)
     await second.getByRole('button', { name: 'Sign in with GitHub' }).click()
+    await visitPersonalWorkspace(second)
     await expect(second.getByText(friend.email, { exact: true })).toBeVisible()
     const existingPersonal = second.url()
     await expect(second.getByText('Installation Operator', { exact: true })).toHaveCount(0)

@@ -8,6 +8,7 @@ import { githubFixture } from './github-fixture.js'
 import { type createInstallation, expect } from './installation.js'
 import { upstreamFixture } from './upstream.js'
 import type { upstreamOAuthFixture } from './upstream-oauth.js'
+import { visitPersonalWorkspace, visitWorkspaceDirectory } from './workspace-navigation.js'
 
 const workspaceHeaders = (origin: string) => {
   return {
@@ -136,7 +137,7 @@ export async function botInstallation(
         .fill((await readFile(codeFile, 'utf8')).trim())
       await page.getByRole('button', { name: 'Continue with GitHub' }).click()
       await page.getByRole('button', { name: 'Confirm Installation Operator' }).click()
-      await expect(page.getByRole('heading', { name: 'Personal Workspace' })).toBeVisible()
+      await visitPersonalWorkspace(page)
 
       return new URL(page.url()).pathname
     },
@@ -330,6 +331,7 @@ export async function setBotGrant(page: Page, botName: string, mode: 'All tools'
 }
 
 export async function createSharedWorkspace(page: Page, name: string) {
+  await visitWorkspaceDirectory(page)
   await page.getByRole('link', { name: 'Create Shared Workspace' }).click()
   await page.getByLabel('Workspace name').fill(name)
   await page.getByRole('button', { name: 'Create Shared Workspace' }).click()

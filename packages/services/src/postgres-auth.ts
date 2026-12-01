@@ -193,27 +193,26 @@ export function createPostgresAuthentication(
         throw workspaceUnavailable()
       }
       const { user } = await requireSession(headers)
-      return storage.run(async (db) => {
+      return storage.transaction(async (db) => {
         const personal = await personalWorkspace(user.id)
         if (!personal || (expectedPersonalId !== undefined && expectedPersonalId !== personal.id)) {
           throw workspaceUnavailable()
         }
-        // Keep the live membership and recovery check in the roster query.
-        const visible = sharedWorkspaces(db, user.id)
-          .where(eq(workspace.id, id))
-          .as('visible_workspace')
+
+        const shared = await requireWorkspaceAccess(storage, id, user.id, 'read')
+        if (!shared) {
+          throw workspaceUnavailable()
+        }
+
         const members = await db
           .select({
             id: collaborativeMember.id,
             name: collaborativeUser.name,
             role: collaborativeMember.role,
           })
-          .from(visible)
-          .innerJoin(
-            collaborativeMember,
-            eq(collaborativeMember.organizationId, visible.organizationId),
-          )
+          .from(collaborativeMember)
           .innerJoin(collaborativeUser, eq(collaborativeUser.id, collaborativeMember.userId))
+          .where(eq(collaborativeMember.organizationId, shared.organizationId))
           .orderBy(asc(collaborativeUser.name), asc(collaborativeMember.id))
         if (!members.length) {
           throw workspaceUnavailable()

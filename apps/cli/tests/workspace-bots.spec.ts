@@ -14,6 +14,7 @@ import {
 import { friend } from './github-fixture.js'
 import { expect, test } from './installation.js'
 import { upstreamOAuthFixture } from './upstream-oauth.js'
+import { visitPersonalWorkspace, visitWorkspaceDirectory } from './workspace-navigation.js'
 
 test('a Personal owner creates a Bot that starts without tool grants', async ({
   page,
@@ -654,6 +655,7 @@ test('Shared Owners and Admins manage Bots while members and human clients retai
     })
     expect(adminAsForeignBot.status(), await adminAsForeignBot.text()).toBe(404)
     const personalId = async (current: typeof page) => {
+      await visitWorkspaceDirectory(current)
       const href = await current
         .getByRole('link', { name: 'Personal Workspace (Personal)' })
         .getAttribute('href')
@@ -697,7 +699,7 @@ test('Shared Owners and Admins manage Bots while members and human clients retai
     await page.goto(accessUrl)
     await setBotGrant(page, 'Admin Shared Bot', 'Read-only')
     expect((await search(bot)).structuredContent).toEqual({ items: [] })
-    await member.getByRole('link', { name: 'Personal Workspace (Personal)' }).click()
+    await visitPersonalWorkspace(member)
     await createBot(member, 'Member Personal Bot')
     await expect(member.getByRole('heading', { name: 'Member Personal Bot' })).toBeVisible()
   } finally {

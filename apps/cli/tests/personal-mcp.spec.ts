@@ -17,6 +17,7 @@ import {
   personalInstallation,
 } from './personal-mcp-fixture.js'
 import { createTlsProxy } from './tls-proxy.js'
+import { visitPersonalWorkspace, visitWorkspaceDirectory } from './workspace-navigation.js'
 
 test('a GitHub User delegates access at the canonical MCP resource', async ({
   installation,
@@ -90,7 +91,7 @@ test('a GitHub User delegates access at the canonical MCP resource', async ({
     await page.getByLabel('Setup code', { exact: true }).fill(code.trim())
     await page.getByRole('button', { name: 'Continue with GitHub' }).click()
     await page.getByRole('button', { name: 'Confirm Installation Operator' }).click()
-    await expect(page.getByRole('heading', { name: 'Personal Workspace' })).toBeVisible()
+    await visitPersonalWorkspace(page)
 
     expect((await page.request.get(resource)).status()).toBe(401)
     for (const path of ['/mcp/', `/mcp/${randomUUID()}`]) {
@@ -220,6 +221,7 @@ test("a delegated client only discovers and calls the current User's Personal to
     await app.claim(page)
     const personal = new URL(page.url()).pathname
     const own = await app.connect(page, personal, 'Operator MCP', 'operator-mcp-canary')
+    await visitWorkspaceDirectory(page)
     await page.getByRole('link', { name: 'Create Shared Workspace' }).click()
     await page.getByLabel('Workspace name').fill('Fixture Studio')
     await page.getByRole('button', { name: 'Create Shared Workspace' }).click()
@@ -235,7 +237,7 @@ test("a delegated client only discovers and calls the current User's Personal to
     const outsider = await outsiderContext.newPage()
     const otherToken = await delegate(outsider, second, resource, true)
     await outsider.goto(`${origin}/workspaces`)
-    await expect(outsider.getByRole('heading', { name: 'Personal Workspace' })).toBeVisible()
+    await visitPersonalWorkspace(outsider)
     const other = await app.connect(
       outsider,
       new URL(outsider.url()).pathname,
@@ -397,7 +399,7 @@ test('a current member gains Shared tools on the same MCP authorization', async 
     await app.github.intercept(friendContext)
     const tokens = await delegate(member, client, resource, true)
     await member.goto(`${origin}/workspaces`)
-    await expect(member.getByRole('heading', { name: 'Personal Workspace' })).toBeVisible()
+    await visitPersonalWorkspace(member)
     const own = await app.connect(
       member,
       new URL(member.url()).pathname,
@@ -441,6 +443,7 @@ test('a current member gains Shared tools on the same MCP authorization', async 
       await ordinary.goto(`${details}/access`)
       await expect(ordinary.getByRole('alert')).toContainText('Workspace Owners and Admins')
       await expect(ordinary.getByRole('table', { name: 'Member Connection Grants' })).toHaveCount(0)
+      await visitWorkspaceDirectory(ordinary)
       const ordinaryPersonal = await ordinary
         .getByRole('link', { name: 'Personal Workspace (Personal)' })
         .getAttribute('href')
@@ -991,7 +994,7 @@ test('Clients revokes one authorization and the other refreshes after restart', 
       const outsider = await outsiderContext.newPage()
       await outsider.goto(`${origin}/login`)
       await outsider.getByRole('button', { name: 'Sign in with GitHub' }).click()
-      await expect(outsider.getByRole('heading', { name: 'Personal Workspace' })).toBeVisible()
+      await visitPersonalWorkspace(outsider)
       await outsider.getByRole('link', { name: 'Clients', exact: true }).click()
       await expect(outsider.getByText('No client authorizations yet')).toBeVisible()
       await expect(outsider.getByText('Fixture Laptop')).toHaveCount(0)
@@ -1123,6 +1126,7 @@ test("a sibling sign-in clears the previous User's open Client authorization ale
     const sibling = await context.newPage()
     const currentTokens = await delegate(sibling, current, resource, true)
     await sibling.goto(`${origin}/workspaces`)
+    await visitPersonalWorkspace(sibling)
     await expect(sibling.getByText(friend.email, { exact: true })).toBeVisible()
     const currentWorkspace = new URL(sibling.url()).pathname
 

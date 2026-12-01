@@ -57,7 +57,7 @@ import {
   type createUserClientAuthorizations,
   userClientSelectsWorkspace,
 } from './user-client-authorizations.js'
-import { createWorkspaceActivity } from './workspace-activity.js'
+import { createWorkspaceActivity, type WorkspaceCall } from './workspace-activity.js'
 import type { createWorkspaceBots } from './workspace-bots.js'
 import { assertWorkspaceConnectionNetwork } from './workspace-connection-network.js'
 
@@ -802,6 +802,7 @@ export function createConsumerToolService(
       deadline: number,
       assertLive: () => void,
       markDispatched: () => void,
+      identify?: (call: WorkspaceCall) => void,
     ) {
       const parsed = callSchema.safeParse(input)
 
@@ -910,7 +911,16 @@ export function createConsumerToolService(
           throw toolDefinitionChanged()
         }
       }
-      const actor = userClients ? authority(context) : null
+      const actor = identify && authority(context)
+      if (actor && 'workspaceId' in actor && prepared.saved.workspaceId) {
+        identify?.({
+          workspaceId: prepared.saved.workspaceId,
+          userId: 'userId' in actor ? actor.userId : null,
+          actor: 'botName' in actor ? actor.botName : actor.label,
+          connection: prepared.saved.name,
+          tool: tool.name,
+        })
+      }
       const [error, result] = await tryCatch(() => {
         const invoke =
           prepared.saved.adapter === 'openapi'
@@ -982,19 +992,6 @@ export function createConsumerToolService(
         )
       })
 
-      if (actor && 'workspaceId' in actor && prepared.saved.workspaceId) {
-        recentActivity.record(
-          {
-            workspaceId: prepared.saved.workspaceId,
-            userId: 'userId' in actor ? actor.userId : null,
-            actor: 'botName' in actor ? actor.botName : actor.label,
-            connection: prepared.saved.name,
-            tool: tool.name,
-          },
-          error,
-          result?.isError === true,
-        )
-      }
       if (error) {
         await persistCredentialRejection(error, prepared.saved, prepared.saved, tool.credentialId)
 
@@ -1004,7 +1001,12 @@ export function createConsumerToolService(
       return { kind: 'upstream' as const, value: result }
     },
   }
-  function runCall(context: ConsumerToolAuthority, input: unknown, signal: AbortSignal) {
+  function runCall(
+    context: ConsumerToolAuthority,
+    input: unknown,
+    signal: AbortSignal,
+    identify?: (call: WorkspaceCall) => void,
+  ) {
     return execution.run(context.authorizationId, signal, (live) => {
       return operations.call(
         context,
@@ -1013,6 +1015,7 @@ export function createConsumerToolService(
         live.deadline,
         live.assertCurrent,
         live.markDispatched,
+        identify,
       )
     })
   }
@@ -1045,7 +1048,7 @@ export function createConsumerToolService(
       if (userClients) {
         authority(context)
 
-        return runCall(context, input, signal)
+        return recentActivity.observe((identify) => runCall(context, input, signal, identify))
       }
 
       const releaseCompletion = work.reserveCompletion()

@@ -272,7 +272,12 @@ export function createPostgresConnections(
         )
 
         return storage.run(async (db) => {
-          const grants = await currentMemberGrants(db, authority.userId)
+          const grants = await currentMemberGrants(
+            db,
+            authority.userId,
+            undefined,
+            authority.workspaceId,
+          )
           const ids = new Set(grants.map((row) => row.grant.connectionId))
           return Promise.all(
             saved.map(async (item) => ({

@@ -8,6 +8,7 @@ import { type friend, githubFixture } from './github-fixture.js'
 import { type createInstallation, expect } from './installation.js'
 import type { createTlsProxy } from './tls-proxy.js'
 import { upstreamFixture } from './upstream.js'
+import { visitPersonalWorkspace, visitWorkspaceDirectory } from './workspace-navigation.js'
 
 export function workspaceConnectionSettings(name: string, secret: string) {
   return {
@@ -22,6 +23,7 @@ export function workspaceConnectionSettings(name: string, secret: string) {
 }
 
 export async function createGrantStudio(page: Page, name = 'Grant Studio') {
+  await visitWorkspaceDirectory(page)
   await page.getByRole('link', { name: 'Create Shared Workspace' }).click()
   await page.getByLabel('Workspace name').fill(name)
   await page.getByRole('button', { name: 'Create Shared Workspace' }).click()
@@ -161,7 +163,7 @@ export async function personalInstallation(
       await page.getByLabel('Setup code', { exact: true }).fill(code.trim())
       await page.getByRole('button', { name: 'Continue with GitHub' }).click()
       await page.getByRole('button', { name: 'Confirm Installation Operator' }).click()
-      await expect(page.getByRole('heading', { name: 'Personal Workspace' })).toBeVisible()
+      await visitPersonalWorkspace(page)
     },
     async connect(page: Page, workspace: string, name: string, secret: string) {
       const response = await page.request.post(`${origin}/api${workspace}/connections`, {

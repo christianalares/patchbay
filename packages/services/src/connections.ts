@@ -229,7 +229,11 @@ export function createConnectionService(
       assertConnectionAuthority(authority, 'read')
       const granted =
         'workspaceId' in authority
-          ? new Set(memberGrantedConnections(db, authority.userId).map((item) => item.id))
+          ? new Set(
+              memberGrantedConnections(db, authority.userId, authority.workspaceId).map(
+                (item) => item.id,
+              ),
+            )
           : null
 
       return db

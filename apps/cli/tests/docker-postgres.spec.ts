@@ -12,6 +12,7 @@ import {
   workspaceConnectionSettings,
 } from './personal-mcp-fixture.js'
 import { restoreBackupSecret } from './restore-fixture.js'
+import { visitPersonalWorkspace } from './workspace-navigation.js'
 
 const image = process.env.PATCHBAY_DOCKER_IMAGE ?? ''
 const platform = process.env.PATCHBAY_DOCKER_PLATFORM ?? ''
@@ -48,7 +49,7 @@ for (const mode of ['compose', 'external'] as const) {
           await page.getByLabel('Setup code', { exact: true }).fill(code)
           await page.getByRole('button', { name: 'Continue with GitHub' }).click()
           await page.getByRole('button', { name: 'Confirm Installation Operator' }).click()
-          await expect(page.getByRole('heading', { name: 'Personal Workspace' })).toBeVisible()
+          await visitPersonalWorkspace(page)
         }
 
         const initialStatus =

@@ -5,6 +5,7 @@ import type { BrowserContext, Page } from '@playwright/test'
 import Database from 'better-sqlite3'
 import { friend, githubFixture, operator } from './github-fixture.js'
 import { type createInstallation, expect, test } from './installation.js'
+import { visitPersonalWorkspace, visitWorkspaceDirectory } from './workspace-navigation.js'
 
 type Installation = Awaited<ReturnType<typeof createInstallation>>
 type GitHub = Awaited<ReturnType<typeof githubFixture>>
@@ -58,12 +59,13 @@ async function startClaimedInstallation(
   })
   expect(confirmed.status()).toBe(200)
   await page.goto(`${installation.url}/workspaces`)
-  await expect(page.getByRole('heading', { name: 'Personal Workspace' })).toBeVisible()
+  await visitPersonalWorkspace(page)
 
   return server
 }
 
 async function createSharedWorkspace(page: Page, name: string) {
+  await visitWorkspaceDirectory(page)
   await page.getByRole('link', { name: 'Create Shared Workspace' }).click()
   await page.getByLabel('Workspace name').fill(name)
   await page.getByRole('button', { name: 'Create Shared Workspace' }).click()
@@ -236,13 +238,16 @@ test('an Owner can invite a new Admin through a verified secondary GitHub email 
 
     const personal = await recipient.newPage()
     await personal.goto(`${installation.url}/workspaces`)
+    await visitPersonalWorkspace(personal)
     await expect(personal.getByText(friend.email, { exact: true })).toBeVisible()
     await expect(personal.getByRole('link', { name: 'Studio' })).toHaveCount(0)
     await expect(personal.getByText('Installation Operator', { exact: true })).toHaveCount(0)
 
     await acceptInvitation(invitee, shared, 'Workspace Admin')
     await expect(invitee.getByRole('heading', { name: 'Studio' })).toBeVisible()
+    await visitWorkspaceDirectory(invitee)
     await expect(invitee.getByRole('link', { name: 'Studio' })).toBeVisible()
+    await invitee.getByRole('link', { name: 'Studio' }).click()
 
     await server.stop()
     await startServer(installation, github).ready()
@@ -322,6 +327,7 @@ test('current Workspace roles control who can issue invitations and what role th
 
     github.select(operator)
     await signIn(signInTab, url)
+    await visitPersonalWorkspace(signInTab)
     await expect(signInTab).toHaveURL(personal)
     await signInTab.goto(workspace)
     const ownerInvite = await createInvitation(signInTab, coOwner.email, 'Workspace Owner')
@@ -454,6 +460,7 @@ test('each invitation requires fresh verification and consent from its own GitHu
     await expect(replay.getByRole('heading', { name: 'Invitation unavailable' })).toBeVisible()
     await recipient.goto(kitchen)
     await expect(recipient.getByText('Workspace Member', { exact: true })).toBeVisible()
+    await visitWorkspaceDirectory(recipient)
     await expect(recipient.getByRole('link', { name: 'Studio' })).toBeVisible()
   } finally {
     await wrongBrowser.close()

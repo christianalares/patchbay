@@ -14,6 +14,7 @@ import {
 } from './connection-workspace'
 import { UpcomingApps } from './upcoming-apps'
 
+const pageSize = 24
 const categories = new Map([
   ['gmail', 'Communication'],
   ['slack', 'Communication'],
@@ -37,6 +38,7 @@ export function AddConnection({
   const library = useQuery(queryOptions.catalog.library(scope))
   const [search, setSearch] = useState('')
   const [category, setCategory] = useState('All apps')
+  const [limit, setLimit] = useState(pageSize)
   const apps = (library.error ? [] : (library.data ?? [])).map((app) => ({
     ...app,
     category:
@@ -70,7 +72,10 @@ export function AddConnection({
             placeholder="Search apps by name or what they do…"
             className="h-10 rounded-xl bg-card pl-10"
             value={search}
-            onChange={(event) => setSearch(event.target.value)}
+            onChange={(event) => {
+              setLimit(pageSize)
+              setSearch(event.target.value)
+            }}
           />
         </div>
         <fieldset className="flex flex-wrap gap-1.5" aria-label="App categories">
@@ -81,7 +86,10 @@ export function AddConnection({
               variant={category === group ? 'secondary' : 'ghost'}
               className="h-7 rounded-full px-3"
               aria-pressed={category === group}
-              onClick={() => setCategory(group)}
+              onClick={() => {
+                setLimit(pageSize)
+                setCategory(group)
+              }}
             >
               {group}
             </Button>
@@ -98,7 +106,7 @@ export function AddConnection({
         </div>
       )}
       <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-        {matches.map((app) => {
+        {matches.slice(0, limit).map((app) => {
           const selection = { provider: app.providerId, origin: app.origin, setup: app.setupId }
           const target = chooseWorkspace
             ? linkOptions({
@@ -118,7 +126,14 @@ export function AddConnection({
                 )}
               </span>
               <span className="space-y-1">
-                <span className="block font-semibold">{app.name}</span>
+                <span className="block font-semibold">
+                  {app.name}
+                  {app.multipleSetups && (
+                    <span className="ml-2 text-xs font-normal text-muted-foreground">
+                      {app.setupId}
+                    </span>
+                  )}
+                </span>
                 <span className="line-clamp-2 text-sm leading-5 text-muted-foreground">
                   {app.summary}
                 </span>
@@ -167,6 +182,11 @@ export function AddConnection({
           )
         })}
       </ul>
+      {matches.length > limit && (
+        <Button variant="outline" onClick={() => setLimit(limit + pageSize)}>
+          Show more apps ({matches.length - limit} remaining)
+        </Button>
+      )}
       {!library.isPending && !library.error && !matches.length && (
         <p className="rounded-xl border border-dashed p-6 text-sm text-muted-foreground">
           No apps match your search.{' '}

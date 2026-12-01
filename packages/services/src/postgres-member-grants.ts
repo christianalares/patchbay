@@ -31,7 +31,12 @@ import {
   workspace,
 } from './postgres-schema.js'
 
-export function currentMemberGrants(db: NodePgDatabase, userId: string, connectionId?: string) {
+export function currentMemberGrants(
+  db: NodePgDatabase,
+  userId: string,
+  connectionId?: string,
+  workspaceId?: string,
+) {
   return db
     .select({ grant: memberConnectionGrant })
     .from(memberConnectionGrant)
@@ -46,7 +51,12 @@ export function currentMemberGrants(db: NodePgDatabase, userId: string, connecti
         postgresWorkspaceReviewed(workspace.id),
       ),
     )
-    .where(connectionId ? eq(connection.id, connectionId) : undefined)
+    .where(
+      and(
+        connectionId ? eq(connection.id, connectionId) : undefined,
+        workspaceId ? eq(connection.workspaceId, workspaceId) : undefined,
+      ),
+    )
 }
 
 export function createPostgresMemberGrants(

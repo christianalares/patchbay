@@ -1,27 +1,48 @@
 import { randomUUID } from 'node:crypto'
+import { tryCatch } from '@patchbay/utils'
 import type { WorkspaceConnectionAuthority } from './connection-authority.js'
 
-type Call = {
+export type WorkspaceCall = {
   workspaceId: string
   userId: string | null
   actor: string
   connection: string
   tool: string
 }
-type Entry = Call & { id: string; at: number; outcome: 'Completed' | 'Failed' | 'Outcome unknown' }
+type Entry = WorkspaceCall & {
+  id: string
+  at: number
+  outcome: 'Completed' | 'Failed' | 'Outcome unknown'
+}
 
 export function createWorkspaceActivity() {
   const entries: Entry[] = []
   return {
-    record(call: Call, error: Error | null, toolError: boolean) {
-      const uncertain = error && 'mayHaveExecuted' in error && error.mayHaveExecuted === true
-      entries.unshift({
-        ...call,
-        id: randomUUID(),
-        at: Date.now(),
-        outcome: uncertain ? 'Outcome unknown' : error || toolError ? 'Failed' : 'Completed',
-      })
-      entries.length = Math.min(entries.length, 250)
+    async observe<T extends { kind: string; value: unknown }>(
+      operation: (identify: (call: WorkspaceCall) => void) => Promise<T>,
+    ) {
+      const observed: { call?: WorkspaceCall } = {}
+      const [error, result] = await tryCatch(() =>
+        operation((call) => {
+          observed.call = call
+        }),
+      )
+      if (observed.call) {
+        const uncertain = error && 'mayHaveExecuted' in error && error.mayHaveExecuted === true
+        const returned = result?.value
+        const toolError =
+          returned &&
+          typeof returned === 'object' &&
+          'isError' in returned &&
+          returned.isError === true
+        const outcome = uncertain ? 'Outcome unknown' : error || toolError ? 'Failed' : 'Completed'
+        entries.unshift({ ...observed.call, id: randomUUID(), at: Date.now(), outcome })
+        entries.length = Math.min(entries.length, 250)
+      }
+      if (error) {
+        throw error
+      }
+      return result
     },
     async list(
       authority: Omit<WorkspaceConnectionAuthority, 'assertWorkspace'> & {

@@ -12,6 +12,7 @@ import {
   personalClient,
   personalInstallation,
 } from './personal-mcp-fixture.js'
+import { visitPersonalWorkspace } from './workspace-navigation.js'
 
 async function refreshTools(page: Page, details: string) {
   await page.goto(details)
@@ -61,7 +62,7 @@ async function expectInvitationRejected(page: Page, origin: string) {
   expect((await response).status()).toBe(404)
   await expect(page.getByRole('heading', { name: 'Invitation unavailable' })).toBeVisible()
   await page.goto(`${origin}/workspaces`)
-  await expect(page.getByRole('heading', { name: 'Personal Workspace' })).toBeVisible()
+  await visitPersonalWorkspace(page)
   await expect(page.getByRole('link', { name: 'Grant Studio', exact: true })).toHaveCount(0)
 }
 
@@ -223,7 +224,10 @@ test('a grantless invitation stays usable when the Connection picker cannot load
         (await response.text()).includes('Picker fixture MCP')
       )
     })
-    await page.getByRole('link', { name: 'Connections', exact: true }).click()
+    await page
+      .getByRole('navigation', { name: 'Workspace resources' })
+      .getByRole('link', { name: 'Connections', exact: true })
+      .click()
     const listPath = new URL((await loadConnections).url()).pathname
     await page.goto(workspace)
     let failures = 0
