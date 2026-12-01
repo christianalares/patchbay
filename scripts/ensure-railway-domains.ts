@@ -15,7 +15,7 @@ const target = railwayTarget(railwayProject, environment)
 assert.ok(environment)
 
 function railway(args: string[]) {
-  return execute('pnpm', ['exec', 'railway', ...args], { timeout: 60_000 })
+  return execute('railway', args, { timeout: 60_000 })
 }
 
 const { stdout: status } = await railway(['status', '--environment', environment, '--json'])
