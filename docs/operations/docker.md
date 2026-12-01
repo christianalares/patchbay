@@ -2,6 +2,8 @@
 
 Use the same Patchbay image with the bundled database on a home machine or VPS, or with a separately managed PostgreSQL service. The image runs `patchbay serve` as UID/GID 1000 and ships the dashboard, CLI and both sets of migrations. Build for the target Linux architecture. The release supports `linux/arm64` and `linux/amd64`.
 
+For Patchbay's hosted environments, see the [Railway infrastructure and deployment guide](../../.railway/README.md).
+
 ## Build and configure Compose
 
 ```sh

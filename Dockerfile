@@ -17,6 +17,7 @@ ENV NODE_ENV=production \
     PATCHBAY_PORT=7331
 COPY --from=build /opt/patchbay /opt/patchbay
 COPY scripts/docker-readiness.mjs /opt/patchbay/healthcheck.mjs
+COPY --chmod=755 scripts/railway-start.sh /opt/patchbay/railway-start.sh
 RUN mkdir -m 0700 /var/lib/patchbay && chown node:node /var/lib/patchbay
 USER node
 WORKDIR /opt/patchbay

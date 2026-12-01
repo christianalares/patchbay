@@ -1,0 +1,41 @@
+# Patchbay on Railway
+
+One Railway project contains `staging` and `production`. Each environment has a site service, one Patchbay service for both dashboard and MCP, a private PostgreSQL 18 database, and a dedicated volume for the installation key. The services run in Amsterdam. The [environment targets](targets.ts) define the public hostnames and distinct storage names.
+
+| Surface | Staging | Production | Container port |
+| --- | --- | --- | --- |
+| Site | `https://staging.patchbay.dev` | `https://patchbay.dev` | `3000` |
+| Dashboard and OAuth | `https://staging.app.patchbay.dev` | `https://app.patchbay.dev` | `7331` |
+| Human MCP | `https://staging.mcp.patchbay.dev/mcp` | `https://mcp.patchbay.dev/mcp` | `4000` |
+
+## Preview infrastructure changes
+
+From the repository root, install the pinned dependencies and link to the intended environment. This example targets staging.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm exec railway link --project b0ce7780-46ed-4e0c-8a75-4c7bbc73a735 --environment staging
+pnpm exec railway config plan
+```
+
+Confirm the environment shown by the plan before applying. To apply the exact reviewed plan, run `pnpm exec railway config plan --out "$PLAN_FILE"` from a commit that includes the configuration, then `pnpm exec railway config apply --plan "$PLAN_FILE"`. Use a private path outside the repository for `PLAN_FILE`. Re-run `pnpm exec railway config plan` after applying to verify the result.
+
+## Register the hostnames
+
+The pinned Railway IaC planner requires custom domains to exist before it can include them in a plan. After the services exist, the domain command reads the same environment targets as the IaC and creates any missing custom domains with the declared ports. It stops if it finds an existing hostname on the expected service with a different target port.
+
+```sh
+pnpm railway:domains staging
+```
+
+Add the CNAME and verification TXT records returned by Railway to the `patchbay.dev` zone in Cloudflare. Use DNS-only records for the staging dashboard and MCP hostnames so Railway can serve their TLS certificates. For production's apex, use Cloudflare CNAME flattening. Check verification and certificate status before testing OAuth. [Railway domain configuration](https://docs.railway.com/networking/domains/working-with-domains)
+
+## Deploy and verify staging
+
+Railway builds `site` and `patchbay` from `christianalares/patchbay` on `v2`. Both staging services use **Wait for CI** and deploy after GitHub Actions checks complete on the pushed commit. Apply infrastructure changes through the reviewed plan before merging application changes that depend on them. Production releases are manual.
+
+Grant the Railway GitHub App access to the private repository before applying the staging plan. Check the commit SHA in each Railway deployment against the successful `Quality` push run on `v2`. [GitHub autodeploys](https://docs.railway.com/deployments/github-autodeploys)
+
+Create a separate GitHub OAuth App per environment using the dashboard origin plus `/api/auth/callback/github`. Store `PATCHBAY_GITHUB_CLIENT_ID` and `PATCHBAY_GITHUB_CLIENT_SECRET` on that environment's `patchbay` service. The IaC preserves those values. The dashboard can serve `/setup` before credentials are configured. The existing [Installation Operator setup](../docs/operations/docker.md#claim-the-installation) needs a stopped Patchbay process with access to the matching PostgreSQL database and installation volume. A configured GitHub claim flow is a separate application change.
+
+Check Railway's `/health/ready` probe on port `7331`, the site homepage, and protected resource discovery on the MCP hostname. After claiming staging, authorize a real MCP client, call a test Connection, and repeat the call after redeploying. Bring up production after staging passes and use the validated release.

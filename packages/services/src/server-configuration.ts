@@ -108,11 +108,19 @@ export async function readServerConfiguration(
 
   const host = parsed.values.host ?? env.PATCHBAY_HOST ?? '127.0.0.1'
   const explicitOrigin = parsed.values.origin ?? env.PATCHBAY_ORIGIN
+  const readinessHost = env.PATCHBAY_READINESS_HOST?.toLowerCase()
 
   if (!validHost(host)) {
     throw new OperationError(
       'CONFIG_INVALID',
       'Set --host or PATCHBAY_HOST to a valid IP address or hostname.',
+    )
+  }
+
+  if (readinessHost !== undefined && (!validHost(readinessHost) || readinessHost.includes(':'))) {
+    throw new OperationError(
+      'CONFIG_INVALID',
+      'Set PATCHBAY_READINESS_HOST to a hostname without a port.',
     )
   }
 
@@ -313,6 +321,7 @@ export async function readServerConfiguration(
     devUpstreamOAuth,
     port,
     host,
+    readinessHost,
     origin: parsedOrigin.origin,
     originExplicit: explicitOrigin !== undefined,
     dataDir: resolve(dataDir),

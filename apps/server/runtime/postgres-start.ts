@@ -89,7 +89,7 @@ export async function startPostgres(
     let ready = false
     const isReady = () => ready && !installation.ownershipLost.aborted
     const app = createDashboardApp()
-    protectCollaborativeDashboard(app, config.origin)
+    protectCollaborativeDashboard(app, config.origin, config.readinessHost)
     app.use(async (c, next) => {
       if (c.req.path !== '/health/ready' && !isReady()) {
         return c.json({ ready: false }, 503)

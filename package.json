@@ -10,7 +10,7 @@
     "dev": "exec node --env-file-if-exists=\"${PATCHBAY_DEV_ENV_FILE:-.env}\" ./node_modules/turbo/bin/turbo run dev",
     "draft:dashboard": "pnpm --filter @patchbay/server exec vite --host 127.0.0.1 --port 4173 --strictPort",
     "build": "turbo run build",
-    "typecheck": "turbo run typecheck",
+    "typecheck": "turbo run typecheck && tsc -p .railway/tsconfig.json",
     "lint": "biome lint .",
     "format": "biome format --write .",
     "format:check": "biome format .",
@@ -23,12 +23,15 @@
     "test:installation": "pnpm --filter @patchbay/cli test",
     "patchbay": "node apps/cli/dist/main.js",
     "release": "pnpm build && node scripts/assemble-release.mjs",
+    "railway:domains": "node scripts/ensure-railway-domains.ts",
     "test:build-cache": "node --test scripts/tests/build-cache.test.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.2",
     "@playwright/test": "1.64.1",
+    "@railway/cli": "5.74.0",
     "@types/node": "24.19.2",
+    "railway": "3.17.0",
     "turbo": "2.11.10",
     "typescript": "7.0.2"
   }

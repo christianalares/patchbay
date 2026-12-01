@@ -1,0 +1,47 @@
+import { defineRailway, github, postgres, preserve, project, service, volume } from 'railway/iac'
+import { dashboardPort, mcpPort, railwayProject, railwayTarget, sitePort } from './targets.ts'
+
+const region = 'europe-west4-drams3a'
+const volumePath = '/var/lib/patchbay'
+
+export default defineRailway((context) => {
+  const target = railwayTarget(context.projectName, context.environment)
+  const database = postgres(target.database, { region })
+  database.networking = { tcpProxies: { '5432': null } }
+  const installation = volume(target.installationVolume, { region, sizeMB: 1024 })
+  const source = context.isEnvironment('staging')
+    ? { source: github('christianalares/patchbay', { branch: 'v2', checkSuites: true }) }
+    : {}
+
+  const site = service('site', {
+    ...source,
+    build: { builder: 'DOCKERFILE', dockerfilePath: 'apps/site/Dockerfile' },
+    healthcheck: '/',
+    replicas: { [region]: 1 },
+    env: { PORT: String(sitePort) },
+  })
+
+  const patchbay = service('patchbay', {
+    ...source,
+    build: { builder: 'DOCKERFILE', dockerfilePath: 'Dockerfile' },
+    start: '/opt/patchbay/railway-start.sh',
+    healthcheck: '/health/ready',
+    replicas: { [region]: 1 },
+    volumeMounts: { [volumePath]: installation },
+    env: {
+      PORT: String(dashboardPort),
+      PATCHBAY_PORT: String(dashboardPort),
+      PATCHBAY_MCP_PORT: String(mcpPort),
+      PATCHBAY_ORIGIN: `https://${target.dashboard}`,
+      PATCHBAY_MCP_ORIGIN: `https://${target.mcp}`,
+      PATCHBAY_READINESS_HOST: 'healthcheck.railway.app',
+      PATCHBAY_DATABASE_URL: database.env.DATABASE_URL,
+      PATCHBAY_DATA_DIR: `${volumePath}/installation`,
+      PATCHBAY_GITHUB_CLIENT_ID: preserve(),
+      PATCHBAY_GITHUB_CLIENT_SECRET: preserve(),
+      RAILWAY_RUN_UID: '0',
+    },
+  })
+
+  return project(railwayProject, { resources: [database, installation, site, patchbay] })
+})
