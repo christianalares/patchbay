@@ -10,19 +10,19 @@ One Railway project contains `staging` and `production`. Each environment has a 
 
 ## Preview infrastructure changes
 
-From the repository root, install the pinned dependencies and link to the intended environment. This example targets staging.
+Install Railway CLI 5.74 or newer for infrastructure and domain operations. From the repository root, install the pinned workspace dependencies and link to the intended environment. This example targets staging. [Railway CLI installation](https://docs.railway.com/cli/installation)
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm exec railway link --project b0ce7780-46ed-4e0c-8a75-4c7bbc73a735 --environment staging
-pnpm exec railway config plan
+railway link --project b0ce7780-46ed-4e0c-8a75-4c7bbc73a735 --environment staging
+railway config plan
 ```
 
-Confirm the environment shown by the plan before applying. To apply the exact reviewed plan, run `pnpm exec railway config plan --out "$PLAN_FILE"` from a commit that includes the configuration, then `pnpm exec railway config apply --plan "$PLAN_FILE"`. Use a private path outside the repository for `PLAN_FILE`. Re-run `pnpm exec railway config plan` after applying to verify the result.
+Confirm the environment shown by the plan before applying. To apply the exact reviewed plan, run `railway config plan --out "$PLAN_FILE"` from a commit that includes the configuration, then `railway config apply --plan "$PLAN_FILE"` with the same CLI version. Use a private path outside the repository for `PLAN_FILE`. Re-run `railway config plan` after applying to verify the result.
 
 ## Register the hostnames
 
-The pinned Railway IaC planner requires custom domains to exist before it can include them in a plan. After the services exist, the domain command reads the same environment targets as the IaC and creates any missing custom domains with the declared ports. It stops if it finds an existing hostname on the expected service with a different target port.
+The Railway IaC planner requires custom domains to exist before it can include them in a plan. After the services exist, the domain command reads the same environment targets as the IaC and creates any missing custom domains with the declared ports. It stops if it finds an existing hostname on the expected service with a different target port.
 
 ```sh
 pnpm railway:domains staging

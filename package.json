@@ -29,7 +29,6 @@
   "devDependencies": {
     "@biomejs/biome": "2.6.2",
     "@playwright/test": "1.64.1",
-    "@railway/cli": "5.74.0",
     "@types/node": "24.19.2",
     "railway": "3.17.0",
     "turbo": "2.11.10",
