@@ -26,6 +26,7 @@ declare module '@tanstack/react-router' {
         }
         workspaceServices?: {
           identity: Pick<PostgresAuthentication, 'connectionAuthority' | 'clientAuthority'>
+          recentActivity: PostgresInstallation['tools']['recentActivity']
           connections: PostgresInstallation['connections']
           memberConnectionGrants: PostgresInstallation['memberConnectionGrants']
           userClients: PostgresInstallation['userClients']

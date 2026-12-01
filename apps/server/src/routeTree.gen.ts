@@ -19,6 +19,7 @@ import { Route as ProtectedCatalogIndexRouteImport } from './routes/_protected/c
 import { Route as ProtectedClientsIndexRouteImport } from './routes/_protected/clients/index'
 import { Route as ProtectedConnectionsIndexRouteImport } from './routes/_protected/connections/index'
 import { Route as ProtectedConnectionsConnectionIdRouteRouteImport } from './routes/_protected/connections/$connectionId/route'
+import { Route as ProtectedProfileIndexRouteImport } from './routes/_protected/profile/index'
 import { Route as ProtectedSettingsIndexRouteImport } from './routes/_protected/settings/index'
 import { Route as ProtectedWorkspacesIndexRouteImport } from './routes/_protected/workspaces/index'
 import { Route as ProtectedWorkspacesWorkspaceIdRouteRouteImport } from './routes/_protected/workspaces/$workspaceId/route'
@@ -49,6 +50,7 @@ import { Route as ProtectedConnectionsConnectionIdToolsIndexRouteImport } from '
 import { Route as ProtectedConnectionsConnectionIdToolsToolIdRouteImport } from './routes/_protected/connections/$connectionId/tools/$toolId'
 import { Route as ProtectedConnectionsConnectionIdUpdateIndexRouteImport } from './routes/_protected/connections/$connectionId/update/index'
 import { Route as ProtectedConnectionsNewAppIndexRouteImport } from './routes/_protected/connections/new/app/index'
+import { Route as ProtectedConnectionsNewDestinationIndexRouteImport } from './routes/_protected/connections/new/destination/index'
 import { Route as ProtectedConnectionsNewMcpIndexRouteImport } from './routes/_protected/connections/new/mcp/index'
 import { Route as ProtectedWorkspacesWorkspaceIdBotsIndexRouteImport } from './routes/_protected/workspaces/$workspaceId/bots/index'
 import { Route as ProtectedWorkspacesWorkspaceIdConnectionsIndexRouteImport } from './routes/_protected/workspaces/$workspaceId/connections/index'
@@ -123,6 +125,11 @@ const ProtectedConnectionsConnectionIdRouteRoute =
     path: '/connections/$connectionId',
     getParentRoute: () => ProtectedRouteRoute,
   } as any)
+const ProtectedProfileIndexRoute = ProtectedProfileIndexRouteImport.update({
+  id: '/profile/',
+  path: '/profile/',
+  getParentRoute: () => ProtectedRouteRoute,
+} as any)
 const ProtectedSettingsIndexRoute = ProtectedSettingsIndexRouteImport.update({
   id: '/settings/',
   path: '/settings/',
@@ -297,6 +304,12 @@ const ProtectedConnectionsNewAppIndexRoute =
     path: '/connections/new/app/',
     getParentRoute: () => ProtectedRouteRoute,
   } as any)
+const ProtectedConnectionsNewDestinationIndexRoute =
+  ProtectedConnectionsNewDestinationIndexRouteImport.update({
+    id: '/connections/new/destination/',
+    path: '/connections/new/destination/',
+    getParentRoute: () => ProtectedRouteRoute,
+  } as any)
 const ProtectedConnectionsNewMcpIndexRoute =
   ProtectedConnectionsNewMcpIndexRouteImport.update({
     id: '/connections/new/mcp/',
@@ -458,6 +471,7 @@ export interface FileRoutesByFullPath {
   '/catalog/': typeof ProtectedCatalogIndexRoute
   '/clients/': typeof ProtectedClientsIndexRoute
   '/connections/': typeof ProtectedConnectionsIndexRoute
+  '/profile/': typeof ProtectedProfileIndexRoute
   '/settings/': typeof ProtectedSettingsIndexRoute
   '/workspaces/': typeof ProtectedWorkspacesIndexRoute
   '/login/': typeof PublicLoginIndexRoute
@@ -489,6 +503,7 @@ export interface FileRoutesByFullPath {
   '/connections/$connectionId/tools/': typeof ProtectedConnectionsConnectionIdToolsIndexRoute
   '/connections/$connectionId/update/': typeof ProtectedConnectionsConnectionIdUpdateIndexRoute
   '/connections/new/app/': typeof ProtectedConnectionsNewAppIndexRoute
+  '/connections/new/destination/': typeof ProtectedConnectionsNewDestinationIndexRoute
   '/connections/new/mcp/': typeof ProtectedConnectionsNewMcpIndexRoute
   '/workspaces/$workspaceId/bots/': typeof ProtectedWorkspacesWorkspaceIdBotsIndexRoute
   '/workspaces/$workspaceId/connections/': typeof ProtectedWorkspacesWorkspaceIdConnectionsIndexRoute
@@ -516,6 +531,7 @@ export interface FileRoutesByTo {
   '/catalog': typeof ProtectedCatalogIndexRoute
   '/clients': typeof ProtectedClientsIndexRoute
   '/connections': typeof ProtectedConnectionsIndexRoute
+  '/profile': typeof ProtectedProfileIndexRoute
   '/settings': typeof ProtectedSettingsIndexRoute
   '/workspaces': typeof ProtectedWorkspacesIndexRoute
   '/login': typeof PublicLoginIndexRoute
@@ -543,6 +559,7 @@ export interface FileRoutesByTo {
   '/connections/$connectionId/tools': typeof ProtectedConnectionsConnectionIdToolsIndexRoute
   '/connections/$connectionId/update': typeof ProtectedConnectionsConnectionIdUpdateIndexRoute
   '/connections/new/app': typeof ProtectedConnectionsNewAppIndexRoute
+  '/connections/new/destination': typeof ProtectedConnectionsNewDestinationIndexRoute
   '/connections/new/mcp': typeof ProtectedConnectionsNewMcpIndexRoute
   '/workspaces/$workspaceId/bots': typeof ProtectedWorkspacesWorkspaceIdBotsIndexRoute
   '/workspaces/$workspaceId/connections': typeof ProtectedWorkspacesWorkspaceIdConnectionsIndexRoute
@@ -576,6 +593,7 @@ export interface FileRoutesById {
   '/_protected/catalog/': typeof ProtectedCatalogIndexRoute
   '/_protected/clients/': typeof ProtectedClientsIndexRoute
   '/_protected/connections/': typeof ProtectedConnectionsIndexRoute
+  '/_protected/profile/': typeof ProtectedProfileIndexRoute
   '/_protected/settings/': typeof ProtectedSettingsIndexRoute
   '/_protected/workspaces/': typeof ProtectedWorkspacesIndexRoute
   '/_public/login/': typeof PublicLoginIndexRoute
@@ -607,6 +625,7 @@ export interface FileRoutesById {
   '/_protected/connections/$connectionId/tools/': typeof ProtectedConnectionsConnectionIdToolsIndexRoute
   '/_protected/connections/$connectionId/update/': typeof ProtectedConnectionsConnectionIdUpdateIndexRoute
   '/_protected/connections/new/app/': typeof ProtectedConnectionsNewAppIndexRoute
+  '/_protected/connections/new/destination/': typeof ProtectedConnectionsNewDestinationIndexRoute
   '/_protected/connections/new/mcp/': typeof ProtectedConnectionsNewMcpIndexRoute
   '/_protected/workspaces/$workspaceId/bots/': typeof ProtectedWorkspacesWorkspaceIdBotsIndexRoute
   '/_protected/workspaces/$workspaceId/connections/': typeof ProtectedWorkspacesWorkspaceIdConnectionsIndexRoute
@@ -639,6 +658,7 @@ export interface FileRouteTypes {
     | '/catalog/'
     | '/clients/'
     | '/connections/'
+    | '/profile/'
     | '/settings/'
     | '/workspaces/'
     | '/login/'
@@ -670,6 +690,7 @@ export interface FileRouteTypes {
     | '/connections/$connectionId/tools/'
     | '/connections/$connectionId/update/'
     | '/connections/new/app/'
+    | '/connections/new/destination/'
     | '/connections/new/mcp/'
     | '/workspaces/$workspaceId/bots/'
     | '/workspaces/$workspaceId/connections/'
@@ -697,6 +718,7 @@ export interface FileRouteTypes {
     | '/catalog'
     | '/clients'
     | '/connections'
+    | '/profile'
     | '/settings'
     | '/workspaces'
     | '/login'
@@ -724,6 +746,7 @@ export interface FileRouteTypes {
     | '/connections/$connectionId/tools'
     | '/connections/$connectionId/update'
     | '/connections/new/app'
+    | '/connections/new/destination'
     | '/connections/new/mcp'
     | '/workspaces/$workspaceId/bots'
     | '/workspaces/$workspaceId/connections'
@@ -756,6 +779,7 @@ export interface FileRouteTypes {
     | '/_protected/catalog/'
     | '/_protected/clients/'
     | '/_protected/connections/'
+    | '/_protected/profile/'
     | '/_protected/settings/'
     | '/_protected/workspaces/'
     | '/_public/login/'
@@ -787,6 +811,7 @@ export interface FileRouteTypes {
     | '/_protected/connections/$connectionId/tools/'
     | '/_protected/connections/$connectionId/update/'
     | '/_protected/connections/new/app/'
+    | '/_protected/connections/new/destination/'
     | '/_protected/connections/new/mcp/'
     | '/_protected/workspaces/$workspaceId/bots/'
     | '/_protected/workspaces/$workspaceId/connections/'
@@ -884,6 +909,13 @@ declare module '@tanstack/react-router' {
       path: '/connections/$connectionId'
       fullPath: '/connections/$connectionId'
       preLoaderRoute: typeof ProtectedConnectionsConnectionIdRouteRouteImport
+      parentRoute: typeof ProtectedRouteRoute
+    }
+    '/_protected/profile/': {
+      id: '/_protected/profile/'
+      path: '/profile'
+      fullPath: '/profile/'
+      preLoaderRoute: typeof ProtectedProfileIndexRouteImport
       parentRoute: typeof ProtectedRouteRoute
     }
     '/_protected/settings/': {
@@ -1094,6 +1126,13 @@ declare module '@tanstack/react-router' {
       path: '/connections/new/app'
       fullPath: '/connections/new/app/'
       preLoaderRoute: typeof ProtectedConnectionsNewAppIndexRouteImport
+      parentRoute: typeof ProtectedRouteRoute
+    }
+    '/_protected/connections/new/destination/': {
+      id: '/_protected/connections/new/destination/'
+      path: '/connections/new/destination'
+      fullPath: '/connections/new/destination/'
+      preLoaderRoute: typeof ProtectedConnectionsNewDestinationIndexRouteImport
       parentRoute: typeof ProtectedRouteRoute
     }
     '/_protected/connections/new/mcp/': {
@@ -1441,6 +1480,7 @@ interface ProtectedRouteRouteChildren {
   ProtectedCatalogIndexRoute: typeof ProtectedCatalogIndexRoute
   ProtectedClientsIndexRoute: typeof ProtectedClientsIndexRoute
   ProtectedConnectionsIndexRoute: typeof ProtectedConnectionsIndexRoute
+  ProtectedProfileIndexRoute: typeof ProtectedProfileIndexRoute
   ProtectedSettingsIndexRoute: typeof ProtectedSettingsIndexRoute
   ProtectedWorkspacesIndexRoute: typeof ProtectedWorkspacesIndexRoute
   ProtectedAccessGroupsNewIndexRoute: typeof ProtectedAccessGroupsNewIndexRoute
@@ -1449,6 +1489,7 @@ interface ProtectedRouteRouteChildren {
   ProtectedConnectionsSlackLoginIndexRoute: typeof ProtectedConnectionsSlackLoginIndexRoute
   ProtectedWorkspacesNewIndexRoute: typeof ProtectedWorkspacesNewIndexRoute
   ProtectedConnectionsNewAppIndexRoute: typeof ProtectedConnectionsNewAppIndexRoute
+  ProtectedConnectionsNewDestinationIndexRoute: typeof ProtectedConnectionsNewDestinationIndexRoute
   ProtectedConnectionsNewMcpIndexRoute: typeof ProtectedConnectionsNewMcpIndexRoute
 }
 
@@ -1464,6 +1505,7 @@ const ProtectedRouteRouteChildren: ProtectedRouteRouteChildren = {
   ProtectedCatalogIndexRoute: ProtectedCatalogIndexRoute,
   ProtectedClientsIndexRoute: ProtectedClientsIndexRoute,
   ProtectedConnectionsIndexRoute: ProtectedConnectionsIndexRoute,
+  ProtectedProfileIndexRoute: ProtectedProfileIndexRoute,
   ProtectedSettingsIndexRoute: ProtectedSettingsIndexRoute,
   ProtectedWorkspacesIndexRoute: ProtectedWorkspacesIndexRoute,
   ProtectedAccessGroupsNewIndexRoute: ProtectedAccessGroupsNewIndexRoute,
@@ -1474,6 +1516,8 @@ const ProtectedRouteRouteChildren: ProtectedRouteRouteChildren = {
     ProtectedConnectionsSlackLoginIndexRoute,
   ProtectedWorkspacesNewIndexRoute: ProtectedWorkspacesNewIndexRoute,
   ProtectedConnectionsNewAppIndexRoute: ProtectedConnectionsNewAppIndexRoute,
+  ProtectedConnectionsNewDestinationIndexRoute:
+    ProtectedConnectionsNewDestinationIndexRoute,
   ProtectedConnectionsNewMcpIndexRoute: ProtectedConnectionsNewMcpIndexRoute,
 }
 

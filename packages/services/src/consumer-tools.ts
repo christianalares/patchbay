@@ -57,6 +57,7 @@ import {
   type createUserClientAuthorizations,
   userClientSelectsWorkspace,
 } from './user-client-authorizations.js'
+import { createWorkspaceActivity } from './workspace-activity.js'
 import type { createWorkspaceBots } from './workspace-bots.js'
 import { assertWorkspaceConnectionNetwork } from './workspace-connection-network.js'
 
@@ -106,6 +107,7 @@ export function createConsumerToolService(
   work: BackupFence,
   slackDevelopment = false,
 ) {
+  const recentActivity = createWorkspaceActivity()
   const execution = createToolExecution(sqliteToolAttempts(db), consumer.coordinator, work)
   const secrets = connectionSecretStore(key, installationId)
   const shortcuts = createConnectionShortcuts(db, key, installationId)
@@ -540,6 +542,7 @@ export function createConsumerToolService(
   }
 
   const operations = {
+    recentActivity,
     assertAuthority: authority,
     async search(context: ConsumerToolAuthority, input: unknown, signal: AbortSignal) {
       const parsed = searchSchema.safeParse(input)
@@ -907,6 +910,7 @@ export function createConsumerToolService(
           throw toolDefinitionChanged()
         }
       }
+      const actor = userClients ? authority(context) : null
       const [error, result] = await tryCatch(() => {
         const invoke =
           prepared.saved.adapter === 'openapi'
@@ -978,6 +982,19 @@ export function createConsumerToolService(
         )
       })
 
+      if (actor && 'workspaceId' in actor && prepared.saved.workspaceId) {
+        recentActivity.record(
+          {
+            workspaceId: prepared.saved.workspaceId,
+            userId: 'userId' in actor ? actor.userId : null,
+            actor: 'botName' in actor ? actor.botName : actor.label,
+            connection: prepared.saved.name,
+            tool: tool.name,
+          },
+          error,
+          result?.isError === true,
+        )
+      }
       if (error) {
         await persistCredentialRejection(error, prepared.saved, prepared.saved, tool.credentialId)
 
@@ -1001,6 +1018,7 @@ export function createConsumerToolService(
   }
 
   return {
+    recentActivity,
     assertAuthority: authority,
     closeAdmission: execution.closeAdmission,
     abortAll: execution.abortAll,

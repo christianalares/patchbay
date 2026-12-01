@@ -197,6 +197,11 @@ async function start() {
               '/setup/confirm',
               '/recovery',
               '/recovery/confirm',
+              '/profile',
+              '/connections',
+              '/connections/new',
+              '/connections/new/destination',
+              '/activity',
               '/workspaces',
               '/clients',
             ].includes(path) ||

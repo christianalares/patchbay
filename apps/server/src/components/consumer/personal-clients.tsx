@@ -3,7 +3,6 @@ import { workspaceAccessDenied } from '../../lib/connection-workspace'
 import { alerts } from '../../overlays'
 import { queryOptions } from '../../queries'
 import { ClientLabel } from '../dashboard/client-label'
-import { PageHeading } from '../dashboard/page-heading'
 import { EmptyState, LoadingRows, QueryError } from '../dashboard/query-state'
 import { StatusBadge } from '../dashboard/status-badge'
 import { Button } from '../ui/button'
@@ -16,11 +15,7 @@ export function PersonalClients({ personalId }: { personalId: string }) {
   const data = accessDenied ? undefined : clients.data
 
   return (
-    <main className="min-w-0 space-y-5">
-      <PageHeading
-        title="Clients"
-        description="MCP clients you have authorized to act on your behalf. Names are supplied by the client."
-      />
+    <section className="min-w-0 space-y-5">
       {clients.isPending && <LoadingRows label="Loading Clients…" />}
       {clients.error && (
         <QueryError
@@ -114,6 +109,6 @@ export function PersonalClients({ personalId }: { personalId: string }) {
           )}
         </>
       )}
-    </main>
+    </section>
   )
 }

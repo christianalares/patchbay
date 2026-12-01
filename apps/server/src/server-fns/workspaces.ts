@@ -22,7 +22,13 @@ function workspaces<T>(auth: { workspaces: T } | null) {
 
 export const list = createServerFn({ method: 'GET' }).handler(({ context }) => {
   return result(async () => {
-    return workspaces(context.identity).list(getRequest().headers)
+    const directory = await workspaces(context.identity).list(getRequest().headers)
+
+    return {
+      ...directory,
+      capabilities: context.workspaceCapabilities,
+      providerIntegrations: context.providerIntegrations,
+    }
   })
 })
 
@@ -88,11 +94,7 @@ export const members = createServerFn({ method: 'GET' })
   .validator(workspaceMembersRequestSchema)
   .handler(({ context, data }) => {
     return result(async () => {
-      return workspaces(context.requireSqlite().collaborativeAuth).members(
-        data.id,
-        getRequest().headers,
-        data.personalId,
-      )
+      return workspaces(context.identity).members(data.id, getRequest().headers, data.personalId)
     })
   })
 

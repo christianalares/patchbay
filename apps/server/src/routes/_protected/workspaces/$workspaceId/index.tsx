@@ -1,8 +1,4 @@
-import {
-  assignableInvitationRoles,
-  personalShortcutPrefix,
-  workspaceRoleLabels,
-} from '@patchbay/contracts'
+import { assignableInvitationRoles, workspaceRoleLabels } from '@patchbay/contracts'
 import { useMutation } from '@tanstack/react-query'
 import { createFileRoute, Link, useRouter } from '@tanstack/react-router'
 import { WorkspaceNameForm } from '../../../../components/forms/workspace-name-form'
@@ -10,6 +6,7 @@ import { WorkspaceShortcutPrefixForm } from '../../../../components/forms/worksp
 import { Badge } from '../../../../components/ui/badge'
 import { Button } from '../../../../components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '../../../../components/ui/card'
+import { ProfileDetails } from '../../../../components/workspaces/profile-details'
 import { WorkspaceMembers } from '../../../../components/workspaces/workspace-members'
 import { RequestResultError } from '../../../../lib/request-result'
 import { mutationOptions } from '../../../../mutations'
@@ -57,7 +54,7 @@ function Workspace() {
         />
       )}
       {selectedWorkspace.kind === 'personal' && personalWorkspace && (
-        <PersonalWorkspace workspace={personalWorkspace} />
+        <ProfileDetails workspace={personalWorkspace} />
       )}
     </main>
   )
@@ -163,35 +160,7 @@ function SharedWorkspace({
           </CardContent>
         </Card>
       )}
-      {canAdminister && <WorkspaceMembers scope={{ personalId, workspaceId: workspace.id }} />}
+      <WorkspaceMembers scope={{ personalId, workspaceId: workspace.id }} />
     </>
-  )
-}
-
-function PersonalWorkspace({
-  workspace,
-}: {
-  workspace: NonNullable<QueryOutput['identity']['workspace']>
-}) {
-  return (
-    <Card className="mt-6">
-      <CardContent className="space-y-5">
-        <dl className="space-y-2">
-          <div>
-            <dt className="text-sm text-muted-foreground">GitHub account</dt>
-            <dd>@{workspace.githubLogin}</dd>
-          </div>
-          <div>
-            <dt className="text-sm text-muted-foreground">Email</dt>
-            <dd>{workspace.email}</dd>
-          </div>
-          <div>
-            <dt className="text-sm text-muted-foreground">Shortcut Prefix</dt>
-            <dd>{personalShortcutPrefix}</dd>
-          </div>
-        </dl>
-        {workspace.installationOperator && <Badge variant="secondary">Installation Operator</Badge>}
-      </CardContent>
-    </Card>
   )
 }

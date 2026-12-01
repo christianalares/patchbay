@@ -1,19 +1,18 @@
-import { personalWorkspaceName } from '@patchbay/contracts'
-import { useMutation, useQuery } from '@tanstack/react-query'
-import { Link, Outlet, useParams } from '@tanstack/react-router'
+import { useMutation } from '@tanstack/react-query'
+import { Link, Outlet, useLocation } from '@tanstack/react-router'
 import { mutationOptions } from '../../mutations'
-import { queryOptions } from '../../queries'
+import type { QueryOutput } from '../../queries'
 import { QueryError } from '../dashboard/query-state'
 import { Icon } from '../icon'
 import { ThemeSwitcher } from '../theme-switcher'
 import { Button } from '../ui/button'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../ui/collapsible'
 import {
   Sidebar,
   SidebarContent,
   SidebarFooter,
   SidebarGroup,
   SidebarGroupContent,
-  SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
   SidebarMenuButton,
@@ -23,7 +22,15 @@ import {
   useSidebar,
 } from '../ui/sidebar'
 
-export function WorkspaceLayout({ personalId }: { personalId: string }) {
+type Profile = NonNullable<QueryOutput['identity']['workspace']>
+const navigation = [
+  { to: '/workspaces', label: 'Workspaces', icon: 'workspaces' },
+  { to: '/connections', label: 'Connections', icon: 'plug' },
+  { to: '/clients', label: 'Clients', icon: 'terminal' },
+  { to: '/activity', label: 'Activity', icon: 'activity' },
+] as const
+
+export function WorkspaceLayout({ profile }: { profile: Profile }) {
   return (
     <SidebarProvider>
       <a
@@ -32,7 +39,7 @@ export function WorkspaceLayout({ personalId }: { personalId: string }) {
       >
         Skip to content
       </a>
-      <WorkspaceSidebar personalId={personalId} />
+      <WorkspaceSidebar profile={profile} />
       <div className="min-w-0 flex-1 bg-background">
         <header className="flex h-14 items-center gap-3 border-b px-4 md:hidden">
           <SidebarTrigger />
@@ -41,7 +48,7 @@ export function WorkspaceLayout({ personalId }: { personalId: string }) {
             <ThemeSwitcher />
           </div>
         </header>
-        <div id="workspace-content" className="mx-auto max-w-3xl px-6 py-8 md:py-12">
+        <div id="workspace-content" className="mx-auto max-w-6xl px-6 py-8 md:py-12">
           <Outlet />
         </div>
       </div>
@@ -49,113 +56,104 @@ export function WorkspaceLayout({ personalId }: { personalId: string }) {
   )
 }
 
-function WorkspaceSidebar({ personalId }: { personalId: string }) {
+function WorkspaceSidebar({ profile }: { profile: Profile }) {
   const { setOpenMobile } = useSidebar()
-  const selectedId = useParams({
-    strict: false,
-    select: (params) => params.workspaceId,
-  })
-  const workspaces = useQuery(queryOptions.workspaces.list(personalId))
-  const logoutMutation = useMutation(mutationOptions.identity.logout())
-  const shared = workspaces.error ? [] : (workspaces.data?.shared ?? [])
-  const choices = [
-    { id: personalId, name: personalWorkspaceName, kind: 'Personal' },
-    ...shared.map(({ id, name }) => ({ id, name, kind: 'Shared' })),
-  ]
+  const { pathname } = useLocation()
+  const logout = useMutation(mutationOptions.identity.logout())
+  const activeSection = pathname.includes('/bots')
+    ? '/clients'
+    : pathname.includes('/connections')
+      ? '/connections'
+      : pathname
+  const closeMobile = () => setOpenMobile(false)
 
   return (
     <Sidebar collapsible="offcanvas" className="border-r">
-      <SidebarHeader className="flex-row items-center gap-2.5 px-5 pb-6 pt-6 font-semibold">
-        <Icon name="cable" className="size-5 text-primary" />
-        Patchbay
+      <SidebarHeader className="px-5 pb-6 pt-6">
+        <Link
+          to="/connections"
+          onClick={closeMobile}
+          className="flex items-center gap-2.5 font-semibold tracking-tight"
+        >
+          <span className="grid size-8 place-items-center rounded-lg border bg-background">
+            <Icon name="cable" className="size-4" />
+          </span>
+          Patchbay
+        </Link>
       </SidebarHeader>
       <SidebarContent>
-        <nav aria-label="Workspace picker">
+        <nav aria-label="Main navigation">
           <SidebarGroup>
-            <SidebarGroupLabel>Workspaces</SidebarGroupLabel>
             <SidebarGroupContent>
-              {workspaces.error && (
-                <QueryError
-                  title="Workspaces could not be loaded"
-                  message={workspaces.error.message}
-                />
-              )}
-              {workspaces.isPending && (
-                <p role="status" className="px-2 text-sm">
-                  Loading Workspaces…
-                </p>
-              )}
               <SidebarMenu>
-                {choices.map(({ id, name, kind }) => {
+                {navigation.map(({ to, label, icon }) => {
+                  const active = activeSection.startsWith(to)
                   return (
-                    <SidebarMenuItem key={id}>
+                    <SidebarMenuItem key={to}>
                       <SidebarMenuButton
-                        isActive={selectedId === id}
+                        className="h-9 gap-3"
+                        isActive={active}
                         render={
                           <Link
-                            to="/workspaces/$workspaceId"
-                            params={{ workspaceId: id }}
-                            aria-label={`${name} (${kind})`}
-                            onClick={() => setOpenMobile(false)}
+                            to={to}
+                            onClick={closeMobile}
+                            aria-current={active ? 'page' : undefined}
                           />
                         }
                       >
-                        <span className="min-w-0 flex-1 truncate">{name}</span>
-                        <span className="shrink-0 text-muted-foreground">{kind}</span>
+                        <Icon name={icon} />
+                        <span>{label}</span>
                       </SidebarMenuButton>
                     </SidebarMenuItem>
                   )
                 })}
-                <SidebarMenuItem>
-                  <SidebarMenuButton
-                    render={<Link to="/workspaces/new" onClick={() => setOpenMobile(false)} />}
-                  >
-                    <Icon name="plus" />
-                    <span>Create Shared Workspace</span>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
               </SidebarMenu>
             </SidebarGroupContent>
           </SidebarGroup>
         </nav>
-        <SidebarGroup>
-          <SidebarGroupContent>
-            <SidebarMenu>
-              <SidebarMenuItem>
-                <SidebarMenuButton
-                  render={<Link to="/clients" onClick={() => setOpenMobile(false)} />}
-                >
-                  <Icon name="terminal" />
-                  <span>Clients</span>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
       </SidebarContent>
-      <SidebarFooter className="gap-3 p-4">
-        {logoutMutation.error && (
-          <QueryError
-            title="Sign out could not be confirmed"
-            message={logoutMutation.error.message}
-          />
+      <SidebarFooter className="border-t p-3">
+        {logout.error && (
+          <QueryError title="Sign out could not be confirmed" message={logout.error.message} />
         )}
-        <div className="flex items-center justify-between gap-2">
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={logoutMutation.isPending}
-            onClick={() => {
-              logoutMutation.mutate(undefined, {
-                onSuccess: () => window.location.assign('/login'),
-              })
-            }}
+        <Collapsible className="flex flex-col-reverse gap-1">
+          <CollapsibleTrigger
+            aria-label={`Account menu for ${profile.githubLogin}`}
+            className="flex w-full items-center gap-2.5 rounded-lg p-2 text-left hover:bg-sidebar-accent"
           >
-            <Icon name="logout" />
-            {logoutMutation.isPending ? 'Signing out…' : 'Sign out'}
-          </Button>
-          <ThemeSwitcher />
-        </div>
+            <span className="grid size-8 shrink-0 place-items-center rounded-lg border bg-background font-semibold">
+              {profile.githubLogin.slice(0, 1).toUpperCase()}
+            </span>
+            <span className="min-w-0 flex-1 truncate text-sm font-medium">
+              {profile.githubLogin}
+            </span>
+            <Icon name="chevronsUpDown" className="size-4 text-muted-foreground" />
+          </CollapsibleTrigger>
+          <CollapsibleContent className="space-y-1 rounded-lg border bg-card p-1.5">
+            <Link
+              to="/profile"
+              onClick={closeMobile}
+              className="flex items-center gap-2 rounded-md p-2 text-sm hover:bg-muted"
+            >
+              <Icon name="user" className="size-4" />
+              Profile
+            </Link>
+            <div className="flex items-center justify-between gap-2 px-2 py-1 text-xs">
+              Appearance <ThemeSwitcher />
+            </div>
+            <Button
+              className="w-full justify-start"
+              variant="ghost"
+              disabled={logout.isPending}
+              onClick={() =>
+                logout.mutate(undefined, { onSuccess: () => window.location.assign('/login') })
+              }
+            >
+              <Icon name="logout" />
+              {logout.isPending ? 'Signing out…' : 'Sign out'}
+            </Button>
+          </CollapsibleContent>
+        </Collapsible>
       </SidebarFooter>
     </Sidebar>
   )

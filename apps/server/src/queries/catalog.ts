@@ -47,3 +47,15 @@ export function updateAttempt(id: string, attemptId: string) {
     },
   })
 }
+
+export function library(scope?: ConnectionWorkspace) {
+  return queryOptions({
+    queryKey: [...connectionQueryKey(scope), 'app-library'],
+    meta: { protected: true, ...workspaceConnectionMeta(scope) },
+    retry: false,
+    queryFn: async ({ signal }) => {
+      const response = await serverFns.catalog.library({ data: scope, signal })
+      return unwrapOwnerResult(response)
+    },
+  })
+}

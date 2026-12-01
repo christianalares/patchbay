@@ -21,3 +21,34 @@ export const catalogSeed = {
     vercelDefinition,
   ],
 }
+
+// PostgreSQL can create static HTTPS MCP Connections from these release recipes.
+export function bundledWorkspaceApps() {
+  return catalogSeed.definitions.map(({ providerId, name, summary, setups }) => {
+    const setup = setups[0]
+    const preset =
+      setup &&
+      setup.profile === 'mcp-http-v1' &&
+      'url' in setup.target &&
+      (setup.authentication.type === 'none' || setup.authentication.type === 'bearer')
+        ? {
+            endpoint: setup.target.url,
+            protocolVersion: setup.target.protocolVersion,
+            credentialType: setup.authentication.type,
+            prerequisite: setup.guidance.prerequisites.map((step) => step.text).join(' '),
+          }
+        : null
+    return {
+      origin: 'bundled',
+      providerId,
+      name,
+      summary,
+      setupId: setup?.id ?? '',
+      available: !!preset,
+      profile: setup?.profile,
+      authentication: setup?.authentication.type,
+      multipleSetups: false,
+      preset,
+    }
+  })
+}

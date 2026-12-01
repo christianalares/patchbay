@@ -61,6 +61,7 @@ export function createWorkspaceBots(
       .select({
         id: botToken.id,
         botId: bot.id,
+        botName: bot.name,
         workspaceId: bot.workspaceId,
         expiresAt: botToken.expiresAt,
       })

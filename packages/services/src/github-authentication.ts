@@ -322,7 +322,7 @@ export function createGitHubAuthentication(
   }
 
   function startGithub(headers: Headers, start: GitHubSignIn) {
-    let callback = '/workspaces'
+    let callback = '/connections'
     let error = '/login'
     if (start.kind === 'operator') {
       callback = `/${start.purpose}/confirm`

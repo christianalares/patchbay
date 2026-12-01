@@ -4,6 +4,8 @@ import { ClientAuthorizationsTable } from '../../../components/access-groups/cli
 import { PersonalClients } from '../../../components/consumer/personal-clients'
 import { PageHeading } from '../../../components/dashboard/page-heading'
 import { EmptyState, LoadingRows, QueryError } from '../../../components/dashboard/query-state'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../../components/ui/tabs'
+import { ClientBots } from '../../../components/workspaces/client-bots'
 import { queryOptions } from '../../../queries'
 
 export const Route = createFileRoute('/_protected/clients/')({
@@ -14,7 +16,21 @@ function Clients() {
   const { personalWorkspace } = Route.useRouteContext()
 
   return personalWorkspace ? (
-    <PersonalClients key={personalWorkspace.id} personalId={personalWorkspace.id} />
+    <main className="space-y-5" key={personalWorkspace.id}>
+      <h1 className="text-3xl font-semibold tracking-tight">Clients</h1>
+      <Tabs defaultValue="clients" className="gap-5">
+        <TabsList aria-label="Client type">
+          <TabsTrigger value="clients">My clients</TabsTrigger>
+          <TabsTrigger value="bots">Bots</TabsTrigger>
+        </TabsList>
+        <TabsContent value="clients">
+          <PersonalClients personalId={personalWorkspace.id} />
+        </TabsContent>
+        <TabsContent value="bots">
+          <ClientBots personalId={personalWorkspace.id} />
+        </TabsContent>
+      </Tabs>
+    </main>
   ) : (
     <GroupClients />
   )

@@ -70,6 +70,7 @@ export async function startPostgres(
           workspaceServices: {
             identity,
             connections: installation.connections,
+            recentActivity: installation.tools.recentActivity,
             memberConnectionGrants: installation.memberConnectionGrants,
             userClients: installation.userClients,
           },
@@ -124,7 +125,19 @@ export async function startPostgres(
       if (
         path.startsWith('/_serverFn/') ||
         (c.req.method === 'GET' &&
-          (['/', '/login', '/setup', '/setup/confirm', '/workspaces', '/clients'].includes(path) ||
+          ([
+            '/',
+            '/login',
+            '/setup',
+            '/setup/confirm',
+            '/profile',
+            '/connections',
+            '/connections/new',
+            '/connections/new/destination',
+            '/activity',
+            '/workspaces',
+            '/clients',
+          ].includes(path) ||
             /^\/workspaces\/[^/]+(?:\/connections(?:\/.*)?)?$/.test(path)))
       ) {
         return dashboard(c)

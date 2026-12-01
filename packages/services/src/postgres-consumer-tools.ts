@@ -48,6 +48,7 @@ import { invokeRemoteTool } from './tool-invocation.js'
 import { effectiveClassification, effectiveToolPolicy } from './tool-policy.js'
 import { validateToolValue } from './tool-preparation.js'
 import { toolSearchPage } from './tool-search-page.js'
+import { createWorkspaceActivity } from './workspace-activity.js'
 
 type Connection = typeof connection.$inferSelect
 type Tool = typeof connectionTool.$inferSelect
@@ -60,6 +61,7 @@ export function createPostgresConsumerTools(
   clients: PostgresUserClients,
   work: BackupFence,
 ) {
+  const recentActivity = createWorkspaceActivity()
   const { coordinator } = clients
   const secrets = connectionSecretStore(key, installationId)
   const execution = createToolExecution(
@@ -195,7 +197,12 @@ export function createPostgresConsumerTools(
       await assertConnectionReady(db, access.saved)
       assertAuthorizationTime(context, auth.expiresAt)
 
-      return { ...access, tool, authorizationExpiry: auth.expiresAt }
+      return {
+        ...access,
+        tool,
+        authorizationExpiry: auth.expiresAt,
+        actor: { userId: auth.userId, label: auth.label },
+      }
     })
   }
 
@@ -275,6 +282,7 @@ export function createPostgresConsumerTools(
   }
 
   return {
+    recentActivity,
     assertAuthority,
     closeAdmission: execution.closeAdmission,
     abortAll: execution.abortAll,
@@ -463,7 +471,8 @@ export function createPostgresConsumerTools(
         const discoveryDeadline = Date.now() + 10_000
         const prepared = await refresh(context, args.connectionId, live.signal, args.toolId)
         const readTarget = () => read(context, args.connectionId, args.toolId)
-        const { saved, tool, policyRevision } = await coordinator.run(readTarget)
+        const { saved, tool, policyRevision, actor, workspaceId } =
+          await coordinator.run(readTarget)
         if (
           !tool ||
           !sameConnectionBinding(saved, prepared.saved) ||
@@ -504,6 +513,17 @@ export function createPostgresConsumerTools(
               }),
             (start) => dispatch(check, start),
           ),
+        )
+        recentActivity.record(
+          {
+            workspaceId,
+            userId: actor.userId,
+            actor: actor.label,
+            connection: saved.name,
+            tool: tool.name,
+          },
+          error,
+          value?.isError === true,
         )
         if (error) {
           await persistRejection(error, saved)

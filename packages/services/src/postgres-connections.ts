@@ -33,6 +33,7 @@ import {
   sameConnectionBinding,
 } from './postgres-connection-state.js'
 import type { PostgresDatabase } from './postgres-database.js'
+import { currentMemberGrants } from './postgres-member-grants.js'
 import {
   postgresConnectionRepair,
   postgresRestoreReport,
@@ -270,7 +271,16 @@ export function createPostgresConnections(
             .orderBy(connection.id),
         )
 
-        return storage.run((db) => Promise.all(saved.map((item) => summary(db, item))))
+        return storage.run(async (db) => {
+          const grants = await currentMemberGrants(db, authority.userId)
+          const ids = new Set(grants.map((row) => row.grant.connectionId))
+          return Promise.all(
+            saved.map(async (item) => ({
+              ...(await summary(db, item)),
+              hasMemberGrant: ids.has(item.id),
+            })),
+          )
+        })
       })
     },
     inspect(authority: PostgresWorkspaceAuthority, id: string) {

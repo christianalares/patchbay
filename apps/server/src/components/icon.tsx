@@ -4,6 +4,7 @@ import {
   Cable,
   Check,
   ChevronRight,
+  ChevronsUpDown,
   Copy,
   Database,
   Download,
@@ -15,6 +16,7 @@ import {
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
+  PanelsTopLeft,
   Plug,
   Plus,
   Search,
@@ -22,11 +24,15 @@ import {
   ShieldCheck,
   Sun,
   Terminal,
+  UserRound,
   Users,
 } from 'lucide-react'
 import type { ComponentProps } from 'react'
 
 const icons = {
+  workspaces: PanelsTopLeft,
+  chevronsUpDown: ChevronsUpDown,
+  user: UserRound,
   plus: Plus,
   check: Check,
   chevronRight: ChevronRight,

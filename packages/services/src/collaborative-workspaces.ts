@@ -184,7 +184,10 @@ export function createCollaborativeWorkspaces(
           throw workspaceUnavailable()
         }
 
-        const { organizationId, role } = manageMembership(id, userId)
+        const {
+          organizationId,
+          summary: { role },
+        } = requireSharedWorkspace(db, id, userId)
         const members = db
           .select({
             id: collaborativeMember.id,
@@ -202,7 +205,8 @@ export function createCollaborativeWorkspaces(
           members: members.map(({ userId: memberUserId, ...member }) => {
             return {
               ...member,
-              canRemove: memberUserId !== userId && canRemove(role, member.role),
+              canRemove:
+                role !== 'member' && memberUserId !== userId && canRemove(role, member.role),
             }
           }),
         }

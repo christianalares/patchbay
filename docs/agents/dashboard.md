@@ -2,7 +2,19 @@
 
 ## Everyday workflows
 
-The main dashboard follows Connections, Access Groups, Clients, and Activity. Clients
+The collaborative dashboard opens on Connections and links to Workspaces, Connections,
+Clients, and Activity. Keep the signed-in GitHub profile in the sidebar footer.
+Connection and Activity filters affect only the current page. Show the owning
+Workspace on each Connection and require an eligible destination at creation.
+The app library is a searchable, categorized grid. Supported apps link directly
+to setup, and unsupported integrations are labeled with their availability.
+Shared members can read the roster. Management actions follow the actor's current
+role and the installation's capabilities. Clients separates personal MCP clients
+and Workspace Bots. Collaborative Activity shows the most recent 250 provider
+tool call results from the current server process, with workspace-wide visibility
+for owners and admins and personal call visibility for members.
+
+The Owner dashboard follows Connections, Access Groups, Clients, and Activity. Clients
 lists Client Authorizations across Access Groups, not human accounts. Connections
 lists saved apps and MCP servers; Add connection offers the available apps and a
 separate Add MCP server form for a URL and optional authentication header or
