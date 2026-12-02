@@ -61,11 +61,7 @@ export function ConnectionCard({ connection }: { connection: Connection }) {
       <Card className="h-full gap-0 border py-0 shadow-none ring-0 transition-colors group-hover:border-brand/40">
         <CardHeader className="flex items-start gap-4 p-5">
           <ProviderLogo
-            providerId={
-              connection.catalog?.applied.origin === 'bundled'
-                ? connection.catalog.applied.providerId
-                : undefined
-            }
+            providerId={connection.bundledProviderId ?? undefined}
             name={connection.name}
             className="size-12"
           />

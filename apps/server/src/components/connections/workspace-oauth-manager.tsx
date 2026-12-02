@@ -7,6 +7,7 @@ import { Button } from '../ui/button'
 import { Field, FieldGroup, FieldLabel } from '../ui/field'
 import { Input } from '../ui/input'
 import { useConnectionRoutes, useConnectionWorkspace } from './connection-workspace'
+import { ProviderPermissions } from './provider-permissions'
 
 export function WorkspaceBundledOAuthManager({ id, attemptId }: { id: string; attemptId: string }) {
   const scope = useConnectionWorkspace()
@@ -63,13 +64,7 @@ export function WorkspaceBundledOAuthManager({ id, attemptId }: { id: string; at
             Account identity is unverified. Confirm that you selected the intended account at the
             provider.
           </p>
-          {proposed.scopes?.length ? (
-            <p className="break-all text-sm">Reported permissions: {proposed.scopes.join(', ')}</p>
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              The provider did not report permissions.
-            </p>
-          )}
+          <ProviderPermissions scopes={proposed.scopes} />
           {proposed.requiredScopesMissing && (
             <p role="alert">Required permissions are missing. Cancel and restart sign-in.</p>
           )}
@@ -122,11 +117,7 @@ export function WorkspaceBundledOAuthManager({ id, attemptId }: { id: string; at
                 ? 'Reconnect to renew provider access.'
                 : 'Sign in with the provider to authorize this Connection.'}
           </p>
-          {saved.scopes?.length ? (
-            <p className="break-all text-sm text-muted-foreground">
-              Reported permissions: {saved.scopes.join(', ')}
-            </p>
-          ) : null}
+          {saved.hasGrant && <ProviderPermissions scopes={saved.scopes} />}
           {showApp && (
             <FieldGroup>
               <p className="text-sm">

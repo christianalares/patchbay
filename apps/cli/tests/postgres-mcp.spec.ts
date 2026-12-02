@@ -69,7 +69,14 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
     gmail.controls.body = '{"messages":[{"id":"fixture-message","threadId":"fixture-thread"}]}'
     cleanup.push(gmail.close.bind(gmail))
     const cloudflareOAuth = await upstreamOAuthFixture(true, 'https://mcp.cloudflare.com')
-    cloudflareOAuth.controls.scope = 'user:read account:read offline_access workers-scripts.read'
+    const cloudflareScopes = [
+      'user:read',
+      'account:read',
+      'offline_access',
+      'workers-scripts.read',
+      ...Array.from({ length: 40 }, (_, index) => `fixture-${index}.read`),
+    ]
+    cloudflareOAuth.controls.scope = cloudflareScopes.join(' ')
     const cloudflare = cloudflareOAuth.resource
     cloudflare.controls.tools = [
       { name: 'whoami', inputSchema: { type: 'object', properties: {} } },
@@ -163,6 +170,7 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
     await page.getByRole('button', { name: 'Continue with GitHub' }).click()
     await page.getByRole('button', { name: 'Confirm Installation Operator' }).click()
     await visitPersonalWorkspace(page)
+    const personalWorkspacePath = new URL(page.url()).pathname
     await expect(page.getByRole('link', { name: 'Bots', exact: true })).toHaveCount(0)
 
     await page.goto(`${dashboard.origin}/workspaces`)
@@ -270,11 +278,19 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
     const { id: cloudflareOAuthId } = connectionIdSchema.parse({
       id: cloudflareOAuthPath.split('/').at(-1),
     })
-    await expect(
-      page.getByText(
-        `Reported permissions: ${cloudflareOAuth.controls.scope.replaceAll(' ', ', ')}`,
-      ),
-    ).toBeVisible()
+    const disclosures = page.getByRole('button', {
+      name: `Reported permissions (${cloudflareScopes.length})`,
+    })
+    const permissions = page.getByRole('table', { name: 'Reported permissions' })
+    const confirmConnection = page.getByRole('button', { name: 'Confirm Connection' })
+    await expect(permissions).toBeHidden()
+    await expect(confirmConnection).toBeInViewport()
+    await disclosures.click()
+    await expect(permissions.getByRole('row')).toHaveCount(cloudflareScopes.length + 1)
+    await expect(confirmConnection).toBeInViewport()
+    await page.getByRole('textbox', { name: 'Filter permissions' }).fill('workers')
+    await expect(permissions.getByRole('row')).toHaveCount(2)
+    await expect(permissions.getByRole('cell', { name: 'workers-scripts.read' })).toBeVisible()
     const callback = cloudflareOAuth.callbacks.at(-1)
     if (!callback) {
       throw new Error('Expected the Cloudflare authorization callback.')
@@ -295,9 +311,10 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
       provider,
     )
     const { id: notionId } = connectionIdSchema.parse({ id: notionPath.split('/').at(-1) })
-    await expect(page.getByText('Reported permissions: default')).toBeVisible()
+    await page.getByRole('button', { name: 'Reported permissions (1)', exact: true }).click()
+    await expect(page.getByRole('cell', { name: 'default', exact: true })).toBeVisible()
     expect(provider.traffic.filter(({ path }) => path === '/token')).toHaveLength(1)
-    provider.controls.expiresIn = 60600
+    provider.controls.expiresIn = 3600
     await page.getByRole('button', { name: 'Confirm Connection' }).click()
     await expect(page.getByText('Connected with OAuth')).toBeVisible()
     const oauthDetails = await context.request.get(`${dashboard.origin}/api${notionPath}`)
@@ -313,7 +330,8 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
       gmailApp,
     )
     const { id: gmailId } = connectionIdSchema.parse({ id: gmailPath.split('/').at(-1) })
-    await expect(page.getByText(`Reported permissions: ${google.controls.scope}`)).toBeVisible()
+    await page.getByRole('button', { name: 'Reported permissions (1)', exact: true }).click()
+    await expect(page.getByRole('cell', { name: google.controls.scope, exact: true })).toBeVisible()
     await page.getByRole('button', { name: 'Confirm Connection' }).click()
     await expect(page.getByText('Connected with OAuth')).toBeVisible()
     const googleTokenRequest = google.traffic.find(({ path }) => path === '/token')
@@ -321,6 +339,18 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
     expect(googleTokenRequest?.body.get('client_secret')).toBe(gmailApp.secret)
     expect(googleTokenRequest?.body.has('resource')).toBe(false)
     expect(gmail.requests).toHaveLength(0)
+    await page.getByRole('link', { name: '← Connections', exact: true }).click()
+    const cloudflareRow = page.getByRole('link', { name: /Cloudflare OAuth fixture/ })
+    const cloudflareDetail = await context.request.get(
+      `${dashboard.origin}/api${cloudflareOAuthPath}`,
+    )
+    expect(await cloudflareDetail.json()).toMatchObject({ bundledProviderId: 'cloudflare' })
+    await expect(cloudflareRow.locator('img')).toBeVisible()
+    await expect(cloudflareRow).toContainText('No tool grant for your account')
+    await cloudflareRow.click()
+    await page.getByRole('link', { name: 'Access', exact: true }).click()
+    await expect(page.getByText(/Everyone in this Shared Workspace/)).toBeVisible()
+
     const signedOut = await context.request.post(`${dashboard.origin}/api/identity/logout`, {
       headers,
       data: {},
@@ -752,6 +782,33 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
     } finally {
       await client.close()
     }
+    const personalCloudflare = await context.request.post(
+      `${dashboard.origin}/api${personalWorkspacePath}/connections`,
+      {
+        headers,
+        data: {
+          ...workspaceConnectionSettings('Personal Cloudflare', cloudflareKey),
+          providerName: 'Cloudflare',
+          endpoint: 'https://mcp.cloudflare.com/mcp',
+        },
+      },
+    )
+    expect(personalCloudflare.status()).toBe(201)
+    const { id: personalCloudflareId } = connectionIdSchema
+      .strip()
+      .parse(await personalCloudflare.json())
+    await page.goto(`${dashboard.origin}/connections`)
+    const personalRow = page.getByRole('link', { name: /Personal Cloudflare/ })
+    await expect(personalRow.locator('img')).toBeVisible()
+    await expect(personalRow).not.toContainText('No tool grant')
+    await personalRow.click()
+    const connectionNav = page.getByRole('navigation', { name: 'Connection', exact: true })
+    await expect(connectionNav).toBeVisible()
+    await expect(connectionNav.getByRole('link', { name: 'Access', exact: true })).toHaveCount(0)
+    await page.goto(
+      `${dashboard.origin}${personalWorkspacePath}/connections/${personalCloudflareId}/access`,
+    )
+    await expect(page.getByRole('heading', { name: 'Personal Connection access' })).toBeVisible()
     await server.stop()
   } finally {
     try {

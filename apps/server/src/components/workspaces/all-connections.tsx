@@ -144,43 +144,48 @@ function ConnectionList({
       )}
       {rows.length > 0 ? (
         <ul className="divide-y overflow-hidden rounded-xl border bg-card">
-          {rows.map(({ connection, space }) => (
-            <li key={connection.id}>
-              <Link
-                to="/workspaces/$workspaceId/connections/$connectionId"
-                params={{ workspaceId: space.id, connectionId: connection.id }}
-                className="flex items-center gap-3 px-4 py-3 hover:bg-muted/60"
-              >
-                <ProviderLogo
-                  providerId={
-                    connection.catalog?.applied.origin === 'bundled'
-                      ? connection.catalog.applied.providerId
-                      : undefined
-                  }
-                  name={connection.name}
-                  className="size-9"
-                />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-medium">{connection.name}</span>
-                  <span className="block truncate text-xs text-muted-foreground">
-                    {connection.providerName}
-                    {connection.paused ? ' · Paused' : ''}
-                    {!connection.paused &&
-                      connection.restoreState &&
-                      connection.restoreState !== 'repaired' &&
-                      ' · Recovery required'}
-                    {space.kind === 'shared' && !connection.hasMemberGrant
-                      ? ' · No tool access'
-                      : ''}
+          {rows.map(({ connection, space }) => {
+            const description = [
+              connection.name !== connection.providerName && connection.providerName,
+              connection.paused && 'Paused',
+              !connection.paused &&
+                connection.restoreState &&
+                connection.restoreState !== 'repaired' &&
+                'Recovery required',
+              space.kind === 'shared' &&
+                !connection.hasMemberGrant &&
+                'No tool grant for your account',
+            ]
+              .filter(Boolean)
+              .join(' · ')
+            return (
+              <li key={connection.id}>
+                <Link
+                  to="/workspaces/$workspaceId/connections/$connectionId"
+                  params={{ workspaceId: space.id, connectionId: connection.id }}
+                  className="flex items-center gap-3 px-4 py-3 hover:bg-muted/60"
+                >
+                  <ProviderLogo
+                    providerId={connection.bundledProviderId ?? undefined}
+                    name={connection.name}
+                    className="size-9"
+                  />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-medium">{connection.name}</span>
+                    {description && (
+                      <span className="block truncate text-xs text-muted-foreground">
+                        {description}
+                      </span>
+                    )}
                   </span>
-                </span>
-                <Badge variant="secondary" className="max-w-[40%] truncate">
-                  {space.name}
-                </Badge>
-                <Icon name="chevronRight" className="size-4 text-muted-foreground" />
-              </Link>
-            </li>
-          ))}
+                  <Badge variant="secondary" className="max-w-[40%] truncate">
+                    {space.name}
+                  </Badge>
+                  <Icon name="chevronRight" className="size-4 text-muted-foreground" />
+                </Link>
+              </li>
+            )
+          })}
         </ul>
       ) : (
         !busy &&

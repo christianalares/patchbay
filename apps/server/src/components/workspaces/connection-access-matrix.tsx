@@ -184,6 +184,12 @@ function ConnectionAccessMatrix({
   return (
     <section aria-label={`${subjectType} access`} className="space-y-4">
       <h2 className="font-semibold">{subjectType} access</h2>
+      {subjectType === 'Member' && (
+        <p className="text-sm text-muted-foreground">
+          Everyone in this Shared Workspace, including Owners and Admins, needs a grant to use this
+          Connection through their clients.
+        </p>
+      )}
       {paused && (
         <p className="text-sm text-muted-foreground">
           Connection paused. Saved grants remain editable.
