@@ -65,7 +65,7 @@ type ResourceProfile =
   | { kind: 'private-bot'; assertCanonicalHost: OwnerAdapter['assertCanonicalHost'] }
 
 export function createConsumerResource(
-  installation: Pick<Installation, 'tools' | 'bots'> | Pick<PostgresInstallation, 'tools'>,
+  installation: Pick<Installation, 'tools' | 'bots'> | Pick<PostgresInstallation, 'tools' | 'bots'>,
   config: Pick<
     Awaited<ReturnType<typeof readConfiguration>>,
     'origin' | 'devConsumerOAuth' | 'activityTrustedProxies'
@@ -76,10 +76,7 @@ export function createConsumerResource(
   const oauth = profile.kind === 'personal' || profile.kind === 'access-group' ? profile : undefined
   const workspaceResource = profile.kind !== 'access-group'
   const resourceOrigin = oauth?.resourceOrigin ?? config.origin
-  const bots =
-    workspaceResource && resourceOrigin === config.origin && 'bots' in installation
-      ? installation.bots
-      : null
+  const bots = workspaceResource && resourceOrigin === config.origin ? installation.bots : null
   const issuer = `${config.origin}/oauth`
   const enabled = config.origin.startsWith('https:') || config.devConsumerOAuth
   const peers = new WeakMap<Request, string>()
@@ -341,7 +338,7 @@ export function createConsumerResource(
           if (!oauth || token.startsWith(botTokenPrefix)) {
             const saved =
               authorizationHeader.match(/^Bearer (\S+)$/i)?.[1] === token
-                ? bots?.verifyToken(token)
+                ? await bots?.verifyToken(token)
                 : undefined
 
             if (!saved || (profile.kind === 'public-bot' && saved.botId !== profile.botId)) {

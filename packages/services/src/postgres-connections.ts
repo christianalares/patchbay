@@ -345,7 +345,7 @@ export function createPostgresConnections(
           const details = await summary(db, saved)
           const tools = await observedTools(db, id)
 
-          return { ...details, botGrantsAvailable: false, tools: tools.map(observedTool) }
+          return { ...details, botGrantsAvailable: true, tools: tools.map(observedTool) }
         })
       })
     },

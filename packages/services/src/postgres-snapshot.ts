@@ -11,6 +11,7 @@ import { connectionSecretStore } from './connection-secret.js'
 import { scopedShortcutName } from './connection-shortcut-name.js'
 import { definitionSchema } from './consumer-tools.js'
 import {
+  hasPostgresBots,
   hasPostgresOpenapiSchema,
   hasPostgresProviderOAuth,
   hasPostgresRecoverySchema,
@@ -51,6 +52,7 @@ export const maxPostgresSnapshotRows = 50_000
 const maxRow = 1024 * 1024 + 4096
 const tables = Object.keys(postgresSnapshotRecords) as PostgresSnapshotTable[]
 const recoveryTables = new Set(['restore_history', 'restore_state'])
+const botTables = new Set(['bot', 'bot_connection_grant', 'bot_token'])
 const invitationMigrations = new Map([
   ['collaborative_invitation', 4],
   ['workspace_invitation_consent', 4],
@@ -58,6 +60,10 @@ const invitationMigrations = new Map([
 ])
 
 function hasSnapshotTable(name: PostgresSnapshotTable, applied: number) {
+  if (botTables.has(name)) {
+    return hasPostgresBots(applied)
+  }
+
   const invitationMigration = invitationMigrations.get(name)
   if (invitationMigration !== undefined) {
     return applied >= invitationMigration
@@ -168,9 +174,9 @@ export async function capturePostgresSnapshot(
   // Size and capture share the same repeatable-read snapshot.
   const plan = await boundPostgresSnapshot(db, applied, signal)
   await file.writeFile('{')
-  // Older exports included empty recovery tables, but predated the invitation tables.
+  // Older exports included empty recovery tables even before those tables existed.
   const snapshotTables = tables.filter(
-    (name) => !invitationMigrations.has(name) || hasSnapshotTable(name, applied),
+    (name) => recoveryTables.has(name) || hasSnapshotTable(name, applied),
   )
   for (const [index, name] of snapshotTables.entries()) {
     signal.throwIfAborted()
@@ -219,7 +225,7 @@ export function parsePostgresSnapshot(bytes: Buffer, applied: number): PostgresS
 
   let count = 0
   const rows = tables.map((name) => {
-    const legacyTable = invitationMigrations.has(name) && !hasSnapshotTable(name, applied)
+    const legacyTable = !recoveryTables.has(name) && !hasSnapshotTable(name, applied)
     const values: unknown =
       legacyTable && !Object.hasOwn(parsed, name) ? [] : Reflect.get(parsed, name)
     if (!Array.isArray(values) || (legacyTable && values.length !== 0)) {
@@ -439,7 +445,8 @@ export async function validatePostgresSnapshot(
       report.catalog.state !== 'unconfigured' ||
       (!hasPostgresProviderOAuth(migrationCount) &&
         report.connections.some((item) => item.category === 'oauth-fresh-consent')) ||
-      report.collaborative.workspaces.some((item) => item.bots.length))
+      (!hasPostgresBots(migrationCount) &&
+        report.collaborative.workspaces.some((item) => item.bots.length)))
   ) {
     throw restoreFailure('BACKUP_INCOMPATIBLE')
   }
@@ -495,11 +502,39 @@ export async function validatePostgresSnapshot(
     }
   }
 
-  for (const { row: grant } of snapshot.member_connection_grant) {
-    const saved = connections.get(grant.connectionId)
-    const organization = saved && workspaces.get(saved.workspaceId)?.organizationId
-    if (!organization || members.get(grant.memberId)?.organizationId !== organization) {
+  const bots = indexBy(snapshot.bot, (row) => row.id)
+  for (const { row, raw } of snapshot.bot) {
+    if (!workspaces.has(row.workspaceId) || row.name !== raw.name) {
       throw restoreFailure()
+    }
+  }
+  for (const { row, raw } of snapshot.bot_token) {
+    if (
+      !bots.has(row.botId) ||
+      row.name !== raw.name ||
+      (row.expiresAt !== null && row.expiresAt <= row.createdAt)
+    ) {
+      throw restoreFailure()
+    }
+  }
+
+  for (const { row: grant } of [
+    ...snapshot.member_connection_grant,
+    ...snapshot.bot_connection_grant,
+  ]) {
+    const saved = connections.get(grant.connectionId)
+    if (!saved) {
+      throw restoreFailure()
+    }
+    if ('botId' in grant) {
+      if (bots.get(grant.botId)?.workspaceId !== saved.workspaceId) {
+        throw restoreFailure()
+      }
+    } else {
+      const organization = workspaces.get(saved.workspaceId)?.organizationId
+      if (!organization || members.get(grant.memberId)?.organizationId !== organization) {
+        throw restoreFailure()
+      }
     }
 
     for (const [toolId, selection] of Object.entries(grant.selections)) {

@@ -1,7 +1,9 @@
 import { restoreReportSchema } from '@patchbay/contracts'
-import { eq, sql } from 'drizzle-orm'
+import { eq, type SQLWrapper, sql } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import {
+  bot,
+  botConnectionGrant,
   collaborativeMember,
   collaborativeOrganization,
   collaborativeUser,
@@ -20,7 +22,7 @@ export async function postgresRestoreReport(db: NodePgDatabase) {
   return record ? restoreReportSchema.parse(record.value) : null
 }
 
-export function postgresWorkspaceReviewed(id: typeof workspace.id | string) {
+export function postgresWorkspaceReviewed(id: SQLWrapper | string) {
   return sql`NOT EXISTS (
     SELECT 1 FROM ${restoreState},
       jsonb_array_elements(${restoreState.value}->'collaborative'->'workspaces') AS policy
@@ -56,7 +58,11 @@ export async function setPostgresConnectionRepair(
   return rowCount === 1
 }
 
-export async function archivedPostgresWorkspacePolicies(db: NodePgDatabase, id?: string) {
+export async function archivedPostgresWorkspacePolicies(
+  db: NodePgDatabase,
+  hasBots: boolean,
+  id?: string,
+) {
   const selected = id === undefined ? undefined : eq(workspace.id, id)
   const workspaces = await db
     .select({ id: workspace.id, name: collaborativeOrganization.name })
@@ -114,12 +120,37 @@ export async function archivedPostgresWorkspacePolicies(db: NodePgDatabase, id?:
     .innerJoin(connection, eq(connection.id, memberConnectionGrant.connectionId))
     .where(target)
     .orderBy(memberConnectionGrant.connectionId, memberConnectionGrant.memberId)
+  const bots = hasBots
+    ? await db
+        .select()
+        .from(bot)
+        .where(id === undefined ? undefined : eq(bot.workspaceId, id))
+        .orderBy(bot.id)
+    : []
+  const botGrants = hasBots
+    ? await db
+        .select({
+          workspaceId: connection.workspaceId,
+          connectionId: botConnectionGrant.connectionId,
+          subjectId: botConnectionGrant.botId,
+          mode: botConnectionGrant.mode,
+          selections: botConnectionGrant.selections,
+        })
+        .from(botConnectionGrant)
+        .innerJoin(connection, eq(connection.id, botConnectionGrant.connectionId))
+        .where(target)
+        .orderBy(botConnectionGrant.connectionId, botConnectionGrant.botId)
+    : []
 
   return workspacePoliciesFromRows({
     workspaces,
     members,
     connections,
     tools,
-    grants: grants.map((row) => ({ ...row, subjectKind: 'member' })),
+    bots,
+    grants: [
+      ...grants.map((row) => ({ ...row, subjectKind: 'member' as const })),
+      ...botGrants.map((row) => ({ ...row, subjectKind: 'bot' as const })),
+    ],
   })
 }

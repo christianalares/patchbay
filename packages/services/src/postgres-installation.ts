@@ -19,6 +19,7 @@ import {
 } from './installation-publication.js'
 import { incompatibleState } from './migrations.js'
 import { createPostgresAuthentication } from './postgres-auth.js'
+import { createPostgresBotGrants } from './postgres-bot-grants.js'
 import { createPostgresConnections } from './postgres-connections.js'
 import { createPostgresConsumerTools } from './postgres-consumer-tools.js'
 import { openPostgresDatabase } from './postgres-database.js'
@@ -34,6 +35,7 @@ import { collaborativeMode, installation } from './postgres-schema.js'
 import { createPostgresUpstreamCredentials } from './postgres-upstream-credentials.js'
 import { createPostgresUpstreamOAuth } from './postgres-upstream-oauth.js'
 import { createPostgresUserClients } from './postgres-user-clients.js'
+import { createPostgresWorkspaceBots } from './postgres-workspace-bots.js'
 import { prepareStorage } from './storage.js'
 
 export async function openPostgresInstallation(
@@ -96,6 +98,7 @@ export async function openPostgresInstallation(
       key,
       status.installationId,
     )
+    const bots = createPostgresWorkspaceBots(database, key, publication.authorityEpoch, coordinator)
     const tools = createPostgresConsumerTools(
       database,
       key,
@@ -103,6 +106,7 @@ export async function openPostgresInstallation(
       userClients,
       work,
       oauth,
+      bots,
     )
     const connections = createPostgresConnections(
       database,
@@ -121,6 +125,8 @@ export async function openPostgresInstallation(
       connections,
       upstreamOAuth,
       memberConnectionGrants,
+      bots,
+      botConnectionGrants: createPostgresBotGrants(database, coordinator),
       userClients,
       ownershipLost: database.ownershipLost,
       authenticateCollaborative(config: GitHubAuthenticationConfig) {

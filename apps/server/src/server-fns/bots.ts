@@ -10,7 +10,11 @@ import { OperationError } from '@patchbay/utils'
 import { createServerFn } from '@tanstack/react-start'
 import { setResponseHeader } from '@tanstack/react-start/server'
 import { z } from 'zod'
-import { connectionAuthority, scopedInput } from './connection-authority'
+import {
+  connectionAuthority,
+  scopedInput,
+  workspaceConnectionAuthority,
+} from './connection-authority'
 import { result } from './result'
 
 function botService(installation: Installation) {
@@ -27,6 +31,14 @@ export const list = createServerFn({ method: 'GET' })
   .validator(scopedInput(z.strictObject({})))
   .handler(({ context, data: { scope } }) => {
     return result(async () => {
+      if (context.workspaceServices) {
+        setResponseHeader('Cache-Control', 'private, no-store')
+        const { identity, bots } = context.workspaceServices
+        const authority = await workspaceConnectionAuthority(context, identity, scope)
+
+        return bots.list(authority)
+      }
+
       const bots = botService(context.requireSqlite().installation)
       const authority = await connectionAuthority(context, scope)
 
@@ -38,6 +50,16 @@ export const inspect = createServerFn({ method: 'GET' })
   .validator(scopedInput(botIdSchema))
   .handler(({ context, data: { scope, input } }) => {
     return result(async () => {
+      if (context.workspaceServices) {
+        setResponseHeader('Cache-Control', 'private, no-store')
+        const { identity, bots } = context.workspaceServices
+        const authority = await workspaceConnectionAuthority(context, identity, scope)
+
+        const saved = await bots.inspect(authority, input)
+
+        return { ...saved, resource: `${context.origin}/mcp` }
+      }
+
       const bots = botService(context.requireSqlite().installation)
       const authority = await connectionAuthority(context, scope)
       const saved = bots.inspect(authority, input)
@@ -50,6 +72,14 @@ export const create = createServerFn({ method: 'POST' })
   .validator(scopedInput(botCreateSchema))
   .handler(({ context, data: { scope, input } }) => {
     return result(async () => {
+      if (context.workspaceServices) {
+        setResponseHeader('Cache-Control', 'private, no-store')
+        const { identity, bots } = context.workspaceServices
+        const authority = await workspaceConnectionAuthority(context, identity, scope, true)
+
+        return bots.create(authority, input)
+      }
+
       const bots = botService(context.requireSqlite().installation)
       const authority = await connectionAuthority(context, scope, true)
 
@@ -61,6 +91,14 @@ export const issue = createServerFn({ method: 'POST' })
   .validator(scopedInput(botTokenCreateSchema))
   .handler(({ context, data: { scope, input } }) => {
     return result(async () => {
+      if (context.workspaceServices) {
+        setResponseHeader('Cache-Control', 'private, no-store')
+        const { identity, bots } = context.workspaceServices
+        const authority = await workspaceConnectionAuthority(context, identity, scope, true)
+
+        return bots.issue(authority, input)
+      }
+
       const bots = botService(context.requireSqlite().installation)
       const authority = await connectionAuthority(context, scope, true)
 
@@ -72,6 +110,14 @@ export const rotate = createServerFn({ method: 'POST' })
   .validator(scopedInput(botTokenRotateSchema))
   .handler(({ context, data: { scope, input } }) => {
     return result(async () => {
+      if (context.workspaceServices) {
+        setResponseHeader('Cache-Control', 'private, no-store')
+        const { identity, bots } = context.workspaceServices
+        const authority = await workspaceConnectionAuthority(context, identity, scope, true)
+
+        return bots.rotate(authority, input)
+      }
+
       const bots = botService(context.requireSqlite().installation)
       const authority = await connectionAuthority(context, scope, true)
 
@@ -83,6 +129,14 @@ export const revoke = createServerFn({ method: 'POST' })
   .validator(scopedInput(botTokenIdSchema))
   .handler(({ context, data: { scope, input } }) => {
     return result(async () => {
+      if (context.workspaceServices) {
+        setResponseHeader('Cache-Control', 'private, no-store')
+        const { identity, bots } = context.workspaceServices
+        const authority = await workspaceConnectionAuthority(context, identity, scope, true)
+
+        return bots.revoke(authority, input)
+      }
+
       const bots = botService(context.requireSqlite().installation)
       const authority = await connectionAuthority(context, scope, true)
 

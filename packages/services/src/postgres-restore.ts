@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto'
 import { open, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import { restoreReportSchema } from '@patchbay/contracts'
+import { type ArchivedWorkspaceConnectionEvidence, restoreReportSchema } from '@patchbay/contracts'
 import { OperationError, tryCatch } from '@patchbay/utils'
 import { sql } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
@@ -123,7 +123,7 @@ async function importPostgresSnapshot(
         }
       }
     }
-    if (name === 'user_client_authorization') {
+    if (name === 'user_client_authorization' || name === 'bot_token') {
       resetCounts[name] = 0
       for (const [index, record] of records.entries()) {
         if (record.revoked_at === null) {
@@ -163,6 +163,27 @@ async function buildReport(
   restoredAt: number,
   resetCounts: Record<string, number>,
 ) {
+  const personalWorkspaceIds = new Set(
+    snapshot.workspace.filter(({ row }) => row.personalOwnerId !== null).map(({ row }) => row.id),
+  )
+  const bots = new Map(
+    snapshot.bot
+      .filter(({ row }) => personalWorkspaceIds.has(row.workspaceId))
+      .map(({ row }) => [row.id, row]),
+  )
+  const grants = new Map<
+    string,
+    NonNullable<ArchivedWorkspaceConnectionEvidence['personalBotGrants']>
+  >()
+  for (const { row } of snapshot.bot_connection_grant) {
+    const saved = bots.get(row.botId)
+    if (saved) {
+      const entries = grants.get(row.connectionId) ?? []
+      entries.push({ id: saved.id, name: saved.name, mode: row.mode, selections: row.selections })
+      grants.set(row.connectionId, entries)
+    }
+  }
+
   return restoreReportSchema.parse({
     version: 1,
     installationId: manifest.installationId,
@@ -175,7 +196,7 @@ async function buildReport(
     owner: 'setup-required',
     collaborative: {
       operator: 'local-setup-required',
-      workspaces: await archivedPostgresWorkspacePolicies(db),
+      workspaces: await archivedPostgresWorkspacePolicies(db, true),
     },
     clients: 'new-registration-and-authorization-required',
     groups: [],
@@ -209,7 +230,7 @@ async function buildReport(
           'Shared provider accounts may couple grants. Review and repair each Connection independently.',
         workspaceEvidence: {
           workspaceId: saved.workspaceId,
-          personalBotGrants: [],
+          personalBotGrants: (grants.get(saved.id) ?? []).sort((a, b) => a.id.localeCompare(b.id)),
           providerBindings: provenance
             ? [
                 {
