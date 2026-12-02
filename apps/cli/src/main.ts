@@ -390,10 +390,12 @@ lock; an uncertain refresh requires consumer logout/login, never token replay.
     }
 
     const setupLabel = status.mode === 'collaborative' ? 'Installation Operator' : 'Owner'
+    const setupLine =
+      status.setup === 'not-applicable' ? '' : `${setupLabel} setup ${status.setup}\n`
     process.stdout.write(
       values.json
         ? `${JSON.stringify(status)}\n`
-        : `Ready\n${setupLabel} setup ${status.setup}\nInstallation: ${status.installationId}\nCreated: ${status.createdAt}\n`,
+        : `Ready\n${setupLine}Installation: ${status.installationId}\nCreated: ${status.createdAt}\n`,
     )
 
     return

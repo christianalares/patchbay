@@ -8,8 +8,8 @@ export function readConfiguration(args: string[], env: NodeJS.ProcessEnv) {
 }
 
 export function readDevelopmentConfiguration(args: string[], env: NodeJS.ProcessEnv) {
-  const port = env.PATCHBAY_PORT ?? '3001'
-  const mcpPort = env.PATCHBAY_MCP_PORT ?? '4000'
+  const port = env.PATCHBAY_PORT ?? '3006'
+  const mcpPort = env.PATCHBAY_MCP_PORT ?? '4005'
   const origin = env.PATCHBAY_ORIGIN ?? `http://localhost:${port}`
   const mcpOrigin = env.PATCHBAY_MCP_ORIGIN ?? `http://localhost:${mcpPort}`
   const workspace = fileURLToPath(new URL('../../../../', import.meta.url))
@@ -54,7 +54,17 @@ export function readCollaborativeConfiguration(
   const clientId = env.GITHUB_CLIENT_ID
   const clientSecret = env.GITHUB_CLIENT_SECRET
 
-  if (allowMissingGitHub && clientId === undefined && clientSecret === undefined) {
+  const signups = env.SIGNUPS_ENABLED
+  if (signups !== undefined && signups !== 'true' && signups !== 'false') {
+    throw new OperationError('CONFIG_INVALID', 'Set SIGNUPS_ENABLED to true or false.')
+  }
+
+  if (
+    signups === undefined &&
+    allowMissingGitHub &&
+    clientId === undefined &&
+    clientSecret === undefined
+  ) {
     return null
   }
 
@@ -71,7 +81,12 @@ export function readCollaborativeConfiguration(
     )
   }
 
-  return { origin: origin.origin, clientId, clientSecret }
+  return {
+    origin: origin.origin,
+    clientId,
+    clientSecret,
+    ...(signups !== undefined && { signupsEnabled: signups === 'true' }),
+  }
 }
 
 export function githubConfigurationRequired() {

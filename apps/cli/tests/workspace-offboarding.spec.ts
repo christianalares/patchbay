@@ -16,6 +16,7 @@ import { friend } from './github-fixture.js'
 import { expect, test } from './installation.js'
 import { notionFixture, privateToken, replacementToken, workToken } from './notion.js'
 import { upstreamOAuthFixture } from './upstream-oauth.js'
+import { visitPersonalWorkspace, visitWorkspaceDirectory } from './workspace-navigation.js'
 
 test('rejecting an Owner directory leaves its retained launcher usable', async ({
   installation,
@@ -102,6 +103,7 @@ test('a stale Shared OAuth screen cannot reconnect or disconnect after an accoun
     app.github.select(friend)
     await newLogin.goto(`${installation.url}/login`)
     await newLogin.getByRole('button', { name: 'Sign in with GitHub' }).click()
+    await visitPersonalWorkspace(newLogin)
     await expect(newLogin.getByText(friend.email, { exact: true })).toBeVisible()
     await newLogin.goto(oauth)
     await expect(newLogin.getByRole('button', { name: 'Disconnect locally' })).toBeEnabled()
@@ -356,6 +358,7 @@ test('a departed OAuth supplier cannot complete consent and existing clients kee
     const other = `/workspaces/${(await otherResult.json()).id}`
     const departing = await context.newPage()
     await app.invite(page, departing, studio, friend, 'Workspace Admin')
+    await visitWorkspaceDirectory(departing)
     const personal = await departing
       .getByRole('link', { name: 'Personal Workspace (Personal)' })
       .getAttribute('href')

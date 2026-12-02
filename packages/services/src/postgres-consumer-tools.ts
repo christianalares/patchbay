@@ -33,6 +33,7 @@ import { currentMemberGrants } from './postgres-member-grants.js'
 import { postgresConnectionRepair } from './postgres-recovery-state.js'
 import {
   collaborativeOrganization,
+  collaborativeUser,
   connection,
   connectionTool,
   consumerAttempt,
@@ -50,6 +51,7 @@ import { invokeRemoteTool } from './tool-invocation.js'
 import { effectiveClassification, effectiveToolPolicy } from './tool-policy.js'
 import { validateToolValue } from './tool-preparation.js'
 import { toolSearchPage } from './tool-search-page.js'
+import { createWorkspaceActivity } from './workspace-activity.js'
 
 type Connection = typeof connection.$inferSelect
 type Tool = typeof connectionTool.$inferSelect
@@ -62,6 +64,7 @@ export function createPostgresConsumerTools(
   clients: PostgresUserClients,
   work: BackupFence,
 ) {
+  const recentActivity = createWorkspaceActivity()
   const { coordinator } = clients
   const secrets = connectionSecretStore(key, installationId)
   const execution = createToolExecution(
@@ -206,7 +209,12 @@ export function createPostgresConsumerTools(
       await assertConnectionReady(db, access.saved)
       assertAuthorizationTime(context, auth.expiresAt)
 
-      return { ...access, tool, authorizationExpiry: auth.expiresAt }
+      return {
+        ...access,
+        tool,
+        authorizationExpiry: auth.expiresAt,
+        actor: { userId: auth.userId, label: auth.label },
+      }
     })
   }
 
@@ -286,6 +294,7 @@ export function createPostgresConsumerTools(
   }
 
   return {
+    recentActivity,
     assertAuthority,
     closeAdmission: execution.closeAdmission,
     abortAll: execution.abortAll,
@@ -470,59 +479,77 @@ export function createPostgresConsumerTools(
         throw invalidToolInput()
       }
       const args = parsed.data
-      return execution.run(context.authorizationId, signal, async (live) => {
-        const discoveryDeadline = Date.now() + 10_000
-        const prepared = await refresh(context, args.connectionId, live.signal, args.toolId)
-        const readTarget = () => read(context, args.connectionId, args.toolId)
-        const { saved, tool, policyRevision } = await coordinator.run(readTarget)
-        if (
-          !tool ||
-          !sameConnectionBinding(saved, prepared.saved) ||
-          tool.fingerprint !== args.definitionFingerprint
-        ) {
-          throw toolDefinitionChanged()
-        }
-        const definition = definitionSchema.parse(JSON.parse(tool.definition ?? 'null'))
-        await validateToolValue(definition, args.arguments, false, live.signal, 'remote-mcp')
-        const check = async () => {
-          const current = await readTarget()
+      return recentActivity.observe((identify) =>
+        execution.run(context.authorizationId, signal, async (live) => {
+          const discoveryDeadline = Date.now() + 10_000
+          const prepared = await refresh(context, args.connectionId, live.signal, args.toolId)
+          const readTarget = () => read(context, args.connectionId, args.toolId)
+          const { saved, tool, policyRevision, actor, workspaceId } =
+            await coordinator.run(readTarget)
           if (
-            !sameConnectionBinding(current.saved, saved) ||
-            current.tool?.observationRevision !== tool.observationRevision ||
-            current.tool.classificationRevision !== tool.classificationRevision ||
-            current.policyRevision !== policyRevision
+            !tool ||
+            !sameConnectionBinding(saved, prepared.saved) ||
+            tool.fingerprint !== args.definitionFingerprint
           ) {
             throw toolDefinitionChanged()
           }
-          assertAuthorizationTime(context, current.authorizationExpiry)
-          work.assertAdmission()
-          live.assertCurrent()
-        }
-        const [error, value] = await tryCatch(() =>
-          invokeRemoteTool(
-            prepared.settings,
-            prepared.secret,
-            definition,
-            args.arguments,
-            live.signal,
-            live.deadline,
-            discoveryDeadline,
-            live.assertCurrent,
-            (start) =>
-              dispatch(check, () => {
-                live.markDispatched()
-                return start()
-              }),
-            (start) => dispatch(check, start),
-          ),
-        )
-        if (error) {
-          await persistRejection(error, saved)
-          throw error
-        }
+          const definition = definitionSchema.parse(JSON.parse(tool.definition ?? 'null'))
+          await validateToolValue(definition, args.arguments, false, live.signal, 'remote-mcp')
 
-        return { kind: 'upstream' as const, value }
-      })
+          const [actorName] = await storage.run((db) =>
+            db
+              .select({ name: collaborativeUser.name })
+              .from(collaborativeUser)
+              .where(eq(collaborativeUser.id, actor.userId)),
+          )
+          identify({
+            workspaceId,
+            userId: actor.userId,
+            actor: actorName?.name ?? 'Workspace member',
+            clientLabel: actor.label,
+            connection: saved.name,
+            tool: tool.name,
+          })
+          const check = async () => {
+            const current = await readTarget()
+            if (
+              !sameConnectionBinding(current.saved, saved) ||
+              current.tool?.observationRevision !== tool.observationRevision ||
+              current.tool.classificationRevision !== tool.classificationRevision ||
+              current.policyRevision !== policyRevision
+            ) {
+              throw toolDefinitionChanged()
+            }
+            assertAuthorizationTime(context, current.authorizationExpiry)
+            work.assertAdmission()
+            live.assertCurrent()
+          }
+          const [error, value] = await tryCatch(() =>
+            invokeRemoteTool(
+              prepared.settings,
+              prepared.secret,
+              definition,
+              args.arguments,
+              live.signal,
+              live.deadline,
+              discoveryDeadline,
+              live.assertCurrent,
+              (start) =>
+                dispatch(check, () => {
+                  live.markDispatched()
+                  return start()
+                }),
+              (start) => dispatch(check, start),
+            ),
+          )
+          if (error) {
+            await persistRejection(error, saved)
+            throw error
+          }
+
+          return { kind: 'upstream' as const, value }
+        }),
+      )
     },
   }
 }

@@ -12,7 +12,11 @@ import {
 import { createServerFn } from '@tanstack/react-start'
 import { getRequest } from '@tanstack/react-start/server'
 import { connectionWorkspaceSchema } from '../lib/connection-workspace'
-import { connectionAuthority, scopedInput } from './connection-authority'
+import {
+  connectionAuthority,
+  scopedInput,
+  workspaceConnectionAuthority,
+} from './connection-authority'
 import { result } from './result'
 export const guidance = createServerFn({ method: 'POST' })
   .validator(scopedInput(catalogGuidanceSchema))
@@ -123,5 +127,25 @@ export const updateAttempt = createServerFn({ method: 'GET' })
       const authority = await context.requireSqlite().ownerAuth.authorize(getRequest().headers)
 
       return context.requireSqlite().installation.catalog.updateAttempt(authority, data)
+    })
+  })
+
+export const library = createServerFn({ method: 'GET' })
+  .validator(connectionWorkspaceSchema.optional())
+  .handler(({ context, data }) => {
+    return result(async () => {
+      if (context.workspaceServices) {
+        const authority = await workspaceConnectionAuthority(
+          context,
+          context.workspaceServices.identity,
+          data,
+        )
+        await authority.assertWorkspace('read')
+        const { bundledWorkspaceApps } = await import('@patchbay/services')
+        return bundledWorkspaceApps()
+      }
+
+      const authority = await connectionAuthority(context, data)
+      return context.requireSqlite().installation.catalog.library(authority)
     })
   })

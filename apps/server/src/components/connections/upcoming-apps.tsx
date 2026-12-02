@@ -22,11 +22,13 @@ const apps = [
   },
 ]
 
-export function UpcomingApps({ search }: { search: string }) {
-  const matches = apps.filter((app) => {
+export function upcomingMatches(search: string) {
+  return apps.filter((app) => {
     return `${app.name} ${app.status}`.toLowerCase().includes(search.trim().toLowerCase())
   })
+}
 
+export function UpcomingApps({ matches }: { matches: ReturnType<typeof upcomingMatches> }) {
   if (matches.length === 0) {
     return null
   }

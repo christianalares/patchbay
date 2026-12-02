@@ -6,6 +6,7 @@ import { eq, sql } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import { createBackupFence } from './backup-fence.js'
 import { createConsumerCoordinator } from './consumer-coordinator.js'
+import type { GitHubAuthenticationConfig } from './github-authentication.js'
 import { keyVerifier, readInstallationKey, verifyInstallationKey } from './installation-key.js'
 import { acquireInstallationLock } from './installation-lock.js'
 import {
@@ -99,11 +100,7 @@ export async function openPostgresInstallation(
       memberConnectionGrants,
       userClients,
       ownershipLost: database.ownershipLost,
-      authenticateCollaborative(config: {
-        origin: string
-        clientId: string
-        clientSecret: string
-      }) {
+      authenticateCollaborative(config: GitHubAuthenticationConfig) {
         return createPostgresAuthentication(
           database,
           key,
@@ -114,7 +111,11 @@ export async function openPostgresInstallation(
           coordinator,
         )
       },
-      async getStatus() {
+      async getStatus(signupsEnabled?: boolean) {
+        if (signupsEnabled !== undefined) {
+          return { ...status, mode: 'collaborative' as const, setup: 'not-applicable' as const }
+        }
+
         const operator = await operatorSetup.currentOperator()
 
         return {

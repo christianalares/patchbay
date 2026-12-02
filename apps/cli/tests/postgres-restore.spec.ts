@@ -29,6 +29,7 @@ import { damageSnapshot, transformArtifact } from './restore-artifact.js'
 import { restoreBackupSecret } from './restore-fixture.js'
 import { createTlsProxy } from './tls-proxy.js'
 import { upstreamFixture } from './upstream.js'
+import { visitPersonalWorkspace } from './workspace-navigation.js'
 
 function proxyFetch(proxy: Awaited<ReturnType<typeof createTlsProxy>>): typeof fetch {
   return async (input, init) => {
@@ -151,7 +152,7 @@ async function rehearseRestore(browser: Browser, fromSqlite: boolean) {
       await page.getByLabel('Setup code', { exact: true }).fill(code)
       await page.getByRole('button', { name: 'Continue with GitHub' }).click()
       await page.getByRole('button', { name: 'Confirm Installation Operator' }).click()
-      await expect(page.getByRole('heading', { name: 'Personal Workspace' })).toBeVisible()
+      await visitPersonalWorkspace(page)
 
       return new URL(page.url()).pathname
     }
@@ -549,6 +550,7 @@ Client.prototype.query = function (statement, ...args) {
     const freshPage = await openPage()
     await freshPage.goto(`${dashboard.origin}/login`)
     await freshPage.getByRole('button', { name: 'Sign in with GitHub' }).click()
+    await visitPersonalWorkspace(freshPage)
     await expect(freshPage).toHaveURL(`${dashboard.origin}${personal}`)
     const detailResponse = () =>
       freshPage.request.get(`${dashboard.origin}/api${studio}/connections/${connectionId}`)

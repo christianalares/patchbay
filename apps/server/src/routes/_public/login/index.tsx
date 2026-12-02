@@ -31,7 +31,13 @@ function Login() {
   const { github } = Route.useSearch()
 
   if (status.mode === 'collaborative') {
-    return <CollaborativeLogin setupRequired={status.setup === 'required'} error={github} />
+    return (
+      <CollaborativeLogin
+        signupsEnabled={status.signupsEnabled}
+        setupRequired={status.setup === 'required'}
+        error={github}
+      />
+    )
   }
 
   return <OwnerLogin />

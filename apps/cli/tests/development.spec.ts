@@ -27,6 +27,7 @@ import {
 import { createPostgresDatabase, postgresBin } from './postgres-installation.js'
 import { createTlsProxy } from './tls-proxy.js'
 import { upstreamFixture } from './upstream.js'
+import { visitPersonalWorkspace } from './workspace-navigation.js'
 
 const workspaceRoot = fileURLToPath(new URL('../../../', import.meta.url))
 
@@ -441,7 +442,7 @@ async function verifySplitHttpsDevelopment({
     await page.getByLabel('Setup code', { exact: true }).fill(codeContents.trim())
     await page.getByRole('button', { name: 'Continue with GitHub' }).click()
     await page.getByRole('button', { name: 'Confirm Installation Operator' }).click()
-    await expect(page.getByRole('heading', { name: 'Personal Workspace' })).toBeVisible()
+    await visitPersonalWorkspace(page)
 
     if (!database) {
       await createBot(page, 'Development Bot')

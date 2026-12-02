@@ -105,15 +105,17 @@ export function createCollaborativeAdapter(
       return c.json({ success: true })
     })
   }
-  registerOperatorProofRoutes('setup', '/api/identity/confirm-operator')
-  registerOperatorProofRoutes('recovery', '/api/identity/confirm-recovery')
+  if (identity.signupsEnabled === undefined) {
+    registerOperatorProofRoutes('setup', '/api/identity/confirm-operator')
+    registerOperatorProofRoutes('recovery', '/api/identity/confirm-recovery')
 
-  app.patch('/api/installation/public-signup', async (c) => {
-    const input = await mutationInput(c.req.raw)
-    const settings = await identity.configurePublicSignup(input, c.req.raw.headers)
+    app.patch('/api/installation/public-signup', async (c) => {
+      const input = await mutationInput(c.req.raw)
+      const settings = await identity.configurePublicSignup(input, c.req.raw.headers)
 
-    return c.json(settings)
-  })
+      return c.json(settings)
+    })
+  }
 
   app.post('/api/identity/login', async (c) => {
     assertMutation(c.req.raw.headers)
@@ -162,7 +164,9 @@ export function createCollaborativeAdapter(
     }
     const successful =
       destination?.origin === origin.origin &&
-      ['/setup/confirm', '/recovery/confirm', '/workspaces'].includes(destination.pathname) &&
+      ['/setup/confirm', '/recovery/confirm', '/workspaces', '/connections'].includes(
+        destination.pathname,
+      ) &&
       !destination.search &&
       !destination.hash
     if (successful && destination) {
@@ -217,10 +221,7 @@ export function createCollaborativeAdapter(
     return c.json(workspace)
   })
   app.get('/api/workspaces/:workspaceId/members', async (c) => {
-    const members = await requireFullIdentity().workspaces.members(
-      c.req.param('workspaceId'),
-      c.req.raw.headers,
-    )
+    const members = await identity.workspaces.members(c.req.param('workspaceId'), c.req.raw.headers)
 
     return c.json(members)
   })

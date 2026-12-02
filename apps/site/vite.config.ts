@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react'
 import { nitro } from 'nitro/vite'
 import { defineConfig } from 'vite'
 
-const rawPort = process.env.PATCHBAY_DEV_SITE_PORT ?? '3000'
+const rawPort = process.env.PATCHBAY_DEV_SITE_PORT ?? '3005'
 const port = Number(rawPort)
 
 if (!/^\d+$/.test(rawPort) || port < 1 || port > 65535) {

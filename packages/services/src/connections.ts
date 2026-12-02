@@ -32,6 +32,7 @@ import {
   isConnectionShortcutNameConstraint,
 } from './connection-shortcut-name.js'
 import { discoverCredentialScopes, scopeBinding } from './credential-scopes.js'
+import { memberGrantedConnections } from './member-connection-grants.js'
 import { openapiRepairVerifier } from './openapi-repair.js'
 import type { OwnerAuthority } from './owner.js'
 import {
@@ -226,6 +227,14 @@ export function createConnectionService(
     },
     list(authority: ConnectionAuthority) {
       assertConnectionAuthority(authority, 'read')
+      const granted =
+        'workspaceId' in authority
+          ? new Set(
+              memberGrantedConnections(db, authority.userId, authority.workspaceId).map(
+                (item) => item.id,
+              ),
+            )
+          : null
 
       return db
         .select()
@@ -233,7 +242,10 @@ export function createConnectionService(
         .where(connectionWorkspaceFilter(connectionWorkspaceId(authority)))
         .orderBy(connection.id)
         .all()
-        .map(summary)
+        .map((item) => ({
+          ...summary(item),
+          ...(granted && { hasMemberGrant: granted.has(item.id) }),
+        }))
     },
     inspect(authority: ConnectionAuthority, id: string) {
       assertConnectionAuthority(authority, 'read')

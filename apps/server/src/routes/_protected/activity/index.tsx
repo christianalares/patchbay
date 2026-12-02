@@ -15,11 +15,19 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from '../../../components/ui/collapsible'
+import { WorkspaceActivity } from '../../../components/workspaces/workspace-activity'
 import { type QueryInput, queryOptions } from '../../../queries'
 import { inputValidators } from '../../../server-fns'
 
 export const Route = createFileRoute('/_protected/activity/')({
-  component: Activity,
+  component: () => {
+    const { personalWorkspace } = Route.useRouteContext()
+    return personalWorkspace ? (
+      <WorkspaceActivity key={personalWorkspace.id} personalId={personalWorkspace.id} />
+    ) : (
+      <Activity />
+    )
+  },
 })
 const defaults: typeof inputValidators.activity.filters._input = {
   outcome: '',

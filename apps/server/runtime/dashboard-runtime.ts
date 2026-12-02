@@ -34,6 +34,20 @@ export async function loadDashboard(
   }
 }
 
+export const collaborativeDashboardPages = [
+  '/',
+  '/login',
+  '/setup',
+  '/setup/confirm',
+  '/profile',
+  '/connections',
+  '/connections/new',
+  '/connections/new/destination',
+  '/activity',
+  '/workspaces',
+  '/clients',
+]
+
 export function createDashboardApp() {
   const app = new Hono<{ Bindings: HttpBindings }>()
   app.onError((error, c) => {

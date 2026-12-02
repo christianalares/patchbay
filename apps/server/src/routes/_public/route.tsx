@@ -1,9 +1,32 @@
-import { createFileRoute, Outlet } from '@tanstack/react-router'
-
+import { createFileRoute, Outlet, redirect } from '@tanstack/react-router'
 import { Icon } from '../../components/icon'
 import { ThemeSwitcher } from '../../components/theme-switcher'
+import { queryOptions } from '../../queries'
 
-export const Route = createFileRoute('/_public')({ component: PublicLayout })
+export const Route = createFileRoute('/_public')({
+  beforeLoad: async ({ context, location }) => {
+    const path = location.pathname.replace(/\/$/, '') || '/'
+    if (
+      !['/', '/login', '/setup', '/setup/confirm', '/recovery', '/recovery/confirm'].includes(path)
+    ) {
+      return
+    }
+
+    const status = await context.queryClient.ensureQueryData(queryOptions.installation.status())
+    if (status.signupsEnabled === undefined) {
+      return
+    }
+
+    const workspace = await context.queryClient.fetchQuery(queryOptions.identity.workspace())
+    if (workspace) {
+      throw redirect({ to: '/connections' })
+    }
+    if (path !== '/login') {
+      throw redirect({ to: '/login' })
+    }
+  },
+  component: PublicLayout,
+})
 
 function PublicLayout() {
   return (

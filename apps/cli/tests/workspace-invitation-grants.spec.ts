@@ -12,6 +12,7 @@ import {
   personalClient,
   personalInstallation,
 } from './personal-mcp-fixture.js'
+import { visitWorkspaceDirectory } from './workspace-navigation.js'
 
 async function refreshTools(page: Page, details: string) {
   await page.goto(details)
@@ -61,8 +62,11 @@ async function expectInvitationRejected(page: Page, origin: string) {
   expect((await response).status()).toBe(404)
   await expect(page.getByRole('heading', { name: 'Invitation unavailable' })).toBeVisible()
   await page.goto(`${origin}/workspaces`)
-  await expect(page.getByRole('heading', { name: 'Personal Workspace' })).toBeVisible()
-  await expect(page.getByRole('link', { name: 'Grant Studio', exact: true })).toHaveCount(0)
+  await visitWorkspaceDirectory(page)
+  await expect(page.getByRole('link', { name: 'Personal Workspace (Personal)' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Grant Studio (Shared)', exact: true })).toHaveCount(
+    0,
+  )
 }
 
 async function expectNoInitialGrant(
@@ -119,7 +123,9 @@ test("a sibling sign-in cannot issue an invitation from the previous User's draf
     await confirmInvitation(sibling, adminInvite, friend.login)
     await sibling.getByRole('button', { name: 'Accept invitation' }).click()
     await expect(sibling).toHaveURL(workspace)
-    await expect(sibling.getByText('Workspace Admin', { exact: true })).toBeVisible()
+    await expect(
+      sibling.locator('[data-slot="badge"]').filter({ hasText: 'Workspace Admin' }),
+    ).toBeVisible()
     await openInvitation(sibling, 'current-draft@example.test', 'Workspace Member')
     await chooseGrant(sibling, 'Studio MCP', 'All tools')
     await issueInvitation(sibling)
@@ -223,7 +229,10 @@ test('a grantless invitation stays usable when the Connection picker cannot load
         (await response.text()).includes('Picker fixture MCP')
       )
     })
-    await page.getByRole('link', { name: 'Connections', exact: true }).click()
+    await page
+      .getByRole('navigation', { name: 'Workspace resources' })
+      .getByRole('link', { name: 'Connections', exact: true })
+      .click()
     const listPath = new URL((await loadConnections).url()).pathname
     await page.goto(workspace)
     let failures = 0
@@ -344,7 +353,9 @@ test('acceptance applies initial Connection Grants to an existing human client',
       expect(app.upstream.calls).toEqual([])
       await recipient.getByRole('button', { name: 'Accept invitation' }).click()
       await expect(recipient).toHaveURL(`${origin}${studio}`)
-      await expect(recipient.getByText('Workspace Admin', { exact: true })).toBeVisible()
+      await expect(
+        recipient.locator('[data-slot="badge"]').filter({ hasText: 'Workspace Admin' }),
+      ).toBeVisible()
 
       const found = await search()
       expect(found.structuredContent).toMatchObject({

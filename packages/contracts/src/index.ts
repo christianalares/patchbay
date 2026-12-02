@@ -2,7 +2,7 @@ import { z } from 'zod'
 
 export const installationStatusSchema = z.object({
   ready: z.literal(true),
-  setup: z.enum(['required', 'complete']),
+  setup: z.enum(['required', 'complete', 'not-applicable']),
   mode: z.literal('collaborative').optional(),
   installationId: z.uuid(),
   createdAt: z.iso.datetime(),

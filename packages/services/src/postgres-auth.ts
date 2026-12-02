@@ -7,7 +7,7 @@ import {
 } from '@patchbay/contracts'
 import { OperationError } from '@patchbay/utils'
 import type { BetterAuthOptions, DBAdapter, DBTransactionAdapter } from 'better-auth'
-import { and, eq, gt } from 'drizzle-orm'
+import { and, asc, eq, gt } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import type { CollaborativeAuthentication } from './collaborative-auth.js'
 import {
@@ -17,7 +17,11 @@ import {
 } from './collaborative-workspaces.js'
 import type { WorkspaceConnectionAuthority } from './connection-authority.js'
 import type { createConsumerCoordinator } from './consumer-coordinator.js'
-import { authHeaders, createGitHubAuthentication } from './github-authentication.js'
+import {
+  authHeaders,
+  createGitHubAuthentication,
+  type GitHubAuthenticationConfig,
+} from './github-authentication.js'
 import type { OperatorSetup } from './operator-setup.js'
 import type { PostgresDatabase } from './postgres-database.js'
 import { postgresWorkspaceReviewed } from './postgres-recovery-state.js'
@@ -38,7 +42,7 @@ export function createPostgresAuthentication(
   installationId: string,
   authorityEpoch: string,
   setup: OperatorSetup,
-  config: { origin: string; clientId: string; clientSecret: string },
+  config: GitHubAuthenticationConfig,
   coordinator: ReturnType<typeof createConsumerCoordinator>,
 ) {
   function adapt(db: NodePgDatabase, options: BetterAuthOptions) {
@@ -184,88 +188,120 @@ export function createPostgresAuthentication(
     }
   }
 
-  const workspaces: Pick<CollaborativeAuthentication['workspaces'], 'list' | 'inspect' | 'create'> =
-    {
-      async list(headers: Headers) {
-        const { user } = await requireSession(headers)
+  const workspaces: Pick<
+    CollaborativeAuthentication['workspaces'],
+    'list' | 'inspect' | 'create' | 'members'
+  > = {
+    async members(id, headers, expectedPersonalId) {
+      if (!workspaceIdSchema.safeParse({ id }).success) {
+        throw workspaceUnavailable()
+      }
+      const { user } = await requireSession(headers)
+      return storage.transaction(async (db) => {
         const personal = await personalWorkspace(user.id)
-        if (!personal) {
+        if (!personal || (expectedPersonalId !== undefined && expectedPersonalId !== personal.id)) {
           throw workspaceUnavailable()
         }
 
-        const shared = await storage.run((db) =>
-          sharedWorkspaces(db, user.id).orderBy(collaborativeOrganization.name, workspace.id),
-        )
-
-        return {
-          personal: personalWorkspaceSummary(personal.id),
-          shared: shared.map(({ id, name, role, shortcutPrefix }) => ({
-            id,
-            name,
-            role,
-            shortcutPrefix,
-          })),
-        }
-      },
-      async inspect(input: unknown, headers: Headers, expectedPersonalId?: string) {
-        const requested = workspaceIdSchema.safeParse(input)
-        const { user } = await requireSession(headers)
-        const personal = await personalWorkspace(user.id)
-        if (
-          !personal ||
-          !requested.success ||
-          (expectedPersonalId !== undefined && expectedPersonalId !== personal.id)
-        ) {
-          throw workspaceUnavailable()
-        }
-
-        if (requested.data.id === personal.id) {
-          return personalWorkspaceSummary(personal.id)
-        }
-
-        const shared = await requireWorkspaceAccess(storage, requested.data.id, user.id, 'read')
+        const shared = await requireWorkspaceAccess(storage, id, user.id, 'read')
         if (!shared) {
           throw workspaceUnavailable()
         }
 
-        return {
-          id: shared.id,
-          name: shared.name,
-          role: shared.role,
-          shortcutPrefix: shared.shortcutPrefix,
-          kind: 'shared' as const,
+        const members = await db
+          .select({
+            id: collaborativeMember.id,
+            name: collaborativeUser.name,
+            role: collaborativeMember.role,
+          })
+          .from(collaborativeMember)
+          .innerJoin(collaborativeUser, eq(collaborativeUser.id, collaborativeMember.userId))
+          .where(eq(collaborativeMember.organizationId, shared.organizationId))
+          .orderBy(asc(collaborativeUser.name), asc(collaborativeMember.id))
+        if (!members.length) {
+          throw workspaceUnavailable()
         }
-      },
-      async create(input: unknown, headers: Headers) {
-        const parsed = workspaceCreateSchema.safeParse(input)
-        if (!parsed.success) {
-          throw new OperationError(
-            'INPUT_INVALID',
-            parsed.error.issues[0]?.message ?? 'Enter Workspace settings.',
-          )
-        }
+        return { members: members.map((member) => ({ ...member, canRemove: false })) }
+      })
+    },
+    async list(headers: Headers) {
+      const { user } = await requireSession(headers)
+      const personal = await personalWorkspace(user.id)
+      if (!personal) {
+        throw workspaceUnavailable()
+      }
 
-        const { name, prefix } = parsed.data
+      const shared = await storage.run((db) =>
+        sharedWorkspaces(db, user.id).orderBy(collaborativeOrganization.name, workspace.id),
+      )
 
-        return coordinator.run(() =>
-          storage.transaction(async (db) => {
-            const { user, session } = await requireSession(headers)
-            await assertActiveSession(storage, user.id, session.id)
-            const id = randomUUID()
-            const organization = await auth.api.createOrganization({
-              headers: authHeaders(headers),
-              body: { name, slug: id, keepCurrentActiveOrganization: true },
-            })
-            const shortcutPrefix = prefix || suggestShortcutPrefix(name)
-            await db
-              .insert(workspace)
-              .values({ id, organizationId: organization.id, shortcutPrefix })
+      return {
+        personal: personalWorkspaceSummary(personal.id),
+        shared: shared.map(({ id, name, role, shortcutPrefix }) => ({
+          id,
+          name,
+          role,
+          shortcutPrefix,
+        })),
+      }
+    },
+    async inspect(input: unknown, headers: Headers, expectedPersonalId?: string) {
+      const requested = workspaceIdSchema.safeParse(input)
+      const { user } = await requireSession(headers)
+      const personal = await personalWorkspace(user.id)
+      if (
+        !personal ||
+        !requested.success ||
+        (expectedPersonalId !== undefined && expectedPersonalId !== personal.id)
+      ) {
+        throw workspaceUnavailable()
+      }
 
-            return { id, name, shortcutPrefix, kind: 'shared' as const, role: 'owner' as const }
-          }),
+      if (requested.data.id === personal.id) {
+        return personalWorkspaceSummary(personal.id)
+      }
+
+      const shared = await requireWorkspaceAccess(storage, requested.data.id, user.id, 'read')
+      if (!shared) {
+        throw workspaceUnavailable()
+      }
+
+      return {
+        id: shared.id,
+        name: shared.name,
+        role: shared.role,
+        shortcutPrefix: shared.shortcutPrefix,
+        kind: 'shared' as const,
+      }
+    },
+    async create(input: unknown, headers: Headers) {
+      const parsed = workspaceCreateSchema.safeParse(input)
+      if (!parsed.success) {
+        throw new OperationError(
+          'INPUT_INVALID',
+          parsed.error.issues[0]?.message ?? 'Enter Workspace settings.',
         )
-      },
-    }
+      }
+
+      const { name, prefix } = parsed.data
+
+      return coordinator.run(() =>
+        storage.transaction(async (db) => {
+          const { user, session } = await requireSession(headers)
+          await assertActiveSession(storage, user.id, session.id)
+          const id = randomUUID()
+          const organization = await auth.api.createOrganization({
+            headers: authHeaders(headers),
+            body: { name, slug: id, keepCurrentActiveOrganization: true },
+          })
+          const shortcutPrefix = prefix || suggestShortcutPrefix(name)
+          await db.insert(workspace).values({ id, organizationId: organization.id, shortcutPrefix })
+
+          return { id, name, shortcutPrefix, kind: 'shared' as const, role: 'owner' as const }
+        }),
+      )
+    },
+  }
 
   return { ...identity, workspaces, connectionAuthority, clientAuthority, clientSession }
 }

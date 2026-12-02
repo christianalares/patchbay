@@ -3,11 +3,12 @@ import { workspaceAccessDenied } from '../../lib/connection-workspace'
 import { alerts } from '../../overlays'
 import { queryOptions } from '../../queries'
 import { ClientLabel } from '../dashboard/client-label'
-import { PageHeading } from '../dashboard/page-heading'
 import { EmptyState, LoadingRows, QueryError } from '../dashboard/query-state'
 import { StatusBadge } from '../dashboard/status-badge'
+import { Badge } from '../ui/badge'
 import { Button } from '../ui/button'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/table'
+import { useWorkspaceFilter, WorkspaceFilter } from '../workspaces/workspace-directory'
 import { ClientWorkspaceAccess } from './client-workspace-access'
 
 export function PersonalClients({ personalId }: { personalId: string }) {
@@ -15,12 +16,23 @@ export function PersonalClients({ personalId }: { personalId: string }) {
   const accessDenied = workspaceAccessDenied(clients.error)
   const data = accessDenied ? undefined : clients.data
 
+  const choices = new Map(
+    data?.items.flatMap(
+      (item) => item.workspaceAccess?.workspaces.map((space) => [space.id, space] as const) ?? [],
+    ),
+  )
+  const { selected, control } = useWorkspaceFilter([...choices.values()])
+  const rows =
+    data?.items.filter(
+      (item) =>
+        !selected.length ||
+        item.workspaceAccess?.workspaces.some(
+          (space) => space.enabled && selected.some((item) => item.id === space.id),
+        ),
+    ) ?? []
+
   return (
-    <main className="min-w-0 space-y-5">
-      <PageHeading
-        title="Clients"
-        description="MCP clients you have authorized to act on your behalf. Names are supplied by the client."
-      />
+    <section className="min-w-0 space-y-5">
       {clients.isPending && <LoadingRows label="Loading Clients…" />}
       {clients.error && (
         <QueryError
@@ -45,12 +57,17 @@ export function PersonalClients({ personalId }: { personalId: string }) {
               {data.resource}
             </code>
           </section>
+          {choices.size > 0 && <WorkspaceFilter {...control} />}
           {data.items.length === 0 ? (
             <EmptyState
               title="No client authorizations yet"
               description="Add the MCP URL to your client and approve its request in your browser."
               icon="terminal"
             />
+          ) : !rows.length ? (
+            <p className="rounded-xl border border-dashed p-6 text-sm text-muted-foreground">
+              No clients have this workspace enabled.
+            </p>
           ) : (
             <div className="rounded-xl border bg-card">
               <Table aria-label="Client authorizations">
@@ -65,13 +82,24 @@ export function PersonalClients({ personalId }: { personalId: string }) {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {data.items.map((item) => {
+                  {rows.map((item) => {
                     const authorized = item.status === 'active'
 
                     return (
                       <TableRow key={item.id}>
                         <TableCell className="whitespace-normal">
                           <ClientLabel label={item.label} />
+                          {item.workspaceAccess && (
+                            <div className="mt-1 flex flex-wrap gap-1">
+                              {item.workspaceAccess.workspaces
+                                .filter((space) => space.enabled)
+                                .map((space) => (
+                                  <Badge key={space.id} variant="secondary">
+                                    {space.name}
+                                  </Badge>
+                                ))}
+                            </div>
+                          )}
                           {item.workspaceAccess && (
                             <ClientWorkspaceAccess
                               personalId={personalId}
@@ -114,6 +142,6 @@ export function PersonalClients({ personalId }: { personalId: string }) {
           )}
         </>
       )}
-    </main>
+    </section>
   )
 }

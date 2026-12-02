@@ -15,6 +15,7 @@ import { type createInstallation, expect, test } from './installation.js'
 import { damageSnapshot, transformArtifact } from './restore-artifact.js'
 import { restoreBackupSecret } from './restore-fixture.js'
 import { upstreamOAuthFixture } from './upstream-oauth.js'
+import { visitPersonalWorkspace, visitWorkspaceDirectory } from './workspace-navigation.js'
 
 function backupCommands(installation: Awaited<ReturnType<typeof createInstallation>>) {
   const launch = (args: string[], input?: string) => {
@@ -100,6 +101,7 @@ async function databaseDigest(path: string) {
 async function signIn(page: Page, url: string, email: string) {
   await page.goto(`${url}/login`)
   await page.getByRole('button', { name: 'Sign in with GitHub' }).click()
+  await visitPersonalWorkspace(page)
   await expect(page.getByText(email, { exact: true })).toBeVisible()
 
   return new URL(page.url()).pathname
@@ -244,6 +246,7 @@ test('Workspace recovery shows scoped archived provider and Personal Bot evidenc
     )
     expect(addedScope.status(), await addedScope.text()).toBe(200)
     const scopeId = (await addedScope.json()).credentialScopes[0].id
+    await visitWorkspaceDirectory(member)
     const possibleMemberHome = await member
       .getByRole('link', { name: 'Personal Workspace (Personal)' })
       .getAttribute('href')

@@ -19,6 +19,7 @@ import { createInstallation, expect, test } from './installation.js'
 import { damageSnapshot, transformArtifact } from './restore-artifact.js'
 import { restoreBackupSecret } from './restore-fixture.js'
 import { upstreamOAuthFixture } from './upstream-oauth.js'
+import { visitPersonalWorkspace } from './workspace-navigation.js'
 
 const replacement = {
   id: 715,
@@ -29,6 +30,7 @@ const replacement = {
 async function signIn(page: Page, origin: string, email: string) {
   await page.goto(`${origin}/login`)
   await page.getByRole('button', { name: 'Sign in with GitHub' }).click()
+  await visitPersonalWorkspace(page)
   await expect(page.getByText(email, { exact: true })).toBeVisible()
 }
 
@@ -371,7 +373,7 @@ test('stopped collaborative restore requires fresh authority and Workspace polic
       .fill((await readFile(setupFile, 'utf8')).trim())
     await invitee.getByRole('button', { name: 'Continue with GitHub' }).click()
     await invitee.getByRole('button', { name: 'Confirm Installation Operator' }).click()
-    await expect(invitee.getByRole('heading', { name: 'Personal Workspace' })).toBeVisible()
+    await visitPersonalWorkspace(invitee)
     expect(await installation.status()).toMatchObject({ setup: 'complete' })
     expect((await get(invitee, `/api${studio}`)).ok()).toBe(false)
     const configureSignup = (actor: Page) => {

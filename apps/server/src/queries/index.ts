@@ -53,6 +53,7 @@ export type QueryInput = {
   slackLogin: { status: Parameters<typeof slackLogin.status> }
   backup: { status: Parameters<typeof backup.status> }
   catalog: {
+    library: Parameters<typeof catalog.library>
     browse: Parameters<typeof catalog.browse>
     providerOptions: Parameters<typeof catalog.providerOptions>
     updateAttempt: Parameters<typeof catalog.updateAttempt>
@@ -61,7 +62,7 @@ export type QueryInput = {
     preview: Parameters<typeof upstreamOAuth.preview>
     guidance: Parameters<typeof upstreamOAuth.guidance>
   }
-  activity: { list: Parameters<typeof activity.list> }
+  activity: { list: Parameters<typeof activity.list>; recent: Parameters<typeof activity.recent> }
   toolPolicies: { inventory: Parameters<typeof toolPolicies.inventory> }
   consumer: {
     registrations: Parameters<typeof consumer.registrations>
@@ -112,6 +113,7 @@ export type QueryOutput = {
     status: ReturnType<typeof backup.status>['queryKey'][typeof dataTagSymbol]
   }
   catalog: {
+    library: ReturnType<typeof catalog.library>['queryKey'][typeof dataTagSymbol]
     browse: ReturnType<typeof catalog.browse>['queryKey'][typeof dataTagSymbol]
     providerOptions: ReturnType<typeof catalog.providerOptions>['queryKey'][typeof dataTagSymbol]
     updateAttempt: ReturnType<typeof catalog.updateAttempt>['queryKey'][typeof dataTagSymbol]
@@ -121,6 +123,7 @@ export type QueryOutput = {
     preview: ReturnType<typeof upstreamOAuth.preview>['queryKey'][typeof dataTagSymbol]
   }
   activity: {
+    recent: ReturnType<typeof activity.recent>['queryKey'][typeof dataTagSymbol]
     list: ReturnType<typeof activity.list>['queryKey'][typeof dataTagSymbol]
   }
   toolPolicies: {

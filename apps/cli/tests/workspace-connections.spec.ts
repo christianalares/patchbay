@@ -6,6 +6,7 @@ import type { APIRequestContext, Page } from '@playwright/test'
 import { friend, githubFixture } from './github-fixture.js'
 import { type createInstallation, expect, test } from './installation.js'
 import { upstreamOAuthFixture } from './upstream-oauth.js'
+import { visitPersonalWorkspace, visitWorkspaceDirectory } from './workspace-navigation.js'
 
 const notionOrigin = 'https://mcp.notion.com'
 
@@ -76,9 +77,10 @@ test('provider Connections retain their Personal and Shared Workspace and author
     await page.getByRole('button', { name: 'Continue with GitHub' }).click()
     await page.waitForURL('**/setup/confirm', { waitUntil: 'load' })
     await page.getByRole('button', { name: 'Confirm Installation Operator' }).click()
-    await expect(page.getByRole('heading', { name: 'Personal Workspace' })).toBeVisible()
+    await visitPersonalWorkspace(page)
     const personal = new URL(page.url()).pathname
 
+    await visitWorkspaceDirectory(page)
     await page.getByRole('link', { name: 'Create Shared Workspace' }).click()
     await page.getByLabel('Workspace name').fill('Fixture Studio')
     await page.getByRole('button', { name: 'Create Shared Workspace' }).click()
@@ -89,6 +91,7 @@ test('provider Connections retain their Personal and Shared Workspace and author
     const outsider = await outsiderContext.newPage()
     await outsider.goto(`${url}/login`, { waitUntil: 'load' })
     await outsider.getByRole('button', { name: 'Sign in with GitHub' }).click()
+    await visitPersonalWorkspace(outsider)
     await expect(outsider.getByText(friend.email, { exact: true })).toBeVisible()
     const otherPersonal = new URL(outsider.url()).pathname
 
@@ -99,12 +102,14 @@ test('provider Connections retain their Personal and Shared Workspace and author
     const studioCallback = requireCallback(callback)
     expect(studioCallback.pathname).toMatch(new RegExp(`^/api${shared}/upstream/oauth/callback/`))
 
-    await otherTab.getByRole('link', { name: 'Personal Workspace' }).click()
+    await visitPersonalWorkspace(otherTab)
     await expect(otherTab).toHaveURL(`${url}${personal}`)
-    const personalConnections = otherTab.getByRole('link', {
-      name: 'Connections',
-      exact: true,
-    })
+    const personalConnections = otherTab
+      .getByRole('navigation', { name: 'Workspace resources' })
+      .getByRole('link', {
+        name: 'Connections',
+        exact: true,
+      })
     await expect(personalConnections).toHaveAttribute('href', `${personal}/connections`)
     await personalConnections.click()
     await expect(otherTab).toHaveURL(`${url}${personal}/connections`)
@@ -395,6 +400,7 @@ test('Shared Workspace Admins manage Connections and ordinary Members have read 
   try {
     const code = await prepareCollaborativeInstallation(installation, false)
     await claimPersonalWorkspace(installation, page, github, code)
+    await visitWorkspaceDirectory(page)
     await page.getByRole('link', { name: 'Create Shared Workspace' }).click()
     await page.getByLabel('Workspace name').fill('Role Test Studio')
     await page.getByRole('button', { name: 'Create Shared Workspace' }).click()
@@ -408,11 +414,23 @@ test('Shared Workspace Admins manage Connections and ordinary Members have read 
     await invite(page, admin, friend, 'Workspace Admin')
     await invite(admin, member, memberAccount, 'Workspace Member')
 
+    const roster = await member.request.get(`${url}/api${new URL(workspace).pathname}/members`)
+    expect(roster.status()).toBe(200)
+    expect(await roster.json()).toMatchObject({
+      members: expect.arrayContaining([
+        { id: expect.any(String), name: friend.login, role: 'admin', canRemove: false },
+      ]),
+    })
+    await expect(member.getByRole('button', { name: 'Remove member' })).toHaveCount(0)
+
     const collection = `${url}/api${new URL(workspace).pathname}/connections`
     const headers = browserHeaders(url)
     const settings = connectionInput('https://provider.example.test/mcp', 'public')
     await admin.goto(workspace)
-    await admin.getByRole('link', { name: 'Connections', exact: true }).click()
+    await admin
+      .getByRole('navigation', { name: 'Workspace resources' })
+      .getByRole('link', { name: 'Connections', exact: true })
+      .click()
     await expect(admin.getByRole('link', { name: 'Add Connection', exact: true })).toBeVisible()
     const created = await admin.request.post(collection, {
       headers,
@@ -432,7 +450,10 @@ test('Shared Workspace Admins manage Connections and ordinary Members have read 
       }),
     ).toBeVisible()
 
-    await member.getByRole('link', { name: 'Connections', exact: true }).click()
+    await member
+      .getByRole('navigation', { name: 'Workspace resources' })
+      .getByRole('link', { name: 'Connections', exact: true })
+      .click()
     await expect(member.getByRole('link', { name: 'Add Connection', exact: true })).toHaveCount(0)
     await member.getByRole('link', { name: /Admin-managed Connection/ }).click()
     await expect(
@@ -503,7 +524,7 @@ test('Shared Workspace Admins manage Connections and ordinary Members have read 
     await expect(invitee.getByText(`@${account.login}`, { exact: true })).toBeVisible()
     await invitee.getByRole('button', { name: 'Accept invitation' }).click()
     await expect(invitee).toHaveURL(workspace)
-    await expect(invitee.getByText(role, { exact: true })).toBeVisible()
+    await expect(invitee.locator('[data-slot="badge"]').filter({ hasText: role })).toBeVisible()
   }
 })
 
@@ -575,7 +596,7 @@ async function claimPersonalWorkspace(
   await page.getByRole('button', { name: 'Continue with GitHub' }).click()
   await page.waitForURL('**/setup/confirm', { waitUntil: 'load' })
   await page.getByRole('button', { name: 'Confirm Installation Operator' }).click()
-  await expect(page.getByRole('heading', { name: 'Personal Workspace' })).toBeVisible()
+  await visitPersonalWorkspace(page)
 }
 
 async function prepareCollaborativeInstallation(
@@ -615,7 +636,10 @@ function requireCallback(url: URL | undefined) {
 }
 
 async function beginNotion(page: Page, destination: string) {
-  await page.getByRole('link', { name: 'Connections', exact: true }).click()
+  await page
+    .getByRole('navigation', { name: 'Workspace resources' })
+    .getByRole('link', { name: 'Connections', exact: true })
+    .click()
   await page.getByRole('link', { name: 'Add Connection', exact: true }).click()
   const notion = page.getByRole('link', { name: 'Notion', exact: true })
   await expect(notion).toBeVisible()

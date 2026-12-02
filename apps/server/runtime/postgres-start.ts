@@ -10,6 +10,7 @@ import {
 import { createConsumerAdapter } from './consumer-adapter.js'
 import { isConsumerIssuerMetadata } from './consumer-resource.js'
 import {
+  collaborativeDashboardPages,
   createDashboardApp,
   limitDashboardBody,
   loadDashboard,
@@ -65,6 +66,7 @@ export async function startPostgres(
     if (config.devConsumerOAuth) {
       process.stderr.write('Consumer OAuth loopback development mode enabled.\n')
     }
+    const installationStatus = () => installation.getStatus(identity?.signupsEnabled)
     const dashboard = await loadDashboard(
       {
         identity,
@@ -72,11 +74,12 @@ export async function startPostgres(
           workspaceServices: {
             identity,
             connections: installation.connections,
+            recentActivity: installation.tools.recentActivity,
             memberConnectionGrants: installation.memberConnectionGrants,
             userClients: installation.userClients,
           },
         }),
-        installationStatus: installation.getStatus,
+        installationStatus,
         providerIntegrations: false,
         workspaceCapabilities: { administration: false, bots: false, toolClassification: false },
         requireSqlite() {
@@ -119,14 +122,16 @@ export async function startPostgres(
       app.route('/', createCollaborativeAdapter(identity, config.origin))
       app.route('/', createWorkspaceConnectionAdapter(installation, identity, config.origin))
     }
-    app.route('/', publicDashboard(installation.getStatus, isReady))
+    app.route('/', publicDashboard(installationStatus, isReady))
     app.all('*', (c) => {
       const path = c.req.path.replace(/\/$/, '') || '/'
 
       if (
         path.startsWith('/_serverFn/') ||
         (c.req.method === 'GET' &&
-          (['/', '/login', '/setup', '/setup/confirm', '/workspaces', '/clients'].includes(path) ||
+          (collaborativeDashboardPages.includes(path) ||
+            (identity?.signupsEnabled !== undefined &&
+              ['/recovery', '/recovery/confirm'].includes(path)) ||
             /^\/workspaces\/[^/]+(?:\/connections(?:\/.*)?)?$/.test(path)))
       ) {
         return dashboard(c)

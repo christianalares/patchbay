@@ -12,6 +12,7 @@ import {
   type BetterAuthOptions,
   betterAuth,
   type DBAdapter,
+  getCurrentAdapter,
   type OAuth2Tokens,
   type OAuthAccountKeyContext,
 } from 'better-auth'
@@ -27,6 +28,13 @@ import { github } from 'better-auth/social-providers'
 import { readGitHubIdentity } from './github-identity.js'
 import type { OperatorSetup } from './operator-setup.js'
 import type { createWorkspaceInvitations } from './workspace-invitations.js'
+
+export type GitHubAuthenticationConfig = {
+  origin: string
+  clientId: string
+  clientSecret: string
+  signupsEnabled?: boolean
+}
 
 type GitHubSignIn =
   | { kind: 'login' }
@@ -51,11 +59,11 @@ export function createGitHubAuthentication(
   authorityEpoch: string,
   setup: OperatorSetup,
   persistence: IdentityPersistence,
-  config: { origin: string; clientId: string; clientSecret: string },
+  config: GitHubAuthenticationConfig,
   invitations?: ReturnType<typeof createWorkspaceInvitations>,
   organizations = !!invitations,
 ) {
-  const { origin, clientId, clientSecret } = config
+  const { origin, clientId, clientSecret, signupsEnabled } = config
   const secureCookies = new URL(origin).protocol === 'https:'
   const setupCookieName = secureCookies
     ? '__Host-patchbay-operator-setup'
@@ -79,7 +87,9 @@ export function createGitHubAuthentication(
   }>()
 
   function callbackSetup(browser: string | undefined, continuation: unknown) {
-    return typeof continuation === 'string' ? setup.validContinuation(browser, continuation) : null
+    return signupsEnabled === undefined && typeof continuation === 'string'
+      ? setup.validContinuation(browser, continuation)
+      : null
   }
 
   function setupBrowser(headers: Headers) {
@@ -210,7 +220,7 @@ export function createGitHubAuthentication(
     databaseHooks: {
       user: {
         create: {
-          before: async (user) => {
+          before: async (user, context) => {
             const requestFlow = flow.getStore()
             const continuation = requestFlow?.callbackContinuation
             const invitation = requestFlow?.invitationMatch
@@ -221,11 +231,21 @@ export function createGitHubAuthentication(
             } else if (invitation) {
               valid = invitations?.allowsRegistration(invitation) === true
             } else {
-              valid = await setup.allowsPublicSignup()
+              valid = signupsEnabled !== undefined || (await setup.allowsPublicSignup())
             }
 
-            if (!requestFlow || !user.emailVerified || !valid) {
+            if (!context || !requestFlow || !user.emailVerified || !valid) {
               throw new APIError('FORBIDDEN', { code: 'SIGNUP_CLOSED' })
+            }
+
+            if (signupsEnabled === false) {
+              // OAuth registration holds the installation's write lock until the User,
+              // GitHub account and Personal Workspace commit together.
+              const transaction = await getCurrentAdapter(context.context.adapter)
+              const users = await transaction.findMany({ model: 'user', select: ['id'], limit: 1 })
+              if (users.length > 0) {
+                throw new APIError('FORBIDDEN', { code: 'SIGNUP_CLOSED' })
+              }
             }
           },
         },
@@ -311,7 +331,8 @@ export function createGitHubAuthentication(
       return null
     }
 
-    const operator = await persistence.serialize(setup.currentOperator)
+    const operator =
+      signupsEnabled === undefined ? await persistence.serialize(setup.currentOperator) : null
 
     return personalWorkspaceSchema.parse({
       id: personal.id,
@@ -322,7 +343,7 @@ export function createGitHubAuthentication(
   }
 
   function startGithub(headers: Headers, start: GitHubSignIn) {
-    let callback = '/workspaces'
+    let callback = '/connections'
     let error = '/login'
     if (start.kind === 'operator') {
       callback = `/${start.purpose}/confirm`
@@ -350,6 +371,7 @@ export function createGitHubAuthentication(
   }
 
   const identity = {
+    signupsEnabled,
     setupCookieName,
     currentWorkspace,
     configurePublicSignup(input: unknown, headers: Headers) {
@@ -372,6 +394,10 @@ export function createGitHubAuthentication(
       })
     },
     async readConfirmation(purpose: OperatorProofPurpose, headers: Headers) {
+      if (signupsEnabled !== undefined) {
+        return null
+      }
+
       const proof = await session(headers)
 
       if (!proof) {

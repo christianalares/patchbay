@@ -71,7 +71,7 @@ export const Route = createFileRoute('/_protected')({
 function ProtectedLayout() {
   const { personalWorkspace } = Route.useRouteContext()
 
-  return personalWorkspace ? <WorkspaceLayout personalId={personalWorkspace.id} /> : <OwnerLayout />
+  return personalWorkspace ? <WorkspaceLayout profile={personalWorkspace} /> : <OwnerLayout />
 }
 
 function OwnerLayout() {

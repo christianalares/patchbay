@@ -20,6 +20,7 @@ import { collaborativeMode } from './collaborative-schema.js'
 import { createConnectionService } from './connections.js'
 import { createConsumerService } from './consumer.js'
 import { createConsumerToolService } from './consumer-tools.js'
+import type { GitHubAuthenticationConfig } from './github-authentication.js'
 import { discardUnpublishedDatabase, publishInitializedFile } from './initialization.js'
 import { keyVerifier, readInstallationKey, verifyInstallationKey } from './installation-key.js'
 import { acquireInstallationLock } from './installation-lock.js'
@@ -263,11 +264,7 @@ export async function openInstallation(
     const installationServices = {
       slackLogin,
       operatorSetup,
-      authenticateCollaborative(config: {
-        origin: string
-        clientId: string
-        clientSecret: string
-      }) {
+      authenticateCollaborative(config: GitHubAuthenticationConfig) {
         if (!operatorSetup || !collaborativeDatabase) {
           throw new OperationError(
             'INSTALLATION_MODE',
@@ -342,7 +339,11 @@ export async function openInstallation(
           work,
         )
       },
-      getStatus() {
+      getStatus(signupsEnabled?: boolean) {
+        if (signupsEnabled !== undefined) {
+          return { ...status, mode: 'collaborative' as const, setup: 'not-applicable' as const }
+        }
+
         if (operatorSetup) {
           return {
             ...status,
@@ -392,6 +393,7 @@ export {
   exportStoppedInstallation,
   maxBackupBytes,
 } from './backup.js'
+export { bundledWorkspaceApps } from './catalog-seed.js'
 export type { CollaborativeAuthentication } from './collaborative-auth.js'
 export type { ConnectionAuthority } from './connection-authority.js'
 export { invalidCredentials, OwnerFailure } from './owner.js'

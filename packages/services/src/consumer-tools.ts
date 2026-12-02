@@ -44,7 +44,13 @@ import {
   restoreConnectionReady,
   restrictedRestoredWorkspaces,
 } from './restore-repairs.js'
-import { accessGroupGrant, connection, connectionTool, toolCallOutcome } from './schema.js'
+import {
+  accessGroupGrant,
+  collaborativeUser,
+  connection,
+  connectionTool,
+  toolCallOutcome,
+} from './schema.js'
 import { workspaceConnectionIsPaused } from './shared-connection-credentials.js'
 import { invokeSlackTool } from './slack-session.js'
 import { createToolExecution, sqliteToolAttempts } from './tool-execution.js'
@@ -57,6 +63,7 @@ import {
   type createUserClientAuthorizations,
   userClientSelectsWorkspace,
 } from './user-client-authorizations.js'
+import { createWorkspaceActivity, type WorkspaceCall } from './workspace-activity.js'
 import type { createWorkspaceBots } from './workspace-bots.js'
 import { assertWorkspaceConnectionNetwork } from './workspace-connection-network.js'
 
@@ -106,6 +113,7 @@ export function createConsumerToolService(
   work: BackupFence,
   slackDevelopment = false,
 ) {
+  const recentActivity = createWorkspaceActivity()
   const execution = createToolExecution(sqliteToolAttempts(db), consumer.coordinator, work)
   const secrets = connectionSecretStore(key, installationId)
   const shortcuts = createConnectionShortcuts(db, key, installationId)
@@ -540,6 +548,7 @@ export function createConsumerToolService(
   }
 
   const operations = {
+    recentActivity,
     assertAuthority: authority,
     async search(context: ConsumerToolAuthority, input: unknown, signal: AbortSignal) {
       const parsed = searchSchema.safeParse(input)
@@ -799,6 +808,7 @@ export function createConsumerToolService(
       deadline: number,
       assertLive: () => void,
       markDispatched: () => void,
+      identify?: (call: WorkspaceCall) => void,
     ) {
       const parsed = callSchema.safeParse(input)
 
@@ -907,6 +917,24 @@ export function createConsumerToolService(
           throw toolDefinitionChanged()
         }
       }
+      const actor = identify && authority(context)
+      if (actor && 'workspaceId' in actor && prepared.saved.workspaceId) {
+        identify?.({
+          workspaceId: prepared.saved.workspaceId,
+          userId: 'userId' in actor ? actor.userId : null,
+          actor:
+            'botName' in actor
+              ? actor.botName
+              : (db
+                  .select({ name: collaborativeUser.name })
+                  .from(collaborativeUser)
+                  .where(eq(collaborativeUser.id, actor.userId))
+                  .get()?.name ?? 'Workspace member'),
+          ...('userId' in actor && { clientLabel: actor.label }),
+          connection: prepared.saved.name,
+          tool: tool.name,
+        })
+      }
       const [error, result] = await tryCatch(() => {
         const invoke =
           prepared.saved.adapter === 'openapi'
@@ -987,7 +1015,12 @@ export function createConsumerToolService(
       return { kind: 'upstream' as const, value: result }
     },
   }
-  function runCall(context: ConsumerToolAuthority, input: unknown, signal: AbortSignal) {
+  function runCall(
+    context: ConsumerToolAuthority,
+    input: unknown,
+    signal: AbortSignal,
+    identify?: (call: WorkspaceCall) => void,
+  ) {
     return execution.run(context.authorizationId, signal, (live) => {
       return operations.call(
         context,
@@ -996,11 +1029,13 @@ export function createConsumerToolService(
         live.deadline,
         live.assertCurrent,
         live.markDispatched,
+        identify,
       )
     })
   }
 
   return {
+    recentActivity,
     assertAuthority: authority,
     closeAdmission: execution.closeAdmission,
     abortAll: execution.abortAll,
@@ -1027,7 +1062,7 @@ export function createConsumerToolService(
       if (userClients) {
         authority(context)
 
-        return runCall(context, input, signal)
+        return recentActivity.observe((identify) => runCall(context, input, signal, identify))
       }
 
       const releaseCompletion = work.reserveCompletion()

@@ -8,9 +8,11 @@ import { FieldError } from '../ui/field'
 
 export function CollaborativeLogin({
   setupRequired,
+  signupsEnabled,
   error,
 }: {
   setupRequired: boolean
+  signupsEnabled: boolean | undefined
   error?: 'failed' | 'signup-closed' | undefined
 }) {
   const hydrated = useHydrated()
@@ -26,7 +28,14 @@ export function CollaborativeLogin({
   return (
     <main className="mx-auto max-w-md">
       <Icon name="shield" className="mb-4 size-7 text-primary" />
-      <h1 className="text-3xl font-semibold tracking-tight">Sign in to Patchbay</h1>
+      <h1 className="text-3xl font-semibold tracking-tight">
+        {signupsEnabled ? 'Welcome to Patchbay' : 'Sign in to Patchbay'}
+      </h1>
+      {signupsEnabled && (
+        <p className="mt-2 text-sm text-muted-foreground">
+          Sign in or create an account with GitHub.
+        </p>
+      )}
       <Card className="mt-6">
         <CardContent className="space-y-5">
           {(error || loginMutation.error) && <FieldError>{errorMessage}</FieldError>}
@@ -40,17 +49,22 @@ export function CollaborativeLogin({
               })
             }}
           >
-            {loginMutation.isPending ? 'Opening GitHub…' : 'Sign in with GitHub'}
+            {loginMutation.isPending
+              ? 'Opening GitHub…'
+              : signupsEnabled
+                ? 'Continue with GitHub'
+                : 'Sign in with GitHub'}
           </Button>
-          {setupRequired ? (
-            <Link to="/setup" className="block text-sm underline">
-              Claim this installation
-            </Link>
-          ) : (
-            <Link to="/recovery" className="block text-sm underline">
-              Recover Installation Operator access
-            </Link>
-          )}
+          {signupsEnabled === undefined &&
+            (setupRequired ? (
+              <Link to="/setup" className="block text-sm underline">
+                Claim this installation
+              </Link>
+            ) : (
+              <Link to="/recovery" className="block text-sm underline">
+                Recover Installation Operator access
+              </Link>
+            ))}
         </CardContent>
       </Card>
     </main>

@@ -49,9 +49,18 @@ export function currentMemberConnectionGrant(
     .get()?.grant
 }
 
-export function memberGrantedConnections(db: BetterSQLite3Database, userId: string) {
+export function memberGrantedConnections(
+  db: BetterSQLite3Database,
+  userId: string,
+  workspaceId?: string,
+) {
   return currentMemberGrants(db)
-    .where(eq(collaborativeMember.userId, userId))
+    .where(
+      and(
+        eq(collaborativeMember.userId, userId),
+        workspaceId ? eq(connection.workspaceId, workspaceId) : undefined,
+      ),
+    )
     .all()
     .map(({ grant }) => ({ id: grant.connectionId }))
 }

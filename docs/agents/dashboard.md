@@ -2,7 +2,22 @@
 
 ## Everyday workflows
 
-The main dashboard follows Connections, Access Groups, Clients, and Activity. Clients
+The [hosted dashboard](../adr/0036-use-environment-controlled-signup-for-hosted-accounts.md) opens on GitHub sign-in for visitors and Connections for signed-in Users. Installation setup and recovery pages belong to self-hosted onboarding.
+
+The collaborative dashboard opens on Connections and links to Workspaces, Connections,
+Clients, and Activity. Keep the signed-in GitHub profile in the sidebar footer.
+Workspace filters default to all accessible Workspaces and can show several at once.
+Selections apply to the current page. Show the owning
+Workspace on each Connection and require an eligible destination at creation.
+The app library is a searchable, categorized grid. Supported apps link directly
+to setup, and unsupported integrations are labeled with their availability.
+Shared members can read the roster. Management actions follow the actor's current
+role and the installation's capabilities. Clients separates personal MCP clients
+and Workspace Bots. Collaborative Activity shows the most recent 250 provider
+tool call results from the current server process, with workspace-wide visibility
+for owners and admins and personal call visibility for members.
+
+The Owner dashboard follows Connections, Access Groups, Clients, and Activity. Clients
 lists Client Authorizations across Access Groups, not human accounts. Connections
 lists saved apps and MCP servers; Add connection offers the available apps and a
 separate Add MCP server form for a URL and optional authentication header or
@@ -67,6 +82,8 @@ Use TanStack Start with React, Tailwind, and shadcn components built on Base UI.
 Use actual service data for production summaries and label their time and pagination scope. Keep fictional prototype counts separate from the protected dashboard. Collapsing a form panel must preserve its input and pinned revision; hiding a panel is not a discard action.
 
 Add supported primitives through the official shadcn CLI/registry in the owning application. Check compatibility with the selected versions rather than recreating primitives from memory or mixing older Radix-based reference implementations into the Base UI setup.
+
+Use the shadcn `Select` for every choice list; do not render native `<select>` elements. Controls that sit side by side in a toolbar or filter row share a height through the `size` prop: `Input`, `InputGroup`, and `SelectTrigger` accept `size="lg"` for the 36px toolbar height, instead of per-call `h-*` overrides. Filter selects open below the trigger with `alignItemWithTrigger={false}` on `SelectContent`.
 
 Use semantic theme tokens for both light and dark appearances. The shared theme
 provider owns the saved Light, Dark, or System preference and follows live system

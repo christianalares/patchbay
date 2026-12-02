@@ -20,7 +20,10 @@ export function ConnectionEditor({
   connection,
   simple = false,
   tokenOnly = false,
+  preset,
 }: {
+  preset?: NonNullable<QueryOutput['catalog']['library'][number]['preset']> &
+    Pick<QueryOutput['catalog']['library'][number], 'name'>
   simple?: boolean
   tokenOnly?: boolean
   connection: QueryOutput['connections']['list'][number] | undefined
@@ -53,13 +56,13 @@ export function ConnectionEditor({
         adapter: 'remote-mcp',
         securityScheme: '',
         securitySelections: {},
-        name: '',
-        providerName: 'MCP server',
-        endpoint: '',
+        name: preset?.name ?? '',
+        providerName: preset?.name ?? 'MCP server',
+        endpoint: preset?.endpoint ?? '',
         network: 'public',
         allowPlaintextCredentials: false,
-        protocolVersion: '2025-11-25',
-        credentialType: 'none',
+        protocolVersion: preset?.protocolVersion ?? '2025-11-25',
+        credentialType: preset?.credentialType ?? 'none',
         headerName: '',
         secret: '',
         teamResource: '',
@@ -95,19 +98,23 @@ export function ConnectionEditor({
             : connection
               ? 'Edit Connection'
               : simple
-                ? 'Add MCP server'
+                ? preset
+                  ? `Connect ${preset.name}`
+                  : 'Add MCP server'
                 : 'Add Connection'}
         </PageTitle>
         <PageDescription>
-          {tokenOnly
-            ? 'Paste a new token from your app. The saved token is never shown.'
-            : connection?.adapter === 'slack-browser'
-              ? 'Rename this Slack Connection. Use Authentication to reconnect its workspace and user.'
-              : simple
-                ? 'Enter the server URL. Add an authentication header or token if your server requires one.'
-                : scope
-                  ? "Edit this Connection's saved name, endpoint and credential settings."
-                  : 'Save a named MCP endpoint or OpenAPI service base URL. Import an OpenAPI description after saving.'}
+          {preset
+            ? preset.prerequisite
+            : tokenOnly
+              ? 'Paste a new token from your app. The saved token is never shown.'
+              : connection?.adapter === 'slack-browser'
+                ? 'Rename this Slack Connection. Use Authentication to reconnect its workspace and user.'
+                : simple
+                  ? 'Enter the server URL. Add an authentication header or token if your server requires one.'
+                  : scope
+                    ? "Edit this Connection's saved name, endpoint and credential settings."
+                    : 'Save a named MCP endpoint or OpenAPI service base URL. Import an OpenAPI description after saving.'}
         </PageDescription>
       </PageHeader>
       {tokenOnly ? (
@@ -142,7 +149,7 @@ export function ConnectionEditor({
               return navigate(routes.details(connection.id))
             }
 
-            return navigate(providerIntegrations ? routes.add() : routes.list())
+            return navigate(routes.add())
           }}
         >
           Cancel
@@ -159,15 +166,11 @@ export function ConnectionMcpSetup({ advanced = false }: { advanced?: boolean })
   const routes = useConnectionRoutes()
   const scope = useConnectionWorkspace()
   const simple = !!scope || !advanced
-  const providerIntegrations = useContext(ConnectionWorkspaceContext)?.providerIntegrations ?? true
 
   return (
     <main className="space-y-6">
-      <Link
-        {...(providerIntegrations ? routes.add() : routes.list())}
-        className="text-sm text-muted-foreground hover:underline"
-      >
-        {providerIntegrations ? '← Choose an app' : '← Connections'}
+      <Link {...routes.add()} className="text-sm text-muted-foreground hover:underline">
+        ← Choose an app
       </Link>
       <ConnectionEditor key={String(simple)} connection={undefined} simple={simple} />
     </main>

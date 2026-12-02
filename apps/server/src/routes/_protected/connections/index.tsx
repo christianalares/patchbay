@@ -12,6 +12,7 @@ import { PageHeading } from '../../../components/dashboard/page-heading'
 import { ConnectionSearchForm } from '../../../components/forms/connection-search-form'
 import { Icon } from '../../../components/icon'
 import { Button, buttonVariants } from '../../../components/ui/button'
+import { AllConnections } from '../../../components/workspaces/all-connections'
 import { queryOptions } from '../../../queries'
 
 export const Route = createFileRoute('/_protected/connections/')({
@@ -20,8 +21,8 @@ export const Route = createFileRoute('/_protected/connections/')({
     catalogUpdate: z.uuid().optional(),
     connection: z.uuid().optional(),
   }),
-  beforeLoad: ({ search }) => {
-    if (search.connection) {
+  beforeLoad: ({ search, context }) => {
+    if (search.connection && !context.personalWorkspace) {
       if (search.catalogUpdate) {
         throw redirect({
           to: '/connections/$connectionId/update',
@@ -42,7 +43,14 @@ export const Route = createFileRoute('/_protected/connections/')({
       })
     }
   },
-  component: Connections,
+  component: () => {
+    const { personalWorkspace } = Route.useRouteContext()
+    return personalWorkspace ? (
+      <AllConnections key={personalWorkspace.id} personalId={personalWorkspace.id} />
+    ) : (
+      <Connections />
+    )
+  },
 })
 function Connections() {
   const connections = useQuery(queryOptions.connections.list())

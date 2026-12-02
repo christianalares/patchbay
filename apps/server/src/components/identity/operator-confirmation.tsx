@@ -73,7 +73,7 @@ export function OperatorConfirmation({
             onClick={() => {
               confirmMutation.mutate(
                 { githubAccountId: account.githubAccountId },
-                { onSuccess: () => window.location.assign('/workspaces') },
+                { onSuccess: () => window.location.assign('/connections') },
               )
             }}
           >

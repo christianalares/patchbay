@@ -16,6 +16,7 @@ import {
 import { createConsumerAdapter } from './consumer-adapter.js'
 import { createConsumerResource, isConsumerIssuerMetadata } from './consumer-resource.js'
 import {
+  collaborativeDashboardPages,
   createDashboardApp,
   type DashboardContext,
   limitDashboardBody,
@@ -125,11 +126,12 @@ async function start() {
     if (config.devConsumerOAuth) {
       process.stderr.write('Consumer OAuth loopback development mode enabled.\n')
     }
+    const installationStatus = () => installation.getStatus(collaborativeAuth?.signupsEnabled)
     const app = createDashboardApp()
     const dashboard = await loadDashboard(
       {
         identity: collaborativeAuth,
-        installationStatus: installation.getStatus,
+        installationStatus,
         providerIntegrations: true,
         workspaceCapabilities: { administration: true, bots: true, toolClassification: true },
         requireSqlite: () => ({ installation, ownerAuth, collaborativeAuth }),
@@ -163,7 +165,7 @@ async function start() {
 
       await next()
     }
-    const publicRoutes = publicDashboard(installation.getStatus)
+    const publicRoutes = publicDashboard(installationStatus)
     if (collaborative) {
       protectCollaborativeDashboard(app, config.origin, config.readinessHost)
       app.use(consumerResource)
@@ -190,16 +192,8 @@ async function start() {
         if (
           path.startsWith('/_serverFn/') ||
           (c.req.method === 'GET' &&
-            ([
-              '/',
-              '/login',
-              '/setup',
-              '/setup/confirm',
-              '/recovery',
-              '/recovery/confirm',
-              '/workspaces',
-              '/clients',
-            ].includes(path) ||
+            (collaborativeDashboardPages.includes(path) ||
+              ['/recovery', '/recovery/confirm'].includes(path) ||
               /^\/workspaces\/[^/]+(?:\/invite|\/bots(?:\/[^/]+)?|\/connections(?:\/.*)?)?$/.test(
                 path,
               ) ||

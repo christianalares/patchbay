@@ -13,6 +13,7 @@ import {
   personalInstallation,
   workspaceConnectionSettings,
 } from './personal-mcp-fixture.js'
+import { visitPersonalWorkspace } from './workspace-navigation.js'
 
 const syncPrompt = 'sync Patchbay skills'
 const retainedLauncher = process.env.PATCHBAY_PRE_WORKSPACE_SHORTCUTS_LAUNCHER
@@ -335,7 +336,7 @@ test('human sources at the same resource retain independent catalogs and collaps
     await app.github.intercept(otherContext)
     const friendToken = (await delegate(other, second, resource, true)).access_token
     await other.goto(`${origin}/workspaces`)
-    await expect(other.getByRole('heading', { name: 'Personal Workspace' })).toBeVisible()
+    await visitPersonalWorkspace(other)
     const secondWorkspace = new URL(other.url()).pathname
     await app.connect(other, secondWorkspace, 'Journal', 'friend-scope-fixture')
 
@@ -710,7 +711,7 @@ test('Shortcut Prefix management follows Shared roles and human catalogs keep Pe
     await expect(member.getByLabel('Shortcut Prefix', { exact: true })).toHaveCount(0)
     const { access_token: token } = await delegate(admin, friendClient, resource)
     await admin.goto(`${origin}/workspaces`)
-    await expect(admin.getByRole('heading', { name: 'Personal Workspace' })).toBeVisible()
+    await visitPersonalWorkspace(admin)
     const adminPersonal = new URL(admin.url()).pathname
     const privateFriend = await app.connect(admin, adminPersonal, 'Cloudflare', 'friend-credential')
     const protocol = await workspaceShortcutClient(resource, token).bootstrap(syncPrompt)
