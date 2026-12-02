@@ -35,7 +35,7 @@ export async function createTlsProxy(
   ])
   const [key, cert] = await Promise.all([readFile(keyPath), readFile(certPath)])
   const observations: Array<{ authorized: boolean }> = []
-  const target = new URL(backend)
+  let target = new URL(backend)
   const proxy = createServer(
     { key, cert, ...(publicBot ? { maxHeaderSize: 16 * 1024 } : {}) },
     (incoming, outgoing) => {
@@ -78,6 +78,9 @@ export async function createTlsProxy(
 
   return {
     observations,
+    routeTo(backend: string) {
+      target = new URL(backend)
+    },
     origin,
     certPath,
     request(

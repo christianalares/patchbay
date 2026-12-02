@@ -276,15 +276,14 @@ export async function backupCommand(args: string[]) {
     },
   })
 
-  const localTarget =
-    values['data-dir'] !== undefined ||
-    ((operation === 'export' || operation === 'review-workspace') &&
-      process.env.DATABASE_URL !== undefined &&
-      !values.url &&
-      !values.profile)
-  const storage = localTarget ? readStorageConfiguration(process.env) : null
+  const directorySelected = values['data-dir'] !== undefined
+  const mayUseLocalStorage =
+    directorySelected ||
+    ((operation === 'export' || operation === 'review-workspace') && !values.url && !values.profile)
+  const storage = mayUseLocalStorage ? readStorageConfiguration(process.env) : null
   const environmentKey = storage?.kind === 'postgresql' ? storage.key : undefined
   const postgres = storage?.kind === 'postgresql' ? storage.connectionString : undefined
+  const localTarget = directorySelected || environmentKey !== undefined
 
   if (
     values['from-sqlite'] &&

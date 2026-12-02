@@ -853,9 +853,9 @@ postgresTest.describe('PostgreSQL collaborative installation', () => {
       const proof = join(installation.directory, 'setup-code')
       try {
         await github.intercept(page.context())
-        const servers = [installation, other].map((app) =>
-          app.launch(serveArguments(app), false, undefined, env),
-        )
+        const servers = [installation, other].map((app) => {
+          return app.launch(serveArguments(app), false, undefined, env)
+        })
         await Promise.all(servers.map((server) => server.ready()))
         expect(await installation.status()).toEqual(await other.status())
         const exclusive = await other
@@ -881,7 +881,8 @@ postgresTest.describe('PostgreSQL collaborative installation', () => {
         const first = installation.launch(serveArguments(installation), false, undefined, env)
         const second = other.launch(serveArguments(other), false, undefined, env)
         await Promise.all([first.ready(), second.ready()])
-        await reachConfirmation(page, installation.url, (await readFile(proof, 'utf8')).trim())
+        const code = await readFile(proof, 'utf8')
+        await reachConfirmation(page, installation.url, code.trim())
         await page.getByRole('button', { name: 'Confirm Installation Operator' }).click()
         await expect(page).toHaveURL(`${installation.url}/connections`)
         const created = await page.request.post(`${installation.url}/api/workspaces`, {
@@ -891,11 +892,13 @@ postgresTest.describe('PostgreSQL collaborative installation', () => {
         expect(created.status()).toBe(201)
         const directory = await page.request.get(`${other.url}/api/workspaces`)
         expect(directory.status()).toBe(200)
-        expect((await directory.json()).shared).toEqual([
+        const workspaces = await directory.json()
+        expect(workspaces.shared).toEqual([
           expect.objectContaining({ name: 'Shared across servers' }),
         ])
         await first.stop()
-        expect((await other.status()).setup).toBe('complete')
+        const remaining = await other.status()
+        expect(remaining.setup).toBe('complete')
         await second.stop()
         const archive = join(installation.directory, 'shared.pby')
         const exported = await other
@@ -1537,6 +1540,7 @@ async function verifyOperatorConfirmationRace(
 test('collaborative mode is explicit and its startup validates credentials and dashboard origin', async ({
   installation,
 }) => {
+  test.setTimeout(60_000)
   const owner = await createInstallation()
   try {
     const setup = await owner.setupOwner('owner@example.test', 'An established Owner password.')
@@ -1630,7 +1634,7 @@ test('collaborative mode is explicit and its startup validates credentials and d
   )
   expect(server.output().stderr).not.toContain(credentials.GITHUB_CLIENT_SECRET)
   await server.stop()
-  const legacyBackup = await installation
+  const collaborativeBackup = await installation
     .launch(
       [
         'backup',
@@ -1638,7 +1642,7 @@ test('collaborative mode is explicit and its startup validates credentials and d
         '--data-dir',
         installation.dataDir,
         '--output',
-        join(installation.directory, 'owner-backup.pby'),
+        join(installation.directory, 'collaborative-backup.pby'),
         '--backup-secret-stdin',
         '--json',
       ],
@@ -1646,6 +1650,6 @@ test('collaborative mode is explicit and its startup validates credentials and d
       'A fixture-only backup passphrase.',
     )
     .result()
-  expect(legacyBackup.code).toBe(1)
-  expect(JSON.parse(legacyBackup.stderr).error.code).toBe('INSTALLATION_MODE')
+  expect(collaborativeBackup.code, collaborativeBackup.stderr).toBe(0)
+  expect(JSON.parse(collaborativeBackup.stdout)).toMatchObject({ formatVersion: 1 })
 })

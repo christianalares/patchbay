@@ -3,6 +3,7 @@ import { OperationError, tryCatch } from '@patchbay/utils'
 import { sql } from 'drizzle-orm'
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres'
 import { Client } from 'pg'
+import { consumerBusy } from './consumer-coordinator.js'
 
 type Database = NodePgDatabase
 
@@ -83,11 +84,19 @@ export async function openPostgresDatabase(
 
   // The consumer coordinator may span several committed transactions and upstream handoff.
   // A separate session holds that lock so ordinary queries keep their per-client ordering.
-  async function coordinate<T>(operation: () => T | Promise<T>): Promise<T> {
+  async function coordinate<T>(operation: () => T | Promise<T>, waitMs: number): Promise<T> {
     if (!coordinator) {
       return operation()
     }
-    await coordinator.query('SELECT pg_catalog.pg_advisory_lock(1885434979, 1751277947)')
+    await coordinator.query("SELECT pg_catalog.set_config('lock_timeout', $1, false)", [
+      String(waitMs),
+    ])
+    const [error] = await tryCatch(() => {
+      return coordinator.query('SELECT pg_catalog.pg_advisory_lock(1885434979, 1751277947)')
+    })
+    if (error) {
+      throw 'code' in error && error.code === '55P03' ? consumerBusy() : postgresUnavailable()
+    }
     try {
       lost.signal.throwIfAborted()
       return await operation()
