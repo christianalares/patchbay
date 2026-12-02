@@ -71,8 +71,9 @@ export function PrototypePolicyForm({
                 }}
               >
                 <SelectTrigger
+                  size="lg"
                   id={`${id}-mode`}
-                  className="h-9 min-w-48"
+                  className="min-w-48"
                   onBlur={field.handleBlur}
                   aria-invalid={field.state.meta.errors.length > 0}
                   aria-describedby={`${id}-mode-error`}

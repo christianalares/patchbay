@@ -82,6 +82,8 @@ Use actual service data for production summaries and label their time and pagina
 
 Add supported primitives through the official shadcn CLI/registry in the owning application. Check compatibility with the selected versions rather than recreating primitives from memory or mixing older Radix-based reference implementations into the Base UI setup.
 
+Use the shadcn `Select` for every choice list; do not render native `<select>` elements. Controls that sit side by side in a toolbar or filter row share a height through the `size` prop: `Input`, `InputGroup`, and `SelectTrigger` accept `size="lg"` for the 36px toolbar height, instead of per-call `h-*` overrides. Filter selects open below the trigger with `alignItemWithTrigger={false}` on `SelectContent`.
+
 Use semantic theme tokens for both light and dark appearances. The shared theme
 provider owns the saved Light, Dark, or System preference and follows live system
 changes in System mode. Keep the theme selector available on public and protected

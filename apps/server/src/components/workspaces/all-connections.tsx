@@ -7,7 +7,7 @@ import { Icon } from '../icon'
 import { ProviderLogo } from '../provider-logo'
 import { Badge } from '../ui/badge'
 import { buttonVariants } from '../ui/button'
-import { Input } from '../ui/input'
+import { InputGroup, InputGroupAddon, InputGroupInput } from '../ui/input-group'
 import type { WorkspaceChoice } from './workspace-directory'
 import { WorkspaceFilter, workspaceChoices } from './workspace-directory'
 
@@ -73,16 +73,17 @@ function ConnectionList({ personalId, spaces }: { personalId: string; spaces: Wo
         )}
       </header>
       <div className="flex flex-wrap items-center gap-3">
-        <div className="relative min-w-40 flex-1 sm:max-w-sm">
-          <Icon name="search" className="absolute left-3 top-2.5 size-4 text-muted-foreground" />
-          <Input
-            className="h-9 pl-9"
+        <InputGroup size="lg" className="min-w-40 flex-1 sm:max-w-sm">
+          <InputGroupAddon>
+            <Icon name="search" />
+          </InputGroupAddon>
+          <InputGroupInput
             aria-label="Search connections"
             placeholder="Search connections…"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
           />
-        </div>
+        </InputGroup>
         <WorkspaceFilter spaces={spaces} value={selected?.id ?? ''} onChange={setScope} />
       </div>
       {busy && <p role="status">Loading Connections…</p>}

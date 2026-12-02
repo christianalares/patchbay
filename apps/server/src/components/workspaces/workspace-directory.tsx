@@ -6,6 +6,7 @@ import { QueryError } from '../dashboard/query-state'
 import { Icon } from '../icon'
 import { Badge } from '../ui/badge'
 import { buttonVariants } from '../ui/button'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select'
 
 export function workspaceChoices(directory: QueryOutput['workspaces']['list']) {
   return [
@@ -14,6 +15,8 @@ export function workspaceChoices(directory: QueryOutput['workspaces']['list']) {
   ]
 }
 export type WorkspaceChoice = ReturnType<typeof workspaceChoices>[number]
+
+const ALL_WORKSPACES = 'all'
 
 export function WorkspaceFilter({
   spaces,
@@ -24,20 +27,27 @@ export function WorkspaceFilter({
   value: string
   onChange: (id: string) => void
 }) {
+  const items = [
+    { value: ALL_WORKSPACES, label: 'All workspaces' },
+    ...spaces.map((space) => ({ value: space.id, label: space.name })),
+  ]
   return (
-    <select
-      aria-label="Filter by workspace"
-      className="h-9 max-w-full rounded-lg border bg-background px-3 text-sm"
-      value={value}
-      onChange={(event) => onChange(event.target.value)}
+    <Select
+      items={items}
+      value={value || ALL_WORKSPACES}
+      onValueChange={(next) => onChange(!next || next === ALL_WORKSPACES ? '' : next)}
     >
-      <option value="">All workspaces</option>
-      {spaces.map((space) => (
-        <option key={space.id} value={space.id}>
-          {space.name}
-        </option>
-      ))}
-    </select>
+      <SelectTrigger size="lg" aria-label="Filter by workspace" className="max-w-full min-w-44">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent alignItemWithTrigger={false}>
+        {items.map((item) => (
+          <SelectItem key={item.value} value={item.value}>
+            {item.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   )
 }
 

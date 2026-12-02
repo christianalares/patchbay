@@ -317,9 +317,8 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
         await activity.goto(`${dashboard.origin}/activity`)
         await expect(activity.getByText('PostgreSQL MCP fixture · search')).toBeVisible()
         await expect(activity.getByText('Completed', { exact: true })).toBeVisible()
-        await activity
-          .getByLabel('Filter by workspace')
-          .selectOption({ label: 'Personal Workspace' })
+        await activity.getByLabel('Filter by workspace').click()
+        await activity.getByRole('option', { name: 'Personal Workspace' }).click()
         await expect(activity.getByText('PostgreSQL MCP fixture · search')).toHaveCount(0)
         await activity.close()
         await server.stop()

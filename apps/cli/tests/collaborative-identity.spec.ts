@@ -176,7 +176,8 @@ async function browseWorkspaceLibrary(installation: Installation, page: Page, po
       await expect(page.getByLabel('Server URL')).toHaveValue('https://api.githubcopilot.com/mcp/')
     }
     await navigation.getByRole('link', { name: 'Connections' }).click()
-    await page.getByLabel('Filter by workspace').selectOption({ label: 'Studio' })
+    await page.getByLabel('Filter by workspace').click()
+    await page.getByRole('option', { name: 'Studio' }).click()
     await page.getByRole('link', { name: 'Add Connection' }).click()
     await page.getByRole('link', { name: /Add MCP server/ }).click()
     await expect(page).toHaveURL(`${studio}/connections/new/mcp`)
@@ -186,10 +187,11 @@ async function browseWorkspaceLibrary(installation: Installation, page: Page, po
     await expect(page.getByRole('heading', { name: 'Studio tools', exact: true })).toBeVisible()
     await navigation.getByRole('link', { name: 'Connections' }).click()
     await expect(page.getByRole('link', { name: /Studio tools/ })).toBeVisible()
-    await page.getByLabel('Filter by workspace').selectOption({ label: 'Personal Workspace' })
+    await page.getByLabel('Filter by workspace').click()
+    await page.getByRole('option', { name: 'Personal Workspace' }).click()
     await expect(page.getByRole('link', { name: /Studio tools/ })).toHaveCount(0)
     await navigation.getByRole('link', { name: 'Activity' }).click()
-    await expect(page.getByLabel('Filter by workspace')).toHaveValue('')
+    await expect(page.getByLabel('Filter by workspace')).toHaveText(/^All workspaces/)
     await navigation.getByRole('link', { name: 'Clients' }).click()
     await page.getByRole('tab', { name: 'Bots', exact: true }).click()
     if (postgres) {

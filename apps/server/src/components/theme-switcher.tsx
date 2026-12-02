@@ -20,7 +20,7 @@ export function ThemeSwitcher() {
         }
       }}
     >
-      <SelectTrigger aria-label="Color theme" className="h-9 min-w-28 bg-card">
+      <SelectTrigger size="lg" aria-label="Color theme" className="min-w-28 bg-card">
         <SelectValue>
           <Icon name={themes.find((item) => item.value === theme)?.icon ?? 'monitor'} />
           {themes.find((item) => item.value === theme)?.label}
