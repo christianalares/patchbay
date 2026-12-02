@@ -57,6 +57,8 @@ jobs:
           node-version-file: .node-version
           cache: true
           require-lockfile: true
+          # The quality job publishes the workspace's store cache for this ref.
+          save-cache: false
       - name: Verify the runner's PostgreSQL 18 binaries
         run: |
           for executable in initdb pg_ctl psql; do
