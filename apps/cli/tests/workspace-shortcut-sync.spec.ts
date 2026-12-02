@@ -5,7 +5,7 @@ import type { Page } from '@playwright/test'
 import { shortcutClient } from './connection-shortcut-client.js'
 import { filesystemShortcutClient } from './connection-shortcut-files.js'
 import { rpc } from './connection-shortcut-fixture.js'
-import { friend, operator } from './github-fixture.js'
+import { finishWorkspaceInvitation, friend, operator } from './github-fixture.js'
 import { expect, test } from './installation.js'
 import {
   delegate,
@@ -700,8 +700,7 @@ test('Shortcut Prefix management follows Shared roles and human catalogs keep Pe
       await app.github.intercept(invitee.context())
       await invitee.goto(await link.inputValue())
       await invitee.getByRole('button', { name: 'Continue with GitHub' }).click()
-      await invitee.getByRole('button', { name: 'Accept invitation' }).click()
-      await expect(invitee).toHaveURL(origin + studio)
+      await finishWorkspaceInvitation(invitee, origin + studio)
     }
 
     const admin = await adminContext.newPage()

@@ -54,6 +54,18 @@ export function readCollaborativeConfiguration(
   const clientId = env.GITHUB_CLIENT_ID
   const clientSecret = env.GITHUB_CLIENT_SECRET
 
+  const appOwnerGitHubId = env.PATCHBAY_APP_OWNER_GITHUB_ID
+  if (
+    appOwnerGitHubId !== undefined &&
+    (!/^[1-9][0-9]{0,15}$/.test(appOwnerGitHubId) ||
+      !Number.isSafeInteger(Number(appOwnerGitHubId)))
+  ) {
+    throw new OperationError(
+      'CONFIG_INVALID',
+      'Set PATCHBAY_APP_OWNER_GITHUB_ID to a numeric GitHub account ID.',
+    )
+  }
+
   const signups = env.ALLOW_SIGNUP ?? env.SIGNUPS_ENABLED
   if (signups !== undefined && signups !== 'true' && signups !== 'false') {
     throw new OperationError(
@@ -94,6 +106,7 @@ export function readCollaborativeConfiguration(
     origin: origin.origin,
     clientId,
     clientSecret,
+    ...(appOwnerGitHubId && { appOwnerGitHubId }),
     ...(signups !== undefined && { signupsEnabled: signups === 'true' }),
   }
 }

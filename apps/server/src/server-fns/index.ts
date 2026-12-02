@@ -6,6 +6,7 @@ import {
   accessGroupRenameSchema,
   accessGroupResetSchema,
   accessGroupWriteSchema,
+  accountInvitationSchema,
   activityFilterFormSchema,
   activityListSchema,
   activityOutcomeSchema,
@@ -139,6 +140,7 @@ export const inputValidators = {
   },
   identity: {
     setup: operatorSetupSchema,
+    inviteAccount: accountInvitationSchema,
     operatorConfirmation: operatorProofPurposeSchema,
   },
   workspaces: {

@@ -141,15 +141,13 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
     await page.goto(`${dashboard.origin}/workspaces`)
     const studio = await createGrantStudio(page, 'PostgreSQL Studio')
     await expect(page.getByRole('link', { name: 'Bots', exact: true })).toHaveCount(0)
-    await expect(page.getByRole('link', { name: 'Invite member', exact: true })).toHaveCount(0)
+    await expect(page.getByRole('link', { name: 'Invite member', exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Save Workspace name' })).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'Save Shortcut Prefix' })).toHaveCount(0)
     await expect(page.getByText('Workspace members', { exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Remove member' })).toHaveCount(0)
-    for (const route of ['bots', 'invite']) {
-      const unavailable = await context.request.get(`${dashboard.origin}${studio}/${route}`)
-      expect(unavailable.status()).toBe(404)
-    }
+    const unavailable = await context.request.get(`${dashboard.origin}${studio}/bots`)
+    expect(unavailable.status()).toBe(404)
 
     const headers = {
       Origin: dashboard.origin,

@@ -5,6 +5,7 @@ import {
   consumerInteractionPath,
   githubAuthorizationSchema,
   type OperatorProofPurpose,
+  workspaceIdSchema,
   workspaceInvitationIdSchema,
   workspaceInvitationPath,
 } from '@patchbay/contracts'
@@ -33,12 +34,12 @@ export function createCollaborativeAdapter(
   } as const
   const app = new Hono<{ Bindings: HttpBindings }>()
 
-  function requireFullIdentity() {
-    if (!('invitations' in identity)) {
+  function requireWorkspaceAdministration() {
+    if (!('removeMember' in identity.workspaces)) {
       throw storageCapabilityUnavailable()
     }
 
-    return identity
+    return identity.workspaces
   }
 
   function assertMutation(headers: Headers) {
@@ -117,6 +118,12 @@ export function createCollaborativeAdapter(
     })
   }
 
+  app.post('/api/identity/account-invitations', async (c) => {
+    const input = await mutationInput(c.req.raw)
+    const invitation = await identity.issueAccountInvitation(input, c.req.raw.headers)
+    return c.json(invitation, 201)
+  })
+
   app.post('/api/identity/login', async (c) => {
     assertMutation(c.req.raw.headers)
     const response = await identity.startLogin(c.req.raw.headers)
@@ -125,7 +132,7 @@ export function createCollaborativeAdapter(
   })
   app.post('/api/identity/invitation', async (c) => {
     const input = await mutationInput(c.req.raw)
-    const response = await requireFullIdentity().invitations.startSignIn(input, c.req.raw.headers)
+    const response = await identity.invitations.startSignIn(input, c.req.raw.headers)
 
     return authorization(response)
   })
@@ -164,9 +171,12 @@ export function createCollaborativeAdapter(
     }
     const successful =
       destination?.origin === origin.origin &&
-      ['/setup/confirm', '/recovery/confirm', '/workspaces', '/connections'].includes(
+      (['/setup/confirm', '/recovery/confirm', '/workspaces', '/connections'].includes(
         destination.pathname,
-      ) &&
+      ) ||
+        (destination.pathname.startsWith('/workspaces/') &&
+          workspaceIdSchema.safeParse({ id: destination.pathname.slice('/workspaces/'.length) })
+            .success)) &&
       !destination.search &&
       !destination.hash
     if (successful && destination) {
@@ -227,7 +237,7 @@ export function createCollaborativeAdapter(
   })
   app.delete('/api/workspaces/:workspaceId/members/:memberId', async (c) => {
     assertMutation(c.req.raw.headers)
-    const removed = await requireFullIdentity().workspaces.removeMember(
+    const removed = await requireWorkspaceAdministration().removeMember(
       {
         id: c.req.param('workspaceId'),
         memberId: c.req.param('memberId'),
@@ -239,7 +249,7 @@ export function createCollaborativeAdapter(
   })
   app.patch('/api/workspaces/:workspaceId', async (c) => {
     const input = await mutationInput(c.req.raw)
-    const workspace = await requireFullIdentity().workspaces.rename(
+    const workspace = await requireWorkspaceAdministration().rename(
       c.req.param('workspaceId'),
       input,
       c.req.raw.headers,

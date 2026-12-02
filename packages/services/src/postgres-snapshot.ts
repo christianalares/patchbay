@@ -39,6 +39,14 @@ export const maxPostgresSnapshotRows = 50_000
 const maxRow = 1024 * 1024 + 4096
 const tables = Object.keys(postgresSnapshotRecords) as PostgresSnapshotTable[]
 const recoveryTables = new Set(['restore_history', 'restore_state'])
+const invitationTables = new Set(['collaborative_invitation', 'workspace_invitation_consent'])
+
+function hasSnapshotTable(name: PostgresSnapshotTable, applied: number) {
+  if (invitationTables.has(name)) {
+    return applied >= 4
+  }
+  return !recoveryTables.has(name) || hasPostgresRecoverySchema(applied)
+}
 
 export function postgresSnapshotMigrationCount(migrations: PostgresRestoreManifest['migrations']) {
   const supported = postgresMigrations()
@@ -59,9 +67,7 @@ export function postgresTable(name: PostgresSnapshotTable) {
 }
 
 export async function assertPostgresSnapshotRelations(db: NodePgDatabase, applied: number) {
-  const expected = tables
-    .filter((name) => hasPostgresRecoverySchema(applied) || !recoveryTables.has(name))
-    .sort()
+  const expected = tables.filter((name) => hasSnapshotTable(name, applied)).sort()
   const { rows } = await db.execute<{ name: string; regular: boolean }>(sql`
     SELECT relname AS name,
       relkind = 'r' AND relpersistence = 'p' AND NOT relrowsecurity
@@ -88,7 +94,7 @@ export async function boundPostgresSnapshot(
   const plan = new Map<PostgresSnapshotTable, number>()
   for (const name of tables) {
     signal.throwIfAborted()
-    if (!hasPostgresRecoverySchema(applied) && recoveryTables.has(name)) {
+    if (!hasSnapshotTable(name, applied)) {
       continue
     }
 
@@ -173,19 +179,25 @@ export async function capturePostgresSnapshot(
   await file.writeFile('}')
 }
 
-export function parsePostgresSnapshot(bytes: Buffer): PostgresSnapshot {
+export function parsePostgresSnapshot(bytes: Buffer, applied: number): PostgresSnapshot {
   if (bytes.length > maxPostgresSnapshotBytes) {
     throw restoreFailure()
   }
   const parsed = restoreJson(bytes, 40, 1_200_000)
-  if (!parsed || typeof parsed !== 'object' || Object.keys(parsed).length !== tables.length) {
+  if (
+    !parsed ||
+    typeof parsed !== 'object' ||
+    Object.keys(parsed).some((name) => !Object.hasOwn(postgresSnapshotRecords, name))
+  ) {
     throw restoreFailure()
   }
 
   let count = 0
   const rows = tables.map((name) => {
-    const values: unknown = Reflect.get(parsed, name)
-    if (!Array.isArray(values)) {
+    const legacyTable = invitationTables.has(name) && applied < 4
+    const values: unknown =
+      legacyTable && !Object.hasOwn(parsed, name) ? [] : Reflect.get(parsed, name)
+    if (!Array.isArray(values) || (legacyTable && values.length !== 0)) {
       throw restoreFailure()
     }
     if (name !== 'restore_state') {

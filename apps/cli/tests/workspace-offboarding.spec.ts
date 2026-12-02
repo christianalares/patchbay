@@ -538,6 +538,7 @@ test('a departed OAuth supplier cannot complete consent and existing clients kee
     await expect(link).toHaveValue(/\/invitations\/[0-9a-f-]{36}$/)
     const invitee = await inviteeContext.newPage()
     app.github.select(account)
+    await app.github.registerSelected(page, account.email)
     await app.github.intercept(inviteeContext)
     await invitee.goto(await link.inputValue())
     await invitee.getByRole('button', { name: 'Continue with GitHub' }).click()

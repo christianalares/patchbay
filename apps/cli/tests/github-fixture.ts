@@ -1,6 +1,7 @@
 import { once } from 'node:events'
 import { fileURLToPath } from 'node:url'
-import type { BrowserContext } from '@playwright/test'
+import { githubAuthorizationSchema } from '@patchbay/contracts'
+import { type BrowserContext, type Page, request } from '@playwright/test'
 import { clientId, clientSecret, githubServer } from './fixtures/github-server.js'
 import { expect } from './installation.js'
 
@@ -55,6 +56,30 @@ export async function githubFixture(origin: string) {
 
   return {
     ...githubBrowserFixture(upstream),
+    async registerSelected(owner?: Page, email?: string) {
+      const headers = { Origin: origin, 'X-Patchbay-Request': '1' }
+      if (owner && email) {
+        const admitted = await owner.request.post(`${origin}/api/identity/account-invitations`, {
+          headers,
+          data: { email },
+        })
+        expect(admitted.ok(), await admitted.text()).toBe(true)
+      }
+      const session = await request.newContext({ ignoreHTTPSErrors: true })
+      try {
+        const started = await session.post(`${origin}/api/identity/login`, { headers, data: {} })
+        const { url } = githubAuthorizationSchema.parse(await started.json())
+        const authorized = await githubBrowserFixture(upstream).authorize(new URL(url))
+        const callback = authorized.headers.get('location')
+        if (!callback) {
+          throw new Error('Missing GitHub callback.')
+        }
+        const signedIn = await session.get(callback, { maxRedirects: 0 })
+        expect(signedIn.headers().location).toBe('/connections')
+      } finally {
+        await session.dispose()
+      }
+    },
     environment: {
       NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --import ${preloader}`,
       PATCHBAY_TEST_GITHUB_ORIGIN: upstream,
@@ -71,4 +96,13 @@ export async function githubFixture(origin: string) {
       await once(server, 'close')
     },
   }
+}
+
+export async function finishWorkspaceInvitation(page: Page, workspace: string) {
+  const accept = page.getByRole('button', { name: 'Accept invitation' })
+  await Promise.race([accept.waitFor(), page.waitForURL(workspace)])
+  if (await accept.isVisible()) {
+    await accept.click()
+  }
+  await expect(page).toHaveURL(workspace)
 }

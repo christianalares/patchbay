@@ -75,7 +75,7 @@ export async function exportStoppedPostgres(
     const contents = await readFile(path, { signal })
     payload = contents
     await validatePostgresSnapshot(
-      parsePostgresSnapshot(contents),
+      parsePostgresSnapshot(contents, manifest.migrations.length),
       source.key,
       manifest.installationId,
       manifest.migrations.length,

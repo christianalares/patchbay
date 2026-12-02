@@ -17,8 +17,9 @@ import {
   type GitHubAuthenticationConfig,
 } from './github-authentication.js'
 import type { OperatorSetup } from './operator-setup.js'
+import { sqliteInvitationStore } from './sqlite-invitation-store.js'
 import type { UserClientAuthority } from './user-client-authorizations.js'
-import { createWorkspaceInvitations } from './workspace-invitations.js'
+import { bindWorkspaceInvitations, createWorkspaceInvitations } from './workspace-invitations.js'
 
 export function createCollaborativeAuthentication(
   db: BetterSQLite3Database,
@@ -29,7 +30,7 @@ export function createCollaborativeAuthentication(
   persistence: ReturnType<typeof createCollaborativeAuthDatabase>,
   config: GitHubAuthenticationConfig,
 ) {
-  const invitations = createWorkspaceInvitations(db, persistence)
+  const invitations = createWorkspaceInvitations(sqliteInvitationStore(db), persistence)
   const { identity, auth, requireSession, browserSession, startGithub } =
     createGitHubAuthentication(
       key,
@@ -42,6 +43,7 @@ export function createCollaborativeAuthentication(
           return persistence.serialize(() => {
             return db
               .select({
+                userId: collaborativeUser.id,
                 email: collaborativeUser.email,
                 emailVerified: collaborativeUser.emailVerified,
               })
@@ -209,22 +211,7 @@ export function createCollaborativeAuthentication(
     },
     workspaces,
     connectionAuthority,
-    invitations: {
-      issue(input: unknown, headers: Headers) {
-        return invitations.issue(input, () => browserSession(headers))
-      },
-      inspect(input: unknown, headers: Headers) {
-        return invitations.inspect(input, () => browserSession(headers))
-      },
-      accept(input: unknown, headers: Headers) {
-        return invitations.accept(input, () => browserSession(headers))
-      },
-      async startSignIn(input: unknown, headers: Headers) {
-        const invitationId = await invitations.begin(input)
-
-        return startGithub(headers, { kind: 'invitation', invitationId })
-      },
-    },
+    invitations: bindWorkspaceInvitations(invitations, browserSession, startGithub),
   }
 }
 

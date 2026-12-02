@@ -226,6 +226,7 @@ test('stopped collaborative restore requires fresh authority and Workspace polic
     await expect(inviteLink).toHaveValue(/\/invitations\//)
     const invitation = await inviteLink.inputValue()
     app.github.select(replacement)
+    await app.github.registerSelected(page, replacement.email)
     await app.github.intercept(replacementContext)
     const invitee = await replacementContext.newPage()
     await invitee.goto(invitation)
@@ -268,16 +269,11 @@ test('stopped collaborative restore requires fresh authority and Workspace polic
     const authorization = await app.github.authorize(new URL(recoveryUrl))
     const recoveryRedirect = authorization.headers.get('location')
     expect(recoveryRedirect).toBeTruthy()
+    const signupInvitation = await post(page, '/api/identity/account-invitations', {
+      email: 'invited@example.test',
+    })
+    expect(signupInvitation.ok(), await signupInvitation.text()).toBe(true)
     await app.stop()
-    const signupInvitation = await launch([
-      'operator',
-      'invite',
-      '--data-dir',
-      installation.dataDir,
-      '--email',
-      'invited@example.test',
-    ])
-    expect(signupInvitation.code, signupInvitation.stderr).toBe(0)
     const exported = await launch(exportArgs, restoreBackupSecret)
     expect(exported.code, exported.stderr).toBe(0)
     await app.restart()

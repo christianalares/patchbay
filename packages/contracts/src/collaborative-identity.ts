@@ -7,6 +7,10 @@ export const publicSignupSettingsSchema = z.strictObject({
   publicSignup: z.boolean(),
 })
 
+export const accountInvitationSchema = z.strictObject({
+  email: z.string().trim().toLowerCase().pipe(z.email('Enter a valid email address.').max(254)),
+})
+
 export const operatorSetupSchema = z.object({
   code: z.string().trim().min(1, 'Enter the private code.').max(100),
 })
@@ -37,6 +41,7 @@ export const personalWorkspaceSchema = z.object({
   email: z.email(),
   githubLogin: z.string(),
   installationOperator: z.boolean(),
+  canInviteAccounts: z.boolean(),
 })
 
 export const operatorConfirmationSchema = personalWorkspaceSchema

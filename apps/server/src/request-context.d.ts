@@ -16,7 +16,11 @@ declare module '@tanstack/react-router' {
           | Promise<ReturnType<Installation['getStatus']>>
         identity: Pick<
           PostgresAuthentication,
-          'currentWorkspace' | 'readConfirmation' | 'workspaces' | 'publicSignupAllowed'
+          | 'currentWorkspace'
+          | 'readConfirmation'
+          | 'workspaces'
+          | 'publicSignupAllowed'
+          | 'invitations'
         > | null
         operatorRecoveryAvailable: boolean
         providerIntegrations: boolean

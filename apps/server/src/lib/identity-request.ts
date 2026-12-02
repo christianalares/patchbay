@@ -9,7 +9,8 @@ export async function postIdentity(
     | 'confirm-operator'
     | 'confirm-recovery'
     | 'logout'
-    | 'invitation',
+    | 'invitation'
+    | 'account-invitations',
   input: unknown = {},
 ) {
   const response = await fetch(`/api/identity/${operation}`, {

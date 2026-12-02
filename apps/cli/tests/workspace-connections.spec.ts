@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { publicOAuthSetup, upstreamOAuthSetupSchema } from '@patchbay/contracts'
 import type { APIRequestContext, Page } from '@playwright/test'
-import { friend, githubFixture } from './github-fixture.js'
+import { finishWorkspaceInvitation, friend, githubFixture } from './github-fixture.js'
 import { type createInstallation, expect, test } from './installation.js'
 import { upstreamOAuthFixture } from './upstream-oauth.js'
 import { visitPersonalWorkspace, visitWorkspaceDirectory } from './workspace-navigation.js'
@@ -521,9 +521,7 @@ test('Shared Workspace Admins manage Connections and ordinary Members have read 
     github.select(account)
     await invitee.goto(await link.inputValue())
     await invitee.getByRole('button', { name: 'Continue with GitHub' }).click()
-    await expect(invitee.getByText(`@${account.login}`, { exact: true })).toBeVisible()
-    await invitee.getByRole('button', { name: 'Accept invitation' }).click()
-    await expect(invitee).toHaveURL(workspace)
+    await finishWorkspaceInvitation(invitee, workspace)
     await expect(invitee.locator('[data-slot="badge"]').filter({ hasText: role })).toBeVisible()
   }
 })

@@ -995,7 +995,7 @@ postgresTest.describe('PostgreSQL collaborative installation', () => {
   postgresTest.describe.configure({ timeout: 60_000 })
 
   postgresTest(
-    'closed hosted signup requires an operator invitation even for the first user across app processes',
+    'closed hosted signup admits the configured app owner and invited recipients across app processes',
     async ({ database, installation, browser, context }) => {
       const other = await createInstallation()
       const secondContext = await browser.newContext()
@@ -1028,6 +1028,7 @@ postgresTest.describe('PostgreSQL collaborative installation', () => {
               ...github.environment,
               DATABASE_URL: database.url,
               AUTH_SECRET: 'test-only-first-hosted-signup-race',
+              PATCHBAY_APP_OWNER_GITHUB_ID: '777',
               ALLOW_SIGNUP: 'false',
             })
             return server.ready()
@@ -1038,19 +1039,20 @@ postgresTest.describe('PostgreSQL collaborative installation', () => {
           maxRedirects: 0,
         })
         expect(closed.headers().location).toBe('/login?github=signup-closed')
-        const invite = await installation
-          .launch(
-            ['operator', 'invite', '--email', operator.email.toUpperCase(), '--json'],
-            false,
-            undefined,
-            {
-              DATABASE_URL: database.url,
-              AUTH_SECRET: 'test-only-first-hosted-signup-race',
-            },
-          )
-          .result()
-        expect(invite.code, invite.stderr).toBe(0)
-        expect(JSON.parse(invite.stdout)).toMatchObject({ email: operator.email })
+        second.github.select({ id: 777, login: 'app-owner', email: 'app-owner@example.test' })
+        const owner = await second.session.request.get(await callbackFor(second), {
+          maxRedirects: 0,
+        })
+        expect(owner.headers().location).toBe('/connections')
+        const invite = await second.session.request.post(
+          `${second.app.url}/api/identity/account-invitations`,
+          {
+            headers: browserHeaders(second.app.url),
+            data: { email: operator.email.toUpperCase() },
+          },
+        )
+        expect(invite.ok(), await invite.text()).toBe(true)
+        expect(await invite.json()).toMatchObject({ email: operator.email })
 
         first.github.select({ ...operator, verified: false })
         const unverified = await first.session.request.get(await callbackFor(first), {
@@ -1087,11 +1089,55 @@ postgresTest.describe('PostgreSQL collaborative installation', () => {
             END IF;
           END $$;
         `)
+        const forbidden = await first.session.request.post(
+          `${first.app.url}/api/identity/account-invitations`,
+          {
+            headers: browserHeaders(first.app.url),
+            data: { email: friend.email },
+          },
+        )
+        expect(forbidden.status()).toBe(403)
         for (const { actor, location } of results) {
           const returning = await actor.session.request.get(await callbackFor(actor), {
             maxRedirects: 0,
           })
           expect(returning.headers().location).toBe(location)
+        }
+        const sender = await first.session.newPage()
+        await sender.goto(`${first.app.url}/workspaces`)
+        await sender.getByRole('link', { name: 'Create Shared Workspace' }).click()
+        await sender.getByLabel('Workspace name').fill('Invited Studio')
+        await sender.getByRole('button', { name: 'Create Shared Workspace' }).click()
+        await sender.getByRole('link', { name: 'Invite member' }).click()
+        await sender.getByLabel('Recipient email').fill(friend.email)
+        await sender.getByRole('button', { name: 'Create invitation' }).click()
+        const link = sender.getByRole('textbox', { name: 'Invitation link' })
+        await expect(link).toHaveValue(/\/invitations\//)
+        const invitation = await link.inputValue()
+        const guestContext = await browser.newContext()
+        try {
+          await first.github.intercept(guestContext)
+          first.github.select(friend)
+          const guest = await guestContext.newPage()
+          await guest.goto(invitation)
+          await database.execute(
+            "ALTER TABLE collaborative_member ADD CONSTRAINT fixture_reject_member CHECK (role <> 'member') NOT VALID",
+          )
+          await guest.getByRole('button', { name: 'Continue with GitHub' }).click()
+          await expect(guest.getByRole('alert')).toBeVisible()
+          await database.execute(
+            'ALTER TABLE collaborative_member DROP CONSTRAINT fixture_reject_member',
+          )
+          await guest.goto(invitation)
+          await guest.getByRole('button', { name: 'Continue with GitHub' }).click()
+          await expect(guest.getByRole('heading', { name: 'Invited Studio' })).toBeVisible()
+          await expect(
+            guest.locator('[data-slot="badge"]').filter({ hasText: 'Workspace Member' }),
+          ).toBeVisible()
+          await guest.goto(invitation)
+          await expect(guest.getByRole('heading', { name: 'Invitation unavailable' })).toBeVisible()
+        } finally {
+          await guestContext.close()
         }
       } finally {
         await Promise.all(actors.map(({ github }) => github.close()))
@@ -1615,34 +1661,41 @@ test('an expired signup invitation can be renewed for its verified recipient on 
   const github = await githubFixture(installation.url)
   try {
     await github.intercept(page.context())
-    const inviteArgs = [
-      'operator',
-      'invite',
-      '--data-dir',
-      installation.dataDir,
-      '--email',
-      friend.email,
-    ]
-    const launch = () =>
-      installation.launch(serveArguments(installation), false, undefined, {
-        ...github.environment,
-        ALLOW_SIGNUP: 'false',
-      })
-    const invitation = await installation.launch(inviteArgs).result()
-    expect(invitation.code, invitation.stderr).toBe(0)
-    await installation.advanceClock(7 * 24 * 60 * 60 * 1000 + 1)
-    const server = launch()
+    const server = installation.launch(serveArguments(installation), false, undefined, {
+      ...github.environment,
+      ALLOW_SIGNUP: 'false',
+      PATCHBAY_APP_OWNER_GITHUB_ID: String(operator.id),
+    })
     await server.ready()
+    async function inviteFriend() {
+      github.select({ ...operator, login: 'renamed-owner' })
+      await githubSignIn(page, installation.url)
+      await expect(page).toHaveURL(`${installation.url}/connections`)
+      await page.goto(`${installation.url}/profile`)
+      await page.getByLabel('Recipient’s primary GitHub email').fill(friend.email)
+      await page.getByRole('button', { name: 'Create account invitation' }).click()
+      await expect(page.getByRole('status')).toContainText(friend.email)
+      await signOutAccount(page)
+    }
+    await inviteFriend()
+    await installation.advanceClock(7 * 24 * 60 * 60 * 1000 + 1)
     github.select(friend)
     await githubSignIn(page, installation.url)
     await expect(page.getByRole('alert')).toContainText('Public signup is closed')
-    await server.stop()
-
-    const renewed = await installation.launch(inviteArgs).result()
-    expect(renewed.code, renewed.stderr).toBe(0)
-    await launch().ready()
+    await inviteFriend()
+    github.select({ ...friend, login: 'renamed-owner' })
     await githubSignIn(page, installation.url)
     await expect(page).toHaveURL(`${installation.url}/connections`)
+    await page.goto(`${installation.url}/profile`)
+    await expect(page.getByRole('button', { name: 'Create account invitation' })).toHaveCount(0)
+    const forbidden = await page.request.post(
+      `${installation.url}/api/identity/account-invitations`,
+      {
+        headers: browserHeaders(installation.url),
+        data: { email: 'other@example.test' },
+      },
+    )
+    expect(forbidden.status()).toBe(403)
     await visitPersonalWorkspace(page)
     await expect(page.getByText(friend.email, { exact: true })).toBeVisible()
     await expect(page.getByText('Installation Operator', { exact: true })).toHaveCount(0)

@@ -28,6 +28,7 @@ services:
       - PATCHBAY_MCP_ORIGIN=${PATCHBAY_MCP_ORIGIN:?Set the advertised HTTPS MCP origin}
       - PATCHBAY_MCP_PORT=4000
       - AUTH_SECRET=${AUTH_SECRET:?Set the stable application secret}
+      - PATCHBAY_APP_OWNER_GITHUB_ID
       - ALLOW_SIGNUP
       - SIGNUPS_ENABLED
       - GITHUB_CLIENT_ID

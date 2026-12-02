@@ -79,21 +79,21 @@ function SharedWorkspace({
       <Badge className="mt-3" variant="secondary">
         {workspaceRoleLabels[workspace.role]}
       </Badge>
+      {assignableInvitationRoles(workspace.role).length > 0 && (
+        <Link
+          to="/workspaces/$workspaceId/invite"
+          params={{ workspaceId: workspace.id }}
+          className="ml-3 inline-block text-sm font-medium underline underline-offset-4"
+        >
+          Invite member
+        </Link>
+      )}
       {canAdminister && (
         <Card className="mt-6">
           <CardHeader>
             <CardTitle>Workspace settings</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
-            {assignableInvitationRoles(workspace.role).length > 0 && (
-              <Link
-                to="/workspaces/$workspaceId/invite"
-                params={{ workspaceId: workspace.id }}
-                className="inline-block text-sm font-medium underline underline-offset-4"
-              >
-                Invite member
-              </Link>
-            )}
             <WorkspaceNameForm
               key={workspace.name}
               id="rename-workspace"

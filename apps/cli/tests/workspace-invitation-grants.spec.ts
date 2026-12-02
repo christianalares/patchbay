@@ -120,6 +120,7 @@ test("a sibling sign-in cannot issue an invitation from the previous User's draf
 
     const sibling = await context.newPage()
     app.github.select(friend)
+    await app.github.registerSelected()
     await confirmInvitation(sibling, adminInvite, friend.login)
     await sibling.getByRole('button', { name: 'Accept invitation' }).click()
     await expect(sibling).toHaveURL(workspace)
@@ -196,6 +197,7 @@ test('an invitation can grant 51 observed tools in one submission', async ({
     const recipient = await recipientContext.newPage()
     await app.github.intercept(recipientContext)
     app.github.select(friend)
+    await app.github.registerSelected()
     await confirmInvitation(recipient, invitation, friend.login)
     await recipient.getByRole('button', { name: 'Accept invitation' }).click()
     await expect(recipient).toHaveURL(workspace)
@@ -450,6 +452,7 @@ for (const change of ['tool is reobserved', 'Connection is deleted'] as const) {
       const recipient = await recipientContext.newPage()
       await app.github.intercept(recipientContext)
       app.github.select(friend)
+      await app.github.registerSelected()
       await confirmInvitation(recipient, invite, friend.login)
       if (change === 'tool is reobserved') {
         app.upstream.controls.tools = [{ ...original, description: 'Changed tool definition' }]
@@ -537,6 +540,7 @@ for (const scenario of [
       const inviter = await inviterContext.newPage()
       await app.github.intercept(inviterContext)
       app.github.select(friend)
+      await app.github.registerSelected()
       await confirmInvitation(inviter, await issueInvitation(page), friend.login)
       await inviter.getByRole('button', { name: 'Accept invitation' }).click()
       await expect(inviter).toHaveURL(workspace)
@@ -547,6 +551,7 @@ for (const scenario of [
       const recipient = await recipientContext.newPage()
       await app.github.intercept(recipientContext)
       app.github.select(account)
+      await app.github.registerSelected()
       await confirmInvitation(recipient, invitation, account.login)
 
       await app.restart(() => stageInviterRole(installation, studio, scenario.currentRole))

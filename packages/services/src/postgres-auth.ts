@@ -24,6 +24,7 @@ import {
 } from './github-authentication.js'
 import type { OperatorSetup } from './operator-setup.js'
 import type { PostgresDatabase } from './postgres-database.js'
+import { postgresInvitationStore } from './postgres-invitation-store.js'
 import { postgresWorkspaceReviewed } from './postgres-recovery-state.js'
 import {
   collaborativeAccount,
@@ -35,6 +36,7 @@ import {
   workspace,
 } from './postgres-schema.js'
 import { serializeAuthAdapter } from './serialize-auth-adapter.js'
+import { bindWorkspaceInvitations, createWorkspaceInvitations } from './workspace-invitations.js'
 
 export function createPostgresAuthentication(
   storage: PostgresDatabase,
@@ -85,43 +87,51 @@ export function createPostgresAuthentication(
     })
   }
 
-  const { identity, requireSession, browserSession, auth } = createGitHubAuthentication(
-    key,
-    installationId,
-    authorityEpoch,
-    setup,
-    {
-      adapter,
-      serialize: (operation) => Promise.resolve().then(operation),
-      transaction: (operation) => storage.transaction(() => operation()),
-      registeredGitHubUser(accountId) {
-        return storage.run(async (db) => {
-          const [registered] = await db
-            .select({
-              email: collaborativeUser.email,
-              emailVerified: collaborativeUser.emailVerified,
-            })
-            .from(collaborativeAccount)
-            .innerJoin(collaborativeUser, eq(collaborativeAccount.userId, collaborativeUser.id))
-            .where(
-              and(
-                eq(collaborativeAccount.providerId, 'github'),
-                eq(collaborativeAccount.accountId, accountId),
-              ),
-            )
+  const invitations = createWorkspaceInvitations(postgresInvitationStore(storage), {
+    serialize: (operation) => storage.transaction(async () => operation()),
+    transaction: (operation) => storage.transaction(operation),
+  })
+  const { identity, requireSession, browserSession, startGithub, auth } =
+    createGitHubAuthentication(
+      key,
+      installationId,
+      authorityEpoch,
+      setup,
+      {
+        adapter,
+        serialize: (operation) => Promise.resolve().then(operation),
+        transaction: (operation) => storage.transaction(() => operation()),
+        registeredGitHubUser(accountId) {
+          return storage.run(async (db) => {
+            const [registered] = await db
+              .select({
+                userId: collaborativeUser.id,
+                email: collaborativeUser.email,
+                emailVerified: collaborativeUser.emailVerified,
+              })
+              .from(collaborativeAccount)
+              .innerJoin(collaborativeUser, eq(collaborativeAccount.userId, collaborativeUser.id))
+              .where(
+                and(
+                  eq(collaborativeAccount.providerId, 'github'),
+                  eq(collaborativeAccount.accountId, accountId),
+                ),
+              )
 
-          return registered
-        })
+            return registered
+          })
+        },
+        async createPersonalWorkspace(id, userId) {
+          await storage
+            .requireTransaction()
+            .insert(workspace)
+            .values({ id, personalOwnerId: userId })
+        },
+        personalWorkspace,
       },
-      async createPersonalWorkspace(id, userId) {
-        await storage.requireTransaction().insert(workspace).values({ id, personalOwnerId: userId })
-      },
-      personalWorkspace,
-    },
-    config,
-    undefined,
-    true,
-  )
+      config,
+      invitations,
+    )
 
   async function clientSession(headers: Headers) {
     const proof = await browserSession(headers)
@@ -303,7 +313,14 @@ export function createPostgresAuthentication(
     },
   }
 
-  return { ...identity, workspaces, connectionAuthority, clientAuthority, clientSession }
+  return {
+    ...identity,
+    invitations: bindWorkspaceInvitations(invitations, browserSession, startGithub),
+    workspaces,
+    connectionAuthority,
+    clientAuthority,
+    clientSession,
+  }
 }
 
 export type PostgresAuthentication = ReturnType<typeof createPostgresAuthentication>

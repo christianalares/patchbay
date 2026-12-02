@@ -26,6 +26,8 @@ const conversion: Partial<
   collaborative_user: { booleans: ['email_verified'], dates: authDates },
   collaborative_account: { dates: authDates },
   collaborative_organization: { dates: ['created_at'] },
+  collaborative_invitation: { dates: ['expires_at', 'created_at'], json: ['initial_grants'] },
+  workspace_invitation_consent: { dates: ['expires_at'] },
   collaborative_member: { dates: ['created_at'] },
   collaborative_session: { dates: transientAuthDates },
   collaborative_verification: { dates: transientAuthDates },

@@ -85,7 +85,8 @@ function Invitation() {
           {error && <FieldError>{error}</FieldError>}
           {!recipient && (
             <p className="text-sm text-muted-foreground">
-              Use the GitHub account with the verified email address this invitation was sent to.
+              Use the GitHub account with the invited email address. If you’re new to Patchbay,
+              continuing creates your account and joins this Shared Workspace.
             </p>
           )}
           <ClientOnly fallback={<p role="status">Loading invitation actions…</p>}>

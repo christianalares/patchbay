@@ -39,14 +39,14 @@ export async function openPostgresInstallation(
   connectionString: string,
   mode: 'initialize' | 'existing',
   environmentKey?: Buffer,
-  role: 'serve' | 'shared-command' | 'maintenance' = 'maintenance',
+  role: 'serve' | 'maintenance' = 'maintenance',
 ) {
   if (!environmentKey && !directory) {
     throw incompleteState()
   }
   const dataDir = !environmentKey && directory ? prepareStorage(directory) : undefined
   const release = dataDir ? await acquireInstallationLock(dataDir) : undefined
-  const shared = !!environmentKey && role !== 'maintenance'
+  const shared = !!environmentKey && role === 'serve'
   let storage: Awaited<ReturnType<typeof openPostgresDatabase>> | undefined
   let opened = false
 

@@ -30,7 +30,7 @@ function startServer(installation: Installation, github: GitHub) {
     ],
     false,
     undefined,
-    github.environment,
+    { ...github.environment, PATCHBAY_APP_OWNER_GITHUB_ID: String(operator.id) },
   )
 }
 
@@ -39,6 +39,7 @@ async function startClaimedInstallation(
   github: GitHub,
   page: Page,
   context: BrowserContext,
+  existingAccounts: (typeof friend)[],
 ) {
   const output = join(installation.directory, 'setup-code')
   const setup = await installation
@@ -61,6 +62,11 @@ async function startClaimedInstallation(
   await page.goto(`${installation.url}/workspaces`)
   await visitPersonalWorkspace(page)
 
+  for (const account of existingAccounts) {
+    github.select(account)
+    await github.registerSelected(page, account.email)
+  }
+  github.select(operator)
   return server
 }
 
@@ -131,7 +137,7 @@ test('an invitation withholds Workspace details until GitHub verifies its recipi
   const workspaceName = 'Private rehearsal studio'
   const role = 'Workspace Admin'
   try {
-    await startClaimedInstallation(installation, github, page, context)
+    await startClaimedInstallation(installation, github, page, context, [friend])
     const workspace = await createSharedWorkspace(page, workspaceName)
     const invitation = await createInvitation(page, friend.email, role)
     const recipient = await recipientContext.newPage()
@@ -180,7 +186,7 @@ test('a lost recipient session keeps the open invitation available for confirmat
   const recipientContext = await browser.newContext()
   const workspaceName = 'Studio'
   try {
-    await startClaimedInstallation(installation, github, page, context)
+    await startClaimedInstallation(installation, github, page, context, [friend])
     const workspace = await createSharedWorkspace(page, workspaceName)
     const invitation = await createInvitation(page, friend.email, 'Workspace Member')
     await github.intercept(recipientContext)
@@ -222,7 +228,7 @@ test('an Owner can invite a new Admin through a verified secondary GitHub email 
   const github = await githubFixture(installation.url)
   const recipient = await browser.newContext()
   try {
-    const server = await startClaimedInstallation(installation, github, page, context)
+    const server = await startClaimedInstallation(installation, github, page, context, [])
     const shared = await createSharedWorkspace(page, 'Studio')
     const invitation = await createInvitation(page, ' SECONDARY@example.test ', 'Workspace Admin')
 
@@ -232,9 +238,12 @@ test('an Owner can invite a new Admin through a verified secondary GitHub email 
     await signIn(invitee, installation.url)
     await expect(invitee.getByRole('alert')).toContainText('Public signup is closed')
 
-    await confirmWithGitHub(invitee, invitation, friend.login)
-    await expect(invitee.getByText('secondary@example.test')).toBeVisible()
-    await expect(invitee.getByText('Workspace Admin', { exact: true })).toBeVisible()
+    await invitee.goto(invitation)
+    await invitee.getByRole('button', { name: 'Continue with GitHub' }).click()
+    await expect(invitee).toHaveURL(shared)
+    await expect(
+      invitee.locator('[data-slot="badge"]').filter({ hasText: 'Workspace Admin' }),
+    ).toBeVisible()
 
     const personal = await recipient.newPage()
     await personal.goto(`${installation.url}/workspaces`)
@@ -245,11 +254,7 @@ test('an Owner can invite a new Admin through a verified secondary GitHub email 
     await expect(
       personal.getByRole('link', { name: 'Personal Workspace (Personal)' }),
     ).toBeVisible()
-    await expect(personal.getByRole('link', { name: 'Studio (Shared)', exact: true })).toHaveCount(
-      0,
-    )
-
-    await acceptInvitation(invitee, shared, 'Workspace Admin')
+    await expect(personal.getByRole('link', { name: 'Studio', exact: true })).toBeVisible()
     await expect(invitee.getByRole('heading', { name: 'Studio' })).toBeVisible()
     await visitWorkspaceDirectory(invitee)
     await expect(invitee.getByRole('link', { name: 'Studio' })).toBeVisible()
@@ -280,7 +285,11 @@ test('current Workspace roles control who can issue invitations and what role th
   const adminContext = await browser.newContext()
   const memberContext = await browser.newContext()
   try {
-    await startClaimedInstallation(installation, github, page, context)
+    await startClaimedInstallation(installation, github, page, context, [
+      friend,
+      collaborator,
+      coOwner,
+    ])
     const personal = page.url()
     await expect(page.getByRole('link', { name: 'Invite member' })).toHaveCount(0)
     await page.goto(`${personal}/invite`)
@@ -385,7 +394,7 @@ test('each invitation requires fresh verification and consent from its own GitHu
   const recipientContext = await browser.newContext()
   const wrongBrowser = await browser.newContext()
   try {
-    await startClaimedInstallation(installation, github, page, context)
+    await startClaimedInstallation(installation, github, page, context, [friend])
     const studio = await createSharedWorkspace(page, 'Studio')
     const firstInvite = await createInvitation(page, friend.email, 'Workspace Member')
     const kitchen = await createSharedWorkspace(page, 'Kitchen')
@@ -499,7 +508,7 @@ test('an expired consent can be renewed while the invitation is still pending', 
   const github = await githubFixture(installation.url)
   const recipientContext = await browser.newContext()
   try {
-    await startClaimedInstallation(installation, github, page, context)
+    await startClaimedInstallation(installation, github, page, context, [friend])
     const workspace = await createSharedWorkspace(page, 'Studio')
     const invitation = await createInvitation(page, friend.email, 'Workspace Member')
 
@@ -532,7 +541,10 @@ test('consent cannot apply after the inviter loses authority to appoint the role
   const adminContext = await browser.newContext()
   const inviteeContext = await browser.newContext()
   try {
-    const server = await startClaimedInstallation(installation, github, page, context)
+    const server = await startClaimedInstallation(installation, github, page, context, [
+      friend,
+      collaborator,
+    ])
     const workspace = await createSharedWorkspace(page, 'Studio')
     const adminInvite = await createInvitation(page, friend.email, 'Workspace Admin')
 

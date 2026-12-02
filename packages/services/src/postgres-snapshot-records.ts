@@ -4,6 +4,7 @@ import {
   restoredGrantSelectionsSchema,
   restoreReportSchema,
   workspaceCreateSchema,
+  workspaceInvitationGrantsSchema,
   workspaceShortcutPrefixEditSchema,
 } from '@patchbay/contracts'
 import { getTableColumns, getTableName } from 'drizzle-orm'
@@ -72,6 +73,24 @@ export const retiredPostgresRecords = {
       expiresAt: timestamp,
       ...dateFields,
     }),
+  ),
+  collaborative_invitation: records(
+    schema.collaborativeInvitation,
+    z.strictObject({
+      id: z.uuid(),
+      organizationId: id,
+      email: z.email().max(320),
+      role,
+      status: z.enum(['pending', 'accepted', 'canceled']),
+      expiresAt: timestamp,
+      createdAt: timestamp,
+      inviterId: id,
+      initialGrants: workspaceInvitationGrantsSchema,
+    }),
+  ),
+  workspace_invitation_consent: records(
+    schema.workspaceInvitationConsent,
+    reset.workspace_invitation_consent.extend({ expiresAt: timestamp }),
   ),
   consumer_record: records(schema.consumerRecord, restoredConsumerRecordSchema),
 }

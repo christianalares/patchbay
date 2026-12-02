@@ -1,4 +1,5 @@
 import {
+  type accountInvitationSchema,
   githubAuthorizationSchema,
   type OperatorProofPurpose,
   type operatorConfirmationInputSchema,
@@ -16,6 +17,15 @@ export function setup(purpose: OperatorProofPurpose) {
       const body = await postIdentity(purpose, input)
 
       return githubAuthorizationSchema.parse(body)
+    },
+  })
+}
+
+export function inviteAccount() {
+  return mutationOptions({
+    mutationFn: async (input: z.input<typeof accountInvitationSchema>) => {
+      const body = await postIdentity('account-invitations', input)
+      return z.object({ email: z.email(), expiresAt: z.iso.datetime() }).parse(body)
     },
   })
 }

@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import type { Page } from '@playwright/test'
 import { controlledClient } from './consumer-client.js'
-import { type friend, githubFixture } from './github-fixture.js'
+import { finishWorkspaceInvitation, type friend, githubFixture } from './github-fixture.js'
 import { type createInstallation, expect } from './installation.js'
 import type { createTlsProxy } from './tls-proxy.js'
 import { upstreamFixture } from './upstream.js'
@@ -49,9 +49,7 @@ export async function joinGrantStudio(
   github.select(account)
   await invitee.goto(await link.inputValue())
   await invitee.getByRole('button', { name: 'Continue with GitHub' }).click()
-  await expect(invitee.getByText(`@${account.login}`, { exact: true })).toBeVisible()
-  await invitee.getByRole('button', { name: 'Accept invitation' }).click()
-  await expect(invitee).toHaveURL(studio)
+  await finishWorkspaceInvitation(invitee, studio)
 }
 
 export async function assertToolDenied(mcp: Client, target: Awaited<ReturnType<typeof findTool>>) {

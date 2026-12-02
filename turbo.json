@@ -14,6 +14,7 @@
         "NODE_OPTIONS",
         "DATABASE_URL",
         "AUTH_SECRET",
+        "PATCHBAY_APP_OWNER_GITHUB_ID",
         "ALLOW_SIGNUP",
         "SIGNUPS_ENABLED",
         "GITHUB_CLIENT_ID",

@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto'
+import { accountInvitationSchema } from '@patchbay/contracts'
 import { OperationError } from '@patchbay/utils'
-import { z } from 'zod'
 
 export const signupInvitationIdentifier = 'patchbay-signup-invitation'
-const recipientEmail = z.string().trim().toLowerCase().pipe(z.email().max(254))
+const recipientEmail = accountInvitationSchema.shape.email
 
 // One pending invitation per address. Reissuing it renews the expiry.
 export function signupInvitationRecord(input: unknown) {

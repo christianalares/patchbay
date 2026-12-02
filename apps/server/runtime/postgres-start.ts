@@ -133,7 +133,8 @@ export async function startPostgres(
           (collaborativeDashboardPages.includes(path) ||
             (identity?.signupsEnabled !== undefined &&
               ['/recovery', '/recovery/confirm'].includes(path)) ||
-            /^\/workspaces\/[^/]+(?:\/connections(?:\/.*)?)?$/.test(path)))
+            /^\/invitations\/[^/]+$/.test(path) ||
+            /^\/workspaces\/[^/]+(?:\/invite|\/connections(?:\/.*)?)?$/.test(path)))
       ) {
         return dashboard(c)
       }
