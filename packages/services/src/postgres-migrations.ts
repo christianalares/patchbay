@@ -19,6 +19,10 @@ export function hasPostgresProviderOAuth(appliedMigrations: number) {
   return appliedMigrations >= 7
 }
 
+export function hasPostgresBots(appliedMigrations: number) {
+  return appliedMigrations >= 8
+}
+
 export function postgresMigrations() {
   return readMigrationFiles({ migrationsFolder })
 }

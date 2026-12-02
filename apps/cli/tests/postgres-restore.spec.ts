@@ -9,6 +9,7 @@ import {
   restoreReportSchema,
 } from '@patchbay/contracts'
 import type { Browser } from '@playwright/test'
+import { createBot, issueBotToken, setBotGrant } from './bot-installation.js'
 import { controlledClient } from './consumer-client.js'
 import { friend, githubFixture, operator } from './github-fixture.js'
 import {
@@ -287,6 +288,15 @@ async function rehearseRestore(browser: Browser, fromSqlite: boolean) {
     expect(called.content).toEqual([{ type: 'text', text: 'Selected account result' }])
     expect(upstream.calls.at(-1)).toMatchObject({ authorization: `Bearer ${canary}` })
 
+    let archivedBot: { url: string; token: string } | undefined
+    if (!fromSqlite && !retainedLauncher) {
+      await oldPage.goto(`${dashboard.origin}${studio}`)
+      await createBot(oldPage, 'Archived Bot')
+      archivedBot = { url: oldPage.url(), token: await issueBotToken(oldPage, 'Original', 'Never') }
+      await oldPage.goto(`${detail}/access`)
+      await setBotGrant(oldPage, 'Archived Bot', 'All tools')
+    }
+
     const retired = await authorize(oldPage, 'Retired client')
     await oldPage.goto(`${dashboard.origin}/clients`)
     const retiredRow = oldPage.getByRole('row').filter({ hasText: 'Retired client' })
@@ -502,6 +512,7 @@ Client.prototype.query = function (statement, ...args) {
       resetCounts: {
         installation_operator: 1,
         user_client_authorization: 1,
+        ...(archivedBot && { bot_token: 1 }),
         ...(!fromSqlite &&
           !retainedLauncher && { collaborative_invitation: 1, workspace_invitation_consent: 1 }),
       },
@@ -582,6 +593,12 @@ Client.prototype.query = function (statement, ...args) {
       setup: 'required',
     })
     expect((await oldPage.request.get(`${dashboard.origin}/api/workspaces`)).ok()).toBe(false)
+    if (archivedBot) {
+      const response = await dashboard.request('/mcp', {
+        headers: { Authorization: `Bearer ${archivedBot.token}` },
+      })
+      expect(response.status).toBe(401)
+    }
     for (const authorization of [old, retired]) {
       const { access_token, refresh_token } = authorization.tokens
       expect(
@@ -645,6 +662,18 @@ Client.prototype.query = function (statement, ...args) {
       inspected.stdout,
     )
     const acknowledgmentDigest = catalogDigestSchema.parse(receipt.acknowledgmentDigest)
+    if (archivedBot) {
+      const policy = restoredWorkspacePolicySchema.parse(receipt.policy)
+      expect(policy.bots).toEqual([expect.objectContaining({ name: 'Archived Bot' })])
+      expect(policy.grants).toContainEqual(
+        expect.objectContaining({
+          subjectId: policy.bots[0]?.id,
+          subjectKind: 'bot',
+          connectionId,
+          mode: 'all',
+        }),
+      )
+    }
     if (fromSqlite) {
       const policy = restoredWorkspacePolicySchema.parse(receipt.policy)
       const [member] = policy.members
@@ -711,6 +740,21 @@ Client.prototype.query = function (statement, ...args) {
       authorization: `Bearer ${canary}`,
       arguments: { query: 'after restore' },
     })
+    if (archivedBot) {
+      await freshPage.goto(archivedBot.url)
+      const token = await issueBotToken(freshPage, 'Recovered')
+      const botClient = new Client({ name: 'Recovered Bot fixture', version: '1' })
+      cleanup.push(() => botClient.close())
+      await botClient.connect(
+        new StreamableHTTPClientTransport(new URL('/mcp', dashboard.origin), {
+          fetch: proxyFetch(dashboard),
+          requestInit: { headers: { Authorization: `Bearer ${token}` } },
+        }),
+      )
+      expect((await invoke(botClient, 'Bot after restore')).content).toEqual([
+        { type: 'text', text: 'Selected account result' },
+      ])
+    }
     await server.stop()
     server = await serve(destination, target.url)
     expect((await invoke(freshMcp, 'after restart')).content).toEqual([

@@ -32,7 +32,7 @@ import { personalConsumerInteractions } from './personal-consumer-interactions.j
 const object = z.record(z.string(), z.unknown())
 
 export async function createConsumerAdapter(
-  installation: Pick<Installation, 'tools' | 'bots'> | Pick<PostgresInstallation, 'tools'>,
+  installation: Pick<Installation, 'tools' | 'bots'> | Pick<PostgresInstallation, 'tools' | 'bots'>,
   config: Awaited<ReturnType<typeof readConfiguration>>,
   ownerAuth: Pick<
     ReturnType<typeof createOwnerAdapter>,

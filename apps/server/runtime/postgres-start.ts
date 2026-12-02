@@ -1,6 +1,10 @@
 import { createServer } from 'node:http'
 import { getRequestListener } from '@hono/node-server'
-import { openPostgresInstallation, storageCapabilityUnavailable } from '@patchbay/services'
+import {
+  botTokenPrefix,
+  openPostgresInstallation,
+  storageCapabilityUnavailable,
+} from '@patchbay/services'
 import { createCollaborativeAdapter } from './collaborative-adapter.js'
 import {
   githubConfigurationRequired,
@@ -8,7 +12,7 @@ import {
   type readConfiguration,
 } from './configuration.js'
 import { createConsumerAdapter } from './consumer-adapter.js'
-import { isConsumerIssuerMetadata } from './consumer-resource.js'
+import { createConsumerResource, isConsumerIssuerMetadata } from './consumer-resource.js'
 import {
   collaborativeDashboardPages,
   createDashboardApp,
@@ -50,6 +54,14 @@ export async function startPostgres(
 
     const identity = github ? installation.authenticateCollaborative(github) : null
     const mcpEnabled = config.origin.startsWith('https:') || config.devConsumerOAuth
+    const privateBotResource =
+      config.humanMcp &&
+      createConsumerResource(installation, config, {
+        kind: 'private-bot',
+        assertCanonicalHost(headers, rawHeaders, origin = config.origin) {
+          assertCanonicalHost(origin, headers, rawHeaders)
+        },
+      })
     const consumer = await createConsumerAdapter(
       installation,
       config,
@@ -77,13 +89,15 @@ export async function startPostgres(
             connections: installation.connections,
             recentActivity: installation.tools.recentActivity,
             memberConnectionGrants: installation.memberConnectionGrants,
+            bots: installation.bots,
+            botConnectionGrants: installation.botConnectionGrants,
             userClients: installation.userClients,
           },
         }),
         installationStatus,
         operatorRecoveryAvailable: false,
         providerIntegrations: false,
-        workspaceCapabilities: { administration: false, bots: false, toolClassification: false },
+        workspaceCapabilities: { administration: false, bots: true, toolClassification: false },
         requireSqlite() {
           throw storageCapabilityUnavailable()
         },
@@ -105,9 +119,18 @@ export async function startPostgres(
       await next()
     })
     app.use(async (c, next) => {
-      if (mcpEnabled && (!config.humanMcp || isConsumerIssuerMetadata(c.req.path))) {
+      if (mcpEnabled) {
         const request = c.env.incoming
-        const response = await consumer.fetch(
+        const fetchResource =
+          !config.humanMcp || isConsumerIssuerMetadata(c.req.path)
+            ? consumer.fetch
+            : c.req
+                  .header('authorization')
+                  ?.match(/^Bearer (\S+)$/i)?.[1]
+                  ?.startsWith(botTokenPrefix)
+              ? privateBotResource
+              : undefined
+        const response = await fetchResource?.(
           c.req.raw,
           request.rawHeaders,
           request.socket.remoteAddress,
@@ -136,7 +159,7 @@ export async function startPostgres(
             (identity?.signupsEnabled !== undefined &&
               ['/recovery', '/recovery/confirm'].includes(path)) ||
             /^\/invitations\/[^/]+$/.test(path) ||
-            /^\/workspaces\/[^/]+(?:\/invite|\/connections(?:\/.*)?)?$/.test(path)))
+            /^\/workspaces\/[^/]+(?:\/invite|\/connections(?:\/.*)?|\/bots\/[^/]+)?$/.test(path)))
       ) {
         return dashboard(c)
       }
