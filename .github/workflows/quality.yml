@@ -11,7 +11,30 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  coverage:
+    name: Check prior PR coverage
+    if: github.event_name == 'push'
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    runs-on: ubuntu-26.04
+    timeout-minutes: 2
+    outputs:
+      reuse: ${{ steps.lookup.outputs.reuse }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: lookup
+        name: Compare the pushed tree with the tested PR
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/quality-pr-coverage.mjs
+
   quality:
+    needs: coverage
+    if: ${{ !cancelled() && (needs.coverage.result != 'success' || needs.coverage.outputs.reuse != 'true') }}
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     steps:
@@ -25,8 +48,15 @@ jobs:
           require-lockfile: true
       - name: Check formatting, lint, and types
         run: pnpm quality
+      - name: Test PR coverage lookup
+        run: node --test scripts/tests/quality-pr-coverage.test.mjs
+      - name: "${{ format('Verified checkout for PR #{0} at {1}', github.event.pull_request.number, github.sha) }}"
+        if: github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'v2'
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
 
   integration:
+    needs: coverage
+    if: ${{ !cancelled() && (needs.coverage.result != 'success' || needs.coverage.outputs.reuse != 'true') }}
     name: ${{ matrix.suite.name }}
     # This GitHub-hosted image includes PostgreSQL 18 and Chromium's system libraries.
     runs-on: ubuntu-26.04
