@@ -6,10 +6,37 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: quality-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   quality:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-workspace
+      - name: Check formatting, lint, and types
+        run: pnpm quality
+
+  integration:
+    name: ${{ matrix.suite.name }}
+    # This GitHub-hosted image includes PostgreSQL 18 and Chromium's system libraries.
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        suite:
+          - name: PostgreSQL migrations and identity
+            test: test collaborative-identity.spec.ts --grep PostgreSQL --fully-parallel
+          - name: PostgreSQL MCP and recovery
+            test: test postgres-mcp.spec.ts postgres-restore.spec.ts postgres-restore-faults.spec.ts --grep PostgreSQL
+          - name: Development on PostgreSQL and SQLite
+            test: test:dev
     env:
       PATCHBAY_TEST_POSTGRES_BIN: /usr/lib/postgresql/18/bin
       PATCHBAY_TEST_COMMAND_TIMEOUT_MS: '20000'
@@ -17,28 +44,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version-file: .node-version
-          package-manager-cache: false
-      - name: Install pinned workspace
+      - uses: ./.github/actions/setup-workspace
+      - name: Verify the runner's PostgreSQL 18 binaries
         run: |
-          npm install --global pnpm@12.6.0
-          pnpm install --frozen-lockfile
-      - run: pnpm quality
-      - name: Install PostgreSQL 18 and Chromium
-        run: |
-          sudo install -d /usr/share/postgresql-common/pgdg
-          sudo curl --fail --silent --show-error -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
-          printf '%s\n' 'deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt noble-pgdg main' | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends postgresql-18
           for executable in initdb pg_ctl psql; do
             test -x "$PATCHBAY_TEST_POSTGRES_BIN/$executable"
           done
           "$PATCHBAY_TEST_POSTGRES_BIN/postgres" --version
-          pnpm exec playwright install --with-deps chromium
-      - name: Verify migrations, identity, MCP, and recovery on disposable PostgreSQL
-        run: pnpm test:focused collaborative-identity.spec.ts postgres-mcp.spec.ts postgres-restore.spec.ts postgres-restore-faults.spec.ts --grep PostgreSQL
-      - name: Verify root development with PostgreSQL and SQLite
-        run: pnpm test:dev
+      - parallel:
+          - name: Build the workspace
+            run: pnpm build
+          - name: Install Playwright's headless Chromium
+            run: pnpm exec playwright install --only-shell chromium
+      - name: Run ${{ matrix.suite.name }} tests
+        run: pnpm --filter @patchbay/cli ${{ matrix.suite.test }} --reporter=list
