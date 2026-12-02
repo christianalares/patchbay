@@ -34,18 +34,20 @@ The Railway IaC planner requires custom domains to exist before it can include t
 pnpm railway:domains staging
 ```
 
-Add the CNAME and verification TXT records returned by Railway to the `patchbay.dev` zone in Cloudflare. Use DNS-only records for the staging dashboard and MCP hostnames so Railway can serve their TLS certificates. For production's apex, use Cloudflare CNAME flattening. Check verification and certificate status before testing OAuth. [Railway domain configuration](https://docs.railway.com/networking/domains/working-with-domains)
+Use `pnpm railway:domains production` for the production hostnames. Add the CNAME and verification TXT records returned by Railway to the `patchbay.dev` zone in Cloudflare. Use DNS-only records so Railway can serve their TLS certificates. For production's apex, use Cloudflare CNAME flattening. Check verification and certificate status before testing OAuth. [Railway domain configuration](https://docs.railway.com/networking/domains/working-with-domains)
 
-## Deploy and verify staging
-
-Railway builds `site` and `patchbay` from `christianalares/patchbay` on `v2`. Both staging services use **Wait for CI** and deploy after GitHub Actions checks complete on the pushed commit. Apply infrastructure changes through the reviewed plan before merging application changes that depend on them. Production releases are manual.
-
-Initial provisioning can start the first build when Railway connects the source. If the read-back plan still shows `source.checkSuites` changes after creating the services, apply that follow-up plan and verify the setting on both services before accepting a staging build as evidence of CI gating.
-
-Grant the Railway GitHub App access to the private repository before applying the staging plan. Check the commit SHA in each Railway deployment against the successful `Quality` push run on `v2`. [GitHub autodeploys](https://docs.railway.com/deployments/github-autodeploys)
+## Prepare authentication
 
 Create a separate GitHub OAuth App per environment using the dashboard origin plus `/api/auth/callback/github`. Set `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` and `AUTH_SECRET` in the environment's private service variables before deploying. For an existing installation, use the [original key as AUTH_SECRET](../docs/adr/0035-share-postgres-configuration-across-app-processes.md) and stop the old server for the first cutover.
 
 Keep `ALLOW_SIGNUP=false` for invitation-only registration. Set `PATCHBAY_APP_OWNER_GITHUB_ID` to the numeric ID from `gh api user --jq .id` on each app process and in your local staging environment. The configured owner can sign in to a fresh database and issue account invitations from Profile. Workspace Owners and Admins can invite from a Shared Workspace. Set `ALLOW_SIGNUP=true` to open public registration. Restart after changing these variables. [Hosted account signup](../docs/adr/0036-use-environment-controlled-signup-for-hosted-accounts.md)
 
-Check Railway's `/health/ready` probe on port `7331`, the site homepage, and protected resource discovery on the MCP hostname. After signing in to staging, authorize a real MCP client, call a test Connection, and repeat the call after redeploying. Bring up production after staging passes and use the validated release.
+## Deploy and verify
+
+Railway builds `site` and `patchbay` from `staging` for staging and from `main` for production. All four services use **Wait for CI**. GitHub Actions runs `Quality` on pushes to both branches, with the full checks on every push to `main`. Apply infrastructure changes through the reviewed plan before merging application changes that depend on them. [GitHub autodeploys](https://docs.railway.com/deployments/github-autodeploys)
+
+Grant the Railway GitHub App access to the private repository before connecting the source. Initial provisioning can start a build when Railway connects it. If the read-back plan still shows `source.checkSuites` changes after creating the services, apply the follow-up plan before relying on the CI gate.
+
+Check that each staging deployment matches a successful `Quality` push run on `staging`. Check the site homepage, `/health/ready` on port `7331`, and protected resource discovery on the MCP hostname. After signing in to staging, authorize a real MCP client, call a test Connection, and repeat the call after redeploying.
+
+Promote a verified staging revision through a pull request into `main`. Confirm that both production deployments match the successful `Quality` push run on `main`. Repeat the public probes, GitHub sign-in, and an authenticated MCP call against the production hostnames.

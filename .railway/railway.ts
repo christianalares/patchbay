@@ -9,12 +9,10 @@ export default defineRailway((context) => {
   const database = postgres(target.database, { region })
   database.networking = { tcpProxies: { '5432': context.isEnvironment('staging') ? {} : null } }
   const installation = volume(target.installationVolume, { region, sizeMB: 1024 })
-  const source = context.isEnvironment('staging')
-    ? { source: github('christianalares/patchbay', { branch: 'v2', checkSuites: true }) }
-    : {}
+  const source = github('christianalares/patchbay', { branch: target.branch, checkSuites: true })
 
   const site = service('site', {
-    ...source,
+    source,
     build: { builder: 'DOCKERFILE', dockerfilePath: 'apps/site/Dockerfile' },
     healthcheck: '/',
     replicas: { [region]: 1 },
@@ -22,7 +20,7 @@ export default defineRailway((context) => {
   })
 
   const patchbay = service('patchbay', {
-    ...source,
+    source,
     build: { builder: 'DOCKERFILE', dockerfilePath: 'Dockerfile' },
     start: '/opt/patchbay/railway-start.sh',
     healthcheck: '/health/ready',
