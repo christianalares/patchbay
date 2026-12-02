@@ -1,4 +1,8 @@
-import type { RestoreReport, workspaceInvitationGrantsSchema } from '@patchbay/contracts'
+import type {
+  BundledOAuthBinding,
+  RestoreReport,
+  workspaceInvitationGrantsSchema,
+} from '@patchbay/contracts'
 import { sql } from 'drizzle-orm'
 import {
   bigint,
@@ -271,11 +275,7 @@ export const connection = pgTable(
     credentialGeneration: integer('credential_generation').notNull().default(1),
     credentialRevision: integer('credential_revision').notNull().default(1),
     oauthRefreshPending: boolean('oauth_refresh_pending').notNull().default(false),
-    oauthBinding: jsonb('oauth_binding').$type<{
-      issuer: string
-      appId: string
-      resource: string
-    }>(),
+    oauthBinding: jsonb('oauth_binding').$type<BundledOAuthBinding>(),
     revision: integer().notNull().default(1),
     targetRevision: integer('target_revision').notNull().default(1),
     sourceIdentity: text('source_identity'),
@@ -286,6 +286,10 @@ export const connection = pgTable(
   },
   (table) => {
     return [
+      check(
+        'connection_openapi_document_matches_adapter',
+        sql`(${table.adapter} = 'openapi') = (${table.openapiDocument} is not null)`,
+      ),
       uniqueIndex('connection_shortcut_name_unique')
         .on(table.shortcutName)
         .where(sql`${table.workspaceId} is null`),
@@ -300,6 +304,22 @@ export const connection = pgTable(
     ]
   },
 )
+
+export const upstreamOauthAttempt = pgTable('upstream_oauth_attempt', {
+  id: text().primaryKey(),
+  connectionId: text('connection_id')
+    .notNull()
+    .references(() => connection.id, { onDelete: 'cascade' }),
+  connectionRevision: integer('connection_revision').notNull(),
+  userId: text('user_id').notNull(),
+  sessionId: text('session_id').notNull(),
+  epoch: text().notNull(),
+  status: text().$type<'pending' | 'consumed' | 'staged'>().notNull(),
+  stateDigest: text('state_digest').notNull().unique(),
+  flowDigest: text('flow_digest').notNull(),
+  expiresAt: bigint('expires_at', { mode: 'number' }).notNull(),
+  encrypted: text().notNull(),
+})
 
 export const connectionTool = pgTable('connection_tool', {
   credentialId: text('credential_id'),

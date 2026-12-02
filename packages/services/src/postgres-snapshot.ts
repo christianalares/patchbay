@@ -11,6 +11,8 @@ import { connectionSecretStore } from './connection-secret.js'
 import { scopedShortcutName } from './connection-shortcut-name.js'
 import { definitionSchema } from './consumer-tools.js'
 import {
+  hasPostgresOpenapiSchema,
+  hasPostgresProviderOAuth,
   hasPostgresRecoverySchema,
   postgresMigrationIdentity,
   postgresMigrations,
@@ -22,6 +24,11 @@ import {
   postgresSnapshotRecords,
   retiredPostgresRecords,
 } from './postgres-snapshot-records.js'
+import {
+  assertPostgresOAuthGrant,
+  postgresGrantBinding,
+  postgresOAuthProfile,
+} from './postgres-upstream-credentials.js'
 import { validateRestoredConsumerRecord } from './restore-credentials.js'
 import {
   maxPostgresSnapshotBytes,
@@ -33,6 +40,11 @@ import {
 import { validateRestoreConnectionSettings } from './restore-profiles.js'
 import { workspaceCredentialSource } from './shared-connection-credentials.js'
 import { toolDefinitionFingerprint } from './tool-fingerprint.js'
+import { prepareOpenapi } from './tool-preparation.js'
+
+import { grantSchema, mcpOAuthResource } from './upstream-oauth-profile.js'
+import { upstreamOAuthSecretStore } from './upstream-oauth-secret.js'
+import { assertWorkspaceOAuthNetwork } from './workspace-connection-network.js'
 
 export const postgresSnapshotName = 'postgres.json'
 export const maxPostgresSnapshotRows = 50_000
@@ -72,7 +84,11 @@ export function postgresTable(name: PostgresSnapshotTable) {
 }
 
 export async function assertPostgresSnapshotRelations(db: NodePgDatabase, applied: number) {
-  const expected = tables.filter((name) => hasSnapshotTable(name, applied)).sort()
+  const expected: string[] = tables.filter((name) => hasSnapshotTable(name, applied))
+  if (hasPostgresProviderOAuth(applied)) {
+    expected.push('upstream_oauth_attempt')
+  }
+  expected.sort()
   const { rows } = await db.execute<{ name: string; regular: boolean }>(sql`
     SELECT relname AS name,
       relkind = 'r' AND relpersistence = 'p' AND NOT relrowsecurity
@@ -306,17 +322,35 @@ async function validateConnection(
   members: ReadonlyMap<string, PostgresSnapshotRow<'collaborative_member'>>,
   users: ReadonlyMap<string, PostgresSnapshotRow<'collaborative_user'>>,
   secrets: ReturnType<typeof connectionSecretStore>,
+  oauthSecrets: ReturnType<typeof upstreamOAuthSecretStore>,
+  signal: AbortSignal,
 ) {
   const settings = validateRestoreConnectionSettings(saved)
-  const { encryptedCredential, workspaceCredentialProvenance: provenance } = saved
+  const { encryptedCredential, oauthBinding, workspaceCredentialProvenance: provenance } = saved
+  const oauth = saved.credentialType === 'oauth'
+  const setup = oauthBinding?.setup
+  const resource =
+    setup &&
+    (saved.adapter === 'remote-mcp'
+      ? mcpOAuthResource(saved.endpoint, setup.resource)
+      : setup.resource)
   if (
     !workspace ||
+    (saved.adapter === 'openapi') !== (saved.openapiDocument !== null) ||
     saved.shortcutName !==
       scopedShortcutName(saved.name, workspace.shortcutPrefix ?? personalShortcutPrefix) ||
     (saved.credentialType === 'header' &&
       (!saved.headerName || isReservedUpstreamHeader(saved.headerName))) ||
     (saved.credentialType !== 'header' && saved.headerName !== null) ||
-    (saved.credentialType === 'none') !== (encryptedCredential === null) ||
+    (!oauth && (saved.credentialType === 'none') !== (encryptedCredential === null)) ||
+    oauth !== !!oauthBinding ||
+    (oauth &&
+      (!setup ||
+        setup.issuer !== oauthBinding?.issuer ||
+        setup.appId !== oauthBinding?.appId ||
+        (resource ?? '') !== oauthBinding?.resource ||
+        (!encryptedCredential && saved.credentialStatus === 'ready'))) ||
+    (saved.oauthRefreshPending && (!oauth || !encryptedCredential)) ||
     (saved.credentialType === 'none' &&
       (saved.workspaceCredentialPaused || saved.credentialStatus !== 'ready')) ||
     (!!workspace.organizationId && encryptedCredential !== null) !== (provenance !== null)
@@ -342,7 +376,7 @@ async function validateConnection(
     const member = members.get(provenance.memberId)
     if (
       !source ||
-      provenance.provider.issuer !== saved.endpoint ||
+      provenance.provider.issuer !== (oauthBinding?.issuer ?? saved.endpoint) ||
       !users.has(provenance.userId) ||
       (member &&
         (member.userId !== provenance.userId ||
@@ -352,10 +386,31 @@ async function validateConnection(
       throw restoreFailure()
     }
   }
-  if (encryptedCredential) {
+  const grant =
+    oauth && encryptedCredential
+      ? grantSchema.parse(
+          oauthSecrets.decrypt('grant', postgresGrantBinding(saved), encryptedCredential),
+        )
+      : undefined
+  if (setup) {
+    assertWorkspaceOAuthNetwork(saved.workspaceId, setup)
+  }
+  if (grant) {
+    assertPostgresOAuthGrant(saved, grant)
+  }
+  if (encryptedCredential && !oauth) {
     restoreJson(Buffer.from(encryptedCredential))
     const secret = await secrets.decrypt(saved, encryptedCredential)
     connectionCredentialSchema.parse({ ...settings.credential, secret })
+  }
+  if (saved.openapiDocument !== null) {
+    await prepareOpenapi(
+      saved.openapiDocument,
+      settings,
+      saved.targetRevision,
+      signal,
+      setup ? postgresOAuthProfile(setup, grant) : undefined,
+    )
   }
 }
 
@@ -382,7 +437,8 @@ export async function validatePostgresSnapshot(
       !report.collaborative ||
       report.groups.length ||
       report.catalog.state !== 'unconfigured' ||
-      report.connections.some((item) => item.category !== 'static-binding-and-test') ||
+      (!hasPostgresProviderOAuth(migrationCount) &&
+        report.connections.some((item) => item.category === 'oauth-fresh-consent')) ||
       report.collaborative.workspaces.some((item) => item.bots.length))
   ) {
     throw restoreFailure('BACKUP_INCOMPATIBLE')
@@ -392,9 +448,24 @@ export async function validatePostgresSnapshot(
   const connections = indexBy(snapshot.connection, (row) => row.id)
   const tools = indexBy(snapshot.connection_tool, (row) => row.id)
   const secrets = connectionSecretStore(key, installationId)
+  const oauthSecrets = upstreamOAuthSecretStore(key, installationId)
   for (const saved of connections.values()) {
     signal.throwIfAborted()
-    await validateConnection(saved, workspaces.get(saved.workspaceId), members, users, secrets)
+    if (
+      (saved.adapter === 'openapi' && !hasPostgresOpenapiSchema(migrationCount)) ||
+      (saved.credentialType === 'oauth' && !hasPostgresProviderOAuth(migrationCount))
+    ) {
+      throw restoreFailure('BACKUP_INCOMPATIBLE')
+    }
+    await validateConnection(
+      saved,
+      workspaces.get(saved.workspaceId),
+      members,
+      users,
+      secrets,
+      oauthSecrets,
+      signal,
+    )
   }
 
   const names = new Set<string>()

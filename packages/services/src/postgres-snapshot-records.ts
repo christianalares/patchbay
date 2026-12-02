@@ -1,4 +1,5 @@
 import {
+  bundledOAuthBindingSchema,
   catalogDigestSchema,
   connectionSettingsSchema,
   restoredGrantSelectionsSchema,
@@ -201,10 +202,13 @@ export const postgresSnapshotRecords = {
     z.strictObject({
       id: z.uuid(),
       workspaceId: z.uuid(),
-      adapter: z.literal('remote-mcp'),
+      adapter: z.enum(['remote-mcp', 'openapi']),
       securityScheme: connectionSettingsSchema.shape.securityScheme.removeDefault(),
       securitySelections: connectionSettingsSchema.shape.securitySelections.removeDefault(),
-      openapiDocument: z.null(),
+      openapiDocument: z
+        .string()
+        .max(4 * 1024 * 1024)
+        .nullable(),
       name: z.string().min(1).max(100),
       shortcutName: z.string().min(1).max(64),
       providerName: z.string().min(1).max(120),
@@ -212,16 +216,16 @@ export const postgresSnapshotRecords = {
       network: z.literal('public'),
       allowPlaintextCredentials: z.literal(false),
       protocolVersion: z.string().max(32),
-      credentialType: z.enum(['none', 'bearer', 'header']),
+      credentialType: z.enum(['none', 'bearer', 'header', 'oauth']),
       credentialStatus: z.enum(['ready', 'reauth-required']),
       headerName: z.string().max(64).nullable(),
-      encryptedCredential: z.string().max(32768).nullable(),
+      encryptedCredential: z.string().max(131072).nullable(),
       workspaceCredentialProvenance: restoredCredentialProvenanceSchema.nullable(),
       workspaceCredentialPaused: z.boolean(),
       credentialGeneration: revision,
       credentialRevision: revision,
-      oauthRefreshPending: z.literal(false),
-      oauthBinding: z.null(),
+      oauthRefreshPending: z.boolean(),
+      oauthBinding: bundledOAuthBindingSchema.nullable(),
       revision,
       targetRevision: revision,
       sourceIdentity: z.null(),

@@ -12,6 +12,7 @@ import {
   verifyPublicationIdentity,
   writePublication,
 } from './installation-publication.js'
+import { upstreamOAuthCallback } from './oauth-guidance.js'
 import { openPostgresDatabase } from './postgres-database.js'
 import {
   applyPostgresMigrations,
@@ -106,6 +107,22 @@ async function importPostgresSnapshot(
     if (name === 'installation' && records[0]) {
       records[0] = { ...records[0], authority_epoch: epoch, recovery_origin: origin }
     }
+    if (name === 'connection') {
+      resetCounts.upstream_oauth = 0
+      for (const [index, record] of records.entries()) {
+        if (record.credential_type === 'oauth') {
+          resetCounts.upstream_oauth++
+          records[index] = {
+            ...record,
+            encrypted_credential: null,
+            oauth_refresh_pending: false,
+            workspace_credential_provenance: null,
+            workspace_credential_paused: false,
+            credential_status: 'reauth-required',
+          }
+        }
+      }
+    }
     if (name === 'user_client_authorization') {
       resetCounts[name] = 0
       for (const [index, record] of records.entries()) {
@@ -164,19 +181,29 @@ async function buildReport(
     groups: [],
     connections: snapshot.connection.map(({ row: saved }) => {
       const provenance = saved.workspaceCredentialProvenance
+      const binding = saved.oauthBinding
       return {
         id: saved.id,
         name: saved.name,
-        category: 'static-binding-and-test',
+        category: binding ? 'oauth-fresh-consent' : 'static-binding-and-test',
         state: 'review-required',
         endpoint: saved.endpoint,
         network: saved.network,
         account: 'unverified',
-        resource: saved.endpoint,
-        issuer: null,
-        appId: null,
-        oldCallback: null,
-        newCallback: null,
+        resource: binding?.resource || saved.endpoint,
+        issuer: binding?.issuer ?? null,
+        appId: binding?.appId ?? null,
+        oldCallback: binding
+          ? upstreamOAuthCallback(
+              manifest.canonicalOrigin,
+              binding.issuer,
+              binding.appId,
+              saved.workspaceId,
+            )
+          : null,
+        newCallback: binding
+          ? upstreamOAuthCallback(origin, binding.issuer, binding.appId, saved.workspaceId)
+          : null,
         oauthSetup: null,
         coupling:
           'Shared provider accounts may couple grants. Review and repair each Connection independently.',

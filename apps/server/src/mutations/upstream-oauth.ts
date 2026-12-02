@@ -1,4 +1,5 @@
 import {
+  type bundledOAuthStartSchema,
   upstreamOAuthCancelReceiptSchema,
   type upstreamOAuthCancelSchema,
   upstreamOAuthConfirmReceiptSchema,
@@ -66,6 +67,16 @@ export function guidance(scope?: ConnectionWorkspace) {
     gcTime: 0,
     mutationFn: ({ id, ...input }: typeof upstreamOAuthGuidanceInputSchema._input) => {
       return upstreamOAuthRequest(id, '/guidance', upstreamOAuthGuidanceReceiptSchema, input, scope)
+    },
+  })
+}
+
+export function startBundled(scope?: ConnectionWorkspace) {
+  return mutationOptions({
+    meta: workspaceConnectionMeta(scope),
+    gcTime: 0,
+    mutationFn: ({ id, ...input }: typeof bundledOAuthStartSchema._input) => {
+      return upstreamOAuthRequest(id, '/start', upstreamOAuthStartReceiptSchema, input, scope)
     },
   })
 }

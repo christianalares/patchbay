@@ -1,4 +1,6 @@
 import {
+  bundledOAuthCreateSchema,
+  bundledOpenapiCreateSchema,
   catalogCreateSchema,
   catalogCreateWriteSchema,
   catalogForkSchema,
@@ -9,6 +11,7 @@ import {
   catalogUpdateCancelSchema,
   catalogUpdatePreviewSchema,
 } from '@patchbay/contracts'
+import { OperationError } from '@patchbay/utils'
 import { createServerFn } from '@tanstack/react-start'
 import { getRequest } from '@tanstack/react-start/server'
 import { connectionWorkspaceSchema } from '../lib/connection-workspace'
@@ -87,6 +90,32 @@ export const create = createServerFn({ method: 'POST' })
       const authority = await connectionAuthority(context, scope, true)
 
       return context.requireSqlite().installation.catalog.create(authority, input)
+    })
+  })
+export const createBundledOpenapi = createServerFn({ method: 'POST' })
+  .validator(scopedInput(bundledOpenapiCreateSchema))
+  .handler(({ context, data: { scope, input } }) => {
+    return result(async () => {
+      if (!context.workspaceServices) {
+        throw new OperationError('WORKSPACE_UNAVAILABLE', 'Workspace not found.')
+      }
+
+      const { identity, connections } = context.workspaceServices
+      const authority = await workspaceConnectionAuthority(context, identity, scope, true)
+      return connections.createBundledOpenapi(authority, input)
+    })
+  })
+export const createBundledOAuth = createServerFn({ method: 'POST' })
+  .validator(scopedInput(bundledOAuthCreateSchema))
+  .handler(({ context, data: { scope, input } }) => {
+    return result(async () => {
+      if (!context.workspaceServices) {
+        throw new OperationError('WORKSPACE_UNAVAILABLE', 'Workspace not found.')
+      }
+
+      const { identity, connections } = context.workspaceServices
+      const authority = await workspaceConnectionAuthority(context, identity, scope, true)
+      return connections.createBundledOAuth(authority, input)
     })
   })
 export const fork = createServerFn({ method: 'POST' })

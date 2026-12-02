@@ -16,9 +16,11 @@ import {
   type ConsumerToolAuthority,
   definitionSchema,
   invalidToolInput,
+  openapiResponsesSchema,
   toolDefinitionChanged,
   toolUnavailable,
 } from './consumer-tools.js'
+import { invokeOpenapiTool } from './openapi-invocation.js'
 import {
   assertConnectionReady,
   assertSupportedConnection,
@@ -39,6 +41,7 @@ import {
   consumerAttempt,
   workspace,
 } from './postgres-schema.js'
+import type { PostgresUpstreamCredentials } from './postgres-upstream-credentials.js'
 import type { PostgresUserClients } from './postgres-user-clients.js'
 import { discoverRemoteTools } from './remote-mcp.js'
 import {
@@ -49,7 +52,7 @@ import {
 } from './tool-execution.js'
 import { invokeRemoteTool } from './tool-invocation.js'
 import { effectiveClassification, effectiveToolPolicy } from './tool-policy.js'
-import { validateToolValue } from './tool-preparation.js'
+import { prepareOpenapi, validateToolValue } from './tool-preparation.js'
 import { toolSearchPage } from './tool-search-page.js'
 import { createWorkspaceActivity } from './workspace-activity.js'
 
@@ -63,6 +66,7 @@ export function createPostgresConsumerTools(
   installationId: string,
   clients: PostgresUserClients,
   work: BackupFence,
+  oauthCredentials: PostgresUpstreamCredentials,
 ) {
   const recentActivity = createWorkspaceActivity()
   const { coordinator } = clients
@@ -242,11 +246,17 @@ export function createPostgresConsumerTools(
     signal: AbortSignal,
     toolId?: string,
   ) {
-    const { saved } = await coordinator.run(() => read(context, id, toolId, false))
+    const readCredential = async () => (await read(context, id, toolId, false)).saved
+    const initial = await coordinator.run(readCredential)
+    const oauth =
+      initial.credentialType === 'oauth'
+        ? await oauthCredentials.acquire(readCredential, signal)
+        : undefined
+    const saved = oauth?.saved ?? initial
     const settings = connectionSettings(saved)
-    const secret = saved.encryptedCredential
-      ? await secrets.decrypt(saved, saved.encryptedCredential)
-      : null
+    const secret =
+      oauth?.secret ??
+      (saved.encryptedCredential ? await secrets.decrypt(saved, saved.encryptedCredential) : null)
     const discoverySignal = AbortSignal.any([signal, AbortSignal.timeout(10_000)])
     const check = async () => {
       const current = await read(context, id, toolId, false)
@@ -256,8 +266,18 @@ export function createPostgresConsumerTools(
       assertAuthorizationTime(context, current.authorizationExpiry)
       discoverySignal.throwIfAborted()
     }
-    const [error, tools] = await tryCatch(() =>
-      discoverRemoteTools(
+    const [error, tools] = await tryCatch(() => {
+      if (saved.adapter === 'openapi' && saved.openapiDocument !== null) {
+        return prepareOpenapi(
+          saved.openapiDocument,
+          settings,
+          saved.targetRevision,
+          discoverySignal,
+          oauth?.profile,
+        )
+      }
+
+      return discoverRemoteTools(
         settings,
         secret,
         saved.targetRevision,
@@ -265,8 +285,8 @@ export function createPostgresConsumerTools(
         () => discoverySignal.throwIfAborted(),
         undefined,
         (start) => dispatch(check, start),
-      ),
-    )
+      )
+    })
     if (error) {
       await persistRejection(error, saved)
       throw error
@@ -467,6 +487,9 @@ export function createPostgresConsumerTools(
             ...(definition.outputSchema === undefined
               ? {}
               : { outputSchema: definition.outputSchema }),
+            ...(saved.adapter === 'openapi' && {
+              responseSchemas: openapiResponsesSchema.parse(definition.openapi).responses,
+            }),
             classification: effectiveClassification(tool, 'workspace-review'),
             untrusted: true,
           }
@@ -494,7 +517,8 @@ export function createPostgresConsumerTools(
             throw toolDefinitionChanged()
           }
           const definition = definitionSchema.parse(JSON.parse(tool.definition ?? 'null'))
-          await validateToolValue(definition, args.arguments, false, live.signal, 'remote-mcp')
+          const adapter = saved.adapter === 'openapi' ? 'openapi' : 'remote-mcp'
+          await validateToolValue(definition, args.arguments, false, live.signal, adapter)
 
           const [actorName] = await storage.run((db) =>
             db
@@ -524,8 +548,9 @@ export function createPostgresConsumerTools(
             work.assertAdmission()
             live.assertCurrent()
           }
+          const invoke = adapter === 'openapi' ? invokeOpenapiTool : invokeRemoteTool
           const [error, value] = await tryCatch(() =>
-            invokeRemoteTool(
+            invoke(
               prepared.settings,
               prepared.secret,
               definition,

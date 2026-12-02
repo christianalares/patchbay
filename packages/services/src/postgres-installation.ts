@@ -31,6 +31,8 @@ import {
 } from './postgres-migrations.js'
 import { createPostgresOperatorSetup } from './postgres-operator-setup.js'
 import { collaborativeMode, installation } from './postgres-schema.js'
+import { createPostgresUpstreamCredentials } from './postgres-upstream-credentials.js'
+import { createPostgresUpstreamOAuth } from './postgres-upstream-oauth.js'
 import { createPostgresUserClients } from './postgres-user-clients.js'
 import { prepareStorage } from './storage.js'
 
@@ -81,14 +83,34 @@ export async function openPostgresInstallation(
       coordinator,
       work,
     )
+    const oauth = createPostgresUpstreamCredentials(
+      database,
+      coordinator,
+      key,
+      status.installationId,
+    )
+    const upstreamOAuth = createPostgresUpstreamOAuth(
+      database,
+      coordinator,
+      oauth,
+      key,
+      status.installationId,
+    )
     const tools = createPostgresConsumerTools(
       database,
       key,
       status.installationId,
       userClients,
       work,
+      oauth,
     )
-    const connections = createPostgresConnections(database, key, status.installationId, coordinator)
+    const connections = createPostgresConnections(
+      database,
+      key,
+      status.installationId,
+      coordinator,
+      oauth,
+    )
     const memberConnectionGrants = createPostgresMemberGrants(database, coordinator)
     opened = true
 
@@ -97,6 +119,7 @@ export async function openPostgresInstallation(
       work,
       tools,
       connections,
+      upstreamOAuth,
       memberConnectionGrants,
       userClients,
       ownershipLost: database.ownershipLost,

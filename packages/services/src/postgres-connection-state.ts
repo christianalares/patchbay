@@ -70,11 +70,12 @@ export async function connectionPaused(db: NodePgDatabase, saved: SavedConnectio
 
 export function assertSupportedConnection(saved: SavedConnection) {
   if (
-    saved.adapter !== 'remote-mcp' ||
-    !['none', 'bearer', 'header'].includes(saved.credentialType) ||
+    (saved.adapter !== 'remote-mcp' && saved.adapter !== 'openapi') ||
+    (saved.adapter === 'openapi') !== (saved.openapiDocument !== null) ||
+    !['none', 'bearer', 'header', 'oauth'].includes(saved.credentialType) ||
     saved.credentialScopes.length ||
-    saved.oauthBinding ||
-    saved.oauthRefreshPending
+    (saved.credentialType === 'oauth') !== (saved.oauthBinding !== null) ||
+    (saved.oauthRefreshPending && saved.credentialType !== 'oauth')
   ) {
     throw storageCapabilityUnavailable()
   }

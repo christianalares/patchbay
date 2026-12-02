@@ -20,6 +20,7 @@ import {
 import { createHumanMcpListener } from './human-mcp-listener.js'
 import { reportReady, runListeners } from './listeners.js'
 import { assertCanonicalHost, assertRequestHost } from './request-host.js'
+import { createPostgresUpstreamOAuthAdapter } from './upstream-oauth-adapter.js'
 import { createWorkspaceConnectionAdapter } from './workspace-connection-adapter.js'
 
 export async function startPostgres(
@@ -122,6 +123,7 @@ export async function startPostgres(
     if (identity) {
       app.route('/', createCollaborativeAdapter(identity, config.origin))
       app.route('/', createWorkspaceConnectionAdapter(installation, identity, config.origin))
+      app.route('/', createPostgresUpstreamOAuthAdapter(installation, identity, config.origin))
     }
     app.route('/', publicDashboard(installationStatus, isReady))
     app.all('*', (c) => {

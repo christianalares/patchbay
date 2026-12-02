@@ -89,6 +89,26 @@ export const upstreamOAuthConfirmSchema = upstreamOAuthStartSchema
     attemptId: z.uuid(),
     confirmUnverifiedAccount: z.literal(true),
   })
+export const bundledOAuthStartSchema = upstreamOAuthStartSchema
+  .omit({ appRegistrationRevision: true })
+  .extend({ clientId: text.optional(), clientSecret: text.optional() })
+export const bundledOAuthBindingSchema = z.strictObject({
+  issuer: z.url().max(2048),
+  appId: z.string().min(1).max(128),
+  resource: z.string().max(2048),
+  setup: upstreamOAuthSetupSchema.omit({ clientId: true, clientSecret: true }),
+})
+export type BundledOAuthBinding = z.infer<typeof bundledOAuthBindingSchema>
+export const bundledOAuthStatusSchema = z.strictObject({
+  revision: z.int().positive(),
+  connected: z.boolean(),
+  hasGrant: z.boolean(),
+  needsApp: z.boolean(),
+  preregistered: z.boolean(),
+  clientSecretRequired: z.boolean(),
+  callback: z.url(),
+  scopes: z.array(z.string()).nullable(),
+})
 export const upstreamOAuthCancelSchema = z.strictObject({
   id: z.uuid(),
   attemptId: z.uuid(),

@@ -3,6 +3,8 @@ import { createFileRoute, Link } from '@tanstack/react-router'
 import { ConnectionAppSetup } from '../../../../../../../components/connections/connection-app-setup'
 import { ConnectionEditor } from '../../../../../../../components/connections/connection-editor'
 import { connectionAppSearch } from '../../../../../../../components/connections/connection-workspace'
+import { WorkspaceOAuthSetup } from '../../../../../../../components/connections/workspace-oauth-setup'
+import { WorkspaceOpenapiSetup } from '../../../../../../../components/connections/workspace-openapi-setup'
 import { PageMain } from '../../../../../../../components/page'
 import { workspaceAccessDenied } from '../../../../../../../lib/connection-workspace'
 import { queryOptions } from '../../../../../../../queries'
@@ -40,7 +42,8 @@ function StaticApp() {
   if (library.isPending) {
     return <p role="status">Loading app…</p>
   }
-  if (!app?.preset) {
+  const preset = search.method === 'token' ? app?.tokenPreset : app?.preset
+  if (!app || !preset) {
     return <p role="alert">This app is unavailable on this installation.</p>
   }
   return (
@@ -53,12 +56,31 @@ function StaticApp() {
         ← Choose an app
       </Link>
       {library.error && <p role="alert">{library.error.message} Your draft is retained.</p>}
-      <ConnectionEditor
-        key={app.providerId}
-        simple
-        connection={undefined}
-        preset={{ ...app.preset, name: app.name }}
-      />
+      {preset.kind === 'oauth' ? (
+        <WorkspaceOAuthSetup
+          key={app.providerId}
+          name={app.name}
+          providerId={app.providerId}
+          setupId={app.setupId}
+          prerequisite={preset.prerequisite}
+          tokenSetup={app.tokenPreset ? { ...search, method: 'token' } : undefined}
+        />
+      ) : preset.kind === 'openapi' ? (
+        <WorkspaceOpenapiSetup
+          key={app.providerId}
+          name={app.name}
+          providerId={app.providerId}
+          setupId={app.setupId}
+          prerequisite={preset.prerequisite}
+        />
+      ) : (
+        <ConnectionEditor
+          key={app.providerId}
+          simple
+          connection={undefined}
+          preset={{ ...preset, name: app.name }}
+        />
+      )}
     </PageMain>
   )
 }

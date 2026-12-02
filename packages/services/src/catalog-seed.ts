@@ -1,3 +1,4 @@
+import { catalogOAuthPublicSetup, type ProviderDefinition } from '@patchbay/contracts'
 import { calendarDefinition } from './provider-definitions/calendar.js'
 import { gmailDefinition } from './provider-definitions/gmail.js'
 import { nativeMcpDefinitions } from './provider-definitions/native-mcp.js'
@@ -22,22 +23,58 @@ export const catalogSeed = {
   ],
 }
 
-// PostgreSQL can create static HTTPS MCP Connections from these release recipes.
+export function bundledWorkspaceOpenapi(providerId: string, setupId: string) {
+  const provider = [triggerDefinition, vercelDefinition].find(
+    (item) => item.providerId === providerId,
+  )
+  const setup = provider?.setups.find((item) => item.id === setupId)
+  return provider && setup ? { name: provider.name, setup } : null
+}
+
+export function bundledWorkspaceOAuth(providerId: string, setupId: string) {
+  const provider = catalogSeed.definitions.find((item) => item.providerId === providerId)
+  const setup = provider?.setups.find((item) => item.id === setupId)
+  if (!provider || !setup || setup.authentication.type !== 'oauth-code') {
+    return null
+  }
+
+  const oauth = catalogOAuthPublicSetup(setup)
+  return oauth ? { name: provider.name, setup, oauth } : null
+}
+
+function workspacePreset(providerId: string, setup: ProviderDefinition['setups'][number]) {
+  const prerequisite = setup.guidance.prerequisites.map((step) => step.text).join(' ')
+  if (setup.authentication.type === 'oauth-code') {
+    return { kind: 'oauth' as const, prerequisite }
+  }
+
+  if (
+    setup.profile === 'mcp-http-v1' &&
+    'url' in setup.target &&
+    (setup.authentication.type === 'none' || setup.authentication.type === 'bearer')
+  ) {
+    return {
+      kind: 'mcp' as const,
+      endpoint: setup.target.url,
+      protocolVersion: setup.target.protocolVersion,
+      credentialType: setup.authentication.type,
+      prerequisite,
+    }
+  }
+  if (bundledWorkspaceOpenapi(providerId, setup.id)) {
+    return { kind: 'openapi' as const, prerequisite }
+  }
+
+  return null
+}
+
 export function bundledWorkspaceApps() {
   return catalogSeed.definitions.map(({ providerId, name, summary, setups }) => {
-    const setup = setups[0]
-    const preset =
-      setup &&
-      setup.profile === 'mcp-http-v1' &&
-      'url' in setup.target &&
-      (setup.authentication.type === 'none' || setup.authentication.type === 'bearer')
-        ? {
-            endpoint: setup.target.url,
-            protocolVersion: setup.target.protocolVersion,
-            credentialType: setup.authentication.type,
-            prerequisite: setup.guidance.prerequisites.map((step) => step.text).join(' '),
-          }
-        : null
+    const options = setups.map((setup) => ({ setup, preset: workspacePreset(providerId, setup) }))
+    const selected = options.find(({ preset }) => preset !== null) ?? options[0]
+    const setup = selected?.setup
+    const preset = selected?.preset ?? null
+    const tokenPreset = options.find(({ preset }) => preset?.kind === 'mcp')?.preset
     return {
       origin: 'bundled',
       providerId,
@@ -49,6 +86,7 @@ export function bundledWorkspaceApps() {
       authentication: setup?.authentication.type,
       multipleSetups: false,
       preset,
+      tokenPreset: tokenPreset?.kind === 'mcp' ? tokenPreset : null,
     }
   })
 }

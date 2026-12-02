@@ -1,0 +1,1 @@
+ALTER TABLE "connection" ADD CONSTRAINT "connection_openapi_document_matches_adapter" CHECK (("connection"."adapter" = 'openapi') = ("connection"."openapi_document" is not null));

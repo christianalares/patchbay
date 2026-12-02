@@ -42,8 +42,8 @@ export async function postgresConnectionRepair(db: NodePgDatabase, id: string) {
 export async function setPostgresConnectionRepair(
   db: NodePgDatabase,
   id: string,
-  from: 'review-required' | 'test-required',
-  to: 'test-required' | 'repaired',
+  from: 'review-required' | 'test-required' | 'consent-required',
+  to: 'test-required' | 'consent-required' | 'repaired',
 ) {
   const { rowCount } = await db.execute(sql`
     UPDATE ${restoreState}

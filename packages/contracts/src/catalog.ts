@@ -152,6 +152,14 @@ export const catalogCreateSchema = catalogSelectionSchema.extend({
 export const catalogCreateWriteSchema = catalogCreateSchema.extend({
   confirmation: catalogDigestSchema,
 })
+export const bundledOpenapiCreateSchema = catalogCreateSchema
+  .pick({ providerId: true, setupId: true, name: true, secret: true, teamControl: true })
+  .required({ secret: true })
+export const bundledOAuthCreateSchema = bundledOpenapiCreateSchema.pick({
+  providerId: true,
+  setupId: true,
+  name: true,
+})
 export const catalogForkSchema = catalogSelectionSchema
 export const catalogGuidanceSchema = z.union([
   z.strictObject({ id: z.uuid() }),

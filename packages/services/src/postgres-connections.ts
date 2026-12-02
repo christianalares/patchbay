@@ -1,4 +1,7 @@
 import {
+  bundledOAuthBindingSchema,
+  bundledOAuthCreateSchema,
+  bundledOpenapiCreateSchema,
   connectionEditSchema,
   connectionIdSchema,
   connectionSettingsSchema,
@@ -8,6 +11,7 @@ import {
 import { isOperationError, OperationError, tryCatch } from '@patchbay/utils'
 import { and, eq, isNotNull, ne } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
+import { bundledWorkspaceOAuth, bundledWorkspaceOpenapi } from './catalog-seed.js'
 import { canonical, digest } from './catalog-validation.js'
 import { connectionSecretStore } from './connection-secret.js'
 import {
@@ -40,6 +44,10 @@ import {
   setPostgresConnectionRepair,
 } from './postgres-recovery-state.js'
 import { connection, workspace } from './postgres-schema.js'
+import {
+  type PostgresUpstreamCredentials,
+  postgresOAuthProfile,
+} from './postgres-upstream-credentials.js'
 import { discoverRemoteTools } from './remote-mcp.js'
 import { restoreReviewRequired, workspaceConnectionReviewBinding } from './restore-repairs.js'
 import {
@@ -48,6 +56,8 @@ import {
 } from './shared-connection-credentials.js'
 import { storageCapabilityUnavailable } from './storage-configuration.js'
 import { observedTool } from './tool-policy.js'
+import { prepareOpenapi } from './tool-preparation.js'
+import { mcpOAuthResource } from './upstream-oauth-profile.js'
 
 type Saved = typeof connection.$inferSelect
 
@@ -56,6 +66,7 @@ export function createPostgresConnections(
   key: Buffer,
   installationId: string,
   coordinator: ReturnType<typeof createConsumerCoordinator>,
+  oauthCredentials: PostgresUpstreamCredentials,
 ) {
   const secrets = connectionSecretStore(key, installationId)
   const stopped = new AbortController()
@@ -74,6 +85,7 @@ export function createPostgresConnections(
     input: unknown,
     existing?: Saved,
     restoringCredential = false,
+    bundled?: { document?: string | undefined; oauth?: Saved['oauthBinding'] },
   ) {
     if (existing) {
       assertSupportedConnection(existing)
@@ -83,15 +95,30 @@ export function createPostgresConnections(
     if (!parsed.success) {
       throw inputInvalid()
     }
-    const { adapter, credential } = parsed.data
-    if (adapter !== 'remote-mcp' || !['none', 'bearer', 'header'].includes(credential.type)) {
+    const { adapter, credential, endpoint, securityScheme, securitySelections, protocolVersion } =
+      parsed.data
+    const oauth = credential.type === 'oauth'
+    if (
+      (!['none', 'bearer', 'header'].includes(credential.type) && !oauth) ||
+      (oauth && !bundled?.oauth && existing?.credentialType !== 'oauth') ||
+      (adapter !== 'remote-mcp' && adapter !== 'openapi') ||
+      (adapter === 'openapi' && !bundled?.document && existing?.adapter !== 'openapi') ||
+      (existing &&
+        (existing.adapter === 'openapi' || existing.credentialType === 'oauth') &&
+        (adapter !== existing.adapter ||
+          endpoint !== existing.endpoint ||
+          protocolVersion !== existing.protocolVersion ||
+          securityScheme !== existing.securityScheme ||
+          canonical(securitySelections) !== canonical(existing.securitySelections) ||
+          credential.type !== existing.credentialType))
+    ) {
       throw storageCapabilityUnavailable()
     }
     const paused = existing && (await connectionPaused(db, existing))
     const replacingCredential =
       (credential.type === 'bearer' || credential.type === 'header') &&
       credential.secret !== undefined
-    if (paused && !(restoringCredential && replacingCredential)) {
+    if (paused && !oauth && !(restoringCredential && replacingCredential)) {
       throw workspaceConnectionPaused()
     }
 
@@ -159,8 +186,13 @@ export function createPostgresConnections(
     if (credential.type === 'none') {
       saved.workspaceCredentialPaused = false
     }
-
-    return { saved, targetChanged }
+    if (bundled?.document !== undefined) {
+      saved.openapiDocument = bundled.document
+    }
+    return {
+      saved: { ...saved, oauthBinding: bundled?.oauth ?? existing?.oauthBinding ?? null },
+      targetChanged,
+    }
   }
 
   function assertRevision(saved: Saved, revision: number) {
@@ -215,6 +247,10 @@ export function createPostgresConnections(
         saved.credentialType,
         saved.headerName,
         saved.credentialGeneration,
+        saved.oauthBinding,
+        ...(saved.adapter === 'openapi'
+          ? [saved.adapter, saved.securityScheme, saved.securitySelections, saved.openapiDocument]
+          : []),
       ]),
     )
 
@@ -250,7 +286,7 @@ export function createPostgresConnections(
             db,
             id,
             'review-required',
-            'test-required',
+            review.category === 'oauth-fresh-consent' ? 'consent-required' : 'test-required',
           )
           if (!updated) {
             throw restoreReviewRequired()
@@ -310,6 +346,100 @@ export function createPostgresConnections(
           await authority.assertWorkspace('manage')
           const { saved } = await configure(db, authority, input)
           await db.insert(connection).values(saved)
+
+          return summary(db, saved)
+        }),
+      )
+    },
+    async createBundledOAuth(authority: PostgresWorkspaceAuthority, input: unknown) {
+      await authority.assertWorkspace('manage')
+      const { providerId, setupId, name } = bundledOAuthCreateSchema.parse(input)
+      const bundled = bundledWorkspaceOAuth(providerId, setupId)
+      if (!bundled) {
+        throw storageCapabilityUnavailable()
+      }
+
+      const { setup, oauth } = bundled
+      const target = setup.target
+      const remote = 'url' in target
+      const settings = connectionSettingsSchema.parse({
+        adapter: remote ? 'remote-mcp' : 'openapi',
+        endpoint: remote ? target.url : target.baseUrl,
+        protocolVersion: remote ? target.protocolVersion : '2025-11-25',
+        ...(!remote && {
+          securityScheme: target.securityScheme,
+          securitySelections: target.securitySelections,
+        }),
+        name,
+        providerName: bundled.name,
+        network: 'public',
+        allowPlaintextCredentials: false,
+        credential: { type: 'oauth' },
+      })
+      const document = remote ? undefined : JSON.stringify(target.document)
+      const binding = bundledOAuthBindingSchema.parse({
+        issuer: oauth.issuer,
+        appId: oauth.appId,
+        resource:
+          (remote ? mcpOAuthResource(settings.endpoint, oauth.resource) : oauth.resource) ?? '',
+        setup: oauth,
+      })
+      const signal = AbortSignal.any([stopped.signal, AbortSignal.timeout(10_000)])
+      if (document) {
+        await prepareOpenapi(document, settings, 1, signal, postgresOAuthProfile(binding.setup))
+      }
+
+      return coordinator.run(() =>
+        storage.transaction(async (db) => {
+          await authority.assertWorkspace('manage')
+          signal.throwIfAborted()
+          const { saved } = await configure(db, authority, settings, undefined, false, {
+            document,
+            oauth: binding,
+          })
+          await db.insert(connection).values(saved)
+
+          return summary(db, saved)
+        }),
+      )
+    },
+    async createBundledOpenapi(authority: PostgresWorkspaceAuthority, input: unknown) {
+      await authority.assertWorkspace('manage')
+      const parsed = bundledOpenapiCreateSchema.safeParse(input)
+      if (!parsed.success) {
+        throw inputInvalid()
+      }
+
+      const { providerId, setupId, name, secret, teamControl } = parsed.data
+      const bundled = bundledWorkspaceOpenapi(providerId, setupId)
+      if (!bundled) {
+        throw storageCapabilityUnavailable()
+      }
+
+      const { target } = bundled.setup
+      const settings = connectionSettingsSchema.parse({
+        adapter: 'openapi',
+        name,
+        providerName: bundled.name,
+        endpoint: target.baseUrl,
+        securityScheme: target.securityScheme,
+        securitySelections: target.securitySelections,
+        network: 'public',
+        allowPlaintextCredentials: false,
+        protocolVersion: '2025-11-25',
+        credential: { type: 'bearer', secret, ...(teamControl && { teamControl }) },
+      })
+      const document = JSON.stringify(target.document)
+      const signal = AbortSignal.any([stopped.signal, AbortSignal.timeout(10_000)])
+      const tools = await prepareOpenapi(document, settings, 1, signal)
+
+      return coordinator.run(() =>
+        storage.transaction(async (db) => {
+          signal.throwIfAborted()
+          await authority.assertWorkspace('manage')
+          const { saved } = await configure(db, authority, settings, undefined, false, { document })
+          await db.insert(connection).values(saved)
+          await installObservation(db, saved.id, tools)
 
           return summary(db, saved)
         }),
@@ -392,11 +522,18 @@ export function createPostgresConnections(
             return saved
           })
         }
-        const saved = await coordinator.run(read)
+        const initial = await coordinator.run(read)
+        const oauth =
+          initial.credentialType === 'oauth'
+            ? await oauthCredentials.acquire(read, signal)
+            : undefined
+        const saved = oauth?.saved ?? initial
         const settings = connectionSettings(saved)
-        const secret = saved.encryptedCredential
-          ? await secrets.decrypt(saved, saved.encryptedCredential)
-          : null
+        const secret =
+          oauth?.secret ??
+          (saved.encryptedCredential
+            ? await secrets.decrypt(saved, saved.encryptedCredential)
+            : null)
         const check = async () => {
           const current = await read()
 
@@ -409,8 +546,18 @@ export function createPostgresConnections(
           storage.ownershipLost.throwIfAborted()
           signal.throwIfAborted()
         }
-        const [error, tools] = await tryCatch(() =>
-          discoverRemoteTools(
+        const [error, tools] = await tryCatch(() => {
+          if (saved.adapter === 'openapi' && saved.openapiDocument !== null) {
+            return prepareOpenapi(
+              saved.openapiDocument,
+              settings,
+              saved.targetRevision,
+              signal,
+              oauth?.profile,
+            )
+          }
+
+          return discoverRemoteTools(
             settings,
             secret,
             saved.targetRevision,
@@ -418,8 +565,8 @@ export function createPostgresConnections(
             () => signal.throwIfAborted(),
             undefined,
             (start) => dispatchUnderConsumerAuthority(coordinator, check, start),
-          ),
-        )
+          )
+        })
         if (error) {
           if (isOperationError(error) && error.code === 'CONNECTION_REAUTH_REQUIRED') {
             await coordinator.run(() => storage.run((db) => rejectCredential(db, saved)))
