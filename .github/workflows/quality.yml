@@ -18,7 +18,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup-workspace
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+        with:
+          node-version-file: .node-version
+          cache: true
+          require-lockfile: true
       - name: Check formatting, lint, and types
         run: pnpm quality
 
@@ -31,10 +35,14 @@ jobs:
       fail-fast: false
       matrix:
         suite:
-          - name: PostgreSQL migrations and identity
-            test: test collaborative-identity.spec.ts --grep PostgreSQL --fully-parallel
-          - name: PostgreSQL MCP and recovery
-            test: test postgres-mcp.spec.ts postgres-restore.spec.ts postgres-restore-faults.spec.ts --grep PostgreSQL
+          - name: PostgreSQL migrations and identity (1/2)
+            test: test:focused collaborative-identity.spec.ts --grep PostgreSQL --fully-parallel --shard 1/2
+          - name: PostgreSQL migrations and identity (2/2)
+            test: test:focused collaborative-identity.spec.ts --grep PostgreSQL --fully-parallel --shard 2/2
+          - name: PostgreSQL MCP and recovery faults
+            test: test:focused postgres-mcp.spec.ts postgres-restore-faults.spec.ts --grep PostgreSQL
+          - name: PostgreSQL backup and restore
+            test: test:focused postgres-restore.spec.ts --grep PostgreSQL
           - name: Development on PostgreSQL and SQLite
             test: test:dev
     env:
@@ -44,17 +52,25 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup-workspace
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+        with:
+          node-version-file: .node-version
+          cache: true
+          require-lockfile: true
       - name: Verify the runner's PostgreSQL 18 binaries
         run: |
           for executable in initdb pg_ctl psql; do
             test -x "$PATCHBAY_TEST_POSTGRES_BIN/$executable"
           done
           "$PATCHBAY_TEST_POSTGRES_BIN/postgres" --version
-      - parallel:
-          - name: Build the workspace
-            run: pnpm build
-          - name: Install Playwright's headless Chromium
-            run: pnpm exec playwright install --only-shell chromium
+      - name: Read the locked Playwright version
+        id: playwright
+        run: echo "version=$(node -p 'require("@playwright/test/package.json").version')" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-headless-ubuntu-26.04-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
+      - name: Install Playwright's headless Chromium
+        run: pnpm exec playwright install --only-shell chromium
       - name: Run ${{ matrix.suite.name }} tests
-        run: pnpm --filter @patchbay/cli ${{ matrix.suite.test }} --reporter=list
+        run: pnpm ${{ matrix.suite.test }} --reporter=list
