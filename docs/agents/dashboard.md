@@ -2,7 +2,7 @@
 
 ## Everyday workflows
 
-The [hosted dashboard](../adr/0036-use-environment-controlled-signup-for-hosted-accounts.md) opens on GitHub sign-in for visitors and Connections for signed-in Users. A configured self-hosted collaborative dashboard uses the same landing pages. A fresh self-hosted installation opens on setup, and operator recovery is accessible from sign-in.
+The [hosted dashboard](../adr/0036-use-environment-controlled-signup-for-hosted-accounts.md) opens on GitHub sign-in for visitors and Connections for signed-in Users. A configured self-hosted collaborative dashboard uses the same landing pages. A fresh self-hosted installation opens on setup, and installations that support operator recovery link to it from sign-in.
 
 The collaborative dashboard opens on Connections and links to Workspaces, Connections,
 Clients, and Activity. Keep the signed-in GitHub profile in the sidebar footer.

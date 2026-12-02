@@ -37,7 +37,7 @@ export async function operatorCommand(args: string[]) {
   ) {
     throw new OperationError(
       'COMMAND_INVALID',
-      'Stop Patchbay and use operator setup [--data-dir PATH] [--output PRIVATE_FILE], operator recover --data-dir PATH, operator signup [--data-dir PATH] --public-signup on|off, or operator invite [--data-dir PATH] --email ADDRESS.',
+      'Use operator setup [--data-dir PATH] [--output PRIVATE_FILE], operator recover --data-dir PATH, operator signup [--data-dir PATH] --public-signup on|off, or operator invite [--data-dir PATH] --email ADDRESS.',
     )
   }
 

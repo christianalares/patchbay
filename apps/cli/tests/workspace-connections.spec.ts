@@ -90,7 +90,7 @@ test('provider Connections retain their Personal and Shared Workspace and author
     github.select(friend)
     const outsider = await outsiderContext.newPage()
     await outsider.goto(`${url}/login`, { waitUntil: 'load' })
-    await outsider.getByRole('button', { name: 'Sign in with GitHub' }).click()
+    await outsider.getByRole('button', { name: 'Continue with GitHub' }).click()
     await visitPersonalWorkspace(outsider)
     await expect(outsider.getByText(friend.email, { exact: true })).toBeVisible()
     const otherPersonal = new URL(outsider.url()).pathname

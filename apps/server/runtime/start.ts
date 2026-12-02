@@ -132,6 +132,7 @@ async function start() {
       {
         identity: collaborativeAuth,
         installationStatus,
+        operatorRecoveryAvailable: true,
         providerIntegrations: true,
         workspaceCapabilities: { administration: true, bots: true, toolClassification: true },
         requireSqlite: () => ({ installation, ownerAuth, collaborativeAuth }),

@@ -13,7 +13,10 @@ export const Route = createFileRoute('/_public')({
     }
 
     const status = await context.queryClient.ensureQueryData(queryOptions.installation.status())
-    const hosted = status.signupsEnabled !== undefined
+    const hosted = status.setup === 'not-applicable'
+    if (path === '/login' && status.mode === 'collaborative' && !status.githubConfigured) {
+      throw redirect({ to: '/setup' })
+    }
     if (!hosted && (status.mode !== 'collaborative' || path !== '/')) {
       return
     }

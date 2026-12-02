@@ -269,6 +269,15 @@ test('stopped collaborative restore requires fresh authority and Workspace polic
     const recoveryRedirect = authorization.headers.get('location')
     expect(recoveryRedirect).toBeTruthy()
     await app.stop()
+    const signupInvitation = await launch([
+      'operator',
+      'invite',
+      '--data-dir',
+      installation.dataDir,
+      '--email',
+      'invited@example.test',
+    ])
+    expect(signupInvitation.code, signupInvitation.stderr).toBe(0)
     const exported = await launch(exportArgs, restoreBackupSecret)
     expect(exported.code, exported.stderr).toBe(0)
     await app.restart()
@@ -296,7 +305,7 @@ test('stopped collaborative restore requires fresh authority and Workspace polic
         bot_token: 1,
         user_client_authorization: 1,
         collaborative_invitation: 1,
-        collaborative_verification: 1,
+        collaborative_verification: 2,
         operator_setup_continuation: 1,
         installation_operator: 1,
       },

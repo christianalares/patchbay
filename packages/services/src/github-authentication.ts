@@ -224,7 +224,7 @@ export function createGitHubAuthentication(
           before: async (user, context) => {
             const requestFlow = flow.getStore()
             const continuation = requestFlow?.callbackContinuation
-            const invitation = requestFlow?.invitationMatch
+            const workspaceInvitation = requestFlow?.invitationMatch
             if (!context || !requestFlow || !user.emailVerified) {
               throw new APIError('FORBIDDEN', { code: 'SIGNUP_CLOSED' })
             }
@@ -232,7 +232,7 @@ export function createGitHubAuthentication(
             // Consume the verified recipient's invite in the OAuth registration transaction.
             // A failed User, account or Personal Workspace write rolls this back too.
             const transaction = await getCurrentAdapter(context.context.adapter)
-            const invited = await transaction.deleteMany({
+            const consumedSignupInvitations = await transaction.deleteMany({
               model: 'verification',
               where: [
                 { field: 'identifier', value: signupInvitationIdentifier },
@@ -246,10 +246,15 @@ export function createGitHubAuthentication(
               if (!checked) {
                 throw new APIError('FORBIDDEN', { code: 'SIGNUP_CLOSED' })
               }
-            } else if (invitation && !invitations?.allowsRegistration(invitation)) {
+            } else if (
+              workspaceInvitation &&
+              !invitations?.allowsRegistration(workspaceInvitation)
+            ) {
               throw new APIError('FORBIDDEN', { code: 'SIGNUP_CLOSED' })
-            } else if (!invited) {
-              const allowed = signupsEnabled ?? (!!invitation || (await setup.allowsPublicSignup()))
+            } else if (consumedSignupInvitations === 0) {
+              const allowed =
+                signupsEnabled ??
+                (workspaceInvitation !== undefined || (await setup.allowsPublicSignup()))
               if (!allowed) {
                 throw new APIError('FORBIDDEN', { code: 'SIGNUP_CLOSED' })
               }
@@ -380,6 +385,9 @@ export function createGitHubAuthentication(
   const identity = {
     signupsEnabled,
     setupCookieName,
+    publicSignupAllowed() {
+      return signupsEnabled ?? persistence.serialize(setup.allowsPublicSignup)
+    },
     currentWorkspace,
     configurePublicSignup(input: unknown, headers: Headers) {
       return persistence.transaction(async () => {

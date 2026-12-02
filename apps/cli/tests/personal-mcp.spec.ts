@@ -993,7 +993,7 @@ test('Clients revokes one authorization and the other refreshes after restart', 
       await app.github.intercept(outsiderContext)
       const outsider = await outsiderContext.newPage()
       await outsider.goto(`${origin}/login`)
-      await outsider.getByRole('button', { name: 'Sign in with GitHub' }).click()
+      await outsider.getByRole('button', { name: 'Continue with GitHub' }).click()
       await visitPersonalWorkspace(outsider)
       await outsider.getByRole('link', { name: 'Clients', exact: true }).click()
       await expect(outsider.getByText('No client authorizations yet')).toBeVisible()

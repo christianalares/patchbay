@@ -85,7 +85,7 @@ Dashboard and MCP listeners still run locally. Register the local dashboard's
 Run `pnpm dev` and sign in with GitHub. With `ALLOW_SIGNUP=false`, existing
 users can sign in and new users need an invitation, including the first account
 on a fresh database. To invite yourself or someone else, run the following with
-the installation’s database and key configured, then share the dashboard sign-in URL.
+the installation’s database and key in the command environment, then share the dashboard sign-in URL. From a built source checkout, use `pnpm patchbay` in place of `patchbay`.
 
 ```sh
 patchbay operator invite --email person@example.com

@@ -9,11 +9,13 @@ import { FieldError } from '../ui/field'
 
 export function CollaborativeLogin({
   setupRequired,
-  signupsEnabled,
+  publicSignup,
+  operatorRecoveryAvailable,
   error,
 }: {
   setupRequired: boolean
-  signupsEnabled: boolean | undefined
+  publicSignup: boolean
+  operatorRecoveryAvailable: boolean
   error?: 'failed' | 'signup-closed' | undefined
 }) {
   const hydrated = useHydrated()
@@ -34,21 +36,18 @@ export function CollaborativeLogin({
             <Icon name="cable" className="size-6" />
           </div>
           <h1 className="text-2xl font-semibold tracking-tight">
-            {signupsEnabled ? 'Welcome to Patchbay' : 'Sign in to Patchbay'}
+            {publicSignup ? 'Welcome to Patchbay' : 'Sign in to Patchbay'}
           </h1>
           <p className="mt-2 text-sm text-muted-foreground">
-            {signupsEnabled
+            {publicSignup
               ? 'Sign in or create an account with GitHub.'
-              : signupsEnabled === false
-                ? 'New accounts are by invitation.'
-                : 'Open your Personal Workspace with GitHub.'}
+              : 'New accounts are by invitation.'}
           </p>
           {(error || loginMutation.error) && (
             <FieldError className="mt-4">{errorMessage}</FieldError>
           )}
           <Button
             type="button"
-            variant="outline"
             size="lg"
             className="mt-7 h-11 w-full gap-2 rounded-lg text-sm"
             disabled={!hydrated || loginMutation.isPending}
@@ -60,15 +59,15 @@ export function CollaborativeLogin({
           >
             <ProviderLogo
               providerId="github"
-              className="size-5 rounded-none border-0 bg-transparent [&_img]:size-5"
+              className="size-5 rounded-none border-0 bg-transparent [&_img]:size-5 [&_img]:invert dark:[&_img]:invert-0"
             />
             {loginMutation.isPending
               ? 'Opening GitHub…'
-              : signupsEnabled
+              : publicSignup
                 ? 'Continue with GitHub'
                 : 'Sign in with GitHub'}
           </Button>
-          {signupsEnabled === undefined && (
+          {(setupRequired || operatorRecoveryAvailable) && (
             <Link
               to={setupRequired ? '/setup' : '/recovery'}
               className="mt-5 text-xs text-muted-foreground underline-offset-4 hover:underline"

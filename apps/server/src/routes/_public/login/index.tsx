@@ -34,7 +34,8 @@ function Login() {
   if (status.mode === 'collaborative') {
     return (
       <CollaborativeLogin
-        signupsEnabled={status.signupsEnabled}
+        publicSignup={status.publicSignup}
+        operatorRecoveryAvailable={status.setup === 'complete' && status.operatorRecoveryAvailable}
         setupRequired={status.setup === 'required'}
         error={github}
       />

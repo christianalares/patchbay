@@ -87,7 +87,7 @@ async function reachConfirmation(page: Page, url: string, code: string) {
 
 async function githubSignIn(page: Page, url: string) {
   await page.goto(`${url}/login`)
-  await page.getByRole('button', { name: 'Sign in with GitHub' }).click()
+  await page.getByRole('button', { name: /^(Sign in|Continue) with GitHub$/ }).click()
 }
 
 function browserHeaders(origin: string) {
@@ -1058,6 +1058,14 @@ postgresTest.describe('PostgreSQL collaborative installation', () => {
         })
         expect(unverified.headers().location).toBe('/login?github=failed')
         first.github.select(operator)
+        await database.execute(
+          'ALTER TABLE workspace ADD CONSTRAINT fixture_reject_workspace CHECK (personal_owner_id IS NULL) NOT VALID',
+        )
+        const failedRegistration = await first.session.request.get(await callbackFor(first), {
+          maxRedirects: 0,
+        })
+        expect(failedRegistration.headers().location).toBe('/login?github=failed')
+        await database.execute('ALTER TABLE workspace DROP CONSTRAINT fixture_reject_workspace')
         second.github.select(friend)
         const attempts = await Promise.all(
           actors.map(async (actor) => ({ actor, callback: await callbackFor(actor) })),
@@ -1072,6 +1080,13 @@ postgresTest.describe('PostgreSQL collaborative installation', () => {
           '/connections',
           '/login?github=signup-closed',
         ])
+        await database.execute(`
+          DO $$ BEGIN
+            IF EXISTS (SELECT 1 FROM collaborative_verification WHERE identifier = 'patchbay-signup-invitation') THEN
+              RAISE EXCEPTION 'Registration left the signup invitation usable';
+            END IF;
+          END $$;
+        `)
         for (const { actor, location } of results) {
           const returning = await actor.session.request.get(await callbackFor(actor), {
             maxRedirects: 0,
@@ -1377,11 +1392,7 @@ postgresTest.describe('PostgreSQL collaborative installation', () => {
   postgresTest(
     'private CLI proof links GitHub and retains the Personal Workspace after restart',
     async ({ installation, page, context }) => {
-      await verifyOperatorRestart(installation, page, context, async () => {
-        await expect(stat(join(installation.dataDir, 'patchbay.sqlite'))).rejects.toMatchObject({
-          code: 'ENOENT',
-        })
-      })
+      await verifyOperatorRestart(installation, page, context, 'postgresql')
     },
   )
 
@@ -1538,10 +1549,14 @@ async function verifyOperatorRestart(
   installation: Installation,
   page: Page,
   context: BrowserContext,
-  verifyStorage?: () => Promise<void>,
+  storage: 'sqlite' | 'postgresql' = 'sqlite',
 ) {
   const code = await issueSetup(installation)
-  await verifyStorage?.()
+  if (storage === 'postgresql') {
+    await expect(stat(join(installation.dataDir, 'patchbay.sqlite'))).rejects.toMatchObject({
+      code: 'ENOENT',
+    })
+  }
   const github = await githubFixture(installation.url)
   try {
     await github.intercept(context)
@@ -1578,6 +1593,9 @@ async function verifyOperatorRestart(
     await page.goto(installation.url)
     await expect(page).toHaveURL(`${installation.url}/login`)
     await expect(page.getByRole('heading', { name: 'Sign in to Patchbay' })).toBeVisible()
+    await expect(
+      page.getByRole('link', { name: 'Recover Installation Operator access' }),
+    ).toHaveCount(storage === 'sqlite' ? 1 : 0)
     await page.getByRole('button', { name: 'Sign in with GitHub' }).click()
     await visitPersonalWorkspace(page)
     await expect(page).toHaveURL(workspace)
@@ -1669,7 +1687,9 @@ test('public signup is private by default and grants each new GitHub User only a
     const publicServer = installation.launch(args, false, undefined, github.environment)
     await publicServer.ready()
     github.select({ ...friend, verified: false })
-    await githubSignIn(page, installation.url)
+    await page.goto(installation.url)
+    await expect(page.getByRole('heading', { name: 'Welcome to Patchbay' })).toBeVisible()
+    await page.getByRole('button', { name: 'Continue with GitHub' }).click()
     await expect(page.getByRole('alert')).toContainText('GitHub sign-in could not be completed')
 
     github.select({ ...friend, email: operator.email.toUpperCase() })

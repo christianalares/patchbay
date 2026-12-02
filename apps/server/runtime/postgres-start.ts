@@ -80,6 +80,7 @@ export async function startPostgres(
           },
         }),
         installationStatus,
+        operatorRecoveryAvailable: false,
         providerIntegrations: false,
         workspaceCapabilities: { administration: false, bots: false, toolClassification: false },
         requireSqlite() {
