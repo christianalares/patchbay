@@ -42,6 +42,34 @@ export function bundledWorkspaceOAuth(providerId: string, setupId: string) {
   return oauth ? { name: provider.name, setup, oauth } : null
 }
 
+export function bundledWorkspaceProviderId(connection: {
+  adapter: string
+  providerName: string
+  endpoint: string
+  credentialType: string
+  oauthBinding: { appId: string } | null
+}) {
+  const provider = catalogSeed.definitions.find(({ name, setups }) =>
+    setups.some(({ target, authentication }) => {
+      const remote = 'url' in target
+      if (
+        connection.adapter !== (remote ? 'remote-mcp' : 'openapi') ||
+        connection.endpoint !== (remote ? target.url : target.baseUrl)
+      ) {
+        return false
+      }
+
+      if (authentication.type === 'oauth-code') {
+        return connection.oauthBinding?.appId === authentication.setup.appId
+      }
+
+      return connection.providerName === name && connection.credentialType === authentication.type
+    }),
+  )
+
+  return provider?.providerId
+}
+
 function workspacePreset(providerId: string, setup: ProviderDefinition['setups'][number]) {
   const prerequisite = setup.guidance.prerequisites.map((step) => step.text).join(' ')
   if (setup.authentication.type === 'oauth-code') {

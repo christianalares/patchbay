@@ -11,7 +11,11 @@ import {
 import { isOperationError, OperationError, tryCatch } from '@patchbay/utils'
 import { and, eq, isNotNull, ne } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
-import { bundledWorkspaceOAuth, bundledWorkspaceOpenapi } from './catalog-seed.js'
+import {
+  bundledWorkspaceOAuth,
+  bundledWorkspaceOpenapi,
+  bundledWorkspaceProviderId,
+} from './catalog-seed.js'
 import { canonical, digest } from './catalog-validation.js'
 import { connectionSecretStore } from './connection-secret.js'
 import {
@@ -76,7 +80,12 @@ export function createPostgresConnections(
     const paused = await connectionPaused(db, saved)
     const repair = await postgresConnectionRepair(db, saved.id)
 
-    return connectionSummary(saved, { catalog: null, paused, restoreState: repair?.state ?? null })
+    return connectionSummary(saved, {
+      catalog: null,
+      bundledProviderId: bundledWorkspaceProviderId(saved),
+      paused,
+      restoreState: repair?.state ?? null,
+    })
   }
 
   async function configure(

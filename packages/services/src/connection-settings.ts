@@ -179,6 +179,7 @@ export function connectionSummary(
   saved: typeof connection.$inferSelect,
   state: {
     catalog: ReturnType<typeof connectionCatalogStatus>
+    bundledProviderId?: string | undefined
     paused: boolean
     restoreState: NonNullable<ReturnType<typeof restoreConnectionRepair>>['state'] | null
   },
@@ -188,6 +189,10 @@ export function connectionSummary(
   return {
     ...settings,
     catalog: state.catalog,
+    bundledProviderId:
+      state.catalog?.applied.origin === 'bundled'
+        ? state.catalog.applied.providerId
+        : (state.bundledProviderId ?? null),
     sourceIdentity: saved.sourceIdentity,
     paused: state.paused,
     credentialScopes: saved.credentialScopes.map(

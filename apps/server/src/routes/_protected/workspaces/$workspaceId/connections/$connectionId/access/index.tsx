@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { createFileRoute } from '@tanstack/react-router'
+import { createFileRoute, Link } from '@tanstack/react-router'
 import { useContext } from 'react'
 import {
   ConnectionWorkspaceContext,
@@ -24,6 +24,22 @@ function Screen() {
 
   if (!scope?.manage) {
     return <p role="alert">Workspace Owners and Admins manage Shared Connection Grants.</p>
+  }
+
+  if (scope.kind === 'personal' && connection.data?.botGrantsAvailable === false) {
+    return (
+      <section className="space-y-2" aria-label="Personal Connection access">
+        <h2 className="font-semibold">Personal Connection access</h2>
+        <p className="text-sm text-muted-foreground">
+          Your authorized clients can use this Connection through your Personal Workspace. Manage
+          their Workspace access in{' '}
+          <Link to="/clients" className="underline">
+            Clients
+          </Link>
+          .
+        </p>
+      </section>
+    )
   }
 
   const { workspaceId, personalId } = scope

@@ -17,9 +17,12 @@ function refresh(scope: ConnectionWorkspace) {
     _result: unknown,
     context: MutationFunctionContext,
   ) => {
-    return context.client.invalidateQueries(
-      queryOptions.memberConnectionGrants.matrix(input.connectionId, scope),
-    )
+    return Promise.all([
+      context.client.invalidateQueries(
+        queryOptions.memberConnectionGrants.matrix(input.connectionId, scope),
+      ),
+      context.client.invalidateQueries({ ...queryOptions.connections.list(scope), exact: true }),
+    ])
   }
 }
 
