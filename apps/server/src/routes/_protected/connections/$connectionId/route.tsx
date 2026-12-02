@@ -1,6 +1,9 @@
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute, Link, Outlet } from '@tanstack/react-router'
+import { PageNavigation } from '../../../../components/dashboard/page-navigation'
+import { PageMain } from '../../../../components/page'
 import { ProviderLogo } from '../../../../components/provider-logo'
+import { tabsTriggerClassName } from '../../../../components/ui/tabs'
 import { queryOptions } from '../../../../queries'
 export const Route = createFileRoute('/_protected/connections/$connectionId')({
   component: ConnectionLayout,
@@ -10,7 +13,7 @@ function ConnectionLayout() {
   const connection = useQuery(queryOptions.connections.inspect(connectionId))
 
   return (
-    <main className="min-w-0 space-y-7">
+    <PageMain>
       <Link to="/connections" className="text-sm text-muted-foreground hover:underline">
         ← Connections
       </Link>
@@ -27,12 +30,12 @@ function ConnectionLayout() {
           <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
             Connection
           </p>
-          <p className="mt-2 break-words text-2xl font-semibold">
+          <p className="mt-2 break-words text-2xl font-semibold tracking-tight">
             {connection.data?.name ?? 'Connection'}
           </p>
         </div>
       </div>
-      <nav aria-label="Connection navigation" className="flex flex-wrap gap-1 border-b pb-3">
+      <PageNavigation aria-label="Connection navigation">
         {(
           [
             ['/connections/$connectionId', 'Overview'],
@@ -49,18 +52,15 @@ function ConnectionLayout() {
               activeOptions={{
                 exact: to !== '/connections/$connectionId/tools',
               }}
-              activeProps={{
-                className: 'bg-muted text-foreground',
-                'aria-current': 'page',
-              }}
-              className="rounded-md px-3 py-2 text-sm text-muted-foreground hover:bg-muted"
+              activeProps={{ 'data-active': '' }}
+              className={tabsTriggerClassName}
             >
               {label}
             </Link>
           )
         })}
-      </nav>
+      </PageNavigation>
       <Outlet />
-    </main>
+    </PageMain>
   )
 }

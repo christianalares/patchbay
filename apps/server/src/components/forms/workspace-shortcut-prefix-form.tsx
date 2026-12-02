@@ -54,15 +54,11 @@ export function WorkspaceShortcutPrefixForm({
                   onBlur={field.handleBlur}
                   errors={field.state.meta.errors}
                   pending={pending}
-                  descriptionId={`${id}-description`}
+                  description="Saving changes the names of this Workspace’s Connection Shortcuts on the next skill sync."
                 />
               )
             }}
           </form.Field>
-          <p id={`${id}-description`} className="text-sm text-muted-foreground">
-            Saving changes the names of this Workspace’s Connection Shortcuts on the next skill
-            sync.
-          </p>
           {error && <FieldError>{error}</FieldError>}
         </FieldGroup>
       </form>

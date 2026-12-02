@@ -6,8 +6,8 @@ import { type ConnectionWorkspace, workspaceAccessDenied } from '../../lib/conne
 import { queryOptions } from '../../queries'
 import { inputValidators } from '../../server-fns'
 import { Button } from '../ui/button'
-import { FieldError, FieldGroup, FieldLabel, FieldLegend, FieldSet } from '../ui/field'
-import { RadioGroup, RadioGroupItem } from '../ui/radio-group'
+import { Field, FieldError, FieldGroup, FieldLabel, FieldLegend, FieldSet } from '../ui/field'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select'
 import { InvitationConnectionGrants } from './invitation-connection-grants'
 import { OwnerInput } from './owner-input'
 
@@ -36,6 +36,7 @@ export function WorkspaceInvitationForm({
   onSubmit: (input: FormInput) => void
 }) {
   const connectionsQuery = useQuery(queryOptions.connections.list(scope))
+  const roleOptions = roles.map((role) => ({ value: role, label: workspaceRoleLabels[role] }))
   const defaults: FormInput = { email: '', role: 'member', grants: [] }
   const form = useForm({
     defaultValues: defaults,
@@ -78,31 +79,33 @@ export function WorkspaceInvitationForm({
           <form.Field name="role">
             {(field) => {
               return (
-                <FieldSet>
-                  <FieldLegend id={`${id}-role`}>Workspace role</FieldLegend>
-                  <RadioGroup
-                    aria-labelledby={`${id}-role`}
+                <Field>
+                  <FieldLabel htmlFor={`${id}-role`}>Workspace role</FieldLabel>
+                  <Select
+                    items={roleOptions}
                     name={field.name}
                     value={field.state.value}
                     disabled={pending}
-                    onBlur={field.handleBlur}
                     onValueChange={(value) => {
-                      const role = roles.find((role) => role === value)
-                      if (role) {
-                        field.handleChange(role)
+                      if (value) {
+                        field.handleChange(value)
                       }
                     }}
                   >
-                    {roles.map((role) => {
-                      return (
-                        <FieldLabel key={role} className="cursor-pointer items-center">
-                          <RadioGroupItem value={role} aria-label={workspaceRoleLabels[role]} />
-                          {workspaceRoleLabels[role]}
-                        </FieldLabel>
-                      )
-                    })}
-                  </RadioGroup>
-                </FieldSet>
+                    <SelectTrigger id={`${id}-role`} className="w-full" onBlur={field.handleBlur}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent alignItemWithTrigger={false}>
+                      {roleOptions.map(({ value, label }) => {
+                        return (
+                          <SelectItem key={value} value={value}>
+                            {label}
+                          </SelectItem>
+                        )
+                      })}
+                    </SelectContent>
+                  </Select>
+                </Field>
               )
             }}
           </form.Field>

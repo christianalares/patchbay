@@ -43,7 +43,7 @@ export function DashboardSidebar({
 
   return (
     <Sidebar collapsible="offcanvas" className="border-r">
-      <SidebarHeader className="px-5 pb-8 pt-6">
+      <SidebarHeader className="px-5 py-6">
         <Link
           to="/connections"
           className="flex items-center gap-2.5 font-semibold tracking-tight"

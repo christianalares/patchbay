@@ -25,7 +25,7 @@ export function OAuthClientManagement() {
 
   return (
     <Card>
-      <CardContent className="space-y-5">
+      <CardContent className="space-y-4">
         <div>
           <h2 className="text-xl font-semibold">OAuth clients</h2>
           <p className="mt-2 text-sm text-muted-foreground">

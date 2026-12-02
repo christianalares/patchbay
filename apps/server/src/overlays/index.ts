@@ -5,7 +5,9 @@ import { RevokeClientAuthorization } from '../components/access-groups/revoke-cl
 import { RemoveConnection } from '../components/connections/remove-connection'
 import { RemoveCredentialScope } from '../components/connections/remove-credential-scope'
 import { RevokePersonalAuthorization } from '../components/consumer/revoke-personal-authorization'
+import { CreateInvitation } from '../components/invitations/create-invitation'
 import { ManageInvitation } from '../components/invitations/manage-invitation'
+import { ShareInvitation } from '../components/invitations/share-invitation'
 import { AlertDialog } from '../components/ui/alert-dialog'
 import { Dialog } from '../components/ui/dialog'
 import { Sheet } from '../components/ui/sheet'
@@ -15,7 +17,9 @@ import { RevokeBotToken } from '../components/workspaces/revoke-bot-token'
 export const modals = createPushModal({
   Wrapper: Dialog,
   modals: {
+    createInvitation: CreateInvitation,
     enrollmentReveal: EnrollmentReveal,
+    shareInvitation: ShareInvitation,
   },
 })
 export const alerts = createPushModal({

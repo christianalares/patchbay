@@ -73,7 +73,7 @@ function Invitation() {
             : 'Shared Workspace invitation'}
       </h1>
       <Card className="mt-6">
-        <CardContent className="space-y-5">
+        <CardContent className="space-y-4">
           {recipient && (
             <dl className="space-y-2">
               <div>

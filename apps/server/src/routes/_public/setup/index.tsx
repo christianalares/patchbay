@@ -70,7 +70,7 @@ function OwnerSetup({ complete }: { complete: boolean }) {
         <code>patchbay owner setup</code>.
       </p>
       <Card className="mt-6">
-        <CardContent className="space-y-5">
+        <CardContent className="space-y-4">
           <p className="text-sm text-muted-foreground">
             Use your email and a password of 15–128 characters. No email is sent.
           </p>

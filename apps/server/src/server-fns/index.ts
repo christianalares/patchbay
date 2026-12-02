@@ -79,6 +79,7 @@ import {
   workspaceInvitationFormSchema,
   workspaceInvitationIdSchema,
   workspaceMemberRemovalRequestSchema,
+  workspaceMemberRoleEditRequestSchema,
   workspaceMembersRequestSchema,
   workspaceShortcutPrefixEditSchema,
 } from '@patchbay/contracts'
@@ -147,6 +148,7 @@ export const inputValidators = {
   },
   workspaces: {
     create: workspaceCreateSchema,
+    editMemberRole: workspaceMemberRoleEditRequestSchema,
     editShortcutPrefix: workspaceShortcutPrefixEditSchema,
     members: workspaceMembersRequestSchema,
     removeMember: workspaceMemberRemovalRequestSchema,

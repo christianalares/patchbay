@@ -6,6 +6,7 @@ import type { Page } from '@playwright/test'
 import { controlledClient } from './consumer-client.js'
 import { finishWorkspaceInvitation, type friend, githubFixture } from './github-fixture.js'
 import { type createInstallation, expect } from './installation.js'
+import { readInvitationLink, selectInvitationRole } from './invitation-controls.js'
 import type { createTlsProxy } from './tls-proxy.js'
 import { upstreamFixture } from './upstream.js'
 import { visitPersonalWorkspace, visitWorkspaceDirectory } from './workspace-navigation.js'
@@ -39,15 +40,21 @@ export async function joinGrantStudio(
   account: typeof friend,
   role: 'Workspace Admin' | 'Workspace Member',
   studio: string,
+  { retainedDashboard = false }: { retainedDashboard?: boolean } = {},
 ) {
-  await inviter.getByRole('link', { name: 'Invite member' }).click()
+  await inviter.getByRole(retainedDashboard ? 'link' : 'button', { name: 'Invite member' }).click()
   await inviter.getByLabel('Recipient email').fill(account.email)
-  await inviter.getByRole('radio', { name: role, exact: true }).check()
+  if (retainedDashboard) {
+    await inviter.getByRole('radio', { name: role, exact: true }).check()
+  } else {
+    await selectInvitationRole(inviter, role)
+  }
   await inviter.getByRole('button', { name: 'Create invitation' }).click()
-  const link = inviter.getByRole('textbox', { name: 'Invitation link' })
-  await expect(link).toHaveValue(/\/invitations\/[0-9a-f-]{36}$/)
+  const invitationUrl = retainedDashboard
+    ? await inviter.getByRole('textbox', { name: 'Invitation link' }).inputValue()
+    : await readInvitationLink(inviter)
   github.select(account)
-  await invitee.goto(await link.inputValue())
+  await invitee.goto(invitationUrl)
   await invitee.getByRole('button', { name: 'Continue with GitHub' }).click()
   await finishWorkspaceInvitation(invitee, studio)
 }

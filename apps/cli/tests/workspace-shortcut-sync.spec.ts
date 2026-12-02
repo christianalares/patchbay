@@ -7,6 +7,7 @@ import { filesystemShortcutClient } from './connection-shortcut-files.js'
 import { rpc } from './connection-shortcut-fixture.js'
 import { finishWorkspaceInvitation, friend, operator } from './github-fixture.js'
 import { expect, test } from './installation.js'
+import { readInvitationLink, selectInvitationRole } from './invitation-controls.js'
 import {
   delegate,
   personalClient,
@@ -690,15 +691,14 @@ test('Shortcut Prefix management follows Shared roles and human catalogs keep Pe
 
     async function invite(invitee: Page, account: typeof friend, role: string) {
       await page.goto(origin + studio)
-      await page.getByRole('link', { name: 'Invite member' }).click()
+      await page.getByRole('button', { name: 'Invite member' }).click()
       await page.getByLabel('Recipient email').fill(account.email)
-      await page.getByRole('radio', { name: role, exact: true }).check()
+      await selectInvitationRole(page, role)
       await page.getByRole('button', { name: 'Create invitation' }).click()
-      const link = page.getByRole('textbox', { name: 'Invitation link' })
-      await expect(link).toHaveValue(/\/invitations\/[0-9a-f-]{36}$/)
+      const invitationUrl = await readInvitationLink(page)
       app.github.select(account)
       await app.github.intercept(invitee.context())
-      await invitee.goto(await link.inputValue())
+      await invitee.goto(invitationUrl)
       await invitee.getByRole('button', { name: 'Continue with GitHub' }).click()
       await finishWorkspaceInvitation(invitee, origin + studio)
     }

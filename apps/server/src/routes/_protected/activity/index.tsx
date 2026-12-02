@@ -9,6 +9,7 @@ import { EmptyState, LoadingRows, QueryError } from '../../../components/dashboa
 import { ActivityFilterForm } from '../../../components/forms/activity-filter-form'
 import { ActivityPageSearchForm } from '../../../components/forms/activity-page-search-form'
 import { Icon } from '../../../components/icon'
+import { PageMain } from '../../../components/page'
 import { Button } from '../../../components/ui/button'
 import {
   Collapsible,
@@ -59,23 +60,22 @@ function Activity() {
     }) ?? []
 
   return (
-    <main className="min-w-0">
+    <PageMain>
       <PageHeading
         title="Activity"
         description="Every tool call routed through Patchbay, newest first. Metadata is kept for 30 days."
         actions={
           <Button
             variant="outline"
-            className="h-9 gap-2 px-3"
             disabled={!items?.length}
             onClick={() => exportActivityPage(visible)}
           >
-            <Icon name="download" />
+            <Icon name="download" data-icon="inline-start" />
             Export page CSV
           </Button>
         }
       />
-      <div className="mb-5 grid grid-cols-2 gap-3 xl:grid-cols-4">
+      <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
         <MetricCard title="Calls · this page" value={items?.length ?? '–'} />
         <MetricCard
           title="Denied · this page"
@@ -100,15 +100,14 @@ function Activity() {
         />
       </div>
       <Collapsible>
-        <div className="mb-3 flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-3">
           <ActivityPageSearchForm onChange={setSearch} />
-          <CollapsibleTrigger render={<Button variant="outline" className="h-9 gap-2 px-3" />}>
-            <Icon name="settings" />
+          <CollapsibleTrigger render={<Button variant="outline" />}>
+            <Icon name="settings" data-icon="inline-start" />
             Filters
           </CollapsibleTrigger>
           <Button
             variant="outline"
-            className="h-9 px-3"
             disabled={activityQuery.isFetching}
             onClick={() => {
               void activityQuery.refetch()
@@ -122,7 +121,7 @@ function Activity() {
             </span>
           )}
         </div>
-        <CollapsibleContent keepMounted className="mb-4">
+        <CollapsibleContent keepMounted className="pt-4">
           <ActivityFilterForm
             id="activity-filters"
             defaults={defaults}
@@ -140,16 +139,14 @@ function Activity() {
         </CollapsibleContent>
       </Collapsible>
       {activityQuery.error && (
-        <div className="mb-4">
-          <QueryError
-            title="Activity could not be loaded"
-            message="Your filters are retained. Refresh to retry, or apply filters again to restart pagination."
-          />
-        </div>
+        <QueryError
+          title="Activity could not be loaded"
+          message="Your filters are retained. Refresh to retry, or apply filters again to restart pagination."
+        />
       )}
       {activityQuery.isPending && <LoadingRows label="Loading Activity…" />}
       {items && (
-        <>
+        <div className="space-y-3">
           {visible.length ? (
             <ActivityTable items={visible} />
           ) : (
@@ -163,7 +160,7 @@ function Activity() {
               icon="activity"
             />
           )}
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground">
+          <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground">
             <span role="status">
               Showing {visible.length} of {items.length} calls on this page
               {activityQuery.data?.nextCursor && ' · More calls available'}
@@ -191,12 +188,12 @@ function Activity() {
               </Button>
             </div>
           </div>
-          <p className="mt-4 text-xs text-muted-foreground">
+          <p className="text-xs text-muted-foreground">
             Summaries and CSV export cover this loaded page. Search applies to this page; filters
             apply to retained history. Request and response contents are private.
           </p>
-        </>
+        </div>
       )}
-    </main>
+    </PageMain>
   )
 }

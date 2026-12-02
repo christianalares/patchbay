@@ -5,6 +5,7 @@ import type { BrowserContext, Page } from '@playwright/test'
 import Database from 'better-sqlite3'
 import { friend, githubFixture, operator } from './github-fixture.js'
 import { type createInstallation, expect, test } from './installation.js'
+import { readInvitationLink, selectInvitationRole } from './invitation-controls.js'
 import { visitPersonalWorkspace, visitWorkspaceDirectory } from './workspace-navigation.js'
 
 type Installation = Awaited<ReturnType<typeof createInstallation>>
@@ -81,18 +82,15 @@ async function createSharedWorkspace(page: Page, name: string) {
 }
 
 async function prepareInvitation(page: Page, email: string, role: string) {
-  await page.getByRole('link', { name: 'Invite member' }).click()
+  await page.getByRole('button', { name: 'Invite member' }).click()
   await page.getByLabel('Recipient email').fill(email)
-  await page.getByRole('radio', { name: role, exact: true }).check()
+  await selectInvitationRole(page, role)
 }
 
 async function createInvitation(page: Page, email: string, role: string) {
   await prepareInvitation(page, email, role)
   await page.getByRole('button', { name: 'Create invitation' }).click()
-  const link = page.getByRole('textbox', { name: 'Invitation link' })
-  await expect(link).toHaveValue(/\/invitations\/[0-9a-f-]{36}$/)
-
-  return link.inputValue()
+  return readInvitationLink(page)
 }
 
 async function confirmWithGitHub(page: Page, url: string, login: string) {
@@ -125,6 +123,68 @@ function invitationWriteResponse(page: Page) {
     return response.url().includes('/_serverFn/') && response.request().method() === 'POST'
   })
 }
+
+test('Workspace Owners edit roster roles and stale or unauthorized writes are rejected', async ({
+  installation,
+  page,
+  context,
+  browser,
+}) => {
+  const { url } = installation
+  const github = await githubFixture(url)
+  const recipientContext = await browser.newContext()
+  try {
+    await startClaimedInstallation(installation, github, page, context, [friend])
+    const ownerPersonalId = new URL(page.url()).pathname.split('/').at(-1) ?? ''
+    const workspace = await createSharedWorkspace(page, 'Shared Studio')
+    const invitation = await createInvitation(page, friend.email, 'Workspace Member')
+    const recipient = await recipientContext.newPage()
+    await github.intercept(recipientContext)
+    github.select(friend)
+    await confirmWithGitHub(recipient, invitation, friend.login)
+    await acceptInvitation(recipient, workspace, 'Workspace Member')
+    await visitPersonalWorkspace(recipient)
+    const friendPersonalId = new URL(recipient.url()).pathname.split('/').at(-1) ?? ''
+
+    await page.reload()
+    const roster = page.getByRole('table', { name: 'Workspace members' })
+    const role = roster.getByRole('combobox', { name: `Role for ${friend.login}` })
+    await expect(roster.getByRole('combobox')).toHaveCount(1)
+    await expect(role).toContainText('Workspace Member')
+    await role.click()
+    const promotion = invitationWriteResponse(page)
+    await page.getByRole('option', { name: 'Workspace Admin', exact: true }).click()
+    const promoted = await promotion
+    expect(promoted.status()).toBe(200)
+    await expect(role).toContainText('Workspace Admin')
+
+    const body = promoted.request().postData() ?? ''
+    expect(body).toContain(ownerPersonalId)
+    const headers = { ...browserHeaders(url), 'X-TSR-ServerFn': 'true' }
+    const stale = await page.request.post(promoted.url(), { headers, data: body })
+    expect(stale.status()).toBe(409)
+    expect(await stale.text()).toContain('WORKSPACE_MEMBER_ROLE_CHANGED')
+
+    await recipient.goto(workspace)
+    await expect(recipient.locator('[data-slot="badge"]')).toHaveText('Workspace Admin')
+    await expect(recipient.getByRole('combobox', { name: /^Role for/ })).toHaveCount(0)
+    const forbidden = await recipient.request.post(promoted.url(), {
+      headers,
+      data: body.replace(ownerPersonalId, friendPersonalId),
+    })
+    expect(forbidden.status()).toBe(403)
+
+    await role.click()
+    await page.getByRole('option', { name: 'Workspace Member', exact: true }).click()
+    await expect(role).toContainText('Workspace Member')
+    await recipient.reload()
+    await expect(recipient.locator('[data-slot="badge"]')).toHaveText('Workspace Member')
+    await expect(recipient.getByRole('button', { name: 'Invite member' })).toHaveCount(0)
+  } finally {
+    await recipientContext.close()
+    await github.close()
+  }
+})
 
 test('an invitation withholds Workspace details until GitHub verifies its recipient', async ({
   installation,
@@ -340,6 +400,7 @@ test('workspace invitation history records redemption and supports revocation an
     await startClaimedInstallation(installation, github, page, context, [])
     const workspace = await createSharedWorkspace(page, 'Shared Studio')
     const first = await createInvitation(page, '', 'Workspace Member')
+    await page.getByRole('link', { name: 'Invitations', exact: true }).click()
     const table = page.getByRole('table', { name: 'Workspace invitations' })
     const active = table.getByRole('row').filter({ hasText: 'Ready to share' })
 
@@ -368,11 +429,9 @@ test('workspace invitation history records redemption and supports revocation an
     await page.getByRole('button', { name: 'Confirm deletion' }).click()
     await expect(revoked).toHaveCount(0)
 
-    await page.getByRole('button', { name: 'Create another invitation' }).click()
     await page.getByRole('button', { name: 'Create invitation' }).click()
-    const link = page.getByRole('textbox', { name: 'Invitation link', exact: true })
-    await expect(link).toHaveValue(/\/invitations\//)
-    const second = await link.inputValue()
+    await page.getByRole('dialog').getByRole('button', { name: 'Create invitation' }).click()
+    const second = await readInvitationLink(page)
     expect(second).not.toBe(first)
     const guest = await recipient.newPage()
     await github.intercept(recipient)
@@ -382,8 +441,8 @@ test('workspace invitation history records redemption and supports revocation an
     await page.reload()
     const used = table.getByRole('row').filter({ hasText: 'Anyone with the link' })
     await expect(used).toContainText('Used')
-    await expect(used.locator('td').nth(3).locator('time')).toHaveAttribute('datetime', /^20/)
-    await expect(used.getByRole('textbox')).toHaveCount(0)
+    await expect(used.getByRole('cell').nth(-2).locator('time')).toHaveAttribute('datetime', /^20/)
+    await expect(used.getByRole('button', { name: 'Copy link' })).toHaveCount(0)
   } finally {
     await recipient.close()
     await github.close()
@@ -407,7 +466,7 @@ test('current Workspace roles control who can issue invitations and what role th
       coOwner,
     ])
     const personal = page.url()
-    await expect(page.getByRole('link', { name: 'Invite member' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Invite member' })).toHaveCount(0)
     await page.goto(`${personal}/invite`)
     await expect(page.getByRole('heading', { name: 'Workspace not found' })).toBeVisible()
     const workspace = await createSharedWorkspace(page, 'Studio')
@@ -418,9 +477,14 @@ test('current Workspace roles control who can issue invitations and what role th
     github.select(friend)
     await confirmWithGitHub(admin, adminInvite, friend.login)
     await acceptInvitation(admin, workspace, 'Workspace Admin')
-    await admin.getByRole('link', { name: 'Invite member' }).click()
-    await expect(admin.getByRole('radio')).toHaveCount(1)
-    await expect(admin.getByRole('radio', { name: 'Workspace Member' })).toBeChecked()
+    await admin.getByRole('button', { name: 'Invite member' }).click()
+    const roleSelector = admin.getByRole('combobox', { name: 'Workspace role' })
+    await expect(roleSelector).toContainText('Workspace Member')
+    await roleSelector.click()
+    await expect(admin.getByRole('option')).toHaveCount(1)
+    await expect(
+      admin.getByRole('option', { name: 'Workspace Member', selected: true }),
+    ).toBeVisible()
     await admin.goto(workspace)
 
     await page.goto(workspace)
@@ -455,7 +519,7 @@ test('current Workspace roles control who can issue invitations and what role th
     github.select(collaborator)
     await confirmWithGitHub(member, memberInvite, collaborator.login)
     await acceptInvitation(member, workspace, 'Workspace Member')
-    await expect(member.getByRole('link', { name: 'Invite member' })).toHaveCount(0)
+    await expect(member.getByRole('button', { name: 'Invite member' })).toHaveCount(0)
     await member.goto(`${workspace}/invite`)
     await expect(member.getByRole('heading', { name: 'Workspace not found' })).toBeVisible()
 
@@ -468,7 +532,7 @@ test('current Workspace roles control who can issue invitations and what role th
     github.select(coOwner)
     await confirmWithGitHub(member, ownerInvite, coOwner.login)
     await acceptInvitation(member, workspace, 'Workspace Owner')
-    await expect(member.getByRole('link', { name: 'Invite member' })).toBeVisible()
+    await expect(member.getByRole('button', { name: 'Invite member' })).toBeVisible()
 
     await signInTab.goto(workspace)
     const duplicate = await createInvitation(signInTab, friend.email, 'Workspace Owner')
@@ -702,7 +766,7 @@ test('consent cannot apply after the inviter loses authority to appoint the role
     await page.goto(`${workspace}/invite`)
     const withdrawn = page.getByRole('row').filter({ hasText: collaborator.email })
     await expect(withdrawn.getByText('Unavailable', { exact: true })).toBeVisible()
-    await expect(withdrawn.getByRole('textbox')).toHaveCount(0)
+    await expect(withdrawn.getByRole('button', { name: 'Copy link' })).toHaveCount(0)
     await expect(withdrawn.getByRole('button', { name: 'Delete' })).toBeVisible()
 
     await invitee.getByRole('button', { name: 'Accept invitation' }).click()

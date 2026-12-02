@@ -6,13 +6,17 @@ The [hosted dashboard](../adr/0036-use-environment-controlled-signup-for-hosted-
 
 The collaborative dashboard opens on Connections and links to Workspaces, Connections,
 Clients, and Activity. Keep the signed-in GitHub profile in the sidebar footer.
-Workspace filters default to all accessible Workspaces and can show several at once.
-Selections apply to the current page. Show the owning
-Workspace on each Connection and require an eligible destination at creation.
-The app library is a searchable, categorized grid. Supported apps link directly
+Workspace filters default to all accessible Workspaces and can narrow the view to
+one Workspace. Links from a Workspace open the shared Connections page or the
+Bots tab on Clients with that Workspace selected. Show the owning Workspace on
+each Connection and require an eligible destination at creation.
+The app library is a searchable card grid with category filters. Supported apps link directly
 to setup, and unsupported integrations are labeled with their availability.
-Shared members can read the roster. Management actions follow the actor's current
-role and the installation's capabilities. Clients separates personal MCP clients
+Shared members can read the roster. Members and Invitations share a toolbar for
+roles that can issue invitations. When membership administration is supported,
+Workspace Owners can switch existing Members and Admins between those two roles
+in the roster. Management actions follow the actor's current role and the
+installation's capabilities. Clients separates personal MCP clients
 and Workspace Bots. Collaborative Activity shows the most recent 250 provider
 tool call results from the current server process, with workspace-wide visibility
 for owners and admins and personal call visibility for members.
@@ -77,13 +81,15 @@ Access Groups select tools.
 
 ## Components and styling
 
-Use TanStack Start with React, Tailwind, and shadcn components built on Base UI. Mira is the starting preset. The Owner-approved direction uses compact sidebar navigation, neutral card/table surfaces, and restrained status colors; see the [shadcn dashboard delivery](../design/dashboard-shadcn-delivery.md).
+Use TanStack Start with React, Tailwind, and shadcn components built on Base UI. Vega is the registry style. The Owner-approved direction uses neutral card/table surfaces and restrained status colors; see the [shadcn dashboard delivery](../design/dashboard-shadcn-delivery.md).
 
-Use actual service data for production summaries and label their time and pagination scope. Keep fictional prototype counts separate from the protected dashboard. Collapsing a form panel must preserve its input and pinned revision; hiding a panel is not a discard action.
+Use actual service data for production summaries and label their time and pagination scope. Keep fictional prototype counts separate from the protected dashboard. Use the shared `Collapsible` with a styled, labeled button when adding or updating a dashboard disclosure. Keep collapsed form fields mounted so they retain their input and pinned revision.
 
 Add supported primitives through the official shadcn CLI/registry in the owning application. Check compatibility with the selected versions rather than recreating primitives from memory or mixing older Radix-based reference implementations into the Base UI setup.
 
-Use the shadcn `Select` for every choice list; do not render native `<select>` elements. Controls that sit side by side in a toolbar or filter row share a height through the `size` prop: `Input`, `InputGroup`, and `SelectTrigger` accept `size="lg"` for the 36px toolbar height, instead of per-call `h-*` overrides. Filter selects open below the trigger with `alignItemWithTrigger={false}` on `SelectContent`.
+Use the shadcn `Select` for every choice list; do not render native `<select>` elements. `Input`, `InputGroup`, `SelectTrigger`, and `Button` default to 36px with 14px text on desktop. Use those defaults for form fields and align controls in toolbars and filter rows. `Textarea` matches the input text size and horizontal padding. Use `size="sm"` on select triggers in dense tables where the compact control is needed. Filter selects open below the trigger with `alignItemWithTrigger={false}` on `SelectContent`.
+
+Use the shared `DashboardContent` for page gutters and the mobile header. `PageMain` and `PageContent` place 24px between sections, and `PageHeading` uses the shared 24px title. `FieldGroup` spaces fields 20px apart. Keep page-level actions at the default height and use 32px controls for actions inside table rows. Use `DashboardTable` for bordered tables with a muted header and consistent cell padding. Use the same 32px tab strip for in-page tabs and route navigation, keeping links for route changes.
 
 Use semantic theme tokens for both light and dark appearances. The shared theme
 provider owns the saved Light, Dark, or System preference and follows live system
@@ -153,7 +159,8 @@ Use the installed TanStack Form validation APIs and the generated field/label/er
 
 Core connection/authentication/tools/permissions workflows belong on the pages
 above. Reserve overlays for short confirmations, Enrollment Password proof/reveal,
-and access reset. Avoid stacking a workflow inside an inspector overlay.
+access reset, and creating and sharing invitations. Avoid stacking a workflow
+inside an inspector overlay.
 
 Use pushmodal with the compatible Base UI adapter. Maintain separate typed modal, sheet, and alert registries, with their providers mounted once at the application root. Registry keys are camelCase; component files use kebab-case.
 

@@ -16,6 +16,7 @@ import { controlledClient } from './consumer-client.js'
 import { friend, operator } from './github-fixture.js'
 import { httpRequest } from './http.js'
 import { createInstallation, expect, test } from './installation.js'
+import { readInvitationLink, selectInvitationRole } from './invitation-controls.js'
 import { damageSnapshot, transformArtifact } from './restore-artifact.js'
 import { restoreBackupSecret } from './restore-fixture.js'
 import { upstreamOAuthFixture } from './upstream-oauth.js'
@@ -218,13 +219,12 @@ test('stopped collaborative restore requires fresh authority and Workspace polic
     const pendingCallback = await delegated.callback((await beginOld.json()).authorizationUrl)
 
     await page.goto(origin + studio)
-    await page.getByRole('link', { name: 'Invite member' }).click()
+    await page.getByRole('button', { name: 'Invite member' }).click()
     await page.getByLabel('Recipient email').fill(replacement.email)
-    await page.getByRole('radio', { name: 'Workspace Member', exact: true }).check()
+    await selectInvitationRole(page, 'Workspace Member')
     await page.getByRole('button', { name: 'Create invitation' }).click()
-    const inviteLink = page.getByRole('textbox', { name: 'Invitation link' })
-    await expect(inviteLink).toHaveValue(/\/invitations\//)
-    const invitation = await inviteLink.inputValue()
+    const invitationUrl = await readInvitationLink(page)
+    const invitation = invitationUrl
     app.github.select(replacement)
     await app.github.registerSelected(page, replacement.email)
     await app.github.intercept(replacementContext)

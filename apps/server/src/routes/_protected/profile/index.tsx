@@ -1,11 +1,11 @@
-import { useMutation } from '@tanstack/react-query'
 import { createFileRoute, notFound } from '@tanstack/react-router'
-import { AccountInvitationForm } from '../../../components/forms/account-invitation-form'
+import { PageHeading } from '../../../components/dashboard/page-heading'
+import { Icon } from '../../../components/icon'
 import { InvitationsTable } from '../../../components/invitations/invitations-table'
+import { PageMain } from '../../../components/page'
 import { Button } from '../../../components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card'
 import { ProfileDetails } from '../../../components/workspaces/profile-details'
-import { mutationOptions } from '../../../mutations'
+import { modals } from '../../../overlays'
 
 export const Route = createFileRoute('/_protected/profile/')({
   beforeLoad: ({ context }) => {
@@ -20,42 +20,31 @@ export const Route = createFileRoute('/_protected/profile/')({
 function Profile() {
   const { profile } = Route.useRouteContext()
   return (
-    <main className="min-w-0 max-w-6xl">
-      <h1 className="text-3xl font-semibold tracking-tight">Profile</h1>
+    <PageMain>
+      <PageHeading title="Profile" />
       <div className="max-w-2xl">
         <ProfileDetails workspace={profile} />
       </div>
       {profile.canInviteAccounts && <InviteAccount key={profile.id} personalId={profile.id} />}
-    </main>
+    </PageMain>
   )
 }
 
 function InviteAccount({ personalId }: { personalId: string }) {
-  const inviteAccountMutation = useMutation(mutationOptions.identity.inviteAccount(personalId))
   return (
-    <Card className="mt-6">
-      <CardHeader>
-        <CardTitle>Invite someone to Patchbay</CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <p className="text-sm text-muted-foreground">
-          Each link lets one person sign up and get a Personal Workspace. Leave the email blank to
-          let anyone with the link use it.
-        </p>
-        <AccountInvitationForm
-          id="invite-account"
-          pending={inviteAccountMutation.isPending}
-          error={inviteAccountMutation.error?.message}
-          onSubmit={(input) => inviteAccountMutation.mutate(input)}
-        />
-        <Button type="submit" form="invite-account" disabled={inviteAccountMutation.isPending}>
-          {inviteAccountMutation.isPending ? 'Creating…' : 'Create account invitation'}
+    <section aria-labelledby="account-invitations-heading" className="space-y-4">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <h2 id="account-invitations-heading" className="text-lg font-semibold">
+          Account invitations
+        </h2>
+        <Button
+          onClick={() => modals.pushModal('createInvitation', { kind: 'account', personalId })}
+        >
+          <Icon name="plus" data-icon="inline-start" />
+          Create account invitation
         </Button>
-      </CardContent>
-      <InvitationsTable
-        scope={{ kind: 'account', personalId }}
-        latestInvitationId={inviteAccountMutation.data?.invitationId}
-      />
-    </Card>
+      </header>
+      <InvitationsTable scope={{ kind: 'account', personalId }} />
+    </section>
   )
 }

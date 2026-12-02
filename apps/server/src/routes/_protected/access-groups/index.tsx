@@ -1,13 +1,14 @@
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute, Link } from '@tanstack/react-router'
+import { DashboardTable } from '../../../components/dashboard/dashboard-table'
 import { PageHeading } from '../../../components/dashboard/page-heading'
 import { EmptyState, LoadingRows, QueryError } from '../../../components/dashboard/query-state'
 import { StatusBadge } from '../../../components/dashboard/status-badge'
 import { accessModeLabels } from '../../../components/forms/access-mode-choices'
 import { Icon } from '../../../components/icon'
+import { PageMain } from '../../../components/page'
 import { buttonVariants } from '../../../components/ui/button'
 import {
-  Table,
   TableBody,
   TableCell,
   TableHead,
@@ -25,13 +26,13 @@ function AccessGroups() {
   const connectionsQuery = useQuery(queryOptions.connections.list())
 
   return (
-    <main className="min-w-0 space-y-5">
+    <PageMain>
       <PageHeading
         title="Access Groups"
         description="Choose which shared connections each group can use. Every group has its own MCP URL and Enrollment Password."
         actions={
-          <Link to="/access-groups/new" className={buttonVariants({ className: 'h-9 gap-2 px-3' })}>
-            <Icon name="plus" />
+          <Link to="/access-groups/new" className={buttonVariants()}>
+            <Icon name="plus" data-icon="inline-start" />
             Create Access Group
           </Link>
         }
@@ -62,80 +63,76 @@ function AccessGroups() {
             icon="users"
           />
         ) : (
-          <div className="overflow-hidden rounded-xl border bg-card">
-            <Table
-              aria-label="Access Groups"
-              className="[&_th]:px-4 [&_th]:font-normal [&_th]:text-muted-foreground [&_td]:px-4 [&_td]:py-4"
-            >
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Access Group</TableHead>
-                  <TableHead>Connected apps</TableHead>
-                  <TableHead>Access</TableHead>
-                  <TableHead>
-                    <span className="sr-only">Actions</span>
-                  </TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {groupsQuery.data.map((group) => {
-                  return (
-                    <TableRow key={group.id}>
-                      <TableCell className="font-medium">{group.name}</TableCell>
-                      <TableCell className="max-w-72 whitespace-normal text-muted-foreground">
-                        {group.grants.length
-                          ? group.grants
-                              .map((grant) => {
-                                const connection = connectionsQuery.data?.find((connection) => {
-                                  return connection.id === grant.connectionId
-                                })
-
-                                return connection?.name ?? 'Connection'
+          <DashboardTable aria-label="Access Groups">
+            <TableHeader>
+              <TableRow>
+                <TableHead>Access Group</TableHead>
+                <TableHead>Connected apps</TableHead>
+                <TableHead>Access</TableHead>
+                <TableHead>
+                  <span className="sr-only">Actions</span>
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {groupsQuery.data.map((group) => {
+                return (
+                  <TableRow key={group.id}>
+                    <TableCell className="font-medium">{group.name}</TableCell>
+                    <TableCell className="max-w-72 whitespace-normal text-muted-foreground">
+                      {group.grants.length
+                        ? group.grants
+                            .map((grant) => {
+                              const connection = connectionsQuery.data?.find((connection) => {
+                                return connection.id === grant.connectionId
                               })
-                              .join(', ')
-                          : 'No connections added'}
-                      </TableCell>
-                      <TableCell>
-                        <div className="flex flex-wrap gap-2">
-                          {[...new Set(group.grants.map((grant) => grant.mode))].map((mode) => {
-                            return (
-                              <StatusBadge
-                                key={mode}
-                                tone={
-                                  mode === 'all'
-                                    ? 'success'
-                                    : mode === 'read-only'
-                                      ? 'info'
-                                      : 'warning'
-                                }
-                              >
-                                {accessModeLabels[mode]}
-                              </StatusBadge>
-                            )
-                          })}
-                        </div>
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <Link
-                          to="/access-groups/$groupId"
-                          params={{ groupId: group.id }}
-                          className={buttonVariants({
-                            variant: 'ghost',
-                            className: 'text-muted-foreground',
-                          })}
-                          aria-label={`Inspect ${group.name}`}
-                        >
-                          Manage
-                          <Icon name="chevronRight" />
-                        </Link>
-                      </TableCell>
-                    </TableRow>
-                  )
-                })}
-              </TableBody>
-            </Table>
-          </div>
+
+                              return connection?.name ?? 'Connection'
+                            })
+                            .join(', ')
+                        : 'No connections added'}
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex flex-wrap gap-2">
+                        {[...new Set(group.grants.map((grant) => grant.mode))].map((mode) => {
+                          return (
+                            <StatusBadge
+                              key={mode}
+                              tone={
+                                mode === 'all'
+                                  ? 'success'
+                                  : mode === 'read-only'
+                                    ? 'info'
+                                    : 'warning'
+                              }
+                            >
+                              {accessModeLabels[mode]}
+                            </StatusBadge>
+                          )
+                        })}
+                      </div>
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <Link
+                        to="/access-groups/$groupId"
+                        params={{ groupId: group.id }}
+                        className={buttonVariants({
+                          variant: 'ghost',
+                          size: 'sm',
+                          className: 'text-muted-foreground',
+                        })}
+                        aria-label={`Inspect ${group.name}`}
+                      >
+                        Manage
+                        <Icon name="chevronRight" />
+                      </Link>
+                    </TableCell>
+                  </TableRow>
+                )
+              })}
+            </TableBody>
+          </DashboardTable>
         ))}
-    </main>
+    </PageMain>
   )
 }

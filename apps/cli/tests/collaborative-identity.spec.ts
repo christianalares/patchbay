@@ -16,6 +16,7 @@ import {
   test,
   testCommandTimeoutMs,
 } from './installation.js'
+import { readInvitationLink } from './invitation-controls.js'
 import {
   createPostgresDatabase,
   interruptPostgresIdentityInsert,
@@ -194,9 +195,10 @@ async function browseWorkspaceLibrary(installation: Installation, page: Page, po
       await expect(page.getByLabel('Server URL')).toHaveValue('https://api.githubcopilot.com/mcp/')
     }
     await navigation.getByRole('link', { name: 'Connections' }).click()
-    await page.getByLabel('Filter by workspace').click()
+    const workspaceFilter = page.getByRole('combobox', { name: 'Filter by workspace' })
+    await workspaceFilter.click()
     await page.getByRole('option', { name: 'Studio' }).click()
-    await page.keyboard.press('Escape')
+    await expect(workspaceFilter).toHaveAttribute('aria-expanded', 'false')
     await page.getByRole('link', { name: 'Add Connection' }).click()
     await page.getByRole('link', { name: /Add MCP server/ }).click()
     await expect(page).toHaveURL(`${studio}/connections/new/mcp`)
@@ -206,21 +208,27 @@ async function browseWorkspaceLibrary(installation: Installation, page: Page, po
     await expect(page.getByRole('heading', { name: 'Studio tools', exact: true })).toBeVisible()
     await navigation.getByRole('link', { name: 'Connections' }).click()
     await expect(page.getByRole('link', { name: /Studio tools/ })).toBeVisible()
-    await page.getByLabel('Filter by workspace').click()
+    await workspaceFilter.click()
     await page.getByRole('option', { name: 'Personal Workspace' }).click()
-    await page.keyboard.press('Escape')
+    await expect(workspaceFilter).toHaveAttribute('aria-expanded', 'false')
     await expect(page.getByRole('link', { name: /Studio tools/ })).toHaveCount(0)
-    await page.getByLabel('Filter by workspace').click()
+    await workspaceFilter.click()
     await page.getByRole('option', { name: 'Archive' }).click()
-    await page.keyboard.press('Escape')
-    await expect(page.getByLabel('Filter by workspace')).toContainText('2 workspaces')
+    await expect(workspaceFilter).toHaveAttribute('aria-expanded', 'false')
+    await expect(workspaceFilter).toContainText('Archive')
     await expect(page.getByRole('link', { name: /Studio tools/ })).toHaveCount(0)
-    await page.getByLabel('Filter by workspace').click()
-    await page.getByRole('option', { name: 'All workspaces' }).click()
-    await page.keyboard.press('Escape')
+    await workspaceFilter.press('Enter')
+    await expect(workspaceFilter).toHaveAttribute('aria-expanded', 'true')
+    await expect(page.getByRole('option', { selected: true, name: 'Archive' })).toBeFocused()
+    await expect(page.getByRole('option', { selected: true })).toHaveCount(1)
+    await page.keyboard.press('Home')
+    await expect(page.getByRole('option', { name: 'All workspaces' })).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(workspaceFilter).toHaveAttribute('aria-expanded', 'false')
+    await expect(workspaceFilter).toBeFocused()
     await expect(page.getByRole('link', { name: /Studio tools/ })).toBeVisible()
     await navigation.getByRole('link', { name: 'Activity' }).click()
-    await expect(page.getByLabel('Filter by workspace')).toHaveText(/^All workspaces/)
+    await expect(workspaceFilter).toHaveText(/^All workspaces/)
     await navigation.getByRole('link', { name: 'Clients' }).click()
     await page.getByRole('tab', { name: 'Bots', exact: true }).click()
     if (postgres) {
@@ -228,7 +236,7 @@ async function browseWorkspaceLibrary(installation: Installation, page: Page, po
         page.getByText('Bot accounts are unavailable on this installation.'),
       ).toBeVisible()
     } else {
-      await expect(page.getByRole('link', { name: 'Manage Bots' })).toHaveCount(3)
+      await expect(page.getByRole('link', { name: 'Create Bot', exact: true })).toHaveCount(3)
     }
   } finally {
     await github.close()
@@ -1101,7 +1109,10 @@ postgresTest.describe('PostgreSQL collaborative installation', () => {
         const history = ownerPage.getByRole('table', { name: 'Account invitations' })
         const used = history.getByRole('row').filter({ hasText: operator.email })
         await expect(used.getByText('Used', { exact: true })).toBeVisible()
-        await expect(used.locator('td').nth(3).locator('time')).toHaveAttribute('datetime', /^20/)
+        await expect(used.getByRole('cell').nth(-2).locator('time')).toHaveAttribute(
+          'datetime',
+          /^20/,
+        )
         const reused = await first.session.request.post(
           `${first.app.url}/api/identity/invitation`,
           {
@@ -1131,7 +1142,7 @@ postgresTest.describe('PostgreSQL collaborative installation', () => {
         await sender.getByRole('link', { name: 'Create Shared Workspace' }).click()
         await sender.getByLabel('Workspace name').fill('Invited Studio')
         await sender.getByRole('button', { name: 'Create Shared Workspace' }).click()
-        await sender.getByRole('link', { name: 'Invite member' }).click()
+        await sender.getByRole('button', { name: 'Invite member' }).click()
         await sender.getByLabel('Recipient email').fill(friend.email)
         await sender.getByRole('button', { name: 'Create invitation' }).click()
         const link = sender.getByRole('textbox', { name: 'Invitation link' })
@@ -1695,11 +1706,10 @@ test('the app owner can manage signup links and see when one is used on SQLite',
       await githubSignIn(page, installation.url)
       await expect(page).toHaveURL(`${installation.url}/connections`)
       await page.goto(`${installation.url}/profile`)
-      await page.getByLabel('Recipient’s primary GitHub email').fill(friend.email)
       await page.getByRole('button', { name: 'Create account invitation' }).click()
-      const link = page.getByRole('textbox', { name: 'Invitation link', exact: true })
-      await expect(link).toHaveValue(/\/invitations\//)
-      const url = await link.inputValue()
+      await page.getByLabel('Recipient’s primary GitHub email').fill(friend.email)
+      await page.getByRole('dialog').getByRole('button', { name: 'Create invitation' }).click()
+      const url = await readInvitationLink(page)
       await signOutAccount(page)
       await expect(page).toHaveURL(`${installation.url}/login`)
       return url
@@ -1742,15 +1752,14 @@ test('the app owner can manage signup links and see when one is used on SQLite',
       .getByRole('row')
       .filter({ hasText: 'Used' })
       .filter({ hasText: friend.email })
-    await expect(used.locator('td').nth(3).locator('time')).toHaveAttribute('datetime', /^20/)
+    await expect(used.getByRole('cell').nth(-2).locator('time')).toHaveAttribute('datetime', /^20/)
     await used.getByRole('button', { name: 'Delete' }).click()
     await page.getByRole('button', { name: 'Confirm deletion' }).click()
     await expect(used).toHaveCount(0)
     await page.getByRole('button', { name: 'Create account invitation' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Create invitation' }).click()
+    const revoked = await readInvitationLink(page)
     const ready = table.getByRole('row').filter({ hasText: 'Ready to share' })
-    const link = ready.getByRole('textbox')
-    await expect(link).toHaveValue(/\/invitations\//)
-    const revoked = await link.inputValue()
     await ready.getByRole('button', { name: 'Revoke' }).click()
     await page.getByRole('button', { name: 'Confirm revocation' }).click()
     await expect(table.getByText('Revoked', { exact: true })).toBeVisible()

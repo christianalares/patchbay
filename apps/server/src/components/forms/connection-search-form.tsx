@@ -26,7 +26,7 @@ export function ConnectionSearchForm({
       <form.Field name="query">
         {(field) => {
           return (
-            <InputGroup size="lg" className="w-full bg-card sm:max-w-sm">
+            <InputGroup className="w-full bg-card sm:max-w-sm">
               <InputGroupAddon>
                 <Icon name="search" />
               </InputGroupAddon>

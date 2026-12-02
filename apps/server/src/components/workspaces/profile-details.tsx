@@ -8,8 +8,8 @@ export function ProfileDetails({
   workspace: NonNullable<QueryOutput['identity']['workspace']>
 }) {
   return (
-    <Card className="mt-6">
-      <CardContent className="space-y-5">
+    <Card>
+      <CardContent className="space-y-4">
         <dl className="space-y-2">
           <div>
             <dt className="text-sm text-muted-foreground">GitHub account</dt>

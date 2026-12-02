@@ -55,7 +55,7 @@ export function OperatorProofPage({
         on the server. Start Patchbay again and enter the private {purpose} code.
       </p>
       <Card className="mt-6">
-        <CardContent className="space-y-5">
+        <CardContent className="space-y-4">
           <OperatorSetupForm
             id="operator-proof"
             label={recovering ? 'Recovery code' : 'Setup code'}

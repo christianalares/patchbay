@@ -4,8 +4,10 @@ import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
 import { accessibleWorkspaceData } from '../../lib/connection-workspace'
 import { type QueryOutput, queryOptions } from '../../queries'
-import { QueryError } from '../dashboard/query-state'
+import { PageHeading } from '../dashboard/page-heading'
+import { LoadingRows, QueryError } from '../dashboard/query-state'
 import { Icon } from '../icon'
+import { PageMain } from '../page'
 import { Badge } from '../ui/badge'
 import { buttonVariants } from '../ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select'
@@ -21,13 +23,22 @@ export type WorkspaceChoice = ReturnType<typeof workspaceChoices>[number]
 const ALL_WORKSPACES = 'all'
 
 export function useWorkspaceFilter<T extends { id: string; name: string }>(spaces: T[]) {
-  const [ids, setIds] = useState<string[]>([])
-  const selected = spaces.filter((space) => ids.includes(space.id))
+  const [id, setId] = useState<string>()
+  const selected = spaces.find((space) => space.id === id)
 
+  return getWorkspaceFilter(spaces, selected?.id, setId)
+}
+
+export function getWorkspaceFilter<T extends { id: string; name: string }>(
+  spaces: T[],
+  workspaceId: string | undefined,
+  onChange: (id: string | undefined) => void,
+) {
+  const visible = workspaceId ? spaces.filter((space) => space.id === workspaceId) : spaces
   return {
-    visible: selected.length ? selected : spaces,
-    selected,
-    control: { spaces, value: selected.map((space) => space.id), onChange: setIds },
+    visible,
+    selected: workspaceId ? visible[0] : undefined,
+    control: { spaces, value: workspaceId, onChange },
   }
 }
 
@@ -37,8 +48,8 @@ export function WorkspaceFilter({
   onChange,
 }: {
   spaces: Pick<WorkspaceChoice, 'id' | 'name'>[]
-  value: string[]
-  onChange: (ids: string[]) => void
+  value: string | undefined
+  onChange: (id: string | undefined) => void
 }) {
   const items = [
     { value: ALL_WORKSPACES, label: 'All workspaces' },
@@ -46,23 +57,12 @@ export function WorkspaceFilter({
   ]
   return (
     <Select
-      multiple
       items={items}
-      value={value.length ? value : [ALL_WORKSPACES]}
-      onValueChange={(next) => {
-        if (value.length && next.includes(ALL_WORKSPACES)) {
-          onChange([])
-          return
-        }
-        onChange(next.filter((id) => id !== ALL_WORKSPACES))
-      }}
+      value={value ?? ALL_WORKSPACES}
+      onValueChange={(next) => onChange(next === ALL_WORKSPACES ? undefined : (next ?? undefined))}
     >
-      <SelectTrigger size="lg" aria-label="Filter by workspace" className="max-w-full min-w-44">
-        <SelectValue>
-          {value.length > 1
-            ? `${value.length} workspaces`
-            : items.find((item) => item.value === (value[0] ?? ALL_WORKSPACES))?.label}
-        </SelectValue>
+      <SelectTrigger aria-label="Filter by workspace" className="max-w-full min-w-44">
+        <SelectValue />
       </SelectTrigger>
       <SelectContent alignItemWithTrigger={false}>
         {items.map((item) => {
@@ -82,14 +82,16 @@ export function WorkspaceDirectory({ personalId }: { personalId: string }) {
   const data = accessibleWorkspaceData(directory)
 
   return (
-    <main className="space-y-6">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-3xl font-semibold tracking-tight">Workspaces</h1>
-        <Link className={buttonVariants()} to="/workspaces/new">
-          <Icon name="plus" />
-          Create Shared Workspace
-        </Link>
-      </header>
+    <PageMain>
+      <PageHeading
+        title="Workspaces"
+        actions={
+          <Link className={buttonVariants()} to="/workspaces/new">
+            <Icon name="plus" data-icon="inline-start" />
+            Create Shared Workspace
+          </Link>
+        }
+      />
       {directory.error && (
         <QueryError
           title="Workspaces could not be loaded"
@@ -106,7 +108,7 @@ export function WorkspaceDirectory({ personalId }: { personalId: string }) {
                   to="/workspaces/$workspaceId"
                   params={{ workspaceId: space.id }}
                   aria-label={`${space.name} (${space.kind === 'personal' ? 'Personal' : 'Shared'})`}
-                  className="flex items-center gap-3 p-4 hover:bg-muted/60"
+                  className="flex items-center gap-3 px-4 py-3 hover:bg-muted/60"
                 >
                   <span className="grid size-10 place-items-center rounded-lg border bg-background">
                     <Icon
@@ -128,8 +130,8 @@ export function WorkspaceDirectory({ personalId }: { personalId: string }) {
           })}
         </ul>
       ) : (
-        !directory.error && <p role="status">Loading Workspaces…</p>
+        !directory.error && <LoadingRows label="Loading Workspaces…" />
       )}
-    </main>
+    </PageMain>
   )
 }

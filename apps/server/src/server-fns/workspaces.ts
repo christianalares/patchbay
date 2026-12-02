@@ -2,6 +2,7 @@ import {
   workspaceCreateSchema,
   workspaceIdSchema,
   workspaceMemberRemovalRequestSchema,
+  workspaceMemberRoleEditRequestSchema,
   workspaceMembersRequestSchema,
   workspaceRenameSchema,
   workspaceShortcutPrefixEditSchema,
@@ -110,5 +111,16 @@ export const removeMember = createServerFn({ method: 'POST' })
         headers,
         data.personalId,
       )
+    })
+  })
+
+export const editMemberRole = createServerFn({ method: 'POST' })
+  .validator(workspaceMemberRoleEditRequestSchema)
+  .handler(({ context, data }) => {
+    return result(async () => {
+      const { headers } = getRequest()
+      assertCollaborativeMutation(headers, context.origin)
+
+      return workspaces(context.requireSqlite().collaborativeAuth).editMemberRole(data, headers)
     })
   })

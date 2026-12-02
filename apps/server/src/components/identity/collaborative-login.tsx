@@ -48,8 +48,7 @@ export function CollaborativeLogin({
           )}
           <Button
             type="button"
-            size="lg"
-            className="mt-7 h-11 w-full gap-2 rounded-lg text-sm"
+            className="mt-6 w-full"
             disabled={!hydrated || loginMutation.isPending}
             onClick={() => {
               loginMutation.mutate(undefined, {
@@ -59,7 +58,7 @@ export function CollaborativeLogin({
           >
             <ProviderLogo
               providerId="github"
-              className="size-5 rounded-none border-0 bg-transparent [&_img]:size-5 [&_img]:invert dark:[&_img]:invert-0"
+              className="size-4 rounded-none border-0 bg-transparent [&_img]:size-4 [&_img]:invert dark:[&_img]:invert-0"
             />
             {loginMutation.isPending
               ? 'Opening GitHub…'

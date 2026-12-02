@@ -272,9 +272,18 @@ test('simplified dashboard adds an MCP header, retains failed input, and replace
     await expect(page.getByLabel('Header value or token', { exact: true })).toHaveValue(
       'first-dashboard-key',
     )
-    await page.getByText('Advanced settings', { exact: true }).click()
+    const advancedSettings = page.getByRole('button', { name: 'Advanced settings', exact: true })
+    await expect(advancedSettings).toHaveAttribute('aria-expanded', 'false')
+    await advancedSettings.press('Enter')
+    await expect(advancedSettings).toHaveAttribute('aria-expanded', 'true')
     await page.getByLabel('Network access', { exact: true }).click()
     await page.getByRole('option', { name: 'Internal target', exact: true }).click()
+    await advancedSettings.press('Space')
+    await expect(page.getByLabel('Network access', { exact: true })).toBeHidden()
+    await advancedSettings.press('Space')
+    await expect(page.getByLabel('Network access', { exact: true })).toContainText(
+      'Internal target',
+    )
     await expect(httpConsent).toBeVisible()
     await expect(httpConsent).not.toBeChecked()
     await page.getByRole('button', { name: 'Save Connection', exact: true }).click()

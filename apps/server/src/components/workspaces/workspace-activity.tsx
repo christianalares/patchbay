@@ -1,7 +1,9 @@
 import { useQueries, useQuery } from '@tanstack/react-query'
 import { accessibleWorkspaceData } from '../../lib/connection-workspace'
 import { queryOptions } from '../../queries'
-import { QueryError } from '../dashboard/query-state'
+import { PageHeading } from '../dashboard/page-heading'
+import { EmptyState, LoadingRows, QueryError } from '../dashboard/query-state'
+import { PageMain } from '../page'
 import { Badge } from '../ui/badge'
 import { useWorkspaceFilter, WorkspaceFilter, workspaceChoices } from './workspace-directory'
 export function WorkspaceActivity({ personalId }: { personalId: string }) {
@@ -24,12 +26,11 @@ export function WorkspaceActivity({ personalId }: { personalId: string }) {
   const error = directory.error ?? queries.find((query) => query.error)?.error
   const pending = directory.isPending || queries.some((query) => query.isPending)
   return (
-    <main className="space-y-5">
-      <h1 className="text-3xl font-semibold tracking-tight">Activity</h1>
-      <p className="text-sm text-muted-foreground">
-        Recent provider tool calls since the server started. Up to 250 calls are kept across
-        workspaces.
-      </p>
+    <PageMain>
+      <PageHeading
+        title="Activity"
+        description="Recent provider tool calls since the server started. Up to 250 calls are kept across workspaces."
+      />
       <WorkspaceFilter {...control} />
       {error && (
         <QueryError
@@ -43,13 +44,13 @@ export function WorkspaceActivity({ personalId }: { personalId: string }) {
           }}
         />
       )}
-      {pending && <p role="status">Loading activity…</p>}
+      {pending && <LoadingRows label="Loading activity…" />}
       {rows.length > 0 ? (
         <ul className="divide-y rounded-xl border bg-card">
           {rows.map((entry) => (
             <li
               key={entry.id}
-              className="flex flex-wrap items-center justify-between gap-3 p-4 text-sm"
+              className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm"
             >
               <span>
                 <span className="font-medium">
@@ -72,12 +73,8 @@ export function WorkspaceActivity({ personalId }: { personalId: string }) {
         </ul>
       ) : (
         !error &&
-        !pending && (
-          <p className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
-            No recent tool calls in this view.
-          </p>
-        )
+        !pending && <EmptyState title="No recent tool calls in this view." icon="activity" />
       )}
-    </main>
+    </PageMain>
   )
 }

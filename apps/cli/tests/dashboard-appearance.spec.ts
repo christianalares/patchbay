@@ -24,11 +24,14 @@ test('theme follows the system, keeps an explicit choice across routes and reloa
     const root = page.locator('html')
     const theme = page.getByRole('combobox', { name: 'Color theme' })
     await expect(theme).toContainText('System')
+    await expect(theme).toHaveCSS('cursor', 'pointer')
     await expect(root).not.toHaveClass(/dark/)
     await page.emulateMedia({ colorScheme: 'dark' })
     await expect(root).toHaveClass(/dark/)
     await theme.click()
-    await page.getByRole('option', { name: 'Light', exact: true }).click()
+    const light = page.getByRole('option', { name: 'Light', exact: true })
+    await expect(light).toHaveCSS('cursor', 'pointer')
+    await light.click()
     await expect(root).not.toHaveClass(/dark/)
     await page.getByRole('link', { name: 'Add Connection', exact: true }).click()
     await expect(theme).toContainText('Light')
@@ -63,6 +66,13 @@ test('theme follows the system, keeps an explicit choice across routes and reloa
       ).toBe(true)
     }
     expect(logoRequests).toEqual([])
+    const categories = page.getByRole('group', { name: 'App categories' })
+    for (const name of ['All apps', 'Communication', 'Developer tools', 'Productivity']) {
+      await expect(categories.getByRole('button', { name, exact: true })).toHaveCSS(
+        'cursor',
+        'pointer',
+      )
+    }
     await page.getByLabel('Search apps', { exact: true }).fill('GitHub')
     await expect(page.getByRole('link', { name: 'GitHub', exact: true })).toBeVisible()
     await expect(page.getByRole('link', { name: 'Gmail', exact: true })).toHaveCount(0)
@@ -115,6 +125,10 @@ test('theme follows the system, keeps an explicit choice across routes and reloa
     }
     await page.getByRole('button', { name: 'Sign out', exact: true }).click()
     await expect(page).toHaveURL(/\/login/)
+    await expect(page.locator('label').filter({ hasText: /^Email$/ })).toHaveCSS(
+      'cursor',
+      'pointer',
+    )
     await expect(theme).toContainText('Dark')
     await expect(root).toHaveClass(/dark/)
   } finally {

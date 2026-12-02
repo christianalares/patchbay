@@ -224,6 +224,7 @@ export function createPostgresAuthentication(
             id: collaborativeMember.id,
             name: collaborativeUser.name,
             role: collaborativeMember.role,
+            joinedAt: collaborativeMember.createdAt,
           })
           .from(collaborativeMember)
           .innerJoin(collaborativeUser, eq(collaborativeUser.id, collaborativeMember.userId))
@@ -232,7 +233,14 @@ export function createPostgresAuthentication(
         if (!members.length) {
           throw workspaceUnavailable()
         }
-        return { members: members.map((member) => ({ ...member, canRemove: false })) }
+        return {
+          members: members.map((member) => ({
+            ...member,
+            joinedAt: member.joinedAt.toISOString(),
+            canChangeRole: false,
+            canRemove: false,
+          })),
+        }
       })
     },
     async list(headers: Headers) {

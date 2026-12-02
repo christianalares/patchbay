@@ -2,8 +2,10 @@ import { useMutation, useSuspenseQuery } from '@tanstack/react-query'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { useState } from 'react'
 import { OAuthClientManagement } from '../../../components/consumer/oauth-client-management'
+import { PageHeading } from '../../../components/dashboard/page-heading'
 import { ManagementCredentialForm } from '../../../components/forms/management-credential-form'
 import { OwnerChangeForm } from '../../../components/forms/owner-change-form'
+import { PageMain } from '../../../components/page'
 import { RecoveryReview } from '../../../components/recovery/recovery-review'
 import { Button } from '../../../components/ui/button'
 import { Card, CardContent } from '../../../components/ui/card'
@@ -30,16 +32,14 @@ function Settings() {
   const [issued, setIssued] = useState<MutationOutput['management']['create'] | null>(null)
 
   return (
-    <main className="space-y-8">
-      <div>
-        <h1 className="text-3xl font-semibold tracking-tight">Settings</h1>
-        <p className="mt-3 text-muted-foreground">
-          Your email, password, and installation settings.
-        </p>
-      </div>
+    <PageMain>
+      <PageHeading
+        title="Settings"
+        description="Your email, password, and installation settings."
+      />
       <RecoveryReview report={backupQuery.data.repairs} />
       <Card>
-        <CardContent className="space-y-5">
+        <CardContent className="space-y-4">
           <div>
             <h2 className="text-xl font-semibold">Email and password</h2>
             <p className="mt-2 text-sm text-muted-foreground">
@@ -89,7 +89,7 @@ function Settings() {
           CLI access and advanced client setup
         </summary>
         <Card>
-          <CardContent className="space-y-5">
+          <CardContent className="space-y-4">
             <div>
               <h2 className="text-xl font-semibold">CLI access</h2>
               <p className="mt-2 text-sm text-muted-foreground">
@@ -249,6 +249,6 @@ function Settings() {
           </CardContent>
         </Card>
       </details>
-    </main>
+    </PageMain>
   )
 }

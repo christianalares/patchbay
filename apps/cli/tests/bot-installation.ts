@@ -6,6 +6,7 @@ import type { Page } from '@playwright/test'
 import { controlledClient } from './consumer-client.js'
 import { finishWorkspaceInvitation, githubFixture, operator } from './github-fixture.js'
 import { type createInstallation, expect } from './installation.js'
+import { readInvitationLink, selectInvitationRole } from './invitation-controls.js'
 import { upstreamFixture } from './upstream.js'
 import type { upstreamOAuthFixture } from './upstream-oauth.js'
 import { visitPersonalWorkspace, visitWorkspaceDirectory } from './workspace-navigation.js'
@@ -103,15 +104,14 @@ export async function botInstallation(
       role: 'Workspace Admin' | 'Workspace Member',
     ) {
       await inviter.goto(origin + workspace)
-      await inviter.getByRole('link', { name: 'Invite member' }).click()
+      await inviter.getByRole('button', { name: 'Invite member' }).click()
       await inviter.getByLabel('Recipient email').fill(account.email)
-      await inviter.getByRole('radio', { name: role, exact: true }).check()
+      await selectInvitationRole(inviter, role)
       await inviter.getByRole('button', { name: 'Create invitation' }).click()
-      const link = inviter.getByRole('textbox', { name: 'Invitation link' })
-      await expect(link).toHaveValue(/\/invitations\/[0-9a-f-]{36}$/)
+      const invitationUrl = await readInvitationLink(inviter)
       github.select(account)
       await github.intercept(invitee.context())
-      await invitee.goto(await link.inputValue())
+      await invitee.goto(invitationUrl)
       await invitee.getByRole('button', { name: 'Continue with GitHub' }).click()
       await finishWorkspaceInvitation(invitee, origin + workspace)
     },

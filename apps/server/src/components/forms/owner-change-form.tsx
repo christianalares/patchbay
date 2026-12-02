@@ -67,14 +67,11 @@ export function OwnerChangeForm({
                   onBlur={field.handleBlur}
                   errors={field.state.meta.errors}
                   autoComplete="new-password"
-                  descriptionId={`${id}-password-help`}
+                  description="Use 15–128 characters, including spaces."
                 />
               )
             }}
           </form.Field>
-          <p id={`${id}-password-help`} className="text-sm text-muted-foreground">
-            Use 15–128 characters, including spaces.
-          </p>
           <form.Field name="currentPassword">
             {(field) => {
               return (

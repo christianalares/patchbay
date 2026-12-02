@@ -55,20 +55,10 @@ export function useConnectionRoutes(explicitWorkspaceId?: string) {
 
   return {
     list() {
-      return workspaceId
-        ? linkOptions({
-            to: '/workspaces/$workspaceId/connections',
-            params: { workspaceId },
-          })
-        : linkOptions({ to: '/connections' })
+      return linkOptions({ to: '/connections', search: { workspace: workspaceId } })
     },
     add() {
-      return workspaceId
-        ? linkOptions({
-            to: '/workspaces/$workspaceId/connections/new',
-            params: { workspaceId },
-          })
-        : linkOptions({ to: '/connections/new' })
+      return linkOptions({ to: '/connections/new', search: { workspace: workspaceId } })
     },
     app(search: z.input<typeof connectionAppSearch>) {
       return workspaceId

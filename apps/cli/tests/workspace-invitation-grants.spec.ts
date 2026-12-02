@@ -3,6 +3,7 @@ import type { Page, Route } from '@playwright/test'
 import Database from 'better-sqlite3'
 import { friend } from './github-fixture.js'
 import { type createInstallation, expect, test } from './installation.js'
+import { readInvitationLink, selectInvitationRole } from './invitation-controls.js'
 import {
   assertToolDenied,
   connectMcp,
@@ -21,17 +22,14 @@ async function refreshTools(page: Page, details: string) {
 }
 
 async function openInvitation(page: Page, email: string, role: string) {
-  await page.getByRole('link', { name: 'Invite member' }).click()
+  await page.getByRole('button', { name: 'Invite member' }).click()
   await page.getByLabel('Recipient email').fill(email)
-  await page.getByRole('radio', { name: role, exact: true }).check()
+  await selectInvitationRole(page, role)
 }
 
 async function issueInvitation(page: Page) {
   await page.getByRole('button', { name: 'Create invitation' }).click()
-  const link = page.getByRole('textbox', { name: 'Invitation link' })
-  await expect(link).toHaveValue(/\/invitations\/[0-9a-f-]{36}$/)
-
-  return link.inputValue()
+  return readInvitationLink(page)
 }
 
 async function confirmInvitation(page: Page, url: string, login: string) {
@@ -250,7 +248,7 @@ test('a grantless invitation stays usable when the Connection picker cannot load
       return route.continue()
     }
     await page.route('**/_serverFn/**', failConnections)
-    await page.getByRole('link', { name: 'Invite member' }).click()
+    await page.getByRole('button', { name: 'Invite member' }).click()
     const retry = page.getByRole('button', {
       name: 'Retry loading Connections',
     })
@@ -556,7 +554,7 @@ for (const scenario of [
 
       await app.restart(() => stageInviterRole(installation, studio, scenario.currentRole))
       await inviter.goto(workspace)
-      await expect(inviter.getByText(scenario.currentRoleLabel, { exact: true })).toBeVisible()
+      await expect(inviter.locator('[data-slot="badge"]')).toHaveText(scenario.currentRoleLabel)
       await expectInvitationRejected(recipient, origin)
       await expectNoInitialGrant(page, recipient, workspace, shared.connectionId, account)
     } finally {

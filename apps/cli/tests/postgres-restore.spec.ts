@@ -266,6 +266,7 @@ async function rehearseRestore(browser: Browser, fromSqlite: boolean) {
 
     if (!fromSqlite && !retainedLauncher) {
       await oldPage.goto(`${dashboard.origin}${studio}/invite`)
+      await oldPage.getByRole('button', { name: 'Create invitation' }).click()
       await oldPage.getByLabel('Recipient email').fill(operator.email)
       await oldPage.getByRole('button', { name: 'Create invitation' }).click()
       const link = oldPage.getByRole('textbox', { name: 'Invitation link' })

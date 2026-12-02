@@ -5,6 +5,7 @@ import { publicOAuthSetup, upstreamOAuthSetupSchema } from '@patchbay/contracts'
 import type { APIRequestContext, Page } from '@playwright/test'
 import { finishWorkspaceInvitation, friend, githubFixture } from './github-fixture.js'
 import { type createInstallation, expect, test } from './installation.js'
+import { readInvitationLink, selectInvitationRole } from './invitation-controls.js'
 import { upstreamOAuthFixture } from './upstream-oauth.js'
 import { visitPersonalWorkspace, visitWorkspaceDirectory } from './workspace-navigation.js'
 
@@ -110,10 +111,16 @@ test('provider Connections retain their Personal and Shared Workspace and author
         name: 'Connections',
         exact: true,
       })
-    await expect(personalConnections).toHaveAttribute('href', `${personal}/connections`)
+    const personalList = `/connections?workspace=${personal.split('/').at(-1)}`
+    await expect(personalConnections).toHaveAttribute('href', personalList)
     await personalConnections.click()
-    await expect(otherTab).toHaveURL(`${url}${personal}/connections`)
-    await expect(otherTab.getByText('No Connections in this Workspace yet.')).toBeVisible()
+    await expect(otherTab).toHaveURL(url + personalList)
+    await otherTab.reload()
+    await expect(otherTab).toHaveURL(url + personalList)
+    await expect(otherTab.getByRole('combobox', { name: 'Filter by workspace' })).toContainText(
+      'Personal Workspace',
+    )
+    await expect(otherTab.getByText('No connections in these workspaces yet.')).toBeVisible()
 
     // Both submissions use a valid OAuth response. One comes from the same
     // browser under a different Workspace URL, and one from another User.
@@ -154,6 +161,9 @@ test('provider Connections retain their Personal and Shared Workspace and author
     }
     await outsider.goto(studioConnection)
     await expect(outsider.getByRole('heading', { name: 'Workspace not found' })).toBeVisible()
+    await outsider.goto(`${url}/connections?workspace=${shared.split('/').at(-1)}`)
+    await expect(outsider.getByRole('alert')).toContainText('Workspace unavailable')
+    await expect(outsider.getByRole('link', { name: 'Add Connection' })).toHaveCount(0)
 
     await otherTab.goto(`${url}${personal}`)
     upstream.controls.account = 'personal'
@@ -211,7 +221,7 @@ test('provider Connections retain their Personal and Shared Workspace and author
     await page.getByRole('link', { name: 'Settings', exact: true }).click()
     await page.getByRole('button', { name: 'Remove Connection' }).click()
     await page.getByRole('button', { name: 'Confirm removal' }).click()
-    await expect(page.getByText('No Connections in this Workspace yet.')).toBeVisible()
+    await expect(page.getByText('No connections in these workspaces yet.')).toBeVisible()
     await checkTools(otherTab, 'personal')
   } finally {
     await outsiderContext.close()
@@ -418,7 +428,12 @@ test('Shared Workspace Admins manage Connections and ordinary Members have read 
     expect(roster.status()).toBe(200)
     expect(await roster.json()).toMatchObject({
       members: expect.arrayContaining([
-        { id: expect.any(String), name: friend.login, role: 'admin', canRemove: false },
+        expect.objectContaining({
+          id: expect.any(String),
+          name: friend.login,
+          role: 'admin',
+          canRemove: false,
+        }),
       ]),
     })
     await expect(member.getByRole('button', { name: 'Remove member' })).toHaveCount(0)
@@ -512,14 +527,13 @@ test('Shared Workspace Admins manage Connections and ordinary Members have read 
     role: 'Workspace Admin' | 'Workspace Member',
   ) {
     const workspace = inviter.url()
-    await inviter.getByRole('link', { name: 'Invite member' }).click()
+    await inviter.getByRole('button', { name: 'Invite member' }).click()
     await inviter.getByLabel('Recipient email').fill(account.email)
-    await inviter.getByRole('radio', { name: role, exact: true }).check()
+    await selectInvitationRole(inviter, role)
     await inviter.getByRole('button', { name: 'Create invitation' }).click()
-    const link = inviter.getByRole('textbox', { name: 'Invitation link' })
-    await expect(link).toHaveValue(/\/invitations\/[0-9a-f-]{36}$/)
+    const invitationUrl = await readInvitationLink(inviter)
     github.select(account)
-    await invitee.goto(await link.inputValue())
+    await invitee.goto(invitationUrl)
     await invitee.getByRole('button', { name: 'Continue with GitHub' }).click()
     await finishWorkspaceInvitation(invitee, workspace)
     await expect(invitee.locator('[data-slot="badge"]').filter({ hasText: role })).toBeVisible()

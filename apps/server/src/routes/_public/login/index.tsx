@@ -56,7 +56,7 @@ function OwnerLogin() {
       <h1 className="text-3xl font-semibold tracking-tight">Owner sign in</h1>
       <p className="mt-3 text-muted-foreground">Manage this Patchbay installation.</p>
       <Card className="mt-6">
-        <CardContent className="space-y-5">
+        <CardContent className="space-y-4">
           <OwnerLoginForm
             id="owner-login"
             defaults={{ email: '', password: '' }}

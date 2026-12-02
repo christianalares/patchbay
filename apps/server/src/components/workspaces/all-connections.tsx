@@ -3,16 +3,28 @@ import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
 import { accessibleWorkspaceData } from '../../lib/connection-workspace'
 import { queryOptions } from '../../queries'
-import { QueryError } from '../dashboard/query-state'
+import { PageHeading } from '../dashboard/page-heading'
+import { EmptyState, LoadingRows, QueryError } from '../dashboard/query-state'
 import { Icon } from '../icon'
+import { PageMain } from '../page'
 import { ProviderLogo } from '../provider-logo'
 import { Badge } from '../ui/badge'
 import { buttonVariants } from '../ui/button'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '../ui/input-group'
 import type { WorkspaceChoice } from './workspace-directory'
-import { useWorkspaceFilter, WorkspaceFilter, workspaceChoices } from './workspace-directory'
+import { getWorkspaceFilter, WorkspaceFilter, workspaceChoices } from './workspace-directory'
 
-export function AllConnections({ personalId }: { personalId: string }) {
+interface ConnectionListScope {
+  personalId: string
+  workspaceId: string | undefined
+  onWorkspaceChange: (id: string | undefined) => void
+}
+
+export function AllConnections({
+  personalId,
+  workspaceId,
+  onWorkspaceChange,
+}: ConnectionListScope) {
   const directory = useQuery(queryOptions.workspaces.list(personalId))
   const data = accessibleWorkspaceData(directory)
 
@@ -26,17 +38,30 @@ export function AllConnections({ personalId }: { personalId: string }) {
         />
       )}
       {data ? (
-        <ConnectionList personalId={personalId} spaces={workspaceChoices(data)} />
+        <ConnectionList
+          personalId={personalId}
+          workspaceId={workspaceId}
+          onWorkspaceChange={onWorkspaceChange}
+          spaces={workspaceChoices(data)}
+        />
       ) : (
-        !directory.error && <p role="status">Loading Workspaces…</p>
+        !directory.error && <LoadingRows label="Loading Workspaces…" />
       )}
     </>
   )
 }
-function ConnectionList({ personalId, spaces }: { personalId: string; spaces: WorkspaceChoice[] }) {
+function ConnectionList({
+  personalId,
+  spaces,
+  workspaceId,
+  onWorkspaceChange,
+}: ConnectionListScope & { spaces: WorkspaceChoice[] }) {
   const [search, setSearch] = useState('')
-  const { visible, selected, control } = useWorkspaceFilter(spaces)
-  const destination = selected.length === 1 ? selected[0] : undefined
+  const {
+    visible,
+    selected: destination,
+    control,
+  } = getWorkspaceFilter(spaces, workspaceId, onWorkspaceChange)
   const results = useQueries({
     queries: visible.map((space) =>
       queryOptions.connections.list({ personalId, workspaceId: space.id }),
@@ -61,23 +86,38 @@ function ConnectionList({ personalId, spaces }: { personalId: string; spaces: Wo
         a.space.name.localeCompare(b.space.name),
     )
   const busy = results.some((result) => result.isPending)
+
+  if (workspaceId && !destination) {
+    return (
+      <PageMain>
+        <PageHeading title="Connections" />
+        <QueryError title="Workspace unavailable" message="Choose another Workspace to continue." />
+        <Link to="/connections" className={buttonVariants({ variant: 'outline' })}>
+          Show all workspaces
+        </Link>
+      </PageMain>
+    )
+  }
+
   return (
-    <main className="space-y-6">
-      <header className="flex items-center justify-between gap-3">
-        <h1 className="text-3xl font-semibold tracking-tight">Connections</h1>
-        {(!selected.length || selected.some((space) => space.role !== 'member')) && (
-          <Link
-            className={buttonVariants({ size: 'lg' })}
-            to="/connections/new"
-            search={{ workspace: destination?.id }}
-          >
-            <Icon name="plus" />
-            Add Connection
-          </Link>
-        )}
-      </header>
+    <PageMain>
+      <PageHeading
+        title="Connections"
+        actions={
+          destination?.role !== 'member' && (
+            <Link
+              className={buttonVariants()}
+              to="/connections/new"
+              search={{ workspace: destination?.id }}
+            >
+              <Icon name="plus" data-icon="inline-start" />
+              Add Connection
+            </Link>
+          )
+        }
+      />
       <div className="flex flex-wrap items-center gap-3">
-        <InputGroup size="lg" className="min-w-40 flex-1 sm:max-w-sm">
+        <InputGroup className="min-w-40 flex-1 sm:max-w-sm">
           <InputGroupAddon>
             <Icon name="search" />
           </InputGroupAddon>
@@ -90,7 +130,7 @@ function ConnectionList({ personalId, spaces }: { personalId: string; spaces: Wo
         </InputGroup>
         <WorkspaceFilter {...control} />
       </div>
-      {busy && <p role="status">Loading Connections…</p>}
+      {busy && <LoadingRows label="Loading Connections…" />}
       {results.map(
         (result, index) =>
           result.error && (
@@ -125,6 +165,10 @@ function ConnectionList({ personalId, spaces }: { personalId: string; spaces: Wo
                   <span className="block truncate text-xs text-muted-foreground">
                     {connection.providerName}
                     {connection.paused ? ' · Paused' : ''}
+                    {!connection.paused &&
+                      connection.restoreState &&
+                      connection.restoreState !== 'repaired' &&
+                      ' · Recovery required'}
                     {space.kind === 'shared' && !connection.hasMemberGrant
                       ? ' · No tool access'
                       : ''}
@@ -141,13 +185,15 @@ function ConnectionList({ personalId, spaces }: { personalId: string; spaces: Wo
       ) : (
         !busy &&
         !results.some((result) => result.error) && (
-          <p className="rounded-xl border border-dashed p-9 text-center text-sm text-muted-foreground">
-            {search
-              ? 'No connections match your search.'
-              : 'No connections in these workspaces yet.'}
-          </p>
+          <EmptyState
+            title={
+              search
+                ? 'No connections match your search.'
+                : 'No connections in these workspaces yet.'
+            }
+          />
         )
       )}
-    </main>
+    </PageMain>
   )
 }

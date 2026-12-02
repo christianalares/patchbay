@@ -46,7 +46,7 @@ export function OperatorConfirmation({
     <main className="mx-auto max-w-md">
       <h1 className="text-3xl font-semibold tracking-tight">Confirm Installation Operator</h1>
       <Card className="mt-6">
-        <CardContent className="space-y-5">
+        <CardContent className="space-y-4">
           {purpose === 'setup' ? (
             <p>Link this GitHub account as Installation Operator.</p>
           ) : (

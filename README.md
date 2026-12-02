@@ -88,16 +88,17 @@ Configure that ID on each server process and restart. With `ALLOW_SIGNUP=false`,
 the configured app owner can sign in to a fresh installation. Existing accounts
 can always sign in with their linked GitHub identity.
 
-In **Profile → Invite someone to Patchbay**, the App Owner creates and shares
+In **Profile → Create account invitation**, the App Owner creates and shares
 a single-use signup link. In **Shared Workspace → Invite member**, Workspace
 Owners and Admins create equivalent links for a role within their authority.
 An invited new User receives a Personal Workspace and joins the Shared Workspace
 if the link includes membership. A returning User confirms before joining.
 
 Links expire after seven days. Leave the recipient field blank for a shareable
-link or enter a verified GitHub email to restrict who can redeem it. The
-invitation table shows when links were used and lets you revoke active links
-or delete inactive entries.
+link or enter a verified GitHub email to restrict who can redeem it. View
+history under **Account invitations** in Profile or **Invitations** in a
+Shared Workspace. Both tables show when links were used and let you revoke
+active links or delete inactive entries.
 
 Set `ALLOW_SIGNUP=true` to open public registration. The previous variable name
 `SIGNUPS_ENABLED` is also accepted. [Hosted signup policy](docs/adr/0036-use-environment-controlled-signup-for-hosted-accounts.md)

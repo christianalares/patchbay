@@ -1,13 +1,14 @@
-import { assignableInvitationRoles, workspaceRoleLabels } from '@patchbay/contracts'
 import { useMutation } from '@tanstack/react-query'
-import { createFileRoute, Link, useRouter } from '@tanstack/react-router'
+import { createFileRoute, useRouter } from '@tanstack/react-router'
 import { WorkspaceNameForm } from '../../../../components/forms/workspace-name-form'
 import { WorkspaceShortcutPrefixForm } from '../../../../components/forms/workspace-shortcut-prefix-form'
-import { Badge } from '../../../../components/ui/badge'
+import { PageMain } from '../../../../components/page'
 import { Button } from '../../../../components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '../../../../components/ui/card'
 import { ProfileDetails } from '../../../../components/workspaces/profile-details'
+import { WorkspaceHeading } from '../../../../components/workspaces/workspace-heading'
 import { WorkspaceMembers } from '../../../../components/workspaces/workspace-members'
+import { WorkspacePeopleToolbar } from '../../../../components/workspaces/workspace-people-toolbar'
 import { RequestResultError } from '../../../../lib/request-result'
 import { mutationOptions } from '../../../../mutations'
 import type { QueryOutput } from '../../../../queries'
@@ -18,34 +19,9 @@ export const Route = createFileRoute('/_protected/workspaces/$workspaceId/')({
 
 function Workspace() {
   const { personalId, personalWorkspace, selectedWorkspace } = Route.useRouteContext()
-  const showBots =
-    selectedWorkspace.capabilities.bots &&
-    (selectedWorkspace.kind === 'personal' || selectedWorkspace.role !== 'member')
-
   return (
-    <main>
-      <p id="workspace-kind" className="mb-1 text-sm text-muted-foreground">
-        {selectedWorkspace.kind === 'personal' ? 'Personal' : 'Shared'}
-      </p>
-      <h1 aria-describedby="workspace-kind" className="text-3xl font-semibold tracking-tight">
-        {selectedWorkspace.name}
-      </h1>
-      <nav
-        aria-label="Workspace resources"
-        className="mt-4 flex gap-4 text-sm font-medium underline"
-      >
-        <Link
-          to="/workspaces/$workspaceId/connections"
-          params={{ workspaceId: selectedWorkspace.id }}
-        >
-          Connections
-        </Link>
-        {showBots && (
-          <Link to="/workspaces/$workspaceId/bots" params={{ workspaceId: selectedWorkspace.id }}>
-            Bots
-          </Link>
-        )}
-      </nav>
+    <PageMain>
+      <WorkspaceHeading workspace={selectedWorkspace} />
       {selectedWorkspace.kind === 'shared' && (
         <SharedWorkspace
           key={selectedWorkspace.id}
@@ -56,7 +32,7 @@ function Workspace() {
       {selectedWorkspace.kind === 'personal' && personalWorkspace && (
         <ProfileDetails workspace={personalWorkspace} />
       )}
-    </main>
+    </PageMain>
   )
 }
 
@@ -73,23 +49,24 @@ function SharedWorkspace({
     mutationOptions.workspaces.editShortcutPrefix(personalId),
   )
   const canAdminister = workspace.capabilities.administration && workspace.role !== 'member'
+  const scope = { personalId, workspaceId: workspace.id }
 
   return (
     <>
-      <Badge className="mt-3" variant="secondary">
-        {workspaceRoleLabels[workspace.role]}
-      </Badge>
-      {assignableInvitationRoles(workspace.role).length > 0 && (
-        <Link
-          to="/workspaces/$workspaceId/invite"
-          params={{ workspaceId: workspace.id }}
-          className="ml-3 inline-block text-sm font-medium underline underline-offset-4"
-        >
-          Invite member
-        </Link>
-      )}
+      <section aria-labelledby="workspace-members-heading" className="min-w-0 space-y-4">
+        <h2 id="workspace-members-heading" className="text-lg font-semibold">
+          Workspace members
+        </h2>
+        <WorkspacePeopleToolbar
+          scope={scope}
+          name={workspace.name}
+          role={workspace.role}
+          view="members"
+        />
+        <WorkspaceMembers scope={scope} />
+      </section>
       {canAdminister && (
-        <Card className="mt-6">
+        <Card>
           <CardHeader>
             <CardTitle>Workspace settings</CardTitle>
           </CardHeader>
@@ -160,7 +137,6 @@ function SharedWorkspace({
           </CardContent>
         </Card>
       )}
-      <WorkspaceMembers scope={{ personalId, workspaceId: workspace.id }} />
     </>
   )
 }

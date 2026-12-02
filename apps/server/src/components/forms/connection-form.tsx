@@ -6,10 +6,16 @@ import { Checkbox } from '../ui/checkbox'
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '../ui/field'
 import { RadioGroup, RadioGroupItem } from '../ui/radio-group'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select'
+import { AdvancedSettings } from './advanced-settings'
 import { OwnerInput } from './owner-input'
 import { TeamCredentialResource } from './team-credential-resource'
 
 type FormInput = typeof inputValidators.connections.form._input
+const networkOptions = [
+  { value: 'public', label: 'Public target' },
+  { value: 'internal', label: 'Internal target' },
+] as const
+
 export function ConnectionForm({
   id,
   defaults,
@@ -139,22 +145,16 @@ export function ConnectionForm({
                 <form.Field name="securityScheme">
                   {(field) => {
                     return (
-                      <>
-                        <OwnerInput
-                          id={`${id}-security-scheme`}
-                          label="Security scheme key"
-                          value={field.state.value ?? ''}
-                          onChange={field.handleChange}
-                          onBlur={field.handleBlur}
-                          errors={field.state.meta.errors}
-                          pending={pending}
-                          descriptionId={`${id}-security-help`}
-                        />
-                        <p id={`${id}-security-help`} className="text-xs text-muted-foreground">
-                          Enter the exact security scheme key from the document for Bearer or header
-                          authentication. Leave empty only to select no authentication.
-                        </p>
-                      </>
+                      <OwnerInput
+                        id={`${id}-security-scheme`}
+                        label="Security scheme key"
+                        value={field.state.value ?? ''}
+                        onChange={field.handleChange}
+                        onBlur={field.handleBlur}
+                        errors={field.state.meta.errors}
+                        pending={pending}
+                        description="Enter the exact security scheme key from the document for Bearer or header authentication. Leave empty only to select no authentication."
+                      />
                     )
                   }}
                 </form.Field>
@@ -163,10 +163,7 @@ export function ConnectionForm({
           </form.Subscribe>
           {!slack && (
             <>
-              <details open={simple ? undefined : true} className="space-y-4">
-                <summary className="cursor-pointer text-sm text-muted-foreground">
-                  Advanced settings
-                </summary>
+              <AdvancedSettings defaultOpen={!simple}>
                 <form.Field name="protocolVersion">
                   {(field) => {
                     return (
@@ -218,6 +215,7 @@ export function ConnectionForm({
                         <Field data-invalid={field.state.meta.errors.length > 0}>
                           <FieldLabel htmlFor={`${id}-network`}>Network access</FieldLabel>
                           <Select
+                            items={networkOptions}
                             value={field.state.value}
                             onValueChange={(value) => {
                               if (value) {
@@ -236,8 +234,13 @@ export function ConnectionForm({
                               <SelectValue />
                             </SelectTrigger>
                             <SelectContent>
-                              <SelectItem value="public">Public target</SelectItem>
-                              <SelectItem value="internal">Internal target</SelectItem>
+                              {networkOptions.map(({ value, label }) => {
+                                return (
+                                  <SelectItem key={value} value={value}>
+                                    {label}
+                                  </SelectItem>
+                                )
+                              })}
                             </SelectContent>
                           </Select>
                           <FieldError id={`${id}-network-error`} errors={field.state.meta.errors} />
@@ -250,7 +253,7 @@ export function ConnectionForm({
                     }}
                   </form.Field>
                 )}
-              </details>
+              </AdvancedSettings>
               <form.Field name="credentialType">
                 {(field) => {
                   return (
@@ -338,15 +341,11 @@ export function ConnectionForm({
                               errors={field.state.meta.errors}
                               pending={pending}
                               autoComplete="new-password"
-                              descriptionId={`${id}-credential-help`}
+                              description="Saved secrets cannot be read back. Leave blank to retain an unchanged binding, or enter a replacement."
                             />
                           )
                         }}
                       </form.Field>
-                      <p id={`${id}-credential-help`} className="text-xs text-muted-foreground">
-                        Saved secrets cannot be read back. Leave blank to retain an unchanged
-                        binding, or enter a replacement.
-                      </p>
                       {allowTeamCredential &&
                         (credentialType === 'bearer' || credentialType === 'header') && (
                           <form.Field name="teamResource">

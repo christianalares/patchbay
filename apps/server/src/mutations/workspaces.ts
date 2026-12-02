@@ -1,6 +1,7 @@
 import type {
   workspaceCreateSchema,
   workspaceMemberRemovalSchema,
+  workspaceMemberRoleEditSchema,
   workspaceRenameSchema,
   workspaceShortcutPrefixEditSchema,
 } from '@patchbay/contracts'
@@ -13,6 +14,28 @@ import { queryOptions } from '../queries'
 import { serverFns } from '../server-fns'
 
 const headers = { 'X-Patchbay-Request': '1' }
+
+export function editMemberRole(scope: ConnectionWorkspace) {
+  return mutationOptions({
+    meta: workspaceConnectionMeta(scope),
+    mutationFn: async (input: Omit<typeof workspaceMemberRoleEditSchema._input, 'id'>) => {
+      const result = await serverFns.workspaces.editMemberRole({
+        data: { ...input, id: scope.workspaceId, personalId: scope.personalId },
+        headers,
+      })
+
+      return unwrapRequestResult(result)
+    },
+    onSettled: async (_data, _error, _input, _result, { client }) => {
+      await Promise.all([
+        client.invalidateQueries(
+          queryOptions.workspaces.members(scope.personalId, scope.workspaceId),
+        ),
+        client.invalidateQueries(queryOptions.invitations.list({ kind: 'workspace', ...scope })),
+      ])
+    },
+  })
+}
 
 export function create(personalId: string) {
   return mutationOptions({

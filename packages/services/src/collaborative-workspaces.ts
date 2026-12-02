@@ -7,6 +7,7 @@ import {
   workspaceCreateSchema,
   workspaceIdSchema,
   workspaceMemberRemovalSchema,
+  workspaceMemberRoleEditRequestSchema,
   workspaceRenameSchema,
   workspaceShortcutPrefixEditSchema,
 } from '@patchbay/contracts'
@@ -168,6 +169,35 @@ export function createCollaborativeWorkspaces(
     return target !== 'owner' && assignableInvitationRoles(actor).includes(target)
   }
 
+  function canChangeRole(
+    actor: typeof collaborativeMember.$inferSelect.role,
+    target: typeof collaborativeMember.$inferSelect.role,
+  ) {
+    return actor === 'owner' && target !== 'owner'
+  }
+
+  function requireMember(organizationId: string, memberId: string) {
+    const member = db
+      .select()
+      .from(collaborativeMember)
+      .where(
+        and(
+          eq(collaborativeMember.id, memberId),
+          eq(collaborativeMember.organizationId, organizationId),
+        ),
+      )
+      .get()
+
+    if (!member) {
+      throw new OperationError(
+        'WORKSPACE_MEMBER_UNAVAILABLE',
+        'Refresh the Workspace to see its current members.',
+      )
+    }
+
+    return member
+  }
+
   return {
     async members(id: string, expectedPersonalId?: string) {
       if (!workspaceIdSchema.safeParse({ id }).success) {
@@ -193,6 +223,7 @@ export function createCollaborativeWorkspaces(
             id: collaborativeMember.id,
             name: collaborativeUser.name,
             role: collaborativeMember.role,
+            joinedAt: collaborativeMember.createdAt,
             userId: collaborativeMember.userId,
           })
           .from(collaborativeMember)
@@ -205,11 +236,53 @@ export function createCollaborativeWorkspaces(
           members: members.map(({ userId: memberUserId, ...member }) => {
             return {
               ...member,
+              joinedAt: member.joinedAt.toISOString(),
+              canChangeRole: canChangeRole(role, member.role),
               canRemove:
                 role !== 'member' && memberUserId !== userId && canRemove(role, member.role),
             }
           }),
         }
+      })
+    },
+    editMemberRole(input: unknown) {
+      const { id, memberId, role, observedRole, personalId } =
+        workspaceMemberRoleEditRequestSchema.parse(input)
+
+      return persistence.transaction(async () => {
+        const userId = await identity.requireUser()
+        if (findPersonalWorkspace(db, userId)?.id !== personalId) {
+          throw new OperationError(
+            'WORKSPACE_SESSION_CHANGED',
+            'The signed-in account changed. Reopen this Workspace and try again.',
+          )
+        }
+
+        const { organizationId, role: actorRole } = manageMembership(id, userId)
+        const member = requireMember(organizationId, memberId)
+
+        if (!canChangeRole(actorRole, member.role)) {
+          throw new OperationError(
+            'FORBIDDEN',
+            'Only Workspace Owners can change Member and Admin roles.',
+          )
+        }
+
+        if (member.role !== observedRole) {
+          throw new OperationError(
+            'WORKSPACE_MEMBER_ROLE_CHANGED',
+            'This role changed. Review the current role and try again.',
+          )
+        }
+
+        if (member.role !== role) {
+          db.update(collaborativeMember)
+            .set({ role })
+            .where(eq(collaborativeMember.id, memberId))
+            .run()
+        }
+
+        return { memberId, role }
       })
     },
     removeMember(input: unknown, expectedPersonalId?: string) {
@@ -232,23 +305,7 @@ export function createCollaborativeWorkspaces(
         }
 
         const { organizationId, role } = manageMembership(id, userId)
-        const member = db
-          .select()
-          .from(collaborativeMember)
-          .where(
-            and(
-              eq(collaborativeMember.id, memberId),
-              eq(collaborativeMember.organizationId, organizationId),
-            ),
-          )
-          .get()
-
-        if (!member) {
-          throw new OperationError(
-            'WORKSPACE_MEMBER_UNAVAILABLE',
-            'Refresh the Workspace to see its current members.',
-          )
-        }
+        const member = requireMember(organizationId, memberId)
 
         if (member.userId === userId || !canRemove(role, member.role)) {
           throw new OperationError('FORBIDDEN', 'You cannot remove this Workspace Member.')
