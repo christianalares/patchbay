@@ -54,7 +54,13 @@ export const workspaceInvitationAcceptSchema = workspaceInvitationIdSchema.exten
   consentId: z.uuid(),
 })
 
-export const invitationStatusSchema = z.enum(['active', 'used', 'revoked', 'expired'])
+export const invitationStatusSchema = z.enum([
+  'active',
+  'used',
+  'revoked',
+  'expired',
+  'unavailable',
+])
 export type InvitationStatus = z.infer<typeof invitationStatusSchema>
 
 export const invitationManagementScopeSchema = z.discriminatedUnion('kind', [

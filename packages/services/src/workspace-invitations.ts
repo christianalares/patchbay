@@ -9,7 +9,7 @@ import {
   workspaceInvitationIdSchema,
 } from '@patchbay/contracts'
 import { OperationError } from '@patchbay/utils'
-import { invitationLifetime, invitationStatus } from './invitation-status.js'
+import { canManageInvitation, invitationLifetime, invitationStatus } from './invitation-status.js'
 import type { InvitationMatch, InvitationStore } from './sqlite-invitation-store.js'
 
 const consentLifetime = 10 * 60 * 1000
@@ -138,8 +138,11 @@ export function createWorkspaceInvitations(
     return { ...actor, userId: proof.user.id }
   }
 
-  function workspaceInvitationStatus(invitation: { status: string; expiresAt: Date }, now: Date) {
-    return invitationStatus(
+  async function workspaceInvitationStatus(
+    invitation: { id: string; status: string; expiresAt: Date },
+    now: Date,
+  ) {
+    const status = invitationStatus(
       invitation.expiresAt,
       {
         used: invitation.status === 'accepted',
@@ -147,6 +150,11 @@ export function createWorkspaceInvitations(
       },
       now,
     )
+    if (status === 'active' && !(await eligibleInvitation(invitation.id))) {
+      return 'unavailable' as const
+    }
+
+    return status
   }
 
   return {
@@ -199,10 +207,10 @@ export function createWorkspaceInvitations(
         throw invitationUnavailable()
       }
 
-      return persistence.serialize(async () => {
+      return persistence.transaction(async () => {
         const actor = await requireInviter(scope, readSession)
         if (!assignableInvitationRoles(actor.role).length) {
-          throw invitationUnavailable()
+          throw new OperationError('FORBIDDEN', 'You cannot manage invitations for this Workspace.')
         }
         const invitations = await store.listWorkspace(
           actor.organizationId,
@@ -210,15 +218,22 @@ export function createWorkspaceInvitations(
         )
         const now = new Date()
 
-        return invitations.map((invitation) => ({
-          id: invitation.id,
-          email: invitation.email,
-          role: assignableInvitationRoles('owner').find((role) => role === invitation.role) ?? null,
-          status: workspaceInvitationStatus(invitation, now),
-          createdAt: invitation.createdAt.toISOString(),
-          expiresAt: invitation.expiresAt.toISOString(),
-          usedAt: invitation.usedAt?.toISOString() ?? null,
-        }))
+        const history = []
+        for (const invitation of invitations) {
+          const status = await workspaceInvitationStatus(invitation, now)
+          history.push({
+            id: invitation.id,
+            email: invitation.email,
+            role:
+              assignableInvitationRoles('owner').find((role) => role === invitation.role) ?? null,
+            status,
+            createdAt: invitation.createdAt.toISOString(),
+            expiresAt: invitation.expiresAt.toISOString(),
+            usedAt: invitation.usedAt?.toISOString() ?? null,
+          })
+        }
+
+        return history
       })
     },
     manage(input: unknown, readSession: ReadSession) {
@@ -230,7 +245,7 @@ export function createWorkspaceInvitations(
       return persistence.transaction(async () => {
         const actor = await requireInviter(scope, readSession)
         if (!assignableInvitationRoles(actor.role).length) {
-          throw invitationUnavailable()
+          throw new OperationError('FORBIDDEN', 'You cannot manage invitations for this Workspace.')
         }
         const [invitation] = await store.listWorkspace(
           actor.organizationId,
@@ -239,7 +254,7 @@ export function createWorkspaceInvitations(
         )
         if (
           !invitation ||
-          (workspaceInvitationStatus(invitation, new Date()) === 'active') !== (action === 'revoke')
+          !canManageInvitation(await workspaceInvitationStatus(invitation, new Date()), action)
         ) {
           throw invitationUnavailable()
         }

@@ -93,8 +93,8 @@ test('PostgreSQL restore refuses foreign data and preserves a matching stage aft
     // Reconstruct the stopped 0002 schema using the fixture's empty invitation tables.
     // Its backup must keep the original snapshot keys and restore through the current migrations.
     await source.execute(`
-      DROP TABLE workspace_invitation_consent, collaborative_invitation;
-      DELETE FROM drizzle.__drizzle_migrations WHERE id = 4;
+      DROP TABLE workspace_invitation_consent, collaborative_invitation, account_invitation;
+      DELETE FROM drizzle.__drizzle_migrations WHERE id >= 4;
     `)
     const exported = await cli(exportArgs, source.url, restoreBackupSecret)
     expect(exported.code, exported.stderr).toBe(0)
@@ -110,6 +110,7 @@ test('PostgreSQL restore refuses foreign data and preserves a matching stage aft
     const dataOnly = join(installation.directory, 'contains-schema.pby')
     await transformArtifact(archive, dataOnly, restoreBackupSecret, ({ components }) => {
       const snapshot = JSON.parse(components[2]?.toString('utf8') ?? '')
+      expect(snapshot).not.toHaveProperty('account_invitation')
       expect(snapshot).not.toHaveProperty('workspace_invitation_consent')
       expect(snapshot).not.toHaveProperty('collaborative_invitation')
       snapshot.sql = 'never accepted as a snapshot field'

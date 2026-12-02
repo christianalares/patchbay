@@ -76,8 +76,13 @@ export function accept() {
 }
 
 export function manage(scope: typeof invitationManagementScopeSchema._output) {
+  const { kind: _kind, ...workspace } = scope
+
   return mutationOptions({
-    meta: { protected: true },
+    meta: {
+      protected: true,
+      ...workspaceConnectionMeta('workspaceId' in workspace ? workspace : undefined),
+    },
     mutationFn: async (
       input: Pick<typeof invitationManagementActionSchema._input, 'invitationId' | 'action'>,
     ) => {
@@ -85,7 +90,7 @@ export function manage(scope: typeof invitationManagementScopeSchema._output) {
 
       return unwrapRequestResult(response)
     },
-    onSuccess(_result, _input, _mutation, { client }) {
+    onSettled(_result, _error, _input, _mutation, { client }) {
       return client.invalidateQueries(queryOptions.invitations.list(scope))
     },
   })

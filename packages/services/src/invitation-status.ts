@@ -15,3 +15,7 @@ export function invitationStatus(
   }
   return expiresAt <= now ? 'expired' : 'active'
 }
+
+export function canManageInvitation(status: InvitationStatus, action: 'revoke' | 'delete') {
+  return action === 'revoke' ? status === 'active' : status !== 'active'
+}

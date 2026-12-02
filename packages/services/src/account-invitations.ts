@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { invitationLifetime, invitationStatus } from './invitation-status.js'
+import { canManageInvitation, invitationLifetime, invitationStatus } from './invitation-status.js'
 import type { InvitationStore } from './sqlite-invitation-store.js'
 
 export function createAccountInvitations(
@@ -36,20 +36,22 @@ export function createAccountInvitations(
       const invitations = await store.listAccounts()
       const now = new Date()
 
-      return invitations.map((invitation) => ({
-        id: invitation.id,
-        email: invitation.email,
-        role: null,
-        status: status(invitation, now),
-        createdAt: invitation.createdAt.toISOString(),
-        expiresAt: invitation.expiresAt.toISOString(),
-        usedAt: invitation.usedAt?.toISOString() ?? null,
-      }))
+      return invitations.map((invitation) => {
+        return {
+          id: invitation.id,
+          email: invitation.email,
+          role: null,
+          status: status(invitation, now),
+          createdAt: invitation.createdAt.toISOString(),
+          expiresAt: invitation.expiresAt.toISOString(),
+          usedAt: invitation.usedAt?.toISOString() ?? null,
+        }
+      })
     },
     async manage(invitationId: string, action: 'revoke' | 'delete') {
       const invitation = await store.accountById(invitationId)
       const now = new Date()
-      if (!invitation || (status(invitation, now) === 'active') !== (action === 'revoke')) {
+      if (!invitation || !canManageInvitation(status(invitation, now), action)) {
         return false
       }
 

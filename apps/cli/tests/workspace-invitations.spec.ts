@@ -292,7 +292,8 @@ test('a verification-only invitation started before upgrade still requires expli
       data: { invitationId },
     })
     expect(started.ok()).toBe(true)
-    const { url } = githubAuthorizationSchema.parse(await started.json())
+    const authorization: unknown = await started.json()
+    const { url } = githubAuthorizationSchema.parse(authorization)
     const state = new URL(url).searchParams.get('state')
     github.select(friend)
     const callback = (await github.authorize(new URL(url))).headers.get('location')
@@ -698,6 +699,12 @@ test('consent cannot apply after the inviter loses authority to appoint the role
     await expect(
       admin.locator('[data-slot="badge"]').filter({ hasText: 'Workspace Member' }),
     ).toBeVisible()
+    await page.goto(`${workspace}/invite`)
+    const withdrawn = page.getByRole('row').filter({ hasText: collaborator.email })
+    await expect(withdrawn.getByText('Unavailable', { exact: true })).toBeVisible()
+    await expect(withdrawn.getByRole('textbox')).toHaveCount(0)
+    await expect(withdrawn.getByRole('button', { name: 'Delete' })).toBeVisible()
+
     await invitee.getByRole('button', { name: 'Accept invitation' }).click()
     await expect(invitee.getByRole('heading', { name: 'Invitation unavailable' })).toBeVisible()
     await invitee.goto(`${installation.url}/workspaces`)

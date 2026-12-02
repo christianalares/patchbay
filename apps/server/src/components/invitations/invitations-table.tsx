@@ -13,6 +13,7 @@ const statusLabels = {
   used: 'Used',
   revoked: 'Revoked',
   expired: 'Expired',
+  unavailable: 'Unavailable',
 }
 
 const timestamp = new Intl.DateTimeFormat('en', {
@@ -61,66 +62,68 @@ export function InvitationsTable({
             </TableCell>
           </TableRow>
         )}
-        {invitationsQuery.data?.map((invite) => (
-          <TableRow key={invite.id}>
-            <TableCell>
-              <Badge variant={invite.status === 'active' ? 'default' : 'secondary'}>
-                {statusLabels[invite.status]}
-              </Badge>
-              {invite.status === 'active' && (
-                <p className="mt-1 text-xs text-muted-foreground">
-                  Expires <InvitationTime value={invite.expiresAt} />
-                </p>
-              )}
-            </TableCell>
-            <TableCell className="text-muted-foreground">
-              {invite.email || 'Anyone with the link'}
-            </TableCell>
-            <TableCell className="text-muted-foreground">
-              {scope.kind === 'account' ? (
-                <InvitationTime value={invite.createdAt} />
-              ) : invite.role ? (
-                workspaceRoleLabels[invite.role]
-              ) : (
-                '—'
-              )}
-            </TableCell>
-            <TableCell className="text-muted-foreground">
-              {invite.usedAt ? (
-                <InvitationTime value={invite.usedAt} />
-              ) : invite.status === 'used' ? (
-                'Unrecorded'
-              ) : (
-                '—'
-              )}
-            </TableCell>
-            <TableCell>
-              {invite.url ? (
-                <InvitationLink
-                  url={invite.url}
-                  label={invite.id === latestInvitationId ? 'Invitation link' : 'Shareable URL'}
-                />
-              ) : (
-                '—'
-              )}
-            </TableCell>
-            <TableCell className="text-right">
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  alerts.pushModal('manageInvitation', {
-                    scope,
-                    invitationId: invite.id,
-                    action: invite.status === 'active' ? 'revoke' : 'delete',
-                  })
-                }}
-              >
-                {invite.status === 'active' ? 'Revoke' : 'Delete'}
-              </Button>
-            </TableCell>
-          </TableRow>
-        ))}
+        {invitationsQuery.data?.map((invite) => {
+          return (
+            <TableRow key={invite.id}>
+              <TableCell>
+                <Badge variant={invite.status === 'active' ? 'default' : 'secondary'}>
+                  {statusLabels[invite.status]}
+                </Badge>
+                {invite.status === 'active' && (
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Expires <InvitationTime value={invite.expiresAt} />
+                  </p>
+                )}
+              </TableCell>
+              <TableCell className="text-muted-foreground">
+                {invite.email || 'Anyone with the link'}
+              </TableCell>
+              <TableCell className="text-muted-foreground">
+                {scope.kind === 'account' ? (
+                  <InvitationTime value={invite.createdAt} />
+                ) : invite.role ? (
+                  workspaceRoleLabels[invite.role]
+                ) : (
+                  '—'
+                )}
+              </TableCell>
+              <TableCell className="text-muted-foreground">
+                {invite.usedAt ? (
+                  <InvitationTime value={invite.usedAt} />
+                ) : invite.status === 'used' ? (
+                  'Unrecorded'
+                ) : (
+                  '—'
+                )}
+              </TableCell>
+              <TableCell>
+                {invite.url ? (
+                  <InvitationLink
+                    url={invite.url}
+                    label={invite.id === latestInvitationId ? 'Invitation link' : 'Shareable URL'}
+                  />
+                ) : (
+                  '—'
+                )}
+              </TableCell>
+              <TableCell className="text-right">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    alerts.pushModal('manageInvitation', {
+                      scope,
+                      invitationId: invite.id,
+                      action: invite.status === 'active' ? 'revoke' : 'delete',
+                    })
+                  }}
+                >
+                  {invite.status === 'active' ? 'Revoke' : 'Delete'}
+                </Button>
+              </TableCell>
+            </TableRow>
+          )
+        })}
       </TableBody>
     </Table>
   )

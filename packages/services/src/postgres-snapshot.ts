@@ -224,7 +224,10 @@ export function parsePostgresSnapshot(bytes: Buffer, applied: number): PostgresS
           throw restoreFailure()
         }
 
-        return postgresSnapshotRecords[name].parse(value)
+        return postgresSnapshotRecords[name].parse(
+          value,
+          name === 'collaborative_invitation' && !hasSnapshotTable('account_invitation', applied),
+        )
       }),
     ] as const
   })
@@ -446,7 +449,9 @@ export async function validatePostgresSnapshot(
   }
   for (const { row } of snapshot.restore_history) {
     signal.throwIfAborted()
-    const retired = retiredPostgresRecords[row.category].parse(row.value)
+    const legacyShape =
+      row.category === 'collaborative_invitation' && !Object.hasOwn(row.value, 'used_at')
+    const retired = retiredPostgresRecords[row.category].parse(row.value, legacyShape)
     if (row.category === 'consumer_record') {
       validateRestoredConsumerRecord(retired.row, key, installationId, row.epoch)
     }

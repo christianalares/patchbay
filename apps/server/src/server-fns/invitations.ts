@@ -71,13 +71,15 @@ export const list = createServerFn({ method: 'GET' })
           ? await context.identity.listAccountInvitations(data, headers)
           : await context.identity.invitations.list(data, headers)
 
-      return invitations.map((invite) => ({
-        ...invite,
-        url:
-          invite.status === 'active'
-            ? new URL(invitationPath(invite.id), context.origin).href
-            : null,
-      }))
+      return invitations.map((invite) => {
+        return {
+          ...invite,
+          url:
+            invite.status === 'active'
+              ? new URL(invitationPath(invite.id), context.origin).href
+              : null,
+        }
+      })
     })
   })
 

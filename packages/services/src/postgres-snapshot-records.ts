@@ -45,9 +45,12 @@ function records<S extends z.ZodType>(
 
   return {
     name: getTableName(table),
-    parse(value: unknown) {
+    parse(value: unknown, legacyShape = false) {
       const raw = values.parse(value)
-      if (addedNullableColumn && !Object.hasOwn(raw, addedNullableColumn)) {
+      if (addedNullableColumn && legacyShape) {
+        if (Object.hasOwn(raw, addedNullableColumn)) {
+          throw restoreFailure()
+        }
         raw[addedNullableColumn] = null
       }
       const names = Object.keys(raw)

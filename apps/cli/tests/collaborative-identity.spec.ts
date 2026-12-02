@@ -1096,13 +1096,20 @@ postgresTest.describe('PostgreSQL collaborative installation', () => {
           }),
         )
         expect(results.map((result) => result.location)).toEqual(['/connections', inviteFailure])
-        await database.execute(`
-          DO $$ BEGIN
-            IF NOT EXISTS (SELECT 1 FROM account_invitation WHERE used_at IS NOT NULL) THEN
-              RAISE EXCEPTION 'Registration left the signup invitation usable';
-            END IF;
-          END $$;
-        `)
+        const ownerPage = await second.session.newPage()
+        await ownerPage.goto(`${second.app.url}/profile`)
+        const history = ownerPage.getByRole('table', { name: 'Account invitations' })
+        const used = history.getByRole('row').filter({ hasText: operator.email })
+        await expect(used.getByText('Used', { exact: true })).toBeVisible()
+        await expect(used.locator('td').nth(3).locator('time')).toHaveAttribute('datetime', /^20/)
+        const reused = await first.session.request.post(
+          `${first.app.url}/api/identity/invitation`,
+          {
+            headers: browserHeaders(first.app.url),
+            data: { invitationId },
+          },
+        )
+        expect(reused.status()).toBe(404)
         const forbidden = await first.session.request.post(
           `${first.app.url}/api/identity/account-invitations`,
           {
