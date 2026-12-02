@@ -7,7 +7,7 @@ const volumePath = '/var/lib/patchbay'
 export default defineRailway((context) => {
   const target = railwayTarget(context.projectName, context.environment)
   const database = postgres(target.database, { region })
-  database.networking = { tcpProxies: { '5432': null } }
+  database.networking = { tcpProxies: { '5432': context.isEnvironment('staging') ? {} : null } }
   const installation = volume(target.installationVolume, { region, sizeMB: 1024 })
   const source = context.isEnvironment('staging')
     ? { source: github('christianalares/patchbay', { branch: 'v2', checkSuites: true }) }
