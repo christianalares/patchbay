@@ -23,7 +23,7 @@ import { createWorkspaceConnectionAdapter } from './workspace-connection-adapter
 
 export async function startPostgres(
   config: Awaited<ReturnType<typeof readConfiguration>>,
-  connectionString: string,
+  postgres: Extract<typeof config.storage, { kind: 'postgresql' }>,
 ) {
   if (config.publicIngress || config.devCatalog || config.devUpstreamOAuth) {
     throw storageCapabilityUnavailable()
@@ -32,8 +32,10 @@ export async function startPostgres(
   const github = readCollaborativeConfiguration(config, process.env, true)
   const installation = await openPostgresInstallation(
     config.dataDir,
-    connectionString,
+    postgres.connectionString,
     'initialize',
+    postgres.key,
+    'serve',
   )
 
   try {

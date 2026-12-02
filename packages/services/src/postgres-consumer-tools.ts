@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import {
   personalWorkspaceName,
   toolCallSchema,
@@ -5,7 +6,7 @@ import {
   toolTargetSchema,
 } from '@patchbay/contracts'
 import { isOperationError, tryCatch } from '@patchbay/utils'
-import { and, eq, gt, lt } from 'drizzle-orm'
+import { and, eq, gt, inArray, lt, sql } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import type { BackupFence } from './backup-fence.js'
 import { connectionSecretStore } from './connection-secret.js'
@@ -41,6 +42,7 @@ import type { PostgresUserClients } from './postgres-user-clients.js'
 import { discoverRemoteTools } from './remote-mcp.js'
 import {
   assertToolAttemptLimit,
+  assertToolConcurrency,
   createToolExecution,
   toolAttemptWindowMs,
 } from './tool-execution.js'
@@ -63,30 +65,39 @@ export function createPostgresConsumerTools(
   const { coordinator } = clients
   const secrets = connectionSecretStore(key, installationId)
   const execution = createToolExecution(
-    (id, authorizationId) => {
-      return storage.transaction(async (db) => {
-        const now = Date.now()
-        const recent = and(
-          eq(consumerAttempt.purpose, 'tool-call'),
-          gt(consumerAttempt.attemptedAt, now - toolAttemptWindowMs),
-        )
-        const attempts = await db
-          .select({ peer: consumerAttempt.peer })
+    async (id, authorizationId) => {
+      // Database time gives all app processes the same expiry for interrupted calls.
+      const clock = sql`floor(extract(epoch from statement_timestamp()) * 1000)::bigint`
+      const purposes = inArray(consumerAttempt.purpose, ['tool-call', 'tool-active'])
+      const cutoff = sql`${clock} - ${toolAttemptWindowMs}::bigint`
+      const reservationId = randomUUID()
+      await storage.transaction(async (db) => {
+        const recent = await db
+          .select({ peer: consumerAttempt.peer, purpose: consumerAttempt.purpose })
           .from(consumerAttempt)
-          .where(recent)
-        assertToolAttemptLimit(attempts, authorizationId)
+          .where(and(purposes, gt(consumerAttempt.attemptedAt, cutoff)))
+        const active = recent.filter((attempt) => attempt.purpose === 'tool-active')
+        assertToolConcurrency(
+          active.length,
+          active.filter((attempt) => attempt.peer === authorizationId).length,
+        )
+        assertToolAttemptLimit(
+          recent.filter((attempt) => attempt.purpose === 'tool-call'),
+          authorizationId,
+        )
         await db
           .delete(consumerAttempt)
-          .where(
-            and(
-              eq(consumerAttempt.purpose, 'tool-call'),
-              lt(consumerAttempt.attemptedAt, now - toolAttemptWindowMs),
-            ),
-          )
-        await db
-          .insert(consumerAttempt)
-          .values({ id, purpose: 'tool-call', peer: authorizationId, attemptedAt: now })
+          .where(and(purposes, lt(consumerAttempt.attemptedAt, cutoff)))
+        await db.insert(consumerAttempt).values([
+          { id, purpose: 'tool-call', peer: authorizationId, attemptedAt: clock },
+          { id: reservationId, purpose: 'tool-active', peer: authorizationId, attemptedAt: clock },
+        ])
       })
+      return async () => {
+        await storage.run((db) => {
+          return db.delete(consumerAttempt).where(eq(consumerAttempt.id, reservationId))
+        })
+      }
     },
     coordinator,
     work,

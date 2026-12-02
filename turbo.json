@@ -12,15 +12,17 @@
       "persistent": true,
       "passThroughEnv": [
         "NODE_OPTIONS",
+        "DATABASE_URL",
+        "AUTH_SECRET",
+        "GITHUB_CLIENT_ID",
+        "GITHUB_CLIENT_SECRET",
         "PATCHBAY_DEV_DATABASE_URL",
         "PATCHBAY_DEV_DATA_DIR",
         "PATCHBAY_HOST",
         "PATCHBAY_PORT",
         "PATCHBAY_ORIGIN",
         "PATCHBAY_MCP_PORT",
-        "PATCHBAY_MCP_ORIGIN",
-        "PATCHBAY_GITHUB_CLIENT_ID",
-        "PATCHBAY_GITHUB_CLIENT_SECRET"
+        "PATCHBAY_MCP_ORIGIN"
       ]
     },
     "build": {

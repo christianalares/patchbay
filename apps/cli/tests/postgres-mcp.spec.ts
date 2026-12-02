@@ -59,30 +59,39 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
       .result()
     expect(setup.code, setup.stderr).toBe(0)
 
-    const serve = () =>
-      installation.launch(
+    const retainedKey = await readFile(join(installation.dataDir, 'installation.key'))
+    const environmentKey = retainedKey.toString('hex')
+    const serve = (
+      useEnvironment = false,
+      dashboardPort = installation.port,
+      resourcePort = mcpPort,
+      resourceOrigin = mcpProxy.origin,
+    ) => {
+      return installation.launch(
         [
           'serve',
           '--data-dir',
           installation.dataDir,
           '--port',
-          String(installation.port),
+          String(dashboardPort),
           '--origin',
           dashboard.origin,
           '--mcp-port',
-          String(mcpPort),
+          String(resourcePort),
           '--mcp-origin',
-          mcpProxy.origin,
+          resourceOrigin,
         ],
         false,
         undefined,
         {
           ...github.environment,
+          ...(useEnvironment && { DATABASE_URL: database.url, AUTH_SECRET: environmentKey }),
           PATCHBAY_READINESS_HOST: 'healthcheck.railway.app',
           PATCHBAY_TEST_NOTION_ORIGIN: new URL(upstream.endpoint).origin,
           NODE_OPTIONS: `${github.environment.NODE_OPTIONS} --import ${new URL('./fixtures/notion-transport.mjs', import.meta.url).href}`,
         },
       )
+    }
     let server = serve()
     const ready = () => server.ready(() => dashboard.request('/health/ready'))
     await ready()
@@ -299,7 +308,7 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
 
         expect(JSON.stringify(called)).not.toContain('postgres-fixture-canary')
         await server.stop()
-        server = serve()
+        server = serve(true)
         await ready()
         await page.reload()
         await expect(grant.getByText('All tools', { exact: true })).toBeVisible()
@@ -310,6 +319,26 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
         const { refresh_token: rotatedRefresh } = await refreshed.json()
         expect(typeof rotatedRefresh).toBe('string')
         expect(rotatedRefresh).not.toBe(refreshToken)
+
+        const peerDashboardPort = await availableLoopbackPort()
+        const peerMcpPort = await availableLoopbackPort()
+        const peerDashboard = `http://127.0.0.1:${peerDashboardPort}`
+        const peerMcp = `http://127.0.0.1:${peerMcpPort}`
+        const peerReady = () => dashboard.request('/health/ready')
+        const local = serve(true, peerDashboardPort, peerMcpPort, 'https://other.example.test')
+        dashboard.routeTo(peerDashboard)
+        await local.ready(peerReady)
+        const localClients = await context.newPage()
+        await localClients.goto(`${dashboard.origin}/clients`)
+        await expect(
+          localClients.getByRole('heading', { name: 'Clients', exact: true }),
+        ).toBeVisible()
+        await expect(localClients.getByText('PostgreSQL client', { exact: true })).toHaveCount(0)
+        await localClients.close()
+        await local.stop()
+        const peer = serve(true, peerDashboardPort, peerMcpPort)
+        await peer.ready(peerReady)
+        dashboard.routeTo(installation.url)
 
         const accessUrl = page.url()
         await page.getByRole('link', { name: 'Clients', exact: true }).click()
@@ -346,17 +375,36 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
         }
 
         upstream.controls.callMode = 'hold'
-        const dispatched = invoke('dispatched before grant removal').then(
-          (value) => ({ value }),
-          (error: unknown) => ({ error }),
-        )
-        await expect.poll(callCount).toBe(2)
-        await removeGrant()
-        delete upstream.controls.callMode
-        upstream.release()
-        expect(await dispatched).toMatchObject({
-          value: { content: [{ type: 'text', text: 'Selected account result' }] },
-        })
+        // Four calls occupy the same authorization on the first server. Route the
+        // fifth request and subsequent MCP checks to the peer sharing its database.
+        const held: Promise<unknown>[] = []
+        try {
+          for (let slot = 0; slot < 4; slot++) {
+            held.push(
+              invoke('in flight').then(
+                (value) => ({ value }),
+                (error: unknown) => ({ error }),
+              ),
+            )
+            await expect.poll(callCount).toBe(slot + 2)
+          }
+          mcpProxy.routeTo(peerMcp)
+          await expect(
+            mcp.callTool({ name: 'patchbay.search', arguments: {} }),
+          ).rejects.toMatchObject({
+            data: { code: 'SERVER_BUSY' },
+          })
+          await removeGrant()
+          for (const call of held) {
+            upstream.release(1)
+            await expect(call).resolves.toMatchObject({
+              value: { content: [{ type: 'text', text: 'Selected account result' }] },
+            })
+          }
+        } finally {
+          delete upstream.controls.callMode
+          upstream.release()
+        }
         const beforeDenied = upstream.calls.length
         await assertToolDenied(mcp, target)
         expect(upstream.calls).toHaveLength(beforeDenied)
@@ -382,15 +430,17 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
         const denied = await pending
         expect(denied).toMatchObject({ error: { data: { code: 'TOOL_UNAVAILABLE' } } })
         expect(denied).not.toMatchObject({ error: { data: { mayHaveExecuted: true } } })
-        expect(callCount()).toBe(2)
+        expect(callCount()).toBe(5)
         expect((await client.refresh(rotatedRefresh, resource)).status).toBe(400)
         const revoked = await mcpProxy.request('/mcp', { headers: bearer })
         expect(revoked.status).toBe(401)
         await expect(mcp.listTools()).rejects.toThrow()
         await expect(invoke('after revocation')).rejects.toThrow()
-        expect(callCount()).toBe(2)
+        expect(callCount()).toBe(5)
+        mcpProxy.routeTo(`http://127.0.0.1:${mcpPort}`)
+        await peer.stop()
         await server.stop()
-        server = serve()
+        server = serve(true)
         await ready()
         expect((await mcpProxy.request('/mcp', { headers: bearer })).status).toBe(401)
         expect((await client.refresh(rotatedRefresh, resource)).status).toBe(400)
@@ -400,11 +450,11 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
         await page.getByRole('button', { name: 'Authorize client', exact: true }).click()
         await expect(page.getByRole('heading', { name: 'Client callback received' })).toBeVisible()
         const oneTimeCode = client.callbacks.at(-1)?.searchParams.get('code') ?? ''
-        const outcomes = await Promise.all([
+        const exchangesAfterRestart = await Promise.all([
           client.exchange(oneTimeCode, oneTime.verifier, resource),
           client.exchange(oneTimeCode, oneTime.verifier, resource),
         ])
-        expect(outcomes.map(({ status }) => status).sort()).toEqual([200, 400])
+        expect(exchangesAfterRestart.map(({ status }) => status).sort()).toEqual([200, 400])
       } finally {
         await mcp.close()
       }

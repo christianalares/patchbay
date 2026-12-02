@@ -220,6 +220,7 @@ export async function commitPostgresRestore(input: {
   stage: string
   plaintext: string
   manifest: BackupManifest
+  environmentKey?: Buffer
   connectionString: string
   origin: string
   signal: AbortSignal
@@ -271,6 +272,9 @@ export async function commitPostgresRestore(input: {
     }
     verifyPublicationIdentity(publication, identity)
     verifyInstallationKey(key, identity.installationId, identity.keyVerifier)
+    if (input.environmentKey) {
+      verifyInstallationKey(input.environmentKey, identity.installationId, identity.keyVerifier)
+    }
     await validatePostgresSnapshot(snapshot, key, identity.installationId, count, signal)
 
     const database = await openPostgresDatabase(input.connectionString, signal)

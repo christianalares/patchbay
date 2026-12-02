@@ -60,6 +60,9 @@ export async function availableLoopbackPort() {
 
 export function installationEnvironment(environment: Record<string, string> = {}) {
   const env = { ...process.env }
+  for (const name of ['DATABASE_URL', 'AUTH_SECRET', 'GITHUB_CLIENT_ID', 'GITHUB_CLIENT_SECRET']) {
+    delete env[name]
+  }
   delete env.FORCE_COLOR
   delete env.NO_COLOR
 
@@ -94,6 +97,11 @@ export async function createInstallation(defaultEnvironment: Record<string, stri
   ) {
     const env = installationEnvironment({ ...defaultEnvironment, ...environment })
 
+    if (launcher && env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET) {
+      // Retained release binaries must receive the fixture's credentials in their own format.
+      env.PATCHBAY_GITHUB_CLIENT_ID = env.GITHUB_CLIENT_ID
+      env.PATCHBAY_GITHUB_CLIENT_SECRET = env.GITHUB_CLIENT_SECRET
+    }
     if (clockEnabled) {
       env.NODE_OPTIONS = `${env.NODE_OPTIONS ?? ''} --import ${clockPath}`
     }

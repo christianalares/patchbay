@@ -1059,8 +1059,8 @@ test('native service preserves the collaborative Bot selector and loopback liste
   const host = await readFile(copied.host, 'utf8')
   await writeFile(
     copied.host,
-    `process.env.PATCHBAY_GITHUB_CLIENT_ID = "fixture-id";
-process.env.PATCHBAY_GITHUB_CLIENT_SECRET = "fixture-secret";
+    `process.env.GITHUB_CLIENT_ID = "fixture-id";
+process.env.GITHUB_CLIENT_SECRET = "fixture-secret";
 ${host}`,
   )
   const app = await botInstallation(installation)

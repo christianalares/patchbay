@@ -276,8 +276,14 @@ export async function backupCommand(args: string[]) {
     },
   })
 
-  const storage = values['data-dir'] === undefined ? null : readStorageConfiguration(process.env)
+  const directorySelected = values['data-dir'] !== undefined
+  const mayUseLocalStorage =
+    directorySelected ||
+    ((operation === 'export' || operation === 'review-workspace') && !values.url && !values.profile)
+  const storage = mayUseLocalStorage ? readStorageConfiguration(process.env) : null
+  const environmentKey = storage?.kind === 'postgresql' ? storage.key : undefined
   const postgres = storage?.kind === 'postgresql' ? storage.connectionString : undefined
+  const localTarget = directorySelected || environmentKey !== undefined
 
   if (
     values['from-sqlite'] &&
@@ -285,14 +291,17 @@ export async function backupCommand(args: string[]) {
   ) {
     throw new OperationError(
       'INPUT_INVALID',
-      'Use --from-sqlite only with backup restore and PATCHBAY_DATABASE_URL for a dedicated empty PostgreSQL destination. The collaborative source uses fresh Operator setup.',
+      'Use --from-sqlite only with backup restore and a PostgreSQL database URL for a dedicated empty PostgreSQL destination. The collaborative source uses fresh Operator setup.',
     )
   }
 
   if (operation === 'review-workspace') {
     const { 'data-dir': dataDir, workspace, acknowledge, json, ...other } = values
 
-    if (!dataDir || Object.values(other).some((value) => value !== undefined)) {
+    if (
+      (!dataDir && !environmentKey) ||
+      Object.values(other).some((value) => value !== undefined)
+    ) {
       throw new OperationError(
         'INPUT_INVALID',
         'Stop Patchbay and use backup review-workspace --data-dir PATH --workspace ID [--acknowledge DIGEST]. Inspect the archived policy before acknowledging its digest.',
@@ -301,8 +310,8 @@ export async function backupCommand(args: string[]) {
 
     const input = { workspaceId: workspace, acknowledgment: acknowledge }
     const receipt = postgres
-      ? await reviewStoppedPostgresWorkspace(dataDir, postgres, input)
-      : await reviewStoppedWorkspace(dataDir, input)
+      ? await reviewStoppedPostgresWorkspace(dataDir ?? '', postgres, input, environmentKey)
+      : await reviewStoppedWorkspace(dataDir ?? '', input)
     process.stdout.write(`${JSON.stringify(receipt, null, json ? undefined : 2)}\n`)
 
     return
@@ -407,6 +416,7 @@ export async function backupCommand(args: string[]) {
           origin,
           ...(password === undefined ? {} : { password }),
           ...(postgres === undefined ? {} : { postgres }),
+          ...(environmentKey && { environmentKey }),
           ...(values['from-sqlite'] ? { fromSqlite: true } : {}),
           secret,
           signal: controller.signal,
@@ -448,23 +458,21 @@ export async function backupCommand(args: string[]) {
     return
   }
 
-  const local = values['data-dir'] !== undefined
-
   if (
     operation !== 'export' ||
     values.input ||
     values.yes ||
     values['input-stdin'] ||
     !values.output ||
-    (local &&
+    (localTarget &&
       (values.url ||
         values.profile ||
         values['cli-dir'] ||
         values['password-file'] ||
         values['password-stdin'] ||
         values['allow-insecure-http'])) ||
-    (!local && values.origin) ||
-    (!local && !values.url && !values.profile)
+    (!localTarget && values.origin) ||
+    (!localTarget && !values.url && !values.profile)
   ) {
     throw new OperationError(
       'INPUT_INVALID',
@@ -505,10 +513,17 @@ export async function backupCommand(args: string[]) {
   process.once('SIGTERM', abort)
   const timer = setTimeout(abort, 180_000)
   try {
-    if (local) {
+    if (localTarget) {
       const dataDir = values['data-dir'] ?? ''
       const artifact = postgres
-        ? await exportStoppedPostgres(dataDir, postgres, secret, controller.signal, values.origin)
+        ? await exportStoppedPostgres(
+            dataDir,
+            postgres,
+            secret,
+            controller.signal,
+            values.origin,
+            environmentKey,
+          )
         : await exportStoppedInstallation(dataDir, secret, controller.signal, values.origin)
       try {
         await receive(

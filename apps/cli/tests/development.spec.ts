@@ -176,7 +176,7 @@ async function verifyDevelopmentStartup({
       await expect(
         setupPanel.getByRole('heading', { name: 'Claim the installation' }),
       ).toBeVisible()
-      await expect(setupPanel.getByText('PATCHBAY_GITHUB_CLIENT_ID', { exact: true })).toBeVisible()
+      await expect(setupPanel.getByText('GITHUB_CLIENT_ID', { exact: true })).toBeVisible()
       const status = await fetch(`${dashboard}/api/installation/status`)
       const current = await status.json()
       expect(current).toMatchObject({ mode: 'collaborative', setup: 'required' })
@@ -337,12 +337,15 @@ async function verifySplitHttpsDevelopment({
     const context = await browser.newContext({ ignoreHTTPSErrors: true })
     cleanup.push(() => context.close())
     const setupCode = join(installation.directory, 'setup-code')
+    const storage: Record<string, string> = database
+      ? { DATABASE_URL: database.url, AUTH_SECRET: 'test-only-development-database-secret' }
+      : {}
     const setup = await installation
       .launch(
         ['operator', 'setup', '--data-dir', installation.dataDir, '--output', setupCode],
         false,
         undefined,
-        database ? { PATCHBAY_DATABASE_URL: database.url } : {},
+        storage,
       )
       .result()
     expect(setup.code, setup.stderr).toBe(0)
@@ -370,12 +373,12 @@ async function verifySplitHttpsDevelopment({
     const development = runDevelopment({
       PATCHBAY_DEV_ENV_FILE: envFile,
       PATCHBAY_DEV_DATA_DIR: relative(workspaceRoot, installation.dataDir),
-      ...(database && { PATCHBAY_DEV_DATABASE_URL: database.url }),
+      ...storage,
       PATCHBAY_DEV_SITE_PORT: String(sitePort),
       PATCHBAY_PORT: String(installation.port),
       PATCHBAY_MCP_PORT: String(mcpPort),
-      PATCHBAY_GITHUB_CLIENT_ID: github.environment.PATCHBAY_GITHUB_CLIENT_ID,
-      PATCHBAY_GITHUB_CLIENT_SECRET: github.environment.PATCHBAY_GITHUB_CLIENT_SECRET,
+      GITHUB_CLIENT_ID: github.environment.GITHUB_CLIENT_ID,
+      GITHUB_CLIENT_SECRET: github.environment.GITHUB_CLIENT_SECRET,
       NODE_OPTIONS: `--import ${preload}`,
     })
     cleanup.push(() => development.dispose())

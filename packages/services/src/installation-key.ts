@@ -72,7 +72,7 @@ export async function readInstallationKey(
 export function unavailableKey() {
   return new OperationError(
     'KEY_UNAVAILABLE',
-    'The installation key is missing or invalid. Restore the matching key or a complete backup; no replacement key was generated.',
+    'The installation key is missing or invalid. Restore the matching AUTH_SECRET, key file, or complete backup.',
   )
 }
 

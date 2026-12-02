@@ -95,6 +95,8 @@ async function validateChild(
 ) {
   const { stage, fromSqlite = false } = input
   const env: NodeJS.ProcessEnv = { ...process.env, TMPDIR: stage, SQLITE_TMPDIR: stage }
+  delete env.DATABASE_URL
+  delete env.AUTH_SECRET
   delete env.PATCHBAY_DATABASE_URL
   const child = fork(fileURLToPath(new URL('./restore-validation.js', import.meta.url)), [], {
     stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
@@ -162,6 +164,7 @@ export async function restoreInstallation(options: {
   password?: string
   secret: Buffer
   signal: AbortSignal
+  environmentKey?: Buffer
   postgres?: string
   fromSqlite?: boolean
 }) {
@@ -366,6 +369,7 @@ export async function restoreInstallation(options: {
         plaintext,
         manifest,
         connectionString: options.postgres,
+        ...(options.environmentKey && { environmentKey: options.environmentKey }),
         origin,
         signal,
         async beforeCommit() {

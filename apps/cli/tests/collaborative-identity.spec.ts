@@ -838,6 +838,94 @@ postgresTest.describe('PostgreSQL collaborative installation', () => {
   postgresTest.describe.configure({ timeout: 60_000 })
 
   postgresTest(
+    'two app processes share a database and AUTH_SECRET across worktrees',
+    async ({ database, installation, page }) => {
+      const other = await createInstallation()
+      const github = await githubFixture(installation.url)
+      const env = {
+        NODE_OPTIONS: github.environment.NODE_OPTIONS,
+        PATCHBAY_TEST_GITHUB_ORIGIN: github.environment.PATCHBAY_TEST_GITHUB_ORIGIN,
+        GITHUB_CLIENT_ID: github.environment.GITHUB_CLIENT_ID,
+        GITHUB_CLIENT_SECRET: github.environment.GITHUB_CLIENT_SECRET,
+        DATABASE_URL: database.url,
+        AUTH_SECRET: 'test-only-shared-database-and-auth-secret',
+      }
+      const proof = join(installation.directory, 'setup-code')
+      try {
+        await github.intercept(page.context())
+        const servers = [installation, other].map((app) => {
+          return app.launch(serveArguments(app), false, undefined, env)
+        })
+        await Promise.all(servers.map((server) => server.ready()))
+        expect(await installation.status()).toEqual(await other.status())
+        const exclusive = await other
+          .launch(['operator', 'setup', '--output', proof], false, undefined, env)
+          .result()
+        expect(exclusive.stderr).toContain('INSTALLATION_BUSY')
+        await Promise.all(servers.map((server) => server.stop()))
+        const claimed = await installation
+          .launch(['operator', 'setup', '--output', proof], false, undefined, env)
+          .result()
+        expect(claimed.code, claimed.stderr).toBe(0)
+        const missing = await other
+          .launch(serveArguments(other), false, undefined, { ...env, AUTH_SECRET: '' })
+          .result()
+        expect(missing.stderr).toContain('AUTH_SECRET')
+        const wrong = await other
+          .launch(serveArguments(other), false, undefined, {
+            ...env,
+            AUTH_SECRET: 'another-test-only-database-and-auth-secret',
+          })
+          .result()
+        expect(wrong.stderr).toContain('KEY_UNAVAILABLE')
+        const first = installation.launch(serveArguments(installation), false, undefined, env)
+        const second = other.launch(serveArguments(other), false, undefined, env)
+        await Promise.all([first.ready(), second.ready()])
+        const code = await readFile(proof, 'utf8')
+        await reachConfirmation(page, installation.url, code.trim())
+        await page.getByRole('button', { name: 'Confirm Installation Operator' }).click()
+        await expect
+          .poll(async () => {
+            const status = await installation.status()
+            return status.setup
+          })
+          .toBe('complete')
+        const created = await page.request.post(`${installation.url}/api/workspaces`, {
+          headers: browserHeaders(installation.url),
+          data: { name: 'Shared across servers' },
+        })
+        expect(created.status()).toBe(201)
+        const directory = await page.request.get(`${other.url}/api/workspaces`)
+        expect(directory.status()).toBe(200)
+        const workspaces = await directory.json()
+        expect(workspaces.shared).toEqual([
+          expect.objectContaining({ name: 'Shared across servers' }),
+        ])
+        await first.stop()
+        const remaining = await other.status()
+        expect(remaining.setup).toBe('complete')
+        await second.stop()
+        const archive = join(installation.directory, 'shared.pby')
+        const exported = await other
+          .launch(
+            ['backup', 'export', '--output', archive, '--backup-secret-stdin'],
+            false,
+            'test-only-backup-passphrase\n',
+            env,
+          )
+          .result()
+        expect(exported.code, exported.stderr).toBe(0)
+        expect(existsSync(archive)).toBe(true)
+        expect(existsSync(installation.dataDir)).toBe(false)
+        expect(existsSync(other.dataDir)).toBe(false)
+      } finally {
+        await other.dispose()
+        await github.close()
+      }
+    },
+  )
+
+  postgresTest(
     'keeps dashboard and MCP unavailable until startup has completed',
     async ({ database, installation, page }) => {
       const pause = await pausePostgresOriginRecording(installation.directory)
@@ -1457,6 +1545,7 @@ async function verifyOperatorConfirmationRace(
 test('collaborative mode is explicit and its startup validates credentials and dashboard origin', async ({
   installation,
 }) => {
+  test.setTimeout(60_000)
   const owner = await createInstallation()
   try {
     const setup = await owner.setupOwner('owner@example.test', 'An established Owner password.')
@@ -1491,16 +1580,16 @@ test('collaborative mode is explicit and its startup validates credentials and d
   expect(JSON.parse(ownerSetup.stderr).error.code).toBe('INSTALLATION_MODE')
   const args = serveArguments(installation)
   const credentials = {
-    PATCHBAY_GITHUB_CLIENT_ID: 'test-client',
-    PATCHBAY_GITHUB_CLIENT_SECRET: 'never-print-this-test-secret',
+    GITHUB_CLIENT_ID: 'test-client',
+    GITHUB_CLIENT_SECRET: 'never-print-this-test-secret',
   }
   for (const [arguments_, environment] of [
     [args, {}],
-    [args, { PATCHBAY_GITHUB_CLIENT_ID: credentials.PATCHBAY_GITHUB_CLIENT_ID }],
+    [args, { GITHUB_CLIENT_ID: credentials.GITHUB_CLIENT_ID }],
     [
       args,
       {
-        PATCHBAY_GITHUB_CLIENT_SECRET: credentials.PATCHBAY_GITHUB_CLIENT_SECRET,
+        GITHUB_CLIENT_SECRET: credentials.GITHUB_CLIENT_SECRET,
       },
     ],
     [args.slice(0, -2), credentials],
@@ -1511,7 +1600,7 @@ test('collaborative mode is explicit and its startup validates credentials and d
       .result()
     expect(result.code).toBe(1)
     expect(JSON.parse(result.stderr).error.code).toBe('CONFIG_INVALID')
-    expect(result.stdout + result.stderr).not.toContain(credentials.PATCHBAY_GITHUB_CLIENT_SECRET)
+    expect(result.stdout + result.stderr).not.toContain(credentials.GITHUB_CLIENT_SECRET)
   }
 
   const https = 'https://dashboard.example'
@@ -1548,9 +1637,9 @@ test('collaborative mode is explicit and its startup validates credentials and d
   expect(new URL(authorization.url).searchParams.get('redirect_uri')).toBe(
     `${https}/api/auth/callback/github`,
   )
-  expect(server.output().stderr).not.toContain(credentials.PATCHBAY_GITHUB_CLIENT_SECRET)
+  expect(server.output().stderr).not.toContain(credentials.GITHUB_CLIENT_SECRET)
   await server.stop()
-  const legacyBackup = await installation
+  const collaborativeBackup = await installation
     .launch(
       [
         'backup',
@@ -1558,7 +1647,7 @@ test('collaborative mode is explicit and its startup validates credentials and d
         '--data-dir',
         installation.dataDir,
         '--output',
-        join(installation.directory, 'owner-backup.pby'),
+        join(installation.directory, 'collaborative-backup.pby'),
         '--backup-secret-stdin',
         '--json',
       ],
@@ -1566,6 +1655,6 @@ test('collaborative mode is explicit and its startup validates credentials and d
       'A fixture-only backup passphrase.',
     )
     .result()
-  expect(legacyBackup.code).toBe(1)
-  expect(JSON.parse(legacyBackup.stderr).error.code).toBe('INSTALLATION_MODE')
+  expect(collaborativeBackup.code, collaborativeBackup.stderr).toBe(0)
+  expect(JSON.parse(collaborativeBackup.stdout)).toMatchObject({ formatVersion: 1 })
 })
