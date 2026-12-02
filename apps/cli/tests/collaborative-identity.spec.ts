@@ -964,6 +964,79 @@ postgresTest.describe('PostgreSQL collaborative installation', () => {
   postgresTest.describe.configure({ timeout: 60_000 })
 
   postgresTest(
+    'closed hosted signup admits exactly one verified first user across app processes',
+    async ({ database, installation, browser, context }) => {
+      const other = await createInstallation()
+      const secondContext = await browser.newContext()
+      const first = {
+        session: context,
+        app: installation,
+        github: await githubFixture(installation.url),
+      }
+      const second = { session: secondContext, app: other, github: await githubFixture(other.url) }
+      const actors = [first, second]
+      async function callbackFor({ session, app, github }: (typeof actors)[number]) {
+        const start = await session.request.post(`${app.url}/api/identity/login`, {
+          headers: browserHeaders(app.url),
+          data: {},
+        })
+        expect(start.ok()).toBe(true)
+        const body: unknown = await start.json()
+        const authorization = githubAuthorizationSchema.parse(body)
+        const response = await github.authorize(new URL(authorization.url))
+        const callback = response.headers.get('location')
+        if (!callback) {
+          throw new Error('Expected GitHub to redirect to the dashboard callback.')
+        }
+        return callback
+      }
+      try {
+        await Promise.all(
+          actors.map(({ app, github }) => {
+            const server = app.launch(serveArguments(app), false, undefined, {
+              ...github.environment,
+              DATABASE_URL: database.url,
+              AUTH_SECRET: 'test-only-first-hosted-signup-race',
+              SIGNUPS_ENABLED: 'false',
+            })
+            return server.ready()
+          }),
+        )
+        first.github.select({ ...operator, verified: false })
+        const unverified = await first.session.request.get(await callbackFor(first), {
+          maxRedirects: 0,
+        })
+        expect(unverified.headers().location).toBe('/login?github=failed')
+        first.github.select(operator)
+        second.github.select(friend)
+        const attempts = await Promise.all(
+          actors.map(async (actor) => ({ actor, callback: await callbackFor(actor) })),
+        )
+        const results = await Promise.all(
+          attempts.map(async ({ actor, callback }) => {
+            const response = await actor.session.request.get(callback, { maxRedirects: 0 })
+            return { actor, location: response.headers().location }
+          }),
+        )
+        expect(results.map((result) => result.location).sort()).toEqual([
+          '/connections',
+          '/login?github=signup-closed',
+        ])
+        for (const { actor, location } of results) {
+          const returning = await actor.session.request.get(await callbackFor(actor), {
+            maxRedirects: 0,
+          })
+          expect(returning.headers().location).toBe(location)
+        }
+      } finally {
+        await Promise.all(actors.map(({ github }) => github.close()))
+        await secondContext.close()
+        await other.dispose()
+      }
+    },
+  )
+
+  postgresTest(
     'hosted GitHub signup opens a Personal Workspace without an operator and can be closed per environment',
     async ({ database, installation, page, context }) => {
       const github = await githubFixture(installation.url)

@@ -12,6 +12,7 @@ import {
   type BetterAuthOptions,
   betterAuth,
   type DBAdapter,
+  getCurrentAdapter,
   type OAuth2Tokens,
   type OAuthAccountKeyContext,
 } from 'better-auth'
@@ -219,7 +220,7 @@ export function createGitHubAuthentication(
     databaseHooks: {
       user: {
         create: {
-          before: async (user) => {
+          before: async (user, context) => {
             const requestFlow = flow.getStore()
             const continuation = requestFlow?.callbackContinuation
             const invitation = requestFlow?.invitationMatch
@@ -230,11 +231,21 @@ export function createGitHubAuthentication(
             } else if (invitation) {
               valid = invitations?.allowsRegistration(invitation) === true
             } else {
-              valid = signupsEnabled ?? (await setup.allowsPublicSignup())
+              valid = signupsEnabled !== undefined || (await setup.allowsPublicSignup())
             }
 
-            if (signupsEnabled === false || !requestFlow || !user.emailVerified || !valid) {
+            if (!context || !requestFlow || !user.emailVerified || !valid) {
               throw new APIError('FORBIDDEN', { code: 'SIGNUP_CLOSED' })
+            }
+
+            if (signupsEnabled === false) {
+              // OAuth registration holds the installation's write lock until the User,
+              // GitHub account and Personal Workspace commit together.
+              const transaction = await getCurrentAdapter(context.context.adapter)
+              const users = await transaction.findMany({ model: 'user', select: ['id'], limit: 1 })
+              if (users.length > 0) {
+                throw new APIError('FORBIDDEN', { code: 'SIGNUP_CLOSED' })
+              }
             }
           },
         },
