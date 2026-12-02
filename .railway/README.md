@@ -38,7 +38,7 @@ Use `pnpm railway:domains production` for the production hostnames. Add the CNAM
 
 ## Prepare authentication
 
-Create a separate GitHub OAuth App per environment using the dashboard origin plus `/api/auth/callback/github`. Set `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` and `AUTH_SECRET` in the environment's private service variables before deploying. For an existing installation, use the [original key as AUTH_SECRET](../docs/adr/0035-share-postgres-configuration-across-app-processes.md) and stop the old server for the first cutover.
+Create a separate GitHub OAuth App per environment using the dashboard origin plus `/api/auth/callback/github`. In each Railway environment, set its app's `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` as shared variables. The Patchbay service references those names through IaC. Set `AUTH_SECRET` in the Patchbay service's private variables before deploying. For an existing installation, use the [original key as AUTH_SECRET](../docs/adr/0035-share-postgres-configuration-across-app-processes.md) and stop the old server for the first cutover.
 
 Keep `ALLOW_SIGNUP=false` for invitation-only registration. Set `PATCHBAY_APP_OWNER_GITHUB_ID` to the numeric ID from `gh api user --jq .id` on each app process and in your local staging environment. The configured owner can sign in to a fresh database and issue account invitations from Profile. Workspace Owners and Admins can invite from a Shared Workspace. Set `ALLOW_SIGNUP=true` to open public registration. Restart after changing these variables. [Hosted account signup](../docs/adr/0036-use-environment-controlled-signup-for-hosted-accounts.md)
 
