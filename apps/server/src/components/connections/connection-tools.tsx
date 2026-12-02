@@ -5,7 +5,7 @@ import { StatusBadge } from '../dashboard/status-badge'
 import { Icon } from '../icon'
 import { effectLabels } from '../tool-policies/tool-policy-view'
 import { buttonVariants } from '../ui/button'
-import { Input } from '../ui/input'
+import { InputGroup, InputGroupAddon, InputGroupInput } from '../ui/input-group'
 import { credentialInventory, toolTitle } from './credential-inventory'
 
 type Connection = QueryOutput['connections']['inspect']
@@ -48,13 +48,17 @@ export function ConnectionTools({ connection }: { connection: Connection }) {
           </Link>
         )}
       </div>
-      <Input
-        aria-label="Search tools"
-        placeholder="Search tools or credentials…"
-        value={search}
-        onChange={(event) => setSearch(event.target.value)}
-        className="h-10 max-w-md bg-card"
-      />
+      <InputGroup className="max-w-md bg-card">
+        <InputGroupAddon>
+          <Icon name="search" />
+        </InputGroupAddon>
+        <InputGroupInput
+          aria-label="Search tools"
+          placeholder="Search tools or credentials…"
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+        />
+      </InputGroup>
       {groups
         .filter((group) => group.tools.length > 0)
         .map((group) => {

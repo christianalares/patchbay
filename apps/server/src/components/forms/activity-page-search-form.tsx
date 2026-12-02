@@ -38,7 +38,7 @@ export function ActivityPageSearchForm({ onChange }: { onChange: (query: string)
       <form.Field name="query">
         {(field) => {
           return (
-            <InputGroup size="lg" className="bg-card">
+            <InputGroup className="bg-card">
               <InputGroupAddon>
                 <Icon name="search" />
               </InputGroupAddon>

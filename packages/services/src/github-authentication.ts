@@ -1,18 +1,21 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { hkdfSync, randomUUID } from 'node:crypto'
 import {
+  accountInvitationSchema,
   consumerInteractionPath,
+  invitationManagementActionSchema,
+  invitationManagementScopeSchema,
+  invitationPath,
   type OperatorProofPurpose,
   operatorConfirmationSchema,
   personalWorkspaceSchema,
-  workspaceInvitationPath,
+  workspaceInvitationIdSchema,
 } from '@patchbay/contracts'
 import { OperationError } from '@patchbay/utils'
 import {
   type BetterAuthOptions,
   betterAuth,
   type DBAdapter,
-  getCurrentAdapter,
   type OAuth2Tokens,
   type OAuthAccountKeyContext,
 } from 'better-auth'
@@ -25,14 +28,16 @@ import {
 import { parseCookies } from 'better-auth/cookies'
 import { organization } from 'better-auth/plugins/organization'
 import { github } from 'better-auth/social-providers'
+import type { createAccountInvitations } from './account-invitations.js'
 import { readGitHubIdentity } from './github-identity.js'
 import type { OperatorSetup } from './operator-setup.js'
-import type { createWorkspaceInvitations } from './workspace-invitations.js'
+import { type createWorkspaceInvitations, invitationUnavailable } from './workspace-invitations.js'
 
 export type GitHubAuthenticationConfig = {
   origin: string
   clientId: string
   clientSecret: string
+  appOwnerGitHubId?: string
   signupsEnabled?: boolean
 }
 
@@ -40,7 +45,8 @@ type GitHubSignIn =
   | { kind: 'login' }
   | { kind: 'consumer'; interactionId: string }
   | { kind: 'operator'; id: string; purpose: OperatorProofPurpose }
-  | { kind: 'invitation'; invitationId: string }
+  | { kind: 'account-invitation'; invitationId: string }
+  | { kind: 'invitation'; invitationId: string; workspaceId: string }
 
 type IdentityPersistence = {
   adapter: (options: BetterAuthOptions) => DBAdapter
@@ -48,7 +54,7 @@ type IdentityPersistence = {
   transaction<T>(operation: () => Promise<T>): Promise<T>
   registeredGitHubUser(
     accountId: string,
-  ): Promise<{ email: string; emailVerified: boolean } | undefined>
+  ): Promise<{ userId: string; email: string; emailVerified: boolean } | undefined>
   createPersonalWorkspace(id: string, userId: string): void | Promise<void>
   personalWorkspace(userId: string): Promise<{ id: string } | undefined>
 }
@@ -60,8 +66,13 @@ export function createGitHubAuthentication(
   setup: OperatorSetup,
   persistence: IdentityPersistence,
   config: GitHubAuthenticationConfig,
-  invitations?: ReturnType<typeof createWorkspaceInvitations>,
-  organizations = !!invitations,
+  {
+    invitations,
+    accountInvitations,
+  }: {
+    invitations: ReturnType<typeof createWorkspaceInvitations>
+    accountInvitations: ReturnType<typeof createAccountInvitations>
+  },
 ) {
   const { origin, clientId, clientSecret, signupsEnabled } = config
   const secureCookies = new URL(origin).protocol === 'https:'
@@ -80,11 +91,18 @@ export function createGitHubAuthentication(
   const flow = new AsyncLocalStorage<{
     browser?: string | undefined
     start?: GitHubSignIn
+    githubAccountId?: string
+    accountInvitationId?: string
     callbackContinuation?: string
+    joinWorkspaceOnSignup?: boolean
     invitationMatch?: NonNullable<
       Awaited<ReturnType<ReturnType<typeof createWorkspaceInvitations>['match']>>
     >
   }>()
+
+  function newWorkspaceUrl(workspaceId: string) {
+    return `${origin}/workspaces/${workspaceId}`
+  }
 
   function callbackSetup(browser: string | undefined, continuation: unknown) {
     return signupsEnabled === undefined && typeof continuation === 'string'
@@ -101,6 +119,7 @@ export function createGitHubAuthentication(
     const state = await getOAuthState()
     const continuation = state?.serverContext?.operatorSetup
     const invitationId = state?.serverContext?.workspaceInvitation
+    const accountInvitationId = state?.serverContext?.accountInvitation
 
     if (!requestFlow || !tokens.accessToken) {
       return null
@@ -122,18 +141,36 @@ export function createGitHubAuthentication(
       return null
     }
 
+    requestFlow.githubAccountId = identity.id
     if (typeof invitationId === 'string') {
       // Better Auth validates the signed browser state cookie before this hook.
-      const match = await invitations?.match(invitationId, identity)
+      const match = await invitations.match(invitationId, identity)
 
       if (!match) {
         return null
       }
 
       requestFlow.invitationMatch = match
+      // Older pending sign-ins offered verification followed by a separate acceptance.
+      requestFlow.joinWorkspaceOnSignup = state?.newUserURL === newWorkspaceUrl(match.workspaceId)
     }
 
     const registered = await persistence.registeredGitHubUser(identity.id)
+    if (typeof accountInvitationId === 'string') {
+      const invitation = await persistence.transaction(() =>
+        accountInvitations.active(accountInvitationId),
+      )
+      if (
+        !invitation ||
+        (!registered &&
+          (!identity.verifiedPrimary ||
+            (invitation.email && invitation.email !== identity.verifiedPrimary)))
+      ) {
+        return null
+      }
+      requestFlow.accountInvitationId = accountInvitationId
+    }
+
     // Returning Users keep their saved address. Invitation verification uses the current GitHub response above.
     const email = registered?.email ?? identity.verifiedPrimary
 
@@ -166,7 +203,7 @@ export function createGitHubAuthentication(
     trustedOrigins: [origin],
     database: persistence.adapter,
     plugins: [
-      ...(organizations ? [organization({ creatorRole: 'owner' })] : []),
+      organization({ creatorRole: 'owner' }),
       {
         id: 'patchbay-github-identity',
         init(context) {
@@ -209,6 +246,9 @@ export function createGitHubAuthentication(
           if (start?.kind === 'operator') {
             await addOAuthServerContext({ operatorSetup: start.id })
           }
+          if (start?.kind === 'account-invitation') {
+            await addOAuthServerContext({ accountInvitation: start.invitationId })
+          }
           if (start?.kind === 'invitation') {
             await addOAuthServerContext({
               workspaceInvitation: start.invitationId,
@@ -223,30 +263,38 @@ export function createGitHubAuthentication(
           before: async (user, context) => {
             const requestFlow = flow.getStore()
             const continuation = requestFlow?.callbackContinuation
-            const invitation = requestFlow?.invitationMatch
-            let valid: boolean
-            if (continuation) {
-              const checked = await callbackSetup(requestFlow?.browser, continuation)
-              valid = checked !== null
-            } else if (invitation) {
-              valid = invitations?.allowsRegistration(invitation) === true
-            } else {
-              valid = signupsEnabled !== undefined || (await setup.allowsPublicSignup())
-            }
-
-            if (!context || !requestFlow || !user.emailVerified || !valid) {
+            const workspaceInvitation = requestFlow?.invitationMatch
+            if (!context || !requestFlow || !user.emailVerified) {
               throw new APIError('FORBIDDEN', { code: 'SIGNUP_CLOSED' })
             }
 
-            if (signupsEnabled === false) {
-              // OAuth registration holds the installation's write lock until the User,
-              // GitHub account and Personal Workspace commit together.
-              const transaction = await getCurrentAdapter(context.context.adapter)
-              const users = await transaction.findMany({ model: 'user', select: ['id'], limit: 1 })
-              if (users.length > 0) {
-                throw new APIError('FORBIDDEN', { code: 'SIGNUP_CLOSED' })
+            // Redemption shares the transaction that creates the User and their Personal Workspace.
+            if (requestFlow.accountInvitationId) {
+              if (await accountInvitations.redeem(requestFlow.accountInvitationId)) {
+                return
+              }
+              throw new APIError('FORBIDDEN', { code: 'SIGNUP_CLOSED' })
+            }
+
+            if (continuation && (await callbackSetup(requestFlow.browser, continuation))) {
+              return
+            }
+            if (
+              workspaceInvitation &&
+              (await invitations.allowsRegistration(workspaceInvitation))
+            ) {
+              return
+            }
+            if (!continuation && !workspaceInvitation) {
+              const hostedOwner =
+                signupsEnabled !== undefined &&
+                config.appOwnerGitHubId !== undefined &&
+                requestFlow.githubAccountId === config.appOwnerGitHubId
+              if (hostedOwner || (signupsEnabled ?? (await setup.allowsPublicSignup()))) {
+                return
               }
             }
+            throw new APIError('FORBIDDEN', { code: 'SIGNUP_CLOSED' })
           },
         },
       },
@@ -255,6 +303,11 @@ export function createGitHubAuthentication(
           before: async (account) => {
             // This hook runs in the same adapter transaction as OAuth registration.
             await persistence.createPersonalWorkspace(randomUUID(), account.userId)
+
+            const requestFlow = flow.getStore()
+            if (requestFlow?.joinWorkspaceOnSignup && requestFlow.invitationMatch) {
+              await invitations.joinOnSignup(account.userId, requestFlow.invitationMatch)
+            }
 
             return {
               data: {
@@ -289,7 +342,7 @@ export function createGitHubAuthentication(
           after: async (session) => {
             const invitation = flow.getStore()?.invitationMatch
             if (invitation) {
-              await invitations?.recordConsent(session.id, invitation)
+              await invitations.recordConsent(session.id, invitation)
             }
           },
         },
@@ -318,6 +371,15 @@ export function createGitHubAuthentication(
     return proof
   }
 
+  async function canInviteAccounts(userId: string) {
+    if (!config.appOwnerGitHubId) {
+      return false
+    }
+
+    const owner = await persistence.registeredGitHubUser(config.appOwnerGitHubId)
+    return owner?.userId === userId
+  }
+
   async function currentWorkspace(headers: Headers) {
     const proof = await session(headers)
 
@@ -339,6 +401,7 @@ export function createGitHubAuthentication(
       email: proof.user.email,
       githubLogin: proof.user.name,
       installationOperator: operator?.userId === proof.user.id,
+      canInviteAccounts: await canInviteAccounts(proof.user.id),
     })
   }
 
@@ -348,8 +411,10 @@ export function createGitHubAuthentication(
     if (start.kind === 'operator') {
       callback = `/${start.purpose}/confirm`
       error = `/${start.purpose}`
+    } else if (start.kind === 'account-invitation') {
+      error = invitationPath(start.invitationId)
     } else if (start.kind === 'invitation') {
-      callback = workspaceInvitationPath(start.invitationId)
+      callback = invitationPath(start.invitationId)
       error = callback
     } else if (start.kind === 'consumer') {
       callback = consumerInteractionPath(start.interactionId)
@@ -362,6 +427,9 @@ export function createGitHubAuthentication(
         body: {
           provider: 'github',
           callbackURL: `${origin}${callback}`,
+          ...(start.kind === 'invitation' && {
+            newUserCallbackURL: newWorkspaceUrl(start.workspaceId),
+          }),
           errorCallbackURL: `${origin}${error}`,
           disableRedirect: true,
         },
@@ -370,10 +438,89 @@ export function createGitHubAuthentication(
     })
   }
 
+  async function requireAppOwner(headers: Headers, expectedPersonalId?: string) {
+    const proof = await requireSession(headers)
+    if (!(await canInviteAccounts(proof.user.id))) {
+      throw new OperationError('FORBIDDEN', 'Only the app owner can manage account invitations.')
+    }
+    if (
+      expectedPersonalId &&
+      (await persistence.personalWorkspace(proof.user.id))?.id !== expectedPersonalId
+    ) {
+      throw new OperationError(
+        'WORKSPACE_SESSION_CHANGED',
+        'Your GitHub session changed. Reopen Profile.',
+      )
+    }
+  }
+
   const identity = {
     signupsEnabled,
     setupCookieName,
+    publicSignupAllowed() {
+      return signupsEnabled ?? persistence.serialize(setup.allowsPublicSignup)
+    },
     currentWorkspace,
+    async inspectInvitation(input: unknown, headers: Headers) {
+      const parsed = workspaceInvitationIdSchema.safeParse(input)
+      if (!parsed.success) {
+        return null
+      }
+      const account = await persistence.transaction(() =>
+        accountInvitations.active(parsed.data.invitationId),
+      )
+      if (account) {
+        return { kind: 'account' as const, emailRestricted: !!account.email, recipient: null }
+      }
+
+      const workspace = await invitations.inspect(input, () => browserSession(headers))
+      return workspace && { kind: 'workspace' as const, ...workspace }
+    },
+    async startInvitationSignIn(input: unknown, headers: Headers) {
+      const parsed = workspaceInvitationIdSchema.safeParse(input)
+      if (!parsed.success) {
+        throw invitationUnavailable()
+      }
+      const { invitationId } = parsed.data
+      const account = await persistence.transaction(() => accountInvitations.active(invitationId))
+      if (account) {
+        return startGithub(headers, { kind: 'account-invitation', invitationId })
+      }
+
+      const target = await invitations.begin(input)
+      return startGithub(headers, { kind: 'invitation', ...target })
+    },
+    issueAccountInvitation(input: unknown, headers: Headers, expectedPersonalId?: string) {
+      return persistence.transaction(async () => {
+        await requireAppOwner(headers, expectedPersonalId)
+        const parsed = accountInvitationSchema.safeParse(input)
+        if (!parsed.success) {
+          throw new OperationError(
+            'INPUT_INVALID',
+            'Enter a valid recipient email or leave it blank.',
+          )
+        }
+
+        return accountInvitations.issue(parsed.data.email)
+      })
+    },
+    listAccountInvitations(input: unknown, headers: Headers) {
+      const scope = invitationManagementScopeSchema.parse(input)
+      return persistence.transaction(async () => {
+        await requireAppOwner(headers, scope.personalId)
+        return accountInvitations.list()
+      })
+    },
+    manageAccountInvitation(input: unknown, headers: Headers) {
+      const { scope, invitationId, action } = invitationManagementActionSchema.parse(input)
+      return persistence.transaction(async () => {
+        await requireAppOwner(headers, scope.personalId)
+        if (!(await accountInvitations.manage(invitationId, action))) {
+          throw invitationUnavailable()
+        }
+        return { updated: true }
+      })
+    },
     configurePublicSignup(input: unknown, headers: Headers) {
       return persistence.transaction(async () => {
         const proof = headers.has('authorization') ? null : await session(headers)
@@ -467,7 +614,7 @@ export function createGitHubAuthentication(
     },
   }
 
-  return { identity, auth, browserSession, requireSession, startGithub }
+  return { identity, auth, browserSession, requireSession }
 }
 
 export type GitHubAuthentication = ReturnType<typeof createGitHubAuthentication>['identity']

@@ -141,15 +141,15 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
     await page.goto(`${dashboard.origin}/workspaces`)
     const studio = await createGrantStudio(page, 'PostgreSQL Studio')
     await expect(page.getByRole('link', { name: 'Bots', exact: true })).toHaveCount(0)
-    await expect(page.getByRole('link', { name: 'Invite member', exact: true })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Invite member', exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Save Workspace name' })).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'Save Shortcut Prefix' })).toHaveCount(0)
-    await expect(page.getByText('Workspace members', { exact: true })).toBeVisible()
+    const roster = page.getByRole('table', { name: 'Workspace members' })
+    await expect(roster).toBeVisible()
+    await expect(roster.getByRole('combobox')).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'Remove member' })).toHaveCount(0)
-    for (const route of ['bots', 'invite']) {
-      const unavailable = await context.request.get(`${dashboard.origin}${studio}/${route}`)
-      expect(unavailable.status()).toBe(404)
-    }
+    const unavailable = await context.request.get(`${dashboard.origin}${studio}/bots`)
+    expect(unavailable.status()).toBe(404)
 
     const headers = {
       Origin: dashboard.origin,
@@ -324,9 +324,10 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
         await expect(activity.getByText('PostgreSQL MCP fixture · search')).toBeVisible()
         await expect(activity.getByText('Completed', { exact: true })).toBeVisible()
         await expect(activity.getByText('Failed', { exact: true })).toHaveCount(0)
-        await activity.getByLabel('Filter by workspace').click()
+        const workspaceFilter = activity.getByRole('combobox', { name: 'Filter by workspace' })
+        await workspaceFilter.click()
         await activity.getByRole('option', { name: 'Personal Workspace' }).click()
-        await activity.keyboard.press('Escape')
+        await expect(workspaceFilter).toHaveAttribute('aria-expanded', 'false')
         await expect(activity.getByText('PostgreSQL MCP fixture · search')).toHaveCount(0)
         await activity.close()
         await server.stop()

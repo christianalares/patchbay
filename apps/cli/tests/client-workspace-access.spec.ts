@@ -118,6 +118,13 @@ test('a User can exclude and re-enable Personal for one of two authorized client
       await findOnlyTool(second, own)
       await expectSearchResult(second, target)
 
+      const workspaceFilter = page.getByRole('combobox', { name: 'Filter by workspace' })
+      await workspaceFilter.click()
+      await page.getByRole('option', { name: 'Personal Workspace' }).click()
+      await expect(workspaceFilter).toHaveAttribute('aria-expanded', 'false')
+      await expect(access).toHaveCount(0)
+      await expect(page.getByRole('row').filter({ hasText: 'Fixture Tablet' })).toBeVisible()
+
       await app.restart()
       await page.reload()
       const restored = await openWorkspaceAccess(page, 'Fixture Laptop')
@@ -341,7 +348,9 @@ test('a retained human authorization upgrades with existing access', async ({
     await app.github.intercept(memberContext)
     const studio = await createGrantStudio(page, 'Retained Studio')
     const shared = await app.connect(page, studio, 'Retained Shared MCP', 'retained-shared')
-    await joinGrantStudio(page, member, app.github, friend, 'Workspace Member', origin + studio)
+    await joinGrantStudio(page, member, app.github, friend, 'Workspace Member', origin + studio, {
+      retainedDashboard: true,
+    })
     await setFriendGrant(page, `${origin}${studio}/connections/${shared.connectionId}/access`, true)
     await member.goto(`${origin}/workspaces`)
     await visitPersonalWorkspace(member)

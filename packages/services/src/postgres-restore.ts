@@ -249,7 +249,7 @@ export async function commitPostgresRestore(input: {
       throw restoreFailure()
     }
     const bytes = await readFile(join(stage, postgresSnapshotName), { signal })
-    const [parseError, snapshot] = await tryCatch(() => parsePostgresSnapshot(bytes))
+    const [parseError, snapshot] = await tryCatch(() => parsePostgresSnapshot(bytes, count))
     bytes.fill(0)
 
     if (parseError) {

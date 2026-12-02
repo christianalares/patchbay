@@ -70,3 +70,14 @@ export const workspaceMembersRequestSchema = workspaceIdSchema.extend({
 export const workspaceMemberRemovalRequestSchema = workspaceMemberRemovalSchema.extend(
   workspaceMembersRequestSchema.shape,
 )
+
+const editableWorkspaceRoleSchema = z.enum(['member', 'admin'])
+
+export const workspaceMemberRoleEditSchema = workspaceMemberRemovalSchema.extend({
+  role: editableWorkspaceRoleSchema,
+  observedRole: editableWorkspaceRoleSchema,
+})
+
+export const workspaceMemberRoleEditRequestSchema = workspaceMemberRoleEditSchema.extend(
+  workspaceMembersRequestSchema.shape,
+)

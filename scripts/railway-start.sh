@@ -3,7 +3,7 @@ set -eu
 
 # PostgreSQL with an environment secret uses the database for installation state.
 if [ -n "${DATABASE_URL:-}" ]; then
-  export SIGNUPS_ENABLED="${SIGNUPS_ENABLED-false}"
+  export ALLOW_SIGNUP="${ALLOW_SIGNUP-${SIGNUPS_ENABLED-false}}"
   exec setpriv --reuid=node --regid=node --init-groups --no-new-privs /opt/patchbay/bin/patchbay serve
 fi
 

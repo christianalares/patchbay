@@ -1,17 +1,34 @@
-import { useQueries, useQuery } from '@tanstack/react-query'
-import { Link } from '@tanstack/react-router'
-import { accessibleWorkspaceData } from '../../lib/connection-workspace'
+import { useMutation, useQueries, useQuery } from '@tanstack/react-query'
+import { Link, useNavigate } from '@tanstack/react-router'
+import {
+  accessibleWorkspaceData,
+  type ConnectionWorkspace,
+  workspaceAccessDenied,
+} from '../../lib/connection-workspace'
+import { mutationOptions } from '../../mutations'
 import { queryOptions } from '../../queries'
-import { QueryError } from '../dashboard/query-state'
+import { EmptyState, LoadingRows, QueryError } from '../dashboard/query-state'
+import { BotNameForm } from '../forms/bot-name-form'
+import { Icon } from '../icon'
 import { Badge } from '../ui/badge'
-import { useWorkspaceFilter, WorkspaceFilter, workspaceChoices } from './workspace-directory'
-export function ClientBots({ personalId }: { personalId: string }) {
+import { Button, buttonVariants } from '../ui/button'
+import { getWorkspaceFilter, WorkspaceFilter, workspaceChoices } from './workspace-directory'
+
+export function ClientBots({
+  personalId,
+  workspaceId,
+  onWorkspaceChange,
+}: {
+  personalId: string
+  workspaceId: string | undefined
+  onWorkspaceChange: (id: string | undefined) => void
+}) {
   const directory = useQuery(queryOptions.workspaces.list(personalId))
   const data = accessibleWorkspaceData(directory)
   const spaces = data?.capabilities.bots
     ? workspaceChoices(data).filter((space) => space.role !== 'member')
     : []
-  const { visible, control } = useWorkspaceFilter(spaces)
+  const { visible, selected, control } = getWorkspaceFilter(spaces, workspaceId, onWorkspaceChange)
   const results = useQueries({
     queries: visible.map((space) => queryOptions.bots.list({ personalId, workspaceId: space.id })),
   })
@@ -24,18 +41,36 @@ export function ClientBots({ personalId }: { personalId: string }) {
   )
 
   if (!data) {
-    return feedback || <p role="status">Loading Workspaces…</p>
+    return feedback || <LoadingRows label="Loading Workspaces…" />
   }
+
   if (!data.capabilities.bots) {
     return (
-      <>
+      <section className="space-y-4">
         {feedback}
-        <p className="rounded-xl border p-5 text-sm text-muted-foreground">
-          Bot accounts are unavailable on this installation.
-        </p>
-      </>
+        <EmptyState title="Bot accounts are unavailable on this installation." icon="terminal" />
+      </section>
     )
   }
+
+  if (workspaceId && !selected) {
+    return (
+      <section className="space-y-4">
+        <QueryError
+          title="Workspace Bots unavailable"
+          message="Workspace Owners and Admins manage Shared Bots."
+        />
+        <Link
+          to="/clients"
+          search={{ tab: 'bots' }}
+          className={buttonVariants({ variant: 'outline' })}
+        >
+          Show all workspaces
+        </Link>
+      </section>
+    )
+  }
+
   return (
     <section className="space-y-4">
       {feedback}
@@ -47,13 +82,16 @@ export function ClientBots({ personalId }: { personalId: string }) {
           <section key={space.id} className="rounded-xl border bg-card p-4">
             <header className="flex items-center justify-between gap-3">
               <h2 className="font-semibold">{space.name}</h2>
-              <Link
-                to="/workspaces/$workspaceId/bots"
-                params={{ workspaceId: space.id }}
-                className="text-sm underline"
-              >
-                Manage Bots
-              </Link>
+              {!selected && (
+                <Link
+                  to="/clients"
+                  search={{ tab: 'bots', workspace: space.id }}
+                  className={buttonVariants({ variant: 'outline', size: 'sm' })}
+                >
+                  <Icon name="plus" data-icon="inline-start" />
+                  Create Bot
+                </Link>
+              )}
             </header>
             {result?.error && (
               <QueryError
@@ -82,9 +120,44 @@ export function ClientBots({ personalId }: { personalId: string }) {
             ) : (
               <p className="mt-2 text-sm text-muted-foreground">No Bots yet.</p>
             )}
+            {selected && bots && (
+              <CreateWorkspaceBot scope={{ personalId, workspaceId: space.id }} />
+            )}
           </section>
         )
       })}
     </section>
+  )
+}
+
+function CreateWorkspaceBot({ scope }: { scope: ConnectionWorkspace }) {
+  const navigate = useNavigate()
+  const create = useMutation(mutationOptions.bots.create(scope))
+
+  if (create.error && workspaceAccessDenied(create.error)) {
+    return <QueryError title="Bots unavailable" message={create.error.message} />
+  }
+
+  return (
+    <div className="mt-4 space-y-3 border-t pt-4">
+      <BotNameForm
+        id="new-bot"
+        pending={create.isPending}
+        error={create.error?.message}
+        onSubmit={(input) => {
+          create.mutate(input, {
+            onSuccess: ({ id }) => {
+              void navigate({
+                to: '/workspaces/$workspaceId/bots/$botId',
+                params: { workspaceId: scope.workspaceId, botId: id },
+              })
+            },
+          })
+        }}
+      />
+      <Button type="submit" form="new-bot" disabled={create.isPending}>
+        {create.isPending ? 'Creating…' : 'Create Bot'}
+      </Button>
+    </div>
   )
 }

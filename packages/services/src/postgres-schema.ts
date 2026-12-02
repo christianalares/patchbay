@@ -1,4 +1,4 @@
-import type { RestoreReport } from '@patchbay/contracts'
+import type { RestoreReport, workspaceInvitationGrantsSchema } from '@patchbay/contracts'
 import { sql } from 'drizzle-orm'
 import {
   bigint,
@@ -395,4 +395,60 @@ export const restoreHistory = pgTable('restore_history', {
   restoredAt: bigint('restored_at', { mode: 'number' }).notNull(),
   epoch: text().notNull(),
   value: jsonb().$type<Record<string, unknown>>().notNull(),
+})
+
+export const accountInvitation = pgTable('account_invitation', {
+  id: text().primaryKey(),
+  email: text().notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  usedAt: timestamp('used_at', { withTimezone: true }),
+  revokedAt: timestamp('revoked_at', { withTimezone: true }),
+})
+
+export const collaborativeInvitation = pgTable(
+  'collaborative_invitation',
+  {
+    id: text().primaryKey(),
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => collaborativeOrganization.id, { onDelete: 'cascade' }),
+    email: text().notNull(),
+    role: text(),
+    status: text().notNull(),
+    usedAt: timestamp('used_at', { withTimezone: true }),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+    inviterId: text('inviter_id')
+      .notNull()
+      .references(() => collaborativeUser.id, { onDelete: 'cascade' }),
+    initialGrants: jsonb('initial_grants')
+      .$type<typeof workspaceInvitationGrantsSchema._output>()
+      .notNull()
+      .default([]),
+  },
+  (table) => {
+    return [
+      index('collaborative_invitation_organization').on(table.organizationId),
+      index('collaborative_invitation_email').on(table.email),
+    ]
+  },
+)
+
+export const workspaceInvitationConsent = pgTable('workspace_invitation_consent', {
+  id: text().primaryKey(),
+  sessionId: text('session_id')
+    .notNull()
+    .unique()
+    .references(() => collaborativeSession.id, { onDelete: 'cascade' }),
+  invitationId: text('invitation_id')
+    .notNull()
+    .references(() => collaborativeInvitation.id, { onDelete: 'cascade' }),
+  workspaceId: text('workspace_id')
+    .notNull()
+    .references(() => workspace.id, { onDelete: 'cascade' }),
+  githubAccountId: text('github_account_id').notNull(),
+  email: text().notNull(),
+  role: text({ enum: ['owner', 'admin', 'member'] }).notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
 })

@@ -1,32 +1,18 @@
 import { randomUUID } from 'node:crypto'
 import {
   assignableInvitationRoles,
+  invitationManagementActionSchema,
+  invitationManagementScopeSchema,
   workspaceInvitationAcceptSchema,
   workspaceInvitationCreateSchema,
   workspaceInvitationGrantsSchema,
   workspaceInvitationIdSchema,
 } from '@patchbay/contracts'
 import { OperationError } from '@patchbay/utils'
-import { and, eq, gt, lte } from 'drizzle-orm'
-import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
-import type { createCollaborativeAuthDatabase } from './collaborative-auth-database.js'
-import {
-  collaborativeAccount,
-  collaborativeInvitation,
-  collaborativeMember,
-  collaborativeOrganization,
-  workspace,
-  workspaceInvitationConsent,
-} from './collaborative-schema.js'
-import { findPersonalWorkspace } from './collaborative-workspaces.js'
-import { resolveConnectionGrantSelections } from './connection-grant-policy.js'
-import { restrictedRestoredWorkspaces } from './restore-repairs.js'
-import { connection, memberConnectionGrant } from './schema.js'
+import { canManageInvitation, invitationLifetime, invitationStatus } from './invitation-status.js'
+import type { InvitationMatch, InvitationStore } from './sqlite-invitation-store.js'
 
-const invitationLifetime = 7 * 24 * 60 * 60 * 1000
 const consentLifetime = 10 * 60 * 1000
-
-type InvitationMatch = Omit<typeof workspaceInvitationConsent.$inferSelect, 'id' | 'sessionId'>
 
 type SignedInUser = {
   session: { id: string }
@@ -35,26 +21,19 @@ type SignedInUser = {
 type ReadSession = () => Promise<SignedInUser | null>
 
 export function createWorkspaceInvitations(
-  db: BetterSQLite3Database,
-  persistence: ReturnType<typeof createCollaborativeAuthDatabase>,
+  store: InvitationStore,
+  persistence: {
+    serialize<T>(read: () => T | Promise<T>): Promise<T>
+    transaction<T>(write: () => Promise<T>): Promise<T>
+  },
 ) {
-  function currentGrants(
+  async function currentGrants(
     workspaceId: string,
     grants: typeof workspaceInvitationGrantsSchema._output,
   ) {
     const policies = []
     for (const grant of grants) {
-      const target = db
-        .select({ id: connection.id })
-        .from(connection)
-        .where(and(eq(connection.id, grant.connectionId), eq(connection.workspaceId, workspaceId)))
-        .get()
-
-      if (!target) {
-        return null
-      }
-
-      const selections = resolveConnectionGrantSelections(db, grant)
+      const selections = await store.selection(workspaceId, grant)
 
       if (!selections) {
         return null
@@ -70,40 +49,11 @@ export function createWorkspaceInvitations(
     return policies
   }
 
-  function eligibleInvitation(id: string) {
-    const pending = db
-      .select({
-        invitation: collaborativeInvitation,
-        workspaceId: workspace.id,
-        workspaceName: collaborativeOrganization.name,
-        inviterRole: collaborativeMember.role,
-      })
-      .from(collaborativeInvitation)
-      .innerJoin(workspace, eq(workspace.organizationId, collaborativeInvitation.organizationId))
-      .innerJoin(
-        collaborativeOrganization,
-        eq(collaborativeOrganization.id, collaborativeInvitation.organizationId),
-      )
-      .innerJoin(
-        collaborativeMember,
-        and(
-          eq(collaborativeMember.organizationId, collaborativeInvitation.organizationId),
-          eq(collaborativeMember.userId, collaborativeInvitation.inviterId),
-        ),
-      )
-      .where(
-        and(
-          eq(collaborativeInvitation.id, id),
-          eq(collaborativeInvitation.status, 'pending'),
-          gt(collaborativeInvitation.expiresAt, new Date()),
-        ),
-      )
-      .get()
-
-    if (!pending || restrictedRestoredWorkspaces(db).has(pending.workspaceId)) {
+  async function eligibleInvitation(id: string) {
+    const pending = await store.pending(id)
+    if (!pending) {
       return null
     }
-
     const role = assignableInvitationRoles(pending.inviterRole).find(
       (role) => role === pending.invitation.role,
     )
@@ -113,49 +63,98 @@ export function createWorkspaceInvitations(
     }
 
     const grants = workspaceInvitationGrantsSchema.safeParse(pending.invitation.initialGrants)
-    const policies = grants.success ? currentGrants(pending.workspaceId, grants.data) : null
+    const policies = grants.success ? await currentGrants(pending.workspaceId, grants.data) : null
 
     return policies ? { ...pending, role, policies } : null
   }
 
   function matchesPending(
     match: InvitationMatch,
-    pending: NonNullable<ReturnType<typeof eligibleInvitation>>,
+    pending: NonNullable<Awaited<ReturnType<typeof eligibleInvitation>>>,
   ) {
     return (
       pending.invitation.id === match.invitationId &&
       pending.workspaceId === match.workspaceId &&
-      pending.invitation.email === match.email &&
+      (!pending.invitation.email || pending.invitation.email === match.email) &&
       pending.role === match.role &&
       match.expiresAt.getTime() > Date.now()
     )
   }
 
-  function isCurrentMatch(match: InvitationMatch) {
-    const pending = eligibleInvitation(match.invitationId)
+  async function isCurrentMatch(match: InvitationMatch) {
+    const pending = await eligibleInvitation(match.invitationId)
 
     return pending !== null && matchesPending(match, pending)
   }
 
-  function readConsent(invitationId: string, proof: SignedInUser) {
-    return db
-      .select({ consent: workspaceInvitationConsent })
-      .from(workspaceInvitationConsent)
-      .innerJoin(
-        collaborativeAccount,
-        and(
-          eq(collaborativeAccount.providerId, 'github'),
-          eq(collaborativeAccount.accountId, workspaceInvitationConsent.githubAccountId),
-          eq(collaborativeAccount.userId, proof.user.id),
-        ),
+  async function createMembership(
+    userId: string,
+    pending: NonNullable<Awaited<ReturnType<typeof eligibleInvitation>>>,
+  ) {
+    const organizationId = pending.invitation.organizationId
+    const existing = await store.existingMember(organizationId, userId)
+    if (existing) {
+      throw new OperationError(
+        'INVITATION_ALREADY_MEMBER',
+        'You are already a member of this Shared Workspace.',
       )
-      .where(
-        and(
-          eq(workspaceInvitationConsent.sessionId, proof.session.id),
-          eq(workspaceInvitationConsent.invitationId, invitationId),
-        ),
+    }
+    const memberId = randomUUID()
+    await store.insertMember({
+      id: memberId,
+      organizationId,
+      userId,
+      role: pending.role,
+      createdAt: new Date(),
+    })
+    for (const policy of pending.policies) {
+      await store.insertGrant({ ...policy, memberId, revision: randomUUID() })
+    }
+    await store.markAccepted(pending.invitation.id)
+    return { workspaceId: pending.workspaceId }
+  }
+
+  async function requireInviter(
+    scope: { personalId: string; workspaceId: string },
+    readSession: ReadSession,
+  ) {
+    const proof = await readSession()
+    if (!proof) {
+      throw new OperationError('UNAUTHORIZED', 'Sign in with GitHub to continue.')
+    }
+
+    if ((await store.personalId(proof.user.id)) !== scope.personalId) {
+      throw new OperationError(
+        'WORKSPACE_SESSION_CHANGED',
+        'Your GitHub session changed. Reopen the invitation form.',
       )
-      .get()?.consent
+    }
+
+    const actor = await store.actor(scope.workspaceId, proof.user.id)
+    if (!actor) {
+      throw new OperationError('WORKSPACE_UNAVAILABLE', 'Shared Workspace not found.')
+    }
+
+    return { ...actor, userId: proof.user.id }
+  }
+
+  async function workspaceInvitationStatus(
+    invitation: { id: string; status: string; expiresAt: Date },
+    now: Date,
+  ) {
+    const status = invitationStatus(
+      invitation.expiresAt,
+      {
+        used: invitation.status === 'accepted',
+        revoked: invitation.status === 'canceled',
+      },
+      now,
+    )
+    if (status === 'active' && !(await eligibleInvitation(invitation.id))) {
+      return 'unavailable' as const
+    }
+
+    return status
   }
 
   return {
@@ -172,44 +171,13 @@ export function createWorkspaceInvitations(
       const { workspaceId, personalId, email, role, grants } = parsed.data
 
       return persistence.transaction(async () => {
-        const proof = await readSession()
-
-        if (!proof) {
-          throw new OperationError('UNAUTHORIZED', 'Sign in with GitHub to continue.')
-        }
-
-        if (findPersonalWorkspace(db, proof.user.id)?.id !== personalId) {
-          throw new OperationError(
-            'WORKSPACE_SESSION_CHANGED',
-            'Your GitHub session changed. Reopen the invitation form.',
-          )
-        }
-
-        const actor = db
-          .select({
-            organizationId: collaborativeMember.organizationId,
-            role: collaborativeMember.role,
-          })
-          .from(workspace)
-          .innerJoin(
-            collaborativeMember,
-            and(
-              eq(collaborativeMember.organizationId, workspace.organizationId),
-              eq(collaborativeMember.userId, proof.user.id),
-            ),
-          )
-          .where(eq(workspace.id, workspaceId))
-          .get()
-
-        if (!actor || restrictedRestoredWorkspaces(db).has(workspaceId)) {
-          throw new OperationError('WORKSPACE_UNAVAILABLE', 'Shared Workspace not found.')
-        }
+        const actor = await requireInviter({ workspaceId, personalId }, readSession)
 
         if (!assignableInvitationRoles(actor.role).includes(role)) {
           throw new OperationError('FORBIDDEN', 'You cannot invite someone to this Workspace role.')
         }
 
-        if (!currentGrants(workspaceId, grants)) {
+        if (!(await currentGrants(workspaceId, grants))) {
           throw new OperationError(
             'TOOL_POLICY_CHANGED',
             'A Connection or tool selection changed. Review the initial grants before trying again.',
@@ -218,21 +186,86 @@ export function createWorkspaceInvitations(
 
         const id = randomUUID()
         const createdAt = new Date()
-        db.insert(collaborativeInvitation)
-          .values({
-            id,
-            organizationId: actor.organizationId,
-            email,
-            role,
-            status: 'pending',
-            createdAt,
-            expiresAt: new Date(createdAt.getTime() + invitationLifetime),
-            inviterId: proof.user.id,
-            initialGrants: grants,
-          })
-          .run()
+        await store.insertInvitation({
+          id,
+          organizationId: actor.organizationId,
+          email,
+          role,
+          status: 'pending',
+          createdAt,
+          expiresAt: new Date(createdAt.getTime() + invitationLifetime),
+          inviterId: actor.userId,
+          initialGrants: grants,
+        })
 
         return { invitationId: id }
+      })
+    },
+    list(input: unknown, readSession: ReadSession) {
+      const scope = invitationManagementScopeSchema.parse(input)
+      if (scope.kind !== 'workspace') {
+        throw invitationUnavailable()
+      }
+
+      return persistence.transaction(async () => {
+        const actor = await requireInviter(scope, readSession)
+        if (!assignableInvitationRoles(actor.role).length) {
+          throw new OperationError('FORBIDDEN', 'You cannot manage invitations for this Workspace.')
+        }
+        const invitations = await store.listWorkspace(
+          actor.organizationId,
+          actor.role === 'owner' ? undefined : actor.userId,
+        )
+        const now = new Date()
+
+        const history = []
+        for (const invitation of invitations) {
+          const status = await workspaceInvitationStatus(invitation, now)
+          history.push({
+            id: invitation.id,
+            email: invitation.email,
+            role:
+              assignableInvitationRoles('owner').find((role) => role === invitation.role) ?? null,
+            status,
+            createdAt: invitation.createdAt.toISOString(),
+            expiresAt: invitation.expiresAt.toISOString(),
+            usedAt: invitation.usedAt?.toISOString() ?? null,
+          })
+        }
+
+        return history
+      })
+    },
+    manage(input: unknown, readSession: ReadSession) {
+      const { scope, invitationId, action } = invitationManagementActionSchema.parse(input)
+      if (scope.kind !== 'workspace') {
+        throw invitationUnavailable()
+      }
+
+      return persistence.transaction(async () => {
+        const actor = await requireInviter(scope, readSession)
+        if (!assignableInvitationRoles(actor.role).length) {
+          throw new OperationError('FORBIDDEN', 'You cannot manage invitations for this Workspace.')
+        }
+        const [invitation] = await store.listWorkspace(
+          actor.organizationId,
+          actor.role === 'owner' ? undefined : actor.userId,
+          invitationId,
+        )
+        if (
+          !invitation ||
+          !canManageInvitation(await workspaceInvitationStatus(invitation, new Date()), action)
+        ) {
+          throw invitationUnavailable()
+        }
+
+        if (action === 'revoke') {
+          await store.revokeWorkspace(invitationId)
+        } else {
+          await store.deleteWorkspace(invitationId)
+        }
+
+        return { updated: true }
       })
     },
     async inspect(input: unknown, readSession: ReadSession) {
@@ -245,16 +278,18 @@ export function createWorkspaceInvitations(
       const { invitationId } = parsed.data
       const proof = await readSession()
 
-      return persistence.serialize(() => {
-        const pending = eligibleInvitation(invitationId)
+      return persistence.serialize(async () => {
+        const pending = await eligibleInvitation(invitationId)
 
         if (!pending) {
           return null
         }
 
-        const consent = proof && readConsent(invitationId, proof)
+        const consent =
+          proof && (await store.consent(invitationId, proof.session.id, proof.user.id))
 
         return {
+          emailRestricted: !!pending.invitation.email,
           recipient:
             proof && consent && matchesPending(consent, pending)
               ? {
@@ -282,13 +317,22 @@ export function createWorkspaceInvitations(
         throw invitationUnavailable()
       }
 
-      return invitationId
+      return { invitationId, workspaceId: pending.workspaceId }
     },
-    match(id: string, identity: { id: string; verifiedEmails: string[] }) {
-      return persistence.serialize(() => {
-        const pending = eligibleInvitation(id)
+    match(
+      id: string,
+      identity: { id: string; verifiedEmails: string[]; verifiedPrimary?: string | undefined },
+    ) {
+      return persistence.serialize(async () => {
+        const pending = await eligibleInvitation(id)
 
-        if (!pending || !identity.verifiedEmails.includes(pending.invitation.email)) {
+        if (!pending) {
+          return null
+        }
+        const email =
+          pending.invitation.email || identity.verifiedPrimary || identity.verifiedEmails[0]
+
+        if (!email || !identity.verifiedEmails.includes(email)) {
           return null
         }
 
@@ -296,7 +340,7 @@ export function createWorkspaceInvitations(
           invitationId: id,
           workspaceId: pending.workspaceId,
           githubAccountId: identity.id,
-          email: pending.invitation.email,
+          email,
           role: pending.role,
           expiresAt: new Date(
             Math.min(pending.invitation.expiresAt.getTime(), Date.now() + consentLifetime),
@@ -304,22 +348,24 @@ export function createWorkspaceInvitations(
         }
       })
     },
+    async joinOnSignup(userId: string, match: InvitationMatch) {
+      const pending = await eligibleInvitation(match.invitationId)
+      if (!pending || !matchesPending(match, pending)) {
+        throw invitationUnavailable()
+      }
+      return createMembership(userId, pending)
+    },
     // Better Auth calls this during the adapter transaction that creates the User.
     allowsRegistration(match: InvitationMatch) {
       return isCurrentMatch(match)
     },
     recordConsent(sessionId: string, match: InvitationMatch) {
-      return persistence.serialize(() => {
-        if (!isCurrentMatch(match)) {
+      return persistence.serialize(async () => {
+        if (!(await isCurrentMatch(match))) {
           return
         }
 
-        db.delete(workspaceInvitationConsent)
-          .where(lte(workspaceInvitationConsent.expiresAt, new Date()))
-          .run()
-        db.insert(workspaceInvitationConsent)
-          .values({ ...match, id: randomUUID(), sessionId })
-          .run()
+        await store.saveConsent({ ...match, id: randomUUID(), sessionId })
       })
     },
     async accept(input: unknown, readSession: ReadSession) {
@@ -333,7 +379,7 @@ export function createWorkspaceInvitations(
 
       return persistence.transaction(async () => {
         const proof = await readSession()
-        const pending = eligibleInvitation(invitationId)
+        const pending = await eligibleInvitation(invitationId)
 
         if (!pending) {
           throw invitationUnavailable()
@@ -343,61 +389,21 @@ export function createWorkspaceInvitations(
           throw consentRequired()
         }
 
-        const consent = readConsent(invitationId, proof)
+        const consent = await store.consent(invitationId, proof.session.id, proof.user.id)
 
         if (consent?.id !== consentId || !matchesPending(consent, pending)) {
           throw consentRequired()
         }
 
-        const organizationId = pending.invitation.organizationId
-        const existing = db
-          .select({ id: collaborativeMember.id })
-          .from(collaborativeMember)
-          .where(
-            and(
-              eq(collaborativeMember.organizationId, organizationId),
-              eq(collaborativeMember.userId, proof.user.id),
-            ),
-          )
-          .get()
-
-        if (existing) {
-          throw new OperationError(
-            'INVITATION_ALREADY_MEMBER',
-            'You are already a member of this Shared Workspace.',
-          )
-        }
-
-        const memberId = randomUUID()
-        db.insert(collaborativeMember)
-          .values({
-            id: memberId,
-            organizationId,
-            userId: proof.user.id,
-            role: pending.role,
-            createdAt: new Date(),
-          })
-          .run()
-        for (const policy of pending.policies) {
-          db.insert(memberConnectionGrant)
-            .values({ ...policy, memberId, revision: randomUUID() })
-            .run()
-        }
-        db.update(collaborativeInvitation)
-          .set({ status: 'accepted' })
-          .where(eq(collaborativeInvitation.id, invitationId))
-          .run()
-        db.delete(workspaceInvitationConsent)
-          .where(eq(workspaceInvitationConsent.sessionId, proof.session.id))
-          .run()
-
-        return { workspaceId: pending.workspaceId }
+        const result = await createMembership(proof.user.id, pending)
+        await store.clearConsent(proof.session.id)
+        return result
       })
     },
   }
 }
 
-function invitationUnavailable() {
+export function invitationUnavailable() {
   return new OperationError(
     'INVITATION_UNAVAILABLE',
     'This invitation is no longer available. Ask for a new invitation.',
@@ -409,4 +415,24 @@ function consentRequired() {
     'INVITATION_CONSENT_REQUIRED',
     'Confirm your GitHub account for this invitation again.',
   )
+}
+
+export function bindWorkspaceInvitations(
+  invitations: ReturnType<typeof createWorkspaceInvitations>,
+  browserSession: (headers: Headers) => ReturnType<ReadSession>,
+) {
+  return {
+    issue(input: unknown, headers: Headers) {
+      return invitations.issue(input, () => browserSession(headers))
+    },
+    accept(input: unknown, headers: Headers) {
+      return invitations.accept(input, () => browserSession(headers))
+    },
+    list(input: unknown, headers: Headers) {
+      return invitations.list(input, () => browserSession(headers))
+    },
+    manage(input: unknown, headers: Headers) {
+      return invitations.manage(input, () => browserSession(headers))
+    },
+  }
 }

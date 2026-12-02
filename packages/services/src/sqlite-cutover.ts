@@ -107,9 +107,15 @@ function requireOnlyBundledCatalogCache(database: Database.Database) {
 
 export function writeSqliteCutoverSnapshot(database: Database.Database, stage: string) {
   const names = Object.keys(postgresSnapshotRecords) as PostgresSnapshotTable[]
-  const copied = new Set<string>(
-    names.filter((name) => name !== 'restore_state' && name !== 'restore_history'),
-  )
+  // The supported SQLite cutover profile excludes prior recovery state and invitation history.
+  const excluded = new Set([
+    'restore_state',
+    'restore_history',
+    'collaborative_invitation',
+    'workspace_invitation_consent',
+    'account_invitation',
+  ])
+  const copied = new Set<string>(names.filter((name) => !excluded.has(name)))
   const tables = database
     .prepare<[], { name: string }>("SELECT name FROM sqlite_schema WHERE type = 'table'")
     .all()

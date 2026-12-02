@@ -6,8 +6,10 @@ import { RequestResultError } from '../../lib/request-result'
 import { mutationOptions } from '../../mutations'
 import { alerts } from '../../overlays'
 import { type QueryOutput, queryOptions } from '../../queries'
-import { QueryError } from '../dashboard/query-state'
+import { PageHeading } from '../dashboard/page-heading'
+import { LoadingRows, QueryError } from '../dashboard/query-state'
 import { BotTokenForm } from '../forms/bot-token-form'
+import { PageMain } from '../page'
 import { Button } from '../ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card'
 import { Input } from '../ui/input'
@@ -42,7 +44,7 @@ export function BotDetails({ botId, scope }: { botId: string; scope: ConnectionW
   }, [unavailable, revoked, abandon, dismiss])
 
   if (botQuery.isPending) {
-    return <p role="status">Loading Bot…</p>
+    return <LoadingRows label="Loading Bot…" />
   }
 
   if (!botQuery.data || unavailable) {
@@ -57,15 +59,15 @@ export function BotDetails({ botId, scope }: { botId: string; scope: ConnectionW
   const bot = botQuery.data
 
   return (
-    <main className="space-y-5">
+    <PageMain>
       <Link
-        to="/workspaces/$workspaceId/bots"
-        params={{ workspaceId: scope.workspaceId }}
-        className="text-sm underline"
+        to="/clients"
+        search={{ tab: 'bots', workspace: scope.workspaceId }}
+        className="text-sm text-muted-foreground hover:underline"
       >
         Bots
       </Link>
-      <h1 className="text-2xl font-semibold">{bot.name}</h1>
+      <PageHeading title={bot.name} />
       {botQuery.error && <p role="alert">{botQuery.error.message}</p>}
       <p className="text-sm text-muted-foreground">
         Use <code className="break-all">{bot.resource}</code> as the MCP URL and send{' '}
@@ -73,11 +75,7 @@ export function BotDetails({ botId, scope }: { botId: string; scope: ConnectionW
       </p>
       <p className="text-sm text-muted-foreground">
         Grant tools from the Access page of a{' '}
-        <Link
-          to="/workspaces/$workspaceId/connections"
-          params={{ workspaceId: scope.workspaceId }}
-          className="underline"
-        >
+        <Link to="/connections" search={{ workspace: scope.workspaceId }} className="underline">
           Connection in this Workspace
         </Link>
         .
@@ -227,7 +225,7 @@ export function BotDetails({ botId, scope }: { botId: string; scope: ConnectionW
           </div>
         </CardContent>
       </Card>
-    </main>
+    </PageMain>
   )
 }
 

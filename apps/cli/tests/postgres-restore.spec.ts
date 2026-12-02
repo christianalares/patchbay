@@ -264,6 +264,18 @@ async function rehearseRestore(browser: Browser, fromSqlite: boolean) {
     await expect(retiredRow).toContainText('Inactive')
     expect((await retired.client.refresh(retired.tokens.refresh_token, resource)).ok).toBe(false)
 
+    if (!fromSqlite && !retainedLauncher) {
+      await oldPage.goto(`${dashboard.origin}${studio}/invite`)
+      await oldPage.getByRole('button', { name: 'Create invitation' }).click()
+      await oldPage.getByLabel('Recipient email').fill(operator.email)
+      await oldPage.getByRole('button', { name: 'Create invitation' }).click()
+      const link = oldPage.getByRole('textbox', { name: 'Invitation link' })
+      await expect(link).toHaveValue(/\/invitations\//)
+      await oldPage.goto(await link.inputValue())
+      await oldPage.getByRole('button', { name: 'Continue with GitHub' }).click()
+      await expect(oldPage.getByRole('button', { name: 'Accept invitation' })).toBeVisible()
+    }
+
     const exportArgs = [
       'backup',
       'export',
@@ -455,7 +467,12 @@ Client.prototype.query = function (statement, ...args) {
     expect(report).toMatchObject({
       installationId: original.installationId,
       collaborative: { operator: 'local-setup-required' },
-      resetCounts: { installation_operator: 1, user_client_authorization: 1 },
+      resetCounts: {
+        installation_operator: 1,
+        user_client_authorization: 1,
+        ...(!fromSqlite &&
+          !retainedLauncher && { collaborative_invitation: 1, workspace_invitation_consent: 1 }),
+      },
     })
     expect(restored.stdout).not.toContain(canary)
     expect(await readFile(join(destination, 'restore-report.json'), 'utf8')).not.toContain(canary)

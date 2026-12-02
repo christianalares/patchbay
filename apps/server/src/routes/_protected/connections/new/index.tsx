@@ -12,9 +12,15 @@ export const Route = createFileRoute('/_protected/connections/new/')({
 })
 function Screen() {
   const { personalWorkspace } = Route.useRouteContext()
+  const { workspace } = Route.useSearch()
+
   return (
     <main className="space-y-6">
-      <Link to="/connections" className="text-sm text-muted-foreground hover:underline">
+      <Link
+        to="/connections"
+        search={{ workspace }}
+        className="text-sm text-muted-foreground hover:underline"
+      >
         ← Connections
       </Link>
       {personalWorkspace ? (

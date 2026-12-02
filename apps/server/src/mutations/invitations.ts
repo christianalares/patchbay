@@ -1,5 +1,7 @@
 import {
   githubAuthorizationSchema,
+  type invitationManagementActionSchema,
+  type invitationManagementScopeSchema,
   type workspaceInvitationAcceptSchema,
   type workspaceInvitationFormSchema,
   type workspaceInvitationIdSchema,
@@ -40,6 +42,11 @@ export function issue(scope: ConnectionWorkspace) {
 
       return unwrapRequestResult(result)
     },
+    onSuccess(_result, _input, _mutation, { client }) {
+      return client.invalidateQueries(
+        queryOptions.invitations.list({ kind: 'workspace', ...scope }),
+      )
+    },
     onError(error, _input, _result, { client }) {
       if (error instanceof RequestResultError && error.code === 'TOOL_POLICY_CHANGED') {
         return client.invalidateQueries(queryOptions.connections.list(scope))
@@ -64,6 +71,27 @@ export function accept() {
       const result = await serverFns.invitations.accept({ data, headers })
 
       return unwrapRequestResult(result)
+    },
+  })
+}
+
+export function manage(scope: typeof invitationManagementScopeSchema._output) {
+  const { kind: _kind, ...workspace } = scope
+
+  return mutationOptions({
+    meta: {
+      protected: true,
+      ...workspaceConnectionMeta('workspaceId' in workspace ? workspace : undefined),
+    },
+    mutationFn: async (
+      input: Pick<typeof invitationManagementActionSchema._input, 'invitationId' | 'action'>,
+    ) => {
+      const response = await serverFns.invitations.manage({ data: { scope, ...input }, headers })
+
+      return unwrapRequestResult(response)
+    },
+    onSettled(_result, _error, _input, _mutation, { client }) {
+      return client.invalidateQueries(queryOptions.invitations.list(scope))
     },
   })
 }

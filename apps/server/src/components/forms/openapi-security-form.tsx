@@ -48,16 +48,11 @@ export function OpenapiSecurityForm({
                 onBlur={field.handleBlur}
                 errors={field.state.meta.errors}
                 pending={pending}
-                descriptionId={`${id}-help`}
+                description="Choose the exact declared branch matching this Connection's credential profile. Empty explicitly selects a declared no-auth branch and sends no saved credential. Other alternatives remain unavailable."
               />
             )
           }}
         </form.Field>
-        <p id={`${id}-help`} className="text-xs text-muted-foreground">
-          Choose the exact declared branch matching this Connection's credential profile. Empty
-          explicitly selects a declared no-auth branch and sends no saved credential. Other
-          alternatives remain unavailable.
-        </p>
         {error && <FieldError role="alert">{error}</FieldError>}
       </FieldGroup>
     </form>

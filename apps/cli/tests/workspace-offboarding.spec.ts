@@ -14,6 +14,7 @@ import {
 import { shortcutClient } from './connection-shortcut-client.js'
 import { friend } from './github-fixture.js'
 import { expect, test } from './installation.js'
+import { readInvitationLink, selectInvitationRole } from './invitation-controls.js'
 import { notionFixture, privateToken, replacementToken, workToken } from './notion.js'
 import { upstreamOAuthFixture } from './upstream-oauth.js'
 import { visitPersonalWorkspace, visitWorkspaceDirectory } from './workspace-navigation.js'
@@ -525,26 +526,29 @@ test('a departed OAuth supplier cannot complete consent and existing clients kee
       }
     }
     await departing.goto(installation.url + studio)
-    await departing.getByRole('link', { name: 'Invite member' }).click()
+    await departing.getByRole('button', { name: 'Invite member' }).click()
     const account = {
       id: 567,
       login: 'invitee',
       email: 'invitee@example.test',
     }
     await departing.getByLabel('Recipient email').fill(account.email)
-    await departing.getByRole('radio', { name: 'Workspace Member', exact: true }).check()
+    await selectInvitationRole(departing, 'Workspace Member')
     await departing.getByRole('button', { name: 'Create invitation' }).click()
-    const link = departing.getByRole('textbox', { name: 'Invitation link' })
-    await expect(link).toHaveValue(/\/invitations\/[0-9a-f-]{36}$/)
+    const invitationUrl = await readInvitationLink(departing)
     const invitee = await inviteeContext.newPage()
     app.github.select(account)
+    await app.github.registerSelected(page, account.email)
     await app.github.intercept(inviteeContext)
-    await invitee.goto(await link.inputValue())
+    await invitee.goto(invitationUrl)
     await invitee.getByRole('button', { name: 'Continue with GitHub' }).click()
     await expect(invitee.getByRole('button', { name: 'Accept invitation' })).toBeVisible()
 
     await page.goto(installation.url + studio)
-    const row = page.getByRole('listitem').filter({ hasText: friend.login })
+    const row = page
+      .getByRole('table', { name: 'Workspace members' })
+      .getByRole('row')
+      .filter({ hasText: friend.login })
     await expect(row.getByRole('button', { name: 'Remove member' })).toBeEnabled()
 
     const stale = await beginOAuth(departing)
@@ -781,14 +785,13 @@ test('a departing supplier on an additional scope pauses the whole Connection', 
     // Prepare a separate invitation so the same User can rejoin while the old
     // repair is held immediately before its first provider request.
     await page.goto(installation.url + studio)
-    await page.getByRole('link', { name: 'Invite member' }).click()
+    await page.getByRole('button', { name: 'Invite member' }).click()
     await page.getByLabel('Recipient email').fill(repairerAccount.email)
-    await page.getByRole('radio', { name: 'Workspace Admin', exact: true }).check()
+    await selectInvitationRole(page, 'Workspace Admin')
     await page.getByRole('button', { name: 'Create invitation' }).click()
-    const link = page.getByRole('textbox', { name: 'Invitation link' })
-    await expect(link).toHaveValue(/\/invitations\/[0-9a-f-]{36}$/)
+    const invitationUrl = await readInvitationLink(page)
     const rejoin = await repairerContext.newPage()
-    await rejoin.goto(await link.inputValue())
+    await rejoin.goto(invitationUrl)
     await rejoin.getByRole('button', { name: 'Continue with GitHub' }).click()
     const accept = rejoin.getByRole('button', { name: 'Accept invitation' })
     await expect(accept).toBeVisible()

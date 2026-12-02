@@ -232,11 +232,9 @@ async function validate(input: unknown) {
       throw restoreFailure()
     }
 
-    if (!fromSqlite) {
-      await migrateInstallation(db, folder)
-      validateSchema(database, migrations, migrations.length)
-      validateRows(database)
-    }
+    await migrateInstallation(db, folder)
+    validateSchema(database, migrations, migrations.length)
+    validateRows(database)
     const collaborative = !!db.select().from(collaborativeMode).get()
 
     if (collaborative && !allowsCollaborativeOrigin(new URL(origin))) {

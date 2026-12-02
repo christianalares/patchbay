@@ -1,4 +1,5 @@
 import {
+  type accountInvitationSchema,
   githubAuthorizationSchema,
   type OperatorProofPurpose,
   type operatorConfirmationInputSchema,
@@ -8,7 +9,9 @@ import { mutationOptions } from '@tanstack/react-query'
 import { z } from 'zod'
 import { postIdentity } from '../lib/identity-request'
 import { clearProtectedQueries } from '../lib/protected-cache'
+import { unwrapRequestResult } from '../lib/request-result'
 import { queryOptions } from '../queries'
+import { serverFns } from '../server-fns'
 
 export function setup(purpose: OperatorProofPurpose) {
   return mutationOptions({
@@ -16,6 +19,23 @@ export function setup(purpose: OperatorProofPurpose) {
       const body = await postIdentity(purpose, input)
 
       return githubAuthorizationSchema.parse(body)
+    },
+  })
+}
+
+export function inviteAccount(personalId: string) {
+  return mutationOptions({
+    mutationFn: async (input: z.input<typeof accountInvitationSchema>) => {
+      const response = await serverFns.identity.inviteAccount({
+        data: { ...input, personalId },
+        headers: { 'X-Patchbay-Request': '1' },
+      })
+      return unwrapRequestResult(response)
+    },
+    onSuccess(_result, _input, _mutation, { client }) {
+      return client.invalidateQueries(
+        queryOptions.invitations.list({ kind: 'account', personalId }),
+      )
     },
   })
 }

@@ -5,10 +5,16 @@ import { Field, FieldError, FieldGroup, FieldLabel } from '../ui/field'
 import { Input } from '../ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select'
 
+import { AdvancedSettings } from './advanced-settings'
 import { TeamCredentialResource } from './team-credential-resource'
 
 const schema = inputValidators.catalog.createForm
 type InputValue = typeof schema._input
+const networkOptions = [
+  { value: 'public', label: 'Public addresses' },
+  { value: 'internal', label: 'Explicit internal destination permission' },
+] as const
+
 export function CatalogCreateForm({
   id,
   pending,
@@ -140,10 +146,7 @@ export function CatalogCreateForm({
           </form.Field>
         )}
         {(allowInternal || stale || !simple) && (
-          <details open={simple ? undefined : true} className="space-y-4">
-            <summary className="cursor-pointer text-sm text-muted-foreground">
-              Advanced settings
-            </summary>
+          <AdvancedSettings defaultOpen={!simple}>
             {allowInternal && (
               <form.Field name="network">
                 {(field) => {
@@ -151,6 +154,7 @@ export function CatalogCreateForm({
                     <Field>
                       <FieldLabel htmlFor={`${id}-network`}>Network permission</FieldLabel>
                       <Select
+                        items={networkOptions}
                         value={field.state.value}
                         disabled={pending}
                         onValueChange={(value) => {
@@ -161,10 +165,13 @@ export function CatalogCreateForm({
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="public">Public addresses</SelectItem>
-                          <SelectItem value="internal">
-                            Explicit internal destination permission
-                          </SelectItem>
+                          {networkOptions.map(({ value, label }) => {
+                            return (
+                              <SelectItem key={value} value={value}>
+                                {label}
+                              </SelectItem>
+                            )
+                          })}
                         </SelectContent>
                       </Select>
                     </Field>
@@ -222,7 +229,7 @@ export function CatalogCreateForm({
                 )
               }}
             </form.Subscribe>
-          </details>
+          </AdvancedSettings>
         )}
         {error && <FieldError role="alert">{error}</FieldError>}
       </FieldGroup>

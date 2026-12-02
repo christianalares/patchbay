@@ -4,8 +4,9 @@ import { fileURLToPath } from 'node:url'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import type { Page } from '@playwright/test'
 import { controlledClient } from './consumer-client.js'
-import { githubFixture } from './github-fixture.js'
+import { finishWorkspaceInvitation, githubFixture, operator } from './github-fixture.js'
 import { type createInstallation, expect } from './installation.js'
+import { readInvitationLink, selectInvitationRole } from './invitation-controls.js'
 import { upstreamFixture } from './upstream.js'
 import type { upstreamOAuthFixture } from './upstream-oauth.js'
 import { visitPersonalWorkspace, visitWorkspaceDirectory } from './workspace-navigation.js'
@@ -64,6 +65,7 @@ export async function botInstallation(
       undefined,
       {
         ...github.environment,
+        PATCHBAY_APP_OWNER_GITHUB_ID: String(operator.id),
         NODE_OPTIONS: `${github.environment.NODE_OPTIONS} --import ${transport} --import ${dispatcher}${preload ? ` --import ${preload}` : ''}`,
         PATCHBAY_TEST_NOTION_ORIGIN:
           notionOAuth?.transportOrigin ?? new URL(upstream.endpoint).origin,
@@ -102,19 +104,16 @@ export async function botInstallation(
       role: 'Workspace Admin' | 'Workspace Member',
     ) {
       await inviter.goto(origin + workspace)
-      await inviter.getByRole('link', { name: 'Invite member' }).click()
+      await inviter.getByRole('button', { name: 'Invite member' }).click()
       await inviter.getByLabel('Recipient email').fill(account.email)
-      await inviter.getByRole('radio', { name: role, exact: true }).check()
+      await selectInvitationRole(inviter, role)
       await inviter.getByRole('button', { name: 'Create invitation' }).click()
-      const link = inviter.getByRole('textbox', { name: 'Invitation link' })
-      await expect(link).toHaveValue(/\/invitations\/[0-9a-f-]{36}$/)
+      const invitationUrl = await readInvitationLink(inviter)
       github.select(account)
       await github.intercept(invitee.context())
-      await invitee.goto(await link.inputValue())
+      await invitee.goto(invitationUrl)
       await invitee.getByRole('button', { name: 'Continue with GitHub' }).click()
-      await expect(invitee.getByText(`@${account.login}`, { exact: true })).toBeVisible()
-      await invitee.getByRole('button', { name: 'Accept invitation' }).click()
-      await expect(invitee).toHaveURL(origin + workspace)
+      await finishWorkspaceInvitation(invitee, origin + workspace)
     },
     async holdFinalDispatch(lookup = 4) {
       await writeFile(`${dispatchGate}.count`, '0')

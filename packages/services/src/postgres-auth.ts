@@ -9,6 +9,7 @@ import { OperationError } from '@patchbay/utils'
 import type { BetterAuthOptions, DBAdapter, DBTransactionAdapter } from 'better-auth'
 import { and, asc, eq, gt } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
+import { createAccountInvitations } from './account-invitations.js'
 import type { CollaborativeAuthentication } from './collaborative-auth.js'
 import {
   assertWorkspaceRole,
@@ -24,9 +25,11 @@ import {
 } from './github-authentication.js'
 import type { OperatorSetup } from './operator-setup.js'
 import type { PostgresDatabase } from './postgres-database.js'
+import { postgresInvitationStore } from './postgres-invitation-store.js'
 import { postgresWorkspaceReviewed } from './postgres-recovery-state.js'
 import {
   collaborativeAccount,
+  collaborativeInvitation,
   collaborativeMember,
   collaborativeOrganization,
   collaborativeSession,
@@ -35,6 +38,7 @@ import {
   workspace,
 } from './postgres-schema.js'
 import { serializeAuthAdapter } from './serialize-auth-adapter.js'
+import { bindWorkspaceInvitations, createWorkspaceInvitations } from './workspace-invitations.js'
 
 export function createPostgresAuthentication(
   storage: PostgresDatabase,
@@ -53,6 +57,7 @@ export function createPostgresAuthentication(
         account: collaborativeAccount,
         session: collaborativeSession,
         organization: collaborativeOrganization,
+        invitation: collaborativeInvitation,
         member: collaborativeMember,
         verification: collaborativeVerification,
       },
@@ -85,6 +90,12 @@ export function createPostgresAuthentication(
     })
   }
 
+  const invitationStore = postgresInvitationStore(storage)
+  const invitations = createWorkspaceInvitations(invitationStore, {
+    serialize: (operation) => storage.transaction(async () => operation()),
+    transaction: (operation) => storage.transaction(operation),
+  })
+  const accountInvitations = createAccountInvitations(invitationStore)
   const { identity, requireSession, browserSession, auth } = createGitHubAuthentication(
     key,
     installationId,
@@ -98,6 +109,7 @@ export function createPostgresAuthentication(
         return storage.run(async (db) => {
           const [registered] = await db
             .select({
+              userId: collaborativeUser.id,
               email: collaborativeUser.email,
               emailVerified: collaborativeUser.emailVerified,
             })
@@ -119,8 +131,7 @@ export function createPostgresAuthentication(
       personalWorkspace,
     },
     config,
-    undefined,
-    true,
+    { invitations, accountInvitations },
   )
 
   async function clientSession(headers: Headers) {
@@ -213,6 +224,7 @@ export function createPostgresAuthentication(
             id: collaborativeMember.id,
             name: collaborativeUser.name,
             role: collaborativeMember.role,
+            joinedAt: collaborativeMember.createdAt,
           })
           .from(collaborativeMember)
           .innerJoin(collaborativeUser, eq(collaborativeUser.id, collaborativeMember.userId))
@@ -221,7 +233,14 @@ export function createPostgresAuthentication(
         if (!members.length) {
           throw workspaceUnavailable()
         }
-        return { members: members.map((member) => ({ ...member, canRemove: false })) }
+        return {
+          members: members.map((member) => ({
+            ...member,
+            joinedAt: member.joinedAt.toISOString(),
+            canChangeRole: false,
+            canRemove: false,
+          })),
+        }
       })
     },
     async list(headers: Headers) {
@@ -303,7 +322,14 @@ export function createPostgresAuthentication(
     },
   }
 
-  return { ...identity, workspaces, connectionAuthority, clientAuthority, clientSession }
+  return {
+    ...identity,
+    invitations: bindWorkspaceInvitations(invitations, browserSession),
+    workspaces,
+    connectionAuthority,
+    clientAuthority,
+    clientSession,
+  }
 }
 
 export type PostgresAuthentication = ReturnType<typeof createPostgresAuthentication>

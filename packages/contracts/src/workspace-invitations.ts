@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { invitationEmailSchema } from './collaborative-identity.js'
 import { connectionGrantPolicySchema } from './connection-grants.js'
 import { workspaceIdSchema } from './workspaces.js'
 
@@ -35,11 +36,7 @@ export const workspaceInvitationGrantsSchema = z
   }, 'Choose individual tools only in Selected tools mode.')
 
 export const workspaceInvitationFormSchema = z.object({
-  email: z
-    .string()
-    .trim()
-    .toLowerCase()
-    .pipe(z.email("Enter the recipient's email address.").max(254)),
+  email: invitationEmailSchema,
   role: workspaceRoleSchema,
   grants: workspaceInvitationGrantsSchema,
 })
@@ -48,6 +45,7 @@ export const workspaceInvitationCreateSchema = workspaceInvitationFormSchema.ext
   workspaceId: workspaceIdSchema.shape.id,
   personalId: workspaceIdSchema.shape.id,
   grants: workspaceInvitationGrantsSchema.default([]),
+  email: invitationEmailSchema.default(''),
 })
 
 export const workspaceInvitationIdSchema = z.object({ invitationId: z.uuid() })
@@ -56,6 +54,30 @@ export const workspaceInvitationAcceptSchema = workspaceInvitationIdSchema.exten
   consentId: z.uuid(),
 })
 
-export function workspaceInvitationPath(invitationId: string) {
+export const invitationStatusSchema = z.enum([
+  'active',
+  'used',
+  'revoked',
+  'expired',
+  'unavailable',
+])
+export type InvitationStatus = z.infer<typeof invitationStatusSchema>
+
+export const invitationManagementScopeSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('account'), personalId: workspaceIdSchema.shape.id }),
+  z.strictObject({
+    kind: z.literal('workspace'),
+    personalId: workspaceIdSchema.shape.id,
+    workspaceId: workspaceIdSchema.shape.id,
+  }),
+])
+
+export const invitationManagementActionSchema = z.strictObject({
+  scope: invitationManagementScopeSchema,
+  invitationId: workspaceInvitationIdSchema.shape.invitationId,
+  action: z.enum(['revoke', 'delete']),
+})
+
+export function invitationPath(invitationId: string) {
   return `/invitations/${invitationId}`
 }

@@ -6,11 +6,12 @@ import { type ConnectionWorkspace, connectionAccessDenied } from '../../lib/conn
 import { type MutationInput, mutationOptions } from '../../mutations'
 import { type QueryOutput, queryOptions } from '../../queries'
 import { ConnectionWorkspaceContext } from '../connections/connection-workspace'
+import { DashboardTable } from '../dashboard/dashboard-table'
 import { QueryError } from '../dashboard/query-state'
 import { accessModeLabels } from '../forms/access-mode-choices'
 import { ConnectionGrantForm } from '../forms/connection-grant-form'
 import { Button } from '../ui/button'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/table'
+import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/table'
 
 type MemberMatrix = QueryOutput['memberConnectionGrants']['matrix']
 type Grant = MemberMatrix['members'][number]['grant']
@@ -197,8 +198,8 @@ function ConnectionAccessMatrix({
       {subjectType === 'Bot' && !subjects.length ? (
         <p className="text-sm text-muted-foreground">
           <Link
-            to="/workspaces/$workspaceId/bots"
-            params={{ workspaceId: scope.workspaceId }}
+            to="/clients"
+            search={{ tab: 'bots', workspace: scope.workspaceId }}
             className="underline"
           >
             Create a Bot
@@ -206,65 +207,63 @@ function ConnectionAccessMatrix({
           to grant it access to this Connection.
         </p>
       ) : (
-        <div className="rounded-lg border bg-card">
-          <Table aria-label={`${subjectType} Connection Grants`}>
-            <TableHeader>
-              <TableRow>
-                <TableHead scope="col">
-                  {subjectType === 'Member' ? 'Workspace Member' : 'Bot'}
-                </TableHead>
-                <TableHead scope="col">Grant</TableHead>
-                <TableHead scope="col">Allowed observed tools</TableHead>
-                <TableHead scope="col">
-                  <span className="sr-only">Actions</span>
-                </TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {subjects.map((subject) => {
-                return (
-                  <TableRow key={subject.id}>
-                    <TableCell>
-                      <div className="font-medium">{subject.name}</div>
-                      {subject.details && (
-                        <div className="text-xs text-muted-foreground">{subject.details}</div>
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      {subject.grant ? accessModeLabels[subject.grant.mode] : 'No grant'}
-                    </TableCell>
-                    <TableCell>
-                      {subject.grant?.allowedCount ?? 0}
-                      {subject.grant?.reviewRequired && (
-                        <p className="text-xs text-muted-foreground">
-                          {subject.grant.mode === 'selected'
-                            ? 'Review required. Refresh tools, then approve the current tool definitions.'
-                            : toolClassification
-                              ? 'Review required. Refresh tools, then review the current tool effects.'
-                              : 'Read-only classification is out of date. Effect review is unavailable here.'}
-                        </p>
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        disabled={draft !== null || pending}
-                        onClick={() => {
-                          clearErrors()
-                          setDraft({ subject, tools })
-                        }}
-                      >
-                        Edit grant
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                )
-              })}
-            </TableBody>
-          </Table>
-        </div>
+        <DashboardTable aria-label={`${subjectType} Connection Grants`}>
+          <TableHeader>
+            <TableRow>
+              <TableHead scope="col">
+                {subjectType === 'Member' ? 'Workspace Member' : 'Bot'}
+              </TableHead>
+              <TableHead scope="col">Grant</TableHead>
+              <TableHead scope="col">Allowed observed tools</TableHead>
+              <TableHead scope="col">
+                <span className="sr-only">Actions</span>
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {subjects.map((subject) => {
+              return (
+                <TableRow key={subject.id}>
+                  <TableCell>
+                    <div className="font-medium">{subject.name}</div>
+                    {subject.details && (
+                      <div className="text-xs text-muted-foreground">{subject.details}</div>
+                    )}
+                  </TableCell>
+                  <TableCell>
+                    {subject.grant ? accessModeLabels[subject.grant.mode] : 'No grant'}
+                  </TableCell>
+                  <TableCell>
+                    {subject.grant?.allowedCount ?? 0}
+                    {subject.grant?.reviewRequired && (
+                      <p className="text-xs text-muted-foreground">
+                        {subject.grant.mode === 'selected'
+                          ? 'Review required. Refresh tools, then approve the current tool definitions.'
+                          : toolClassification
+                            ? 'Review required. Refresh tools, then review the current tool effects.'
+                            : 'Read-only classification is out of date. Effect review is unavailable here.'}
+                      </p>
+                    )}
+                  </TableCell>
+                  <TableCell>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={draft !== null || pending}
+                      onClick={() => {
+                        clearErrors()
+                        setDraft({ subject, tools })
+                      }}
+                    >
+                      Edit grant
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              )
+            })}
+          </TableBody>
+        </DashboardTable>
       )}
       {draft && target && (
         <section className="space-y-3 rounded-lg border bg-card p-4">

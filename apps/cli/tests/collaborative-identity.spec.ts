@@ -16,6 +16,7 @@ import {
   test,
   testCommandTimeoutMs,
 } from './installation.js'
+import { readInvitationLink } from './invitation-controls.js'
 import {
   createPostgresDatabase,
   interruptPostgresIdentityInsert,
@@ -87,7 +88,7 @@ async function reachConfirmation(page: Page, url: string, code: string) {
 
 async function githubSignIn(page: Page, url: string) {
   await page.goto(`${url}/login`)
-  await page.getByRole('button', { name: 'Sign in with GitHub' }).click()
+  await page.getByRole('button', { name: /^(Sign in|Continue) with GitHub$/ }).click()
 }
 
 function browserHeaders(origin: string) {
@@ -194,9 +195,10 @@ async function browseWorkspaceLibrary(installation: Installation, page: Page, po
       await expect(page.getByLabel('Server URL')).toHaveValue('https://api.githubcopilot.com/mcp/')
     }
     await navigation.getByRole('link', { name: 'Connections' }).click()
-    await page.getByLabel('Filter by workspace').click()
+    const workspaceFilter = page.getByRole('combobox', { name: 'Filter by workspace' })
+    await workspaceFilter.click()
     await page.getByRole('option', { name: 'Studio' }).click()
-    await page.keyboard.press('Escape')
+    await expect(workspaceFilter).toHaveAttribute('aria-expanded', 'false')
     await page.getByRole('link', { name: 'Add Connection' }).click()
     await page.getByRole('link', { name: /Add MCP server/ }).click()
     await expect(page).toHaveURL(`${studio}/connections/new/mcp`)
@@ -206,21 +208,27 @@ async function browseWorkspaceLibrary(installation: Installation, page: Page, po
     await expect(page.getByRole('heading', { name: 'Studio tools', exact: true })).toBeVisible()
     await navigation.getByRole('link', { name: 'Connections' }).click()
     await expect(page.getByRole('link', { name: /Studio tools/ })).toBeVisible()
-    await page.getByLabel('Filter by workspace').click()
+    await workspaceFilter.click()
     await page.getByRole('option', { name: 'Personal Workspace' }).click()
-    await page.keyboard.press('Escape')
+    await expect(workspaceFilter).toHaveAttribute('aria-expanded', 'false')
     await expect(page.getByRole('link', { name: /Studio tools/ })).toHaveCount(0)
-    await page.getByLabel('Filter by workspace').click()
+    await workspaceFilter.click()
     await page.getByRole('option', { name: 'Archive' }).click()
-    await page.keyboard.press('Escape')
-    await expect(page.getByLabel('Filter by workspace')).toContainText('2 workspaces')
+    await expect(workspaceFilter).toHaveAttribute('aria-expanded', 'false')
+    await expect(workspaceFilter).toContainText('Archive')
     await expect(page.getByRole('link', { name: /Studio tools/ })).toHaveCount(0)
-    await page.getByLabel('Filter by workspace').click()
-    await page.getByRole('option', { name: 'All workspaces' }).click()
-    await page.keyboard.press('Escape')
+    await workspaceFilter.press('Enter')
+    await expect(workspaceFilter).toHaveAttribute('aria-expanded', 'true')
+    await expect(page.getByRole('option', { selected: true, name: 'Archive' })).toBeFocused()
+    await expect(page.getByRole('option', { selected: true })).toHaveCount(1)
+    await page.keyboard.press('Home')
+    await expect(page.getByRole('option', { name: 'All workspaces' })).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(workspaceFilter).toHaveAttribute('aria-expanded', 'false')
+    await expect(workspaceFilter).toBeFocused()
     await expect(page.getByRole('link', { name: /Studio tools/ })).toBeVisible()
     await navigation.getByRole('link', { name: 'Activity' }).click()
-    await expect(page.getByLabel('Filter by workspace')).toHaveText(/^All workspaces/)
+    await expect(workspaceFilter).toHaveText(/^All workspaces/)
     await navigation.getByRole('link', { name: 'Clients' }).click()
     await page.getByRole('tab', { name: 'Bots', exact: true }).click()
     if (postgres) {
@@ -228,7 +236,7 @@ async function browseWorkspaceLibrary(installation: Installation, page: Page, po
         page.getByText('Bot accounts are unavailable on this installation.'),
       ).toBeVisible()
     } else {
-      await expect(page.getByRole('link', { name: 'Manage Bots' })).toHaveCount(3)
+      await expect(page.getByRole('link', { name: 'Create Bot', exact: true })).toHaveCount(3)
     }
   } finally {
     await github.close()
@@ -995,7 +1003,7 @@ postgresTest.describe('PostgreSQL collaborative installation', () => {
   postgresTest.describe.configure({ timeout: 60_000 })
 
   postgresTest(
-    'closed hosted signup admits exactly one verified first user across app processes',
+    'closed hosted signup admits the configured app owner and invited recipients across app processes',
     async ({ database, installation, browser, context }) => {
       const other = await createInstallation()
       const secondContext = await browser.newContext()
@@ -1006,10 +1014,14 @@ postgresTest.describe('PostgreSQL collaborative installation', () => {
       }
       const second = { session: secondContext, app: other, github: await githubFixture(other.url) }
       const actors = [first, second]
-      async function callbackFor({ session, app, github }: (typeof actors)[number]) {
-        const start = await session.request.post(`${app.url}/api/identity/login`, {
+      async function callbackFor(
+        { session, app, github }: (typeof actors)[number],
+        invitationId?: string,
+      ) {
+        const operation = invitationId ? 'invitation' : 'login'
+        const start = await session.request.post(`${app.url}/api/identity/${operation}`, {
           headers: browserHeaders(app.url),
-          data: {},
+          data: invitationId ? { invitationId } : {},
         })
         expect(start.ok()).toBe(true)
         const body: unknown = await start.json()
@@ -1028,20 +1040,62 @@ postgresTest.describe('PostgreSQL collaborative installation', () => {
               ...github.environment,
               DATABASE_URL: database.url,
               AUTH_SECRET: 'test-only-first-hosted-signup-race',
-              SIGNUPS_ENABLED: 'false',
+              PATCHBAY_APP_OWNER_GITHUB_ID: '777',
+              ALLOW_SIGNUP: 'false',
             })
             return server.ready()
           }),
         )
-        first.github.select({ ...operator, verified: false })
-        const unverified = await first.session.request.get(await callbackFor(first), {
+        first.github.select(operator)
+        const closed = await first.session.request.get(await callbackFor(first), {
           maxRedirects: 0,
         })
-        expect(unverified.headers().location).toBe('/login?github=failed')
+        expect(closed.headers().location).toBe('/login?github=signup-closed')
+        second.github.select({ id: 777, login: 'app-owner', email: 'app-owner@example.test' })
+        const owner = await second.session.request.get(await callbackFor(second), {
+          maxRedirects: 0,
+        })
+        expect(owner.headers().location).toBe('/connections')
+        const invite = await second.session.request.post(
+          `${second.app.url}/api/identity/account-invitations`,
+          {
+            headers: browserHeaders(second.app.url),
+            data: { email: operator.email.toUpperCase() },
+          },
+        )
+        expect(invite.ok(), await invite.text()).toBe(true)
+        const { invitationId, email } = await invite.json()
+        expect(email).toBe(operator.email)
+        expect(invitationId).toMatch(/^[a-f0-9-]{36}$/)
+        const inviteFailure = `/invitations/${invitationId}?github=failed`
+        const stillClosed = await first.session.request.get(await callbackFor(first), {
+          maxRedirects: 0,
+        })
+        expect(stillClosed.headers().location).toBe('/login?github=signup-closed')
+
+        first.github.select({ ...operator, verified: false })
+        const unverified = await first.session.request.get(await callbackFor(first, invitationId), {
+          maxRedirects: 0,
+        })
+        expect(unverified.headers().location).toBe(inviteFailure)
         first.github.select(operator)
+        await database.execute(
+          'ALTER TABLE workspace ADD CONSTRAINT fixture_reject_workspace CHECK (personal_owner_id IS NULL) NOT VALID',
+        )
+        const failedRegistration = await first.session.request.get(
+          await callbackFor(first, invitationId),
+          {
+            maxRedirects: 0,
+          },
+        )
+        expect(failedRegistration.headers().location).toBe(inviteFailure)
+        await database.execute('ALTER TABLE workspace DROP CONSTRAINT fixture_reject_workspace')
         second.github.select(friend)
         const attempts = await Promise.all(
-          actors.map(async (actor) => ({ actor, callback: await callbackFor(actor) })),
+          actors.map(async (actor) => ({
+            actor,
+            callback: await callbackFor(actor, invitationId),
+          })),
         )
         const results = await Promise.all(
           attempts.map(async ({ actor, callback }) => {
@@ -1049,15 +1103,75 @@ postgresTest.describe('PostgreSQL collaborative installation', () => {
             return { actor, location: response.headers().location }
           }),
         )
-        expect(results.map((result) => result.location).sort()).toEqual([
-          '/connections',
-          '/login?github=signup-closed',
-        ])
-        for (const { actor, location } of results) {
+        expect(results.map((result) => result.location)).toEqual(['/connections', inviteFailure])
+        const ownerPage = await second.session.newPage()
+        await ownerPage.goto(`${second.app.url}/profile`)
+        const history = ownerPage.getByRole('table', { name: 'Account invitations' })
+        const used = history.getByRole('row').filter({ hasText: operator.email })
+        await expect(used.getByText('Used', { exact: true })).toBeVisible()
+        await expect(used.getByRole('cell').nth(-2).locator('time')).toHaveAttribute(
+          'datetime',
+          /^20/,
+        )
+        const reused = await first.session.request.post(
+          `${first.app.url}/api/identity/invitation`,
+          {
+            headers: browserHeaders(first.app.url),
+            data: { invitationId },
+          },
+        )
+        expect(reused.status()).toBe(404)
+        const forbidden = await first.session.request.post(
+          `${first.app.url}/api/identity/account-invitations`,
+          {
+            headers: browserHeaders(first.app.url),
+            data: { email: friend.email },
+          },
+        )
+        expect(forbidden.status()).toBe(403)
+        for (const { actor } of results) {
           const returning = await actor.session.request.get(await callbackFor(actor), {
             maxRedirects: 0,
           })
-          expect(returning.headers().location).toBe(location)
+          expect(returning.headers().location).toBe(
+            actor === first ? '/connections' : '/login?github=signup-closed',
+          )
+        }
+        const sender = await first.session.newPage()
+        await sender.goto(`${first.app.url}/workspaces`)
+        await sender.getByRole('link', { name: 'Create Shared Workspace' }).click()
+        await sender.getByLabel('Workspace name').fill('Invited Studio')
+        await sender.getByRole('button', { name: 'Create Shared Workspace' }).click()
+        await sender.getByRole('button', { name: 'Invite member' }).click()
+        await sender.getByLabel('Recipient email').fill(friend.email)
+        await sender.getByRole('button', { name: 'Create invitation' }).click()
+        const link = sender.getByRole('textbox', { name: 'Invitation link' })
+        await expect(link).toHaveValue(/\/invitations\//)
+        const invitation = await link.inputValue()
+        const guestContext = await browser.newContext()
+        try {
+          await first.github.intercept(guestContext)
+          first.github.select(friend)
+          const guest = await guestContext.newPage()
+          await guest.goto(invitation)
+          await database.execute(
+            "ALTER TABLE collaborative_member ADD CONSTRAINT fixture_reject_member CHECK (role <> 'member') NOT VALID",
+          )
+          await guest.getByRole('button', { name: 'Continue with GitHub' }).click()
+          await expect(guest.getByRole('alert')).toBeVisible()
+          await database.execute(
+            'ALTER TABLE collaborative_member DROP CONSTRAINT fixture_reject_member',
+          )
+          await guest.goto(invitation)
+          await guest.getByRole('button', { name: 'Continue with GitHub' }).click()
+          await expect(guest.getByRole('heading', { name: 'Invited Studio' })).toBeVisible()
+          await expect(
+            guest.locator('[data-slot="badge"]').filter({ hasText: 'Workspace Member' }),
+          ).toBeVisible()
+          await guest.goto(invitation)
+          await expect(guest.getByRole('heading', { name: 'Invitation unavailable' })).toBeVisible()
+        } finally {
+          await guestContext.close()
         }
       } finally {
         await Promise.all(actors.map(({ github }) => github.close()))
@@ -1084,10 +1198,19 @@ postgresTest.describe('PostgreSQL collaborative installation', () => {
           .result()
         expect(invalid.code).not.toBe(0)
         expect(invalid.stderr).toContain('SIGNUPS_ENABLED')
+        const conflicting = await installation
+          .launch(args, false, undefined, {
+            ...env,
+            SIGNUPS_ENABLED: 'true',
+            ALLOW_SIGNUP: 'false',
+          })
+          .result()
+        expect(conflicting.code).not.toBe(0)
+        expect(conflicting.stderr).toContain('must agree')
         await github.intercept(context)
         const open = installation.launch(args, false, undefined, {
           ...env,
-          SIGNUPS_ENABLED: 'true',
+          ALLOW_SIGNUP: 'true',
         })
         await open.ready()
         expect(await installation.status()).toMatchObject({ setup: 'not-applicable' })
@@ -1286,8 +1409,8 @@ postgresTest.describe('PostgreSQL collaborative installation', () => {
       expect(cli.code, cli.stderr).toBe(0)
       expect(JSON.parse(cli.stdout)).toEqual(snapshot)
       await page.goto(installation.url)
-      await expect(page.getByRole('heading', { name: 'Installation status' })).toBeVisible()
-      await expect(page.getByText('Ready', { exact: true })).toBeVisible()
+      await expect(page).toHaveURL(`${installation.url}/setup`)
+      await expect(page.getByRole('heading', { name: 'Claim the installation' })).toBeVisible()
       expect((await page.request.get(`${mcp}/mcp`)).status()).toBe(401)
 
       await database.stop()
@@ -1349,11 +1472,7 @@ postgresTest.describe('PostgreSQL collaborative installation', () => {
   postgresTest(
     'private CLI proof links GitHub and retains the Personal Workspace after restart',
     async ({ installation, page, context }) => {
-      await verifyOperatorRestart(installation, page, context, async () => {
-        await expect(stat(join(installation.dataDir, 'patchbay.sqlite'))).rejects.toMatchObject({
-          code: 'ENOENT',
-        })
-      })
+      await verifyOperatorRestart(installation, page, context, 'postgresql')
     },
   )
 
@@ -1510,10 +1629,14 @@ async function verifyOperatorRestart(
   installation: Installation,
   page: Page,
   context: BrowserContext,
-  verifyStorage?: () => Promise<void>,
+  storage: 'sqlite' | 'postgresql' = 'sqlite',
 ) {
   const code = await issueSetup(installation)
-  await verifyStorage?.()
+  if (storage === 'postgresql') {
+    await expect(stat(join(installation.dataDir, 'patchbay.sqlite'))).rejects.toMatchObject({
+      code: 'ENOENT',
+    })
+  }
   const github = await githubFixture(installation.url)
   try {
     await github.intercept(context)
@@ -1547,6 +1670,12 @@ async function verifyOperatorRestart(
     await visitPersonalWorkspace(page)
     await signOutAccount(page)
     await expect(page).toHaveURL(`${installation.url}/login`)
+    await page.goto(installation.url)
+    await expect(page).toHaveURL(`${installation.url}/login`)
+    await expect(page.getByRole('heading', { name: 'Sign in to Patchbay' })).toBeVisible()
+    await expect(
+      page.getByRole('link', { name: 'Recover Installation Operator access' }),
+    ).toHaveCount(storage === 'sqlite' ? 1 : 0)
     await page.getByRole('button', { name: 'Sign in with GitHub' }).click()
     await visitPersonalWorkspace(page)
     await expect(page).toHaveURL(workspace)
@@ -1556,6 +1685,90 @@ async function verifyOperatorRestart(
     await github.close()
   }
 }
+
+test('the app owner can manage signup links and see when one is used on SQLite', async ({
+  installation,
+  page,
+}) => {
+  await installation.advanceClock(0)
+  await issueSetup(installation)
+  const github = await githubFixture(installation.url)
+  try {
+    await github.intercept(page.context())
+    const server = installation.launch(serveArguments(installation), false, undefined, {
+      ...github.environment,
+      ALLOW_SIGNUP: 'false',
+      PATCHBAY_APP_OWNER_GITHUB_ID: String(operator.id),
+    })
+    await server.ready()
+    async function inviteFriend() {
+      github.select({ ...operator, login: 'renamed-owner' })
+      await githubSignIn(page, installation.url)
+      await expect(page).toHaveURL(`${installation.url}/connections`)
+      await page.goto(`${installation.url}/profile`)
+      await page.getByRole('button', { name: 'Create account invitation' }).click()
+      await page.getByLabel('Recipient’s primary GitHub email').fill(friend.email)
+      await page.getByRole('dialog').getByRole('button', { name: 'Create invitation' }).click()
+      const url = await readInvitationLink(page)
+      await signOutAccount(page)
+      await expect(page).toHaveURL(`${installation.url}/login`)
+      return url
+    }
+    const expired = await inviteFriend()
+    await installation.advanceClock(7 * 24 * 60 * 60 * 1000 + 1)
+    github.select(friend)
+    await githubSignIn(page, installation.url)
+    await expect(page.getByRole('alert')).toContainText('Public signup is closed')
+    await page.goto(expired)
+    await expect(page.getByRole('heading', { name: 'Invitation unavailable' })).toBeVisible()
+    const active = await inviteFriend()
+    expect(active).not.toBe(expired)
+    github.select({ ...friend, login: 'renamed-owner' })
+    await page.goto(active)
+    await expect(page.getByRole('heading', { name: 'Join Patchbay' })).toBeVisible()
+    await page.getByRole('button', { name: 'Continue with GitHub' }).click()
+    await expect(page).toHaveURL(`${installation.url}/connections`)
+    await page.goto(`${installation.url}/profile`)
+    await expect(page.getByRole('button', { name: 'Create account invitation' })).toHaveCount(0)
+    const forbidden = await page.request.post(
+      `${installation.url}/api/identity/account-invitations`,
+      {
+        headers: browserHeaders(installation.url),
+        data: { email: 'other@example.test' },
+      },
+    )
+    expect(forbidden.status()).toBe(403)
+    await visitPersonalWorkspace(page)
+    await expect(page.getByText(friend.email, { exact: true })).toBeVisible()
+    await expect(page.getByText('Installation Operator', { exact: true })).toHaveCount(0)
+    await signOutAccount(page)
+    await expect(page).toHaveURL(`${installation.url}/login`)
+    github.select(operator)
+    await githubSignIn(page, installation.url)
+    await expect(page).toHaveURL(`${installation.url}/connections`)
+    await page.goto(`${installation.url}/profile`)
+    const table = page.getByRole('table', { name: 'Account invitations' })
+    const used = table
+      .getByRole('row')
+      .filter({ hasText: 'Used' })
+      .filter({ hasText: friend.email })
+    await expect(used.getByRole('cell').nth(-2).locator('time')).toHaveAttribute('datetime', /^20/)
+    await used.getByRole('button', { name: 'Delete' }).click()
+    await page.getByRole('button', { name: 'Confirm deletion' }).click()
+    await expect(used).toHaveCount(0)
+    await page.getByRole('button', { name: 'Create account invitation' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Create invitation' }).click()
+    const revoked = await readInvitationLink(page)
+    const ready = table.getByRole('row').filter({ hasText: 'Ready to share' })
+    await ready.getByRole('button', { name: 'Revoke' }).click()
+    await page.getByRole('button', { name: 'Confirm revocation' }).click()
+    await expect(table.getByText('Revoked', { exact: true })).toBeVisible()
+    await page.goto(revoked)
+    await expect(page.getByRole('heading', { name: 'Invitation unavailable' })).toBeVisible()
+  } finally {
+    await github.close()
+  }
+})
 
 test('public signup is private by default and grants each new GitHub User only a Personal Workspace', async ({
   installation,
@@ -1567,7 +1780,10 @@ test('public signup is private by default and grants each new GitHub User only a
   try {
     await github.intercept(context)
     const args = serveArguments(installation)
-    const server = installation.launch(args, false, undefined, github.environment)
+    const server = installation.launch(args, false, undefined, {
+      ...github.environment,
+      PATCHBAY_APP_OWNER_GITHUB_ID: String(friend.id),
+    })
     await server.ready()
 
     await reachConfirmation(page, installation.url, code)
@@ -1593,7 +1809,9 @@ test('public signup is private by default and grants each new GitHub User only a
     const publicServer = installation.launch(args, false, undefined, github.environment)
     await publicServer.ready()
     github.select({ ...friend, verified: false })
-    await githubSignIn(page, installation.url)
+    await page.goto(installation.url)
+    await expect(page.getByRole('heading', { name: 'Welcome to Patchbay' })).toBeVisible()
+    await page.getByRole('button', { name: 'Continue with GitHub' }).click()
     await expect(page.getByRole('alert')).toContainText('GitHub sign-in could not be completed')
 
     github.select({ ...friend, email: operator.email.toUpperCase() })

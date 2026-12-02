@@ -25,6 +25,14 @@ test('a Personal owner creates a Bot that starts without tool grants', async ({
     const personal = await app.claim(page)
     await app.connect(page, personal, 'Personal MCP')
     await createBot(page, 'Research Bot')
+    const botList = `/clients?tab=bots&workspace=${personal.split('/').at(-1)}`
+    const backToBots = page.getByRole('link', { name: 'Bots', exact: true })
+    await expect(backToBots).toHaveAttribute('href', botList)
+    await backToBots.click()
+    await expect(page).toHaveURL(installation.url + botList)
+    await page.reload()
+    await expect(page.getByRole('tab', { name: 'Bots', selected: true })).toBeVisible()
+    await page.getByRole('link', { name: /Research Bot/ }).click()
     const secret = await issueBotToken(page, 'Desktop')
     app.upstream.calls.length = 0
     const mcp = await connectBot(app.resource, secret)

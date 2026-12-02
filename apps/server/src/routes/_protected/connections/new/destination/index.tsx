@@ -2,8 +2,10 @@ import { useQuery } from '@tanstack/react-query'
 import { createFileRoute, Link, notFound } from '@tanstack/react-router'
 import { z } from 'zod'
 import { connectionAppSearch } from '../../../../../components/connections/connection-workspace'
-import { QueryError } from '../../../../../components/dashboard/query-state'
+import { PageHeading } from '../../../../../components/dashboard/page-heading'
+import { LoadingRows, QueryError } from '../../../../../components/dashboard/query-state'
 import { Icon } from '../../../../../components/icon'
+import { PageMain } from '../../../../../components/page'
 import { workspaceChoices } from '../../../../../components/workspaces/workspace-directory'
 import { accessibleWorkspaceData } from '../../../../../lib/connection-workspace'
 import { queryOptions } from '../../../../../queries'
@@ -27,12 +29,11 @@ function Destination() {
   const data = accessibleWorkspaceData(directory)
 
   return (
-    <main className="max-w-2xl space-y-5">
+    <PageMain className="max-w-2xl">
       <Link to="/connections/new" className="text-sm text-muted-foreground hover:underline">
         ← App library
       </Link>
-      <h1 className="text-2xl font-semibold">Choose a workspace</h1>
-      <p className="text-sm text-muted-foreground">Where should this Connection belong?</p>
+      <PageHeading title="Choose a workspace" description="Where should this Connection belong?" />
       {directory.error && (
         <QueryError
           title="Workspaces could not be loaded"
@@ -41,7 +42,7 @@ function Destination() {
         />
       )}
       {!data ? (
-        !directory.error && <p role="status">Loading Workspaces…</p>
+        !directory.error && <LoadingRows label="Loading Workspaces…" />
       ) : (
         <ul className="divide-y rounded-xl border bg-card">
           {workspaceChoices(data)
@@ -64,7 +65,7 @@ function Destination() {
                 <li key={space.id}>
                   <Link
                     {...target}
-                    className="flex items-center justify-between p-4 text-sm font-medium hover:bg-muted"
+                    className="flex items-center justify-between px-4 py-3 text-sm font-medium hover:bg-muted"
                   >
                     {space.name}
                     <Icon name="chevronRight" className="size-4" />
@@ -74,6 +75,6 @@ function Destination() {
             })}
         </ul>
       )}
-    </main>
+    </PageMain>
   )
 }

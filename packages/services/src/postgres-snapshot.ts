@@ -39,6 +39,19 @@ export const maxPostgresSnapshotRows = 50_000
 const maxRow = 1024 * 1024 + 4096
 const tables = Object.keys(postgresSnapshotRecords) as PostgresSnapshotTable[]
 const recoveryTables = new Set(['restore_history', 'restore_state'])
+const invitationMigrations = new Map([
+  ['collaborative_invitation', 4],
+  ['workspace_invitation_consent', 4],
+  ['account_invitation', 5],
+])
+
+function hasSnapshotTable(name: PostgresSnapshotTable, applied: number) {
+  const invitationMigration = invitationMigrations.get(name)
+  if (invitationMigration !== undefined) {
+    return applied >= invitationMigration
+  }
+  return !recoveryTables.has(name) || hasPostgresRecoverySchema(applied)
+}
 
 export function postgresSnapshotMigrationCount(migrations: PostgresRestoreManifest['migrations']) {
   const supported = postgresMigrations()
@@ -59,9 +72,7 @@ export function postgresTable(name: PostgresSnapshotTable) {
 }
 
 export async function assertPostgresSnapshotRelations(db: NodePgDatabase, applied: number) {
-  const expected = tables
-    .filter((name) => hasPostgresRecoverySchema(applied) || !recoveryTables.has(name))
-    .sort()
+  const expected = tables.filter((name) => hasSnapshotTable(name, applied)).sort()
   const { rows } = await db.execute<{ name: string; regular: boolean }>(sql`
     SELECT relname AS name,
       relkind = 'r' AND relpersistence = 'p' AND NOT relrowsecurity
@@ -88,7 +99,7 @@ export async function boundPostgresSnapshot(
   const plan = new Map<PostgresSnapshotTable, number>()
   for (const name of tables) {
     signal.throwIfAborted()
-    if (!hasPostgresRecoverySchema(applied) && recoveryTables.has(name)) {
+    if (!hasSnapshotTable(name, applied)) {
       continue
     }
 
@@ -141,7 +152,11 @@ export async function capturePostgresSnapshot(
   // Size and capture share the same repeatable-read snapshot.
   const plan = await boundPostgresSnapshot(db, applied, signal)
   await file.writeFile('{')
-  for (const [index, name] of tables.entries()) {
+  // Older exports included empty recovery tables, but predated the invitation tables.
+  const snapshotTables = tables.filter(
+    (name) => !invitationMigrations.has(name) || hasSnapshotTable(name, applied),
+  )
+  for (const [index, name] of snapshotTables.entries()) {
     signal.throwIfAborted()
     await file.writeFile(`${index ? ',' : ''}"${name}":[`)
     const expected = plan.get(name) ?? 0
@@ -173,19 +188,25 @@ export async function capturePostgresSnapshot(
   await file.writeFile('}')
 }
 
-export function parsePostgresSnapshot(bytes: Buffer): PostgresSnapshot {
+export function parsePostgresSnapshot(bytes: Buffer, applied: number): PostgresSnapshot {
   if (bytes.length > maxPostgresSnapshotBytes) {
     throw restoreFailure()
   }
   const parsed = restoreJson(bytes, 40, 1_200_000)
-  if (!parsed || typeof parsed !== 'object' || Object.keys(parsed).length !== tables.length) {
+  if (
+    !parsed ||
+    typeof parsed !== 'object' ||
+    Object.keys(parsed).some((name) => !Object.hasOwn(postgresSnapshotRecords, name))
+  ) {
     throw restoreFailure()
   }
 
   let count = 0
   const rows = tables.map((name) => {
-    const values: unknown = Reflect.get(parsed, name)
-    if (!Array.isArray(values)) {
+    const legacyTable = invitationMigrations.has(name) && !hasSnapshotTable(name, applied)
+    const values: unknown =
+      legacyTable && !Object.hasOwn(parsed, name) ? [] : Reflect.get(parsed, name)
+    if (!Array.isArray(values) || (legacyTable && values.length !== 0)) {
       throw restoreFailure()
     }
     if (name !== 'restore_state') {
@@ -203,7 +224,10 @@ export function parsePostgresSnapshot(bytes: Buffer): PostgresSnapshot {
           throw restoreFailure()
         }
 
-        return postgresSnapshotRecords[name].parse(value)
+        return postgresSnapshotRecords[name].parse(
+          value,
+          name === 'collaborative_invitation' && !hasSnapshotTable('account_invitation', applied),
+        )
       }),
     ] as const
   })
@@ -425,7 +449,9 @@ export async function validatePostgresSnapshot(
   }
   for (const { row } of snapshot.restore_history) {
     signal.throwIfAborted()
-    const retired = retiredPostgresRecords[row.category].parse(row.value)
+    const legacyShape =
+      row.category === 'collaborative_invitation' && !Object.hasOwn(row.value, 'used_at')
+    const retired = retiredPostgresRecords[row.category].parse(row.value, legacyShape)
     if (row.category === 'consumer_record') {
       validateRestoredConsumerRecord(retired.row, key, installationId, row.epoch)
     }

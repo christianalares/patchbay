@@ -14,69 +14,15 @@ import {
 } from '../connections/connection-workspace'
 import { CredentialScopes } from '../connections/credential-scopes'
 import { UpstreamOAuthManager } from '../connections/upstream-oauth-manager'
+import { PageNavigation } from '../dashboard/page-navigation'
 import { QueryError } from '../dashboard/query-state'
-import { PageContent, PageHeader, PageTitle } from '../page'
-import { Button, buttonVariants } from '../ui/button'
+import { PageMain, PageTitle } from '../page'
+import { Button } from '../ui/button'
+import { tabsTriggerClassName } from '../ui/tabs'
 import { WorkspaceConnectionRestoreReview } from './workspace-connection-restore'
 
 export function canManageConnections(workspace: QueryOutput['workspaces']['inspect']) {
   return workspace.kind === 'personal' || workspace.role === 'owner' || workspace.role === 'admin'
-}
-
-export function WorkspaceConnections() {
-  const destination = useContext(ConnectionWorkspaceContext)
-  const scope = useConnectionWorkspace()
-  const routes = useConnectionRoutes()
-  const query = useQuery(queryOptions.connections.list(scope))
-
-  return (
-    <main>
-      <PageContent>
-        <PageHeader>
-          <ConnectionDestination />
-          <PageTitle>Connections</PageTitle>
-        </PageHeader>
-        {destination?.manage && (
-          <Link {...routes.add()} className={buttonVariants()}>
-            Add Connection
-          </Link>
-        )}
-        {query.error ? (
-          <QueryError
-            title="Connections could not be loaded"
-            message={query.error.message}
-            onRetry={() => void query.refetch()}
-          />
-        ) : query.isPending ? (
-          <p role="status">Loading Connections…</p>
-        ) : query.data.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No Connections in this Workspace yet.</p>
-        ) : (
-          <ul className="divide-y rounded-lg border bg-card">
-            {query.data.map((connection) => {
-              return (
-                <li key={connection.id}>
-                  <Link
-                    {...routes.details(connection.id)}
-                    className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-muted"
-                  >
-                    <span className="font-medium">{connection.name}</span>
-                    <span className="text-sm text-muted-foreground">
-                      {connection.paused
-                        ? 'Paused'
-                        : connection.restoreState && connection.restoreState !== 'repaired'
-                          ? 'Recovery required'
-                          : connection.providerName}
-                    </span>
-                  </Link>
-                </li>
-              )
-            })}
-          </ul>
-        )}
-      </PageContent>
-    </main>
-  )
 }
 
 export function WorkspaceConnectionLayout({ id }: { id: string }) {
@@ -87,7 +33,7 @@ export function WorkspaceConnectionLayout({ id }: { id: string }) {
   const connection = connectionAccessDenied(query.error) ? undefined : query.data
 
   return (
-    <main className="space-y-6">
+    <PageMain>
       <Link {...routes.list()} className="text-sm text-muted-foreground hover:underline">
         ← Connections
       </Link>
@@ -103,12 +49,13 @@ export function WorkspaceConnectionLayout({ id }: { id: string }) {
         <>
           <div className="space-y-2">
             <ConnectionDestination />
-            <h1 className="text-2xl font-semibold">{connection.name}</h1>
-            <nav aria-label="Connection" className="flex flex-wrap gap-4 border-b pb-2 text-sm">
+            <PageTitle focusOnMount={false}>{connection.name}</PageTitle>
+            <PageNavigation aria-label="Connection">
               <Link
                 {...routes.details(id)}
                 activeOptions={{ exact: true }}
-                activeProps={{ className: 'font-semibold' }}
+                activeProps={{ 'data-active': '' }}
+                className={tabsTriggerClassName}
               >
                 Overview
               </Link>
@@ -116,7 +63,8 @@ export function WorkspaceConnectionLayout({ id }: { id: string }) {
                 <Link
                   to="/workspaces/$workspaceId/connections/$connectionId/tools"
                   params={{ workspaceId: scope.workspaceId, connectionId: id }}
-                  activeProps={{ className: 'font-semibold' }}
+                  activeProps={{ 'data-active': '' }}
+                  className={tabsTriggerClassName}
                 >
                   Tools
                 </Link>
@@ -129,11 +77,16 @@ export function WorkspaceConnectionLayout({ id }: { id: string }) {
                       workspaceId: destination.workspaceId,
                       connectionId: id,
                     }}
-                    activeProps={{ className: 'font-semibold' }}
+                    activeProps={{ 'data-active': '' }}
+                    className={tabsTriggerClassName}
                   >
                     Access
                   </Link>
-                  <Link {...routes.authentication(id)} activeProps={{ className: 'font-semibold' }}>
+                  <Link
+                    {...routes.authentication(id)}
+                    activeProps={{ 'data-active': '' }}
+                    className={tabsTriggerClassName}
+                  >
                     Authentication
                   </Link>
                   <Link
@@ -142,13 +95,14 @@ export function WorkspaceConnectionLayout({ id }: { id: string }) {
                       workspaceId: destination.workspaceId,
                       connectionId: id,
                     }}
-                    activeProps={{ className: 'font-semibold' }}
+                    activeProps={{ 'data-active': '' }}
+                    className={tabsTriggerClassName}
                   >
                     Settings
                   </Link>
                 </>
               )}
-            </nav>
+            </PageNavigation>
           </div>
           {connection.restoreState === 'review-required' && destination?.manage && scope && (
             <WorkspaceConnectionRestoreReview id={id} scope={scope} />
@@ -191,7 +145,7 @@ export function WorkspaceConnectionLayout({ id }: { id: string }) {
           <Outlet />
         </>
       )}
-    </main>
+    </PageMain>
   )
 }
 

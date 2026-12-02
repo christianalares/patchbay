@@ -62,22 +62,17 @@ export function WorkspaceNameForm({
             <form.Field name="prefix">
               {(field) => {
                 return (
-                  <>
-                    <OwnerInput
-                      id={`${id}-prefix`}
-                      label="Shortcut Prefix"
-                      placeholder={suggestedPrefix}
-                      value={field.state.value ?? ''}
-                      onChange={field.handleChange}
-                      onBlur={field.handleBlur}
-                      errors={field.state.meta.errors}
-                      pending={pending}
-                      descriptionId={`${id}-prefix-description`}
-                    />
-                    <p id={`${id}-prefix-description`} className="text-sm text-muted-foreground">
-                      Leave blank to use the suggested prefix.
-                    </p>
-                  </>
+                  <OwnerInput
+                    id={`${id}-prefix`}
+                    label="Shortcut Prefix"
+                    placeholder={suggestedPrefix}
+                    value={field.state.value ?? ''}
+                    onChange={field.handleChange}
+                    onBlur={field.handleBlur}
+                    errors={field.state.meta.errors}
+                    pending={pending}
+                    description="Leave blank to use the suggested prefix."
+                  />
                 )
               }}
             </form.Field>

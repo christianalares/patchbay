@@ -72,7 +72,8 @@ DATABASE_URL=postgresql://USER:PASSWORD@HOST:PORT/DATABASE
 AUTH_SECRET=<shared application secret>
 GITHUB_CLIENT_ID=<development GitHub OAuth app ID>
 GITHUB_CLIENT_SECRET=<development GitHub OAuth app secret>
-SIGNUPS_ENABLED=false
+ALLOW_SIGNUP=false
+PATCHBAY_APP_OWNER_GITHUB_ID=<your numeric GitHub account ID>
 ```
 
 Use a direct or session-affine database URL reachable from the developer
@@ -82,11 +83,27 @@ existing installation, follow the [key migration instructions](docs/adr/0035-sha
 Dashboard and MCP listeners still run locally. Register the local dashboard's
 `/api/auth/callback/github` with its GitHub OAuth App.
 
-Run `pnpm dev` and sign in with GitHub. With `SIGNUPS_ENABLED=false`, an
-empty database admits one verified user. After that, existing users can sign in.
-Set it to `true` to allow more users to sign up. [Hosted signup policy](docs/adr/0036-use-environment-controlled-signup-for-hosted-accounts.md)
+Run `gh api user --jq .id` while signed in to GitHub to find your account ID.
+Configure that ID on each server process and restart. With `ALLOW_SIGNUP=false`,
+the configured app owner can sign in to a fresh installation. Existing accounts
+can always sign in with their linked GitHub identity.
 
-For self-hosted operator onboarding, omit `SIGNUPS_ENABLED` and follow the
+In **Profile → Create account invitation**, the App Owner creates and shares
+a single-use signup link. In **Shared Workspace → Invite member**, Workspace
+Owners and Admins create equivalent links for a role within their authority.
+An invited new User receives a Personal Workspace and joins the Shared Workspace
+if the link includes membership. A returning User confirms before joining.
+
+Links expire after seven days. Leave the recipient field blank for a shareable
+link or enter a verified GitHub email to restrict who can redeem it. View
+history under **Account invitations** in Profile or **Invitations** in a
+Shared Workspace. Both tables show when links were used and let you revoke
+active links or delete inactive entries.
+
+Set `ALLOW_SIGNUP=true` to open public registration. The previous variable name
+`SIGNUPS_ENABLED` is also accepted. [Hosted signup policy](docs/adr/0036-use-environment-controlled-signup-for-hosted-accounts.md)
+
+For self-hosted operator onboarding, omit both signup variables and follow the
 [installation claim instructions](docs/operations/docker.md#claim-the-installation).
 Without a database URL, development uses SQLite under `.patchbay-dev/`.
 Use a client callback

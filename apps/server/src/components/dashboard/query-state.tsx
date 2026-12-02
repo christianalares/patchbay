@@ -45,17 +45,17 @@ export function EmptyState({
   icon = 'plug',
 }: {
   title: string
-  description: string
+  description?: string
   icon?: IconName
 }) {
   return (
-    <Empty className="border bg-card py-12">
+    <Empty className="rounded-xl border bg-card px-4 py-8">
       <EmptyHeader>
         <EmptyMedia variant="icon">
           <Icon name={icon} />
         </EmptyMedia>
         <EmptyTitle>{title}</EmptyTitle>
-        <EmptyDescription>{description}</EmptyDescription>
+        {description && <EmptyDescription>{description}</EmptyDescription>}
       </EmptyHeader>
     </Empty>
   )

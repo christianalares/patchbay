@@ -13,13 +13,20 @@ export const Route = createFileRoute('/_public')({
     }
 
     const status = await context.queryClient.ensureQueryData(queryOptions.installation.status())
-    if (status.signupsEnabled === undefined) {
+    const hosted = status.setup === 'not-applicable'
+    if (path === '/login' && status.mode === 'collaborative' && !status.githubConfigured) {
+      throw redirect({ to: '/setup' })
+    }
+    if (!hosted && (status.mode !== 'collaborative' || path !== '/')) {
       return
     }
 
     const workspace = await context.queryClient.fetchQuery(queryOptions.identity.workspace())
     if (workspace) {
       throw redirect({ to: '/connections' })
+    }
+    if (!hosted && status.setup === 'required') {
+      throw redirect({ to: '/setup' })
     }
     if (path !== '/login') {
       throw redirect({ to: '/login' })
@@ -30,18 +37,17 @@ export const Route = createFileRoute('/_public')({
 
 function PublicLayout() {
   return (
-    <div className="mx-auto max-w-3xl px-6 py-12">
-      <header className="mb-12 flex flex-wrap items-start justify-between gap-4 border-b pb-6">
-        <div>
-          <p className="flex items-center gap-2 text-lg font-semibold">
-            <Icon name="cable" className="size-5 text-primary" />
-            Patchbay
-          </p>
-          <p className="text-sm text-muted-foreground">Your connections, shared on your terms.</p>
-        </div>
+    <div className="mx-auto min-h-svh max-w-5xl px-5 py-5 sm:px-8 sm:py-7">
+      <header className="mb-12 flex items-center justify-between gap-4">
+        <p className="flex items-center gap-2 text-lg font-semibold tracking-tight">
+          <Icon name="cable" className="size-5" />
+          Patchbay
+        </p>
         <ThemeSwitcher />
       </header>
-      <Outlet />
+      <div className="mx-auto max-w-3xl">
+        <Outlet />
+      </div>
     </div>
   )
 }

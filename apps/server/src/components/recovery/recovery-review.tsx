@@ -234,7 +234,7 @@ export function RecoveryReview({ report }: { report: RestoreReport | null }) {
 
   return (
     <Card>
-      <CardContent className="space-y-5">
+      <CardContent className="space-y-4">
         <h2 className="text-xl font-semibold">Recovery review</h2>
         <p>
           Exported {report.exportTime}. Restored {report.restoredAt}. Installation{' '}

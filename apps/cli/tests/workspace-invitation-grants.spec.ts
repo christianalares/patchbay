@@ -3,6 +3,7 @@ import type { Page, Route } from '@playwright/test'
 import Database from 'better-sqlite3'
 import { friend } from './github-fixture.js'
 import { type createInstallation, expect, test } from './installation.js'
+import { readInvitationLink, selectInvitationRole } from './invitation-controls.js'
 import {
   assertToolDenied,
   connectMcp,
@@ -21,17 +22,14 @@ async function refreshTools(page: Page, details: string) {
 }
 
 async function openInvitation(page: Page, email: string, role: string) {
-  await page.getByRole('link', { name: 'Invite member' }).click()
+  await page.getByRole('button', { name: 'Invite member' }).click()
   await page.getByLabel('Recipient email').fill(email)
-  await page.getByRole('radio', { name: role, exact: true }).check()
+  await selectInvitationRole(page, role)
 }
 
 async function issueInvitation(page: Page) {
   await page.getByRole('button', { name: 'Create invitation' }).click()
-  const link = page.getByRole('textbox', { name: 'Invitation link' })
-  await expect(link).toHaveValue(/\/invitations\/[0-9a-f-]{36}$/)
-
-  return link.inputValue()
+  return readInvitationLink(page)
 }
 
 async function confirmInvitation(page: Page, url: string, login: string) {
@@ -120,6 +118,7 @@ test("a sibling sign-in cannot issue an invitation from the previous User's draf
 
     const sibling = await context.newPage()
     app.github.select(friend)
+    await app.github.registerSelected()
     await confirmInvitation(sibling, adminInvite, friend.login)
     await sibling.getByRole('button', { name: 'Accept invitation' }).click()
     await expect(sibling).toHaveURL(workspace)
@@ -196,6 +195,7 @@ test('an invitation can grant 51 observed tools in one submission', async ({
     const recipient = await recipientContext.newPage()
     await app.github.intercept(recipientContext)
     app.github.select(friend)
+    await app.github.registerSelected()
     await confirmInvitation(recipient, invitation, friend.login)
     await recipient.getByRole('button', { name: 'Accept invitation' }).click()
     await expect(recipient).toHaveURL(workspace)
@@ -248,7 +248,7 @@ test('a grantless invitation stays usable when the Connection picker cannot load
       return route.continue()
     }
     await page.route('**/_serverFn/**', failConnections)
-    await page.getByRole('link', { name: 'Invite member' }).click()
+    await page.getByRole('button', { name: 'Invite member' }).click()
     const retry = page.getByRole('button', {
       name: 'Retry loading Connections',
     })
@@ -450,6 +450,7 @@ for (const change of ['tool is reobserved', 'Connection is deleted'] as const) {
       const recipient = await recipientContext.newPage()
       await app.github.intercept(recipientContext)
       app.github.select(friend)
+      await app.github.registerSelected()
       await confirmInvitation(recipient, invite, friend.login)
       if (change === 'tool is reobserved') {
         app.upstream.controls.tools = [{ ...original, description: 'Changed tool definition' }]
@@ -537,6 +538,7 @@ for (const scenario of [
       const inviter = await inviterContext.newPage()
       await app.github.intercept(inviterContext)
       app.github.select(friend)
+      await app.github.registerSelected()
       await confirmInvitation(inviter, await issueInvitation(page), friend.login)
       await inviter.getByRole('button', { name: 'Accept invitation' }).click()
       await expect(inviter).toHaveURL(workspace)
@@ -547,11 +549,12 @@ for (const scenario of [
       const recipient = await recipientContext.newPage()
       await app.github.intercept(recipientContext)
       app.github.select(account)
+      await app.github.registerSelected()
       await confirmInvitation(recipient, invitation, account.login)
 
       await app.restart(() => stageInviterRole(installation, studio, scenario.currentRole))
       await inviter.goto(workspace)
-      await expect(inviter.getByText(scenario.currentRoleLabel, { exact: true })).toBeVisible()
+      await expect(inviter.locator('[data-slot="badge"]')).toHaveText(scenario.currentRoleLabel)
       await expectInvitationRejected(recipient, origin)
       await expectNoInitialGrant(page, recipient, workspace, shared.connectionId, account)
     } finally {

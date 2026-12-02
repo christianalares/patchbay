@@ -9,9 +9,11 @@ import {
   needsAttention,
 } from '../../../components/connections/connection-card'
 import { PageHeading } from '../../../components/dashboard/page-heading'
+import { EmptyState, LoadingRows, QueryError } from '../../../components/dashboard/query-state'
 import { ConnectionSearchForm } from '../../../components/forms/connection-search-form'
 import { Icon } from '../../../components/icon'
-import { Button, buttonVariants } from '../../../components/ui/button'
+import { PageMain } from '../../../components/page'
+import { buttonVariants } from '../../../components/ui/button'
 import { AllConnections } from '../../../components/workspaces/all-connections'
 import { queryOptions } from '../../../queries'
 
@@ -20,6 +22,7 @@ export const Route = createFileRoute('/_protected/connections/')({
     upstreamAttempt: z.uuid().optional(),
     catalogUpdate: z.uuid().optional(),
     connection: z.uuid().optional(),
+    workspace: z.uuid().optional(),
   }),
   beforeLoad: ({ search, context }) => {
     if (search.connection && !context.personalWorkspace) {
@@ -43,15 +46,26 @@ export const Route = createFileRoute('/_protected/connections/')({
       })
     }
   },
-  component: () => {
-    const { personalWorkspace } = Route.useRouteContext()
-    return personalWorkspace ? (
-      <AllConnections key={personalWorkspace.id} personalId={personalWorkspace.id} />
-    ) : (
-      <Connections />
-    )
-  },
+  component: Screen,
 })
+
+function Screen() {
+  const { personalWorkspace } = Route.useRouteContext()
+  const { workspace } = Route.useSearch()
+  const navigate = Route.useNavigate()
+
+  return personalWorkspace ? (
+    <AllConnections
+      key={personalWorkspace.id}
+      personalId={personalWorkspace.id}
+      workspaceId={workspace}
+      onWorkspaceChange={(workspace) => void navigate({ search: { workspace } })}
+    />
+  ) : (
+    <Connections />
+  )
+}
+
 function Connections() {
   const connections = useQuery(queryOptions.connections.list())
   const [filters, setFilters] = useState({ query: '', attentionOnly: false })
@@ -77,31 +91,24 @@ function Connections() {
   }
 
   return (
-    <main className="space-y-8">
+    <PageMain>
       <PageHeading
         title="Connections"
         description="Your apps, accounts and tools, together in one place."
         actions={
-          <Link
-            className={buttonVariants({
-              size: 'lg',
-              className: 'h-9 gap-2 px-3',
-            })}
-            to="/connections/new"
-          >
-            <Icon name="plus" />
+          <Link className={buttonVariants()} to="/connections/new">
+            <Icon name="plus" data-icon="inline-start" />
             Add Connection
           </Link>
         }
       />
-      {connections.isPending && <p role="status">Loading Connections…</p>}
+      {connections.isPending && <LoadingRows label="Loading Connections…" />}
       {connections.error && (
-        <div role="alert">
-          {connections.error.message}{' '}
-          <Button variant="outline" onClick={() => void connections.refetch()}>
-            Retry
-          </Button>
-        </div>
+        <QueryError
+          title="Connections could not be loaded"
+          message={connections.error.message}
+          onRetry={() => void connections.refetch()}
+        />
       )}
       {all && (
         <ConnectionSearchForm
@@ -149,10 +156,8 @@ function Connections() {
         )
       })}
       {all && !showBuiltIn && visible.length === 0 && (
-        <p className="rounded-xl border border-dashed p-10 text-center text-sm text-muted-foreground">
-          No connections match these filters.
-        </p>
+        <EmptyState title="No connections match these filters." />
       )}
-    </main>
+    </PageMain>
   )
 }

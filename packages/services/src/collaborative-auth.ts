@@ -2,6 +2,7 @@ import { workspaceIdSchema } from '@patchbay/contracts'
 import { OperationError } from '@patchbay/utils'
 import { and, eq } from 'drizzle-orm'
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
+import { createAccountInvitations } from './account-invitations.js'
 import type { createCollaborativeAuthDatabase } from './collaborative-auth-database.js'
 import { collaborativeAccount, collaborativeUser, workspace } from './collaborative-schema.js'
 import {
@@ -17,8 +18,9 @@ import {
   type GitHubAuthenticationConfig,
 } from './github-authentication.js'
 import type { OperatorSetup } from './operator-setup.js'
+import { sqliteInvitationStore } from './sqlite-invitation-store.js'
 import type { UserClientAuthority } from './user-client-authorizations.js'
-import { createWorkspaceInvitations } from './workspace-invitations.js'
+import { bindWorkspaceInvitations, createWorkspaceInvitations } from './workspace-invitations.js'
 
 export function createCollaborativeAuthentication(
   db: BetterSQLite3Database,
@@ -29,43 +31,45 @@ export function createCollaborativeAuthentication(
   persistence: ReturnType<typeof createCollaborativeAuthDatabase>,
   config: GitHubAuthenticationConfig,
 ) {
-  const invitations = createWorkspaceInvitations(db, persistence)
-  const { identity, auth, requireSession, browserSession, startGithub } =
-    createGitHubAuthentication(
-      key,
-      installationId,
-      authorityEpoch,
-      setup,
-      {
-        ...persistence,
-        registeredGitHubUser(accountId) {
-          return persistence.serialize(() => {
-            return db
-              .select({
-                email: collaborativeUser.email,
-                emailVerified: collaborativeUser.emailVerified,
-              })
-              .from(collaborativeAccount)
-              .innerJoin(collaborativeUser, eq(collaborativeAccount.userId, collaborativeUser.id))
-              .where(
-                and(
-                  eq(collaborativeAccount.providerId, 'github'),
-                  eq(collaborativeAccount.accountId, accountId),
-                ),
-              )
-              .get()
-          })
-        },
-        createPersonalWorkspace(id, userId) {
-          db.insert(workspace).values({ id, personalOwnerId: userId }).run()
-        },
-        personalWorkspace(userId) {
-          return persistence.serialize(() => findPersonalWorkspace(db, userId))
-        },
+  const invitationStore = sqliteInvitationStore(db)
+  const invitations = createWorkspaceInvitations(invitationStore, persistence)
+  const accountInvitations = createAccountInvitations(invitationStore)
+  const { identity, auth, requireSession, browserSession } = createGitHubAuthentication(
+    key,
+    installationId,
+    authorityEpoch,
+    setup,
+    {
+      ...persistence,
+      registeredGitHubUser(accountId) {
+        return persistence.serialize(() => {
+          return db
+            .select({
+              userId: collaborativeUser.id,
+              email: collaborativeUser.email,
+              emailVerified: collaborativeUser.emailVerified,
+            })
+            .from(collaborativeAccount)
+            .innerJoin(collaborativeUser, eq(collaborativeAccount.userId, collaborativeUser.id))
+            .where(
+              and(
+                eq(collaborativeAccount.providerId, 'github'),
+                eq(collaborativeAccount.accountId, accountId),
+              ),
+            )
+            .get()
+        })
       },
-      config,
-      invitations,
-    )
+      createPersonalWorkspace(id, userId) {
+        db.insert(workspace).values({ id, personalOwnerId: userId }).run()
+      },
+      personalWorkspace(userId) {
+        return persistence.serialize(() => findPersonalWorkspace(db, userId))
+      },
+    },
+    config,
+    { invitations, accountInvitations },
+  )
 
   async function clientSession(headers: Headers) {
     const proof = await browserSession(headers)
@@ -166,6 +170,9 @@ export function createCollaborativeAuthentication(
     removeMember(input: unknown, headers: Headers, expectedPersonalId?: string) {
       return workspaceOperations(headers).removeMember(input, expectedPersonalId)
     },
+    editMemberRole(input: unknown, headers: Headers) {
+      return workspaceOperations(headers).editMemberRole(input)
+    },
     list(headers: Headers) {
       return workspaceOperations(headers).list()
     },
@@ -209,22 +216,7 @@ export function createCollaborativeAuthentication(
     },
     workspaces,
     connectionAuthority,
-    invitations: {
-      issue(input: unknown, headers: Headers) {
-        return invitations.issue(input, () => browserSession(headers))
-      },
-      inspect(input: unknown, headers: Headers) {
-        return invitations.inspect(input, () => browserSession(headers))
-      },
-      accept(input: unknown, headers: Headers) {
-        return invitations.accept(input, () => browserSession(headers))
-      },
-      async startSignIn(input: unknown, headers: Headers) {
-        const invitationId = await invitations.begin(input)
-
-        return startGithub(headers, { kind: 'invitation', invitationId })
-      },
-    },
+    invitations: bindWorkspaceInvitations(invitations, browserSession),
   }
 }
 

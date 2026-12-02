@@ -2,6 +2,7 @@ import { useMutation } from '@tanstack/react-query'
 import { Link, Outlet, useHydrated, useLocation } from '@tanstack/react-router'
 import { mutationOptions } from '../../mutations'
 import type { QueryOutput } from '../../queries'
+import { DashboardContent } from '../dashboard/dashboard-content'
 import { QueryError } from '../dashboard/query-state'
 import { Icon } from '../icon'
 import { ThemeSwitcher } from '../theme-switcher'
@@ -18,7 +19,6 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarProvider,
-  SidebarTrigger,
   useSidebar,
 } from '../ui/sidebar'
 
@@ -40,18 +40,9 @@ export function WorkspaceLayout({ profile }: { profile: Profile }) {
         Skip to content
       </a>
       <WorkspaceSidebar profile={profile} />
-      <div className="min-w-0 flex-1 bg-background">
-        <header className="flex h-14 items-center gap-3 border-b px-4 md:hidden">
-          <SidebarTrigger />
-          <span className="font-semibold">Patchbay</span>
-          <div className="ml-auto">
-            <ThemeSwitcher />
-          </div>
-        </header>
-        <div id="workspace-content" className="mx-auto max-w-6xl px-6 py-8 md:py-12">
-          <Outlet />
-        </div>
-      </div>
+      <DashboardContent id="workspace-content">
+        <Outlet />
+      </DashboardContent>
     </SidebarProvider>
   )
 }
@@ -70,7 +61,7 @@ function WorkspaceSidebar({ profile }: { profile: Profile }) {
 
   return (
     <Sidebar collapsible="offcanvas" className="border-r">
-      <SidebarHeader className="px-5 pb-6 pt-6">
+      <SidebarHeader className="px-5 py-6">
         <Link
           to="/connections"
           onClick={closeMobile}

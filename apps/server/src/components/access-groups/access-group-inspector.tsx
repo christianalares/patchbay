@@ -34,7 +34,7 @@ export function AccessGroupInspector({ id }: { id: string }) {
   const pending = grantMutation.isPending || removeGrantMutation.isPending
 
   return (
-    <section className="min-w-0">
+    <section className="min-w-0 space-y-6">
       <PageHeading
         title={group?.name ?? 'Access Group'}
         section="Access Groups"
@@ -44,16 +44,14 @@ export function AccessGroupInspector({ id }: { id: string }) {
           <>
             <Button
               variant="outline"
-              className="h-9 gap-2 px-3"
               disabled={!group}
               onClick={() => modals.pushModal('enrollmentReveal', { id })}
             >
-              <Icon name="key" />
+              <Icon name="key" data-icon="inline-start" />
               Reveal Enrollment Password
             </Button>
             <Button
               variant="outline"
-              className="h-9 px-3"
               disabled={pending || groupQuery.isFetching || connectionsQuery.isFetching}
               onClick={async () => {
                 const groupResult = await groupQuery.refetch()
@@ -88,16 +86,12 @@ export function AccessGroupInspector({ id }: { id: string }) {
         >
           <TabsList
             variant="line"
-            className="h-11 w-full justify-start overflow-x-auto border-b p-0"
+            className="w-full overflow-x-auto border-b"
             aria-label="Access Groups"
           >
             {(groupsQuery.data ?? [group]).map((item) => {
               return (
-                <TabsTrigger
-                  key={item.id}
-                  value={item.id}
-                  className="h-11 flex-none gap-2 px-3 text-sm after:bottom-0"
-                >
+                <TabsTrigger key={item.id} value={item.id}>
                   {item.name}
                   <span className="rounded bg-muted px-1.5 text-[10px] text-muted-foreground">
                     {item.grants.length}
@@ -143,8 +137,8 @@ export function AccessGroupInspector({ id }: { id: string }) {
                 <QueryError message={removeGrantMutation.error.message} />
               )}
               <Collapsible defaultOpen={group.grants.length === 0}>
-                <CollapsibleTrigger render={<Button className="h-9 gap-2 px-3" />}>
-                  <Icon name="plus" />
+                <CollapsibleTrigger render={<Button />}>
+                  <Icon name="plus" data-icon="inline-start" />
                   Connect app
                 </CollapsibleTrigger>
                 <CollapsibleContent

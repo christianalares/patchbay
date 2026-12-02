@@ -3,11 +3,12 @@ import { workspaceAccessDenied } from '../../lib/connection-workspace'
 import { alerts } from '../../overlays'
 import { queryOptions } from '../../queries'
 import { ClientLabel } from '../dashboard/client-label'
+import { DashboardTable } from '../dashboard/dashboard-table'
 import { EmptyState, LoadingRows, QueryError } from '../dashboard/query-state'
 import { StatusBadge } from '../dashboard/status-badge'
 import { Badge } from '../ui/badge'
 import { Button } from '../ui/button'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/table'
+import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/table'
 import { useWorkspaceFilter, WorkspaceFilter } from '../workspaces/workspace-directory'
 import { ClientWorkspaceAccess } from './client-workspace-access'
 
@@ -25,14 +26,12 @@ export function PersonalClients({ personalId }: { personalId: string }) {
   const rows =
     data?.items.filter(
       (item) =>
-        !selected.length ||
-        item.workspaceAccess?.workspaces.some(
-          (space) => space.enabled && selected.some((item) => item.id === space.id),
-        ),
+        !selected ||
+        item.workspaceAccess?.workspaces.some((space) => space.enabled && space.id === selected.id),
     ) ?? []
 
   return (
-    <section className="min-w-0 space-y-5">
+    <section className="min-w-0 space-y-4">
       {clients.isPending && <LoadingRows label="Loading Clients…" />}
       {clients.error && (
         <QueryError
@@ -65,80 +64,77 @@ export function PersonalClients({ personalId }: { personalId: string }) {
               icon="terminal"
             />
           ) : !rows.length ? (
-            <p className="rounded-xl border border-dashed p-6 text-sm text-muted-foreground">
-              No clients have this workspace enabled.
-            </p>
+            <EmptyState title="No clients have this workspace enabled." icon="terminal" />
           ) : (
-            <div className="rounded-xl border bg-card">
-              <Table aria-label="Client authorizations">
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Client</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Authorized on</TableHead>
-                    <TableHead>
-                      <span className="sr-only">Actions</span>
-                    </TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {rows.map((item) => {
-                    const authorized = item.status === 'active'
+            <DashboardTable aria-label="Client authorizations">
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Client</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead>Authorized on</TableHead>
+                  <TableHead>
+                    <span className="sr-only">Actions</span>
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rows.map((item) => {
+                  const authorized = item.status === 'active'
 
-                    return (
-                      <TableRow key={item.id}>
-                        <TableCell className="whitespace-normal">
-                          <ClientLabel label={item.label} />
-                          {item.workspaceAccess && (
-                            <div className="mt-1 flex flex-wrap gap-1">
-                              {item.workspaceAccess.workspaces
-                                .filter((space) => space.enabled)
-                                .map((space) => (
-                                  <Badge key={space.id} variant="secondary">
-                                    {space.name}
-                                  </Badge>
-                                ))}
-                            </div>
-                          )}
-                          {item.workspaceAccess && (
-                            <ClientWorkspaceAccess
-                              personalId={personalId}
-                              authorizationId={item.id}
-                              access={item.workspaceAccess}
-                            />
-                          )}
-                        </TableCell>
-                        <TableCell>
-                          <StatusBadge tone={authorized ? 'success' : 'muted'}>
-                            {authorized ? 'Authorized' : 'Inactive'}
-                          </StatusBadge>
-                        </TableCell>
-                        <TableCell className="text-muted-foreground">
-                          <time dateTime={item.createdAt}>
-                            {new Date(item.createdAt).toLocaleDateString()}
-                          </time>
-                        </TableCell>
-                        <TableCell className="text-right">
-                          {authorized && (
-                            <Button
-                              variant="outline"
-                              onClick={() => {
-                                alerts.pushModal('revokePersonalAuthorization', {
-                                  personalId,
-                                  item,
-                                })
-                              }}
-                            >
-                              Revoke authorization
-                            </Button>
-                          )}
-                        </TableCell>
-                      </TableRow>
-                    )
-                  })}
-                </TableBody>
-              </Table>
-            </div>
+                  return (
+                    <TableRow key={item.id}>
+                      <TableCell className="whitespace-normal">
+                        <ClientLabel label={item.label} />
+                        {item.workspaceAccess && (
+                          <div className="mt-1 flex flex-wrap gap-1">
+                            {item.workspaceAccess.workspaces
+                              .filter((space) => space.enabled)
+                              .map((space) => (
+                                <Badge key={space.id} variant="secondary">
+                                  {space.name}
+                                </Badge>
+                              ))}
+                          </div>
+                        )}
+                        {item.workspaceAccess && (
+                          <ClientWorkspaceAccess
+                            personalId={personalId}
+                            authorizationId={item.id}
+                            access={item.workspaceAccess}
+                          />
+                        )}
+                      </TableCell>
+                      <TableCell>
+                        <StatusBadge tone={authorized ? 'success' : 'muted'}>
+                          {authorized ? 'Authorized' : 'Inactive'}
+                        </StatusBadge>
+                      </TableCell>
+                      <TableCell className="text-muted-foreground">
+                        <time dateTime={item.createdAt}>
+                          {new Date(item.createdAt).toLocaleDateString()}
+                        </time>
+                      </TableCell>
+                      <TableCell className="text-right">
+                        {authorized && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => {
+                              alerts.pushModal('revokePersonalAuthorization', {
+                                personalId,
+                                item,
+                              })
+                            }}
+                          >
+                            Revoke authorization
+                          </Button>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  )
+                })}
+              </TableBody>
+            </DashboardTable>
           )}
         </>
       )}

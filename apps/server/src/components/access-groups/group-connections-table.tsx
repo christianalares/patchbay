@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { type QueryOutput, queryOptions } from '../../queries'
+import { DashboardTable } from '../dashboard/dashboard-table'
 import { StatusBadge } from '../dashboard/status-badge'
 import { accessModeLabels } from '../forms/access-mode-choices'
 import { Icon } from '../icon'
@@ -8,7 +9,7 @@ import { ProviderLogo } from '../provider-logo'
 import { Button } from '../ui/button'
 import { Progress } from '../ui/progress'
 import { Skeleton } from '../ui/skeleton'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/table'
+import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/table'
 
 type Group = QueryOutput['accessGroups']['inspect']
 type Connection = QueryOutput['connections']['list'][number]
@@ -25,37 +26,32 @@ export function GroupConnectionsTable({
   onRemove: (connectionId: string) => void
 }) {
   return (
-    <div className="overflow-hidden rounded-xl border bg-card">
-      <Table
-        aria-label="Connection grants"
-        className="[&_th]:px-4 [&_th]:font-normal [&_th]:text-muted-foreground [&_td]:px-4 [&_td]:py-4"
-      >
-        <TableHeader>
-          <TableRow>
-            <TableHead>App</TableHead>
-            <TableHead>Access</TableHead>
-            <TableHead>Tools enabled</TableHead>
-            <TableHead>Blocked tools</TableHead>
-            <TableHead>
-              <span className="sr-only">Actions</span>
-            </TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {connections.map((connection) => {
-            return (
-              <ConnectionGrantRow
-                key={connection.id}
-                group={group}
-                connection={connection}
-                pending={pending}
-                onRemove={onRemove}
-              />
-            )
-          })}
-        </TableBody>
-      </Table>
-    </div>
+    <DashboardTable aria-label="Connection grants">
+      <TableHeader>
+        <TableRow>
+          <TableHead>App</TableHead>
+          <TableHead>Access</TableHead>
+          <TableHead>Tools enabled</TableHead>
+          <TableHead>Blocked tools</TableHead>
+          <TableHead>
+            <span className="sr-only">Actions</span>
+          </TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {connections.map((connection) => {
+          return (
+            <ConnectionGrantRow
+              key={connection.id}
+              group={group}
+              connection={connection}
+              pending={pending}
+              onRemove={onRemove}
+            />
+          )
+        })}
+      </TableBody>
+    </DashboardTable>
   )
 }
 
@@ -164,6 +160,7 @@ function ConnectionGrantRow({
             </Link>
             <Button
               variant="ghost"
+              size="sm"
               className="text-muted-foreground"
               disabled={pending}
               aria-label={`Remove ${connection.name} grant`}

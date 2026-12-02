@@ -1,6 +1,7 @@
 import {
   Activity,
   ArrowRight,
+  Ban,
   Cable,
   Check,
   ChevronRight,
@@ -24,6 +25,7 @@ import {
   ShieldCheck,
   Sun,
   Terminal,
+  Trash2,
   UserRound,
   Users,
 } from 'lucide-react'
@@ -37,6 +39,8 @@ const icons = {
   check: Check,
   chevronRight: ChevronRight,
   copy: Copy,
+  ban: Ban,
+  trash: Trash2,
   download: Download,
   experiment: FlaskConical,
   sidebarClose: PanelLeftClose,

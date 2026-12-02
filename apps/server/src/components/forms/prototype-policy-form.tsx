@@ -71,7 +71,6 @@ export function PrototypePolicyForm({
                 }}
               >
                 <SelectTrigger
-                  size="lg"
                   id={`${id}-mode`}
                   className="min-w-48"
                   onBlur={field.handleBlur}

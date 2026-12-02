@@ -3,6 +3,7 @@ import { createFileRoute, Link } from '@tanstack/react-router'
 import { ConnectionAppSetup } from '../../../../../../../components/connections/connection-app-setup'
 import { ConnectionEditor } from '../../../../../../../components/connections/connection-editor'
 import { connectionAppSearch } from '../../../../../../../components/connections/connection-workspace'
+import { PageMain } from '../../../../../../../components/page'
 import { workspaceAccessDenied } from '../../../../../../../lib/connection-workspace'
 import { queryOptions } from '../../../../../../../queries'
 
@@ -43,10 +44,10 @@ function StaticApp() {
     return <p role="alert">This app is unavailable on this installation.</p>
   }
   return (
-    <main className="space-y-5">
+    <PageMain>
       <Link
-        to="/workspaces/$workspaceId/connections/new"
-        params={{ workspaceId: selectedWorkspace.id }}
+        to="/connections/new"
+        search={{ workspace: selectedWorkspace.id }}
         className="text-sm text-muted-foreground hover:underline"
       >
         ← Choose an app
@@ -58,6 +59,6 @@ function StaticApp() {
         connection={undefined}
         preset={{ ...app.preset, name: app.name }}
       />
-    </main>
+    </PageMain>
   )
 }

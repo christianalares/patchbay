@@ -7,7 +7,7 @@ import { Icon } from '../icon'
 import { PageContent, PageDescription, PageHeader, PageTitle } from '../page'
 import { ProviderLogo } from '../provider-logo'
 import { Button, buttonVariants } from '../ui/button'
-import { Input } from '../ui/input'
+import { InputGroup, InputGroupAddon, InputGroupInput } from '../ui/input-group'
 import {
   ConnectionDestination,
   useConnectionRoutes,
@@ -124,39 +124,37 @@ export function AddConnection({
     <PageContent>
       <PageHeader>
         <ConnectionDestination />
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="space-y-2">
-            <PageTitle>Add connection</PageTitle>
-            <PageDescription>Choose an app to connect to your workspace.</PageDescription>
-          </div>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <PageTitle>Add connection</PageTitle>
           <Link {...custom} className={buttonVariants({ variant: 'outline' })}>
-            <Icon name="plus" />
+            <Icon name="plus" data-icon="inline-start" />
             Add MCP server
           </Link>
         </div>
+        <PageDescription>Choose an app to connect to your workspace.</PageDescription>
       </PageHeader>
       <div className="space-y-3">
-        <div className="relative max-w-xl">
-          <Icon name="search" className="absolute left-3.5 top-3 size-4 text-muted-foreground" />
-          <Input
+        <InputGroup className="max-w-xl bg-card">
+          <InputGroupAddon>
+            <Icon name="search" />
+          </InputGroupAddon>
+          <InputGroupInput
             type="search"
             aria-label="Search apps"
             placeholder="Search apps by name or what they do…"
-            className="h-10 rounded-xl bg-card pl-10"
             value={search}
             onChange={(event) => {
               setLimit(pageSize)
               setSearch(event.target.value)
             }}
           />
-        </div>
+        </InputGroup>
         <fieldset className="flex flex-wrap gap-1.5" aria-label="App categories">
           {groups.map((group) => (
             <Button
               key={group}
               size="sm"
               variant={category === group ? 'secondary' : 'ghost'}
-              className="h-7 rounded-full px-3"
               aria-pressed={category === group}
               onClick={() => {
                 setLimit(pageSize)
@@ -177,90 +175,101 @@ export function AddConnection({
           </Button>
         </div>
       )}
-      <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-        {matches.slice(0, limit).map((app) => {
-          const selection = { provider: app.providerId, origin: app.origin, setup: app.setupId }
-          const target = chooseWorkspace
-            ? linkOptions({
-                to: '/connections/new/destination',
-                search: { kind: 'app', ...selection },
-              })
-            : routes.app(selection)
-          const source =
-            app.origin === 'bundled'
-              ? 'Built-in'
-              : app.origin === 'local'
-                ? 'Custom app'
-                : 'Configured catalog'
-          const content = (
-            <>
-              <span className="flex items-start justify-between gap-2">
-                <ProviderLogo providerId={app.origin === 'bundled' ? app.providerId : undefined} />
-                {app.available && (
-                  <Icon
-                    name="arrowRight"
-                    className="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5"
-                  />
-                )}
-              </span>
-              <span className="space-y-1">
-                <span className="block font-semibold">
-                  {app.name}
-                  {app.multipleSetups && (
-                    <span className="ml-2 text-xs font-normal text-muted-foreground">
-                      {app.setupId}
+      <div className="@container has-[>ul:empty]:hidden">
+        <ul aria-label="Apps" className="grid gap-3 @xl:grid-cols-2 @4xl:grid-cols-3">
+          {matches.slice(0, limit).map((app) => {
+            const selection = { provider: app.providerId, origin: app.origin, setup: app.setupId }
+            const target = chooseWorkspace
+              ? linkOptions({
+                  to: '/connections/new/destination',
+                  search: { kind: 'app', ...selection },
+                })
+              : routes.app(selection)
+            const source =
+              app.origin === 'bundled'
+                ? 'Built-in'
+                : app.origin === 'local'
+                  ? 'Custom app'
+                  : 'Configured catalog'
+            const tools =
+              app.profile === 'openapi-json-v1'
+                ? 'API tools'
+                : app.origin === 'bundled'
+                  ? 'Official MCP'
+                  : 'MCP'
+            const authentication =
+              app.authentication === 'oauth-code'
+                ? 'Connect with your account'
+                : app.authentication === 'none'
+                  ? 'No sign-in required'
+                  : 'Token or API key'
+            const card =
+              'flex h-full min-w-0 flex-col overflow-hidden rounded-xl border bg-card text-card-foreground'
+            const content = (
+              <>
+                <div className="flex-1 space-y-3 p-4">
+                  <div className="flex items-center gap-3">
+                    <ProviderLogo
+                      providerId={app.origin === 'bundled' ? app.providerId : undefined}
+                      name={app.name}
+                      className="size-10 rounded-lg"
+                    />
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold [overflow-wrap:anywhere]">{app.name}</p>
+                      <p className="text-xs leading-5 text-muted-foreground [overflow-wrap:anywhere]">
+                        {app.multipleSetups && `${app.setupId} · `}
+                        {source}
+                        {app.available && ` · ${tools}`}
+                      </p>
+                    </div>
+                  </div>
+                  <p className="text-sm leading-5 text-muted-foreground [overflow-wrap:anywhere]">
+                    {app.description}
+                  </p>
+                </div>
+                <div className="flex min-h-13 items-center justify-between gap-3 border-t bg-muted/35 px-4 py-2.5">
+                  <p className="text-xs leading-4 text-muted-foreground">
+                    {app.available ? authentication : 'Unavailable on this installation'}
+                  </p>
+                  {app.available && (
+                    <span
+                      aria-hidden="true"
+                      className={buttonVariants({
+                        variant: 'outline',
+                        size: 'sm',
+                        className:
+                          'shadow-none group-hover:bg-background group-hover:text-foreground',
+                      })}
+                    >
+                      Set up
                     </span>
                   )}
-                </span>
-                <span className="line-clamp-2 text-sm leading-5 text-muted-foreground">
-                  {app.description}
-                </span>
-              </span>
-              <span className="mt-auto text-xs text-muted-foreground">
-                {source} ·{' '}
+                </div>
+              </>
+            )
+
+            return (
+              <li key={JSON.stringify(selection)} className="min-w-0">
                 {app.available ? (
-                  <>
-                    {app.profile === 'openapi-json-v1'
-                      ? 'API tools'
-                      : app.origin === 'bundled'
-                        ? 'Official MCP'
-                        : 'MCP'}{' '}
-                    ·{' '}
-                    {app.authentication === 'oauth-code'
-                      ? 'Connect with your account'
-                      : app.authentication === 'none'
-                        ? 'No sign-in required'
-                        : 'Token or API key'}
-                  </>
+                  <Link
+                    {...target}
+                    aria-label={
+                      app.origin === 'bundled'
+                        ? app.name
+                        : `${app.name} (${source.toLowerCase()})${app.multipleSetups ? ` · ${app.setupId}` : ''}`
+                    }
+                    className={`group ${card} transition-colors hover:border-foreground/30 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring`}
+                  >
+                    {content}
+                  </Link>
                 ) : (
-                  'Unavailable on this installation'
+                  <article className={card}>{content}</article>
                 )}
-              </span>
-            </>
-          )
-          const card =
-            'group flex h-full flex-col gap-3 rounded-xl border bg-card p-4 text-card-foreground'
-          return (
-            <li key={JSON.stringify(selection)}>
-              {app.available ? (
-                <Link
-                  {...target}
-                  aria-label={
-                    app.origin === 'bundled'
-                      ? app.name
-                      : `${app.name} (${source.toLowerCase()})${app.multipleSetups ? ` · ${app.setupId}` : ''}`
-                  }
-                  className={`${card} transition hover:border-primary/40 hover:shadow-sm focus-visible:ring-2`}
-                >
-                  {content}
-                </Link>
-              ) : (
-                <article className={card}>{content}</article>
-              )}
-            </li>
-          )
-        })}
-      </ul>
+              </li>
+            )
+          })}
+        </ul>
+      </div>
       {matches.length > limit && (
         <Button variant="outline" onClick={() => setLimit(limit + pageSize)}>
           Show more apps ({matches.length - limit} remaining)
