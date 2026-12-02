@@ -99,31 +99,33 @@ export function WorkspaceDirectory({ personalId }: { personalId: string }) {
       )}
       {data ? (
         <ul className="divide-y overflow-hidden rounded-xl border bg-card">
-          {workspaceChoices(data).map((space) => (
-            <li key={space.id}>
-              <Link
-                to="/workspaces/$workspaceId"
-                params={{ workspaceId: space.id }}
-                aria-label={`${space.name} (${space.kind === 'personal' ? 'Personal' : 'Shared'})`}
-                className="flex items-center gap-3 p-4 hover:bg-muted/60"
-              >
-                <span className="grid size-10 place-items-center rounded-lg border bg-background">
-                  <Icon
-                    name={space.kind === 'personal' ? 'user' : 'workspaces'}
-                    className="size-4"
-                  />
-                </span>
-                <span className="min-w-0 flex-1 truncate font-medium">
-                  {space.name}
-                  <span className="block text-xs font-normal text-muted-foreground">
-                    {space.kind === 'personal' ? 'Personal' : 'Shared'}
+          {workspaceChoices(data).map((space) => {
+            return (
+              <li key={space.id}>
+                <Link
+                  to="/workspaces/$workspaceId"
+                  params={{ workspaceId: space.id }}
+                  aria-label={`${space.name} (${space.kind === 'personal' ? 'Personal' : 'Shared'})`}
+                  className="flex items-center gap-3 p-4 hover:bg-muted/60"
+                >
+                  <span className="grid size-10 place-items-center rounded-lg border bg-background">
+                    <Icon
+                      name={space.kind === 'personal' ? 'user' : 'workspaces'}
+                      className="size-4"
+                    />
                   </span>
-                </span>
-                <Badge variant="secondary">{workspaceRoleLabels[space.role]}</Badge>
-                <Icon name="chevronRight" className="size-4 text-muted-foreground" />
-              </Link>
-            </li>
-          ))}
+                  <span className="min-w-0 flex-1 truncate font-medium">
+                    {space.name}
+                    <span className="block text-xs font-normal text-muted-foreground">
+                      {space.kind === 'personal' ? 'Personal' : 'Shared'}
+                    </span>
+                  </span>
+                  <Badge variant="secondary">{workspaceRoleLabels[space.role]}</Badge>
+                  <Icon name="chevronRight" className="size-4 text-muted-foreground" />
+                </Link>
+              </li>
+            )
+          })}
         </ul>
       ) : (
         !directory.error && <p role="status">Loading Workspaces…</p>

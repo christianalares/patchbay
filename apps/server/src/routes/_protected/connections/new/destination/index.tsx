@@ -2,8 +2,10 @@ import { useQuery } from '@tanstack/react-query'
 import { createFileRoute, Link, notFound } from '@tanstack/react-router'
 import { z } from 'zod'
 import { connectionAppSearch } from '../../../../../components/connections/connection-workspace'
+import { QueryError } from '../../../../../components/dashboard/query-state'
 import { Icon } from '../../../../../components/icon'
 import { workspaceChoices } from '../../../../../components/workspaces/workspace-directory'
+import { accessibleWorkspaceData } from '../../../../../lib/connection-workspace'
 import { queryOptions } from '../../../../../queries'
 export const Route = createFileRoute('/_protected/connections/new/destination/')({
   validateSearch: z.discriminatedUnion('kind', [
@@ -22,6 +24,8 @@ function Destination() {
   const { personalId } = Route.useRouteContext()
   const search = Route.useSearch()
   const directory = useQuery(queryOptions.workspaces.list(personalId))
+  const data = accessibleWorkspaceData(directory)
+
   return (
     <main className="max-w-2xl space-y-5">
       <Link to="/connections/new" className="text-sm text-muted-foreground hover:underline">
@@ -29,13 +33,18 @@ function Destination() {
       </Link>
       <h1 className="text-2xl font-semibold">Choose a workspace</h1>
       <p className="text-sm text-muted-foreground">Where should this Connection belong?</p>
-      {directory.error ? (
-        <p role="alert">{directory.error.message}</p>
-      ) : !directory.data ? (
-        <p role="status">Loading Workspaces…</p>
+      {directory.error && (
+        <QueryError
+          title="Workspaces could not be loaded"
+          message={directory.error.message}
+          onRetry={() => void directory.refetch()}
+        />
+      )}
+      {!data ? (
+        !directory.error && <p role="status">Loading Workspaces…</p>
       ) : (
         <ul className="divide-y rounded-xl border bg-card">
-          {workspaceChoices(directory.data)
+          {workspaceChoices(data)
             .filter((space) => space.role !== 'member')
             .map((space) => {
               const params = { workspaceId: space.id }

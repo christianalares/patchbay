@@ -118,6 +118,7 @@ async function createSharedWorkspace(page: Page, name: string) {
 }
 
 async function browseWorkspaceLibrary(installation: Installation, page: Page, postgres: boolean) {
+  test.setTimeout(60_000)
   const code = await issueSetup(installation)
   const github = await githubFixture(installation.url)
   try {
@@ -146,6 +147,13 @@ async function browseWorkspaceLibrary(installation: Installation, page: Page, po
     await createSharedWorkspace(page, 'Archive')
     const studio = await createSharedWorkspace(page, 'Studio')
     await expect(page.getByText(operator.login, { exact: true }).last()).toBeVisible()
+    const directoryResponse = page.waitForResponse(async (response) => {
+      if (!response.ok() || !response.url().includes('/_serverFn/')) {
+        return false
+      }
+      const body = await response.text()
+      return body.includes('Studio') && body.includes('capabilities') && body.includes('Archive')
+    })
     await navigation.getByRole('link', { name: 'Connections' }).click()
     await page.getByRole('link', { name: 'Add Connection' }).click()
     await expect(page.getByRole('link', { name: 'GitHub', exact: true })).toBeVisible()
@@ -166,6 +174,15 @@ async function browseWorkspaceLibrary(installation: Installation, page: Page, po
     }
     await page.getByRole('button', { name: 'Developer tools', exact: true }).click()
     await page.getByRole('searchbox', { name: 'Search apps' }).fill('github')
+    const directoryUrl = (await directoryResponse).url()
+    await page.route(directoryUrl, (route) => route.abort('failed'))
+    await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+    const alert = page.getByRole('alert').filter({ hasText: 'Workspaces could not be loaded' })
+    await expect(alert).toBeVisible()
+    await expect(page.getByRole('searchbox', { name: 'Search apps' })).toHaveValue('github')
+    await page.unroute(directoryUrl)
+    await alert.getByRole('button', { name: 'Retry' }).click()
+    await expect(alert).toHaveCount(0)
     await expect(page.getByRole('link', { name: 'Supabase', exact: true })).toHaveCount(0)
     await page.getByRole('link', { name: 'GitHub', exact: true }).click()
     await page.getByRole('link', { name: 'Studio', exact: true }).click()

@@ -1,5 +1,5 @@
 import { useMutation } from '@tanstack/react-query'
-import { Link, Outlet, useLocation } from '@tanstack/react-router'
+import { Link, Outlet, useHydrated, useLocation } from '@tanstack/react-router'
 import { mutationOptions } from '../../mutations'
 import type { QueryOutput } from '../../queries'
 import { QueryError } from '../dashboard/query-state'
@@ -59,6 +59,7 @@ export function WorkspaceLayout({ profile }: { profile: Profile }) {
 function WorkspaceSidebar({ profile }: { profile: Profile }) {
   const { setOpenMobile } = useSidebar()
   const { pathname } = useLocation()
+  const hydrated = useHydrated()
   const logout = useMutation(mutationOptions.identity.logout())
   const activeSection = pathname.includes('/bots')
     ? '/clients'
@@ -118,6 +119,7 @@ function WorkspaceSidebar({ profile }: { profile: Profile }) {
         )}
         <Collapsible key={pathname} className="flex flex-col-reverse gap-1">
           <CollapsibleTrigger
+            disabled={!hydrated}
             aria-label={`Account menu for ${profile.githubLogin}`}
             className="flex w-full items-center gap-2.5 rounded-lg p-2 text-left hover:bg-sidebar-accent"
           >

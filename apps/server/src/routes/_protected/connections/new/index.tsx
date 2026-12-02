@@ -2,7 +2,9 @@ import { useQuery } from '@tanstack/react-query'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { z } from 'zod'
 import { AddConnection } from '../../../../components/connections/add-connection'
+import { QueryError } from '../../../../components/dashboard/query-state'
 import { workspaceChoices } from '../../../../components/workspaces/workspace-directory'
+import { accessibleWorkspaceData } from '../../../../lib/connection-workspace'
 import { queryOptions } from '../../../../queries'
 export const Route = createFileRoute('/_protected/connections/new/')({
   validateSearch: z.object({ workspace: z.uuid().optional() }),
@@ -26,17 +28,27 @@ function Screen() {
 function WorkspaceLibrary({ personalId }: { personalId: string }) {
   const directory = useQuery(queryOptions.workspaces.list(personalId))
   const { workspace } = Route.useSearch()
-  if (directory.error) {
-    return <p role="alert">{directory.error.message}</p>
-  }
-  if (!directory.data) {
-    return <p role="status">Loading Workspaces…</p>
-  }
-  const eligible = workspaceChoices(directory.data).filter((space) => space.role !== 'member')
+  const data = accessibleWorkspaceData(directory)
+  const eligible = data ? workspaceChoices(data).filter((space) => space.role !== 'member') : []
   const selected = workspace
     ? eligible.find((space) => space.id === workspace)
     : eligible.length === 1
       ? eligible[0]
       : undefined
-  return <AddConnection personalId={personalId} destinationId={selected?.id} />
+  return (
+    <>
+      {directory.error && (
+        <QueryError
+          title="Workspaces could not be loaded"
+          message={directory.error.message}
+          onRetry={() => void directory.refetch()}
+        />
+      )}
+      {data ? (
+        <AddConnection personalId={personalId} destinationId={selected?.id} />
+      ) : (
+        !directory.error && <p role="status">Loading Workspaces…</p>
+      )}
+    </>
+  )
 }
