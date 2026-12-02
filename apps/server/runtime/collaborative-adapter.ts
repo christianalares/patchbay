@@ -105,15 +105,17 @@ export function createCollaborativeAdapter(
       return c.json({ success: true })
     })
   }
-  registerOperatorProofRoutes('setup', '/api/identity/confirm-operator')
-  registerOperatorProofRoutes('recovery', '/api/identity/confirm-recovery')
+  if (identity.signupsEnabled === undefined) {
+    registerOperatorProofRoutes('setup', '/api/identity/confirm-operator')
+    registerOperatorProofRoutes('recovery', '/api/identity/confirm-recovery')
 
-  app.patch('/api/installation/public-signup', async (c) => {
-    const input = await mutationInput(c.req.raw)
-    const settings = await identity.configurePublicSignup(input, c.req.raw.headers)
+    app.patch('/api/installation/public-signup', async (c) => {
+      const input = await mutationInput(c.req.raw)
+      const settings = await identity.configurePublicSignup(input, c.req.raw.headers)
 
-    return c.json(settings)
-  })
+      return c.json(settings)
+    })
+  }
 
   app.post('/api/identity/login', async (c) => {
     assertMutation(c.req.raw.headers)

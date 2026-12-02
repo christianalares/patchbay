@@ -54,7 +54,17 @@ export function readCollaborativeConfiguration(
   const clientId = env.GITHUB_CLIENT_ID
   const clientSecret = env.GITHUB_CLIENT_SECRET
 
-  if (allowMissingGitHub && clientId === undefined && clientSecret === undefined) {
+  const signups = env.SIGNUPS_ENABLED
+  if (signups !== undefined && signups !== 'true' && signups !== 'false') {
+    throw new OperationError('CONFIG_INVALID', 'Set SIGNUPS_ENABLED to true or false.')
+  }
+
+  if (
+    signups === undefined &&
+    allowMissingGitHub &&
+    clientId === undefined &&
+    clientSecret === undefined
+  ) {
     return null
   }
 
@@ -71,7 +81,12 @@ export function readCollaborativeConfiguration(
     )
   }
 
-  return { origin: origin.origin, clientId, clientSecret }
+  return {
+    origin: origin.origin,
+    clientId,
+    clientSecret,
+    ...(signups !== undefined && { signupsEnabled: signups === 'true' }),
+  }
 }
 
 export function githubConfigurationRequired() {

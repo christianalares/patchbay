@@ -964,6 +964,71 @@ postgresTest.describe('PostgreSQL collaborative installation', () => {
   postgresTest.describe.configure({ timeout: 60_000 })
 
   postgresTest(
+    'hosted GitHub signup opens a Personal Workspace without an operator and can be closed per environment',
+    async ({ database, installation, page, context }) => {
+      const github = await githubFixture(installation.url)
+      const env = {
+        ...github.environment,
+        DATABASE_URL: database.url,
+        AUTH_SECRET: 'test-only-hosted-signup-and-session-secret',
+      }
+      const args = serveArguments(installation)
+      const origin = installation.url
+      try {
+        const invalid = await installation
+          .launch(args, false, undefined, { ...env, SIGNUPS_ENABLED: 'yes' })
+          .result()
+        expect(invalid.code).not.toBe(0)
+        expect(invalid.stderr).toContain('SIGNUPS_ENABLED')
+        await github.intercept(context)
+        const open = installation.launch(args, false, undefined, {
+          ...env,
+          SIGNUPS_ENABLED: 'true',
+        })
+        await open.ready()
+        for (const path of ['/', '/setup', '/setup/confirm', '/recovery', '/recovery/confirm']) {
+          await page.goto(`${origin}${path}`)
+          await expect(page).toHaveURL(`${origin}/login`)
+        }
+        await expect(page.getByText('Sign in or create an account with GitHub.')).toBeVisible()
+        await page.getByRole('button', { name: 'Continue with GitHub' }).click()
+        await expect(page).toHaveURL(`${origin}/connections`)
+        await page.goto(`${origin}/profile`)
+        await expect(page.getByText(operator.email)).toBeVisible()
+        await expect(page.getByText('Installation Operator')).toHaveCount(0)
+        for (const path of ['/', '/login']) {
+          await page.goto(`${origin}${path}`)
+          await expect(page).toHaveURL(`${origin}/connections`)
+        }
+        const options = { headers: browserHeaders(origin), data: {} }
+        expect((await page.request.post(`${origin}/api/identity/setup`, options)).status()).toBe(
+          404,
+        )
+        expect(
+          (await page.request.patch(`${origin}/api/installation/public-signup`, options)).status(),
+        ).toBe(404)
+        await signOutAccount(page)
+        await open.stop()
+        const closed = installation.launch(args, false, undefined, {
+          ...env,
+          SIGNUPS_ENABLED: 'false',
+        })
+        await closed.ready()
+        github.select(friend)
+        await githubSignIn(page, origin)
+        await expect(page.getByRole('alert')).toContainText('Public signup is closed')
+        await page.goto(`${origin}/connections`)
+        await expect(page).toHaveURL(`${origin}/login`)
+        github.select(operator)
+        await githubSignIn(page, origin)
+        await expect(page).toHaveURL(`${origin}/connections`)
+      } finally {
+        await github.close()
+      }
+    },
+  )
+
+  postgresTest(
     'two app processes share a database and AUTH_SECRET across worktrees',
     async ({ database, installation, page }) => {
       const other = await createInstallation()

@@ -132,6 +132,7 @@ export async function startPostgres(
             '/login',
             '/setup',
             '/setup/confirm',
+            ...(identity?.signupsEnabled !== undefined ? ['/recovery', '/recovery/confirm'] : []),
             '/profile',
             '/connections',
             '/connections/new',

@@ -2,6 +2,8 @@
 
 ## Everyday workflows
 
+The [hosted dashboard](../adr/0036-use-environment-controlled-signup-for-hosted-accounts.md) opens on GitHub sign-in for visitors and Connections for signed-in Users. Installation setup and recovery pages belong to self-hosted onboarding.
+
 The collaborative dashboard opens on Connections and links to Workspaces, Connections,
 Clients, and Activity. Keep the signed-in GitHub profile in the sidebar footer.
 Connection and Activity filters affect only the current page. Show the owning

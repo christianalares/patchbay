@@ -11,7 +11,11 @@ import {
   requireWorkspaceAccess,
 } from './collaborative-workspaces.js'
 import type { WorkspaceConnectionAuthority } from './connection-authority.js'
-import { authHeaders, createGitHubAuthentication } from './github-authentication.js'
+import {
+  authHeaders,
+  createGitHubAuthentication,
+  type GitHubAuthenticationConfig,
+} from './github-authentication.js'
 import type { OperatorSetup } from './operator-setup.js'
 import type { UserClientAuthority } from './user-client-authorizations.js'
 import { createWorkspaceInvitations } from './workspace-invitations.js'
@@ -23,7 +27,7 @@ export function createCollaborativeAuthentication(
   authorityEpoch: string,
   setup: OperatorSetup,
   persistence: ReturnType<typeof createCollaborativeAuthDatabase>,
-  config: { origin: string; clientId: string; clientSecret: string },
+  config: GitHubAuthenticationConfig,
 ) {
   const invitations = createWorkspaceInvitations(db, persistence)
   const { identity, auth, requireSession, browserSession, startGithub } =

@@ -19,6 +19,10 @@ export const Route = createFileRoute('/_public/')({
 function InstallationStatus() {
   const statusQuery = useSuspenseQuery(queryOptions.installation.status())
   const status = statusQuery.data
+  if (status.signupsEnabled !== undefined) {
+    return null
+  }
+
   const collaborative = status.mode === 'collaborative'
   const setupRequired = status.setup === 'required'
   const label = collaborative ? 'Installation Operator' : 'Owner'

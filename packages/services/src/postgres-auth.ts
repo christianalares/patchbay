@@ -17,7 +17,11 @@ import {
 } from './collaborative-workspaces.js'
 import type { WorkspaceConnectionAuthority } from './connection-authority.js'
 import type { createConsumerCoordinator } from './consumer-coordinator.js'
-import { authHeaders, createGitHubAuthentication } from './github-authentication.js'
+import {
+  authHeaders,
+  createGitHubAuthentication,
+  type GitHubAuthenticationConfig,
+} from './github-authentication.js'
 import type { OperatorSetup } from './operator-setup.js'
 import type { PostgresDatabase } from './postgres-database.js'
 import { postgresWorkspaceReviewed } from './postgres-recovery-state.js'
@@ -38,7 +42,7 @@ export function createPostgresAuthentication(
   installationId: string,
   authorityEpoch: string,
   setup: OperatorSetup,
-  config: { origin: string; clientId: string; clientSecret: string },
+  config: GitHubAuthenticationConfig,
   coordinator: ReturnType<typeof createConsumerCoordinator>,
 ) {
   function adapt(db: NodePgDatabase, options: BetterAuthOptions) {
