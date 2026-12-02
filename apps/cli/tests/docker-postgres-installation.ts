@@ -20,8 +20,8 @@ const rootCompose = fileURLToPath(new URL('../../../compose.yaml', import.meta.u
 const fixtureDirectory = fileURLToPath(new URL('./fixtures/', import.meta.url))
 const upstreamCredential = 'docker-account-secret-canary'
 const githubEnvironment = {
-  PATCHBAY_GITHUB_CLIENT_ID: clientId,
-  PATCHBAY_GITHUB_CLIENT_SECRET: clientSecret,
+  GITHUB_CLIENT_ID: clientId,
+  GITHUB_CLIENT_SECRET: clientSecret,
 }
 
 type ReleaseSelection = {
@@ -121,7 +121,7 @@ async function composeLauncher(settings: LauncherSettings) {
           volumes: [`restoration:${dataDir}`],
           environment: {
             PATCHBAY_DATA_DIR: restoredDataDir,
-            PATCHBAY_DATABASE_URL: `postgresql://patchbay:${databasePassword}@postgres:5432/patchbay_restored`,
+            DATABASE_URL: `postgresql://patchbay:${databasePassword}@postgres:5432/patchbay_restored`,
           },
         },
       },
@@ -285,7 +285,7 @@ async function externalLauncher(settings: LauncherSettings) {
   const appEnvironment: Record<string, string> = {
     ...settings.appEnvironment,
     PATCHBAY_MCP_PORT: '4000',
-    PATCHBAY_DATABASE_URL: `postgresql://patchbay:${databasePassword}@managed-postgres:5432/patchbay`,
+    DATABASE_URL: `postgresql://patchbay:${databasePassword}@managed-postgres:5432/patchbay`,
   }
 
   function run(options: string[], args: string[], input?: string) {
@@ -432,6 +432,7 @@ async function dockerRelease(selection: ReleaseSelection, defer: Cleanup) {
   const imageId = await inspect(selection.image, '{{.Id}}')
   const databasePassword = randomBytes(24).toString('hex')
   const appEnvironment = {
+    AUTH_SECRET: randomBytes(32).toString('hex'),
     PATCHBAY_ORIGIN: dashboard.origin,
     PATCHBAY_MCP_ORIGIN: mcp.origin,
     NODE_OPTIONS: '--import /fixture/github-transport.mjs --import /fixture/notion-transport.mjs',

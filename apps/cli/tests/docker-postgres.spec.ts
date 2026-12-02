@@ -60,9 +60,7 @@ for (const mode of ['compose', 'external'] as const) {
             await expect(
               setupPanel.getByRole('heading', { name: 'Claim the installation' }),
             ).toBeVisible()
-            await expect(
-              setupPanel.getByText('PATCHBAY_GITHUB_CLIENT_ID', { exact: true }),
-            ).toBeVisible()
+            await expect(setupPanel.getByText('GITHUB_CLIENT_ID', { exact: true })).toBeVisible()
             const status = await release.status()
             expect(status).toMatchObject({ mode: 'collaborative', setup: 'required' })
             await release.stop()

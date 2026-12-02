@@ -18,6 +18,7 @@ export async function reviewStoppedPostgresWorkspace(
   directory: string,
   connectionString: string,
   input: unknown,
+  environmentKey?: Buffer,
 ) {
   const parsed = restoreStoppedWorkspaceReviewSchema.safeParse(input)
   if (!parsed.success) {
@@ -28,7 +29,7 @@ export async function reviewStoppedPostgresWorkspace(
   }
 
   const signal = AbortSignal.timeout(180_000)
-  const source = await openStoppedPostgres(directory, connectionString, signal)
+  const source = await openStoppedPostgres(directory, connectionString, signal, environmentKey)
   const { workspaceId, acknowledgment } = parsed.data
   try {
     return await source.database.transaction(async (db) => {

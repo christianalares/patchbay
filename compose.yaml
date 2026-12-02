@@ -23,12 +23,13 @@ services:
       postgres:
         condition: service_healthy
     environment:
-      - PATCHBAY_DATABASE_URL=postgresql://patchbay:${PATCHBAY_POSTGRES_PASSWORD}@postgres:5432/patchbay
+      - DATABASE_URL=postgresql://patchbay:${PATCHBAY_POSTGRES_PASSWORD}@postgres:5432/patchbay
       - PATCHBAY_ORIGIN=${PATCHBAY_ORIGIN:?Set the advertised HTTPS dashboard origin}
       - PATCHBAY_MCP_ORIGIN=${PATCHBAY_MCP_ORIGIN:?Set the advertised HTTPS MCP origin}
       - PATCHBAY_MCP_PORT=4000
-      - PATCHBAY_GITHUB_CLIENT_ID
-      - PATCHBAY_GITHUB_CLIENT_SECRET
+      - AUTH_SECRET=${AUTH_SECRET:?Set the stable application secret}
+      - GITHUB_CLIENT_ID
+      - GITHUB_CLIENT_SECRET
     ports:
       - "127.0.0.1:${PATCHBAY_PUBLISH_PORT:-7331}:7331"
       - "127.0.0.1:${PATCHBAY_MCP_PUBLISH_PORT:-4000}:4000"

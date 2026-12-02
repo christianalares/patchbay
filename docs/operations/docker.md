@@ -11,12 +11,14 @@ docker buildx build --platform linux/arm64 --load --tag patchbay:0.1.0 .
 # Select linux/amd64 for an amd64 host.
 ```
 
-Compose uses the selected versioned tag from `PATCHBAY_IMAGE` (default `patchbay:0.1.0`). Create a private `.env` in the Compose directory. Generate the bundled database password once and use the 64-character hex value as-is. Compose uses that value both for database initialization and in the database URL.
+Compose uses the selected versioned tag from `PATCHBAY_IMAGE` (default `patchbay:0.1.0`). Create a private `.env` in the Compose directory. Generate the bundled database password and a separate application secret once for a fresh installation. Compose uses that value both for database initialization and in the database URL.
 
 ```sh
 (umask 077
  set -C
- printf 'PATCHBAY_POSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 32)" > .env)
+ { printf 'PATCHBAY_POSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 32)"
+   printf 'AUTH_SECRET=%s\n' "$(openssl rand -hex 32)"
+ } > .env)
 ```
 
 Set the two advertised HTTPS origins in that file. Use the actual hostnames and ports of your reverse proxy, without a path or trailing slash.
@@ -39,7 +41,7 @@ Keep the configuration file and Docker access private. Runtime environment value
 
 ## Claim the installation
 
-A fresh server can become ready and show `/setup` before GitHub is configured. Create a GitHub OAuth App with the callback `<dashboard origin>/api/auth/callback/github`. Set `PATCHBAY_GITHUB_CLIENT_ID` and `PATCHBAY_GITHUB_CLIENT_SECRET` in the private `.env`. Stop only Patchbay while issuing the setup proof. PostgreSQL must stay up.
+A fresh server can become ready and show `/setup` before GitHub is configured. Create a GitHub OAuth App with the callback `<dashboard origin>/api/auth/callback/github`. Set `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` in the private `.env`. Stop only Patchbay while issuing the setup proof. PostgreSQL must stay up.
 
 ```sh
 docker compose stop patchbay
@@ -65,9 +67,9 @@ tailscale serve status
 
 Copy the exact origins reported by Serve, omitting the default HTTPS port for the dashboard. For a node named `home.example.ts.net`, the dashboard origin is `https://home.example.ts.net`, its GitHub callback is `https://home.example.ts.net/api/auth/callback/github`, and the canonical human MCP resource is `https://home.example.ts.net:8443/mcp`. Set both origins in Compose before issuing the setup proof or enrolling a client. Use a client callback host that meets the [human client callback rules](../design/collaborative-pilot-contract.md#human-mcp-client-callbacks). Access is through Serve and the tailnet policy. See the [Serve CLI reference](https://tailscale.com/docs/reference/tailscale-cli/serve) for configuration and removal. Real second-device sign-in and client verification are tracked in [#89](https://github.com/christianalares/patchbay/issues/89).
 
-## Keep the database and private directory together
+## Retain the database and application secret
 
-Retain the `database` volume mounted at `/var/lib/postgresql` for PostgreSQL 18 and the `installation` volume mounted at `/var/lib/patchbay`. The application directory holds the installation key, authenticated publication record and local lock, even though application rows are in PostgreSQL. Compose declares both mounts. When running the image directly, pass the private application volume explicitly. Empty named volumes inherit the image's private application-directory ownership. If your platform supplies an existing directory or bind mount, prepare that directory as UID/GID 1000 with mode 0700 and retain the private files. Keep one running Patchbay process for each matched database and directory.
+Retain the PostgreSQL 18 `database` volume and keep a private copy of `AUTH_SECRET`. Every process serving that database must use the same secret. When upgrading an existing deployment, use its [original key](../adr/0035-share-postgres-configuration-across-app-processes.md). The Compose `installation` volume provides a private place for CLI output, exports and recovery files.
 
 ```sh
 docker compose restart patchbay
@@ -98,7 +100,7 @@ Use a local recovery override to select the new matched pair. The restore direct
 services:
   patchbay:
     environment:
-      PATCHBAY_DATABASE_URL: postgresql://patchbay:${PATCHBAY_POSTGRES_PASSWORD}@postgres:5432/patchbay_recovered
+      DATABASE_URL: postgresql://patchbay:${PATCHBAY_POSTGRES_PASSWORD}@postgres:5432/patchbay_recovered
       PATCHBAY_DATA_DIR: /var/lib/patchbay/restored
     volumes:
       - restoration:/var/lib/patchbay
@@ -125,14 +127,15 @@ Supply these application settings through your platform's private configuration:
 
 | Setting | Value |
 | --- | --- |
-| `PATCHBAY_DATABASE_URL` | The dedicated PostgreSQL connection URL |
+| `DATABASE_URL` | The dedicated PostgreSQL connection URL |
+| `AUTH_SECRET` | Stable application secret shared by processes using this database |
 | `PATCHBAY_ORIGIN` | `https://app.patchbay.dev` or your dashboard origin |
 | `PATCHBAY_MCP_ORIGIN` | `https://mcp.patchbay.dev` or your MCP origin |
 | `PATCHBAY_PORT`, `PATCHBAY_MCP_PORT` | Internal dashboard and MCP ports, for example 7331 and 4000 |
-| `PATCHBAY_DATA_DIR` | Durable private application directory, by default `/var/lib/patchbay` |
-| `PATCHBAY_GITHUB_CLIENT_ID`, `PATCHBAY_GITHUB_CLIENT_SECRET` | The GitHub OAuth App for the dashboard origin |
+| `PATCHBAY_DATA_DIR` | Optional directory for file-backed installations, by default `/var/lib/patchbay` |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | The GitHub OAuth App for the dashboard origin |
 
-Pair the private application volume with that database and use the same proxy rules as Compose. Configure the supervisor's readiness probe to connect to the internal dashboard port and send the advertised dashboard Host. When using the environment settings above, the image includes `node /opt/patchbay/healthcheck.mjs` for that probe. If supplying listener or origin CLI flags, configure the probe for the same effective values. With a local container supervisor, select the same release tag and pass the settings via a private env file:
+Use the same proxy rules as Compose. Mount a private volume when retaining CLI output or using a file-backed installation. Configure the supervisor's readiness probe to connect to the internal dashboard port and send the advertised dashboard Host. When using the environment settings above, the image includes `node /opt/patchbay/healthcheck.mjs` for that probe. If supplying listener or origin CLI flags, configure the probe for the same effective values. With a local container supervisor, select the same release tag and pass the settings via a private env file:
 
 ```sh
 docker volume create patchbay-installation
