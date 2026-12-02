@@ -8,6 +8,12 @@ import { consumerAttempt } from './schema.js'
 
 export const toolAttemptWindowMs = 60_000
 
+export function assertToolConcurrency(total: number, forAuthorization: number) {
+  if (total >= 16 || forAuthorization >= 4) {
+    throw toolCapacityFailure()
+  }
+}
+
 export function assertToolAttemptLimit(attempts: { peer: string }[], authorizationId: string) {
   if (
     attempts.length >= 600 ||
@@ -29,7 +35,7 @@ export function serverStoppingFailure() {
 }
 
 export function createToolExecution(
-  reserve: (id: string, authorizationId: string) => void | Promise<void>,
+  reserve: (id: string, authorizationId: string) => void | Promise<void | (() => Promise<void>)>,
   coordinator: ReturnType<typeof createConsumerCoordinator>,
   work: BackupFence,
 ) {
@@ -61,21 +67,18 @@ export function createToolExecution(
       let dispatched = false
       const controller = new AbortController()
       const deadline = Date.now() + 60_000
-      await coordinator.run(async () => {
+      const release = await coordinator.run(async () => {
         if (stopping) {
           throw serverStoppingFailure()
         }
 
-        if (
-          active.size >= 16 ||
-          [...active.values()].filter((entry) => entry.authorizationId === authorizationId)
-            .length >= 4
-        ) {
-          throw toolCapacityFailure()
-        }
-
-        await reserve(id, authorizationId)
+        const forAuthorization = [...active.values()].filter(
+          (entry) => entry.authorizationId === authorizationId,
+        )
+        assertToolConcurrency(active.size, forAuthorization.length)
+        const release = await reserve(id, authorizationId)
         active.set(id, { authorizationId, controller })
+        return release
       })
       const signal = AbortSignal.any([controller.signal, callerSignal])
       const timer = setTimeout(
@@ -167,6 +170,11 @@ export function createToolExecution(
         signal.removeEventListener('abort', abort)
         controller.abort()
         active.delete(id)
+        if (release) {
+          // A lost database connection leaves a reservation only until the call deadline.
+          // Preserve the provider outcome if cleanup fails after a handoff.
+          await tryCatch(release)
+        }
       }
     },
   }

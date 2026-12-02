@@ -58,12 +58,25 @@ export function createPostgresUserClients(
     work.assertWritable,
   )
 
+  function currentResource() {
+    if (!resource) {
+      throw new OperationError('CONSUMER_UNAVAILABLE', 'Configure the consumer issuer first.')
+    }
+    return eq(userClientAuthorization.resource, resource)
+  }
+
   function lookup(id: string) {
     return storage.run(async (db) => {
       const [saved] = await db
         .select()
         .from(userClientAuthorization)
-        .where(and(eq(userClientAuthorization.id, id), eq(userClientAuthorization.epoch, epoch)))
+        .where(
+          and(
+            eq(userClientAuthorization.id, id),
+            eq(userClientAuthorization.epoch, epoch),
+            currentResource(),
+          ),
+        )
       return saved
     })
   }
@@ -76,6 +89,7 @@ export function createPostgresUserClients(
         .where(
           and(
             eq(userClientAuthorization.epoch, epoch),
+            currentResource(),
             userId ? eq(userClientAuthorization.userId, userId) : undefined,
           ),
         )
@@ -109,6 +123,7 @@ export function createPostgresUserClients(
           and(
             eq(userClientAuthorization.id, id),
             eq(userClientAuthorization.epoch, epoch),
+            currentResource(),
             isNull(userClientAuthorization.revokedAt),
           ),
         )

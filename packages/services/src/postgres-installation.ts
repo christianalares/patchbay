@@ -177,37 +177,37 @@ async function initialize(
     throw new OperationError('INSTALLATION_MODE', 'Select an existing PostgreSQL installation.')
   }
 
-  const migrations = postgresMigrations()
-  const applied = state.installed ? await verifyPostgresMigrations(db, migrations) : 0
-  const [saved] = state.installed
-    ? await db
-        .select({
-          installationId: installation.installationId,
-          createdAt: installation.createdAt,
-          authorityEpoch: installation.authorityEpoch,
-          keyVerifier: installation.keyVerifier,
-        })
-        .from(installation)
-        .limit(1)
-    : []
-  const key =
-    environmentKey ??
-    (dataDir && (await readInstallationKey(dataDir, state.installed, 'postgresql')))
-  if (!key) {
-    throw incompleteState()
-  }
-  const publication = dataDir
-    ? await readPublication(dataDir, key)
-    : saved
-      ? postgresPublication(saved)
-      : newPublication('postgresql')
-  if (
-    publication?.storage !== 'postgresql' ||
-    (!state.installed && publication.phase !== 'initializing')
-  ) {
-    throw incompleteState()
-  }
-  const [error] = await tryCatch(async () => {
+  const [error, initialized] = await tryCatch(async () => {
+    const migrations = postgresMigrations()
+    const applied = state.installed ? await verifyPostgresMigrations(db, migrations) : 0
+    const [saved] = state.installed
+      ? await db
+          .select({
+            installationId: installation.installationId,
+            createdAt: installation.createdAt,
+            authorityEpoch: installation.authorityEpoch,
+            keyVerifier: installation.keyVerifier,
+          })
+          .from(installation)
+          .limit(1)
+      : []
+    const key =
+      environmentKey ??
+      (dataDir && (await readInstallationKey(dataDir, state.installed, 'postgresql')))
+    if (!key) {
+      throw incompleteState()
+    }
+    const publication = dataDir
+      ? await readPublication(dataDir, key)
+      : saved
+        ? postgresPublication(saved)
+        : newPublication('postgresql')
+    if (
+      publication?.storage !== 'postgresql' ||
+      (!state.installed && publication.phase !== 'initializing')
+    ) {
+      throw incompleteState()
+    }
     if (state.installed) {
       verifyInstallationKey(key, saved?.installationId ?? '', saved?.keyVerifier ?? null)
       verifyPublicationIdentity(publication, saved)
@@ -241,12 +241,14 @@ async function initialize(
       })
       await db.insert(collaborativeMode).values({ singleton: 1 })
     }
+    return { key, publication }
   })
 
   if (error) {
     throw error instanceof OperationError ? error : incompatibleState()
   }
 
+  const { key, publication } = initialized
   const status = installationStatusSchema.parse({
     ready: true,
     setup: 'required',

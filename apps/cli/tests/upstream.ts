@@ -362,8 +362,8 @@ export async function upstreamFixture() {
     sideEffects: () => sideEffects,
     activeInvocations: () => activeInvocations.size,
     controls,
-    release() {
-      for (const release of heldResponses.splice(0)) {
+    release(count = heldResponses.length) {
+      for (const release of heldResponses.splice(0, count)) {
         release()
       }
     },

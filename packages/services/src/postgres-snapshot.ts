@@ -125,7 +125,11 @@ function postgresRowLimit(name: PostgresSnapshotTable) {
 }
 
 function postgresSnapshotRows(name: PostgresSnapshotTable) {
-  return sql`SELECT row_to_json(saved)::text AS value FROM ${postgresTable(name)} AS saved`
+  // An offline export retains rate-limit history. An interrupted call's short-lived
+  // concurrency reservation has no meaning in a restored installation.
+  const filter =
+    name === 'consumer_attempt' ? sql`WHERE saved.purpose <> 'tool-active'` : sql.empty()
+  return sql`SELECT row_to_json(saved)::text AS value FROM ${postgresTable(name)} AS saved ${filter}`
 }
 
 export async function capturePostgresSnapshot(
