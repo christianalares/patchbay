@@ -1,26 +1,38 @@
-import { createPushModal } from "pushmodal/base-ui";
-import { EnrollmentReveal } from "../components/access-groups/enrollment-reveal";
-import { RemoveAccessGroup } from "../components/access-groups/remove-access-group";
-import { RevokeClientAuthorization } from "../components/access-groups/revoke-client-authorization";
-import { RemoveConnection } from "../components/connections/remove-connection";
-import { RemoveCredentialScope } from "../components/connections/remove-credential-scope";
-import { AlertDialog } from "../components/ui/alert-dialog";
-import { Dialog } from "../components/ui/dialog";
-import { Sheet } from "../components/ui/sheet";
+import { createPushModal } from 'pushmodal/base-ui'
+import { EnrollmentReveal } from '../components/access-groups/enrollment-reveal'
+import { RemoveAccessGroup } from '../components/access-groups/remove-access-group'
+import { RevokeClientAuthorization } from '../components/access-groups/revoke-client-authorization'
+import { RemoveConnection } from '../components/connections/remove-connection'
+import { RemoveCredentialScope } from '../components/connections/remove-credential-scope'
+import { RevokePersonalAuthorization } from '../components/consumer/revoke-personal-authorization'
+import { CreateInvitation } from '../components/invitations/create-invitation'
+import { ManageInvitation } from '../components/invitations/manage-invitation'
+import { ShareInvitation } from '../components/invitations/share-invitation'
+import { AlertDialog } from '../components/ui/alert-dialog'
+import { Dialog } from '../components/ui/dialog'
+import { Sheet } from '../components/ui/sheet'
+import { RemoveWorkspaceMember } from '../components/workspaces/remove-workspace-member'
+import { RevokeBotToken } from '../components/workspaces/revoke-bot-token'
 
 export const modals = createPushModal({
   Wrapper: Dialog,
   modals: {
+    createInvitation: CreateInvitation,
     enrollmentReveal: EnrollmentReveal,
+    shareInvitation: ShareInvitation,
   },
-});
+})
 export const alerts = createPushModal({
   Wrapper: AlertDialog,
   modals: {
+    manageInvitation: ManageInvitation,
     removeConnection: RemoveConnection,
     removeCredentialScope: RemoveCredentialScope,
     removeAccessGroup: RemoveAccessGroup,
     revokeClientAuthorization: RevokeClientAuthorization,
+    revokePersonalAuthorization: RevokePersonalAuthorization,
+    revokeBotToken: RevokeBotToken,
+    removeWorkspaceMember: RemoveWorkspaceMember,
   },
-});
-export const sheets = createPushModal({ Wrapper: Sheet, modals: {} });
+})
+export const sheets = createPushModal({ Wrapper: Sheet, modals: {} })

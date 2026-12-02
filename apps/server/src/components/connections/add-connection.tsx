@@ -1,169 +1,306 @@
-import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { useState } from "react";
-import { queryOptions } from "../../queries";
-import { Icon } from "../icon";
-import { PageContent, PageDescription, PageHeader, PageTitle } from "../page";
-import { ProviderLogo } from "../provider-logo";
-import { Button, buttonVariants } from "../ui/button";
-import { Input } from "../ui/input";
-import { UpcomingApps } from "./upcoming-apps";
+import { useQuery } from '@tanstack/react-query'
+import { Link, linkOptions } from '@tanstack/react-router'
+import { useState } from 'react'
+import { accessibleWorkspaceData } from '../../lib/connection-workspace'
+import { queryOptions } from '../../queries'
+import { Icon } from '../icon'
+import { PageContent, PageDescription, PageHeader, PageTitle } from '../page'
+import { ProviderLogo } from '../provider-logo'
+import { Button, buttonVariants } from '../ui/button'
+import { InputGroup, InputGroupAddon, InputGroupInput } from '../ui/input-group'
+import {
+  ConnectionDestination,
+  useConnectionRoutes,
+  useConnectionWorkspace,
+} from './connection-workspace'
+import { UpcomingApps, upcomingMatches } from './upcoming-apps'
 
-const choiceClassName =
-  "group flex min-w-0 flex-col items-start gap-4 rounded-xl border bg-card p-5 text-left text-sm text-card-foreground shadow-xs transition-all hover:border-primary/40 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+const pageSize = 24
+const bundledAppDetails = new Map<string, { category: string; description: string }>([
+  [
+    'calendar',
+    { category: 'Productivity', description: 'Browse your Google calendars and read events.' },
+  ],
+  [
+    'cloudflare',
+    {
+      category: 'Developer tools',
+      description: 'Work with the Cloudflare resources you choose to share.',
+    },
+  ],
+  [
+    'github',
+    {
+      category: 'Developer tools',
+      description: 'Work with repositories, issues, and pull requests.',
+    },
+  ],
+  [
+    'gmail',
+    { category: 'Communication', description: 'Search your Gmail inbox and read messages.' },
+  ],
+  [
+    'neon',
+    {
+      category: 'Developer tools',
+      description: 'Explore your Neon Postgres projects with read access.',
+    },
+  ],
+  [
+    'notion',
+    {
+      category: 'Productivity',
+      description: 'Access pages and databases in your Notion workspace.',
+    },
+  ],
+  [
+    'railway',
+    { category: 'Developer tools', description: 'Connect to your Railway projects and services.' },
+  ],
+  [
+    'slack',
+    {
+      category: 'Communication',
+      description: 'Read channels, direct messages, and threads in Slack.',
+    },
+  ],
+  [
+    'supabase',
+    {
+      category: 'Developer tools',
+      description: 'Connect to the database tools for a Supabase project.',
+    },
+  ],
+  [
+    'trigger',
+    { category: 'Developer tools', description: 'Run Trigger.dev tasks and inspect their logs.' },
+  ],
+  [
+    'vercel',
+    { category: 'Developer tools', description: 'Inspect projects, deployments, and build logs.' },
+  ],
+])
 
-const summaries = new Map([
-  ["slack", "Connect your Slack account and use the channels you can access."],
-  ["gmail", "Search and read messages in your Gmail account."],
-  ["calendar", "Find calendars and read upcoming events."],
-  ["notion", "Connect pages and workspaces through Notion's official MCP."],
-]);
-
-export function AddConnection() {
-  const catalogQuery = useQuery(queryOptions.catalog.browse());
-  const [search, setSearch] = useState("");
-  const providers =
-    catalogQuery.data?.providers.filter((provider) => {
-      return (
-        provider.available &&
-        provider.status === "compatible" &&
-        `${provider.name} ${provider.summary}`
+export function AddConnection({
+  personalId,
+  destinationId,
+}: {
+  personalId?: string
+  destinationId?: string | undefined
+} = {}) {
+  const scoped = useConnectionWorkspace()
+  const scope = scoped ?? (personalId ? { personalId, workspaceId: personalId } : undefined)
+  const routes = useConnectionRoutes(destinationId)
+  const chooseWorkspace = !!personalId && !destinationId
+  const library = useQuery(queryOptions.catalog.library(scope))
+  const [search, setSearch] = useState('')
+  const [category, setCategory] = useState('All apps')
+  const [limit, setLimit] = useState(pageSize)
+  const apps = (accessibleWorkspaceData(library) ?? []).map((app) => {
+    const details = app.origin === 'bundled' ? bundledAppDetails.get(app.providerId) : undefined
+    return {
+      ...app,
+      category: details?.category ?? (app.origin === 'bundled' ? 'Other' : 'Custom apps'),
+      description: details?.description ?? app.summary,
+    }
+  })
+  const groups = ['All apps', ...new Set(apps.map((app) => app.category).sort())]
+  const term = search.trim().toLowerCase()
+  const matches = apps
+    .filter(
+      (app) =>
+        (category === 'All apps' || app.category === category) &&
+        [app.name, app.description, app.summary, app.category]
+          .join(' ')
           .toLowerCase()
-          .includes(search.trim().toLowerCase())
-      );
-    }) ?? [];
+          .includes(term),
+    )
+    .sort((a, b) => Number(b.available) - Number(a.available) || a.name.localeCompare(b.name))
+  const upcoming = category === 'All apps' ? upcomingMatches(search) : []
+  const custom = chooseWorkspace
+    ? linkOptions({ to: '/connections/new/destination', search: { kind: 'mcp' } })
+    : routes.mcp()
   return (
     <PageContent>
       <PageHeader>
-        <PageTitle>Add connection</PageTitle>
-        <PageDescription>
-          Choose an app and connect an account. You can add several accounts for
-          the same app.
-        </PageDescription>
-      </PageHeader>
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="relative w-full sm:max-w-md">
-          <Icon
-            name="search"
-            className="absolute left-3 top-3 size-4 text-muted-foreground"
-          />
-          <Input
-            aria-label="Search apps"
-            placeholder="Search apps…"
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            className="h-10 bg-card pl-9"
-          />
+        <ConnectionDestination />
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <PageTitle>Add connection</PageTitle>
+          <Link {...custom} className={buttonVariants({ variant: 'outline' })}>
+            <Icon name="plus" data-icon="inline-start" />
+            Add MCP server
+          </Link>
         </div>
-        <p className="text-xs text-muted-foreground">
-          {providers.length} available apps
-        </p>
+        <PageDescription>Choose an app to connect to your workspace.</PageDescription>
+      </PageHeader>
+      <div className="space-y-3">
+        <InputGroup className="max-w-xl bg-card">
+          <InputGroupAddon>
+            <Icon name="search" />
+          </InputGroupAddon>
+          <InputGroupInput
+            type="search"
+            aria-label="Search apps"
+            placeholder="Search apps by name or what they do…"
+            value={search}
+            onChange={(event) => {
+              setLimit(pageSize)
+              setSearch(event.target.value)
+            }}
+          />
+        </InputGroup>
+        <fieldset className="flex flex-wrap gap-1.5" aria-label="App categories">
+          {groups.map((group) => (
+            <Button
+              key={group}
+              size="sm"
+              variant={category === group ? 'secondary' : 'ghost'}
+              aria-pressed={category === group}
+              onClick={() => {
+                setLimit(pageSize)
+                setCategory(group)
+              }}
+            >
+              {group}
+            </Button>
+          ))}
+        </fieldset>
       </div>
-      {catalogQuery.isPending && <p role="status">Loading apps…</p>}
-      {catalogQuery.error && (
+      {library.isPending && <p role="status">Loading apps…</p>}
+      {library.error && (
         <div role="alert">
-          <p>Apps could not be loaded.</p>
-          <Button variant="outline" onClick={() => void catalogQuery.refetch()}>
+          Apps could not be loaded.{' '}
+          <Button variant="outline" onClick={() => void library.refetch()}>
             Retry
           </Button>
         </div>
       )}
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-        {providers.map((provider) => {
-          const setups =
-            provider.origin === "bundled"
-              ? provider.setups.slice(0, 1)
-              : provider.setups;
-          return setups.map((setup) => {
+      <div className="@container has-[>ul:empty]:hidden">
+        <ul aria-label="Apps" className="grid gap-3 @xl:grid-cols-2 @4xl:grid-cols-3">
+          {matches.slice(0, limit).map((app) => {
+            const selection = { provider: app.providerId, origin: app.origin, setup: app.setupId }
+            const target = chooseWorkspace
+              ? linkOptions({
+                  to: '/connections/new/destination',
+                  search: { kind: 'app', ...selection },
+                })
+              : routes.app(selection)
+            const source =
+              app.origin === 'bundled'
+                ? 'Built-in'
+                : app.origin === 'local'
+                  ? 'Custom app'
+                  : 'Configured catalog'
+            const tools =
+              app.profile === 'openapi-json-v1'
+                ? 'API tools'
+                : app.origin === 'bundled'
+                  ? 'Official MCP'
+                  : 'MCP'
+            const authentication =
+              app.authentication === 'oauth-code'
+                ? 'Connect with your account'
+                : app.authentication === 'none'
+                  ? 'No sign-in required'
+                  : 'Token or API key'
+            const card =
+              'flex h-full min-w-0 flex-col overflow-hidden rounded-xl border bg-card text-card-foreground'
+            const content = (
+              <>
+                <div className="flex-1 space-y-3 p-4">
+                  <div className="flex items-center gap-3">
+                    <ProviderLogo
+                      providerId={app.origin === 'bundled' ? app.providerId : undefined}
+                      name={app.name}
+                      className="size-10 rounded-lg"
+                    />
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold [overflow-wrap:anywhere]">{app.name}</p>
+                      <p className="text-xs leading-5 text-muted-foreground [overflow-wrap:anywhere]">
+                        {app.multipleSetups && `${app.setupId} · `}
+                        {source}
+                        {app.available && ` · ${tools}`}
+                      </p>
+                    </div>
+                  </div>
+                  <p className="text-sm leading-5 text-muted-foreground [overflow-wrap:anywhere]">
+                    {app.description}
+                  </p>
+                </div>
+                <div className="flex min-h-13 items-center justify-between gap-3 border-t bg-muted/35 px-4 py-2.5">
+                  <p className="text-xs leading-4 text-muted-foreground">
+                    {app.available ? authentication : 'Unavailable on this installation'}
+                  </p>
+                  {app.available && (
+                    <span
+                      aria-hidden="true"
+                      className={buttonVariants({
+                        variant: 'outline',
+                        size: 'sm',
+                        className:
+                          'shadow-none group-hover:bg-background group-hover:text-foreground',
+                      })}
+                    >
+                      Set up
+                    </span>
+                  )}
+                </div>
+              </>
+            )
+
             return (
-              <Link
-                key={`${provider.origin}:${provider.providerId}:${setup.id}`}
-                aria-label={`${provider.name}${provider.origin === "bundled" ? "" : " (custom app)"}${setups.length > 1 ? ` · ${setup.id}` : ""}`}
-                className={choiceClassName}
-                to="/connections/new/app"
-                search={{
-                  origin: provider.origin,
-                  provider: provider.providerId,
-                  setup: setup.id,
-                }}
-              >
-                <span className="flex w-full items-center justify-between">
-                  <ProviderLogo
-                    providerId={
-                      provider.origin === "bundled"
-                        ? provider.providerId
-                        : undefined
+              <li key={JSON.stringify(selection)} className="min-w-0">
+                {app.available ? (
+                  <Link
+                    {...target}
+                    aria-label={
+                      app.origin === 'bundled'
+                        ? app.name
+                        : `${app.name} (${source.toLowerCase()})${app.multipleSetups ? ` · ${app.setupId}` : ''}`
                     }
-                    className="size-12"
-                  />
-                  <Icon
-                    name="arrowRight"
-                    className="size-4 text-muted-foreground transition-colors group-hover:text-primary"
-                  />
-                </span>
-                <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-                  <span className="block font-semibold">{provider.name}</span>
-                  <span className="mt-2 line-clamp-3 block text-xs leading-relaxed text-muted-foreground">
-                    {(provider.origin === "bundled" &&
-                      summaries.get(provider.providerId)) ||
-                      provider.summary}
-                  </span>
-                </span>
-                <span className="flex w-full flex-wrap items-center gap-1.5 border-t pt-3 text-xs text-muted-foreground">
-                  <span className="rounded bg-muted px-1.5 py-0.5">
-                    {setup.profile === "mcp-http-v1"
-                      ? provider.origin === "bundled"
-                        ? "Official MCP"
-                        : "MCP"
-                      : "API tools"}
-                  </span>
-                  <Icon name="key" className="size-3" />
-                  {setup.authentication === "oauth-code"
-                    ? "Connect with your account"
-                    : setup.authentication === "none"
-                      ? "No sign-in required"
-                      : "Token or API key"}
-                  {provider.origin === "bundled" ? "" : " · Custom app"}
-                </span>
-              </Link>
-            );
-          });
-        })}
+                    className={`group ${card} transition-colors hover:border-foreground/30 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring`}
+                  >
+                    {content}
+                  </Link>
+                ) : (
+                  <article className={card}>{content}</article>
+                )}
+              </li>
+            )
+          })}
+        </ul>
       </div>
-      {!catalogQuery.isPending &&
-        !catalogQuery.error &&
-        providers.length === 0 && (
-          <p className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
-            No apps match your search. You can connect a custom MCP server
-            below.
-          </p>
-        )}
-      <Link
-        to="/connections/new/mcp"
-        className="group flex flex-wrap items-center gap-4 rounded-xl border border-dashed bg-card/50 p-5 transition-colors hover:border-primary/40"
-      >
-        <ProviderLogo />
-        <span className="min-w-0 flex-1">
-          <span className="block text-sm font-semibold">Add MCP server</span>
-          <span className="mt-1 block text-xs text-muted-foreground">
-            Connect a custom service with its URL and optional token.
-          </span>
-        </span>
-        <Icon name="arrowRight" className="size-4 text-muted-foreground" />
-      </Link>
-      <UpcomingApps search={search} />
-      <details>
-        <summary className="cursor-pointer text-sm text-muted-foreground">
-          Advanced
-        </summary>
-        <Link
-          to="/connections/new/mcp"
-          search={{ advanced: true }}
-          className={buttonVariants({ variant: "outline", className: "mt-3" })}
-        >
-          Advanced connection setup
-        </Link>
-      </details>
+      {matches.length > limit && (
+        <Button variant="outline" onClick={() => setLimit(limit + pageSize)}>
+          Show more apps ({matches.length - limit} remaining)
+        </Button>
+      )}
+      {!library.isPending && !library.error && !matches.length && !upcoming.length && (
+        <p className="rounded-xl border border-dashed p-6 text-sm text-muted-foreground">
+          No apps match your search.{' '}
+          <Button
+            variant="link"
+            onClick={() => {
+              setSearch('')
+              setCategory('All apps')
+            }}
+          >
+            Clear filters
+          </Button>
+        </p>
+      )}
+      <UpcomingApps matches={upcoming} />
+      {!scope && (
+        <details>
+          <summary className="cursor-pointer text-sm text-muted-foreground">Advanced</summary>
+          <Link
+            {...routes.mcp(true)}
+            className={buttonVariants({ variant: 'outline', className: 'mt-3' })}
+          >
+            Advanced connection setup
+          </Link>
+        </details>
+      )}
     </PageContent>
-  );
+  )
 }

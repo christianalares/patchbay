@@ -1,7 +1,7 @@
-import { createFileRoute, redirect } from "@tanstack/react-router";
+import { createFileRoute, redirect } from '@tanstack/react-router'
 
-export const Route = createFileRoute("/_protected/catalog/")({
+export const Route = createFileRoute('/_protected/catalog/')({
   beforeLoad: () => {
-    throw redirect({ to: "/connections" });
+    throw redirect({ to: '/connections' })
   },
-});
+})

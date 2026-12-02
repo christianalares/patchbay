@@ -1,49 +1,46 @@
 #!/usr/bin/env node
-import { spawn } from "node:child_process";
-import { once } from "node:events";
-import { fileURLToPath } from "node:url";
-import { parseArgs } from "node:util";
-import { installationStatusSchema } from "@patchbay/contracts";
-import { defaultServerPort } from "@patchbay/services";
-import { isOperationError, OperationError, tryCatch } from "@patchbay/utils";
-import { accessGroupCommand } from "./access-group-command.js";
-import { activityCommand } from "./activity-command.js";
-import { authCommand } from "./auth-command.js";
-import { backupCommand } from "./backup-command.js";
-import { catalogCommand } from "./catalog-command.js";
-import { connectionCommand } from "./connection-command.js";
-import { consumerCommand } from "./consumer-command.js";
-import { credentialCommand } from "./credential-command.js";
-import { oauthClientCommand } from "./oauth-client-command.js";
-import { ownerCommand } from "./owner-command.js";
-import { serviceCommand } from "./service-command.js";
-import { slackCommand } from "./slack-command.js";
-import { toolPolicyCommand } from "./tool-policy-command.js";
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { fileURLToPath } from 'node:url'
+import { parseArgs } from 'node:util'
+import { installationStatusSchema } from '@patchbay/contracts'
+import { defaultServerPort } from '@patchbay/services'
+import { isOperationError, OperationError, tryCatch } from '@patchbay/utils'
+import { accessGroupCommand } from './access-group-command.js'
+import { activityCommand } from './activity-command.js'
+import { authCommand } from './auth-command.js'
+import { backupCommand } from './backup-command.js'
+import { catalogCommand } from './catalog-command.js'
+import { connectionCommand } from './connection-command.js'
+import { consumerCommand } from './consumer-command.js'
+import { credentialCommand } from './credential-command.js'
+import { oauthClientCommand } from './oauth-client-command.js'
+import { operatorCommand } from './operator-command.js'
+import { ownerCommand } from './owner-command.js'
+import { serviceCommand } from './service-command.js'
+import { slackCommand } from './slack-command.js'
+import { toolPolicyCommand } from './tool-policy-command.js'
 
 async function main() {
-  const [command, ...args] = process.argv.slice(2);
+  const [command, ...args] = process.argv.slice(2)
 
-  if (
-    !command ||
-    command === "--help" ||
-    command === "-h" ||
-    args.includes("--help")
-  ) {
+  if (!command || command === '--help' || command === '-h' || args.includes('--help')) {
     process.stdout.write(`Patchbay — start and inspect one installation
 
   patchbay backup export --url URL|--profile NAME --output NEW_PRIVATE_FILE [--backup-secret-stdin|--backup-secret-file PATH] [--password-stdin|--password-file PATH] [--json]
-  patchbay backup restore --input FILE --data-dir NEW_ABSOLUTE_PATH --origin URL [--backup-secret-stdin|--backup-secret-file PATH] [--password-stdin|--password-file PATH] [--yes] [--json]
+  patchbay backup restore --input FILE --data-dir NEW_ABSOLUTE_PATH --origin URL [--from-sqlite] [--backup-secret-stdin|--backup-secret-file PATH] [--password-stdin|--password-file PATH] [--yes] [--json]
+  patchbay backup review-workspace [--data-dir PATH] --workspace UUID [--acknowledge DIGEST] [--json]
   patchbay backup repairs --url URL|--profile NAME [--json]
   patchbay backup review-group|review-connection|review-catalog --url URL|--profile NAME --input-stdin [--json]
-  patchbay backup export --data-dir PATH --output NEW_PRIVATE_FILE [--origin URL] [--backup-secret-stdin|--backup-secret-file PATH] [--json]
+  patchbay backup export [--data-dir PATH] --output NEW_PRIVATE_FILE [--origin URL] [--backup-secret-stdin|--backup-secret-file PATH] [--json]
   patchbay catalog list|source-preview|source-set|refresh|create-preview|create|fork|withdraw --profile NAME [--input-stdin] [--json]
   patchbay catalog setup-guidance|setup-prompt --profile NAME --input-stdin [--json]
   patchbay catalog update-preview|update-prepare|update-apply|update-cancel --profile NAME --input-stdin [--json]
   patchbay catalog import --profile NAME --document PATH [--id LOCAL_UUID --revision N] [--json]
   patchbay activity list --profile NAME [--group-id UUID] [--authorization-id ID] [--connection-id UUID] [--tool-id UUID] [--correlation-id UUID] [--outcome CATEGORY] [--from ISO_UTC] [--to ISO_UTC] [--limit 1-100] [--cursor CURSOR] [--json]
-  patchbay service install [--slackcli-file PATH] [--service-dir PATH] [--data-dir PATH] [--host HOST] [--port PORT] [--origin URL] [--activity-trusted-proxies IP,IP] [--public-origin HTTPS_ORIGIN --public-access-group UUID --public-port PORT] [--json]
+  patchbay service install [--slackcli-file PATH] [--service-dir PATH] [--data-dir PATH] [--host HOST] [--port PORT] [--origin URL] [--activity-trusted-proxies IP,IP] [--public-origin HTTPS_ORIGIN --public-port PORT (--public-access-group UUID | --public-bot UUID)] [--json]
   patchbay service status|start|stop|restart|uninstall [--service-dir PATH] [--json]
-  patchbay serve [--data-dir PATH] [--host HOST] [--port PORT] [--origin URL] [--activity-trusted-proxies IP,IP] [--public-origin HTTPS_ORIGIN --public-access-group UUID --public-port PORT] [--slackcli-file PATH] [--dev-consumer-oauth] [--dev-upstream-oauth] [--dev-catalog]
+  patchbay serve [--data-dir PATH] [--host HOST] [--port PORT] [--origin URL] [--mcp-origin URL --mcp-port PORT] [--activity-trusted-proxies IP,IP] [--public-origin HTTPS_ORIGIN --public-port PORT (--public-access-group UUID | --public-bot UUID)] [--slackcli-file PATH] [--dev-consumer-oauth] [--dev-upstream-oauth] [--dev-catalog]
   patchbay slack connect --url HTTPS_ORIGIN [--no-browser] [--id UUID] [--executable PATH] [--browser PATH] [--json]
   patchbay slack install-helper --url HTTPS_ORIGIN [--executable PATH] [--browser PATH] [--json]
   patchbay slack login [--executable ABSOLUTE_PATH] [--json]
@@ -59,6 +56,9 @@ async function main() {
   patchbay consumer status|logout --profile NAME [--consumer-dir PATH] [--json]
   patchbay credential create|list|revoke --profile NAME [--input-stdin] [--id ID] [--output NEW_PRIVATE_FILE] [--json]
   patchbay owner change|logout-all --profile NAME [--input-stdin] [--json]
+  patchbay operator setup [--data-dir PATH] [--output PRIVATE_FILE] [--json]
+  patchbay operator recover --data-dir PATH [--output PRIVATE_FILE] [--json]
+  patchbay operator signup [--data-dir PATH] --public-signup on|off [--json]
   patchbay owner setup [--data-dir PATH] [--identifier EMAIL] [--password-stdin] [--json]
   patchbay owner bootstrap [--data-dir PATH] [--output NEW_PRIVATE_FILE] [--json]
   patchbay owner recover --data-dir PATH [--identifier EMAIL] [--yes --password-stdin] [--json]
@@ -75,7 +75,20 @@ serve runs in the foreground; Ctrl-C stops it. Defaults: ~/.patchbay,
 127.0.0.1:${defaultServerPort}. PATCHBAY_DATA_DIR, PATCHBAY_HOST, PATCHBAY_PORT, and
 PATCHBAY_ORIGIN provide defaults; explicit flags take precedence.
 Owner access follows the visited host. --origin advertises consumer OAuth.
-Keep data on durable storage.
+With PostgreSQL, set DATABASE_URL and a stable AUTH_SECRET of at least 32 bytes.
+A claimed database can serve multiple app processes with the same secret.
+Stop all processes using the database before running operator setup or signup.
+The --data-dir option is required for SQLite and file-backed PostgreSQL.
+For --from-sqlite restore, use a dedicated empty target and the source key.
+Set GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET and register /api/auth/callback/github
+on that origin in your GitHub OAuth App. Public signup defaults to off. Use
+operator signup with the server stopped to change the setting.
+--mcp-origin and --mcp-port (or PATCHBAY_MCP_ORIGIN and PATCHBAY_MCP_PORT)
+optionally set a dedicated collaborative human MCP listener. Its /mcp
+protected resource advertises the dashboard origin as the authorization server.
+To replace a linked Installation Operator, stop Patchbay, run operator recover
+against the private data directory, and restart. Open /recovery on the configured
+origin and confirm the replacement GitHub account. Workspace roles are preserved.
 Activity uses the socket IP by default. --activity-trusted-proxies IP,IP (or
 PATCHBAY_ACTIVITY_TRUSTED_PROXIES) trusts X-Forwarded-For only through those
 proxy addresses, for Activity metadata only. Configure proxies to replace or
@@ -92,8 +105,8 @@ Uninstall stops it and removes owned service files, preserving installation data
 Keep the installed Node and complete release at stable absolute paths.
 Other hosts use foreground serve with their host supervisor or Docker.
 
-Backup export encrypts a complete committed SQLite snapshot, installation key
-and published identity. Keep its separate 16–1024 UTF-8-byte secret safe: no
+Backup export encrypts a committed installation snapshot, key and published
+identity. Keep its separate 16–1024 UTF-8-byte secret safe: no
 reset, hint or escrow exists. Hidden export prompts confirm the backup secret.
 Private secret files require owned regular single-link mode0600 files in private
 storage. One terminal LF/CRLF is framing; spaces and Unicode are preserved.
@@ -106,11 +119,18 @@ Already dispatched provider work may finish once. Export never retries a tool.
 For large/busy installations stop the server and export using its private data
 and exclusive lock. --origin supplies recovery metadata only when needed for an
 older/setup-only installation; hosting still uses serve configuration. Restore
-requires a fresh absent absolute directory, an explicit origin and a new Owner
-password. Start the restored directory and complete Settings → Recovery review,
-then enroll new management/consumer credentials. --yes acknowledges authority
+requires a fresh absent absolute directory and an explicit origin. For an Owner
+archive supply a new Owner password, complete Settings → Recovery review, and
+enroll new management and consumer credentials. Collaborative installations use
+stopped export, fresh local operator setup and stopped Shared Workspace policy
+review. Workspace managers review and repair each Connection before use. Issue
+fresh human authorizations and Bot tokens after recovery. --yes acknowledges authority
 reset for scripts. Existing directories are never overwritten or merged; after
 unconfirmed publication inspect the possible complete destination before retrying.
+PostgreSQL backup commands use DATABASE_URL and the matching AUTH_SECRET.
+File-backed installations require their original directory. Restore requires a dedicated empty destination database and an absent
+private directory. Preserve both the database and staged files if publication
+is unconfirmed. SQLite backup and restore use the default storage selection.
 
 Owner recovery is local: stop Patchbay, run owner recover against its private
 data directory, restart with that same directory, then sign in at /login.
@@ -212,11 +232,11 @@ Consumer OAuth requires an HTTPS origin. --dev-consumer-oauth is an explicit
 HTTP development exception restricted to loopback host AND advertised origin.
 It does not establish production transport or real-client acceptance.
 
-The three --public-* options add a restricted loopback listener for one existing
-Access Group, with its own HTTPS OAuth origin. Supply all three together. The
-operator forwards public HTTPS only to --public-port; Owner administration and
-other groups remain unavailable there. Existing private consumers keep --origin.
-See docs/operations/public-consumer.md for activation and removal.
+Supply --public-origin and --public-port with one selector for a restricted
+loopback listener. --public-access-group selects an existing Access Group on an
+Owner installation and provides separate consumer OAuth. --public-bot selects
+one existing collaborative Bot and serves only /mcp with its Bot tokens. The
+operator forwards HTTPS to the separate port. See docs/operations/public-consumer.md.
 
 Consumer commands enroll separately from Owner management. login opens the
 browser for the Access Group's Enrollment Password and explicit consent; bots
@@ -235,145 +255,168 @@ repeating. status shows safe local metadata. logout revokes the authorization
 and erases locally; an outage reports unconfirmed remote revocation. After a
 crashed process, inspect its private .PROFILE.lock file before removing that
 lock; an uncertain refresh requires consumer logout/login, never token replay.
-`);
-    return;
+`)
+
+    return
   }
 
-  if (command === "service") {
-    await serviceCommand(args);
-    return;
+  if (command === 'service') {
+    await serviceCommand(args)
+
+    return
   }
 
-  if (command === "backup") {
-    await backupCommand(args);
-    return;
+  if (command === 'backup') {
+    await backupCommand(args)
+
+    return
   }
 
-  if (command === "slack") {
-    await slackCommand(args);
-    return;
+  if (command === 'slack') {
+    await slackCommand(args)
+
+    return
   }
 
-  if (command === "activity") {
-    await activityCommand(args);
-    return;
+  if (command === 'activity') {
+    await activityCommand(args)
+
+    return
   }
 
-  if (command === "consumer") {
-    await consumerCommand(args);
-    return;
+  if (command === 'consumer') {
+    await consumerCommand(args)
+
+    return
   }
 
-  if (command === "tool-policy") {
-    await toolPolicyCommand(args);
-    return;
+  if (command === 'tool-policy') {
+    await toolPolicyCommand(args)
+
+    return
   }
 
-  if (command === "oauth-client") {
-    await oauthClientCommand(args);
-    return;
+  if (command === 'oauth-client') {
+    await oauthClientCommand(args)
+
+    return
   }
 
-  if (command === "credential") {
-    await credentialCommand(args);
-    return;
-  }
-  if (command === "access-group") {
-    await accessGroupCommand(args);
-    return;
+  if (command === 'credential') {
+    await credentialCommand(args)
+
+    return
   }
 
-  if (command === "auth") {
-    await authCommand(args);
-    return;
+  if (command === 'access-group') {
+    await accessGroupCommand(args)
+
+    return
   }
 
-  if (command === "catalog") {
-    await catalogCommand(args);
-    return;
+  if (command === 'auth') {
+    await authCommand(args)
+
+    return
   }
 
-  if (command === "connection") {
-    await connectionCommand(args);
-    return;
+  if (command === 'catalog') {
+    await catalogCommand(args)
+
+    return
   }
 
-  if (command === "owner") {
-    await ownerCommand(args);
-    return;
+  if (command === 'connection') {
+    await connectionCommand(args)
+
+    return
   }
 
-  if (command === "serve") {
-    const entry = fileURLToPath(
-      new URL("../../server/dist/runtime/start.js", import.meta.url),
-    );
+  if (command === 'operator') {
+    await operatorCommand(args)
+
+    return
+  }
+
+  if (command === 'owner') {
+    await ownerCommand(args)
+
+    return
+  }
+
+  if (command === 'serve') {
+    const entry = fileURLToPath(new URL('../../server/dist/runtime/start.js', import.meta.url))
     const child = spawn(process.execPath, [entry, ...args], {
-      stdio: "inherit",
-    });
+      stdio: 'inherit',
+    })
 
-    for (const signal of ["SIGINT", "SIGTERM"] as const) {
+    for (const signal of ['SIGINT', 'SIGTERM'] as const) {
       process.once(signal, () => {
-        child.kill(signal);
-      });
+        child.kill(signal)
+      })
     }
 
-    const [code] = await once(child, "exit");
-    process.exitCode = typeof code === "number" ? code : 1;
-    return;
+    const [code] = await once(child, 'exit')
+    process.exitCode = typeof code === 'number' ? code : 1
+
+    return
   }
 
-  if (command === "status") {
+  if (command === 'status') {
     const { values } = parseArgs({
       args,
-      options: { url: { type: "string" }, json: { type: "boolean" } },
-    });
+      options: { url: { type: 'string' }, json: { type: 'boolean' } },
+    })
     const [error, status] = await tryCatch(async () => {
       const response = await fetch(
-        new URL(
-          "/api/installation/status",
-          values.url ?? `http://localhost:${defaultServerPort}`,
-        ),
+        new URL('/api/installation/status', values.url ?? `http://localhost:${defaultServerPort}`),
         { signal: AbortSignal.timeout(5_000) },
-      );
+      )
 
       if (!response.ok) {
-        throw new Error("Status request failed");
+        throw new Error('Status request failed')
       }
 
-      const body: unknown = await response.json();
-      return installationStatusSchema.parse(body);
-    });
+      const body: unknown = await response.json()
+
+      return installationStatusSchema.parse(body)
+    })
 
     if (error) {
       throw new OperationError(
-        "STATUS_UNAVAILABLE",
-        "Could not read installation status. Start the server and check --url, network reachability, and the server version.",
-      );
+        'STATUS_UNAVAILABLE',
+        'Could not read installation status. Start the server and check --url, network reachability, and the server version.',
+      )
     }
+
+    const setupLabel = status.mode === 'collaborative' ? 'Installation Operator' : 'Owner'
+    const setupLine =
+      status.setup === 'not-applicable' ? '' : `${setupLabel} setup ${status.setup}\n`
     process.stdout.write(
       values.json
         ? `${JSON.stringify(status)}\n`
-        : `Ready\nOwner setup ${status.setup}\nInstallation: ${status.installationId}\nCreated: ${status.createdAt}\n`,
-    );
-    return;
+        : `Ready\n${setupLine}Installation: ${status.installationId}\nCreated: ${status.createdAt}\n`,
+    )
+
+    return
   }
 
   throw new OperationError(
-    "COMMAND_INVALID",
-    "Run patchbay --help for serving, status, Owner access, auth profiles, credentials, Connection and Access Group commands.",
-  );
+    'COMMAND_INVALID',
+    'Run patchbay --help for serving, status, operator setup, Owner access, auth profiles, credentials, Connection and Access Group commands.',
+  )
 }
 
-const [error] = await tryCatch(main);
+const [error] = await tryCatch(main)
 if (error) {
   const failure = isOperationError(error)
     ? error
     : new OperationError(
-        "COMMAND_FAILED",
-        "Patchbay could not complete the command. Check that the server is running and the options are valid.",
-      );
+        'COMMAND_FAILED',
+        'Patchbay could not complete the command. Check that the server is running and the options are valid.',
+      )
   process.stderr.write(
     `${JSON.stringify({ error: { code: failure.code, message: failure.message } })}\n`,
-  );
-  process.exitCode = 1;
+  )
+  process.exitCode = 1
 }

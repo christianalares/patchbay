@@ -31,7 +31,7 @@ Stop the foreground server with Ctrl-C. Starting with the same directory preserv
 
 Flags override `PATCHBAY_DATA_DIR`, `PATCHBAY_HOST`, `PATCHBAY_PORT`, and `PATCHBAY_ORIGIN`. A non-loopback bind such as `--host 0.0.0.0` needs no host allowlist. Owner access works through the address you visit; `--origin` advertises the consumer OAuth identity. The operator supplies network exposure and HTTPS; an HTTPS proxy preserves Host and overwrites `X-Forwarded-Proto: https`. See the [Owner origin rules](docs/design/owner-access-contract.md#origin-proxy-and-browser-request-boundaries). Use one active server per private, durable data directory; retain SQLite, its installation key, and `installation-state.json` together. An incomplete established installation fails with recovery guidance; restore matching state from backup before restarting.
 
-To let a hosted MCP consumer reach one Access Group, configure a [restricted public listener](docs/operations/public-consumer.md). It has a separate HTTPS OAuth origin, shares live permissions with the private installation, and excludes Owner administration and other groups. The dashboard shows the public MCP URL for that group. Public exposure remains an operator action.
+To let a hosted MCP consumer reach one Access Group, configure the [Owner public listener](docs/operations/public-consumer.md#expose-one-owner-access-group). It has a separate HTTPS OAuth origin, shares live permissions with the private installation, and excludes Owner administration and other groups. The dashboard shows the public MCP URL for that group. A collaborative pilot can expose [one Bot at its own HTTPS origin](docs/operations/public-consumer.md#expose-one-collaborative-bot). The operator controls public exposure.
 
 For browser setup, replace terminal setup with the following stopped-server command, then start the server and open the installation at `/setup`:
 
@@ -48,6 +48,78 @@ pnpm patchbay owner recover --data-dir "$HOME/.patchbay"
 ```
 
 The terminal offers the existing identifier and a hidden new-password prompt, and warns that every Owner session and Management Credential will be revoked. Restart with the same directory and sign in at `/login` with the replacement credentials. For unattended recovery, supply `--yes --password-stdin`; optionally select `--identifier EMAIL` and `--json`. Passwords are never arguments or environment inputs. Recovery requires the matching database/key, rejects remote URLs/profiles and a running server, and issues no session/token. A missing Owner requires setup; a lost installation key requires matching complete backup state. See the [T3 delivery record](docs/design/t3-delivery.md).
+
+## Develop the full stack
+
+From the workspace root, run `pnpm dev`. Open the placeholder site at
+`http://localhost:3005` and the dashboard at `http://localhost:3006`. The
+human MCP resource is `http://localhost:4005/mcp`. Ctrl-C stops all three.
+The dashboard is built before the server starts. Restart the dev command to
+pick up dashboard or server changes.
+
+`pnpm dev` loads an optional `.env` from the workspace root. Exported shell
+variables take precedence.
+
+To reach the Vite site through a reverse proxy, set
+`__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS` in `.env` to the proxy hostname.
+Use a hostname without a scheme or port.
+
+To develop locally against the hosted staging database, use the same private
+configuration in each worktree.
+
+```dotenv
+DATABASE_URL=postgresql://USER:PASSWORD@HOST:PORT/DATABASE
+AUTH_SECRET=<shared application secret>
+GITHUB_CLIENT_ID=<development GitHub OAuth app ID>
+GITHUB_CLIENT_SECRET=<development GitHub OAuth app secret>
+ALLOW_SIGNUP=false
+PATCHBAY_APP_OWNER_GITHUB_ID=<your numeric GitHub account ID>
+```
+
+Use a direct or session-affine database URL reachable from the developer
+machine. All processes using that database need the same `AUTH_SECRET`. For
+a new database, generate it once with `openssl rand -hex 32`. To adopt an
+existing installation, follow the [key migration instructions](docs/adr/0035-share-postgres-configuration-across-app-processes.md).
+Dashboard and MCP listeners still run locally. Register the local dashboard's
+`/api/auth/callback/github` with its GitHub OAuth App.
+
+Run `gh api user --jq .id` while signed in to GitHub to find your account ID.
+Configure that ID on each server process and restart. With `ALLOW_SIGNUP=false`,
+the configured app owner can sign in to a fresh installation. Existing accounts
+can always sign in with their linked GitHub identity.
+
+In **Profile → Create account invitation**, the App Owner creates and shares
+a single-use signup link. In **Shared Workspace → Invite member**, Workspace
+Owners and Admins create equivalent links for a role within their authority.
+An invited new User receives a Personal Workspace and joins the Shared Workspace
+if the link includes membership. A returning User confirms before joining.
+
+Links expire after seven days. Leave the recipient field blank for a shareable
+link or enter a verified GitHub email to restrict who can redeem it. View
+history under **Account invitations** in Profile or **Invitations** in a
+Shared Workspace. Both tables show when links were used and let you revoke
+active links or delete inactive entries.
+
+Set `ALLOW_SIGNUP=true` to open public registration. The previous variable name
+`SIGNUPS_ENABLED` is also accepted. [Hosted signup policy](docs/adr/0036-use-environment-controlled-signup-for-hosted-accounts.md)
+
+For self-hosted operator onboarding, omit both signup variables and follow the
+[installation claim instructions](docs/operations/docker.md#claim-the-installation).
+Without a database URL, development uses SQLite under `.patchbay-dev/`.
+Use a client callback
+hostname different from the dashboard hostname, such as a `localhost`
+callback with `PATCHBAY_ORIGIN=http://127.0.0.1:3006`.
+
+The listeners default to loopback. For a reverse proxy, set
+`PATCHBAY_ORIGIN` and `PATCHBAY_MCP_ORIGIN` to the advertised dashboard and
+human MCP HTTPS origins. Forward each Host to its own port and set
+`X-Forwarded-Proto: https` on dashboard requests. Set `PATCHBAY_DEV_SITE_PORT`,
+`PATCHBAY_PORT`, or `PATCHBAY_MCP_PORT` to change the local ports. See the
+[development topology](docs/design/development-topology.md) and the
+[human client callback rules](docs/design/collaborative-pilot-contract.md#human-mcp-client-callbacks).
+
+Run `PATCHBAY_TEST_POSTGRES_BIN=/path/to/postgres/bin pnpm test:dev` for the
+isolated root-command and OAuth proxy journeys on PostgreSQL and SQLite.
 
 ## macOS background service
 
@@ -80,11 +152,12 @@ Use `--executable /absolute/path/to/slackcli` or `--browser /absolute/path/to/ch
 
 ```sh
 pnpm exec playwright install chromium
-pnpm typecheck
-pnpm lint
+pnpm quality
 pnpm test
 pnpm release
 ```
+
+`pnpm quality` runs the formatting, lint, import organization and type checks used on pull requests. Use `pnpm format` to apply formatting. See the [code style guide](docs/agents/code-style.md#enforcement).
 
 `pnpm test` builds the workspace and runs real CLI/HTTP/browser integration tests with temporary durable state, followed by a fresh-install build-cache regression. `pnpm test:build-cache` runs that regression alone; it checks the public Owner journey on cold builds and restored builds. Workspace linking and cache requirements are defined in the [architecture guide](docs/agents/architecture.md#organize-by-responsibility). `pnpm test:installation --grep 'a restart'` runs a targeted test against an existing build.
 

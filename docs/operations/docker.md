@@ -1,50 +1,171 @@
-# Run a durable Docker installation
+# Run Patchbay with PostgreSQL
 
-The Debian Bookworm/glibc image contains Node 24.21.0 and the complete versioned Patchbay release. It runs the same foreground `patchbay serve` used locally, as UID/GID 1000 (`node`). Supported image targets are `linux/arm64` and `linux/amd64`. Build separately on each target or use Buildx with working emulation; native SQLite is installed inside the target stage. The pinned better-sqlite3 13.0.3 selects its bundled glibc/architecture Node-API addon; build tools remain available for its supported source fallback. Local tags below do not imply a published registry image.
+Use the same Patchbay image with the bundled database on a home machine or VPS, or with a separately managed PostgreSQL service. The image runs `patchbay serve` as UID/GID 1000 and ships the dashboard, CLI and both sets of migrations. Build for the target Linux architecture. The release supports `linux/arm64` and `linux/amd64`.
 
-From this repository, with Docker Engine, Buildx and Compose available:
+For Patchbay's hosted environments, see the [Railway infrastructure and deployment guide](../../.railway/README.md).
+
+## Build and configure Compose
 
 ```sh
 docker buildx build --platform linux/arm64 --load --tag patchbay:0.1.0 .
-# For an amd64 host, select --platform linux/amd64 instead.
-docker compose config
-docker compose up --detach --wait
+# Select linux/amd64 for an amd64 host.
 ```
 
-The advertised origin defaults to `http://localhost:7331`; set `PATCHBAY_ORIGIN` for the stable consumer OAuth address when needed. Owner access follows the visited hostname and needs no host allowlist. The default published listener is `127.0.0.1:7331`; `PATCHBAY_PUBLISH_HOST` and `PATCHBAY_PUBLISH_PORT` change the host listener. `PATCHBAY_IMAGE` selects an already built versioned tag. Compose build uses the local Dockerfile; `docker compose up --no-build` avoids rebuilding a selected image. Compose runs one application with one named `installation` volume and a readiness check at `/health/ready`.
-
-The HTTP example supports installation status and Owner management. MCP consumer enrollment requires an HTTPS advertised origin, including local Docker use, as specified by the [consumer OAuth contract](../design/consumer-oauth-contract.md). Configure your own trusted HTTPS reverse proxy and canonical HTTPS origin. Preserve the external Host and Origin, overwrite `X-Forwarded-Proto: https`, forward cookies and authorization headers, and keep the backend private. The [Owner origin rules](../design/owner-access-contract.md#origin-proxy-and-browser-request-boundaries) define request validation. For a proxy in the same Compose network, route to `patchbay:7331`; for a host proxy, use the published loopback port. Public ingress, certificates, DNS and tailnet access belong to the operator. Do not scale the service or attach the same state to another active replica.
-
-Create the Owner while the service is stopped. The password travels through stdin, with terminal echo disabled by the interactive command:
+Compose uses the selected versioned tag from `PATCHBAY_IMAGE` (default `patchbay:0.1.0`). Create a private `.env` in the Compose directory. Generate the bundled database password and a separate application secret once for a fresh installation. Compose uses that value both for database initialization and in the database URL.
 
 ```sh
-docker compose stop patchbay
-docker compose run --rm --no-deps patchbay owner setup --data-dir /var/lib/patchbay
+(umask 077
+ set -C
+ { printf 'PATCHBAY_POSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 32)"
+   printf 'AUTH_SECRET=%s\n' "$(openssl rand -hex 32)"
+ } > .env)
+```
+
+Set the two advertised HTTPS origins in that file. Use the actual hostnames and ports of your reverse proxy, without a path or trailing slash.
+
+```dotenv
+PATCHBAY_ORIGIN=https://app.example.com
+PATCHBAY_MCP_ORIGIN=https://mcp.example.com
+```
+
+Choose a stable Compose project name. The two host listeners publish on `127.0.0.1` only. The defaults are port 7331 for the dashboard and 4000 for human MCP, overridable with `PATCHBAY_PUBLISH_PORT` and `PATCHBAY_MCP_PUBLISH_PORT`. The image listens on ports 7331 and 4000 inside the container. PostgreSQL listens on the private storage network and publishes no host port. Compose waits for PostgreSQL's TCP listener and probes `/health/ready` on the internal dashboard socket with the canonical advertised Host.
+
+Use your HTTPS proxy to forward the dashboard origin to `http://127.0.0.1:7331` and the MCP origin to `http://127.0.0.1:4000`, substituting your chosen host ports. Preserve the original `Host` including a non-default port, `Origin`, cookies and authorization headers. Set `X-Forwarded-Proto: https` and keep MCP event streams unbuffered. The dashboard origin serves the browser sign-in, consent and OAuth issuer. Clients use `https://mcp.example.com/mcp` and discover the dashboard issuer from protected resource metadata.
+
+```sh
+docker compose config --quiet
 docker compose up --detach --no-build --wait
 ```
 
-Open the chosen installation address at `/login`. The stopped command supports `--identifier owner@example.test --password-stdin` for an operator-controlled stdin source. Never put passwords, provider secrets or Management Credentials in arguments, Docker build arguments, Compose environment files or logs. Browser bootstrap and recovery use the same stopped CLI and mounted volume; use `owner bootstrap --data-dir /var/lib/patchbay --output /var/lib/patchbay/setup-code` to write a new private file, then retrieve it through a private operator channel before browser setup. Startup never restores a backup, resets authority or creates an Owner automatically.
+Keep the configuration file and Docker access private. Runtime environment values are accessible to Docker administrators. The bundled database password applies when the database volume is empty. To rotate it on an existing cluster, change the database role password while Patchbay is stopped, update the private configuration, and recreate Patchbay.
 
-The volume retains the entire mode-0700 `/var/lib/patchbay` directory: SQLite, matching installation key, authenticated publication state and lock/sidecar files. Application-created state files are mode 0600. Docker's initial empty named-volume propagation supplies the correct private ownership from the image. Retain the complete volume and use the [encrypted backup and restore procedure](../../README.md#encrypted-installation-export); copying only SQLite loses credential recovery. Separate CLI profiles are stored on the client, outside the installation volume.
+## Claim the installation
+
+A fresh server can become ready and show `/setup` before GitHub is configured. Create a GitHub OAuth App with the callback `<dashboard origin>/api/auth/callback/github`. Set `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` in the private `.env`. Stop only Patchbay while issuing the setup proof. PostgreSQL must stay up.
+
+```sh
+docker compose stop patchbay
+docker compose run --no-deps --name patchbay-setup-proof patchbay operator setup \
+  --data-dir /var/lib/patchbay --output /var/lib/patchbay/setup-code
+proof_dir=$(mktemp -d)
+docker cp patchbay-setup-proof:/var/lib/patchbay/setup-code "$proof_dir/setup-code"
+docker rm patchbay-setup-proof
+docker compose up --detach --no-build --wait
+```
+
+Open `/setup` on the dashboard origin, enter the proof from the private file, sign in with GitHub and confirm the Installation Operator. Remove both private copies of the proof after use. While Patchbay runs, ordinary browser sign-in is at `/login`.
+
+## Optional Tailscale Serve for a home machine
+
+On the machine publishing the loopback ports, enable [HTTPS for Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve) and allow the intended devices in your tailnet policy. Check existing listeners first with `tailscale serve status`. Use two free HTTPS ports and keep existing mappings. For example, with ports 443 and 8443 free, the operator can configure:
+
+```sh
+tailscale serve --bg --https=443 http://127.0.0.1:7331
+tailscale serve --bg --https=8443 http://127.0.0.1:4000
+tailscale serve status
+```
+
+Copy the exact origins reported by Serve, omitting the default HTTPS port for the dashboard. For a node named `home.example.ts.net`, the dashboard origin is `https://home.example.ts.net`, its GitHub callback is `https://home.example.ts.net/api/auth/callback/github`, and the canonical human MCP resource is `https://home.example.ts.net:8443/mcp`. Set both origins in Compose before issuing the setup proof or enrolling a client. Use a client callback host that meets the [human client callback rules](../design/collaborative-pilot-contract.md#human-mcp-client-callbacks). Access is through Serve and the tailnet policy. See the [Serve CLI reference](https://tailscale.com/docs/reference/tailscale-cli/serve) for configuration and removal. Real second-device sign-in and client verification are tracked in [#89](https://github.com/christianalares/patchbay/issues/89).
+
+## Retain the database and application secret
+
+Retain the PostgreSQL 18 `database` volume and keep a private copy of `AUTH_SECRET`. Every process serving that database must use the same secret. When upgrading an existing deployment, use its [original key](../adr/0035-share-postgres-configuration-across-app-processes.md). The Compose `installation` volume provides a private place for CLI output, exports and recovery files.
 
 ```sh
 docker compose restart patchbay
 docker compose up --detach --no-build --force-recreate --wait
 ```
 
-Both commands reuse the volume and preserve installation/Connection IDs and valid credentials. `docker compose down` removes containers/network while retaining the volume. **`docker compose down --volumes` destroys installation state.** Before upgrades, export a complete encrypted backup; select the intended versioned image and replace the container with the same volume. Migrations are forward only. Reverting an image is not a supported database downgrade.
+Both commands retain the matched volumes. `docker compose down` retains the volumes. **`docker compose down --volumes` removes both volumes and destroys the installation.** Use the same project and volumes on every restart. Upgrade the application with a stopped encrypted export and the intended new image. PostgreSQL major-version upgrades require their own database upgrade procedure. Patchbay migrations run forward on startup.
 
-The image initializes no host paths and changes no existing mount permissions. A bind mount or a platform supplying an empty root-owned volume must be prepared explicitly: the selected directory must be owned by UID/GID 1000, mode 0700, on local durable storage supporting SQLite locks. Files must be private and owned by that account. Do not fix failures using `0777`, a privileged container or a root application process. Choose only the intended new installation directory; never recursively change unrelated host data. Symlinks/insecure existing state fail with safe repair guidance. Cloud volume provisioning is a separate deployment check.
+## Back up and restore
 
-Image defaults can be overridden with the existing `PATCHBAY_HOST`, `PATCHBAY_PORT`, `PATCHBAY_DATA_DIR` and `PATCHBAY_ORIGIN`, or foreground flags. If changing the internal port, update the mapping/readiness URL together. Keep the full release tree together; the launcher resolves its server, dashboard and migrations from its installed location. The exec entry point forwards SIGTERM to the normal CLI/server lifecycle; Compose allows ten seconds around the server's five-second request drain.
-
-To run the opt-in public Docker smoke journey after building a selected target, use a prepared checkout with the pinned Node/pnpm dependencies and Playwright Chromium installed. Run `pnpm build` on that host first so its CLI and shared helpers are available:
+Use the [PostgreSQL recovery contract](../design/backup-restore-contract.md#postgresql-backup-and-recovery) for stopped export, restore, and the authority and review steps that follow. Stop Patchbay and leave PostgreSQL running. Export with the matching database and data directory. Choose the backup passphrase at the CLI prompt or supply it through the documented private file or stdin input.
 
 ```sh
-PATCHBAY_DOCKER_IMAGE=patchbay:0.1.0 PATCHBAY_DOCKER_PLATFORM=linux/arm64 \
-  pnpm --filter @patchbay/cli exec playwright test tests/docker.spec.ts
+docker compose stop patchbay
+docker compose run --rm --no-deps patchbay backup export \
+  --data-dir /var/lib/patchbay --output /var/lib/patchbay/installation.pby
 ```
 
-Run it for each target with an explicit image tag/platform. It creates and removes only uniquely named test containers, networks and volumes. The ordinary host suite skips this environment-specific journey when no image/platform is selected. The [T25 delivery record](../design/t25-delivery.md) records actual image IDs, platforms, execution conditions and persistence evidence; real providers/clients and cloud hosting retain their own acceptance checks.
+Copy the encrypted archive to separately retained private storage before restarting or replacing volumes. For a recovery rehearsal, keep the source stopped and retain both original volumes. Create an empty target database and a fresh application volume. For example, create the empty database in the bundled PostgreSQL service:
 
-The repository also includes a source/image-bound receipt driver: `node scripts/verify-docker-image.mjs IMAGE linux/amd64 NEW_EVIDENCE_DIR` (or `linux/arm64`). It records the loaded image, native Node/SQLite/glibc execution and exact public Compose case, with source hashes before/after. The pinned GitHub workflow runs native Ubuntu x64 only for its named verification branch or manual dispatch after it is available on the default branch. It uploads private, seven-day image/log artifacts and publishes no registry image.
+```sh
+docker compose exec -T postgres createdb --username patchbay patchbay_recovered
+```
+
+Use a local recovery override to select the new matched pair. The restore directory inside the fresh volume must be absent, so the CLI can publish it under the private parent.
+
+```yaml
+services:
+  patchbay:
+    environment:
+      DATABASE_URL: postgresql://patchbay:${PATCHBAY_POSTGRES_PASSWORD}@postgres:5432/patchbay_recovered
+      PATCHBAY_DATA_DIR: /var/lib/patchbay/restored
+    volumes:
+      - restoration:/var/lib/patchbay
+volumes:
+  restoration:
+```
+
+Set `SOURCE_VOLUME` to the name of the original `installation` volume. With the source archive still in that volume, mount it read-only for the restore command:
+
+```sh
+docker compose -f compose.yaml -f recovery.yaml run --rm --no-deps \
+  --volume "$SOURCE_VOLUME:/archive:ro" patchbay backup restore \
+  --input /archive/installation.pby --data-dir /var/lib/patchbay/restored \
+  --origin "$DASHBOARD_ORIGIN"
+```
+
+Set `DASHBOARD_ORIGIN` in your shell to the advertised dashboard origin before running this command. Use the recovery override and the restored path for stopped `operator setup` and `backup review-workspace`. Start the restored installation with the same override. Claim it with the new proof, acknowledge each Shared Workspace's archived policy, confirm and test each restored Connection, and register and authorize fresh clients. Keep the source pair stopped while validating the restored pair. Keep the override in every command that selects the restored installation.
+
+## Use the image with external PostgreSQL
+
+Run one image instance with a direct or session-affine connection to a dedicated, pre-created database. The database role must own or have the privileges needed to create and migrate the application's schemas and tables. Keep the database private and allow the application to reach it over the provider's private network and certificate-verified TLS configuration. Use a [node-postgres connection URL](https://node-postgres.com/features/ssl#usage-with-connectionstring) with URI-escaped credentials and the correct provider CA where needed. Use `sslmode=verify-full` for managed TLS connections. Patchbay holds a session advisory lock, so transaction pooling is incompatible.
+
+Supply these application settings through your platform's private configuration:
+
+| Setting | Value |
+| --- | --- |
+| `DATABASE_URL` | The dedicated PostgreSQL connection URL |
+| `AUTH_SECRET` | Stable application secret shared by processes using this database |
+| `PATCHBAY_ORIGIN` | `https://app.patchbay.dev` or your dashboard origin |
+| `PATCHBAY_MCP_ORIGIN` | `https://mcp.patchbay.dev` or your MCP origin |
+| `PATCHBAY_PORT`, `PATCHBAY_MCP_PORT` | Internal dashboard and MCP ports, for example 7331 and 4000 |
+| `PATCHBAY_DATA_DIR` | Optional directory for file-backed installations, by default `/var/lib/patchbay` |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | The GitHub OAuth App for the dashboard origin |
+
+Use the same proxy rules as Compose. Mount a private volume when retaining CLI output or using a file-backed installation. Configure the supervisor's readiness probe to connect to the internal dashboard port and send the advertised dashboard Host. When using the environment settings above, the image includes `node /opt/patchbay/healthcheck.mjs` for that probe. If supplying listener or origin CLI flags, configure the probe for the same effective values. With a local container supervisor, select the same release tag and pass the settings via a private env file:
+
+```sh
+docker volume create patchbay-installation
+docker run --detach --name patchbay --restart unless-stopped \
+  --env-file /path/to/private/patchbay.env \
+  --volume patchbay-installation:/var/lib/patchbay \
+  --publish 127.0.0.1:7331:7331 --publish 127.0.0.1:4000:4000 \
+  --security-opt no-new-privileges:true --cap-drop ALL patchbay:0.1.0
+```
+
+Use the same image, database network/configuration and volume for stopped one-shot CLI commands. For example, stop the service and run a disposable container with the same `--env-file` and `--volume` options and append `operator setup --data-dir /var/lib/patchbay --output /var/lib/patchbay/setup-code` after the image tag. Restore uses a separate empty database and a fresh private directory as in Compose. Use the platform's network settings for both the service and stopped CLI containers.
+
+## SQLite compatibility
+
+The image still runs existing SQLite installations without a database URL. Keep the entire original directory on its existing volume and use the [Owner and backup commands](../../README.md#encrypted-installation-export). To stay on SQLite with an existing Compose project, use its original Compose file and project name with the new image tag. If you need the original file, retrieve the SQLite Compose configuration from the integration baseline:
+
+```sh
+git show 5978f1df228d091d5180d42490790ad7220a5b1f:compose.yaml > /path/to/private/sqlite-compose.yaml
+docker compose --project-name EXISTING_PROJECT --env-file /path/to/private/sqlite.env \
+  -f /path/to/private/sqlite-compose.yaml up --detach --no-build --wait
+```
+
+Keep the original origin and listener settings in `sqlite.env` and set `PATCHBAY_IMAGE` to the new loaded image. To move the installation to PostgreSQL, follow the [SQLite-to-PostgreSQL cutover guide](../design/sqlite-postgres-cutover.md).
+
+## Verify a built image locally
+
+With the pinned workspace dependencies and Playwright Chromium installed, run `pnpm build` for the host test harness, then verify the loaded image:
+
+```sh
+node scripts/verify-docker-image.mjs patchbay:0.1.0 linux/arm64 /tmp/new-patchbay-evidence
+```
+
+The driver records source hashes, image identity, native Linux Node and SQLite execution, and the public tests for Compose restart/replacement and stopped recovery, the same image on an independently managed disposable PostgreSQL service, and SQLite compatibility. Set `PATCHBAY_DOCKER_SQLITE_BASE_IMAGE` to a loaded earlier SQLite image of the selected platform to seed the SQLite journey before upgrading it to the release under verification. Select `linux/amd64` for the native x64 image. The repository's pinned Docker workflow also runs the journeys on a native Ubuntu x64 runner when dispatched, without publishing a container image.

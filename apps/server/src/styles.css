@@ -39,7 +39,7 @@
   --sidebar-foreground: oklch(0.145 0 0);
   --sidebar-primary: oklch(0.609 0.126 221.723);
   --sidebar-primary-foreground: oklch(0.984 0.019 200.873);
-  --sidebar-accent: oklch(0.97 0 0);
+  --sidebar-accent: oklch(0.91 0.006 285);
   --sidebar-accent-foreground: oklch(0.205 0 0);
   --sidebar-border: var(--border);
   --sidebar-ring: oklch(0.708 0 0);
@@ -96,12 +96,22 @@
   * {
     @apply border-border outline-ring/50;
   }
+
   body {
     @apply antialiased bg-background text-foreground;
     font-family: var(--font-sans);
   }
+
   html {
     @apply font-sans;
+  }
+
+  :is(button, label, [data-slot="select-trigger"], [data-slot="select-item"]):not(
+    :disabled,
+    [aria-disabled="true"],
+    [data-disabled]
+  ) {
+    @apply cursor-pointer;
   }
 }
 

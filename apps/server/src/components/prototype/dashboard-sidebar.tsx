@@ -1,49 +1,42 @@
-import { Icon, type IconName } from "../icon";
-import { ThemeSwitcher } from "../theme-switcher";
-import type { DashboardSearch } from "./dashboard-data";
-import { DraftLink } from "./dashboard-elements";
+import { Icon, type IconName } from '../icon'
+import { ThemeSwitcher } from '../theme-switcher'
+import type { DashboardSearch } from './dashboard-data'
+import { DraftLink } from './dashboard-elements'
 
 const navigation: {
-  view: DashboardSearch["view"];
-  label: string;
-  icon: IconName;
-  count?: number;
+  view: DashboardSearch['view']
+  label: string
+  icon: IconName
+  count?: number
 }[] = [
-  { view: "connections", label: "Connections", icon: "plug", count: 3 },
-  { view: "groups", label: "Access groups", icon: "users", count: 3 },
-  { view: "clients", label: "Clients", icon: "terminal", count: 5 },
-  { view: "activity", label: "Activity", icon: "activity" },
-];
+  { view: 'connections', label: 'Connections', icon: 'plug', count: 3 },
+  { view: 'groups', label: 'Access groups', icon: 'users', count: 3 },
+  { view: 'clients', label: 'Clients', icon: 'terminal', count: 5 },
+  { view: 'activity', label: 'Activity', icon: 'activity' },
+]
 
 export function DashboardSidebar({
   search,
   mobileOpen,
 }: {
-  search: DashboardSearch;
-  mobileOpen: boolean;
+  search: DashboardSearch
+  mobileOpen: boolean
 }) {
-  const currentView = ["enrollment", "policy"].includes(search.view)
-    ? "groups"
-    : search.view;
+  const currentView = ['enrollment', 'policy'].includes(search.view) ? 'groups' : search.view
+
   return (
-    <aside
-      id="draft-navigation"
-      className="prototype-sidebar"
-      data-mobile-open={mobileOpen}
-    >
+    <aside id="draft-navigation" className="prototype-sidebar" data-mobile-open={mobileOpen}>
       <div className="flex items-center gap-2.5 px-2 pb-9 pt-1">
         <span className="prototype-brand">
           <Icon name="cable" className="size-4" />
         </span>
         <DraftLink
-          search={{ ...search, view: "activity" }}
+          search={{ ...search, view: 'activity' }}
           className="text-[15px] font-semibold tracking-tight"
         >
           Patchbay
         </DraftLink>
-        <span className="ml-auto font-mono text-[11px] text-muted-foreground">
-          v0.9
-        </span>
+        <span className="ml-auto font-mono text-[11px] text-muted-foreground">v0.9</span>
       </div>
       <nav aria-label="Draft navigation">
         <p className="prototype-nav-heading">Workspace</p>
@@ -54,24 +47,22 @@ export function DashboardSidebar({
                 key={item.view}
                 search={{ ...search, view: item.view }}
                 className="prototype-nav-link"
-                aria-current={item.view === currentView ? "page" : undefined}
+                aria-current={item.view === currentView ? 'page' : undefined}
               >
                 <Icon name={item.icon} className="size-3.5" />
                 <span>{item.label}</span>
                 {item.count !== undefined && (
-                  <span className="ml-auto text-[11px] text-muted-foreground">
-                    {item.count}
-                  </span>
+                  <span className="ml-auto text-[11px] text-muted-foreground">{item.count}</span>
                 )}
               </DraftLink>
-            );
+            )
           })}
         </div>
         <p className="prototype-nav-heading mt-5">System</p>
         <DraftLink
-          search={{ ...search, view: "settings" }}
+          search={{ ...search, view: 'settings' }}
           className="prototype-nav-link"
-          aria-current={currentView === "settings" ? "page" : undefined}
+          aria-current={currentView === 'settings' ? 'page' : undefined}
         >
           <Icon name="settings" className="size-3.5" />
           Settings
@@ -97,5 +88,5 @@ export function DashboardSidebar({
         </div>
       </div>
     </aside>
-  );
+  )
 }

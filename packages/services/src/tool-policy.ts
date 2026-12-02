@@ -1,79 +1,94 @@
-import { and, eq } from "drizzle-orm";
-import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
-import type { accessGroupGrant, connectionTool } from "./schema.js";
-import { toolPolicy } from "./schema.js";
+import type { accessModeSchema } from '@patchbay/contracts'
+import { and, eq } from 'drizzle-orm'
+import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
+import type { connectionTool } from './schema.js'
+import { toolPolicy } from './schema.js'
 
-export function savedToolPolicy(
-  db: BetterSQLite3Database,
-  groupId: string,
-  toolId: string,
-) {
+type ToolSelection = Pick<
+  typeof toolPolicy.$inferSelect,
+  'selectedFingerprint' | 'selectedRevision'
+>
+type ToolRules = ToolSelection & { blocked?: boolean }
+
+export function savedToolPolicy(db: BetterSQLite3Database, groupId: string, toolId: string) {
   return db
     .select()
     .from(toolPolicy)
     .where(and(eq(toolPolicy.groupId, groupId), eq(toolPolicy.toolId, toolId)))
-    .get();
+    .get()
 }
 
 export function effectiveClassification(
-  tool: typeof connectionTool.$inferSelect,
+  tool: Pick<
+    typeof connectionTool.$inferSelect,
+    | 'available'
+    | 'fingerprint'
+    | 'observationRevision'
+    | 'ownerClassification'
+    | 'classificationFingerprint'
+    | 'classificationObservationRevision'
+  >,
+  reviewer: 'owner' | 'workspace-review' = 'owner',
 ) {
   const current =
     tool.available &&
     tool.classificationFingerprint === tool.fingerprint &&
-    tool.classificationObservationRevision === tool.observationRevision;
+    tool.classificationObservationRevision === tool.observationRevision
+
   return {
-    value: current ? tool.ownerClassification : "unknown",
-    provenance: current ? "owner" : "unreviewed",
+    value: current ? tool.ownerClassification : 'unknown',
+    provenance: current ? reviewer : 'unreviewed',
     saved: tool.classificationFingerprint
       ? {
           value: tool.ownerClassification,
-          state: current ? "current" : "invalidated",
+          state: current ? 'current' : 'invalidated',
           fingerprint: tool.classificationFingerprint,
         }
       : null,
-  } as const;
+  } as const
 }
 
 export function hasCurrentSelection(
   tool: typeof connectionTool.$inferSelect,
-  policy: ReturnType<typeof savedToolPolicy>,
+  policy?: ToolSelection,
 ) {
   return !!(
     tool.available &&
     tool.definition &&
     policy?.selectedFingerprint === tool.fingerprint &&
     policy?.selectedRevision === tool.observationRevision
-  );
+  )
 }
 
 export function effectiveToolPolicy(
-  mode: typeof accessGroupGrant.$inferSelect.mode,
+  mode: typeof accessModeSchema._output,
   tool: typeof connectionTool.$inferSelect,
-  policy: ReturnType<typeof savedToolPolicy>,
+  policy?: ToolRules,
 ) {
   if (!tool.available || !tool.definition) {
-    return { allowed: false, reason: "unavailable" };
+    return { allowed: false, reason: 'unavailable' }
   }
+
   if (policy?.blocked) {
-    return { allowed: false, reason: "blocked" };
+    return { allowed: false, reason: 'blocked' }
   }
-  if (mode === "all") {
-    return { allowed: true, reason: "all-tools" };
+
+  if (mode === 'all') {
+    return { allowed: true, reason: 'all-tools' }
   }
-  if (mode === "selected" && hasCurrentSelection(tool, policy)) {
-    return { allowed: true, reason: "selected" };
+
+  if (mode === 'selected' && hasCurrentSelection(tool, policy)) {
+    return { allowed: true, reason: 'selected' }
   }
-  if (
-    mode === "read-only" &&
-    effectiveClassification(tool).value === "read-only"
-  ) {
-    return { allowed: true, reason: "owner-read-only" };
+
+  if (mode === 'read-only' && effectiveClassification(tool).value === 'read-only') {
+    return { allowed: true, reason: 'owner-read-only' }
   }
+
   return {
     allowed: false,
-    reason: mode === "selected" ? "not-selected" : "not-read-only",
-  };
+    reason: mode === 'selected' ? 'not-selected' : 'not-read-only',
+  }
 }
 
 export function observedTool(tool: typeof connectionTool.$inferSelect) {
@@ -88,5 +103,5 @@ export function observedTool(tool: typeof connectionTool.$inferSelect) {
     classificationRevision: tool.classificationRevision,
     classification: effectiveClassification(tool),
     definitionJson: tool.definition,
-  };
+  }
 }

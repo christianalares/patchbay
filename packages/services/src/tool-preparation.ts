@@ -1,7 +1,7 @@
-import { Worker } from "node:worker_threads";
-import type { ConnectionSettings } from "@patchbay/contracts";
-import { OperationError, tryCatch } from "@patchbay/utils";
-import { z } from "zod";
+import { Worker } from 'node:worker_threads'
+import type { ConnectionSettings } from '@patchbay/contracts'
+import { OperationError, tryCatch } from '@patchbay/utils'
+import { z } from 'zod'
 
 const preparedToolsSchema = z.array(
   z.object({
@@ -12,150 +12,150 @@ const preparedToolsSchema = z.array(
     valid: z.boolean().optional(),
     definition: z.record(z.string(), z.unknown()).optional(),
   }),
-);
+)
 
 type Validation = {
-  value: unknown;
-  output: boolean;
-  adapter: "remote-mcp" | "openapi";
-};
+  value: unknown
+  output: boolean
+  adapter: 'remote-mcp' | 'openapi'
+}
 type PreparationWork = {
-  toolAdapter?: "slack-browser" | undefined;
-  tools?: unknown[];
-  targetRevision: number;
-  credentialHeader?: string | null;
-  validation?: Validation | undefined;
-  document?: string;
+  toolAdapter?: 'slack-browser' | undefined
+  tools?: unknown[]
+  targetRevision: number
+  credentialHeader?: string | null
+  validation?: Validation | undefined
+  document?: string
   openapi?: {
-    endpoint: string;
-    securityScheme: string;
-    securitySelections: Record<string, string>;
-    credentialType: string;
-    credentialHeader: string | null;
+    endpoint: string
+    securityScheme: string
+    securitySelections: Record<string, string>
+    credentialType: string
+    credentialHeader: string | null
     oauth?:
       | {
-          issuer: string;
-          authorizationEndpoint: string;
-          tokenEndpoint: string;
-          scopes: string[];
+          issuer: string
+          authorizationEndpoint: string
+          tokenEndpoint: string
+          scopes: string[]
         }
-      | undefined;
-  };
-};
-let active = 0;
+      | undefined
+  }
+}
+let active = 0
 export function prepareTools(
   tools: unknown[],
   targetRevision: number,
   signal: AbortSignal,
   credentialHeader: string | null,
   validation?: Validation,
-  toolAdapter?: "slack-browser",
+  toolAdapter?: 'slack-browser',
 ) {
   return runPreparation(
     { tools, targetRevision, credentialHeader, validation, toolAdapter },
     signal,
-  );
+  )
 }
 
 function runPreparation(work: PreparationWork, signal: AbortSignal) {
   return runBoundedPreparation(work, signal).then((value) => {
-    if (
-      typeof value === "object" &&
-      value !== null &&
-      "openapiError" in value
-    ) {
+    if (typeof value === 'object' && value !== null && 'openapiError' in value) {
       throw new OperationError(
-        "OPENAPI_INVALID",
-        "Description rejected: use unambiguous strict JSON OpenAPI 3.0/3.1 with the supported paths, security and schema profile.",
-      );
+        'OPENAPI_INVALID',
+        'Description rejected: use unambiguous strict JSON OpenAPI 3.0/3.1 with the supported paths, security and schema profile.',
+      )
     }
-    const parsed = preparedToolsSchema.safeParse(value);
+
+    const parsed = preparedToolsSchema.safeParse(value)
+
     if (!parsed.success) {
-      throw invalid();
+      throw invalid()
     }
-    return parsed.data;
-  });
+
+    return parsed.data
+  })
 }
 
 export function runBoundedPreparation(
   work: PreparationWork | { catalog: unknown },
   signal: AbortSignal,
 ) {
-  const validation = "validation" in work ? work.validation : undefined;
+  const validation = 'validation' in work ? work.validation : undefined
   if (validation) {
-    assertValueDepth(validation.value, validation.output);
+    assertValueDepth(validation.value, validation.output)
   }
+
   if (active >= 2) {
-    throw new OperationError(
-      "SERVER_BUSY",
-      "Tool preparation is busy. Retry shortly.",
-    );
+    throw new OperationError('SERVER_BUSY', 'Tool preparation is busy. Retry shortly.')
   }
-  signal.throwIfAborted();
-  active += 1;
-  const worker = new Worker(
-    new URL("./tool-preparation-worker.js", import.meta.url),
-    {
-      workerData: work,
-      resourceLimits: {
-        maxOldGenerationSizeMb: 64,
-      },
-      execArgv: [],
+
+  signal.throwIfAborted()
+  active += 1
+  const worker = new Worker(new URL('./tool-preparation-worker.js', import.meta.url), {
+    workerData: work,
+    resourceLimits: {
+      maxOldGenerationSizeMb: 64,
     },
-  );
+    execArgv: [],
+  })
+
   return new Promise<unknown>((resolve, reject) => {
-    let settled = false;
+    let settled = false
     const finish = (error?: Error, value?: unknown) => {
       if (settled) {
-        return;
+        return
       }
-      settled = true;
-      clearTimeout(timer);
-      signal.removeEventListener("abort", abort);
+
+      settled = true
+      clearTimeout(timer)
+      signal.removeEventListener('abort', abort)
       const complete = async () => {
-        const [terminationError] = await tryCatch(() => worker.terminate());
-        active -= 1;
+        const [terminationError] = await tryCatch(() => worker.terminate())
+        active -= 1
+
         if (error || terminationError) {
-          reject(error ?? invalid());
-          return;
+          reject(error ?? invalid())
+
+          return
         }
-        resolve(value);
-      };
-      void complete();
-    };
+
+        resolve(value)
+      }
+      void complete()
+    }
     const abort = () => {
       return finish(
         new OperationError(
-          "CALL_TIMEOUT",
-          "Discovery timed out. Check the endpoint and retry explicitly.",
+          'CALL_TIMEOUT',
+          'Discovery timed out. Check the endpoint and retry explicitly.',
         ),
-      );
-    };
+      )
+    }
     const timer = setTimeout(() => {
-      return finish(invalid());
-    }, 1_000);
-    signal.addEventListener("abort", abort, {
+      return finish(invalid())
+    }, 1_000)
+    signal.addEventListener('abort', abort, {
       once: true,
-    });
-    worker.once("message", (value) => {
-      return finish(undefined, value);
-    });
-    worker.once("error", () => {
-      return finish(invalid());
-    });
-    worker.once("exit", () => {
+    })
+    worker.once('message', (value) => {
+      return finish(undefined, value)
+    })
+    worker.once('error', () => {
+      return finish(invalid())
+    })
+    worker.once('exit', () => {
       if (!settled) {
-        finish(invalid());
+        finish(invalid())
       }
-    });
-  });
+    })
+  })
 }
 
 function invalid() {
   return new OperationError(
-    "UPSTREAM_INVALID_RESULT",
-    "Tool definitions could not be prepared within the supported schema and work bounds.",
-  );
+    'UPSTREAM_INVALID_RESULT',
+    'Tool definitions could not be prepared within the supported schema and work bounds.',
+  )
 }
 
 export async function validateToolValue(
@@ -163,45 +163,50 @@ export async function validateToolValue(
   value: unknown,
   output: boolean,
   signal: AbortSignal,
-  adapter: "remote-mcp" | "openapi" = "remote-mcp",
+  adapter: 'remote-mcp' | 'openapi' = 'remote-mcp',
 ) {
   const results = await prepareTools([definition], 0, signal, null, {
     value,
     output,
     adapter,
-  });
+  })
+
   if (!results[0]?.available || results[0].valid !== true) {
     throw new OperationError(
-      output ? "UPSTREAM_INVALID_RESULT" : "INPUT_INVALID",
+      output ? 'UPSTREAM_INVALID_RESULT' : 'INPUT_INVALID',
       output
-        ? "The upstream result does not match the declared output schema."
-        : "Tool arguments do not match the current input schema.",
-    );
+        ? 'The upstream result does not match the declared output schema.'
+        : 'Tool arguments do not match the current input schema.',
+    )
   }
 }
 
 function assertValueDepth(value: unknown, output: boolean) {
-  const pending = [{ value, depth: 0 }];
+  const pending = [{ value, depth: 0 }]
   while (pending.length > 0) {
-    const item = pending.pop();
+    const item = pending.pop()
+
     if (!item) {
-      break;
+      break
     }
-    if (typeof item.value === "number" && !Number.isFinite(item.value)) {
+
+    if (typeof item.value === 'number' && !Number.isFinite(item.value)) {
       throw new OperationError(
-        output ? "UPSTREAM_INVALID_RESULT" : "INPUT_INVALID",
-        "Tool data must contain finite JSON numbers.",
-      );
+        output ? 'UPSTREAM_INVALID_RESULT' : 'INPUT_INVALID',
+        'Tool data must contain finite JSON numbers.',
+      )
     }
+
     if (item.depth > 32) {
       throw new OperationError(
-        output ? "UPSTREAM_INVALID_RESULT" : "INPUT_INVALID",
-        "Tool data exceeds the supported nesting depth.",
-      );
+        output ? 'UPSTREAM_INVALID_RESULT' : 'INPUT_INVALID',
+        'Tool data exceeds the supported nesting depth.',
+      )
     }
-    if (typeof item.value === "object" && item.value !== null) {
+
+    if (typeof item.value === 'object' && item.value !== null) {
       for (const child of Object.values(item.value)) {
-        pending.push({ value: child, depth: item.depth + 1 });
+        pending.push({ value: child, depth: item.depth + 1 })
       }
     }
   }
@@ -212,7 +217,7 @@ export function prepareOpenapi(
   settings: ConnectionSettings,
   targetRevision: number,
   signal: AbortSignal,
-  oauth?: NonNullable<PreparationWork["openapi"]>["oauth"],
+  oauth?: NonNullable<PreparationWork['openapi']>['oauth'],
 ) {
   return runPreparation(
     {
@@ -225,11 +230,9 @@ export function prepareOpenapi(
         credentialType: settings.credential.type,
         oauth,
         credentialHeader:
-          settings.credential.type === "header"
-            ? settings.credential.headerName
-            : null,
+          settings.credential.type === 'header' ? settings.credential.headerName : null,
       },
     },
     signal,
-  );
+  )
 }

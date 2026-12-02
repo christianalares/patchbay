@@ -1,0 +1,197 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useNavigate } from '@tanstack/react-router'
+import { useState } from 'react'
+import { mutationOptions } from '../../mutations'
+import { queryOptions } from '../../queries'
+import { Button } from '../ui/button'
+import { Field, FieldGroup, FieldLabel } from '../ui/field'
+import { Input } from '../ui/input'
+import { useConnectionRoutes, useConnectionWorkspace } from './connection-workspace'
+import { ProviderPermissions } from './provider-permissions'
+
+export function WorkspaceBundledOAuthManager({ id, attemptId }: { id: string; attemptId: string }) {
+  const scope = useConnectionWorkspace()
+  const client = useQueryClient()
+  const navigate = useNavigate()
+  const routes = useConnectionRoutes()
+  const status = useQuery(queryOptions.upstreamOAuth.bundledStatus(id, scope))
+  const preview = useQuery(queryOptions.upstreamOAuth.preview(id, attemptId, scope))
+  const start = useMutation(mutationOptions.upstreamOAuth.startBundled(scope))
+  const confirm = useMutation(mutationOptions.upstreamOAuth.confirm(scope))
+  const cancel = useMutation(mutationOptions.upstreamOAuth.cancel(scope))
+  const disconnect = useMutation(mutationOptions.upstreamOAuth.disconnect(scope))
+  const [clientId, setClientId] = useState('')
+  const [clientSecret, setClientSecret] = useState('')
+  const [changeApp, setChangeApp] = useState(false)
+  const pending = start.isPending || confirm.isPending || cancel.isPending || disconnect.isPending
+  const error =
+    status.error ??
+    preview.error ??
+    start.error ??
+    confirm.error ??
+    cancel.error ??
+    disconnect.error
+  const saved = status.data
+  const proposed = preview.data
+  if (!saved) {
+    return error ? <p role="alert">{error.message}</p> : <p role="status">Loading OAuth setup…</p>
+  }
+
+  const showApp = saved.needsApp || changeApp
+
+  async function reload() {
+    setChangeApp(false)
+    setClientId('')
+    setClientSecret('')
+    await Promise.all([
+      status.refetch(),
+      client.invalidateQueries(queryOptions.connections.inspect(id, scope)),
+    ])
+  }
+
+  async function finish() {
+    await navigate({ ...routes.authentication(id), replace: true })
+    await reload()
+  }
+
+  return (
+    <section className="max-w-2xl space-y-4" aria-label="Provider OAuth">
+      {error && <p role="alert">{error.message}</p>}
+      {proposed ? (
+        <div className="space-y-3">
+          <h2 className="text-base font-medium">Confirm provider access</h2>
+          <p className="text-sm text-muted-foreground">
+            Account identity is unverified. Confirm that you selected the intended account at the
+            provider.
+          </p>
+          <ProviderPermissions scopes={proposed.scopes} />
+          {proposed.requiredScopesMissing && (
+            <p role="alert">Required permissions are missing. Cancel and restart sign-in.</p>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <Button
+              disabled={pending || proposed.requiredScopesMissing}
+              onClick={() =>
+                confirm.mutate(
+                  { id, attemptId, revision: saved.revision, confirmUnverifiedAccount: true },
+                  { onSuccess: finish },
+                )
+              }
+            >
+              Confirm Connection
+            </Button>
+            <Button
+              variant="outline"
+              disabled={pending}
+              onClick={() => cancel.mutate({ id, attemptId }, { onSuccess: finish })}
+            >
+              Cancel
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <form
+          className="space-y-4"
+          onSubmit={(event) => {
+            event.preventDefault()
+            start.mutate(
+              {
+                id,
+                revision: saved.revision,
+                clientId: showApp ? clientId.trim() || undefined : undefined,
+                clientSecret: showApp ? clientSecret.trim() || undefined : undefined,
+              },
+              {
+                onSuccess: ({ authorizationUrl }) => {
+                  setClientSecret('')
+                  window.location.assign(authorizationUrl)
+                },
+              },
+            )
+          }}
+        >
+          <p className="text-sm">
+            {saved.connected
+              ? 'Connected with OAuth'
+              : saved.hasGrant
+                ? 'Reconnect to renew provider access.'
+                : 'Sign in with the provider to authorize this Connection.'}
+          </p>
+          {saved.hasGrant && <ProviderPermissions scopes={saved.scopes} />}
+          {showApp && (
+            <FieldGroup>
+              <p className="text-sm">
+                Add this redirect URI to your provider app, then enter its credentials.
+                <code className="mt-1 block select-all break-all text-muted-foreground">
+                  {saved.callback}
+                </code>
+              </p>
+              <Field>
+                <FieldLabel htmlFor="provider-oauth-client-id">OAuth client ID</FieldLabel>
+                <Input
+                  id="provider-oauth-client-id"
+                  value={clientId}
+                  onChange={(event) => setClientId(event.target.value)}
+                  disabled={pending}
+                />
+              </Field>
+              {saved.clientSecretRequired && (
+                <Field>
+                  <FieldLabel htmlFor="provider-oauth-client-secret">
+                    OAuth client secret
+                  </FieldLabel>
+                  <Input
+                    id="provider-oauth-client-secret"
+                    type="password"
+                    autoComplete="new-password"
+                    value={clientSecret}
+                    onChange={(event) => setClientSecret(event.target.value)}
+                    disabled={pending}
+                  />
+                </Field>
+              )}
+            </FieldGroup>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="submit"
+              disabled={
+                pending ||
+                (showApp &&
+                  (!clientId.trim() || (saved.clientSecretRequired && !clientSecret.trim())))
+              }
+            >
+              {start.isPending
+                ? 'Starting sign-in…'
+                : saved.hasGrant
+                  ? 'Reconnect'
+                  : 'Sign in with provider'}
+            </Button>
+            {saved.preregistered && !saved.needsApp && (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={pending}
+                onClick={() => setChangeApp(!changeApp)}
+              >
+                {changeApp ? 'Use saved OAuth app' : 'Use a different OAuth app'}
+              </Button>
+            )}
+            {saved.hasGrant && (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={pending}
+                onClick={() =>
+                  disconnect.mutate({ id, revision: saved.revision }, { onSuccess: reload })
+                }
+              >
+                Disconnect
+              </Button>
+            )}
+          </div>
+        </form>
+      )}
+    </section>
+  )
+}

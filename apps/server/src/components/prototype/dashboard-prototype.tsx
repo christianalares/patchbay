@@ -1,67 +1,59 @@
-import { useNavigate } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
-import { PrototypePolicyForm } from "../forms/prototype-policy-form";
-import { Icon } from "../icon";
-import { ThemeSwitcher } from "../theme-switcher";
-import { Button } from "../ui/button";
-import { Card, CardContent } from "../ui/card";
-import { TooltipProvider } from "../ui/tooltip";
-import {
-  AccessGroupPrototype,
-  ClientsTable,
-  ConnectionsTable,
-} from "./access-group-prototype";
-import { ActivityPrototype } from "./activity-prototype";
-import {
-  type DashboardSearch,
-  getGroup,
-  initialPolicies,
-} from "./dashboard-data";
+import { useNavigate } from '@tanstack/react-router'
+import { useEffect, useState } from 'react'
+import { PrototypePolicyForm } from '../forms/prototype-policy-form'
+import { Icon } from '../icon'
+import { ThemeSwitcher } from '../theme-switcher'
+import { Button } from '../ui/button'
+import { Card, CardContent } from '../ui/card'
+import { TooltipProvider } from '../ui/tooltip'
+import { AccessGroupPrototype, ClientsTable, ConnectionsTable } from './access-group-prototype'
+import { ActivityPrototype } from './activity-prototype'
+import { type DashboardSearch, getGroup, initialPolicies } from './dashboard-data'
 import {
   CopyButton,
   DraftLink,
   PageHeading,
   SectionHeading,
   StatusBadge,
-} from "./dashboard-elements";
-import { DashboardSidebar } from "./dashboard-sidebar";
-import "./dashboard-prototype.css";
+} from './dashboard-elements'
+import { DashboardSidebar } from './dashboard-sidebar'
+import './dashboard-prototype.css'
 
 export function DashboardPrototype({ search }: { search: DashboardSearch }) {
-  const navigate = useNavigate({ from: "/prototype/dashboard/" });
-  const [policies, setPolicies] = useState(initialPolicies);
-  const [revoked, setRevoked] = useState(new Set<string>());
-  const [mobileOpen, setMobileOpen] = useState(false);
-  const [notice, setNotice] = useState("");
+  const navigate = useNavigate({ from: '/prototype/dashboard/' })
+  const [policies, setPolicies] = useState(initialPolicies)
+  const [revoked, setRevoked] = useState(new Set<string>())
+  const [mobileOpen, setMobileOpen] = useState(false)
+  const [notice, setNotice] = useState('')
 
   useEffect(() => {
     if (search.view || search.group) {
-      setMobileOpen(false);
-      setNotice("");
+      setMobileOpen(false)
+      setNotice('')
     }
-  }, [search.view, search.group]);
+  }, [search.view, search.group])
 
   useEffect(() => {
     if (!mobileOpen) {
-      return;
+      return
     }
+
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setMobileOpen(false);
+      if (event.key === 'Escape') {
+        setMobileOpen(false)
       }
-    };
-    document.addEventListener("keydown", closeOnEscape);
-    return () => document.removeEventListener("keydown", closeOnEscape);
-  }, [mobileOpen]);
+    }
+    document.addEventListener('keydown', closeOnEscape)
+
+    return () => document.removeEventListener('keydown', closeOnEscape)
+  }, [mobileOpen])
 
   const onRevoke = (id: string) => {
-    setRevoked((current) => new Set([...current, id]));
-    setNotice(
-      "Client revoked in this draft. Reload the page to reset the sample data.",
-    );
-  };
-  const group = getGroup(search.group);
-  const samplePassword = "draft-only-moss-river-copper";
+    setRevoked((current) => new Set([...current, id]))
+    setNotice('Client revoked in this draft. Reload the page to reset the sample data.')
+  }
+  const group = getGroup(search.group)
+  const samplePassword = 'draft-only-moss-river-copper'
 
   return (
     <TooltipProvider>
@@ -73,34 +65,32 @@ export function DashboardPrototype({ search }: { search: DashboardSearch }) {
           <Button
             variant="ghost"
             size="icon"
-            aria-label={mobileOpen ? "Close navigation" : "Open navigation"}
+            aria-label={mobileOpen ? 'Close navigation' : 'Open navigation'}
             aria-expanded={mobileOpen}
             aria-controls="draft-navigation"
             onClick={() => setMobileOpen(!mobileOpen)}
           >
-            <Icon name={mobileOpen ? "sidebarClose" : "sidebarOpen"} />
+            <Icon name={mobileOpen ? 'sidebarClose' : 'sidebarOpen'} />
           </Button>
           <span className="font-semibold">Patchbay</span>
-          <span className="ml-auto text-xs text-muted-foreground">
-            Design draft
-          </span>
+          <span className="ml-auto text-xs text-muted-foreground">Design draft</span>
           <ThemeSwitcher />
         </div>
         <DashboardSidebar search={search} mobileOpen={mobileOpen} />
         <main id="draft-main" className="prototype-main" tabIndex={-1}>
-          {search.view === "activity" && <ActivityPrototype />}
-          {search.view === "groups" && (
+          {search.view === 'activity' && <ActivityPrototype />}
+          {search.view === 'groups' && (
             <AccessGroupPrototype
               search={search}
               policies={policies}
               revoked={revoked}
               onRevoke={onRevoke}
               onGroupChange={(value) => {
-                void navigate({ search: { ...search, group: value } });
+                void navigate({ search: { ...search, group: value } })
               }}
             />
           )}
-          {search.view === "connections" && (
+          {search.view === 'connections' && (
             <>
               <PageHeading
                 title="Connections"
@@ -109,9 +99,7 @@ export function DashboardPrototype({ search }: { search: DashboardSearch }) {
                   <Button
                     nativeButton={false}
                     className="prototype-button prototype-primary-button"
-                    render={
-                      <DraftLink search={{ ...search, view: "policy" }} />
-                    }
+                    render={<DraftLink search={{ ...search, view: 'policy' }} />}
                   >
                     <Icon name="plus" />
                     Connect app
@@ -122,28 +110,19 @@ export function DashboardPrototype({ search }: { search: DashboardSearch }) {
                 <StatusBadge>3 connected</StatusBadge>
                 <span>17 tools available across your installation</span>
               </div>
-              <ConnectionsTable
-                search={search}
-                policies={policies}
-                allConnections
-              />
+              <ConnectionsTable search={search} policies={policies} allConnections />
             </>
           )}
-          {search.view === "clients" && (
+          {search.view === 'clients' && (
             <>
               <PageHeading
                 title="Clients"
                 description="Devices and agents authorized to use your Access Groups."
               />
-              <ClientsTable
-                search={search}
-                revoked={revoked}
-                onRevoke={onRevoke}
-                allGroups
-              />
+              <ClientsTable search={search} revoked={revoked} onRevoke={onRevoke} allGroups />
             </>
           )}
-          {search.view === "settings" && (
+          {search.view === 'settings' && (
             <>
               <PageHeading
                 title="Settings"
@@ -169,16 +148,14 @@ export function DashboardPrototype({ search }: { search: DashboardSearch }) {
                     <dd>demo@example.test</dd>
                     <dt className="text-muted-foreground">Timezone</dt>
                     <dd>Europe/Stockholm</dd>
-                    <dt className="text-muted-foreground">
-                      Activity retention
-                    </dt>
+                    <dt className="text-muted-foreground">Activity retention</dt>
                     <dd>30 days</dd>
                   </dl>
                 </CardContent>
               </Card>
             </>
           )}
-          {search.view === "enrollment" && (
+          {search.view === 'enrollment' && (
             <>
               <PageHeading
                 title="Enrollment password"
@@ -195,35 +172,26 @@ export function DashboardPrototype({ search }: { search: DashboardSearch }) {
                     <code className="break-all text-xs">
                       http://127.0.0.1:3000/mcp/{group.endpoint}
                     </code>
-                    <CopyButton
-                      value={`http://127.0.0.1:3000/mcp/${group.endpoint}`}
-                    />
+                    <CopyButton value={`http://127.0.0.1:3000/mcp/${group.endpoint}`} />
                   </div>
                   <div>
                     <p className="mb-2 text-xs text-muted-foreground">
                       Fictional Enrollment Password
                     </p>
                     <div className="flex items-center justify-between gap-3 rounded-lg border p-3">
-                      <code className="break-all text-xs">
-                        {samplePassword}
-                      </code>
-                      <CopyButton
-                        value={samplePassword}
-                        label="Copy fictional password"
-                      />
+                      <code className="break-all text-xs">{samplePassword}</code>
+                      <CopyButton value={samplePassword} label="Copy fictional password" />
                     </div>
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    This password is sample data. In the live application,
-                    revealing a password requires Owner verification.
+                    This password is sample data. In the live application, revealing a password
+                    requires Owner verification.
                   </p>
                   <Button
                     nativeButton={false}
                     variant="outline"
                     className="prototype-button"
-                    render={
-                      <DraftLink search={{ ...search, view: "groups" }} />
-                    }
+                    render={<DraftLink search={{ ...search, view: 'groups' }} />}
                   >
                     Back to {group.name}
                   </Button>
@@ -231,7 +199,7 @@ export function DashboardPrototype({ search }: { search: DashboardSearch }) {
               </Card>
             </>
           )}
-          {search.view === "policy" && (
+          {search.view === 'policy' && (
             <>
               <PageHeading
                 title={`${search.app} policy`}
@@ -253,9 +221,9 @@ export function DashboardPrototype({ search }: { search: DashboardSearch }) {
                             ...current[search.group],
                             [search.app]: policy,
                           },
-                        };
-                      });
-                      void navigate({ search: { ...search, view: "groups" } });
+                        }
+                      })
+                      void navigate({ search: { ...search, view: 'groups' } })
                     }}
                   />
                   <div className="mt-6 flex gap-2">
@@ -270,9 +238,7 @@ export function DashboardPrototype({ search }: { search: DashboardSearch }) {
                       nativeButton={false}
                       variant="outline"
                       className="prototype-button"
-                      render={
-                        <DraftLink search={{ ...search, view: "groups" }} />
-                      }
+                      render={<DraftLink search={{ ...search, view: 'groups' }} />}
                     >
                       Cancel
                     </Button>
@@ -296,5 +262,5 @@ export function DashboardPrototype({ search }: { search: DashboardSearch }) {
         </main>
       </div>
     </TooltipProvider>
-  );
+  )
 }

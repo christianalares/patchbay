@@ -1,18 +1,13 @@
-import { tryCatch } from "@patchbay/utils";
-import { Link } from "@tanstack/react-router";
-import { cn } from "cn";
-import { type ReactNode, useState } from "react";
-import { Icon } from "../icon";
-import { Badge } from "../ui/badge";
-import { Button } from "../ui/button";
-import { Card, CardContent } from "../ui/card";
-import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
-import type {
-  AccessMode,
-  Client,
-  DashboardSearch,
-  Outcome,
-} from "./dashboard-data";
+import { tryCatch } from '@patchbay/utils'
+import { Link } from '@tanstack/react-router'
+import { cn } from 'cn'
+import { type ReactNode, useState } from 'react'
+import { Icon } from '../icon'
+import { Badge } from '../ui/badge'
+import { Button } from '../ui/button'
+import { Card, CardContent } from '../ui/card'
+import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip'
+import type { AccessMode, Client, DashboardSearch, Outcome } from './dashboard-data'
 
 export function DraftLink({
   search,
@@ -20,74 +15,63 @@ export function DraftLink({
   className,
   ...props
 }: {
-  search: DashboardSearch;
-  children?: ReactNode;
-  className?: string;
-  "aria-label"?: string;
-  "aria-current"?: "page" | undefined;
+  search: DashboardSearch
+  children?: ReactNode
+  className?: string
+  'aria-label'?: string
+  'aria-current'?: 'page' | undefined
 }) {
   return (
-    <Link
-      to="/prototype/dashboard"
-      search={search}
-      className={className}
-      {...props}
-    >
+    <Link to="/prototype/dashboard" search={search} className={className} {...props}>
       {children}
     </Link>
-  );
+  )
 }
 
 export function StatusBadge({
   children,
-  tone = "success",
+  tone = 'success',
   dot = true,
 }: {
-  children: ReactNode;
-  tone?: "success" | "danger" | "warning" | "info" | "muted";
-  dot?: boolean;
+  children: ReactNode
+  tone?: 'success' | 'danger' | 'warning' | 'info' | 'muted'
+  dot?: boolean
 }) {
   return (
     <Badge variant="outline" className="prototype-status" data-tone={tone}>
       {dot && <span className="size-1.5 shrink-0 rounded-full bg-current" />}
       {children}
     </Badge>
-  );
+  )
 }
 
 export function OutcomeBadge({ outcome }: { outcome: Outcome }) {
   return (
     <StatusBadge
-      tone={
-        outcome === "Success"
-          ? "success"
-          : outcome === "Denied"
-            ? "danger"
-            : "warning"
-      }
+      tone={outcome === 'Success' ? 'success' : outcome === 'Denied' ? 'danger' : 'warning'}
     >
       {outcome}
     </StatusBadge>
-  );
+  )
 }
 
 export function AccessBadge({ mode }: { mode: AccessMode }) {
   return (
     <StatusBadge
       tone={
-        mode === "All tools"
-          ? "success"
-          : mode === "Read-only"
-            ? "info"
-            : mode === "Selected tools"
-              ? "warning"
-              : "muted"
+        mode === 'All tools'
+          ? 'success'
+          : mode === 'Read-only'
+            ? 'info'
+            : mode === 'Selected tools'
+              ? 'warning'
+              : 'muted'
       }
-      dot={mode !== "No access"}
+      dot={mode !== 'No access'}
     >
       {mode}
     </StatusBadge>
-  );
+  )
 }
 
 export function ClientLabel({ client }: { client: Client }) {
@@ -98,7 +82,7 @@ export function ClientLabel({ client }: { client: Client }) {
       </span>
       <span>{client.name}</span>
     </span>
-  );
+  )
 }
 
 export function ToolMeter({
@@ -106,9 +90,9 @@ export function ToolMeter({
   allowed,
   blocked,
 }: {
-  tools: readonly string[];
-  allowed: number;
-  blocked: number;
+  tools: readonly string[]
+  allowed: number
+  blocked: number
 }) {
   return (
     <span
@@ -123,21 +107,17 @@ export function ToolMeter({
               key={tool}
               className="prototype-tool-segment"
               data-state={
-                index < allowed
-                  ? "enabled"
-                  : index >= tools.length - blocked
-                    ? "blocked"
-                    : "off"
+                index < allowed ? 'enabled' : index >= tools.length - blocked ? 'blocked' : 'off'
               }
             />
-          );
+          )
         })}
       </span>
       <span className="font-mono text-muted-foreground">
         {allowed}/{tools.length}
       </span>
     </span>
-  );
+  )
 }
 
 export function MetricCard({
@@ -145,18 +125,18 @@ export function MetricCard({
   children,
   className,
 }: {
-  label: string;
-  children: ReactNode;
-  className?: string;
+  label: string
+  children: ReactNode
+  className?: string
 }) {
   return (
-    <Card className={cn("prototype-metric", className)}>
+    <Card className={cn('prototype-metric', className)}>
       <CardContent>
         <p className="mb-2 text-xs text-muted-foreground">{label}</p>
         <div className="flex min-h-6 items-center gap-2">{children}</div>
       </CardContent>
     </Card>
-  );
+  )
 }
 
 export function SectionHeading({
@@ -164,35 +144,33 @@ export function SectionHeading({
   description,
   action,
 }: {
-  title: string;
-  description?: string;
-  action?: ReactNode;
+  title: string
+  description?: string
+  action?: ReactNode
 }) {
   return (
     <div className="mb-3 flex items-center justify-between gap-3">
       <div>
         <h2 className="text-sm font-semibold tracking-tight">{title}</h2>
-        {description && (
-          <p className="mt-1 text-xs text-muted-foreground">{description}</p>
-        )}
+        {description && <p className="mt-1 text-xs text-muted-foreground">{description}</p>}
       </div>
       {action}
     </div>
-  );
+  )
 }
 
 export function PageHeading({
   title,
   description,
-  section = "Workspace",
+  section = 'Workspace',
   active = false,
   actions,
 }: {
-  title: string;
-  description: string;
-  section?: string;
-  active?: boolean;
-  actions?: ReactNode;
+  title: string
+  description: string
+  section?: string
+  active?: boolean
+  actions?: ReactNode
 }) {
   return (
     <header className="prototype-page-heading">
@@ -204,29 +182,26 @@ export function PageHeading({
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <div className="flex items-center gap-3">
-            <h1 className="text-[22px] leading-tight font-semibold tracking-tight">
-              {title}
-            </h1>
+            <h1 className="text-[22px] leading-tight font-semibold tracking-tight">{title}</h1>
             {active && <StatusBadge>Active</StatusBadge>}
           </div>
-          <p className="mt-2 text-[13px] text-muted-foreground">
-            {description}
-          </p>
+          <p className="mt-2 text-[13px] text-muted-foreground">{description}</p>
         </div>
         {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
       </div>
     </header>
-  );
+  )
 }
 
 export function CopyButton({
   value,
-  label = "Copy MCP endpoint",
+  label = 'Copy MCP endpoint',
 }: {
-  value: string;
-  label?: string;
+  value: string
+  label?: string
 }) {
-  const [message, setMessage] = useState("");
+  const [message, setMessage] = useState('')
+
   return (
     <Tooltip>
       <TooltipTrigger
@@ -237,22 +212,18 @@ export function CopyButton({
             aria-label={label}
             onClick={async () => {
               const [error] = await tryCatch(() => {
-                return navigator.clipboard.writeText(value);
-              });
-              setMessage(
-                error
-                  ? "Copy unavailable. Select the address to copy it."
-                  : "Copied",
-              );
+                return navigator.clipboard.writeText(value)
+              })
+              setMessage(error ? 'Copy unavailable. Select the address to copy it.' : 'Copied')
             }}
           />
         }
       >
-        <Icon name={message === "Copied" ? "check" : "copy"} />
+        <Icon name={message === 'Copied' ? 'check' : 'copy'} />
       </TooltipTrigger>
       <TooltipContent>
         <span role="status">{message || label}</span>
       </TooltipContent>
     </Tooltip>
-  );
+  )
 }

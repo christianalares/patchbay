@@ -1,0 +1,53 @@
+# Patchbay on Railway
+
+One Railway project contains `staging` and `production`. Each environment has a site service, one Patchbay service for both dashboard and MCP, a PostgreSQL 18 database, and a retained volume for earlier installations. Both hosted apps connect over Railway's private network. Staging also has a public PostgreSQL endpoint for local development. Production is private. The services run in Amsterdam. The [environment targets](targets.ts) define the public hostnames and distinct storage names.
+
+| Surface | Staging | Production | Container port |
+| --- | --- | --- | --- |
+| Site | `https://staging.patchbay.dev` | `https://patchbay.dev` | `3000` |
+| Dashboard and OAuth | `https://staging.app.patchbay.dev` | `https://app.patchbay.dev` | `7331` |
+| Human MCP | `https://staging.mcp.patchbay.dev/mcp` | `https://mcp.patchbay.dev/mcp` | `4000` |
+
+## Develop against staging
+
+Run `pnpm dev` from the repository root with the approved staging developer URL in your private `.env`. The URL uses the `patchbay_dev` role, Railway's public proxy host and port, and `sslmode=verify-full&sslrootcert=../../.railway/staging-postgres-ca.pem`. The server starts in `apps/server`, where that relative path resolves to the [staging CA](staging-postgres-ca.pem). For a SQL client launched elsewhere, point `sslrootcert` at the same file. The hosted app's administrative URL stays in Railway.
+
+The developer role can operate on application data and read the migration journal. Run schema migrations with the deployment role and grant the developer role access to any new runtime tables. The staging database requires TLS and SCRAM for this login. Its server certificate covers the internal and public hostnames. When replacing the proxy or renewing the certificate, include both names and verify a local connection. If the staging CA rotates, update the public CA certificate in this repository.
+
+## Preview infrastructure changes
+
+Install Railway CLI 5.74 or newer for infrastructure and domain operations. From the repository root, install the pinned workspace dependencies and link to the intended environment. This example targets staging. [Railway CLI installation](https://docs.railway.com/cli/installation)
+
+```sh
+pnpm install --frozen-lockfile
+railway link --project b0ce7780-46ed-4e0c-8a75-4c7bbc73a735 --environment staging
+railway config plan
+```
+
+Confirm the environment shown by the plan before applying. To apply the exact reviewed plan, run `railway config plan --out "$PLAN_FILE"` from a commit that includes the configuration, then `railway config apply --plan "$PLAN_FILE"` with the same CLI version. Use a private path outside the repository for `PLAN_FILE`. Re-run `railway config plan` after applying to verify the result.
+
+## Register the hostnames
+
+The Railway IaC planner requires custom domains to exist before it can include them in a plan. After the services exist, the domain command reads the same environment targets as the IaC and creates any missing custom domains with the declared ports. It stops if it finds an existing hostname on the expected service with a different target port.
+
+```sh
+pnpm railway:domains staging
+```
+
+Use `pnpm railway:domains production` for the production hostnames. Add the CNAME and verification TXT records returned by Railway to the `patchbay.dev` zone in Cloudflare. Use DNS-only records so Railway can serve their TLS certificates. For production's apex, use Cloudflare CNAME flattening. Check verification and certificate status before testing OAuth. [Railway domain configuration](https://docs.railway.com/networking/domains/working-with-domains)
+
+## Prepare authentication
+
+Create a separate GitHub OAuth App per environment using the dashboard origin plus `/api/auth/callback/github`. Set `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` and `AUTH_SECRET` in the environment's private service variables before deploying. For an existing installation, use the [original key as AUTH_SECRET](../docs/adr/0035-share-postgres-configuration-across-app-processes.md) and stop the old server for the first cutover.
+
+Keep `ALLOW_SIGNUP=false` for invitation-only registration. Set `PATCHBAY_APP_OWNER_GITHUB_ID` to the numeric ID from `gh api user --jq .id` on each app process and in your local staging environment. The configured owner can sign in to a fresh database and issue account invitations from Profile. Workspace Owners and Admins can invite from a Shared Workspace. Set `ALLOW_SIGNUP=true` to open public registration. Restart after changing these variables. [Hosted account signup](../docs/adr/0036-use-environment-controlled-signup-for-hosted-accounts.md)
+
+## Deploy and verify
+
+Railway builds `site` and `patchbay` from `staging` for staging and from `main` for production. All four services use **Wait for CI**. GitHub Actions runs `Quality` on pushes to both branches, with the full checks on every push to `main`. Apply infrastructure changes through the reviewed plan before merging application changes that depend on them. [GitHub autodeploys](https://docs.railway.com/deployments/github-autodeploys)
+
+Grant the Railway GitHub App access to the private repository before connecting the source. Initial provisioning can start a build when Railway connects it. If the read-back plan still shows `source.checkSuites` changes after creating the services, apply the follow-up plan before relying on the CI gate.
+
+Check that each staging deployment matches a successful `Quality` push run on `staging`. Check the site homepage, `/health/ready` on port `7331`, and protected resource discovery on the MCP hostname. After signing in to staging, authorize a real MCP client, call a test Connection, and repeat the call after redeploying.
+
+Promote a verified staging revision through a pull request into `main`. Confirm that both production deployments match the successful `Quality` push run on `main`. Repeat the public probes, GitHub sign-in, and an authenticated MCP call against the production hostnames.

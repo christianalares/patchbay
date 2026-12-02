@@ -1,7 +1,7 @@
-import { useForm } from "@tanstack/react-form";
-import type { MutationInput } from "../../mutations";
-import { inputValidators } from "../../server-fns";
-import { OwnerInput } from "./owner-input";
+import { useForm } from '@tanstack/react-form'
+import type { MutationInput } from '../../mutations'
+import { inputValidators } from '../../server-fns'
+import { OwnerInput } from './owner-input'
 
 export function EnrollmentRevealForm({
   id,
@@ -10,13 +10,11 @@ export function EnrollmentRevealForm({
   error,
   onSubmit,
 }: {
-  id: string;
-  defaults: Omit<MutationInput["accessGroups"]["reveal"], "id">;
-  pending: boolean;
-  error: string | undefined;
-  onSubmit: (
-    value: Omit<MutationInput["accessGroups"]["reveal"], "id">,
-  ) => void;
+  id: string
+  defaults: Omit<MutationInput['accessGroups']['reveal'], 'id'>
+  pending: boolean
+  error: string | undefined
+  onSubmit: (value: Omit<MutationInput['accessGroups']['reveal'], 'id'>) => void
 }) {
   const form = useForm({
     defaultValues: defaults,
@@ -24,14 +22,15 @@ export function EnrollmentRevealForm({
       onSubmit: inputValidators.accessGroups.reveal.omit({ id: true }),
     },
     onSubmit: ({ value }) => onSubmit(value),
-  });
+  })
+
   return (
     <form
       id={id}
       className="space-y-4"
       onSubmit={(event) => {
-        event.preventDefault();
-        void form.handleSubmit();
+        event.preventDefault()
+        void form.handleSubmit()
       }}
     >
       <form.Field name="currentPassword">
@@ -48,10 +47,10 @@ export function EnrollmentRevealForm({
               pending={pending}
               autoComplete="current-password"
             />
-          );
+          )
         }}
       </form.Field>
       {error && <p role="alert">{error}</p>}
     </form>
-  );
+  )
 }

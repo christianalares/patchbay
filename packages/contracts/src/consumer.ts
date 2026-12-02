@@ -1,31 +1,46 @@
-import { z } from "zod";
-import { accessModeSchema } from "./access-groups.js";
+import { z } from 'zod'
+import { accessModeSchema } from './connection-grants.js'
 
-export const consumerInteractionSchema = z.object({
+const interactionDetails = z.object({
   uid: z.string(),
   nonce: z.string(),
-  stage: z.enum(["enroll", "consent"]),
   clientName: z.string(),
   redirectHost: z.string(),
   loopback: z.boolean(),
   resource: z.string(),
-  groupName: z.string().nullable(),
   refresh: z.boolean(),
-  connections: z.array(
-    z.object({ id: z.string(), name: z.string(), mode: accessModeSchema }),
-  ),
-});
+})
+const groupInteraction = interactionDetails.extend({
+  groupName: z.string().nullable(),
+  connections: z.array(z.object({ id: z.string(), name: z.string(), mode: accessModeSchema })),
+})
+const personalInteraction = interactionDetails.extend({
+  githubLogin: z.string().nullable(),
+  signInError: z.boolean(),
+})
+export const consumerInteractionSchema = z.discriminatedUnion('stage', [
+  groupInteraction.extend({ stage: z.literal('enroll') }),
+  groupInteraction.extend({ stage: z.literal('consent') }),
+  personalInteraction.extend({ stage: z.literal('sign-in') }),
+  personalInteraction.extend({ stage: z.literal('personal-consent') }),
+  personalInteraction.extend({ stage: z.literal('restart') }),
+])
+export const consumerInteractionIdSchema = z.string().regex(/^[A-Za-z0-9_-]{16,128}$/)
+
+export function consumerInteractionPath(id: string) {
+  return `/oauth/interaction/${consumerInteractionIdSchema.parse(id)}`
+}
 export const enrollmentRevealSchema = z.strictObject({
   id: z.uuid(),
   currentPassword: z.string().min(1).max(128),
-});
+})
 
 export const accessGroupResetSchema = enrollmentRevealSchema.extend({
   revision: z.int().positive(),
   generation: z.int().positive(),
-});
+})
 
-export const raycastIosCallback = "com.raycast.ios://oauth";
+export const raycastIosCallback = 'com.raycast.ios://oauth'
 
 export const oauthClientRegistrationSchema = z
   .strictObject({
@@ -35,116 +50,116 @@ export const oauthClientRegistrationSchema = z
       .max(2048)
       .refine((value) => {
         if (!URL.canParse(value)) {
-          return false;
+          return false
         }
-        const url = new URL(value);
-        return (
-          url.protocol === "https:" &&
-          !url.username &&
-          !url.password &&
-          !url.hash
-        );
+
+        const url = new URL(value)
+
+        return url.protocol === 'https:' && !url.username && !url.password && !url.hash
       })
       .optional(),
-    application_type: z.enum(["native", "web"]).optional(),
+    application_type: z.enum(['native', 'web']).optional(),
     redirect_uris: z.array(z.url()).min(1).max(10),
     token_endpoint_auth_method: z
-      .enum(["none", "client_secret_basic", "client_secret_post"])
+      .enum(['none', 'client_secret_basic', 'client_secret_post'])
       .optional(),
     grant_types: z
-      .array(z.enum(["authorization_code", "refresh_token"]))
+      .array(z.enum(['authorization_code', 'refresh_token']))
       .min(1)
       .optional(),
-    response_types: z.tuple([z.literal("code")]).optional(),
+    response_types: z.tuple([z.literal('code')]).optional(),
     scope: z
       .string()
       .refine(
-        (value) =>
-          value
-            .split(" ")
-            .every((scope) => ["mcp", "offline_access"].includes(scope)),
-        "Use mcp and optional offline_access",
+        (value) => value.split(' ').every((scope) => ['mcp', 'offline_access'].includes(scope)),
+        'Use mcp and optional offline_access',
       )
       .optional(),
   })
   .overwrite(({ logo_uri: _logoUri, ...metadata }) => {
-    if (
-      metadata.redirect_uris.length === 1 &&
-      metadata.redirect_uris[0] === raycastIosCallback
-    ) {
+    if (metadata.redirect_uris.length === 1 && metadata.redirect_uris[0] === raycastIosCallback) {
       return {
         ...metadata,
-        application_type: metadata.application_type ?? "native",
-        token_endpoint_auth_method:
-          metadata.token_endpoint_auth_method ?? "none",
-      };
+        application_type: metadata.application_type ?? 'native',
+        token_endpoint_auth_method: metadata.token_endpoint_auth_method ?? 'none',
+      }
     }
+
     if (
       metadata.application_type === undefined &&
-      metadata.token_endpoint_auth_method === "none" &&
+      metadata.token_endpoint_auth_method === 'none' &&
       metadata.redirect_uris.some((value) => {
         if (!URL.canParse(value)) {
-          return false;
+          return false
         }
-        const url = new URL(value);
+
+        const url = new URL(value)
+
         return (
-          url.protocol === "http:" &&
-          ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
-        );
+          url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
+        )
       })
     ) {
-      return { ...metadata, application_type: "native" };
+      return { ...metadata, application_type: 'native' }
     }
-    return metadata;
+
+    return metadata
   })
   .superRefine((metadata, ctx) => {
     for (const [index, value] of metadata.redirect_uris.entries()) {
-      const url = new URL(value);
-      const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(
-        url.hostname,
-      );
+      const url = new URL(value)
+      const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
       const appCallback =
         value === raycastIosCallback &&
         metadata.redirect_uris.length === 1 &&
-        metadata.application_type === "native" &&
-        metadata.token_endpoint_auth_method === "none";
+        metadata.application_type === 'native' &&
+        metadata.token_endpoint_auth_method === 'none'
       if (
         url.username ||
         url.password ||
         url.hash ||
-        value.includes("*") ||
-        (url.protocol !== "https:" &&
+        value.includes('*') ||
+        (url.protocol !== 'https:' &&
           !appCallback &&
-          !(
-            url.protocol === "http:" &&
-            loopback &&
-            metadata.application_type === "native"
-          ))
+          !(url.protocol === 'http:' && loopback && metadata.application_type === 'native'))
       ) {
         ctx.addIssue({
-          code: "custom",
-          path: ["redirect_uris", index],
+          code: 'custom',
+          path: ['redirect_uris', index],
           message:
-            "Use HTTPS, an explicit native HTTP loopback callback, or the exact public Raycast iOS app callback, without credentials, fragments or wildcards.",
-        });
+            'Use HTTPS, an explicit native HTTP loopback callback, or the exact public Raycast iOS app callback, without credentials, fragments or wildcards.',
+        })
       }
     }
-  });
+  })
 export const oauthClientReceiptSchema = z.object({
   client_id: z.string(),
   client_secret: z.string().optional(),
-});
+})
 
 export const oauthClientIdSchema = z.strictObject({
   id: z.string().min(1).max(256),
-});
-export const clientAuthorizationRevokeSchema = z.strictObject({
-  id: z.uuid(),
+})
+export const personalClientRevokeSchema = z.strictObject({
   authorizationId: z.string().regex(/^[A-Za-z0-9_-]{1,256}$/),
-});
+})
+const clientWorkspaceAccessTarget = personalClientRevokeSchema.extend({
+  personalId: z.uuid(),
+  enabled: z.boolean(),
+})
+export const clientWorkspaceAccessSchema = z.discriminatedUnion('kind', [
+  clientWorkspaceAccessTarget.extend({
+    kind: z.literal('workspace'),
+    workspaceId: z.uuid(),
+  }),
+  clientWorkspaceAccessTarget.extend({ kind: z.literal('automatic') }),
+])
+export const clientAuthorizationRevokeSchema = personalClientRevokeSchema.extend({
+  id: z.uuid(),
+})
 export const consumerEnrollmentInputSchema = z.strictObject({
   password: z.string().min(1).max(128),
-});
+})
 export const consumerActionResultSchema = z.object({
   location: z.string().min(1).max(2048),
-});
+})

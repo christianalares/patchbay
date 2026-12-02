@@ -6,13 +6,13 @@ Started 2026-10-23. This is an interview record, not an approved specification o
 
 - Run on the home computer (the server), accessed from the working computer (the client). Work and services continue when the client disconnects.
 - Keep external-service connections on the server and expose them to MCP clients. Tailscale already supplies private access to the server.
-- Support several named connections to each service, with different accounts or provider-selected resources: Notion Private, Notion Work, Railway Personal, Railway Kodiak, and similar.
-- Configure Access Groups with access to selected connections. Examples are Admin, Railway VM, and Kodiak. The user replaced the original working term tenant with Access Group in round 1.
+- Support several named connections to each service, with different accounts or provider-selected resources: Notion Private, Notion Work, Railway Personal, Railway Work, and similar.
+- Configure Access Groups with access to selected connections. Examples are Admin, Railway VM, and Team Tools. The user replaced the original working term tenant with Access Group in round 1.
 - Treat security as a core feature, with a smoother consent experience than Executor's scoped connections. The desired experience includes a code generated in the dashboard or CLI and entered during authorization.
 - Target Claude Code, Cursor, Raycast, ChatGPT, and other MCP clients. Exact transport, authentication, and reachability support has not yet been verified for every client.
 - Provide a browser dashboard and a raw CLI. The dashboard should be usable remotely; a native macOS app is not currently needed.
 - Support an extensible connection catalog; examples include Notion, Gmail, Calendar, GitHub, Linear, Vercel, Trigger.dev, Railway, and custom MCP servers. First-release integrations are undecided.
-- Take architectural inspiration from Executor and coding-convention inspiration from kodiak-platform and vitalplus.
+- Discuss Executor as an architectural reference and agree on coding conventions.
 
 ## Source findings
 
@@ -36,13 +36,10 @@ Inspected the current README and source at revision `4b9869fc41f793bf2f7369d3b28
 
 ### Existing coding preferences
 
-Read `/Users/christian/dev/kodiak/kodiak-platform/AGENTS.md`, `/Users/christian/dev/vitalplus/vitalplus/AGENTS.md`, domain and data-access conventions, and representative manifests. These are references; their project-specific tracker, deployment, branding, and service layout are not Patchbay decisions.
-
 - Shared direction: TypeScript, pnpm, React/TanStack Start and Query, Zod-derived contracts, Drizzle, Better Auth, Biome, typed icon registry, pushmodal overlays, nested route directories, validated environment boundaries, and explicit server-side permission checks.
 - Readability: logical steps separated by blank lines, braced control flow, named asynchronous intermediate results, explicit returns for multiline arrow functions, and error-first `tryCatch` only where recovery or translation is needed.
 - Data access: registered query/mutation/server-function factories, derived input/output types, preserved form input after failures, deliberate loading/error behavior, and independent reporting of automated checks and browser verification.
-- Kodiak is the newer reference: Node 24, Base UI/shadcn, TanStack Form, and Hono service boundaries. Vitalplus includes older library choices and React Hook Form. Whether any particular boundary or database suits a home-server installation is still a design choice.
-- Both prefer one root glossary and lazy `docs/adr/` creation. Accepted Patchbay architectural decisions are recorded in `docs/adr/`.
+- Use one root glossary and create ADRs as needed. Accepted Patchbay architectural decisions are recorded in `docs/adr/`.
 
 ## Round 1: independent decisions
 
@@ -188,7 +185,7 @@ Accepted by the user on 2026-10-23:
 These were the questions asked in round 5. Outcomes below distinguish accepted requirements from details still needing design.
 
 23. **Administrator access:** Recommend one administrator login created during setup, with local CLI recovery, and management access separate from Access Group enrollment. Consumer Enrollment Passwords must not grant dashboard administration. Named consumer accounts remain deferred. Exact credentials and recovery details follow agreement on this model.
-24. **Persistence/setup:** Should a standard installation work without an external database service, or require PostgreSQL like the reference projects? Recommend SQLite through Drizzle for a single-instance server and persistent data directory initially. Cloud deployments would need persistent storage; multi-instance shared writes are outside that recommendation. This database choice requires agreement rather than silently copying or abandoning the reference stack.
+24. **Persistence/setup:** Should a standard installation work without an external database service, or require PostgreSQL? Recommend SQLite through Drizzle for a single-instance server and persistent data directory initially. Cloud deployments would need persistent storage; multi-instance shared writes are outside that recommendation.
 25. **Server lifecycle:** Should the CLI support installing/managing a background service on macOS, alongside a normal foreground server command? Recommend both, so continuing operation does not depend on an SSH terminal staying connected. Keep exposure/networking operator-controlled. Exact service manager, reboot/login behavior, and Linux/container packaging remain downstream.
 26. **Enrollment-password reset:** Should resetting a group's Enrollment Password also invalidate its existing browser sessions and Client Authorizations? Recommend yes for one clear reset-access operation: the new password is used to reconnect clients, while changing connections/tools continues to apply live without re-authentication. Individual-client revocation remains separately available. This rotation proposal is not accepted yet.
 27. **Activity history:** Recommend bounded metadata history containing time, group/client, connection/tool, outcome, and duration, without storing request bodies or tool results by default. Email contents and bank-statement data should not silently become diagnostic logs. Propose 30-day retention, with explicit temporary diagnostics designed separately if needed.
@@ -243,15 +240,15 @@ Accepted by the user on 2026-10-23:
 
 The user's request is preserved verbatim in [the project inbox](../inbox/20261023T084737Z-a12eaaf4.md). The user started a focused [code-conventions mini-interview](code-conventions-interview.md) on 2026-10-23 and accepted all six recommendations. The resulting repository rules are in [AGENTS.md](../../AGENTS.md) and its focused guides.
 
-The relevant reference conventions were rechecked on 2026-10-23:
+The mini-interview covered these conventions.
 
-- Kodiak Brand-pal uses TanStack Start/Query/Form, Tailwind, Base UI/shadcn Mira preset `b1tM29wmY`, and pushmodal. Vitalplus has some older component/form choices, so their differences must not be silently blended.
-- Both projects require a shared typed `<Icon name="..." />` registry with named Lucide imports rather than direct application icon imports.
+- The proposed dashboard stack used TanStack Start, Query, and Form, plus Tailwind, shadcn with Base UI and Mira, and pushmodal.
+- Application components use a shared typed `<Icon name="..." />` registry with named Lucide imports.
 - Overlays use separate modal, sheet, and alert registries; forms have dedicated components and reuse server-owned input schemas.
 - TanStack routes use nested directories and pathless public/protected layouts. Query, mutation, server-function, input-validator, and derived-type registries keep data access consistent.
-- Preserve the user's explicit readability and error-handling conventions; decide Patchbay's application/core/API boundaries deliberately rather than copying the reference projects' deployment topology.
+- Preserve the user's readability and error-handling conventions. Decide the dashboard, service, and API boundaries for a single installation.
 
-Accepted: shadcn/Base UI with Tailwind and Mira as the starting preset; typed Lucide icons; dedicated TanStack Form components and pushmodal registries; nested Start routes and registered data contracts; the reference readability rules with strict TypeScript and Biome. Start, Hono, and MCP use shared backend services with authoritative validation and permission checks; Start calls them directly in process. See [ADR 0010](../adr/0010-shared-services-behind-transport-adapters.md).
+Accepted: shadcn/Base UI with Tailwind and Mira as the starting preset; typed Lucide icons; dedicated TanStack Form components and pushmodal registries; nested Start routes and registered data contracts; the readability rules with strict TypeScript and Biome. Start, Hono, and MCP use shared backend services with authoritative validation and permission checks; Start calls them directly in process. See [ADR 0010](../adr/0010-shared-services-behind-transport-adapters.md).
 
 The code-conventions mini-interview is complete. Exact package layout, selected versions and auth/runtime integration, concrete page flows, final visual design, and remaining recovery/interoperability details are downstream design work. The [v1 planning specification](v1-spec.md) synthesizes the accepted scope and keeps these open decisions visible; bounded implementation work requires its own approved scope and test expectations.
 
@@ -266,3 +263,27 @@ Accepted: keep macOS as the only native service-management backend in v1, with a
 ## Workspace decision
 
 After reviewing the v1 draft, the user asked about a monorepo and accepted the pnpm/Turborepo recommendation with "cool. please continue" on 2026-10-23. Use server and CLI applications with shared backend services and browser-safe contracts, extracting utility libraries when concrete consumers justify them. The server continues to host the dashboard, management API, and MCP interface together, and one root domain glossary remains appropriate. See [ADR 0011](../adr/0011-pnpm-workspaces-and-turborepo.md). Exact package names and CLI/server build/release assembly remain implementation design.
+
+## Collaborative pilot transition
+
+The collaborative pilot starts on a fresh installation while the existing home installation stays in service. The Owner is the only user of that installation, so the transition can use a one-off migration. At cutover, review which Connections to carry over and which Workspace should own each one. Reconnect clients whose authorizations need to be replaced.
+
+## Collaborative invitations and roles
+
+- In the collaborative model, a Shared Workspace grants tool access directly from each Connection to its members and Bots. The access matrix manages those same Connection Grants.
+- The inviter selects the initial Workspace role and Connection Grants. The recipient signs in with a configured provider, creating a Patchbay account if needed, and accepts the invitation. Acceptance requires a verified email matching the invitation. Acceptance applies the role and grants directly.
+- On acceptance, check the inviter's current authority and validate each grant on the invitation. Apply membership, role, and initial grants together. An invalid invitation must be reissued by an authorized inviter.
+- Workspace Owners can appoint administrators and other owners. Workspace Admins can invite members and manage Connection Grants, including their own.
+
+## Collaborative installation and Bot ownership
+
+- The home pilot uses invite-only signup after installation setup. Public signup is an installation setting that defaults to off. The Installation Operator handles setup, backup, and recovery independently of Workspace roles.
+- The first Installation Operator proves local setup access before linking GitHub for everyday sign-in.
+- If the linked GitHub account is lost, private local recovery links a replacement account and revokes the previous installation authority. Workspace ownership and memberships remain intact.
+- A User manages Bots in their Personal Workspace. Workspace Admins and Owners manage Bots in their Shared Workspace. Each Bot receives explicit Connection Grants in its Workspace. A Shared Workspace keeps its Bots when their creator leaves.
+- Bot token creation offers preset expiration periods and an explicit **Never** option with a warning. Tokens can be rotated or revoked independently of the Bot and its grants.
+- [ADR 0031](../adr/0031-pause-connections-backed-by-departing-members.md) sets the offboarding rule for shared Connections that depend on a member's provider identity.
+
+## Collaborative pilot acceptance
+
+The pilot is successful when the Installation Operator and one invited friend can each use a Personal Connection, use a Shared Workspace Connection with different grants, and run Grok with a limited Bot token. A change made in the dashboard takes effect on the existing MCP client's next discovery or tool call at the same URL.

@@ -1,100 +1,94 @@
-import { useForm } from "@tanstack/react-form";
-import { useEffect, useRef } from "react";
-import { Icon } from "../icon";
+import { useForm } from '@tanstack/react-form'
+import { useEffect, useRef } from 'react'
+import { Icon } from '../icon'
 import {
   type ActivityFilters,
   clients,
   connections,
   filterDefaults,
   groups,
-} from "../prototype/dashboard-data";
-import { Button } from "../ui/button";
-import { Input } from "../ui/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "../ui/select";
+} from '../prototype/dashboard-data'
+import { Button } from '../ui/button'
+import { Input } from '../ui/input'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select'
 
 const filters = [
   {
-    name: "status",
-    label: "Status",
+    name: 'status',
+    label: 'Status',
     options: [
-      { value: "all", label: "All" },
-      ...["Success", "Denied"].map((label) => ({ value: label, label })),
-      { value: "errors", label: "Errors" },
+      { value: 'all', label: 'All' },
+      ...['Success', 'Denied'].map((label) => ({ value: label, label })),
+      { value: 'errors', label: 'Errors' },
     ],
   },
   {
-    name: "client",
-    label: "Client",
+    name: 'client',
+    label: 'Client',
     options: [
-      { value: "all", label: "All clients" },
+      { value: 'all', label: 'All clients' },
       ...clients
         .filter((client) => !client.revoked)
         .map((client) => ({ value: client.id, label: client.name })),
     ],
   },
   {
-    name: "group",
-    label: "Group",
+    name: 'group',
+    label: 'Group',
     options: [
-      { value: "all", label: "All groups" },
+      { value: 'all', label: 'All groups' },
       ...groups.map((group) => ({ value: group.id, label: group.name })),
     ],
   },
   {
-    name: "app",
-    label: "App",
+    name: 'app',
+    label: 'App',
     options: [
-      { value: "all", label: "All apps" },
+      { value: 'all', label: 'All apps' },
       ...connections.map((app) => ({ value: app.id, label: app.name })),
     ],
   },
   {
-    name: "period",
-    label: "Last",
+    name: 'period',
+    label: 'Last',
     options: [
-      { value: "24h", label: "24 hours" },
-      { value: "15m", label: "15 minutes" },
+      { value: '24h', label: '24 hours' },
+      { value: '15m', label: '15 minutes' },
     ],
   },
-] as const;
+] as const
 
 export function PrototypeActivityFilterForm({
   onChange,
 }: {
-  onChange: (filters: ActivityFilters) => void;
+  onChange: (filters: ActivityFilters) => void
 }) {
-  const searchRef = useRef<HTMLInputElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null)
   const form = useForm({
     defaultValues: filterDefaults,
     listeners: { onChange: ({ formApi }) => onChange(formApi.state.values) },
-  });
+  })
 
   useEffect(() => {
     const focusSearch = (event: KeyboardEvent) => {
       if (
-        event.key !== "/" ||
+        event.key !== '/' ||
         event.metaKey ||
         event.ctrlKey ||
         event.altKey ||
         !(event.target instanceof HTMLElement) ||
-        event.target.closest(
-          "input, textarea, select, [role=combobox], [contenteditable=true]",
-        )
+        event.target.closest('input, textarea, select, [role=combobox], [contenteditable=true]')
       ) {
-        return;
+        return
       }
-      event.preventDefault();
-      searchRef.current?.focus();
-    };
-    document.addEventListener("keydown", focusSearch);
-    return () => document.removeEventListener("keydown", focusSearch);
-  }, []);
+
+      event.preventDefault()
+      searchRef.current?.focus()
+    }
+    document.addEventListener('keydown', focusSearch)
+
+    return () => document.removeEventListener('keydown', focusSearch)
+  }, [])
 
   return (
     <form
@@ -107,10 +101,7 @@ export function PrototypeActivityFilterForm({
         {(field) => {
           return (
             <div className="prototype-search">
-              <Icon
-                name="search"
-                className="size-3.5 shrink-0 text-muted-foreground"
-              />
+              <Icon name="search" className="size-3.5 shrink-0 text-muted-foreground" />
               <Input
                 ref={searchRef}
                 id="prototype-activity-query"
@@ -121,40 +112,32 @@ export function PrototypeActivityFilterForm({
                 onChange={(event) => field.handleChange(event.target.value)}
                 onBlur={field.handleBlur}
               />
-              <kbd className="rounded border px-1 text-[10px] text-muted-foreground">
-                /
-              </kbd>
+              <kbd className="rounded border px-1 text-[10px] text-muted-foreground">/</kbd>
             </div>
-          );
+          )
         }}
       </form.Field>
       {filters.map((filter) => {
         return (
           <form.Field key={filter.name} name={filter.name}>
             {(field) => {
-              const selected = filter.options.find(
-                (option) => option.value === field.state.value,
-              );
+              const selected = filter.options.find((option) => option.value === field.state.value)
+
               return (
                 <Select
                   value={field.state.value}
-                  onValueChange={(value) => field.handleChange(value ?? "all")}
+                  onValueChange={(value) => field.handleChange(value ?? 'all')}
                 >
                   <SelectTrigger
                     id={`prototype-filter-${filter.name}`}
                     aria-label={filter.label}
                     className="prototype-filter-select"
-                    data-unselected={
-                      field.state.value === "all" && filter.name !== "status"
-                    }
+                    data-unselected={field.state.value === 'all' && filter.name !== 'status'}
                     onBlur={field.handleBlur}
                   >
                     <SelectValue>
-                      <span className="text-muted-foreground">
-                        {filter.label}
-                      </span>
-                      {(field.state.value !== "all" ||
-                        filter.name === "status") && (
+                      <span className="text-muted-foreground">{filter.label}</span>
+                      {(field.state.value !== 'all' || filter.name === 'status') && (
                         <span>{selected?.label}</span>
                       )}
                     </SelectValue>
@@ -165,31 +148,31 @@ export function PrototypeActivityFilterForm({
                         <SelectItem key={option.value} value={option.value}>
                           {option.label}
                         </SelectItem>
-                      );
+                      )
                     })}
                   </SelectContent>
                 </Select>
-              );
+              )
             }}
           </form.Field>
-        );
+        )
       })}
       <form.Subscribe selector={(state) => state.values}>
         {(values) => {
-          const changed =
-            JSON.stringify(values) !== JSON.stringify(filterDefaults);
+          const changed = JSON.stringify(values) !== JSON.stringify(filterDefaults)
+
           return changed ? (
             <Button
               variant="ghost"
               className="h-8 text-xs"
               onClick={() => {
-                form.reset();
-                onChange(filterDefaults);
+                form.reset()
+                onChange(filterDefaults)
               }}
             >
               Clear
             </Button>
-          ) : null;
+          ) : null
         }}
       </form.Subscribe>
       <span className="ml-auto inline-flex items-center gap-2 whitespace-nowrap text-xs text-muted-foreground">
@@ -197,5 +180,5 @@ export function PrototypeActivityFilterForm({
         Live preview
       </span>
     </form>
-  );
+  )
 }

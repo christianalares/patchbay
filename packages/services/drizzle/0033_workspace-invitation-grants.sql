@@ -1,0 +1,1 @@
+ALTER TABLE `collaborative_invitation` ADD `initial_grants` text DEFAULT '[]' NOT NULL;

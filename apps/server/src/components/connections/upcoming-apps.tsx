@@ -1,49 +1,45 @@
-import { ProviderLogo } from "../provider-logo";
+import { ProviderLogo } from '../provider-logo'
 
 const apps = [
   {
-    id: "google-drive",
-    name: "Google Drive",
-    status: "Workspace preview requirements",
-    detail:
-      "Google's native MCP is in the Workspace Developer Preview program.",
-    url: "https://developers.google.com/workspace/preview",
+    id: 'google-drive',
+    name: 'Google Drive',
+    status: 'Workspace preview requirements',
+    detail: "Google's native MCP is in the Workspace Developer Preview program.",
+    url: 'https://developers.google.com/workspace/preview',
   },
   {
-    id: "outlook",
-    name: "Outlook",
-    status: "Integration review pending",
-    detail:
-      "A supported native MCP and account setup still need to be established.",
+    id: 'outlook',
+    name: 'Outlook',
+    status: 'Integration review pending',
+    detail: 'A supported native MCP and account setup still need to be established.',
   },
   {
-    id: "x",
-    name: "X",
-    status: "Integration review pending",
-    detail:
-      "A supported native MCP and account setup still need to be established.",
+    id: 'x',
+    name: 'X',
+    status: 'Integration review pending',
+    detail: 'A supported native MCP and account setup still need to be established.',
   },
-];
+]
 
-export function UpcomingApps({ search }: { search: string }) {
-  const matches = apps.filter((app) =>
-    `${app.name} ${app.status}`
-      .toLowerCase()
-      .includes(search.trim().toLowerCase()),
-  );
+export function upcomingMatches(search: string) {
+  return apps.filter((app) => {
+    return `${app.name} ${app.status}`.toLowerCase().includes(search.trim().toLowerCase())
+  })
+}
+
+export function UpcomingApps({ matches }: { matches: ReturnType<typeof upcomingMatches> }) {
   if (matches.length === 0) {
-    return null;
+    return null
   }
+
   return (
-    <section
-      className="space-y-4 border-t pt-6"
-      aria-label="Services needing more setup"
-    >
+    <section className="space-y-4 border-t pt-6" aria-label="Services needing more setup">
       <div className="space-y-2">
         <h2 className="text-lg font-semibold">More services</h2>
         <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">
-          These services need additional integration work before they can be
-          connected here. We prioritize official hosted MCP servers.
+          These services need additional integration work before they can be connected here. We
+          prioritize official hosted MCP servers.
         </p>
       </div>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -57,13 +53,9 @@ export function UpcomingApps({ search }: { search: string }) {
               <ProviderLogo providerId={app.id} />
               <div className="min-w-0 space-y-1.5">
                 <h3 className="text-sm font-semibold">{app.name}</h3>
-                <p className="text-xs font-medium text-muted-foreground">
-                  {app.status}
-                </p>
-                <p className="text-xs leading-relaxed text-muted-foreground">
-                  {app.detail}
-                </p>
-                {"url" in app && (
+                <p className="text-xs font-medium text-muted-foreground">{app.status}</p>
+                <p className="text-xs leading-relaxed text-muted-foreground">{app.detail}</p>
+                {'url' in app && (
                   <a
                     href={app.url}
                     target="_blank"
@@ -75,9 +67,9 @@ export function UpcomingApps({ search }: { search: string }) {
                 )}
               </div>
             </article>
-          );
+          )
         })}
       </div>
     </section>
-  );
+  )
 }

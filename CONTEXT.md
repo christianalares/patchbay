@@ -48,9 +48,51 @@ A named access policy selecting connections and tools from the installation's sh
 _Avoid_: Tenant, workspace, organization when referring to this access boundary.
 
 **Client Authorization**:
-An authorization allowing an MCP client to use one Access Group. An Access Group can have several client authorizations.
+A revocable authorization for an MCP client to use the tools permitted by one **Access Group** in the installation-level model. In the collaborative model, a person's **Client Authorization** follows their current **Connection Grants** across the **Workspaces** enabled for that client.
 _Avoid_: Client password, group key when referring to this permission.
 
 **Enrollment Password**:
 A reusable secret that lets its holder authorize additional MCP clients for one Access Group. It represents enrollment authority rather than a particular person or client.
 _Avoid_: User password, client password.
+
+### Collaborative workspace model
+
+**Workspace**:
+The ownership boundary for **Connections** and **Bots**. A **Workspace** is either a **Personal Workspace** or a **Shared Workspace**.
+_Avoid_: Organization in product language.
+
+**Personal Workspace**:
+A **Workspace** owned by one person. Its owner is its only human participant.
+
+**Shared Workspace**:
+A **Workspace** where people collaborate through membership and roles. Member invitations are available only in **Shared Workspaces**.
+
+**Shortcut Prefix**:
+The short Workspace name used in its generated **Connection Shortcuts**. A **Personal Workspace** uses `personal`, and a **Shared Workspace** has one editable prefix for all its members.
+
+**Workspace Member**:
+A person who belongs to a **Shared Workspace** and has a role there.
+
+**Workspace Owner**:
+A **Workspace Member** with authority to appoint admins and owners in that **Shared Workspace**.
+
+**Workspace Admin**:
+A **Workspace Member** who can manage a **Shared Workspace** and change its **Connection Grants**, including their own.
+
+**App Owner**:
+The User designated by the deployment to invite people to create a Patchbay account. An account invitation gives its recipient a **Personal Workspace**.
+
+**Installation Operator**:
+The authority responsible for self-hosted installation setup, backup, and recovery, independent of any **Workspace** membership or role. Hosted **Users** can join without an Installation Operator.
+
+**Bot**:
+An automation identity owned by one **Workspace**. It has its own credentials and uses tools through explicit **Connection Grants**.
+
+**Connection Grant**:
+An assignment to a **Workspace Member** or **Bot** that determines which tools they can use from one **Connection**.
+
+**Account Invitation**:
+A single-use link from the **App Owner** that lets a new **User** create a Patchbay account and Personal Workspace.
+
+**Workspace Invitation**:
+An invitation to join a **Shared Workspace**. The inviter assigns a role and initial **Connection Grants** that take effect when a new recipient signs up through the invitation or an existing User accepts.

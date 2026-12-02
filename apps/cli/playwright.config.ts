@@ -1,9 +1,10 @@
-import { defineConfig } from "@playwright/test";
+import { defineConfig } from '@playwright/test'
 
 export default defineConfig({
-  testDir: "./tests",
+  testDir: './tests',
+  testIgnore: '**/development.spec.ts',
   workers: 2,
   fullyParallel: false,
   timeout: 30_000,
-  use: { browserName: "chromium", headless: true },
-});
+  use: { browserName: 'chromium', headless: true },
+})

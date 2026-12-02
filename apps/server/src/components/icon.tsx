@@ -1,9 +1,11 @@
 import {
   Activity,
   ArrowRight,
+  Ban,
   Cable,
   Check,
   ChevronRight,
+  ChevronsUpDown,
   Copy,
   Database,
   Download,
@@ -15,6 +17,7 @@ import {
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
+  PanelsTopLeft,
   Plug,
   Plus,
   Search,
@@ -22,15 +25,22 @@ import {
   ShieldCheck,
   Sun,
   Terminal,
+  Trash2,
+  UserRound,
   Users,
-} from "lucide-react";
-import type { ComponentProps } from "react";
+} from 'lucide-react'
+import type { ComponentProps } from 'react'
 
 const icons = {
+  workspaces: PanelsTopLeft,
+  chevronsUpDown: ChevronsUpDown,
+  user: UserRound,
   plus: Plus,
   check: Check,
   chevronRight: ChevronRight,
   copy: Copy,
+  ban: Ban,
+  trash: Trash2,
   download: Download,
   experiment: FlaskConical,
   sidebarClose: PanelLeftClose,
@@ -51,12 +61,10 @@ const icons = {
   settings: Settings,
   sun: Sun,
   users: Users,
-};
-export type IconName = keyof typeof icons;
-export function Icon({
-  name,
-  ...props
-}: { name: IconName } & ComponentProps<typeof KeyRound>) {
-  const Component = icons[name];
-  return <Component aria-hidden="true" {...props} />;
+}
+export type IconName = keyof typeof icons
+export function Icon({ name, ...props }: { name: IconName } & ComponentProps<typeof KeyRound>) {
+  const Component = icons[name]
+
+  return <Component aria-hidden="true" {...props} />
 }

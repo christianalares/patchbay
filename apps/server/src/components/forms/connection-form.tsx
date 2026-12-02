@@ -1,51 +1,52 @@
-import { connectionCredentialTypeSchema } from "@patchbay/contracts";
-import { useForm } from "@tanstack/react-form";
-import { ClientOnly } from "@tanstack/react-router";
-import { inputValidators } from "../../server-fns";
-import { Checkbox } from "../ui/checkbox";
-import {
-  Field,
-  FieldDescription,
-  FieldError,
-  FieldGroup,
-  FieldLabel,
-} from "../ui/field";
-import { RadioGroup, RadioGroupItem } from "../ui/radio-group";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "../ui/select";
-import { OwnerInput } from "./owner-input";
+import { connectionCredentialTypeSchema } from '@patchbay/contracts'
+import { useForm } from '@tanstack/react-form'
+import { ClientOnly } from '@tanstack/react-router'
+import { inputValidators } from '../../server-fns'
+import { Checkbox } from '../ui/checkbox'
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '../ui/field'
+import { RadioGroup, RadioGroupItem } from '../ui/radio-group'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select'
+import { AdvancedSettings } from './advanced-settings'
+import { OwnerInput } from './owner-input'
+import { TeamCredentialResource } from './team-credential-resource'
 
-type FormInput = typeof inputValidators.connections.form._input;
+type FormInput = typeof inputValidators.connections.form._input
+const networkOptions = [
+  { value: 'public', label: 'Public target' },
+  { value: 'internal', label: 'Internal target' },
+] as const
+
 export function ConnectionForm({
   id,
   defaults,
   simple = false,
+  allowInternal = true,
+  allowProviderOAuth = true,
+  allowTeamCredential = false,
   pending,
   error,
   onSubmit,
 }: {
-  id: string;
-  defaults: FormInput;
-  simple?: boolean;
-  pending: boolean;
-  error: string | undefined;
-  onSubmit: (input: FormInput) => void;
+  id: string
+  defaults: FormInput
+  simple?: boolean
+  allowInternal?: boolean
+  allowProviderOAuth?: boolean
+  allowTeamCredential?: boolean
+  pending: boolean
+  error: string | undefined
+  onSubmit: (input: FormInput) => void
 }) {
-  const slack = defaults.adapter === "slack-browser";
+  const slack = defaults.adapter === 'slack-browser'
   const form = useForm({
     defaultValues: defaults,
     validators: {
       onSubmit: inputValidators.connections.form,
     },
     onSubmit: ({ value }) => {
-      return onSubmit(value);
+      return onSubmit(value)
     },
-  });
+  })
 
   return (
     <ClientOnly fallback={<p>Loading Connection form…</p>}>
@@ -53,9 +54,9 @@ export function ConnectionForm({
         id={id}
         noValidate
         onSubmit={(event) => {
-          event.preventDefault();
+          event.preventDefault()
           if (!pending) {
-            void form.handleSubmit();
+            void form.handleSubmit()
           }
         }}
       >
@@ -65,14 +66,12 @@ export function ConnectionForm({
               {(field) => {
                 return (
                   <Field data-invalid={field.state.meta.errors.length > 0}>
-                    <FieldLabel htmlFor={`${id}-adapter`}>
-                      Connection type
-                    </FieldLabel>
+                    <FieldLabel htmlFor={`${id}-adapter`}>Connection type</FieldLabel>
                     <Select
-                      value={field.state.value ?? "remote-mcp"}
+                      value={field.state.value ?? 'remote-mcp'}
                       onValueChange={(value) => {
                         if (value) {
-                          field.handleChange(value);
+                          field.handleChange(value)
                         }
                       }}
                       disabled={pending}
@@ -91,12 +90,9 @@ export function ConnectionForm({
                         <SelectItem value="openapi">OpenAPI service</SelectItem>
                       </SelectContent>
                     </Select>
-                    <FieldError
-                      id={`${id}-adapter-error`}
-                      errors={field.state.meta.errors}
-                    />
+                    <FieldError id={`${id}-adapter-error`} errors={field.state.meta.errors} />
                   </Field>
-                );
+                )
               }}
             </form.Field>
           )}
@@ -106,17 +102,15 @@ export function ConnectionForm({
                 <>
                   {(
                     [
-                      ["name", "Connection name"],
-                      ["providerName", "Provider name"],
-                      ["endpoint", "MCP endpoint"],
+                      ['name', 'Connection name'],
+                      ['providerName', 'Provider name'],
+                      ['endpoint', 'MCP endpoint'],
                     ] as const
                   ).map(([name, label]) => {
-                    if (
-                      (simple && name === "providerName") ||
-                      (slack && name !== "name")
-                    ) {
-                      return null;
+                    if ((simple && name === 'providerName') || (slack && name !== 'name')) {
+                      return null
                     }
+
                     return (
                       <form.Field key={name} name={name}>
                         {(field) => {
@@ -124,10 +118,10 @@ export function ConnectionForm({
                             <OwnerInput
                               id={`${id}-${name}`}
                               label={
-                                name === "endpoint" && adapter === "openapi"
-                                  ? "Service base URL"
-                                  : name === "endpoint" && simple
-                                    ? "Server URL"
+                                name === 'endpoint' && adapter === 'openapi'
+                                  ? 'Service base URL'
+                                  : name === 'endpoint' && simple
+                                    ? 'Server URL'
                                     : label
                               }
                               value={field.state.value}
@@ -136,65 +130,50 @@ export function ConnectionForm({
                               errors={field.state.meta.errors}
                               pending={pending}
                             />
-                          );
+                          )
                         }}
                       </form.Field>
-                    );
+                    )
                   })}
                 </>
-              );
+              )
             }}
           </form.Subscribe>
           <form.Subscribe selector={(state) => state.values.adapter}>
             {(adapter) => {
-              return adapter === "openapi" ? (
+              return adapter === 'openapi' ? (
                 <form.Field name="securityScheme">
                   {(field) => {
                     return (
-                      <>
-                        <OwnerInput
-                          id={`${id}-security-scheme`}
-                          label="Security scheme key"
-                          value={field.state.value ?? ""}
-                          onChange={field.handleChange}
-                          onBlur={field.handleBlur}
-                          errors={field.state.meta.errors}
-                          pending={pending}
-                          descriptionId={`${id}-security-help`}
-                        />
-                        <p
-                          id={`${id}-security-help`}
-                          className="text-xs text-muted-foreground"
-                        >
-                          Enter the exact security scheme key from the document
-                          for Bearer or header authentication. Leave empty only
-                          to select no authentication.
-                        </p>
-                      </>
-                    );
+                      <OwnerInput
+                        id={`${id}-security-scheme`}
+                        label="Security scheme key"
+                        value={field.state.value ?? ''}
+                        onChange={field.handleChange}
+                        onBlur={field.handleBlur}
+                        errors={field.state.meta.errors}
+                        pending={pending}
+                        description="Enter the exact security scheme key from the document for Bearer or header authentication. Leave empty only to select no authentication."
+                      />
+                    )
                   }}
                 </form.Field>
-              ) : null;
+              ) : null
             }}
           </form.Subscribe>
           {!slack && (
             <>
-              <details open={simple ? undefined : true} className="space-y-4">
-                <summary className="cursor-pointer text-sm text-muted-foreground">
-                  Advanced settings
-                </summary>
+              <AdvancedSettings defaultOpen={!simple}>
                 <form.Field name="protocolVersion">
                   {(field) => {
                     return (
                       <Field data-invalid={field.state.meta.errors.length > 0}>
-                        <FieldLabel htmlFor={`${id}-protocol`}>
-                          Protocol revision
-                        </FieldLabel>
+                        <FieldLabel htmlFor={`${id}-protocol`}>Protocol revision</FieldLabel>
                         <Select
                           value={field.state.value}
                           onValueChange={(value) => {
                             if (value) {
-                              field.handleChange(value);
+                              field.handleChange(value)
                             }
                           }}
                           disabled={pending}
@@ -214,95 +193,81 @@ export function ConnectionForm({
                           </SelectTrigger>
                           <SelectContent>
                             {(
-                              [
-                                "2026-07-28",
-                                "2025-11-25",
-                                "2025-06-18",
-                                "2025-03-26",
-                              ] as const
+                              ['2026-07-28', '2025-11-25', '2025-06-18', '2025-03-26'] as const
                             ).map((version) => {
                               return (
                                 <SelectItem key={version} value={version}>
                                   {version}
                                 </SelectItem>
-                              );
+                              )
                             })}
                           </SelectContent>
                         </Select>
-                        <FieldError
-                          id={`${id}-protocol-error`}
-                          errors={field.state.meta.errors}
-                        />
+                        <FieldError id={`${id}-protocol-error`} errors={field.state.meta.errors} />
                       </Field>
-                    );
+                    )
                   }}
                 </form.Field>
-                <form.Field name="network">
-                  {(field) => {
-                    return (
-                      <Field data-invalid={field.state.meta.errors.length > 0}>
-                        <FieldLabel htmlFor={`${id}-network`}>
-                          Network access
-                        </FieldLabel>
-                        <Select
-                          value={field.state.value}
-                          onValueChange={(value) => {
-                            if (value) {
-                              field.handleChange(value);
-                            }
-                          }}
-                          disabled={pending}
-                        >
-                          <SelectTrigger
-                            id={`${id}-network`}
-                            className="w-full"
-                            onBlur={field.handleBlur}
-                            aria-invalid={field.state.meta.errors.length > 0}
-                            aria-describedby={`${id}-network-description${field.state.meta.errors.length > 0 ? ` ${id}-network-error` : ""}`}
+                {allowInternal && (
+                  <form.Field name="network">
+                    {(field) => {
+                      return (
+                        <Field data-invalid={field.state.meta.errors.length > 0}>
+                          <FieldLabel htmlFor={`${id}-network`}>Network access</FieldLabel>
+                          <Select
+                            items={networkOptions}
+                            value={field.state.value}
+                            onValueChange={(value) => {
+                              if (value) {
+                                field.handleChange(value)
+                              }
+                            }}
+                            disabled={pending}
                           >
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="public">
-                              Public target
-                            </SelectItem>
-                            <SelectItem value="internal">
-                              Internal target
-                            </SelectItem>
-                          </SelectContent>
-                        </Select>
-                        <FieldError
-                          id={`${id}-network-error`}
-                          errors={field.state.meta.errors}
-                        />
-                        <FieldDescription id={`${id}-network-description`}>
-                          Internal access permits this endpoint to reach private
-                          and loopback addresses. Metadata and link-local
-                          destinations remain blocked.
-                        </FieldDescription>
-                      </Field>
-                    );
-                  }}
-                </form.Field>
-              </details>
+                            <SelectTrigger
+                              id={`${id}-network`}
+                              className="w-full"
+                              onBlur={field.handleBlur}
+                              aria-invalid={field.state.meta.errors.length > 0}
+                              aria-describedby={`${id}-network-description${field.state.meta.errors.length > 0 ? ` ${id}-network-error` : ''}`}
+                            >
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {networkOptions.map(({ value, label }) => {
+                                return (
+                                  <SelectItem key={value} value={value}>
+                                    {label}
+                                  </SelectItem>
+                                )
+                              })}
+                            </SelectContent>
+                          </Select>
+                          <FieldError id={`${id}-network-error`} errors={field.state.meta.errors} />
+                          <FieldDescription id={`${id}-network-description`}>
+                            Internal access permits this endpoint to reach private and loopback
+                            addresses. Metadata and link-local destinations remain blocked.
+                          </FieldDescription>
+                        </Field>
+                      )
+                    }}
+                  </form.Field>
+                )}
+              </AdvancedSettings>
               <form.Field name="credentialType">
                 {(field) => {
                   return (
                     <Field data-invalid={field.state.meta.errors.length > 0}>
-                      <p
-                        id={`${id}-credential-label`}
-                        className="text-sm font-medium"
-                      >
+                      <p id={`${id}-credential-label`} className="text-sm font-medium">
                         Authentication
                       </p>
                       <RadioGroup
                         value={field.state.value}
                         disabled={pending}
                         onValueChange={(value) => {
-                          const parsed =
-                            connectionCredentialTypeSchema.safeParse(value);
+                          const parsed = connectionCredentialTypeSchema.safeParse(value)
                           if (parsed.success) {
-                            field.handleChange(parsed.data);
+                            field.handleChange(parsed.data)
                           }
                         }}
                         onBlur={field.handleBlur}
@@ -313,70 +278,54 @@ export function ConnectionForm({
                       >
                         {(
                           [
-                            ["none", "No authentication"],
-                            [
-                              "bearer",
-                              simple ? "Bearer token" : "Opaque Bearer",
-                            ],
-                            [
-                              "header",
-                              simple ? "HTTP header" : "Header API key",
-                            ],
-                            [
-                              "oauth",
-                              simple ? "Sign in with OAuth" : "Upstream OAuth",
-                            ],
+                            ['none', 'No authentication'],
+                            ['bearer', simple ? 'Bearer token' : 'Opaque Bearer'],
+                            ['header', simple ? 'HTTP header' : 'Header API key'],
+                            ['oauth', simple ? 'Sign in with OAuth' : 'Upstream OAuth'],
                           ] as const
-                        ).map(([value, label]) => {
-                          return (
-                            <Field
-                              key={value}
-                              orientation="horizontal"
-                              className="rounded-md border p-3"
-                            >
-                              <RadioGroupItem
-                                id={`${id}-credential-${value}`}
-                                value={value}
-                              />
-                              <FieldLabel htmlFor={`${id}-credential-${value}`}>
-                                {label}
-                              </FieldLabel>
-                            </Field>
-                          );
-                        })}
+                        )
+                          .filter(([value]) => value !== 'oauth' || allowProviderOAuth)
+                          .map(([value, label]) => {
+                            return (
+                              <Field
+                                key={value}
+                                orientation="horizontal"
+                                className="rounded-md border p-3"
+                              >
+                                <RadioGroupItem id={`${id}-credential-${value}`} value={value} />
+                                <FieldLabel htmlFor={`${id}-credential-${value}`}>
+                                  {label}
+                                </FieldLabel>
+                              </Field>
+                            )
+                          })}
                       </RadioGroup>
-                      <FieldError
-                        id={`${id}-credential-error`}
-                        errors={field.state.meta.errors}
-                      />
+                      <FieldError id={`${id}-credential-error`} errors={field.state.meta.errors} />
                     </Field>
-                  );
+                  )
                 }}
               </form.Field>
               <form.Subscribe
                 selector={(state) => {
-                  return state.values.credentialType;
+                  return state.values.credentialType
                 }}
               >
                 {(credentialType) => {
-                  return credentialType !== "none" &&
-                    (!simple || credentialType !== "oauth") ? (
+                  return credentialType !== 'none' && (!simple || credentialType !== 'oauth') ? (
                     <>
                       <form.Field name="headerName">
                         {(field) => {
-                          return credentialType === "header" ? (
+                          return credentialType === 'header' ? (
                             <OwnerInput
                               id={`${id}-header`}
-                              label={
-                                simple ? "Header name" : "API key header name"
-                              }
+                              label={simple ? 'Header name' : 'API key header name'}
                               value={field.state.value}
                               onChange={field.handleChange}
                               onBlur={field.handleBlur}
                               errors={field.state.meta.errors}
                               pending={pending}
                             />
-                          ) : null;
+                          ) : null
                         }}
                       </form.Field>
                       <form.Field name="secret">
@@ -384,11 +333,7 @@ export function ConnectionForm({
                           return (
                             <OwnerInput
                               id={`${id}-secret`}
-                              label={
-                                simple
-                                  ? "Header value or token"
-                                  : "Credential secret"
-                              }
+                              label={simple ? 'Header value or token' : 'Credential secret'}
                               type="password"
                               value={field.state.value}
                               onChange={field.handleChange}
@@ -396,24 +341,35 @@ export function ConnectionForm({
                               errors={field.state.meta.errors}
                               pending={pending}
                               autoComplete="new-password"
-                              descriptionId={`${id}-credential-help`}
+                              description="Saved secrets cannot be read back. Leave blank to retain an unchanged binding, or enter a replacement."
                             />
-                          );
+                          )
                         }}
                       </form.Field>
-                      <p
-                        id={`${id}-credential-help`}
-                        className="text-xs text-muted-foreground"
-                      >
-                        Saved secrets cannot be read back. Leave blank to retain
-                        an unchanged binding, or enter a replacement.
-                      </p>
+                      {allowTeamCredential &&
+                        (credentialType === 'bearer' || credentialType === 'header') && (
+                          <form.Field name="teamResource">
+                            {(field) => {
+                              return (
+                                <TeamCredentialResource
+                                  id={id}
+                                  pending={pending}
+                                  value={field.state.value}
+                                  onChange={field.handleChange}
+                                  onBlur={field.handleBlur}
+                                  errors={field.state.meta.errors}
+                                />
+                              )
+                            }}
+                          </form.Field>
+                        )}
                       <form.Subscribe
                         selector={(state) => {
                           return (
-                            state.values.network === "internal" &&
-                            state.values.endpoint.startsWith("http:")
-                          );
+                            allowInternal &&
+                            state.values.network === 'internal' &&
+                            state.values.endpoint.startsWith('http:')
+                          )
                         }}
                       >
                         {(showPlaintextConsent) => {
@@ -426,25 +382,22 @@ export function ConnectionForm({
                                       id={`${id}-plaintext`}
                                       checked={field.state.value}
                                       onCheckedChange={(checked) => {
-                                        return field.handleChange(
-                                          checked === true,
-                                        );
+                                        return field.handleChange(checked === true)
                                       }}
                                       disabled={pending}
                                     />
                                     <FieldLabel htmlFor={`${id}-plaintext`}>
-                                      Allow sending this token over unencrypted
-                                      HTTP
+                                      Allow sending this token over unencrypted HTTP
                                     </FieldLabel>
                                   </Field>
-                                );
+                                )
                               }}
                             </form.Field>
-                          ) : null;
+                          ) : null
                         }}
                       </form.Subscribe>
                     </>
-                  ) : null;
+                  ) : null
                 }}
               </form.Subscribe>
             </>
@@ -453,5 +406,5 @@ export function ConnectionForm({
         </FieldGroup>
       </form>
     </ClientOnly>
-  );
+  )
 }

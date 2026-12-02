@@ -1,9 +1,39 @@
 {
   "$schema": "https://turbo.build/schema.json",
   "tasks": {
+    "dev": {
+      "cache": false,
+      "persistent": true,
+      "passThroughEnv": ["PATCHBAY_DEV_SITE_PORT", "__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS"]
+    },
+    "@patchbay/server#dev": {
+      "dependsOn": ["build"],
+      "cache": false,
+      "persistent": true,
+      "passThroughEnv": [
+        "NODE_OPTIONS",
+        "DATABASE_URL",
+        "AUTH_SECRET",
+        "PATCHBAY_APP_OWNER_GITHUB_ID",
+        "ALLOW_SIGNUP",
+        "SIGNUPS_ENABLED",
+        "GITHUB_CLIENT_ID",
+        "GITHUB_CLIENT_SECRET",
+        "PATCHBAY_DEV_DATABASE_URL",
+        "PATCHBAY_DEV_DATA_DIR",
+        "PATCHBAY_HOST",
+        "PATCHBAY_PORT",
+        "PATCHBAY_ORIGIN",
+        "PATCHBAY_MCP_PORT",
+        "PATCHBAY_MCP_ORIGIN"
+      ]
+    },
     "build": {
       "dependsOn": ["^build"],
       "outputs": ["dist/**"]
+    },
+    "@patchbay/site#build": {
+      "outputs": ["dist/**", ".output/**"]
     },
     "typecheck": {
       "dependsOn": ["^build"],
@@ -20,6 +50,7 @@
         "PATCHBAY_PRE43_LAUNCHER",
         "PATCHBAY_PRE_SHORTCUT_NAMES_LAUNCHER",
         "PATCHBAY_MEMORIES_SOURCE",
+        "PATCHBAY_TEST_POSTGRES_BIN",
         "PATCHBAY_MEMORIES_TEST_PG"
       ]
     }

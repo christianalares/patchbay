@@ -1,6 +1,6 @@
-import type { ConnectionSettings } from "@patchbay/contracts";
-import { discoverRemoteTools } from "./remote-mcp.js";
-import { discoverSlackTools } from "./slack-session.js";
+import type { ConnectionSettings } from '@patchbay/contracts'
+import { discoverRemoteTools } from './remote-mcp.js'
+import { discoverSlackTools } from './slack-session.js'
 
 export function discoverConnectionTools(
   settings: ConnectionSettings,
@@ -10,20 +10,7 @@ export function discoverConnectionTools(
   assertCurrent: () => void,
   development = false,
 ) {
-  return settings.adapter === "slack-browser"
-    ? discoverSlackTools(
-        settings,
-        secret,
-        targetRevision,
-        signal,
-        assertCurrent,
-        development,
-      )
-    : discoverRemoteTools(
-        settings,
-        secret,
-        targetRevision,
-        signal,
-        assertCurrent,
-      );
+  return settings.adapter === 'slack-browser'
+    ? discoverSlackTools(settings, secret, targetRevision, signal, assertCurrent, development)
+    : discoverRemoteTools(settings, secret, targetRevision, signal, assertCurrent)
 }

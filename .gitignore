@@ -1,6 +1,8 @@
 node_modules/
 dist/
 .turbo/
+.patchbay-dev/
+.patchbay-dev-postgres/
 .output/
 .env
 .env.*
