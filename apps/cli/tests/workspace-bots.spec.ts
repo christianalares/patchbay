@@ -12,7 +12,8 @@ import {
   setBotGrant,
 } from './bot-installation.js'
 import { friend } from './github-fixture.js'
-import { expect, test } from './installation.js'
+import { availableLoopbackPort, createInstallation, expect, test } from './installation.js'
+import { createPostgresDatabase, postgresBin } from './postgres-installation.js'
 import { upstreamOAuthFixture } from './upstream-oauth.js'
 import { visitPersonalWorkspace, visitWorkspaceDirectory } from './workspace-navigation.js'
 
@@ -343,6 +344,98 @@ async function expectBearerStatus(resource: string, token: string, status: numbe
   expect(response.status).toBe(status)
   expect((await response.text()).includes(token)).toBe(false)
 }
+
+test('PostgreSQL Bots use live Workspace grants and independent tokens across restart', async ({
+  page,
+}) => {
+  test.skip(!postgresBin, 'Set PATCHBAY_TEST_POSTGRES_BIN to the PostgreSQL bin directory.')
+  test.setTimeout(75_000)
+  const database = await createPostgresDatabase()
+  const installation = await createInstallation({
+    DATABASE_URL: database.url,
+    AUTH_SECRET: 'postgres-bot-fixture-authentication-secret',
+  })
+
+  try {
+    const now = Date.now()
+    await installation.freezeClock(now)
+    const app = await botInstallation(installation)
+
+    try {
+      await app.claim(page)
+      const workspace = await createSharedWorkspace(page, 'Automation')
+      const connection = await app.connect(page, workspace, 'Fixture MCP')
+      const [observed] = await app.probe(page, workspace, connection)
+
+      if (!observed) {
+        throw new Error('The fixture Connection must expose a tool.')
+      }
+
+      const { name: _name, ...target } = observed
+      await expect(page.getByRole('link', { name: 'Bots', exact: true })).toBeVisible()
+      await createBot(page, 'Reporting Bot')
+      const botUrl = page.url()
+      const primary = await issueBotToken(page, 'Primary', '7 days')
+      await page.getByRole('button', { name: 'Hide token' }).click()
+      const fallback = await issueBotToken(page, 'Fallback', '7 days')
+      const client = await connectBot(app.resource, fallback)
+
+      try {
+        const search = await client.callTool({ name: 'patchbay.search', arguments: {} })
+        expect(search.structuredContent).toMatchObject({ items: [] })
+        const invoke = () => {
+          return client.callTool({
+            name: 'patchbay.call',
+            arguments: { ...target, arguments: { query: 'report' } },
+          })
+        }
+        app.upstream.calls.length = 0
+        await expect(invoke()).rejects.toMatchObject({ data: { code: 'TOOL_UNAVAILABLE' } })
+        expect(app.upstream.calls).toEqual([])
+
+        await page.goto(`${installation.url}${workspace}/connections/${connection}/access`)
+        await setBotGrant(page, 'Reporting Bot', 'All tools')
+        expect((await invoke()).content).toHaveLength(1)
+
+        await page.goto(botUrl)
+        const primaryEntry = page.getByRole('listitem').filter({
+          has: page.getByText('Primary', { exact: true }),
+        })
+        await primaryEntry.getByRole('button', { name: 'Revoke token' }).click()
+        await page.getByRole('button', { name: 'Confirm revocation' }).click()
+        await expect(primaryEntry).toContainText('Revoked')
+        const mcpPort = await availableLoopbackPort()
+        const humanResource = `http://127.0.0.1:${mcpPort}`
+        await app.restart(['--mcp-port', String(mcpPort), '--mcp-origin', humanResource])
+        await expectBearerStatus(app.resource, primary, 401)
+        await expectBearerStatus(`${humanResource}/mcp`, fallback, 401)
+        expect((await invoke()).content).toHaveLength(1)
+
+        await page.goto(`${installation.url}${workspace}/connections/${connection}/access`)
+        const botGrant = page
+          .getByRole('table', { name: 'Bot Connection Grants' })
+          .getByRole('row', { name: /Reporting Bot/ })
+        await botGrant.getByRole('button', { name: 'Edit grant' }).click()
+        await page.getByRole('button', { name: 'Remove grant' }).click()
+        await expect(botGrant).toContainText('No grant')
+        app.upstream.calls.length = 0
+        await expect(invoke()).rejects.toMatchObject({ data: { code: 'TOOL_UNAVAILABLE' } })
+        expect(app.upstream.calls).toEqual([])
+
+        await installation.freezeClock(now + 7 * 86_400_000)
+        await expectBearerStatus(app.resource, fallback, 401)
+      } finally {
+        await client.close()
+      }
+    } finally {
+      await app.stop()
+      await app.close()
+    }
+  } finally {
+    await installation.dispose()
+    await database.dispose()
+  }
+})
 
 for (const phase of ['before provider handoff', 'after provider handoff'] as const) {
   test(`Bot revocation ${phase} preserves the shared OAuth credential`, async ({

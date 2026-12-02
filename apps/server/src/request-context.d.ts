@@ -38,6 +38,8 @@ declare module '@tanstack/react-router' {
           recentActivity: PostgresInstallation['tools']['recentActivity']
           connections: PostgresInstallation['connections']
           memberConnectionGrants: PostgresInstallation['memberConnectionGrants']
+          bots: PostgresInstallation['bots']
+          botConnectionGrants: PostgresInstallation['botConnectionGrants']
           userClients: PostgresInstallation['userClients']
         }
         requireSqlite: () => {

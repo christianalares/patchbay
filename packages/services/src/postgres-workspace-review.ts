@@ -2,7 +2,7 @@ import { restoreStoppedWorkspaceReviewSchema } from '@patchbay/contracts'
 import { OperationError } from '@patchbay/utils'
 import { eq, sql } from 'drizzle-orm'
 import { incompleteState } from './installation-publication.js'
-import { hasPostgresRecoverySchema } from './postgres-migrations.js'
+import { hasPostgresBots, hasPostgresRecoverySchema } from './postgres-migrations.js'
 import {
   archivedPostgresWorkspacePolicies,
   postgresRestoreReport,
@@ -48,7 +48,11 @@ export async function reviewStoppedPostgresWorkspace(
       }
 
       if (acknowledgment !== undefined) {
-        const [current] = await archivedPostgresWorkspacePolicies(db, workspaceId)
+        const [current] = await archivedPostgresWorkspacePolicies(
+          db,
+          hasPostgresBots(migrations.length),
+          workspaceId,
+        )
         assertMatchingWorkspacePolicy(policy, current)
         const path = ['collaborative', 'workspaces', String(index), 'state']
         const updated = await db

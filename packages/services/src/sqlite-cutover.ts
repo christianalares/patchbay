@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import type Database from 'better-sqlite3'
 import { catalogSeed } from './catalog-seed.js'
 import { emptyCatalog } from './catalog-state.js'
-import { canonical } from './catalog-validation.js'
+import { canonical, digest } from './catalog-validation.js'
 import { maxPostgresSnapshotRows, postgresSnapshotName } from './postgres-snapshot.js'
 import { type PostgresSnapshotTable, postgresSnapshotRecords } from './postgres-snapshot-records.js'
 import { restoreCatalogStateSchema } from './restore-domain.js'
@@ -16,6 +16,12 @@ import {
 
 // Released 0036_workspace-credential-provenance. The decoder verifies every journal checksum.
 export const sqliteCutoverMigrationCount = 37
+
+// The supported 0036 release seeded these definitions before the hosted MCP recipes changed.
+const retainedBundledDefinitionDigests = [
+  'sha256:ab055bae531b6b480d76516c8f23e430afe89cfd9ff4e37c87fb00872c849cc7', // Neon
+  'sha256:1895a4006b8c51083be194b4e67c363718d6a062dca456aaef7d0a802cd64703', // Cloudflare
+]
 
 const authDates = ['created_at', 'updated_at']
 const transientAuthDates = [...authDates, 'expires_at']
@@ -88,7 +94,10 @@ function requireOnlyBundledCatalogCache(database: Database.Database) {
   }
 
   const state = restoreCatalogStateSchema.parse(restoreJson(Buffer.from(cached)))
-  const seed = new Set(catalogSeed.definitions.map(canonical))
+  const seed = new Set([
+    ...retainedBundledDefinitionDigests,
+    ...catalogSeed.definitions.map((definition) => digest(canonical(definition))),
+  ])
   if (
     canonical({ ...state, bundled: {} }) !== canonical(emptyCatalog()) ||
     Object.values(state.bundled).some((provider) => {
@@ -97,7 +106,7 @@ function requireOnlyBundledCatalogCache(database: Database.Database) {
         provider.provenance.release !== catalogSeed.release ||
         provider.status !== 'compatible' ||
         !provider.definition ||
-        !seed.has(provider.definitionJson)
+        !seed.has(digest(provider.definitionJson))
       )
     })
   ) {
@@ -107,13 +116,16 @@ function requireOnlyBundledCatalogCache(database: Database.Database) {
 
 export function writeSqliteCutoverSnapshot(database: Database.Database, stage: string) {
   const names = Object.keys(postgresSnapshotRecords) as PostgresSnapshotTable[]
-  // The supported SQLite cutover profile excludes prior recovery state and invitation history.
+  // Keep the accepted conversion profile independent of PostgreSQL-only backup changes.
   const excluded = new Set([
     'restore_state',
     'restore_history',
     'collaborative_invitation',
     'workspace_invitation_consent',
     'account_invitation',
+    'bot',
+    'bot_connection_grant',
+    'bot_token',
   ])
   const copied = new Set<string>(names.filter((name) => !excluded.has(name)))
   const tables = database

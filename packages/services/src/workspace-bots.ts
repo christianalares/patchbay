@@ -1,4 +1,4 @@
-import { createHmac, randomBytes, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import {
   botCreateSchema,
   botIdSchema,
@@ -9,14 +9,13 @@ import {
 import { OperationError } from '@patchbay/utils'
 import { and, asc, desc, eq, gt, isNull, or, type SQL } from 'drizzle-orm'
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
+import { botTokenCredentials } from './bot-token-credentials.js'
 import type { ConnectionAuthority } from './connection-authority.js'
 import type { createConsumerCoordinator } from './consumer-coordinator.js'
 import { restrictedRestoredWorkspaces } from './restore-repairs.js'
 import { bot, botToken } from './schema.js'
 
-export const botTokenPrefix = 'pb_bot_'
-const tokenSecretPattern = /^[A-Za-z0-9_-]{43}$/
-const dayMs = 86_400_000
+export { botTokenPrefix } from './bot-token-credentials.js'
 
 export function requireBotManager(authority: ConnectionAuthority) {
   if (!('workspaceId' in authority)) {
@@ -49,12 +48,7 @@ export function createWorkspaceBots(
   coordinator: ReturnType<typeof createConsumerCoordinator>,
   assertCommittedWorkspace: () => void,
 ) {
-  const digestKey = createHmac('sha256', key)
-    .update(`patchbay-bot-token-v1:${authorityEpoch}`)
-    .digest()
-  function digest(token: string) {
-    return createHmac('sha256', digestKey).update(token).digest('hex')
-  }
+  const tokens = botTokenCredentials(key, authorityEpoch)
   function activeToken(filter: SQL) {
     assertCommittedWorkspace()
     const active = db
@@ -84,22 +78,10 @@ export function createWorkspaceBots(
     name: string,
     lifetime: typeof botTokenCreateSchema._output.lifetime,
   ) {
-    const secret = botTokenPrefix + randomBytes(32).toString('base64url')
-    const now = Date.now()
-    const tokenId = randomUUID()
-    db.insert(botToken)
-      .values({
-        id: tokenId,
-        botId,
-        authorityEpoch,
-        name,
-        digest: digest(secret),
-        createdAt: now,
-        expiresAt: lifetime === 'never' ? null : now + Number(lifetime) * dayMs,
-      })
-      .run()
+    const { record, secret } = tokens.issue(botId, name, lifetime)
+    db.insert(botToken).values(record).run()
 
-    return { tokenId, secret }
+    return { tokenId: record.id, secret }
   }
   function revokeToken(botId: string, tokenId: string) {
     const token = db
@@ -227,10 +209,9 @@ export function createWorkspaceBots(
       })
     },
     verifyToken(token: string) {
-      return token.startsWith(botTokenPrefix) &&
-        tokenSecretPattern.test(token.slice(botTokenPrefix.length))
-        ? activeToken(eq(botToken.digest, digest(token)))
-        : undefined
+      const digest = tokens.lookup(token)
+
+      return digest ? activeToken(eq(botToken.digest, digest)) : undefined
     },
     binding(tokenId: string) {
       return activeToken(eq(botToken.id, tokenId))
@@ -238,6 +219,6 @@ export function createWorkspaceBots(
   }
 }
 
-function invalidBot() {
+export function invalidBot() {
   return new OperationError('INPUT_INVALID', 'Supply a valid Bot name, token name and lifetime.')
 }

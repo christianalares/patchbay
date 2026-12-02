@@ -231,13 +231,7 @@ async function browseWorkspaceLibrary(installation: Installation, page: Page, po
     await expect(workspaceFilter).toHaveText(/^All workspaces/)
     await navigation.getByRole('link', { name: 'Clients' }).click()
     await page.getByRole('tab', { name: 'Bots', exact: true }).click()
-    if (postgres) {
-      await expect(
-        page.getByText('Bot accounts are unavailable on this installation.'),
-      ).toBeVisible()
-    } else {
-      await expect(page.getByRole('link', { name: 'Create Bot', exact: true })).toHaveCount(3)
-    }
+    await expect(page.getByRole('link', { name: 'Create Bot', exact: true })).toHaveCount(3)
   } finally {
     await github.close()
   }

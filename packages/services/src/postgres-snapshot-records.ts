@@ -1,4 +1,5 @@
 import {
+  botCreateSchema,
   bundledOAuthBindingSchema,
   catalogDigestSchema,
   connectionSettingsSchema,
@@ -261,6 +262,37 @@ export const postgresSnapshotRecords = {
       mode: z.enum(['all', 'selected', 'read-only']),
       revision: z.uuid(),
       selections: restoredGrantSelectionsSchema,
+    }),
+  ),
+  bot: records(
+    schema.bot,
+    z.strictObject({
+      id: z.uuid(),
+      workspaceId: z.uuid(),
+      name: botCreateSchema.shape.name,
+    }),
+  ),
+  bot_connection_grant: records(
+    schema.botConnectionGrant,
+    z.strictObject({
+      botId: z.uuid(),
+      connectionId: z.uuid(),
+      mode: z.enum(['all', 'selected', 'read-only']),
+      revision: z.uuid(),
+      selections: restoredGrantSelectionsSchema,
+    }),
+  ),
+  bot_token: records(
+    schema.botToken,
+    z.strictObject({
+      id: z.uuid(),
+      botId: z.uuid(),
+      digest: epoch,
+      authorityEpoch: epoch,
+      name: botCreateSchema.shape.name,
+      createdAt: time,
+      expiresAt: time.nullable(),
+      revokedAt: time.nullable(),
     }),
   ),
   user_client_authorization: records(
