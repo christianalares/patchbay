@@ -1151,6 +1151,12 @@ postgresTest.describe('PostgreSQL collaborative installation', () => {
         await reachConfirmation(page, installation.url, code.trim())
         await page.getByRole('button', { name: 'Confirm Installation Operator' }).click()
         await expect(page).toHaveURL(`${installation.url}/connections`)
+        await expect
+          .poll(async () => {
+            const status = await installation.status()
+            return status.setup
+          })
+          .toBe('complete')
         const created = await page.request.post(`${installation.url}/api/workspaces`, {
           headers: browserHeaders(installation.url),
           data: { name: 'Shared across servers' },
