@@ -52,8 +52,8 @@ The terminal offers the existing identifier and a hidden new-password prompt, an
 ## Develop the full stack
 
 From the workspace root, run `pnpm dev`. Open the placeholder site at
-`http://localhost:3000` and the dashboard at `http://localhost:3001`. The
-human MCP resource is `http://localhost:4000/mcp`. Ctrl-C stops all three.
+`http://localhost:3005` and the dashboard at `http://localhost:3006`. The
+human MCP resource is `http://localhost:4005/mcp`. Ctrl-C stops all three.
 The dashboard is built before the server starts. Restart the dev command to
 pick up dashboard or server changes.
 
@@ -94,7 +94,7 @@ Restart `pnpm dev` and finish setup at `/setup`. Without a database URL,
 development uses SQLite under `.patchbay-dev/`. For a SQLite setup proof,
 pass the matching directory with `--data-dir`. Use a client callback
 hostname different from the dashboard hostname, such as a `localhost`
-callback with `PATCHBAY_ORIGIN=http://127.0.0.1:3001`.
+callback with `PATCHBAY_ORIGIN=http://127.0.0.1:3006`.
 
 The listeners default to loopback. For a reverse proxy, set
 `PATCHBAY_ORIGIN` and `PATCHBAY_MCP_ORIGIN` to the advertised dashboard and

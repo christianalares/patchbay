@@ -8,9 +8,9 @@ listeners use the same installation, authorization state, and services. See
 
 | Surface | Local development | SaaS |
 | --- | --- | --- |
-| Site | `http://localhost:3000` | `https://patchbay.dev` |
-| Dashboard and OAuth authorization server | `http://localhost:3001` | `https://app.patchbay.dev` |
-| Human MCP resource | `http://localhost:4000/mcp` | `https://mcp.patchbay.dev/mcp` |
+| Site | `http://localhost:3005` | `https://patchbay.dev` |
+| Dashboard and OAuth authorization server | `http://localhost:3006` | `https://app.patchbay.dev` |
+| Human MCP resource | `http://localhost:4005/mcp` | `https://mcp.patchbay.dev/mcp` |
 
 The server starts both application listeners before reporting readiness and
 closes both on startup failure or shutdown. Stopping the root command stops
