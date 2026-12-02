@@ -1,15 +1,14 @@
 import { useQueries, useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import { accessibleWorkspaceData } from '../../lib/connection-workspace'
 import { queryOptions } from '../../queries'
 import { QueryError } from '../dashboard/query-state'
 import { Badge } from '../ui/badge'
-import { WorkspaceFilter, workspaceChoices } from './workspace-directory'
+import { useWorkspaceFilter, WorkspaceFilter, workspaceChoices } from './workspace-directory'
 export function WorkspaceActivity({ personalId }: { personalId: string }) {
   const directory = useQuery(queryOptions.workspaces.list(personalId))
-  const [filter, setFilter] = useState('')
-  const spaces = directory.data && !directory.error ? workspaceChoices(directory.data) : []
-  const selected = spaces.find((space) => space.id === filter)
-  const visible = selected ? [selected] : spaces
+  const data = accessibleWorkspaceData(directory)
+  const spaces = data ? workspaceChoices(data) : []
+  const { visible, control } = useWorkspaceFilter(spaces)
   const queries = useQueries({
     queries: visible.map((space) =>
       queryOptions.activity.recent({ personalId, workspaceId: space.id }),
@@ -17,7 +16,7 @@ export function WorkspaceActivity({ personalId }: { personalId: string }) {
   })
   const rows = visible
     .flatMap((space, i) =>
-      (queries[i]?.error ? [] : (queries[i]?.data ?? []))
+      (accessibleWorkspaceData(queries[i]) ?? [])
         .filter((entry) => space.role !== 'member' || entry.own)
         .map((entry) => ({ ...entry, space })),
     )
@@ -31,7 +30,7 @@ export function WorkspaceActivity({ personalId }: { personalId: string }) {
         Recent provider tool calls since the server started. Up to 250 calls are kept across
         workspaces.
       </p>
-      <WorkspaceFilter spaces={spaces} value={selected?.id ?? ''} onChange={setFilter} />
+      <WorkspaceFilter {...control} />
       {error && (
         <QueryError
           title="Activity could not be loaded"

@@ -300,6 +300,12 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
         await page.getByRole('button', { name: 'Save grant' }).click()
         await expect(grant.getByText('All tools', { exact: true })).toBeVisible()
         expect(await findTool(mcp, connectionId, 'search')).toEqual(target)
+        await expect(
+          mcp.callTool({
+            name: 'patchbay.call',
+            arguments: { ...target, arguments: { query: 42 } },
+          }),
+        ).rejects.toMatchObject({ data: { code: 'INPUT_INVALID' } })
         const called = await mcp.callTool({
           name: 'patchbay.call',
           arguments: { ...target, arguments: { query: 'postgres' } },
@@ -317,8 +323,10 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
         await activity.goto(`${dashboard.origin}/activity`)
         await expect(activity.getByText('PostgreSQL MCP fixture · search')).toBeVisible()
         await expect(activity.getByText('Completed', { exact: true })).toBeVisible()
+        await expect(activity.getByText('Failed', { exact: true })).toHaveCount(0)
         await activity.getByLabel('Filter by workspace').click()
         await activity.getByRole('option', { name: 'Personal Workspace' }).click()
+        await activity.keyboard.press('Escape')
         await expect(activity.getByText('PostgreSQL MCP fixture · search')).toHaveCount(0)
         await activity.close()
         await server.stop()

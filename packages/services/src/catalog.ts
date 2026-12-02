@@ -884,6 +884,34 @@ export function createCatalogService(
         write(checked)
       }
     },
+    library(authority: ConnectionAuthority) {
+      assertConnectionAuthority(authority, 'read')
+
+      return availableProviders()
+        .filter(
+          (provider) =>
+            provider.status !== 'withdrawn' &&
+            (provider.available || provider.origin === 'bundled' || provider.origin === 'local'),
+        )
+        .flatMap((provider) => {
+          const setups =
+            provider.origin === 'bundled' ? provider.setups.slice(0, 1) : provider.setups
+          return (setups.length ? setups : [undefined]).map((setup) => {
+            return {
+              origin: provider.origin,
+              providerId: provider.providerId,
+              name: provider.name,
+              summary: provider.summary,
+              setupId: setup?.id ?? '',
+              available: provider.status === 'compatible' && provider.available && !!setup,
+              profile: setup?.profile,
+              authentication: setup?.authentication,
+              multipleSetups: setups.length > 1,
+              preset: null,
+            }
+          })
+        })
+    },
     providerOptions(authority: ConnectionAuthority) {
       assertConnectionAuthority(authority, 'read')
 

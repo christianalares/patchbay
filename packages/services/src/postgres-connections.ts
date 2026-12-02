@@ -280,10 +280,10 @@ export function createPostgresConnections(
           )
           const ids = new Set(grants.map((row) => row.grant.connectionId))
           return Promise.all(
-            saved.map(async (item) => ({
-              ...(await summary(db, item)),
-              hasMemberGrant: ids.has(item.id),
-            })),
+            saved.map(async (item) => {
+              const connection = await summary(db, item)
+              return { ...connection, hasMemberGrant: ids.has(item.id) }
+            }),
           )
         })
       })

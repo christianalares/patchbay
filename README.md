@@ -64,14 +64,15 @@ To reach the Vite site through a reverse proxy, set
 `__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS` in `.env` to the proxy hostname.
 Use a hostname without a scheme or port.
 
-To use the same PostgreSQL installation from several worktrees, configure these
-four values in each worktree's private `.env` or shell:
+To develop locally against the hosted staging database, use the same private
+configuration in each worktree.
 
 ```dotenv
 DATABASE_URL=postgresql://USER:PASSWORD@HOST:PORT/DATABASE
 AUTH_SECRET=<shared application secret>
 GITHUB_CLIENT_ID=<development GitHub OAuth app ID>
 GITHUB_CLIENT_SECRET=<development GitHub OAuth app secret>
+SIGNUPS_ENABLED=false
 ```
 
 Use a direct or session-affine database URL reachable from the developer
@@ -81,18 +82,14 @@ existing installation, follow the [key migration instructions](docs/adr/0035-sha
 Dashboard and MCP listeners still run locally. Register the local dashboard's
 `/api/auth/callback/github` with its GitHub OAuth App.
 
-A database that already has an Installation Operator is ready for sign-in.
-For a fresh database, stop any Patchbay processes using it and issue the
-one-time setup proof. From the workspace root with the private `.env` above:
+Run `pnpm dev` and sign in with GitHub. With `SIGNUPS_ENABLED=false`, an
+empty database admits one verified user. After that, existing users can sign in.
+Set it to `true` to allow more users to sign up. [Hosted signup policy](docs/adr/0036-use-environment-controlled-signup-for-hosted-accounts.md)
 
-```sh
-pnpm --filter @patchbay/cli build
-node --env-file=.env apps/cli/dist/main.js operator setup --output /path/to/new/private-code-file
-```
-
-Restart `pnpm dev` and finish setup at `/setup`. Without a database URL,
-development uses SQLite under `.patchbay-dev/`. For a SQLite setup proof,
-pass the matching directory with `--data-dir`. Use a client callback
+For self-hosted operator onboarding, omit `SIGNUPS_ENABLED` and follow the
+[installation claim instructions](docs/operations/docker.md#claim-the-installation).
+Without a database URL, development uses SQLite under `.patchbay-dev/`.
+Use a client callback
 hostname different from the dashboard hostname, such as a `localhost`
 callback with `PATCHBAY_ORIGIN=http://127.0.0.1:3006`.
 

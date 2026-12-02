@@ -324,6 +324,7 @@ test("source selection preserves another origin's concurrently accepted cache an
 
 test('catalog quarantines OAuth recipes outside the installed fixed-parameter profile', async ({
   installation,
+  page,
 }) => {
   const app = await catalogHarness(installation)
   const oauth = (providerId: string, settings: Record<string, unknown>) => {
@@ -373,6 +374,17 @@ test('catalog quarantines OAuth recipes outside the installed fixed-parameter pr
         provider.providerId.startsWith('unsupported-') ? 'quarantined' : 'compatible',
       )
     }
+    const session = await page.request.post(`${installation.url}/api/auth/sign-in/email`, {
+      headers: browserHeaders(installation.url),
+      data: { email: identifier, password },
+    })
+    expect(session.status()).toBe(200)
+    await page.goto(`${installation.url}/connections/new`)
+    await page.getByRole('searchbox', { name: 'Search apps' }).fill('unsupported-0')
+    const unavailable = page.getByRole('article').filter({ hasText: 'unsupported-0' })
+    await expect(unavailable).toContainText('Configured catalog')
+    await expect(unavailable).toContainText('Unavailable on this installation')
+    await expect(unavailable.getByRole('link')).toHaveCount(0)
     const local = await app.request('/local/import', invalid[0])
     expect(local.status).not.toBe(200)
     expect(local.body.error.code).toBe('CATALOG_INCOMPATIBLE')

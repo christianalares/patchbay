@@ -1,6 +1,8 @@
 import { workspaceRoleLabels } from '@patchbay/contracts'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
+import { useState } from 'react'
+import { accessibleWorkspaceData } from '../../lib/connection-workspace'
 import { type QueryOutput, queryOptions } from '../../queries'
 import { QueryError } from '../dashboard/query-state'
 import { Icon } from '../icon'
@@ -18,14 +20,25 @@ export type WorkspaceChoice = ReturnType<typeof workspaceChoices>[number]
 
 const ALL_WORKSPACES = 'all'
 
+export function useWorkspaceFilter<T extends { id: string; name: string }>(spaces: T[]) {
+  const [ids, setIds] = useState<string[]>([])
+  const selected = spaces.filter((space) => ids.includes(space.id))
+
+  return {
+    visible: selected.length ? selected : spaces,
+    selected,
+    control: { spaces, value: selected.map((space) => space.id), onChange: setIds },
+  }
+}
+
 export function WorkspaceFilter({
   spaces,
   value,
   onChange,
 }: {
   spaces: Pick<WorkspaceChoice, 'id' | 'name'>[]
-  value: string
-  onChange: (id: string) => void
+  value: string[]
+  onChange: (ids: string[]) => void
 }) {
   const items = [
     { value: ALL_WORKSPACES, label: 'All workspaces' },
@@ -33,19 +46,32 @@ export function WorkspaceFilter({
   ]
   return (
     <Select
+      multiple
       items={items}
-      value={value || ALL_WORKSPACES}
-      onValueChange={(next) => onChange(!next || next === ALL_WORKSPACES ? '' : next)}
+      value={value.length ? value : [ALL_WORKSPACES]}
+      onValueChange={(next) => {
+        if (value.length && next.includes(ALL_WORKSPACES)) {
+          onChange([])
+          return
+        }
+        onChange(next.filter((id) => id !== ALL_WORKSPACES))
+      }}
     >
       <SelectTrigger size="lg" aria-label="Filter by workspace" className="max-w-full min-w-44">
-        <SelectValue />
+        <SelectValue>
+          {value.length > 1
+            ? `${value.length} workspaces`
+            : items.find((item) => item.value === (value[0] ?? ALL_WORKSPACES))?.label}
+        </SelectValue>
       </SelectTrigger>
       <SelectContent alignItemWithTrigger={false}>
-        {items.map((item) => (
-          <SelectItem key={item.value} value={item.value}>
-            {item.label}
-          </SelectItem>
-        ))}
+        {items.map((item) => {
+          return (
+            <SelectItem key={item.value} value={item.value}>
+              {item.label}
+            </SelectItem>
+          )
+        })}
       </SelectContent>
     </Select>
   )
@@ -53,6 +79,8 @@ export function WorkspaceFilter({
 
 export function WorkspaceDirectory({ personalId }: { personalId: string }) {
   const directory = useQuery(queryOptions.workspaces.list(personalId))
+  const data = accessibleWorkspaceData(directory)
+
   return (
     <main className="space-y-6">
       <header className="flex flex-wrap items-center justify-between gap-3">
@@ -62,15 +90,16 @@ export function WorkspaceDirectory({ personalId }: { personalId: string }) {
           Create Shared Workspace
         </Link>
       </header>
-      {directory.error ? (
+      {directory.error && (
         <QueryError
           title="Workspaces could not be loaded"
           message={directory.error.message}
           onRetry={() => void directory.refetch()}
         />
-      ) : directory.data ? (
+      )}
+      {data ? (
         <ul className="divide-y overflow-hidden rounded-xl border bg-card">
-          {workspaceChoices(directory.data).map((space) => (
+          {workspaceChoices(data).map((space) => (
             <li key={space.id}>
               <Link
                 to="/workspaces/$workspaceId"
@@ -97,7 +126,7 @@ export function WorkspaceDirectory({ personalId }: { personalId: string }) {
           ))}
         </ul>
       ) : (
-        <p role="status">Loading Workspaces…</p>
+        !directory.error && <p role="status">Loading Workspaces…</p>
       )}
     </main>
   )

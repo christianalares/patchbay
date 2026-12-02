@@ -493,6 +493,9 @@ export function createPostgresConsumerTools(
           ) {
             throw toolDefinitionChanged()
           }
+          const definition = definitionSchema.parse(JSON.parse(tool.definition ?? 'null'))
+          await validateToolValue(definition, args.arguments, false, live.signal, 'remote-mcp')
+
           const [actorName] = await storage.run((db) =>
             db
               .select({ name: collaborativeUser.name })
@@ -507,8 +510,6 @@ export function createPostgresConsumerTools(
             connection: saved.name,
             tool: tool.name,
           })
-          const definition = definitionSchema.parse(JSON.parse(tool.definition ?? 'null'))
-          await validateToolValue(definition, args.arguments, false, live.signal, 'remote-mcp')
           const check = async () => {
             const current = await readTarget()
             if (

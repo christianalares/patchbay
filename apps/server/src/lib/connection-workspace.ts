@@ -24,6 +24,12 @@ export function workspaceAccessDenied(error: unknown) {
   )
 }
 
+export function accessibleWorkspaceData<T>(
+  result: { data?: T | undefined; error: unknown } | undefined,
+) {
+  return result && !workspaceAccessDenied(result.error) ? result.data : undefined
+}
+
 export function connectionAccessDenied(error: unknown) {
   return (
     workspaceAccessDenied(error) ||

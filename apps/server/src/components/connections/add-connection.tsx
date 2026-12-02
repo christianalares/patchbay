@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link, linkOptions } from '@tanstack/react-router'
 import { useState } from 'react'
+import { accessibleWorkspaceData } from '../../lib/connection-workspace'
 import { queryOptions } from '../../queries'
 import { Icon } from '../icon'
 import { PageContent, PageDescription, PageHeader, PageTitle } from '../page'
@@ -95,7 +96,7 @@ export function AddConnection({
   const [search, setSearch] = useState('')
   const [category, setCategory] = useState('All apps')
   const [limit, setLimit] = useState(pageSize)
-  const apps = (library.error ? [] : (library.data ?? [])).map((app) => {
+  const apps = (accessibleWorkspaceData(library) ?? []).map((app) => {
     const details = app.origin === 'bundled' ? bundledAppDetails.get(app.providerId) : undefined
     return {
       ...app,
@@ -185,6 +186,12 @@ export function AddConnection({
                 search: { kind: 'app', ...selection },
               })
             : routes.app(selection)
+          const source =
+            app.origin === 'bundled'
+              ? 'Built-in'
+              : app.origin === 'local'
+                ? 'Custom app'
+                : 'Configured catalog'
           const content = (
             <>
               <span className="flex items-start justify-between gap-2">
@@ -210,6 +217,7 @@ export function AddConnection({
                 </span>
               </span>
               <span className="mt-auto text-xs text-muted-foreground">
+                {source} ·{' '}
                 {app.available ? (
                   <>
                     {app.profile === 'openapi-json-v1'
@@ -240,7 +248,7 @@ export function AddConnection({
                   aria-label={
                     app.origin === 'bundled'
                       ? app.name
-                      : `${app.name} (custom app)${app.multipleSetups ? ` · ${app.setupId}` : ''}`
+                      : `${app.name} (${source.toLowerCase()})${app.multipleSetups ? ` · ${app.setupId}` : ''}`
                   }
                   className={`${card} transition hover:border-primary/40 hover:shadow-sm focus-visible:ring-2`}
                 >

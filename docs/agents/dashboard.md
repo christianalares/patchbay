@@ -6,7 +6,8 @@ The [hosted dashboard](../adr/0036-use-environment-controlled-signup-for-hosted-
 
 The collaborative dashboard opens on Connections and links to Workspaces, Connections,
 Clients, and Activity. Keep the signed-in GitHub profile in the sidebar footer.
-Connection and Activity filters affect only the current page. Show the owning
+Workspace filters default to all accessible Workspaces and can show several at once.
+Selections apply to the current page. Show the owning
 Workspace on each Connection and require an eligible destination at creation.
 The app library is a searchable, categorized grid. Supported apps link directly
 to setup, and unsupported integrations are labeled with their availability.

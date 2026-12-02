@@ -132,8 +132,8 @@ export const updateAttempt = createServerFn({ method: 'GET' })
 
 export const library = createServerFn({ method: 'GET' })
   .validator(connectionWorkspaceSchema.optional())
-  .handler(({ context, data }) =>
-    result(async () => {
+  .handler(({ context, data }) => {
+    return result(async () => {
       if (context.workspaceServices) {
         const authority = await workspaceConnectionAuthority(
           context,
@@ -144,25 +144,8 @@ export const library = createServerFn({ method: 'GET' })
         const { bundledWorkspaceApps } = await import('@patchbay/services')
         return bundledWorkspaceApps()
       }
+
       const authority = await connectionAuthority(context, data)
-      const { providers } = context.requireSqlite().installation.catalog.providerOptions(authority)
-      return providers
-        .filter((provider) => provider.available && provider.status === 'compatible')
-        .flatMap((provider) => {
-          const setups =
-            provider.origin === 'bundled' ? provider.setups.slice(0, 1) : provider.setups
-          return setups.map((setup) => ({
-            origin: provider.origin,
-            providerId: provider.providerId,
-            name: provider.name,
-            summary: provider.summary,
-            setupId: setup.id,
-            available: true,
-            profile: setup.profile,
-            authentication: setup.authentication,
-            multipleSetups: setups.length > 1,
-            preset: null,
-          }))
-        })
-    }),
-  )
+      return context.requireSqlite().installation.catalog.library(authority)
+    })
+  })

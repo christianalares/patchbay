@@ -1,6 +1,7 @@
 import { useQueries, useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
+import { accessibleWorkspaceData } from '../../lib/connection-workspace'
 import { queryOptions } from '../../queries'
 import { QueryError } from '../dashboard/query-state'
 import { Icon } from '../icon'
@@ -9,29 +10,33 @@ import { Badge } from '../ui/badge'
 import { buttonVariants } from '../ui/button'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '../ui/input-group'
 import type { WorkspaceChoice } from './workspace-directory'
-import { WorkspaceFilter, workspaceChoices } from './workspace-directory'
+import { useWorkspaceFilter, WorkspaceFilter, workspaceChoices } from './workspace-directory'
 
 export function AllConnections({ personalId }: { personalId: string }) {
   const directory = useQuery(queryOptions.workspaces.list(personalId))
-  if (directory.error) {
-    return (
-      <QueryError
-        title="Workspaces could not be loaded"
-        message={directory.error.message}
-        onRetry={() => void directory.refetch()}
-      />
-    )
-  }
-  if (!directory.data) {
-    return <p role="status">Loading Workspaces…</p>
-  }
-  return <ConnectionList personalId={personalId} spaces={workspaceChoices(directory.data)} />
+  const data = accessibleWorkspaceData(directory)
+
+  return (
+    <>
+      {directory.error && (
+        <QueryError
+          title="Workspaces could not be loaded"
+          message={directory.error.message}
+          onRetry={() => void directory.refetch()}
+        />
+      )}
+      {data ? (
+        <ConnectionList personalId={personalId} spaces={workspaceChoices(data)} />
+      ) : (
+        !directory.error && <p role="status">Loading Workspaces…</p>
+      )}
+    </>
+  )
 }
 function ConnectionList({ personalId, spaces }: { personalId: string; spaces: WorkspaceChoice[] }) {
-  const [scope, setScope] = useState('')
   const [search, setSearch] = useState('')
-  const selected = spaces.find((space) => space.id === scope)
-  const visible = selected ? [selected] : spaces
+  const { visible, selected, control } = useWorkspaceFilter(spaces)
+  const destination = selected.length === 1 ? selected[0] : undefined
   const results = useQueries({
     queries: visible.map((space) =>
       queryOptions.connections.list({ personalId, workspaceId: space.id }),
@@ -40,10 +45,9 @@ function ConnectionList({ personalId, spaces }: { personalId: string; spaces: Wo
   const rows = visible
     .flatMap((space, index) => {
       const result = results[index]
-      return (result?.error ? [] : (result?.data ?? [])).map((connection) => ({
-        connection,
-        space,
-      }))
+      return (accessibleWorkspaceData(result) ?? []).map((connection) => {
+        return { connection, space }
+      })
     })
     .filter(({ connection, space }) =>
       [connection.name, connection.providerName, space.name]
@@ -61,11 +65,11 @@ function ConnectionList({ personalId, spaces }: { personalId: string; spaces: Wo
     <main className="space-y-6">
       <header className="flex items-center justify-between gap-3">
         <h1 className="text-3xl font-semibold tracking-tight">Connections</h1>
-        {selected?.role !== 'member' && (
+        {(!selected.length || selected.some((space) => space.role !== 'member')) && (
           <Link
             className={buttonVariants({ size: 'lg' })}
             to="/connections/new"
-            search={{ workspace: selected?.id }}
+            search={{ workspace: destination?.id }}
           >
             <Icon name="plus" />
             Add Connection
@@ -84,7 +88,7 @@ function ConnectionList({ personalId, spaces }: { personalId: string; spaces: Wo
             onChange={(event) => setSearch(event.target.value)}
           />
         </InputGroup>
-        <WorkspaceFilter spaces={spaces} value={selected?.id ?? ''} onChange={setScope} />
+        <WorkspaceFilter {...control} />
       </div>
       {busy && <p role="status">Loading Connections…</p>}
       {results.map(

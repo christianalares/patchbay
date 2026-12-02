@@ -1,5 +1,4 @@
 import { useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
 import { workspaceAccessDenied } from '../../lib/connection-workspace'
 import { alerts } from '../../overlays'
 import { queryOptions } from '../../queries'
@@ -9,7 +8,7 @@ import { StatusBadge } from '../dashboard/status-badge'
 import { Badge } from '../ui/badge'
 import { Button } from '../ui/button'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/table'
-import { WorkspaceFilter } from '../workspaces/workspace-directory'
+import { useWorkspaceFilter, WorkspaceFilter } from '../workspaces/workspace-directory'
 import { ClientWorkspaceAccess } from './client-workspace-access'
 
 export function PersonalClients({ personalId }: { personalId: string }) {
@@ -17,18 +16,19 @@ export function PersonalClients({ personalId }: { personalId: string }) {
   const accessDenied = workspaceAccessDenied(clients.error)
   const data = accessDenied ? undefined : clients.data
 
-  const [filter, setFilter] = useState('')
   const choices = new Map(
     data?.items.flatMap(
       (item) => item.workspaceAccess?.workspaces.map((space) => [space.id, space] as const) ?? [],
     ),
   )
-  const selected = choices.get(filter)
+  const { selected, control } = useWorkspaceFilter([...choices.values()])
   const rows =
     data?.items.filter(
       (item) =>
-        !selected ||
-        item.workspaceAccess?.workspaces.some((space) => space.id === selected.id && space.enabled),
+        !selected.length ||
+        item.workspaceAccess?.workspaces.some(
+          (space) => space.enabled && selected.some((item) => item.id === space.id),
+        ),
     ) ?? []
 
   return (
@@ -57,13 +57,7 @@ export function PersonalClients({ personalId }: { personalId: string }) {
               {data.resource}
             </code>
           </section>
-          {choices.size > 0 && (
-            <WorkspaceFilter
-              spaces={[...choices.values()]}
-              value={selected?.id ?? ''}
-              onChange={setFilter}
-            />
-          )}
+          {choices.size > 0 && <WorkspaceFilter {...control} />}
           {data.items.length === 0 ? (
             <EmptyState
               title="No client authorizations yet"

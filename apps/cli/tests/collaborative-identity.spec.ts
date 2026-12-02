@@ -143,6 +143,7 @@ async function browseWorkspaceLibrary(installation: Installation, page: Page, po
     await page.getByRole('link', { name: 'Profile', exact: true }).click()
     await expect(page.getByRole('heading', { name: 'Profile' })).toBeVisible()
     await expect(page.getByText(operator.email)).toBeVisible()
+    await createSharedWorkspace(page, 'Archive')
     const studio = await createSharedWorkspace(page, 'Studio')
     await expect(page.getByText(operator.login, { exact: true }).last()).toBeVisible()
     await navigation.getByRole('link', { name: 'Connections' }).click()
@@ -178,6 +179,7 @@ async function browseWorkspaceLibrary(installation: Installation, page: Page, po
     await navigation.getByRole('link', { name: 'Connections' }).click()
     await page.getByLabel('Filter by workspace').click()
     await page.getByRole('option', { name: 'Studio' }).click()
+    await page.keyboard.press('Escape')
     await page.getByRole('link', { name: 'Add Connection' }).click()
     await page.getByRole('link', { name: /Add MCP server/ }).click()
     await expect(page).toHaveURL(`${studio}/connections/new/mcp`)
@@ -189,7 +191,17 @@ async function browseWorkspaceLibrary(installation: Installation, page: Page, po
     await expect(page.getByRole('link', { name: /Studio tools/ })).toBeVisible()
     await page.getByLabel('Filter by workspace').click()
     await page.getByRole('option', { name: 'Personal Workspace' }).click()
+    await page.keyboard.press('Escape')
     await expect(page.getByRole('link', { name: /Studio tools/ })).toHaveCount(0)
+    await page.getByLabel('Filter by workspace').click()
+    await page.getByRole('option', { name: 'Archive' }).click()
+    await page.keyboard.press('Escape')
+    await expect(page.getByLabel('Filter by workspace')).toContainText('2 workspaces')
+    await expect(page.getByRole('link', { name: /Studio tools/ })).toHaveCount(0)
+    await page.getByLabel('Filter by workspace').click()
+    await page.getByRole('option', { name: 'All workspaces' }).click()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('link', { name: /Studio tools/ })).toBeVisible()
     await navigation.getByRole('link', { name: 'Activity' }).click()
     await expect(page.getByLabel('Filter by workspace')).toHaveText(/^All workspaces/)
     await navigation.getByRole('link', { name: 'Clients' }).click()
@@ -199,7 +211,7 @@ async function browseWorkspaceLibrary(installation: Installation, page: Page, po
         page.getByText('Bot accounts are unavailable on this installation.'),
       ).toBeVisible()
     } else {
-      await expect(page.getByRole('link', { name: 'Manage Bots' })).toHaveCount(2)
+      await expect(page.getByRole('link', { name: 'Manage Bots' })).toHaveCount(3)
     }
   } finally {
     await github.close()
@@ -1061,6 +1073,10 @@ postgresTest.describe('PostgreSQL collaborative installation', () => {
           SIGNUPS_ENABLED: 'true',
         })
         await open.ready()
+        expect(await installation.status()).toMatchObject({ setup: 'not-applicable' })
+        const status = await installation.launch(['status', '--url', origin]).result()
+        expect(status.stdout).toContain('Ready')
+        expect(status.stdout).not.toContain('Operator')
         for (const path of ['/', '/setup', '/setup/confirm', '/recovery', '/recovery/confirm']) {
           await page.goto(`${origin}${path}`)
           await expect(page).toHaveURL(`${origin}/login`)

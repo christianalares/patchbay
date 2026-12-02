@@ -339,7 +339,11 @@ export async function openInstallation(
           work,
         )
       },
-      getStatus() {
+      getStatus(signupsEnabled?: boolean) {
+        if (signupsEnabled !== undefined) {
+          return { ...status, mode: 'collaborative' as const, setup: 'not-applicable' as const }
+        }
+
         if (operatorSetup) {
           return {
             ...status,

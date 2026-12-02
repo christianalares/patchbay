@@ -111,7 +111,11 @@ export async function openPostgresInstallation(
           coordinator,
         )
       },
-      async getStatus() {
+      async getStatus(signupsEnabled?: boolean) {
+        if (signupsEnabled !== undefined) {
+          return { ...status, mode: 'collaborative' as const, setup: 'not-applicable' as const }
+        }
+
         const operator = await operatorSetup.currentOperator()
 
         return {
