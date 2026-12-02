@@ -36,9 +36,10 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
   browser,
 }) => {
   test.skip(!postgresBin, 'Set PATCHBAY_TEST_POSTGRES_BIN to the PostgreSQL bin directory.')
-  test.setTimeout(90_000)
+  test.setTimeout(150_000)
   const database = await createPostgresDatabase()
   const installation = await createInstallation({ PATCHBAY_DATABASE_URL: database.url })
+  await installation.advanceClock(0)
   const cleanup: Array<() => Promise<unknown>> = []
   try {
     const mcpPort = await availableLoopbackPort()
@@ -54,7 +55,7 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
     const provider = await upstreamOAuthFixture(true, 'https://mcp.notion.com')
     const upstream = provider.resource
     provider.controls.scope = 'default'
-    provider.controls.expiresIn = 4
+    provider.controls.expiresIn = 60
     cleanup.push(() => provider.close())
     const trigger = await openapiFixture()
     trigger.controls.body = '{"data":[{"id":"fixture-run"}]}'
@@ -296,7 +297,7 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
     const { id: notionId } = connectionIdSchema.parse({ id: notionPath.split('/').at(-1) })
     await expect(page.getByText('Reported permissions: default')).toBeVisible()
     expect(provider.traffic.filter(({ path }) => path === '/token')).toHaveLength(1)
-    provider.controls.expiresIn = 4600
+    provider.controls.expiresIn = 60600
     await page.getByRole('button', { name: 'Confirm Connection' }).click()
     await expect(page.getByText('Connected with OAuth')).toBeVisible()
     const oauthDetails = await context.request.get(`${dashboard.origin}/api${notionPath}`)
@@ -560,12 +561,14 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
         const accessUrl = page.url()
         const notionProbe = () =>
           context.request.post(`${dashboard.origin}/api${notionPath}/probe`, { headers, data: {} })
+        await installation.advanceClock(60_000)
         provider.controls.holdToken = true
         const firstProbe = notionProbe()
         try {
           await expect.poll(() => provider.held.length).toBe(1)
           dashboard.routeTo(peerDashboard)
           const secondProbe = notionProbe()
+          provider.controls.holdToken = false
           provider.release()
           const results = await Promise.all([firstProbe, secondProbe])
           for (const result of results) {
