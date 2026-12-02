@@ -1,12 +1,18 @@
 # Patchbay on Railway
 
-One Railway project contains `staging` and `production`. Each environment has a site service, one Patchbay service for both dashboard and MCP, a private PostgreSQL 18 database, and a retained volume for earlier installations. The services run in Amsterdam. The [environment targets](targets.ts) define the public hostnames and distinct storage names.
+One Railway project contains `staging` and `production`. Each environment has a site service, one Patchbay service for both dashboard and MCP, a PostgreSQL 18 database, and a retained volume for earlier installations. Both hosted apps connect over Railway's private network. Staging also has a public PostgreSQL endpoint for local development. Production is private. The services run in Amsterdam. The [environment targets](targets.ts) define the public hostnames and distinct storage names.
 
 | Surface | Staging | Production | Container port |
 | --- | --- | --- | --- |
 | Site | `https://staging.patchbay.dev` | `https://patchbay.dev` | `3000` |
 | Dashboard and OAuth | `https://staging.app.patchbay.dev` | `https://app.patchbay.dev` | `7331` |
 | Human MCP | `https://staging.mcp.patchbay.dev/mcp` | `https://mcp.patchbay.dev/mcp` | `4000` |
+
+## Develop against staging
+
+Run `pnpm dev` from the repository root with the approved staging developer URL in your private `.env`. The URL uses the `patchbay_dev` role, Railway's public proxy host and port, and `sslmode=verify-full&sslrootcert=../../.railway/staging-postgres-ca.pem`. The server starts in `apps/server`, where that relative path resolves to the [staging CA](staging-postgres-ca.pem). For a SQL client launched elsewhere, point `sslrootcert` at the same file. The hosted app's administrative URL stays in Railway.
+
+The developer role can operate on application data and read the migration journal. Run schema migrations with the deployment role and grant the developer role access to any new runtime tables. The staging database requires TLS and SCRAM for this login. Its server certificate covers the internal and public hostnames. When replacing the proxy or renewing the certificate, include both names and verify a local connection. If the staging CA rotates, update the public CA certificate in this repository.
 
 ## Preview infrastructure changes
 
