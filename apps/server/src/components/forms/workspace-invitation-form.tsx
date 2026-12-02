@@ -64,7 +64,7 @@ export function WorkspaceInvitationForm({
               return (
                 <OwnerInput
                   id={`${id}-email`}
-                  label="Recipient email"
+                  label="Recipient email (optional)"
                   type="email"
                   value={field.state.value}
                   onChange={field.handleChange}

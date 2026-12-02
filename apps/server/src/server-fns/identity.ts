@@ -1,4 +1,8 @@
-import { accountInvitationSchema, operatorProofPurposeSchema } from '@patchbay/contracts'
+import {
+  accountInvitationCreateSchema,
+  invitationPath,
+  operatorProofPurposeSchema,
+} from '@patchbay/contracts'
 import { OperationError } from '@patchbay/utils'
 import { createServerFn } from '@tanstack/react-start'
 import { getRequest } from '@tanstack/react-start/server'
@@ -25,7 +29,7 @@ export const operatorConfirmation = createServerFn({ method: 'GET' })
   })
 
 export const inviteAccount = createServerFn({ method: 'POST' })
-  .validator(accountInvitationSchema)
+  .validator(accountInvitationCreateSchema)
   .handler(({ context, data }) => {
     return result(async () => {
       const { headers } = getRequest()
@@ -35,6 +39,12 @@ export const inviteAccount = createServerFn({ method: 'POST' })
         throw new OperationError('UNAUTHORIZED', 'Sign in with GitHub to continue.')
       }
 
-      return context.identity.issueAccountInvitation(data, headers)
+      const { personalId, ...input } = data
+      const invitation = await context.identity.issueAccountInvitation(input, headers, personalId)
+
+      return {
+        ...invitation,
+        url: new URL(invitationPath(invitation.invitationId), context.origin).href,
+      }
     })
   })

@@ -45,6 +45,8 @@ import {
   connectionScopeTokenFormSchema,
   connectionSettingsSchema,
   enrollmentRevealSchema,
+  invitationManagementActionSchema,
+  invitationManagementScopeSchema,
   managementCredentialCreateSchema,
   managementCredentialIdSchema,
   memberConnectionGrantSaveSchema,
@@ -150,6 +152,8 @@ export const inputValidators = {
     removeMember: workspaceMemberRemovalRequestSchema,
   },
   invitations: {
+    list: invitationManagementScopeSchema,
+    manage: invitationManagementActionSchema,
     inspect: workspaceInvitationIdSchema,
     issue: workspaceInvitationCreateSchema,
     accept: workspaceInvitationAcceptSchema,

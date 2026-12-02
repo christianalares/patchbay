@@ -5,7 +5,6 @@ import {
   collaborativeAccount,
   collaborativeMode,
   collaborativeSession,
-  collaborativeVerification,
   installationOperator,
   operatorSetupContinuation,
   operatorSetupProof,
@@ -21,7 +20,6 @@ import {
   requireOperatorState,
 } from './operator-proof-policy.js'
 import type { createOwnerService } from './owner.js'
-import { signupInvitationRecord } from './signup-invitation.js'
 
 export function createOperatorSetup(
   db: BetterSQLite3Database,
@@ -105,18 +103,6 @@ export function createOperatorSetup(
   return {
     currentOperator,
     pendingAccount,
-    invite(email: unknown) {
-      const record = signupInvitationRecord(email)
-      db.insert(collaborativeVerification)
-        .values(record)
-        .onConflictDoUpdate({
-          target: collaborativeVerification.id,
-          set: { updatedAt: record.updatedAt, expiresAt: record.expiresAt },
-        })
-        .run()
-
-      return { email: record.value, expiresAt: record.expiresAt.toISOString() }
-    },
     allowsPublicSignup() {
       return db.select().from(collaborativeMode).get()?.publicSignup === true
     },

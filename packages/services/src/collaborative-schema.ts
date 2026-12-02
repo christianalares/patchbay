@@ -157,6 +157,15 @@ export const collaborativeMember = sqliteTable(
 )
 
 // Patchbay applies Organization invitations and membership in the same write.
+export const accountInvitation = sqliteTable('account_invitation', {
+  id: text().primaryKey(),
+  email: text().notNull(),
+  createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+  expiresAt: integer('expires_at', { mode: 'timestamp_ms' }).notNull(),
+  usedAt: integer('used_at', { mode: 'timestamp_ms' }),
+  revokedAt: integer('revoked_at', { mode: 'timestamp_ms' }),
+})
+
 export const collaborativeInvitation = sqliteTable(
   'collaborative_invitation',
   {
@@ -167,6 +176,7 @@ export const collaborativeInvitation = sqliteTable(
     email: text().notNull(),
     role: text(),
     status: text().notNull(),
+    usedAt: integer('used_at', { mode: 'timestamp_ms' }),
     expiresAt: integer('expires_at', { mode: 'timestamp_ms' }).notNull(),
     createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
     inviterId: text('inviter_id')

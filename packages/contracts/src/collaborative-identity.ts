@@ -7,8 +7,18 @@ export const publicSignupSettingsSchema = z.strictObject({
   publicSignup: z.boolean(),
 })
 
+export const invitationEmailSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .pipe(z.union([z.literal(''), z.email('Enter a valid email address.').max(254)]))
+
 export const accountInvitationSchema = z.strictObject({
-  email: z.string().trim().toLowerCase().pipe(z.email('Enter a valid email address.').max(254)),
+  email: invitationEmailSchema.default(''),
+})
+
+export const accountInvitationCreateSchema = accountInvitationSchema.extend({
+  personalId: z.uuid(),
 })
 
 export const operatorSetupSchema = z.object({

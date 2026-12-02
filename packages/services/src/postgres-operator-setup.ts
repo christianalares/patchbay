@@ -24,13 +24,11 @@ import {
   collaborativeAccount,
   collaborativeMode,
   collaborativeSession,
-  collaborativeVerification,
   installationOperator,
   operatorSetupContinuation,
   operatorSetupProof,
   ownerAttempt,
 } from './postgres-schema.js'
-import { signupInvitationRecord } from './signup-invitation.js'
 import { storageCapabilityUnavailable } from './storage-configuration.js'
 
 export function createPostgresOperatorSetup(storage: PostgresDatabase, installationId: string) {
@@ -109,20 +107,6 @@ export function createPostgresOperatorSetup(storage: PostgresDatabase, installat
       return purpose === 'setup'
         ? storage.run((db) => pendingAccount(db, browser, sessionId, userId))
         : null
-    },
-    async invite(email) {
-      const record = signupInvitationRecord(email)
-      await storage.run((db) => {
-        return db
-          .insert(collaborativeVerification)
-          .values(record)
-          .onConflictDoUpdate({
-            target: collaborativeVerification.id,
-            set: { updatedAt: record.updatedAt, expiresAt: record.expiresAt },
-          })
-      })
-
-      return { email: record.value, expiresAt: record.expiresAt.toISOString() }
     },
     allowsPublicSignup() {
       return storage.run(async (db) => {

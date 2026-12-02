@@ -1,3 +1,4 @@
+import type { invitationManagementScopeSchema } from '@patchbay/contracts'
 import { queryOptions } from '@tanstack/react-query'
 import { unwrapRequestResult } from '../lib/request-result'
 import { serverFns } from '../server-fns'
@@ -12,6 +13,18 @@ export function inspect(invitationId: string) {
         data: { invitationId },
         signal,
       })
+
+      return unwrapRequestResult(result)
+    },
+  })
+}
+
+export function list(scope: typeof invitationManagementScopeSchema._output) {
+  return queryOptions({
+    queryKey: ['invitations', 'list', scope] as const,
+    meta: { protected: true },
+    queryFn: async ({ signal }) => {
+      const result = await serverFns.invitations.list({ data: scope, signal })
 
       return unwrapRequestResult(result)
     },

@@ -14,6 +14,7 @@ import { restoreFailure, restoreJson } from './restore-format.js'
 import { camelRestoreRecord, restoredCredentialProvenanceSchema } from './restore-records.js'
 import {
   accessGroup,
+  accountInvitation,
   bot,
   botConnectionGrant,
   botToken,
@@ -41,7 +42,7 @@ import {
   workspace,
   workspaceInvitationConsent,
 } from './schema.js'
-import { signupInvitationIdentifier, signupInvitationRecord } from './signup-invitation.js'
+import { legacySignupInvitationId, signupInvitationIdentifier } from './signup-invitation.js'
 
 const id = z.string().min(1).max(128)
 const epoch = z.string().regex(/^[a-f0-9]{64}$/)
@@ -106,7 +107,17 @@ const operator = z.strictObject({
   generation: z.int().positive(),
 })
 
+const accountInvitationRecord = z.strictObject({
+  id: z.uuid(),
+  email: z.union([z.literal(''), email]),
+  createdAt: time,
+  expiresAt: time,
+  usedAt: time.nullable(),
+  revokedAt: time.nullable(),
+})
+
 export const collaborativeResetTables = {
+  account_invitation: accountInvitationRecord,
   workspace_invitation_consent: invitationConsent,
   collaborative_session: session,
   collaborative_verification: verification,
@@ -117,8 +128,7 @@ export const collaborativeResetTables = {
 
 function validateVerification(input: z.output<typeof verification>) {
   if (input.identifier === signupInvitationIdentifier) {
-    const record = signupInvitationRecord(input.value)
-    if (input.id !== record.id || input.value !== record.value) {
+    if (input.id !== legacySignupInvitationId(input.value)) {
       throw restoreFailure()
     }
     return
@@ -136,6 +146,7 @@ function validateVerification(input: z.output<typeof verification>) {
         .union([
           z.strictObject({ operatorSetup: z.uuid() }),
           z.strictObject({ workspaceInvitation: z.uuid() }),
+          z.strictObject({ accountInvitation: z.uuid() }),
         ])
         .optional(),
       oauthState: z.string().regex(/^[A-Za-z0-9_-]{32}$/),
@@ -514,7 +525,15 @@ export function validateRestoreCollaborative(database: Database.Database) {
   )
   for (const invitation of invitations.values()) {
     z.uuid().parse(invitation.id)
-    email.parse(invitation.email)
+    if (invitation.email) {
+      email.parse(invitation.email)
+    }
+    if (invitation.usedAt) {
+      date.parse(invitation.usedAt)
+      if (invitation.status !== 'accepted') {
+        throw restoreFailure()
+      }
+    }
     role.parse(invitation.role)
     z.enum(['pending', 'accepted', 'canceled']).parse(invitation.status)
 
@@ -533,6 +552,15 @@ export function validateRestoreCollaborative(database: Database.Database) {
     ) {
       throw restoreFailure()
     }
+  }
+  for (const row of db.select().from(accountInvitation).all()) {
+    accountInvitationRecord.parse({
+      ...row,
+      createdAt: date.parse(row.createdAt),
+      expiresAt: date.parse(row.expiresAt),
+      usedAt: row.usedAt && date.parse(row.usedAt),
+      revokedAt: row.revokedAt && date.parse(row.revokedAt),
+    })
   }
   for (const row of db.select().from(collaborativeSession).all()) {
     session.parse({

@@ -1,10 +1,11 @@
 import type { workspaceInvitationGrantsSchema } from '@patchbay/contracts'
-import { and, eq, gt, lte } from 'drizzle-orm'
+import { and, desc, eq, gt, isNull, lte } from 'drizzle-orm'
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
 import { findPersonalWorkspace } from './collaborative-workspaces.js'
 import { resolveConnectionGrantSelections } from './connection-grant-policy.js'
 import { restrictedRestoredWorkspaces } from './restore-repairs.js'
 import {
+  accountInvitation,
   collaborativeAccount,
   collaborativeInvitation,
   collaborativeMember,
@@ -21,6 +22,73 @@ export type InvitationGrant = (typeof workspaceInvitationGrantsSchema._output)[n
 
 export function sqliteInvitationStore(db: BetterSQLite3Database) {
   return {
+    insert(record: typeof accountInvitation.$inferInsert) {
+      db.insert(accountInvitation).values(record).run()
+    },
+    accountById(id: string) {
+      return db.select().from(accountInvitation).where(eq(accountInvitation.id, id)).get()
+    },
+    listAccounts() {
+      return db
+        .select()
+        .from(accountInvitation)
+        .orderBy(desc(accountInvitation.createdAt), desc(accountInvitation.id))
+        .all()
+    },
+    redeemAccount(id: string, now: Date) {
+      const redeemed = db
+        .update(accountInvitation)
+        .set({ usedAt: now })
+        .where(
+          and(
+            eq(accountInvitation.id, id),
+            isNull(accountInvitation.usedAt),
+            isNull(accountInvitation.revokedAt),
+            gt(accountInvitation.expiresAt, now),
+          ),
+        )
+        .returning({ id: accountInvitation.id })
+        .get()
+      return Boolean(redeemed)
+    },
+    revokeAccount(id: string, now: Date) {
+      db.update(accountInvitation).set({ revokedAt: now }).where(eq(accountInvitation.id, id)).run()
+    },
+    deleteAccount(id: string) {
+      db.delete(accountInvitation).where(eq(accountInvitation.id, id)).run()
+    },
+    listWorkspace(organizationId: string, inviterId?: string, id?: string) {
+      return db
+        .select({
+          id: collaborativeInvitation.id,
+          email: collaborativeInvitation.email,
+          createdAt: collaborativeInvitation.createdAt,
+          expiresAt: collaborativeInvitation.expiresAt,
+          usedAt: collaborativeInvitation.usedAt,
+          status: collaborativeInvitation.status,
+          inviterId: collaborativeInvitation.inviterId,
+          role: collaborativeInvitation.role,
+        })
+        .from(collaborativeInvitation)
+        .where(
+          and(
+            eq(collaborativeInvitation.organizationId, organizationId),
+            inviterId ? eq(collaborativeInvitation.inviterId, inviterId) : undefined,
+            id ? eq(collaborativeInvitation.id, id) : undefined,
+          ),
+        )
+        .orderBy(desc(collaborativeInvitation.createdAt), desc(collaborativeInvitation.id))
+        .all()
+    },
+    revokeWorkspace(id: string) {
+      db.update(collaborativeInvitation)
+        .set({ status: 'canceled' })
+        .where(eq(collaborativeInvitation.id, id))
+        .run()
+    },
+    deleteWorkspace(id: string) {
+      db.delete(collaborativeInvitation).where(eq(collaborativeInvitation.id, id)).run()
+    },
     selection(workspaceId: string, grant: InvitationGrant) {
       const target = db
         .select({ id: connection.id })
@@ -139,7 +207,7 @@ export function sqliteInvitationStore(db: BetterSQLite3Database) {
     },
     markAccepted(id: string) {
       db.update(collaborativeInvitation)
-        .set({ status: 'accepted' })
+        .set({ status: 'accepted', usedAt: new Date() })
         .where(eq(collaborativeInvitation.id, id))
         .run()
     },

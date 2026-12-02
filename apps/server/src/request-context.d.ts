@@ -18,6 +18,9 @@ declare module '@tanstack/react-router' {
           PostgresAuthentication,
           | 'currentWorkspace'
           | 'issueAccountInvitation'
+          | 'inspectInvitation'
+          | 'listAccountInvitations'
+          | 'manageAccountInvitation'
           | 'readConfirmation'
           | 'workspaces'
           | 'publicSignupAllowed'

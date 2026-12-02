@@ -35,7 +35,11 @@ const accountId = z
   .refine((value) => Number.isSafeInteger(Number(value)))
 const reset = collaborativeResetTables
 
-function records<S extends z.ZodType>(table: PgTable, recordSchema: S) {
+function records<S extends z.ZodType>(
+  table: PgTable,
+  recordSchema: S,
+  addedNullableColumn?: string,
+) {
   const columns = new Set(Object.values(getTableColumns(table)).map((column) => column.name))
   const values = z.record(z.string(), z.unknown())
 
@@ -43,6 +47,9 @@ function records<S extends z.ZodType>(table: PgTable, recordSchema: S) {
     name: getTableName(table),
     parse(value: unknown) {
       const raw = values.parse(value)
+      if (addedNullableColumn && !Object.hasOwn(raw, addedNullableColumn)) {
+        raw[addedNullableColumn] = null
+      }
       const names = Object.keys(raw)
       if (names.length !== columns.size || names.some((name) => !columns.has(name))) {
         throw restoreFailure()
@@ -74,19 +81,30 @@ export const retiredPostgresRecords = {
       ...dateFields,
     }),
   ),
+  account_invitation: records(
+    schema.accountInvitation,
+    reset.account_invitation.extend({
+      createdAt: timestamp,
+      expiresAt: timestamp,
+      usedAt: timestamp.nullable(),
+      revokedAt: timestamp.nullable(),
+    }),
+  ),
   collaborative_invitation: records(
     schema.collaborativeInvitation,
     z.strictObject({
       id: z.uuid(),
       organizationId: id,
-      email: z.email().max(320),
+      email: z.union([z.literal(''), z.email().max(320)]),
       role,
       status: z.enum(['pending', 'accepted', 'canceled']),
       expiresAt: timestamp,
       createdAt: timestamp,
       inviterId: id,
       initialGrants: workspaceInvitationGrantsSchema,
+      usedAt: timestamp.nullable(),
     }),
+    'used_at',
   ),
   workspace_invitation_consent: records(
     schema.workspaceInvitationConsent,

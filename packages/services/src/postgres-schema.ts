@@ -397,6 +397,15 @@ export const restoreHistory = pgTable('restore_history', {
   value: jsonb().$type<Record<string, unknown>>().notNull(),
 })
 
+export const accountInvitation = pgTable('account_invitation', {
+  id: text().primaryKey(),
+  email: text().notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  usedAt: timestamp('used_at', { withTimezone: true }),
+  revokedAt: timestamp('revoked_at', { withTimezone: true }),
+})
+
 export const collaborativeInvitation = pgTable(
   'collaborative_invitation',
   {
@@ -407,6 +416,7 @@ export const collaborativeInvitation = pgTable(
     email: text().notNull(),
     role: text(),
     status: text().notNull(),
+    usedAt: timestamp('used_at', { withTimezone: true }),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
     inviterId: text('inviter_id')

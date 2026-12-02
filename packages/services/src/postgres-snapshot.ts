@@ -39,11 +39,16 @@ export const maxPostgresSnapshotRows = 50_000
 const maxRow = 1024 * 1024 + 4096
 const tables = Object.keys(postgresSnapshotRecords) as PostgresSnapshotTable[]
 const recoveryTables = new Set(['restore_history', 'restore_state'])
-const invitationTables = new Set(['collaborative_invitation', 'workspace_invitation_consent'])
+const invitationMigrations = new Map([
+  ['collaborative_invitation', 4],
+  ['workspace_invitation_consent', 4],
+  ['account_invitation', 5],
+])
 
 function hasSnapshotTable(name: PostgresSnapshotTable, applied: number) {
-  if (invitationTables.has(name)) {
-    return applied >= 4
+  const invitationMigration = invitationMigrations.get(name)
+  if (invitationMigration !== undefined) {
+    return applied >= invitationMigration
   }
   return !recoveryTables.has(name) || hasPostgresRecoverySchema(applied)
 }
@@ -149,7 +154,7 @@ export async function capturePostgresSnapshot(
   await file.writeFile('{')
   // Older exports included empty recovery tables, but predated the invitation tables.
   const snapshotTables = tables.filter(
-    (name) => !invitationTables.has(name) || hasSnapshotTable(name, applied),
+    (name) => !invitationMigrations.has(name) || hasSnapshotTable(name, applied),
   )
   for (const [index, name] of snapshotTables.entries()) {
     signal.throwIfAborted()
@@ -198,7 +203,7 @@ export function parsePostgresSnapshot(bytes: Buffer, applied: number): PostgresS
 
   let count = 0
   const rows = tables.map((name) => {
-    const legacyTable = invitationTables.has(name) && !hasSnapshotTable(name, applied)
+    const legacyTable = invitationMigrations.has(name) && !hasSnapshotTable(name, applied)
     const values: unknown =
       legacyTable && !Object.hasOwn(parsed, name) ? [] : Reflect.get(parsed, name)
     if (!Array.isArray(values) || (legacyTable && values.length !== 0)) {

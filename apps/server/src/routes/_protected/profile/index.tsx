@@ -1,6 +1,7 @@
 import { useMutation } from '@tanstack/react-query'
 import { createFileRoute, notFound } from '@tanstack/react-router'
 import { AccountInvitationForm } from '../../../components/forms/account-invitation-form'
+import { InvitationsTable } from '../../../components/invitations/invitations-table'
 import { Button } from '../../../components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card'
 import { ProfileDetails } from '../../../components/workspaces/profile-details'
@@ -19,16 +20,18 @@ export const Route = createFileRoute('/_protected/profile/')({
 function Profile() {
   const { profile } = Route.useRouteContext()
   return (
-    <main className="max-w-2xl">
+    <main className="min-w-0 max-w-6xl">
       <h1 className="text-3xl font-semibold tracking-tight">Profile</h1>
-      <ProfileDetails workspace={profile} />
-      {profile.canInviteAccounts && <InviteAccount />}
+      <div className="max-w-2xl">
+        <ProfileDetails workspace={profile} />
+      </div>
+      {profile.canInviteAccounts && <InviteAccount key={profile.id} personalId={profile.id} />}
     </main>
   )
 }
 
-function InviteAccount() {
-  const invite = useMutation(mutationOptions.identity.inviteAccount())
+function InviteAccount({ personalId }: { personalId: string }) {
+  const inviteAccountMutation = useMutation(mutationOptions.identity.inviteAccount(personalId))
   return (
     <Card className="mt-6">
       <CardHeader>
@@ -36,24 +39,23 @@ function InviteAccount() {
       </CardHeader>
       <CardContent className="space-y-4">
         <p className="text-sm text-muted-foreground">
-          They’ll get a Personal Workspace when they sign in.
+          Each link lets one person sign up and get a Personal Workspace. Leave the email blank to
+          let anyone with the link use it.
         </p>
         <AccountInvitationForm
           id="invite-account"
-          pending={invite.isPending}
-          error={invite.error?.message}
-          onSubmit={(input) => invite.mutate(input)}
+          pending={inviteAccountMutation.isPending}
+          error={inviteAccountMutation.error?.message}
+          onSubmit={(input) => inviteAccountMutation.mutate(input)}
         />
-        <Button type="submit" form="invite-account" disabled={invite.isPending}>
-          {invite.isPending ? 'Creating…' : 'Create account invitation'}
+        <Button type="submit" form="invite-account" disabled={inviteAccountMutation.isPending}>
+          {inviteAccountMutation.isPending ? 'Creating…' : 'Create account invitation'}
         </Button>
-        {invite.data && (
-          <p role="status">
-            Invited {invite.data.email}. Share {new URL('/login', window.location.origin).href} with
-            them. They have seven days to sign in.
-          </p>
-        )}
       </CardContent>
+      <InvitationsTable
+        scope={{ kind: 'account', personalId }}
+        latestInvitationId={inviteAccountMutation.data?.invitationId}
+      />
     </Card>
   )
 }

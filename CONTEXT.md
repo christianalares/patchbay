@@ -91,5 +91,8 @@ An automation identity owned by one **Workspace**. It has its own credentials an
 **Connection Grant**:
 An assignment to a **Workspace Member** or **Bot** that determines which tools they can use from one **Connection**.
 
+**Account Invitation**:
+A single-use link from the **App Owner** that lets a new **User** create a Patchbay account and Personal Workspace.
+
 **Workspace Invitation**:
 An invitation to join a **Shared Workspace**. The inviter assigns a role and initial **Connection Grants** that take effect when a new recipient signs up through the invitation or an existing User accepts.

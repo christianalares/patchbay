@@ -1,13 +1,10 @@
 import { assignableInvitationRoles } from '@patchbay/contracts'
-import { tryCatch } from '@patchbay/utils'
 import { useMutation } from '@tanstack/react-query'
 import { createFileRoute, Link, notFound } from '@tanstack/react-router'
-import { useState } from 'react'
 import { WorkspaceInvitationForm } from '../../../../../components/forms/workspace-invitation-form'
+import { InvitationsTable } from '../../../../../components/invitations/invitations-table'
 import { PageContent, PageFooter, PageHeader, PageTitle } from '../../../../../components/page'
 import { Button } from '../../../../../components/ui/button'
-import { Field, FieldDescription, FieldLabel } from '../../../../../components/ui/field'
-import { Input } from '../../../../../components/ui/input'
 import type { ConnectionWorkspace } from '../../../../../lib/connection-workspace'
 import { mutationOptions } from '../../../../../mutations'
 
@@ -61,16 +58,23 @@ function InvitationEditor({
           <p className="text-sm text-muted-foreground">{workspace.name}</p>
         </PageHeader>
         {issued ? (
-          <InvitationLink url={issued.url} />
+          <p role="status" className="text-sm text-muted-foreground">
+            Invitation created. Copy the link below to share it.
+          </p>
         ) : (
-          <WorkspaceInvitationForm
-            id="workspace-invitation"
-            roles={roles}
-            scope={scope}
-            pending={issueInvitationMutation.isPending}
-            error={issueInvitationMutation.error?.message}
-            onSubmit={(input) => issueInvitationMutation.mutate(input)}
-          />
+          <div className="space-y-4">
+            <p className="text-sm text-muted-foreground">
+              Leave the email blank to let anyone with the link use it once.
+            </p>
+            <WorkspaceInvitationForm
+              id="workspace-invitation"
+              roles={roles}
+              scope={scope}
+              pending={issueInvitationMutation.isPending}
+              error={issueInvitationMutation.error?.message}
+              onSubmit={(input) => issueInvitationMutation.mutate(input)}
+            />
+          </div>
         )}
         <PageFooter>
           <Link
@@ -80,7 +84,15 @@ function InvitationEditor({
           >
             Back to Workspace
           </Link>
-          {!issued && (
+          {issued ? (
+            <Button
+              onClick={() => {
+                issueInvitationMutation.reset()
+              }}
+            >
+              Create another invitation
+            </Button>
+          ) : (
             <Button
               type="submit"
               form="workspace-invitation"
@@ -90,36 +102,14 @@ function InvitationEditor({
             </Button>
           )}
         </PageFooter>
+        <section aria-label="Invitation history" className="mt-8 min-w-0 space-y-3">
+          <h2 className="text-lg font-semibold">Invitation history</h2>
+          <InvitationsTable
+            scope={{ kind: 'workspace', ...scope }}
+            latestInvitationId={issued?.invitationId}
+          />
+        </section>
       </PageContent>
     </main>
-  )
-}
-
-function InvitationLink({ url }: { url: string }) {
-  const [copyStatus, setCopyStatus] = useState('')
-
-  return (
-    <Field>
-      <FieldLabel htmlFor="invitation-link">Invitation link</FieldLabel>
-      <Input id="invitation-link" value={url} readOnly aria-describedby="invitation-link-help" />
-      <FieldDescription id="invitation-link-help">
-        Share this link with the recipient. It expires in 7 days.
-      </FieldDescription>
-      <Button
-        variant="outline"
-        className="self-start"
-        onClick={async () => {
-          const [error] = await tryCatch(() => navigator.clipboard.writeText(url))
-          setCopyStatus(
-            error ? 'Select and copy the invitation link above.' : 'Invitation link copied.',
-          )
-        }}
-      >
-        Copy invitation link
-      </Button>
-      <p role="status" className="text-sm text-muted-foreground">
-        {copyStatus}
-      </p>
-    </Field>
   )
 }

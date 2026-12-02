@@ -5,6 +5,7 @@ import { RevokeClientAuthorization } from '../components/access-groups/revoke-cl
 import { RemoveConnection } from '../components/connections/remove-connection'
 import { RemoveCredentialScope } from '../components/connections/remove-credential-scope'
 import { RevokePersonalAuthorization } from '../components/consumer/revoke-personal-authorization'
+import { ManageInvitation } from '../components/invitations/manage-invitation'
 import { AlertDialog } from '../components/ui/alert-dialog'
 import { Dialog } from '../components/ui/dialog'
 import { Sheet } from '../components/ui/sheet'
@@ -20,6 +21,7 @@ export const modals = createPushModal({
 export const alerts = createPushModal({
   Wrapper: AlertDialog,
   modals: {
+    manageInvitation: ManageInvitation,
     removeConnection: RemoveConnection,
     removeCredentialScope: RemoveCredentialScope,
     removeAccessGroup: RemoveAccessGroup,

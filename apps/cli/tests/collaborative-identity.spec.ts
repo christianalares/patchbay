@@ -1006,10 +1006,14 @@ postgresTest.describe('PostgreSQL collaborative installation', () => {
       }
       const second = { session: secondContext, app: other, github: await githubFixture(other.url) }
       const actors = [first, second]
-      async function callbackFor({ session, app, github }: (typeof actors)[number]) {
-        const start = await session.request.post(`${app.url}/api/identity/login`, {
+      async function callbackFor(
+        { session, app, github }: (typeof actors)[number],
+        invitationId?: string,
+      ) {
+        const operation = invitationId ? 'invitation' : 'login'
+        const start = await session.request.post(`${app.url}/api/identity/${operation}`, {
           headers: browserHeaders(app.url),
-          data: {},
+          data: invitationId ? { invitationId } : {},
         })
         expect(start.ok()).toBe(true)
         const body: unknown = await start.json()
@@ -1052,25 +1056,38 @@ postgresTest.describe('PostgreSQL collaborative installation', () => {
           },
         )
         expect(invite.ok(), await invite.text()).toBe(true)
-        expect(await invite.json()).toMatchObject({ email: operator.email })
-
-        first.github.select({ ...operator, verified: false })
-        const unverified = await first.session.request.get(await callbackFor(first), {
+        const { invitationId, email } = await invite.json()
+        expect(email).toBe(operator.email)
+        expect(invitationId).toMatch(/^[a-f0-9-]{36}$/)
+        const inviteFailure = `/invitations/${invitationId}?github=failed`
+        const stillClosed = await first.session.request.get(await callbackFor(first), {
           maxRedirects: 0,
         })
-        expect(unverified.headers().location).toBe('/login?github=failed')
+        expect(stillClosed.headers().location).toBe('/login?github=signup-closed')
+
+        first.github.select({ ...operator, verified: false })
+        const unverified = await first.session.request.get(await callbackFor(first, invitationId), {
+          maxRedirects: 0,
+        })
+        expect(unverified.headers().location).toBe(inviteFailure)
         first.github.select(operator)
         await database.execute(
           'ALTER TABLE workspace ADD CONSTRAINT fixture_reject_workspace CHECK (personal_owner_id IS NULL) NOT VALID',
         )
-        const failedRegistration = await first.session.request.get(await callbackFor(first), {
-          maxRedirects: 0,
-        })
-        expect(failedRegistration.headers().location).toBe('/login?github=failed')
+        const failedRegistration = await first.session.request.get(
+          await callbackFor(first, invitationId),
+          {
+            maxRedirects: 0,
+          },
+        )
+        expect(failedRegistration.headers().location).toBe(inviteFailure)
         await database.execute('ALTER TABLE workspace DROP CONSTRAINT fixture_reject_workspace')
         second.github.select(friend)
         const attempts = await Promise.all(
-          actors.map(async (actor) => ({ actor, callback: await callbackFor(actor) })),
+          actors.map(async (actor) => ({
+            actor,
+            callback: await callbackFor(actor, invitationId),
+          })),
         )
         const results = await Promise.all(
           attempts.map(async ({ actor, callback }) => {
@@ -1078,13 +1095,10 @@ postgresTest.describe('PostgreSQL collaborative installation', () => {
             return { actor, location: response.headers().location }
           }),
         )
-        expect(results.map((result) => result.location)).toEqual([
-          '/connections',
-          '/login?github=signup-closed',
-        ])
+        expect(results.map((result) => result.location)).toEqual(['/connections', inviteFailure])
         await database.execute(`
           DO $$ BEGIN
-            IF EXISTS (SELECT 1 FROM collaborative_verification WHERE identifier = 'patchbay-signup-invitation') THEN
+            IF NOT EXISTS (SELECT 1 FROM account_invitation WHERE used_at IS NOT NULL) THEN
               RAISE EXCEPTION 'Registration left the signup invitation usable';
             END IF;
           END $$;
@@ -1097,11 +1111,13 @@ postgresTest.describe('PostgreSQL collaborative installation', () => {
           },
         )
         expect(forbidden.status()).toBe(403)
-        for (const { actor, location } of results) {
+        for (const { actor } of results) {
           const returning = await actor.session.request.get(await callbackFor(actor), {
             maxRedirects: 0,
           })
-          expect(returning.headers().location).toBe(location)
+          expect(returning.headers().location).toBe(
+            actor === first ? '/connections' : '/login?github=signup-closed',
+          )
         }
         const sender = await first.session.newPage()
         await sender.goto(`${first.app.url}/workspaces`)
@@ -1652,7 +1668,7 @@ async function verifyOperatorRestart(
   }
 }
 
-test('an expired signup invitation can be renewed for its verified recipient on SQLite', async ({
+test('the app owner can manage signup links and see when one is used on SQLite', async ({
   installation,
   page,
 }) => {
@@ -1674,18 +1690,26 @@ test('an expired signup invitation can be renewed for its verified recipient on 
       await page.goto(`${installation.url}/profile`)
       await page.getByLabel('Recipient’s primary GitHub email').fill(friend.email)
       await page.getByRole('button', { name: 'Create account invitation' }).click()
-      await expect(page.getByRole('status')).toContainText(friend.email)
+      const link = page.getByRole('textbox', { name: 'Invitation link', exact: true })
+      await expect(link).toHaveValue(/\/invitations\//)
+      const url = await link.inputValue()
       await signOutAccount(page)
       await expect(page).toHaveURL(`${installation.url}/login`)
+      return url
     }
-    await inviteFriend()
+    const expired = await inviteFriend()
     await installation.advanceClock(7 * 24 * 60 * 60 * 1000 + 1)
     github.select(friend)
     await githubSignIn(page, installation.url)
     await expect(page.getByRole('alert')).toContainText('Public signup is closed')
-    await inviteFriend()
+    await page.goto(expired)
+    await expect(page.getByRole('heading', { name: 'Invitation unavailable' })).toBeVisible()
+    const active = await inviteFriend()
+    expect(active).not.toBe(expired)
     github.select({ ...friend, login: 'renamed-owner' })
-    await githubSignIn(page, installation.url)
+    await page.goto(active)
+    await expect(page.getByRole('heading', { name: 'Join Patchbay' })).toBeVisible()
+    await page.getByRole('button', { name: 'Continue with GitHub' }).click()
     await expect(page).toHaveURL(`${installation.url}/connections`)
     await page.goto(`${installation.url}/profile`)
     await expect(page.getByRole('button', { name: 'Create account invitation' })).toHaveCount(0)
@@ -1700,6 +1724,31 @@ test('an expired signup invitation can be renewed for its verified recipient on 
     await visitPersonalWorkspace(page)
     await expect(page.getByText(friend.email, { exact: true })).toBeVisible()
     await expect(page.getByText('Installation Operator', { exact: true })).toHaveCount(0)
+    await signOutAccount(page)
+    await expect(page).toHaveURL(`${installation.url}/login`)
+    github.select(operator)
+    await githubSignIn(page, installation.url)
+    await expect(page).toHaveURL(`${installation.url}/connections`)
+    await page.goto(`${installation.url}/profile`)
+    const table = page.getByRole('table', { name: 'Account invitations' })
+    const used = table
+      .getByRole('row')
+      .filter({ hasText: 'Used' })
+      .filter({ hasText: friend.email })
+    await expect(used.locator('td').nth(3).locator('time')).toHaveAttribute('datetime', /^20/)
+    await used.getByRole('button', { name: 'Delete' }).click()
+    await page.getByRole('button', { name: 'Confirm deletion' }).click()
+    await expect(used).toHaveCount(0)
+    await page.getByRole('button', { name: 'Create account invitation' }).click()
+    const ready = table.getByRole('row').filter({ hasText: 'Ready to share' })
+    const link = ready.getByRole('textbox')
+    await expect(link).toHaveValue(/\/invitations\//)
+    const revoked = await link.inputValue()
+    await ready.getByRole('button', { name: 'Revoke' }).click()
+    await page.getByRole('button', { name: 'Confirm revocation' }).click()
+    await expect(table.getByText('Revoked', { exact: true })).toBeVisible()
+    await page.goto(revoked)
+    await expect(page.getByRole('heading', { name: 'Invitation unavailable' })).toBeVisible()
   } finally {
     await github.close()
   }

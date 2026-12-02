@@ -327,6 +327,68 @@ test('a verification-only invitation started before upgrade still requires expli
   }
 })
 
+test('workspace invitation history records redemption and supports revocation and deletion', async ({
+  installation,
+  page,
+  context,
+  browser,
+}) => {
+  const github = await githubFixture(installation.url)
+  const recipient = await browser.newContext()
+  try {
+    await startClaimedInstallation(installation, github, page, context, [])
+    const workspace = await createSharedWorkspace(page, 'Shared Studio')
+    const first = await createInvitation(page, '', 'Workspace Member')
+    const table = page.getByRole('table', { name: 'Workspace invitations' })
+    const active = table.getByRole('row').filter({ hasText: 'Ready to share' })
+
+    // Start the handoff before revocation. A callback in flight must recheck the link.
+    const invitationId = new URL(first).pathname.split('/').at(-1)
+    const started = await recipient.request.post(`${installation.url}/api/identity/invitation`, {
+      headers: browserHeaders(installation.url),
+      data: { invitationId },
+    })
+    expect(started.ok()).toBe(true)
+    const { url } = githubAuthorizationSchema.parse(await started.json())
+    github.select(friend)
+    const callback = (await github.authorize(new URL(url))).headers.get('location')
+    if (!callback) {
+      throw new Error('Missing GitHub callback.')
+    }
+
+    await active.getByRole('button', { name: 'Revoke' }).click()
+    await page.getByRole('button', { name: 'Confirm revocation' }).click()
+    const revoked = table.getByRole('row').filter({ hasText: 'Revoked' })
+    await expect(revoked).toBeVisible()
+    expect((await recipient.request.get(callback, { maxRedirects: 0 })).headers().location).toBe(
+      `/invitations/${invitationId}?github=failed`,
+    )
+    await revoked.getByRole('button', { name: 'Delete' }).click()
+    await page.getByRole('button', { name: 'Confirm deletion' }).click()
+    await expect(revoked).toHaveCount(0)
+
+    await page.getByRole('button', { name: 'Create another invitation' }).click()
+    await page.getByRole('button', { name: 'Create invitation' }).click()
+    const link = page.getByRole('textbox', { name: 'Invitation link', exact: true })
+    await expect(link).toHaveValue(/\/invitations\//)
+    const second = await link.inputValue()
+    expect(second).not.toBe(first)
+    const guest = await recipient.newPage()
+    await github.intercept(recipient)
+    await guest.goto(second)
+    await guest.getByRole('button', { name: 'Continue with GitHub' }).click()
+    await expect(guest).toHaveURL(workspace)
+    await page.reload()
+    const used = table.getByRole('row').filter({ hasText: 'Anyone with the link' })
+    await expect(used).toContainText('Used')
+    await expect(used.locator('td').nth(3).locator('time')).toHaveAttribute('datetime', /^20/)
+    await expect(used.getByRole('textbox')).toHaveCount(0)
+  } finally {
+    await recipient.close()
+    await github.close()
+  }
+})
+
 test('current Workspace roles control who can issue invitations and what role they can appoint', async ({
   installation,
   page,

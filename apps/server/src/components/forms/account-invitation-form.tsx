@@ -15,9 +15,9 @@ export function AccountInvitationForm({
   error: string | undefined
   onSubmit: (input: typeof inputValidators.identity.inviteAccount._input) => void
 }) {
+  const validator = inputValidators.identity.inviteAccount.shape.email.unwrap()
   const form = useForm({
     defaultValues: { email: '' },
-    validators: { onSubmit: inputValidators.identity.inviteAccount },
     onSubmit: ({ value }) => onSubmit(value),
   })
   return (
@@ -32,13 +32,13 @@ export function AccountInvitationForm({
           }
         }}
       >
-        <form.Field name="email">
+        <form.Field name="email" validators={{ onSubmit: validator }}>
           {(field) => {
             return (
               <OwnerInput
                 id="account-invitation-email"
                 type="email"
-                label="Recipient’s primary GitHub email"
+                label="Recipient’s primary GitHub email (optional)"
                 value={field.state.value}
                 onChange={field.handleChange}
                 onBlur={field.handleBlur}

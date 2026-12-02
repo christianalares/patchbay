@@ -23,14 +23,19 @@ export function setup(purpose: OperatorProofPurpose) {
   })
 }
 
-export function inviteAccount() {
+export function inviteAccount(personalId: string) {
   return mutationOptions({
     mutationFn: async (input: z.input<typeof accountInvitationSchema>) => {
       const response = await serverFns.identity.inviteAccount({
-        data: input,
+        data: { ...input, personalId },
         headers: { 'X-Patchbay-Request': '1' },
       })
       return unwrapRequestResult(response)
+    },
+    onSuccess(_result, _input, _mutation, { client }) {
+      return client.invalidateQueries(
+        queryOptions.invitations.list({ kind: 'account', personalId }),
+      )
     },
   })
 }

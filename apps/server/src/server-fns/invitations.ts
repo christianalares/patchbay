@@ -1,8 +1,10 @@
 import {
+  invitationManagementActionSchema,
+  invitationManagementScopeSchema,
+  invitationPath,
   workspaceInvitationAcceptSchema,
   workspaceInvitationCreateSchema,
   workspaceInvitationIdSchema,
-  workspaceInvitationPath,
 } from '@patchbay/contracts'
 import type { CollaborativeAuthentication } from '@patchbay/services'
 import { OperationError } from '@patchbay/utils'
@@ -23,7 +25,7 @@ export const inspect = createServerFn({ method: 'GET' })
   .validator(workspaceInvitationIdSchema)
   .handler(({ context, data }) => {
     return result(async () => {
-      return context.identity?.invitations.inspect(data, getRequest().headers) ?? null
+      return context.identity?.inspectInvitation(data, getRequest().headers) ?? null
     })
   })
 
@@ -37,7 +39,8 @@ export const issue = createServerFn({ method: 'POST' })
       const { invitationId } = await invitations.issue(data, headers)
 
       return {
-        url: new URL(workspaceInvitationPath(invitationId), context.origin).href,
+        invitationId,
+        url: new URL(invitationPath(invitationId), context.origin).href,
       }
     })
   })
@@ -51,5 +54,46 @@ export const accept = createServerFn({ method: 'POST' })
       const invitations = requireInvitations(context.identity)
 
       return invitations.accept(data, headers)
+    })
+  })
+
+export const list = createServerFn({ method: 'GET' })
+  .validator(invitationManagementScopeSchema)
+  .handler(({ context, data }) => {
+    return result(async () => {
+      if (!context.identity) {
+        throw new OperationError('UNAUTHORIZED', 'Sign in with GitHub to continue.')
+      }
+
+      const { headers } = getRequest()
+      const invitations =
+        data.kind === 'account'
+          ? await context.identity.listAccountInvitations(data, headers)
+          : await context.identity.invitations.list(data, headers)
+
+      return invitations.map((invite) => ({
+        ...invite,
+        url:
+          invite.status === 'active'
+            ? new URL(invitationPath(invite.id), context.origin).href
+            : null,
+      }))
+    })
+  })
+
+export const manage = createServerFn({ method: 'POST' })
+  .validator(invitationManagementActionSchema)
+  .handler(({ context, data }) => {
+    return result(async () => {
+      const { headers } = getRequest()
+      assertCollaborativeMutation(headers, context.origin)
+
+      if (!context.identity) {
+        throw new OperationError('UNAUTHORIZED', 'Sign in with GitHub to continue.')
+      }
+
+      return data.scope.kind === 'account'
+        ? context.identity.manageAccountInvitation(data, headers)
+        : context.identity.invitations.manage(data, headers)
     })
   })

@@ -113,6 +113,7 @@ export function writeSqliteCutoverSnapshot(database: Database.Database, stage: s
     'restore_history',
     'collaborative_invitation',
     'workspace_invitation_consent',
+    'account_invitation',
   ])
   const copied = new Set<string>(names.filter((name) => !excluded.has(name)))
   const tables = database

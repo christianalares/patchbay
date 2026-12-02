@@ -49,7 +49,10 @@ export type QueryInput = {
   memberConnectionGrants: {
     matrix: Parameters<typeof memberConnectionGrants.matrix>
   }
-  invitations: { inspect: Parameters<typeof invitations.inspect> }
+  invitations: {
+    inspect: Parameters<typeof invitations.inspect>
+    list: Parameters<typeof invitations.list>
+  }
   slackLogin: { status: Parameters<typeof slackLogin.status> }
   backup: { status: Parameters<typeof backup.status> }
   catalog: {
@@ -105,6 +108,7 @@ export type QueryOutput = {
   }
   invitations: {
     inspect: ReturnType<typeof invitations.inspect>['queryKey'][typeof dataTagSymbol]
+    list: ReturnType<typeof invitations.list>['queryKey'][typeof dataTagSymbol]
   }
   slackLogin: {
     status: ReturnType<typeof slackLogin.status>['queryKey'][typeof dataTagSymbol]

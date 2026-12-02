@@ -1,9 +1,10 @@
-import { and, eq, gt, lte } from 'drizzle-orm'
+import { and, desc, eq, gt, isNull, lte } from 'drizzle-orm'
 import { grantSelections } from './connection-grant-policy.js'
 import { observedTools } from './postgres-connection-state.js'
 import type { PostgresDatabase } from './postgres-database.js'
 import { postgresWorkspaceReviewed } from './postgres-recovery-state.js'
 import {
+  accountInvitation,
   collaborativeAccount,
   collaborativeInvitation,
   collaborativeMember,
@@ -17,6 +18,80 @@ import type { InvitationStore } from './sqlite-invitation-store.js'
 
 export function postgresInvitationStore(storage: PostgresDatabase) {
   return {
+    async insert(record) {
+      const db = storage.current()
+      await db.insert(accountInvitation).values(record)
+    },
+    async accountById(id) {
+      const db = storage.current()
+      const [row] = await db.select().from(accountInvitation).where(eq(accountInvitation.id, id))
+      return row
+    },
+    async listAccounts() {
+      const db = storage.current()
+      return db
+        .select()
+        .from(accountInvitation)
+        .orderBy(desc(accountInvitation.createdAt), desc(accountInvitation.id))
+    },
+    async redeemAccount(id, now) {
+      const db = storage.current()
+      const [redeemed] = await db
+        .update(accountInvitation)
+        .set({ usedAt: now })
+        .where(
+          and(
+            eq(accountInvitation.id, id),
+            isNull(accountInvitation.usedAt),
+            isNull(accountInvitation.revokedAt),
+            gt(accountInvitation.expiresAt, now),
+          ),
+        )
+        .returning({ id: accountInvitation.id })
+      return Boolean(redeemed)
+    },
+    async revokeAccount(id, now) {
+      const db = storage.current()
+      await db.update(accountInvitation).set({ revokedAt: now }).where(eq(accountInvitation.id, id))
+    },
+    async deleteAccount(id) {
+      const db = storage.current()
+      await db.delete(accountInvitation).where(eq(accountInvitation.id, id))
+    },
+    async listWorkspace(organizationId, inviterId, id) {
+      const db = storage.current()
+      return db
+        .select({
+          id: collaborativeInvitation.id,
+          email: collaborativeInvitation.email,
+          createdAt: collaborativeInvitation.createdAt,
+          expiresAt: collaborativeInvitation.expiresAt,
+          usedAt: collaborativeInvitation.usedAt,
+          status: collaborativeInvitation.status,
+          inviterId: collaborativeInvitation.inviterId,
+          role: collaborativeInvitation.role,
+        })
+        .from(collaborativeInvitation)
+        .where(
+          and(
+            eq(collaborativeInvitation.organizationId, organizationId),
+            inviterId ? eq(collaborativeInvitation.inviterId, inviterId) : undefined,
+            id ? eq(collaborativeInvitation.id, id) : undefined,
+          ),
+        )
+        .orderBy(desc(collaborativeInvitation.createdAt), desc(collaborativeInvitation.id))
+    },
+    async revokeWorkspace(id) {
+      const db = storage.current()
+      await db
+        .update(collaborativeInvitation)
+        .set({ status: 'canceled' })
+        .where(eq(collaborativeInvitation.id, id))
+    },
+    async deleteWorkspace(id) {
+      const db = storage.current()
+      await db.delete(collaborativeInvitation).where(eq(collaborativeInvitation.id, id))
+    },
     async selection(workspaceId, grant) {
       const db = storage.current()
       const [target] = await db
@@ -151,7 +226,7 @@ export function postgresInvitationStore(storage: PostgresDatabase) {
       const db = storage.current()
       await db
         .update(collaborativeInvitation)
-        .set({ status: 'accepted' })
+        .set({ status: 'accepted', usedAt: new Date() })
         .where(eq(collaborativeInvitation.id, id))
     },
     async clearConsent(sessionId) {

@@ -58,16 +58,22 @@ export async function githubFixture(origin: string) {
     ...githubBrowserFixture(upstream),
     async registerSelected(owner?: Page, email?: string) {
       const headers = { Origin: origin, 'X-Patchbay-Request': '1' }
+      let invitationId: string | undefined
       if (owner && email) {
         const admitted = await owner.request.post(`${origin}/api/identity/account-invitations`, {
           headers,
           data: { email },
         })
         expect(admitted.ok(), await admitted.text()).toBe(true)
+        invitationId = (await admitted.json()).invitationId
       }
       const session = await request.newContext({ ignoreHTTPSErrors: true })
       try {
-        const started = await session.post(`${origin}/api/identity/login`, { headers, data: {} })
+        const operation = invitationId ? 'invitation' : 'login'
+        const started = await session.post(`${origin}/api/identity/${operation}`, {
+          headers,
+          data: invitationId ? { invitationId } : {},
+        })
         const { url } = githubAuthorizationSchema.parse(await started.json())
         const authorized = await githubBrowserFixture(upstream).authorize(new URL(url))
         const callback = authorized.headers.get('location')

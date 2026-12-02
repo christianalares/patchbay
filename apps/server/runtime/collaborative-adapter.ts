@@ -4,10 +4,10 @@ import {
   consumerInteractionIdSchema,
   consumerInteractionPath,
   githubAuthorizationSchema,
+  invitationPath,
   type OperatorProofPurpose,
   workspaceIdSchema,
   workspaceInvitationIdSchema,
-  workspaceInvitationPath,
 } from '@patchbay/contracts'
 import {
   type CollaborativeAuthentication,
@@ -121,7 +121,10 @@ export function createCollaborativeAdapter(
   app.post('/api/identity/account-invitations', async (c) => {
     const input = await mutationInput(c.req.raw)
     const invitation = await identity.issueAccountInvitation(input, c.req.raw.headers)
-    return c.json(invitation, 201)
+    return c.json(
+      { ...invitation, url: new URL(invitationPath(invitation.invitationId), origin).href },
+      201,
+    )
   })
 
   app.post('/api/identity/login', async (c) => {
@@ -132,7 +135,7 @@ export function createCollaborativeAdapter(
   })
   app.post('/api/identity/invitation', async (c) => {
     const input = await mutationInput(c.req.raw)
-    const response = await identity.invitations.startSignIn(input, c.req.raw.headers)
+    const response = await identity.startInvitationSignIn(input, c.req.raw.headers)
 
     return authorization(response)
   })
@@ -163,7 +166,7 @@ export function createCollaborativeAdapter(
       })
 
       if (invitation.success) {
-        const path = workspaceInvitationPath(invitation.data.invitationId)
+        const path = invitationPath(invitation.data.invitationId)
         headers.set('Location', destination.search ? `${path}?github=failed` : path)
 
         return new Response(null, { status: 303, headers })

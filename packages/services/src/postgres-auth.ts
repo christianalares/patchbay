@@ -9,6 +9,7 @@ import { OperationError } from '@patchbay/utils'
 import type { BetterAuthOptions, DBAdapter, DBTransactionAdapter } from 'better-auth'
 import { and, asc, eq, gt } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
+import { createAccountInvitations } from './account-invitations.js'
 import type { CollaborativeAuthentication } from './collaborative-auth.js'
 import {
   assertWorkspaceRole,
@@ -89,51 +90,49 @@ export function createPostgresAuthentication(
     })
   }
 
-  const invitations = createWorkspaceInvitations(postgresInvitationStore(storage), {
+  const invitationStore = postgresInvitationStore(storage)
+  const invitations = createWorkspaceInvitations(invitationStore, {
     serialize: (operation) => storage.transaction(async () => operation()),
     transaction: (operation) => storage.transaction(operation),
   })
-  const { identity, requireSession, browserSession, startGithub, auth } =
-    createGitHubAuthentication(
-      key,
-      installationId,
-      authorityEpoch,
-      setup,
-      {
-        adapter,
-        serialize: (operation) => Promise.resolve().then(operation),
-        transaction: (operation) => storage.transaction(() => operation()),
-        registeredGitHubUser(accountId) {
-          return storage.run(async (db) => {
-            const [registered] = await db
-              .select({
-                userId: collaborativeUser.id,
-                email: collaborativeUser.email,
-                emailVerified: collaborativeUser.emailVerified,
-              })
-              .from(collaborativeAccount)
-              .innerJoin(collaborativeUser, eq(collaborativeAccount.userId, collaborativeUser.id))
-              .where(
-                and(
-                  eq(collaborativeAccount.providerId, 'github'),
-                  eq(collaborativeAccount.accountId, accountId),
-                ),
-              )
+  const accountInvitations = createAccountInvitations(invitationStore)
+  const { identity, requireSession, browserSession, auth } = createGitHubAuthentication(
+    key,
+    installationId,
+    authorityEpoch,
+    setup,
+    {
+      adapter,
+      serialize: (operation) => Promise.resolve().then(operation),
+      transaction: (operation) => storage.transaction(() => operation()),
+      registeredGitHubUser(accountId) {
+        return storage.run(async (db) => {
+          const [registered] = await db
+            .select({
+              userId: collaborativeUser.id,
+              email: collaborativeUser.email,
+              emailVerified: collaborativeUser.emailVerified,
+            })
+            .from(collaborativeAccount)
+            .innerJoin(collaborativeUser, eq(collaborativeAccount.userId, collaborativeUser.id))
+            .where(
+              and(
+                eq(collaborativeAccount.providerId, 'github'),
+                eq(collaborativeAccount.accountId, accountId),
+              ),
+            )
 
-            return registered
-          })
-        },
-        async createPersonalWorkspace(id, userId) {
-          await storage
-            .requireTransaction()
-            .insert(workspace)
-            .values({ id, personalOwnerId: userId })
-        },
-        personalWorkspace,
+          return registered
+        })
       },
-      config,
-      invitations,
-    )
+      async createPersonalWorkspace(id, userId) {
+        await storage.requireTransaction().insert(workspace).values({ id, personalOwnerId: userId })
+      },
+      personalWorkspace,
+    },
+    config,
+    { invitations, accountInvitations },
+  )
 
   async function clientSession(headers: Headers) {
     const proof = await browserSession(headers)
@@ -317,7 +316,7 @@ export function createPostgresAuthentication(
 
   return {
     ...identity,
-    invitations: bindWorkspaceInvitations(invitations, browserSession, startGithub),
+    invitations: bindWorkspaceInvitations(invitations, browserSession),
     workspaces,
     connectionAuthority,
     clientAuthority,
