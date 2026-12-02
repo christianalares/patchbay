@@ -4,7 +4,7 @@ import { coveredPullRequest } from '../quality-pr-coverage.mjs'
 
 const repository = 'example/patchbay'
 const testedMerge = 'a'.repeat(40)
-const push = { ref: 'refs/heads/v2', before: 'base', after: 'merged' }
+const push = { ref: 'refs/heads/staging', before: 'base', after: 'merged' }
 
 function fixture() {
   const calls = []
@@ -20,7 +20,7 @@ function fixture() {
     merged_at: '2026-01-01T00:00:00Z',
     merge_commit_sha: 'merged',
     head: { sha: 'head' },
-    base: { ref: 'v2', repo: { full_name: repository } },
+    base: { ref: 'staging', repo: { full_name: repository } },
   }
   const run = {
     id: 12,
@@ -81,6 +81,15 @@ test('runs tests when a direct push has no matching merged PR', async () => {
   const { lookup, pull } = fixture()
   pull.merge_commit_sha = 'other-commit'
   assert.equal(await coveredPullRequest(lookup, push, repository), null)
+})
+
+test('runs the full workflow on production pushes', async () => {
+  const { lookup, calls } = fixture()
+  assert.equal(
+    await coveredPullRequest(lookup, { ...push, ref: 'refs/heads/main' }, repository),
+    null,
+  )
+  assert.deepEqual(calls, [])
 })
 
 test('runs tests when a local push automatically closes a PR', async () => {

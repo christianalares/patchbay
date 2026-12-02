@@ -5,6 +5,7 @@ export const mcpPort = 4000
 
 const targets = {
   staging: {
+    branch: 'staging',
     site: 'staging.patchbay.dev',
     dashboard: 'staging.app.patchbay.dev',
     mcp: 'staging.mcp.patchbay.dev',
@@ -12,6 +13,7 @@ const targets = {
     installationVolume: 'patchbay-installation-staging',
   },
   production: {
+    branch: 'main',
     site: 'patchbay.dev',
     dashboard: 'app.patchbay.dev',
     mcp: 'mcp.patchbay.dev',

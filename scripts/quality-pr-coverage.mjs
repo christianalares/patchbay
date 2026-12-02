@@ -3,10 +3,11 @@ import { pathToFileURL } from 'node:url'
 
 const lookupJob = 'Check prior PR coverage'
 const qualityJob = 'quality'
+const stagingBranch = 'staging'
 
 export async function coveredPullRequest(get, push, repository) {
   const { after, before } = push
-  if (push.ref !== 'refs/heads/v2' || push.created || push.forced || push.deleted) {
+  if (push.ref !== `refs/heads/${stagingBranch}` || push.created || push.forced || push.deleted) {
     return null
   }
 
@@ -27,7 +28,7 @@ export async function coveredPullRequest(get, push, repository) {
       pull.merged_at &&
       pull.merge_commit_sha === after &&
       pull.head.sha !== after &&
-      pull.base.ref === 'v2' &&
+      pull.base.ref === stagingBranch &&
       pull.base.repo.full_name === repository,
   )
   if (!pull) {

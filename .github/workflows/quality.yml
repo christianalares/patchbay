@@ -2,7 +2,7 @@ name: Quality
 on:
   pull_request:
   push:
-    branches: [v2]
+    branches: [staging, main]
 permissions:
   contents: read
 
@@ -13,7 +13,7 @@ concurrency:
 jobs:
   coverage:
     name: Check prior PR coverage
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/staging'
     permissions:
       actions: read
       contents: read
@@ -51,7 +51,7 @@ jobs:
       - name: Test PR coverage lookup
         run: node --test scripts/tests/quality-pr-coverage.test.mjs
       - name: "${{ format('Verified checkout for PR #{0} at {1}', github.event.pull_request.number, github.sha) }}"
-        if: github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'v2'
+        if: github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'staging'
         run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
 
   integration:
