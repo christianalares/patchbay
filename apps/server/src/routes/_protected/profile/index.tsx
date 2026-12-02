@@ -5,6 +5,7 @@ import { Button } from '../../../components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card'
 import { ProfileDetails } from '../../../components/workspaces/profile-details'
 import { mutationOptions } from '../../../mutations'
+
 export const Route = createFileRoute('/_protected/profile/')({
   beforeLoad: ({ context }) => {
     if (!context.personalWorkspace) {
@@ -14,6 +15,7 @@ export const Route = createFileRoute('/_protected/profile/')({
   },
   component: Profile,
 })
+
 function Profile() {
   const { profile } = Route.useRouteContext()
   return (

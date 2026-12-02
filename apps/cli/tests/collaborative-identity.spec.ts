@@ -1676,6 +1676,7 @@ test('an expired signup invitation can be renewed for its verified recipient on 
       await page.getByRole('button', { name: 'Create account invitation' }).click()
       await expect(page.getByRole('status')).toContainText(friend.email)
       await signOutAccount(page)
+      await expect(page).toHaveURL(`${installation.url}/login`)
     }
     await inviteFriend()
     await installation.advanceClock(7 * 24 * 60 * 60 * 1000 + 1)
@@ -1714,7 +1715,10 @@ test('public signup is private by default and grants each new GitHub User only a
   try {
     await github.intercept(context)
     const args = serveArguments(installation)
-    const server = installation.launch(args, false, undefined, github.environment)
+    const server = installation.launch(args, false, undefined, {
+      ...github.environment,
+      PATCHBAY_APP_OWNER_GITHUB_ID: String(friend.id),
+    })
     await server.ready()
 
     await reachConfirmation(page, installation.url, code)

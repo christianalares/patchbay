@@ -28,6 +28,7 @@ import { postgresInvitationStore } from './postgres-invitation-store.js'
 import { postgresWorkspaceReviewed } from './postgres-recovery-state.js'
 import {
   collaborativeAccount,
+  collaborativeInvitation,
   collaborativeMember,
   collaborativeOrganization,
   collaborativeSession,
@@ -55,6 +56,7 @@ export function createPostgresAuthentication(
         account: collaborativeAccount,
         session: collaborativeSession,
         organization: collaborativeOrganization,
+        invitation: collaborativeInvitation,
         member: collaborativeMember,
         verification: collaborativeVerification,
       },

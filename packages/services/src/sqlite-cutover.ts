@@ -26,8 +26,6 @@ const conversion: Partial<
   collaborative_user: { booleans: ['email_verified'], dates: authDates },
   collaborative_account: { dates: authDates },
   collaborative_organization: { dates: ['created_at'] },
-  collaborative_invitation: { dates: ['expires_at', 'created_at'], json: ['initial_grants'] },
-  workspace_invitation_consent: { dates: ['expires_at'] },
   collaborative_member: { dates: ['created_at'] },
   collaborative_session: { dates: transientAuthDates },
   collaborative_verification: { dates: transientAuthDates },
@@ -109,9 +107,14 @@ function requireOnlyBundledCatalogCache(database: Database.Database) {
 
 export function writeSqliteCutoverSnapshot(database: Database.Database, stage: string) {
   const names = Object.keys(postgresSnapshotRecords) as PostgresSnapshotTable[]
-  const copied = new Set<string>(
-    names.filter((name) => name !== 'restore_state' && name !== 'restore_history'),
-  )
+  // The supported SQLite cutover profile excludes prior recovery state and invitation history.
+  const excluded = new Set([
+    'restore_state',
+    'restore_history',
+    'collaborative_invitation',
+    'workspace_invitation_consent',
+  ])
+  const copied = new Set<string>(names.filter((name) => !excluded.has(name)))
   const tables = database
     .prepare<[], { name: string }>("SELECT name FROM sqlite_schema WHERE type = 'table'")
     .all()

@@ -79,6 +79,9 @@ A **Workspace Member** with authority to appoint admins and owners in that **Sha
 **Workspace Admin**:
 A **Workspace Member** who can manage a **Shared Workspace** and change its **Connection Grants**, including their own.
 
+**App Owner**:
+The User designated by the deployment to invite people to create a Patchbay account. An account invitation gives its recipient a **Personal Workspace**.
+
 **Installation Operator**:
 The authority responsible for self-hosted installation setup, backup, and recovery, independent of any **Workspace** membership or role. Hosted **Users** can join without an Installation Operator.
 
@@ -89,4 +92,4 @@ An automation identity owned by one **Workspace**. It has its own credentials an
 An assignment to a **Workspace Member** or **Bot** that determines which tools they can use from one **Connection**.
 
 **Workspace Invitation**:
-An invitation to join a **Shared Workspace**. The inviter assigns a role and initial **Connection Grants** that take effect when the recipient accepts.
+An invitation to join a **Shared Workspace**. The inviter assigns a role and initial **Connection Grants** that take effect when a new recipient signs up through the invitation or an existing User accepts.

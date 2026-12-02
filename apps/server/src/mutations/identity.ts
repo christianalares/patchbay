@@ -9,7 +9,9 @@ import { mutationOptions } from '@tanstack/react-query'
 import { z } from 'zod'
 import { postIdentity } from '../lib/identity-request'
 import { clearProtectedQueries } from '../lib/protected-cache'
+import { unwrapRequestResult } from '../lib/request-result'
 import { queryOptions } from '../queries'
+import { serverFns } from '../server-fns'
 
 export function setup(purpose: OperatorProofPurpose) {
   return mutationOptions({
@@ -24,8 +26,11 @@ export function setup(purpose: OperatorProofPurpose) {
 export function inviteAccount() {
   return mutationOptions({
     mutationFn: async (input: z.input<typeof accountInvitationSchema>) => {
-      const body = await postIdentity('account-invitations', input)
-      return z.object({ email: z.email(), expiresAt: z.iso.datetime() }).parse(body)
+      const response = await serverFns.identity.inviteAccount({
+        data: input,
+        headers: { 'X-Patchbay-Request': '1' },
+      })
+      return unwrapRequestResult(response)
     },
   })
 }

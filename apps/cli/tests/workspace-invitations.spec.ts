@@ -254,7 +254,7 @@ test('an Owner can invite a new Admin through a verified secondary GitHub email 
     await expect(
       personal.getByRole('link', { name: 'Personal Workspace (Personal)' }),
     ).toBeVisible()
-    await expect(personal.getByRole('link', { name: 'Studio', exact: true })).toBeVisible()
+    await expect(personal.getByRole('link', { name: 'Studio (Shared)', exact: true })).toBeVisible()
     await expect(invitee.getByRole('heading', { name: 'Studio' })).toBeVisible()
     await visitWorkspaceDirectory(invitee)
     await expect(invitee.getByRole('link', { name: 'Studio' })).toBeVisible()
@@ -268,6 +268,59 @@ test('an Owner can invite a new Admin through a verified secondary GitHub email 
     ).toBeVisible()
     await invitee.goto(invitation)
     await expect(invitee.getByRole('heading', { name: 'Invitation unavailable' })).toBeVisible()
+  } finally {
+    await recipient.close()
+    await github.close()
+  }
+})
+
+test('a verification-only invitation started before upgrade still requires explicit acceptance', async ({
+  installation,
+  page,
+  context,
+  browser,
+}) => {
+  const github = await githubFixture(installation.url)
+  const recipient = await browser.newContext()
+  try {
+    const server = await startClaimedInstallation(installation, github, page, context, [])
+    const workspace = await createSharedWorkspace(page, 'Older Workspace')
+    const invitation = await createInvitation(page, friend.email, 'Workspace Member')
+    const invitationId = new URL(invitation).pathname.split('/').at(-1)
+    const started = await recipient.request.post(`${installation.url}/api/identity/invitation`, {
+      headers: browserHeaders(installation.url),
+      data: { invitationId },
+    })
+    expect(started.ok()).toBe(true)
+    const { url } = githubAuthorizationSchema.parse(await started.json())
+    const state = new URL(url).searchParams.get('state')
+    github.select(friend)
+    const callback = (await github.authorize(new URL(url))).headers.get('location')
+    if (!callback || !state) {
+      throw new Error('Missing GitHub callback or state.')
+    }
+    await server.stop()
+    // Earlier releases saved the same OAuth proof and only a verification callback.
+    const database = new Database(join(installation.dataDir, 'patchbay.sqlite'), {
+      fileMustExist: true,
+    })
+    try {
+      expect(
+        database
+          .prepare(
+            "UPDATE collaborative_verification SET value=json_remove(value, '$.newUserURL') WHERE identifier=?",
+          )
+          .run(`auth-state:${state}`).changes,
+      ).toBe(1)
+    } finally {
+      database.close()
+    }
+    await startServer(installation, github).ready()
+    const guest = await recipient.newPage()
+    await guest.goto(callback)
+    await expect(guest.getByRole('heading', { name: 'Join Older Workspace' })).toBeVisible()
+    expect((await guest.request.get(workspace)).status()).toBe(404)
+    await acceptInvitation(guest, workspace, 'Workspace Member')
   } finally {
     await recipient.close()
     await github.close()

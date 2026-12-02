@@ -84,10 +84,15 @@ export function createGitHubAuthentication(
     start?: GitHubSignIn
     githubAccountId?: string
     callbackContinuation?: string
+    joinWorkspaceOnSignup?: boolean
     invitationMatch?: NonNullable<
       Awaited<ReturnType<ReturnType<typeof createWorkspaceInvitations>['match']>>
     >
   }>()
+
+  function newWorkspaceUrl(workspaceId: string) {
+    return `${origin}/workspaces/${workspaceId}`
+  }
 
   function callbackSetup(browser: string | undefined, continuation: unknown) {
     return signupsEnabled === undefined && typeof continuation === 'string'
@@ -135,6 +140,8 @@ export function createGitHubAuthentication(
       }
 
       requestFlow.invitationMatch = match
+      // Older pending sign-ins offered verification followed by a separate acceptance.
+      requestFlow.joinWorkspaceOnSignup = state?.newUserURL === newWorkspaceUrl(match.workspaceId)
     }
 
     const registered = await persistence.registeredGitHubUser(identity.id)
@@ -244,27 +251,29 @@ export function createGitHubAuthentication(
               ],
             })
 
-            if (continuation) {
-              const checked = await callbackSetup(requestFlow.browser, continuation)
-              if (!checked) {
-                throw new APIError('FORBIDDEN', { code: 'SIGNUP_CLOSED' })
-              }
-            } else if (
+            if (continuation && (await callbackSetup(requestFlow.browser, continuation))) {
+              return
+            }
+            if (
               workspaceInvitation &&
-              !(await invitations.allowsRegistration(workspaceInvitation))
+              (await invitations.allowsRegistration(workspaceInvitation))
             ) {
-              throw new APIError('FORBIDDEN', { code: 'SIGNUP_CLOSED' })
-            } else if (
-              consumedSignupInvitations === 0 &&
-              !(config.appOwnerGitHubId && requestFlow.githubAccountId === config.appOwnerGitHubId)
-            ) {
-              const allowed =
-                workspaceInvitation !== undefined ||
+              return
+            }
+            if (!continuation && !workspaceInvitation) {
+              const hostedOwner =
+                signupsEnabled !== undefined &&
+                config.appOwnerGitHubId !== undefined &&
+                requestFlow.githubAccountId === config.appOwnerGitHubId
+              if (
+                hostedOwner ||
+                consumedSignupInvitations > 0 ||
                 (signupsEnabled ?? (await setup.allowsPublicSignup()))
-              if (!allowed) {
-                throw new APIError('FORBIDDEN', { code: 'SIGNUP_CLOSED' })
+              ) {
+                return
               }
             }
+            throw new APIError('FORBIDDEN', { code: 'SIGNUP_CLOSED' })
           },
         },
       },
@@ -274,9 +283,9 @@ export function createGitHubAuthentication(
             // This hook runs in the same adapter transaction as OAuth registration.
             await persistence.createPersonalWorkspace(randomUUID(), account.userId)
 
-            const match = flow.getStore()?.invitationMatch
-            if (match) {
-              await invitations.joinOnSignup(account.userId, match)
+            const requestFlow = flow.getStore()
+            if (requestFlow?.joinWorkspaceOnSignup && requestFlow.invitationMatch) {
+              await invitations.joinOnSignup(account.userId, requestFlow.invitationMatch)
             }
 
             return {
@@ -396,7 +405,7 @@ export function createGitHubAuthentication(
           provider: 'github',
           callbackURL: `${origin}${callback}`,
           ...(start.kind === 'invitation' && {
-            newUserCallbackURL: `${origin}/workspaces/${start.workspaceId}`,
+            newUserCallbackURL: newWorkspaceUrl(start.workspaceId),
           }),
           errorCallbackURL: `${origin}${error}`,
           disableRedirect: true,

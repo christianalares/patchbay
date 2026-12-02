@@ -63,10 +63,7 @@ export function postgresInvitationStore(storage: PostgresDatabase) {
           ),
         )
 
-      if (!pending) {
-        return null
-      }
-      return pending
+      return pending ?? null
     },
     async consent(invitationId, sessionId, userId) {
       const db = storage.current()
@@ -116,11 +113,7 @@ export function postgresInvitationStore(storage: PostgresDatabase) {
         )
         .where(and(eq(workspace.id, workspaceId), postgresWorkspaceReviewed(workspace.id)))
 
-      if (!actor) {
-        return null
-      }
-
-      return actor
+      return actor ?? null
     },
     async insertInvitation(record) {
       const db = storage.current()

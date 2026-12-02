@@ -147,7 +147,11 @@ export async function capturePostgresSnapshot(
   // Size and capture share the same repeatable-read snapshot.
   const plan = await boundPostgresSnapshot(db, applied, signal)
   await file.writeFile('{')
-  for (const [index, name] of tables.entries()) {
+  // Older exports included empty recovery tables, but predated the invitation tables.
+  const snapshotTables = tables.filter(
+    (name) => !invitationTables.has(name) || hasSnapshotTable(name, applied),
+  )
+  for (const [index, name] of snapshotTables.entries()) {
     signal.throwIfAborted()
     await file.writeFile(`${index ? ',' : ''}"${name}":[`)
     const expected = plan.get(name) ?? 0
@@ -194,7 +198,7 @@ export function parsePostgresSnapshot(bytes: Buffer, applied: number): PostgresS
 
   let count = 0
   const rows = tables.map((name) => {
-    const legacyTable = invitationTables.has(name) && applied < 4
+    const legacyTable = invitationTables.has(name) && !hasSnapshotTable(name, applied)
     const values: unknown =
       legacyTable && !Object.hasOwn(parsed, name) ? [] : Reflect.get(parsed, name)
     if (!Array.isArray(values) || (legacyTable && values.length !== 0)) {

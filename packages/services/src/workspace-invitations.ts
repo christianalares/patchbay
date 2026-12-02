@@ -85,11 +85,10 @@ export function createWorkspaceInvitations(
     return pending !== null && matchesPending(match, pending)
   }
 
-  async function join(userId: string, match: InvitationMatch) {
-    const pending = await eligibleInvitation(match.invitationId)
-    if (!pending || !matchesPending(match, pending)) {
-      throw invitationUnavailable()
-    }
+  async function createMembership(
+    userId: string,
+    pending: NonNullable<Awaited<ReturnType<typeof eligibleInvitation>>>,
+  ) {
     const organizationId = pending.invitation.organizationId
     const existing = await store.existingMember(organizationId, userId)
     if (existing) {
@@ -244,7 +243,13 @@ export function createWorkspaceInvitations(
         }
       })
     },
-    joinOnSignup: join,
+    async joinOnSignup(userId: string, match: InvitationMatch) {
+      const pending = await eligibleInvitation(match.invitationId)
+      if (!pending || !matchesPending(match, pending)) {
+        throw invitationUnavailable()
+      }
+      return createMembership(userId, pending)
+    },
     // Better Auth calls this during the adapter transaction that creates the User.
     allowsRegistration(match: InvitationMatch) {
       return isCurrentMatch(match)
@@ -285,7 +290,7 @@ export function createWorkspaceInvitations(
           throw consentRequired()
         }
 
-        const result = await join(proof.user.id, consent)
+        const result = await createMembership(proof.user.id, pending)
         await store.clearConsent(proof.session.id)
         return result
       })
