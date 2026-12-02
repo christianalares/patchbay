@@ -1,6 +1,11 @@
 #!/bin/sh
 set -eu
 
+# PostgreSQL with an environment secret uses the database for installation state.
+if [ -n "${DATABASE_URL:-}" ]; then
+  exec setpriv --reuid=node --regid=node --init-groups --no-new-privs /opt/patchbay/bin/patchbay serve
+fi
+
 data_dir="${PATCHBAY_DATA_DIR:?Set the private directory inside the Railway volume}"
 volume_dir="${RAILWAY_VOLUME_MOUNT_PATH:?Attach the Patchbay installation volume}"
 

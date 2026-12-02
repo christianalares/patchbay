@@ -58,8 +58,8 @@ export async function githubFixture(origin: string) {
     environment: {
       NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --import ${preloader}`,
       PATCHBAY_TEST_GITHUB_ORIGIN: upstream,
-      PATCHBAY_GITHUB_CLIENT_ID: clientId,
-      PATCHBAY_GITHUB_CLIENT_SECRET: clientSecret,
+      GITHUB_CLIENT_ID: clientId,
+      GITHUB_CLIENT_SECRET: clientSecret,
     },
     select: fixture.select,
     get tokenExchanges() {

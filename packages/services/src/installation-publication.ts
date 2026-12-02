@@ -102,16 +102,28 @@ function readPublicationStorage(value: object): PublicationStorage {
 export function writePublication(dataDir: string, key: Buffer, publication: Publication) {
   const stagedPath = join(dataDir, stagedPublicationName)
   rmSync(stagedPath, { force: true })
-  writeFileSync(
-    stagedPath,
-    `${JSON.stringify({
-      version: 1,
-      ...publication,
-      verifier: publicationVerifier(key, publication),
-    })}\n`,
-    { flag: 'wx', mode: 0o600, flush: true },
-  )
+  writeFileSync(stagedPath, serializePublication(key, publication), {
+    flag: 'wx',
+    mode: 0o600,
+    flush: true,
+  })
   publishInitializedFile(stagedPath, join(dataDir, publicationName))
+}
+
+export function serializePublication(key: Buffer, publication: Publication) {
+  return Buffer.from(
+    `${JSON.stringify({ version: 1, ...publication, verifier: publicationVerifier(key, publication) })}\n`,
+  )
+}
+
+export function postgresPublication(identity: InstallationIdentity & { authorityEpoch: string }) {
+  return {
+    installationId: identity.installationId,
+    createdAt: identity.createdAt,
+    authorityEpoch: identity.authorityEpoch,
+    storage: 'postgresql' as const,
+    phase: 'published' as const,
+  }
 }
 
 export function verifyPublicationIdentity(

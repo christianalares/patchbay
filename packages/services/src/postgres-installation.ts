@@ -10,6 +10,8 @@ import { keyVerifier, readInstallationKey, verifyInstallationKey } from './insta
 import { acquireInstallationLock } from './installation-lock.js'
 import {
   incompleteState,
+  newPublication,
+  postgresPublication,
   readPublication,
   verifyPublicationIdentity,
   writePublication,
@@ -32,35 +34,43 @@ import { createPostgresUserClients } from './postgres-user-clients.js'
 import { prepareStorage } from './storage.js'
 
 export async function openPostgresInstallation(
-  directory: string,
+  directory: string | undefined,
   connectionString: string,
   mode: 'initialize' | 'existing',
+  environmentKey?: Buffer,
+  role: 'serve' | 'maintenance' = 'maintenance',
 ) {
-  const dataDir = prepareStorage(directory)
-  const release = await acquireInstallationLock(dataDir)
+  if (!environmentKey && !directory) {
+    throw incompleteState()
+  }
+  const dataDir = !environmentKey && directory ? prepareStorage(directory) : undefined
+  const release = dataDir ? await acquireInstallationLock(dataDir) : undefined
+  const shared = !!environmentKey && role === 'serve'
   let storage: Awaited<ReturnType<typeof openPostgresDatabase>> | undefined
   let opened = false
 
   try {
-    if (existsSync(join(dataDir, 'patchbay.sqlite'))) {
+    if (dataDir && existsSync(join(dataDir, 'patchbay.sqlite'))) {
       throw incompleteState()
     }
 
-    const database = await openPostgresDatabase(connectionString)
+    const database = await openPostgresDatabase(connectionString, undefined, shared)
     storage = database
     const { key, status, publication } = await database.transaction(async (db) => {
-      return initialize(db, dataDir, mode)
+      return initialize(db, dataDir, mode, environmentKey, shared)
     })
 
     // The remote transaction is durable before the local marker is published.
-    if (publication.phase === 'initializing') {
+    if (dataDir && publication.phase === 'initializing') {
       writePublication(dataDir, key, { ...publication, phase: 'published' })
     }
     database.ownershipLost.throwIfAborted()
     const operatorSetup = createPostgresOperatorSetup(database, status.installationId)
     const work = createBackupFence()
-    const coordinator = createConsumerCoordinator(work, () =>
-      database.ownershipLost.throwIfAborted(),
+    const coordinator = createConsumerCoordinator(
+      work,
+      () => database.ownershipLost.throwIfAborted(),
+      shared ? database.coordinate : undefined,
     )
     const userClients = createPostgresUserClients(
       database,
@@ -117,7 +127,11 @@ export async function openPostgresInstallation(
         await database.run((db) =>
           db
             .update(installation)
-            .set({ recoveryOrigin: origin })
+            .set({
+              recoveryOrigin: shared
+                ? sql`coalesce(${installation.recoveryOrigin}, ${origin})`
+                : origin,
+            })
             .where(eq(installation.singleton, 1)),
         )
       },
@@ -125,7 +139,7 @@ export async function openPostgresInstallation(
         try {
           await database.close()
         } finally {
-          release()
+          release?.()
         }
       },
     }
@@ -134,13 +148,19 @@ export async function openPostgresInstallation(
       try {
         await storage?.close()
       } finally {
-        release()
+        release?.()
       }
     }
   }
 }
 
-async function initialize(db: NodePgDatabase, dataDir: string, mode: 'initialize' | 'existing') {
+async function initialize(
+  db: NodePgDatabase,
+  dataDir: string | undefined,
+  mode: 'initialize' | 'existing',
+  environmentKey: Buffer | undefined,
+  shared: boolean,
+) {
   const { rows } = await db.execute<{ installed: boolean; empty: boolean }>(sql`
     SELECT pg_catalog.to_regclass('public.installation') IS NOT NULL AS installed,
       NOT EXISTS (
@@ -157,21 +177,38 @@ async function initialize(db: NodePgDatabase, dataDir: string, mode: 'initialize
     throw new OperationError('INSTALLATION_MODE', 'Select an existing PostgreSQL installation.')
   }
 
-  const key = await readInstallationKey(dataDir, state.installed, 'postgresql')
-  const publication = await readPublication(dataDir, key)
+  const migrations = postgresMigrations()
+  const applied = state.installed ? await verifyPostgresMigrations(db, migrations) : 0
+  const [saved] = state.installed
+    ? await db
+        .select({
+          installationId: installation.installationId,
+          createdAt: installation.createdAt,
+          authorityEpoch: installation.authorityEpoch,
+          keyVerifier: installation.keyVerifier,
+        })
+        .from(installation)
+        .limit(1)
+    : []
+  const key =
+    environmentKey ??
+    (dataDir && (await readInstallationKey(dataDir, state.installed, 'postgresql')))
+  if (!key) {
+    throw incompleteState()
+  }
+  const publication = dataDir
+    ? await readPublication(dataDir, key)
+    : saved
+      ? postgresPublication(saved)
+      : newPublication('postgresql')
   if (
     publication?.storage !== 'postgresql' ||
     (!state.installed && publication.phase !== 'initializing')
   ) {
     throw incompleteState()
   }
-
   const [error] = await tryCatch(async () => {
-    const migrations = postgresMigrations()
-    let applied = 0
     if (state.installed) {
-      applied = await verifyPostgresMigrations(db, migrations)
-      const [saved] = await db.select().from(installation)
       verifyInstallationKey(key, saved?.installationId ?? '', saved?.keyVerifier ?? null)
       verifyPublicationIdentity(publication, saved)
       const [collaborative] = await db.select().from(collaborativeMode)
@@ -182,6 +219,17 @@ async function initialize(db: NodePgDatabase, dataDir: string, mode: 'initialize
       await createPostgresJournal(db, true)
     }
 
+    if (shared && state.installed && applied < migrations.length) {
+      const { rows } = await db.execute<{ exclusive: boolean }>(
+        sql`SELECT pg_catalog.pg_try_advisory_xact_lock(1885434979, 1751277945) AS exclusive`,
+      )
+      if (!rows[0]?.exclusive) {
+        throw new OperationError(
+          'INSTALLATION_BUSY',
+          'Stop other Patchbay processes before upgrading this database schema.',
+        )
+      }
+    }
     await applyPostgresMigrations(db, migrations.slice(applied))
 
     if (!state.installed) {

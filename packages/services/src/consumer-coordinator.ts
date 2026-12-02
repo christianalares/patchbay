@@ -2,7 +2,11 @@ import { OperationError } from '@patchbay/utils'
 import type { BackupFence } from './backup-fence.js'
 
 /** Orders bounded protocol mutations and live authority changes in one installation. */
-export function createConsumerCoordinator(work: BackupFence, assertAvailable?: () => void) {
+export function createConsumerCoordinator(
+  work: BackupFence,
+  assertAvailable?: () => void,
+  coordinate?: <T>(operation: () => T | Promise<T>) => Promise<T>,
+) {
   let tail: Promise<unknown> = Promise.resolve()
   let pending = 0
   function busy() {
@@ -41,7 +45,7 @@ export function createConsumerCoordinator(work: BackupFence, assertAvailable?: (
 
             assertAvailable?.()
 
-            return operation()
+            return coordinate ? coordinate(operation) : operation()
           })
           .finally(() => {
             pending--

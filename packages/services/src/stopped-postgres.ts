@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { OperationError } from '@patchbay/utils'
 import { sql } from 'drizzle-orm'
@@ -8,8 +9,10 @@ import { verifyInstallationKey } from './installation-key.js'
 import { acquireInstallationLock } from './installation-lock.js'
 import {
   incompleteState,
+  postgresPublication,
   publicationName,
   readPublication,
+  serializePublication,
   verifyPublicationIdentity,
 } from './installation-publication.js'
 import { openPostgresDatabase, type PostgresDatabase } from './postgres-database.js'
@@ -23,12 +26,13 @@ export async function openStoppedPostgres(
   directory: string,
   connectionString: string,
   signal: AbortSignal,
+  environmentKey?: Buffer,
 ) {
-  if (!existsSync(directory)) {
+  if (!environmentKey && !existsSync(directory)) {
     throw incompleteState()
   }
-  const dataDir = prepareStorage(directory, { create: false })
-  const release = await acquireInstallationLock(dataDir)
+  const dataDir = environmentKey ? undefined : prepareStorage(directory, { create: false })
+  const release = dataDir ? await acquireInstallationLock(dataDir) : undefined
   let key: Buffer | undefined
   let database: PostgresDatabase | undefined
   let opened = false
@@ -38,39 +42,33 @@ export async function openStoppedPostgres(
       key?.fill(0)
       await database?.close()
     } finally {
-      release()
+      release?.()
     }
   }
 
   try {
-    const keyPath = join(dataDir, 'installation.key')
-    const markerPath = join(dataDir, publicationName)
-    if (
-      existsSync(join(dataDir, 'patchbay.sqlite')) ||
-      !existsSync(keyPath) ||
-      !existsSync(markerPath)
-    ) {
-      throw incompleteState()
-    }
-    const keyInfo = await stat(keyPath)
-    const markerInfo = await stat(markerPath)
-    if (keyInfo.size !== 32 || markerInfo.size > 4096) {
-      throw incompleteState()
-    }
-
-    const retainedKey = await readFile(keyPath)
-    key = retainedKey
-    const publication = await readPublication(dataDir, retainedKey)
-    if (publication?.phase !== 'published' || publication.storage !== 'postgresql') {
-      throw incompleteState()
-    }
-    const marker = await readFile(markerPath)
     const storage = await openPostgresDatabase(connectionString, signal)
     database = storage
+    const { publication, retainedKey, marker } = dataDir
+      ? await fileMaterial(dataDir)
+      : await storage.run(async (db) => {
+          const [identity] = await db.select().from(installation).limit(1)
+          if (!identity || !environmentKey) {
+            throw incompleteState()
+          }
+          verifyInstallationKey(environmentKey, identity.installationId, identity.keyVerifier)
+          const publication = postgresPublication(identity)
+          return {
+            publication,
+            retainedKey: Buffer.from(environmentKey),
+            marker: serializePublication(environmentKey, publication),
+          }
+        })
+    key = retainedKey
     opened = true
 
     return {
-      dataDir,
+      dataDir: dataDir ?? tmpdir(),
       database: storage,
       publication,
       marker,
@@ -115,6 +113,31 @@ export async function openStoppedPostgres(
       await close()
     }
   }
+}
+
+async function fileMaterial(dataDir: string) {
+  const keyPath = join(dataDir, 'installation.key')
+  const markerPath = join(dataDir, publicationName)
+  if (
+    existsSync(join(dataDir, 'patchbay.sqlite')) ||
+    !existsSync(keyPath) ||
+    !existsSync(markerPath)
+  ) {
+    throw incompleteState()
+  }
+  const keyInfo = await stat(keyPath)
+  const markerInfo = await stat(markerPath)
+  if (keyInfo.size !== 32 || markerInfo.size > 4096) {
+    throw incompleteState()
+  }
+
+  const retainedKey = await readFile(keyPath)
+  const publication = await readPublication(dataDir, retainedKey)
+  if (publication?.phase !== 'published' || publication.storage !== 'postgresql') {
+    throw incompleteState()
+  }
+  const marker = await readFile(markerPath)
+  return { publication, retainedKey, marker }
 }
 
 export function incompatiblePostgresDestination() {

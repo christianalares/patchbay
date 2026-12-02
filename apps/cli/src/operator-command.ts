@@ -19,11 +19,13 @@ export async function operatorCommand(args: string[]) {
       json: { type: 'boolean' },
     },
   })
+  const storage = readStorageConfiguration(process.env)
   const directory = values['data-dir']
   const publicSignup = values['public-signup']
+  const requiresDirectory = storage.kind === 'sqlite' || !storage.key
 
   if (
-    !directory?.trim() ||
+    ((requiresDirectory || directory !== undefined) && !directory?.trim()) ||
     (operation !== 'setup' && operation !== 'recover' && operation !== 'signup') ||
     (operation !== 'signup' && publicSignup !== undefined) ||
     (operation === 'signup' &&
@@ -31,7 +33,7 @@ export async function operatorCommand(args: string[]) {
   ) {
     throw new OperationError(
       'COMMAND_INVALID',
-      'Stop Patchbay and use operator setup or operator recover with --data-dir PATH [--output PRIVATE_FILE], or operator signup --data-dir PATH --public-signup on|off.',
+      'Stop Patchbay and use operator setup [--data-dir PATH] [--output PRIVATE_FILE], operator recover --data-dir PATH, or operator signup [--data-dir PATH] --public-signup on|off.',
     )
   }
 
@@ -42,14 +44,13 @@ export async function operatorCommand(args: string[]) {
     )
   }
 
-  const storage = readStorageConfiguration(process.env)
   if (storage.kind === 'postgresql' && operation === 'recover') {
     throw storageCapabilityUnavailable()
   }
   const mode = operation === 'setup' ? 'initialize' : 'existing'
   const installation = await (storage.kind === 'postgresql'
-    ? openPostgresInstallation(directory, storage.connectionString, mode)
-    : openInstallation(directory, { collaborative: mode }))
+    ? openPostgresInstallation(directory, storage.connectionString, mode, storage.key)
+    : openInstallation(directory ?? '', { collaborative: mode }))
   try {
     if (!installation.operatorSetup) {
       throw new OperationError(

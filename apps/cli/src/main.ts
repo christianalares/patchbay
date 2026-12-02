@@ -29,10 +29,10 @@ async function main() {
 
   patchbay backup export --url URL|--profile NAME --output NEW_PRIVATE_FILE [--backup-secret-stdin|--backup-secret-file PATH] [--password-stdin|--password-file PATH] [--json]
   patchbay backup restore --input FILE --data-dir NEW_ABSOLUTE_PATH --origin URL [--from-sqlite] [--backup-secret-stdin|--backup-secret-file PATH] [--password-stdin|--password-file PATH] [--yes] [--json]
-  patchbay backup review-workspace --data-dir PATH --workspace UUID [--acknowledge DIGEST] [--json]
+  patchbay backup review-workspace [--data-dir PATH] --workspace UUID [--acknowledge DIGEST] [--json]
   patchbay backup repairs --url URL|--profile NAME [--json]
   patchbay backup review-group|review-connection|review-catalog --url URL|--profile NAME --input-stdin [--json]
-  patchbay backup export --data-dir PATH --output NEW_PRIVATE_FILE [--origin URL] [--backup-secret-stdin|--backup-secret-file PATH] [--json]
+  patchbay backup export [--data-dir PATH] --output NEW_PRIVATE_FILE [--origin URL] [--backup-secret-stdin|--backup-secret-file PATH] [--json]
   patchbay catalog list|source-preview|source-set|refresh|create-preview|create|fork|withdraw --profile NAME [--input-stdin] [--json]
   patchbay catalog setup-guidance|setup-prompt --profile NAME --input-stdin [--json]
   patchbay catalog update-preview|update-prepare|update-apply|update-cancel --profile NAME --input-stdin [--json]
@@ -56,9 +56,9 @@ async function main() {
   patchbay consumer status|logout --profile NAME [--consumer-dir PATH] [--json]
   patchbay credential create|list|revoke --profile NAME [--input-stdin] [--id ID] [--output NEW_PRIVATE_FILE] [--json]
   patchbay owner change|logout-all --profile NAME [--input-stdin] [--json]
-  patchbay operator setup --data-dir PATH [--output PRIVATE_FILE] [--json]
+  patchbay operator setup [--data-dir PATH] [--output PRIVATE_FILE] [--json]
   patchbay operator recover --data-dir PATH [--output PRIVATE_FILE] [--json]
-  patchbay operator signup --data-dir PATH --public-signup on|off [--json]
+  patchbay operator signup [--data-dir PATH] --public-signup on|off [--json]
   patchbay owner setup [--data-dir PATH] [--identifier EMAIL] [--password-stdin] [--json]
   patchbay owner bootstrap [--data-dir PATH] [--output NEW_PRIVATE_FILE] [--json]
   patchbay owner recover --data-dir PATH [--identifier EMAIL] [--yes --password-stdin] [--json]
@@ -75,12 +75,12 @@ serve runs in the foreground; Ctrl-C stops it. Defaults: ~/.patchbay,
 127.0.0.1:${defaultServerPort}. PATCHBAY_DATA_DIR, PATCHBAY_HOST, PATCHBAY_PORT, and
 PATCHBAY_ORIGIN provide defaults; explicit flags take precedence.
 Owner access follows the visited host. --origin advertises consumer OAuth.
-Keep data on durable storage.
-To migrate a stopped collaborative SQLite backup, restore with --from-sqlite
-and set PATCHBAY_DATABASE_URL to a dedicated empty PostgreSQL database.
-For a fresh collaborative installation, run operator setup in a separate
-data directory. Start serve with --origin and set PATCHBAY_GITHUB_CLIENT_ID and
-PATCHBAY_GITHUB_CLIENT_SECRET on the host. Register /api/auth/callback/github
+With PostgreSQL, set DATABASE_URL and a stable AUTH_SECRET of at least 32 bytes.
+A claimed database can serve multiple app processes with the same secret.
+Stop all processes using the database before running operator setup or signup.
+The --data-dir option is required for SQLite and file-backed PostgreSQL.
+For --from-sqlite restore, use a dedicated empty target and the source key.
+Set GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET and register /api/auth/callback/github
 on that origin in your GitHub OAuth App. Public signup defaults to off. Use
 operator signup with the server stopped to change the setting.
 --mcp-origin and --mcp-port (or PATCHBAY_MCP_ORIGIN and PATCHBAY_MCP_PORT)
@@ -127,9 +127,8 @@ review. Workspace managers review and repair each Connection before use. Issue
 fresh human authorizations and Bot tokens after recovery. --yes acknowledges authority
 reset for scripts. Existing directories are never overwritten or merged; after
 unconfirmed publication inspect the possible complete destination before retrying.
-PostgreSQL backup commands require PATCHBAY_DATABASE_URL for the selected
-database. Export and Workspace review require its stopped, matching installation
-directory. Restore requires a dedicated empty destination database and an absent
+PostgreSQL backup commands use DATABASE_URL and the matching AUTH_SECRET.
+File-backed installations require their original directory. Restore requires a dedicated empty destination database and an absent
 private directory. Preserve both the database and staged files if publication
 is unconfirmed. SQLite backup and restore use the default storage selection.
 

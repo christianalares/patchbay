@@ -39,7 +39,7 @@ async function start() {
     ? readDevelopmentConfiguration(args.slice(1), process.env)
     : readConfiguration(args, process.env))
   if (config.storage.kind === 'postgresql') {
-    return startPostgres(config, config.storage.connectionString)
+    return startPostgres(config, config.storage)
   }
   const installation = await openInstallation(config.dataDir, {
     ...(development

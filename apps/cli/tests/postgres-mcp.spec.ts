@@ -59,7 +59,10 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
       .result()
     expect(setup.code, setup.stderr).toBe(0)
 
-    const serve = () =>
+    const environmentKey = (
+      await readFile(join(installation.dataDir, 'installation.key'))
+    ).toString('hex')
+    const serve = (useEnvironment = false) =>
       installation.launch(
         [
           'serve',
@@ -78,6 +81,7 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
         undefined,
         {
           ...github.environment,
+          ...(useEnvironment && { DATABASE_URL: database.url, AUTH_SECRET: environmentKey }),
           PATCHBAY_READINESS_HOST: 'healthcheck.railway.app',
           PATCHBAY_TEST_NOTION_ORIGIN: new URL(upstream.endpoint).origin,
           NODE_OPTIONS: `${github.environment.NODE_OPTIONS} --import ${new URL('./fixtures/notion-transport.mjs', import.meta.url).href}`,
@@ -299,7 +303,7 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
 
         expect(JSON.stringify(called)).not.toContain('postgres-fixture-canary')
         await server.stop()
-        server = serve()
+        server = serve(true)
         await ready()
         await page.reload()
         await expect(grant.getByText('All tools', { exact: true })).toBeVisible()
@@ -390,7 +394,7 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
         await expect(invoke('after revocation')).rejects.toThrow()
         expect(callCount()).toBe(2)
         await server.stop()
-        server = serve()
+        server = serve(true)
         await ready()
         expect((await mcpProxy.request('/mcp', { headers: bearer })).status).toBe(401)
         expect((await client.refresh(rotatedRefresh, resource)).status).toBe(400)

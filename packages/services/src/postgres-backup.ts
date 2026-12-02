@@ -20,9 +20,10 @@ export async function exportStoppedPostgres(
   secret: Buffer,
   callerSignal: AbortSignal,
   origin?: string,
+  environmentKey?: Buffer,
 ) {
   const deadline = AbortSignal.any([callerSignal, AbortSignal.timeout(180_000)])
-  const source = await openStoppedPostgres(directory, connectionString, deadline)
+  const source = await openStoppedPostgres(directory, connectionString, deadline, environmentKey)
   const signal = AbortSignal.any([deadline, source.database.ownershipLost])
   let stage: string | undefined
   let derived: Buffer | undefined

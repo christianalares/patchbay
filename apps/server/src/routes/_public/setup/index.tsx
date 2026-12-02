@@ -24,8 +24,8 @@ function Setup() {
         <main>
           <h1 className="text-3xl font-semibold tracking-tight">Claim the installation</h1>
           <p className="mt-3 text-sm text-muted-foreground">
-            Configure <code>PATCHBAY_GITHUB_CLIENT_ID</code> and{' '}
-            <code>PATCHBAY_GITHUB_CLIENT_SECRET</code> on the server before continuing with setup.
+            Configure <code>GITHUB_CLIENT_ID</code> and <code>GITHUB_CLIENT_SECRET</code> on the
+            server before continuing with setup.
           </p>
         </main>
       )

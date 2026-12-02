@@ -64,32 +64,35 @@ To reach the Vite site through a reverse proxy, set
 `__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS` in `.env` to the proxy hostname.
 Use a hostname without a scheme or port.
 
-For PostgreSQL development, start PostgreSQL 18 separately and create an
-empty database reserved for this checkout. Set `PATCHBAY_DEV_DATABASE_URL`
-to its private connection URL, with an explicit host, database and user.
-Patchbay runs the same migrations used by the release. The PostgreSQL
-development key and state default to `.patchbay-dev-postgres/`. With the
-development URL unset, `pnpm dev` uses the SQLite compatibility path at
-`.patchbay-dev/`. Set `PATCHBAY_DEV_DATA_DIR` to choose another private
-directory. Relative paths resolve from the workspace root. Root dev
-ignores the foreground `PATCHBAY_DATABASE_URL`.
+To use the same PostgreSQL installation from several worktrees, configure these
+four values in each worktree's private `.env` or shell:
 
-The dashboard setup page is available before you configure GitHub. To claim
-the installation, register the dashboard's `/api/auth/callback/github` in
-your development GitHub OAuth App and set `PATCHBAY_GITHUB_CLIENT_ID` and
-`PATCHBAY_GITHUB_CLIENT_SECRET` in `.env` or in the shell. Stop
-`pnpm dev` and issue the private setup code from the workspace root:
+```dotenv
+DATABASE_URL=postgresql://USER:PASSWORD@HOST:PORT/DATABASE
+AUTH_SECRET=<shared application secret>
+GITHUB_CLIENT_ID=<development GitHub OAuth app ID>
+GITHUB_CLIENT_SECRET=<development GitHub OAuth app secret>
+```
+
+Use a direct or session-affine database URL reachable from the developer
+machine. All processes using that database need the same `AUTH_SECRET`. For
+a new database, generate it once with `openssl rand -hex 32`. To adopt an
+existing installation, follow the [key migration instructions](docs/adr/0035-share-postgres-configuration-across-app-processes.md).
+Dashboard and MCP listeners still run locally. Register the local dashboard's
+`/api/auth/callback/github` with its GitHub OAuth App.
+
+A database that already has an Installation Operator is ready for sign-in.
+For a fresh database, stop any Patchbay processes using it and issue the
+one-time setup proof. From the workspace root with the private `.env` above:
 
 ```sh
 pnpm --filter @patchbay/cli build
-PATCHBAY_DATABASE_URL="$PATCHBAY_DEV_DATABASE_URL" pnpm patchbay operator setup \
-  --data-dir "${PATCHBAY_DEV_DATA_DIR:-.patchbay-dev-postgres}" \
-  --output /path/to/new/private-code-file
+node --env-file=.env apps/cli/dist/main.js operator setup --output /path/to/new/private-code-file
 ```
 
-For SQLite development, unset `PATCHBAY_DATABASE_URL` for the stopped CLI
-and use the matching SQLite development directory. Restart
-`pnpm dev` and finish the GitHub setup at `/setup`. Use a client callback
+Restart `pnpm dev` and finish setup at `/setup`. Without a database URL,
+development uses SQLite under `.patchbay-dev/`. For a SQLite setup proof,
+pass the matching directory with `--data-dir`. Use a client callback
 hostname different from the dashboard hostname, such as a `localhost`
 callback with `PATCHBAY_ORIGIN=http://127.0.0.1:3001`.
 

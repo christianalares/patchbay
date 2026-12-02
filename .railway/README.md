@@ -1,6 +1,6 @@
 # Patchbay on Railway
 
-One Railway project contains `staging` and `production`. Each environment has a site service, one Patchbay service for both dashboard and MCP, a private PostgreSQL 18 database, and a dedicated volume for the installation key. The services run in Amsterdam. The [environment targets](targets.ts) define the public hostnames and distinct storage names.
+One Railway project contains `staging` and `production`. Each environment has a site service, one Patchbay service for both dashboard and MCP, a private PostgreSQL 18 database, and a retained volume for earlier installations. The services run in Amsterdam. The [environment targets](targets.ts) define the public hostnames and distinct storage names.
 
 | Surface | Staging | Production | Container port |
 | --- | --- | --- | --- |
@@ -38,6 +38,6 @@ Initial provisioning can start the first build when Railway connects the source.
 
 Grant the Railway GitHub App access to the private repository before applying the staging plan. Check the commit SHA in each Railway deployment against the successful `Quality` push run on `v2`. [GitHub autodeploys](https://docs.railway.com/deployments/github-autodeploys)
 
-Create a separate GitHub OAuth App per environment using the dashboard origin plus `/api/auth/callback/github`. Store `PATCHBAY_GITHUB_CLIENT_ID` and `PATCHBAY_GITHUB_CLIENT_SECRET` on that environment's `patchbay` service. The IaC preserves those values. The dashboard can serve `/setup` before credentials are configured. The existing [Installation Operator setup](../docs/operations/docker.md#claim-the-installation) needs a stopped Patchbay process with access to the matching PostgreSQL database and installation volume. A configured GitHub claim flow is a separate application change.
+Create a separate GitHub OAuth App per environment using the dashboard origin plus `/api/auth/callback/github`. Set `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` and `AUTH_SECRET` in the environment's private service variables before deploying. IaC preserves those three values and references the database service's `DATABASE_URL`. For an existing installation, use the [original key as AUTH_SECRET](../docs/adr/0035-share-postgres-configuration-across-app-processes.md) and stop the old server for the first cutover. A claimed database keeps its operator. A new database requires [one initial claim](../docs/operations/docker.md#claim-the-installation).
 
 Check Railway's `/health/ready` probe on port `7331`, the site homepage, and protected resource discovery on the MCP hostname. After claiming staging, authorize a real MCP client, call a test Connection, and repeat the call after redeploying. Bring up production after staging passes and use the validated release.

@@ -13,7 +13,7 @@ export function readDevelopmentConfiguration(args: string[], env: NodeJS.Process
   const origin = env.PATCHBAY_ORIGIN ?? `http://localhost:${port}`
   const mcpOrigin = env.PATCHBAY_MCP_ORIGIN ?? `http://localhost:${mcpPort}`
   const workspace = fileURLToPath(new URL('../../../../', import.meta.url))
-  const databaseUrl = env.PATCHBAY_DEV_DATABASE_URL
+  const databaseUrl = env.DATABASE_URL ?? env.PATCHBAY_DEV_DATABASE_URL
   const dataDir =
     env.PATCHBAY_DEV_DATA_DIR ??
     (databaseUrl === undefined ? '.patchbay-dev' : '.patchbay-dev-postgres')
@@ -51,8 +51,8 @@ export function readCollaborativeConfiguration(
     )
   }
 
-  const clientId = env.PATCHBAY_GITHUB_CLIENT_ID
-  const clientSecret = env.PATCHBAY_GITHUB_CLIENT_SECRET
+  const clientId = env.GITHUB_CLIENT_ID
+  const clientSecret = env.GITHUB_CLIENT_SECRET
 
   if (allowMissingGitHub && clientId === undefined && clientSecret === undefined) {
     return null
@@ -77,6 +77,6 @@ export function readCollaborativeConfiguration(
 export function githubConfigurationRequired() {
   return new OperationError(
     'CONFIG_INVALID',
-    'A collaborative installation requires PATCHBAY_GITHUB_CLIENT_ID and PATCHBAY_GITHUB_CLIENT_SECRET together.',
+    'A collaborative installation requires GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET together.',
   )
 }
