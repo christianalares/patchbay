@@ -14,6 +14,7 @@ import {
 } from '../connections/connection-workspace'
 import { CredentialScopes } from '../connections/credential-scopes'
 import { UpstreamOAuthManager } from '../connections/upstream-oauth-manager'
+import { WorkspaceBundledOAuthManager } from '../connections/workspace-oauth-manager'
 import { PageNavigation } from '../dashboard/page-navigation'
 import { QueryError } from '../dashboard/query-state'
 import { PageMain, PageTitle } from '../page'
@@ -249,6 +250,10 @@ function WorkspaceAuthenticationDraft({
   const destination = useContext(ConnectionWorkspaceContext)
 
   if (connection.credential.type === 'oauth') {
+    if (destination && !destination.providerIntegrations) {
+      return <WorkspaceBundledOAuthManager id={connection.id} attemptId={attemptId} />
+    }
+
     return (
       <UpstreamOAuthManager
         id={connection.id}

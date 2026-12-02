@@ -1,14 +1,17 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
+import type { Page } from '@playwright/test'
 import type { createInstallation } from './installation.js'
 import { expect } from './installation.js'
 import { upstreamFixture } from './upstream.js'
+import { visitWorkspaceAppSetup } from './workspace-navigation.js'
 
 export async function upstreamOAuthFixture(sameOriginResource = false, publicOrigin?: string) {
   const resource = await upstreamFixture()
   const resourceEndpoint = resource.endpoint
   const codes = new Map<string, URLSearchParams>()
+  const callbacks: URL[] = []
   const refreshTokens = new Map<string, string>()
   const accessTokens = new Map<string, string>()
   const traffic: {
@@ -37,6 +40,9 @@ export async function upstreamOAuthFixture(sameOriginResource = false, publicOri
     largeRotation: false,
     resource: '',
     tokenShape: 'standard',
+    authorizationPath: '/authorize',
+    tokenEndpoint: '',
+
     slackUserId: '',
     slackTeamId: '',
   }
@@ -91,8 +97,8 @@ export async function upstreamOAuthFixture(sameOriginResource = false, publicOri
       response.end(
         JSON.stringify({
           issuer: controls.metadataMode === 'issuer' ? `${origin}/foreign` : origin,
-          authorization_endpoint: `${origin}/authorize`,
-          token_endpoint: `${origin}/token`,
+          authorization_endpoint: `${origin}${controls.authorizationPath}`,
+          token_endpoint: controls.tokenEndpoint || `${origin}/token`,
           ...(controls.registrationMode === 'unsupported'
             ? {}
             : { registration_endpoint: `${origin}/register` }),
@@ -115,7 +121,7 @@ export async function upstreamOAuthFixture(sameOriginResource = false, publicOri
           scopes_supported: ['read'],
         }),
       )
-    } else if (url.pathname === '/authorize') {
+    } else if (url.pathname === controls.authorizationPath) {
       if (controls.account) {
         url.searchParams.set('account', controls.account)
       }
@@ -132,6 +138,7 @@ export async function upstreamOAuthFixture(sameOriginResource = false, publicOri
       if (controls.iss) {
         redirect.searchParams.set('iss', origin)
       }
+      callbacks.push(redirect)
       response.writeHead(302, { Location: redirect.href })
       response.end()
     } else if (url.pathname === '/token') {
@@ -342,6 +349,7 @@ export async function upstreamOAuthFixture(sameOriginResource = false, publicOri
     origin,
     transportOrigin,
     traffic,
+    callbacks,
     accessTokens,
     controls,
     revokeAccount(account: string) {
@@ -396,6 +404,47 @@ export async function upstreamOAuthFixture(sameOriginResource = false, publicOri
       await once(server, 'close')
       await resource.close()
     },
+  }
+}
+
+export async function startWorkspaceOAuth(
+  page: Page,
+  workspace: string,
+  name: string,
+  appName: string,
+  provider: Awaited<ReturnType<typeof upstreamOAuthFixture>>,
+  app?: { id: string; secret: string },
+) {
+  await visitWorkspaceAppSetup(page, workspace, appName)
+  await page.getByLabel('Connection name', { exact: true }).fill(name)
+  await page.getByRole('button', { name: 'Set up OAuth' }).click()
+  const signIn = page.getByRole('button', { name: 'Sign in with provider' })
+  await expect(signIn).toBeVisible()
+  const authPath = new URL(page.url()).pathname
+  if (app) {
+    await page.getByLabel('OAuth client ID', { exact: true }).fill(app.id)
+    await page.getByLabel('OAuth client secret', { exact: true }).fill(app.secret)
+  }
+
+  await consentWorkspaceOAuth(page, provider, signIn)
+  return authPath.replace(/\/authentication$/, '')
+}
+
+export async function consentWorkspaceOAuth(
+  page: Page,
+  provider: Awaited<ReturnType<typeof upstreamOAuthFixture>>,
+  signIn = page.getByRole('button', { name: 'Sign in with provider' }),
+) {
+  const pattern = `${provider.origin}${provider.controls.authorizationPath}?*`
+  await page.route(pattern, async (route) => {
+    const callback = await provider.callback(route.request().url())
+    await route.fulfill({ status: 302, headers: { Location: callback.href } })
+  })
+  try {
+    await signIn.click()
+    await expect(page.getByRole('heading', { name: 'Confirm provider access' })).toBeVisible()
+  } finally {
+    await page.unroute(pattern)
   }
 }
 

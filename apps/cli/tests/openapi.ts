@@ -1,9 +1,22 @@
 import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { gzipSync } from 'node:zlib'
+import type { Page } from '@playwright/test'
 import { controlledClient } from './consumer-client.js'
 import { consumerInstallation } from './consumer-installation.js'
 import { expect } from './installation.js'
+import { visitWorkspaceAppSetup } from './workspace-navigation.js'
+
+export const triggerListRunsTool = JSON.stringify(['openapi', 'GET', '/api/v1/runs'])
+
+export async function connectTriggerDev(page: Page, workspaceUrl: string, key: string) {
+  await visitWorkspaceAppSetup(page, workspaceUrl, 'Trigger.dev')
+  await expect(page.getByRole('heading', { name: 'Connect Trigger.dev' })).toBeVisible()
+  await page.getByLabel('API key', { exact: true }).fill(key)
+  await page.getByRole('button', { name: 'Save Connection', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Trigger.dev', exact: true })).toBeVisible()
+  return new URL(page.url()).pathname
+}
 
 export async function openapiFixture() {
   const requests: {

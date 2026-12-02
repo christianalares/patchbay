@@ -80,7 +80,7 @@ export type ConsumerToolAuthority =
       resource: string
       expiresAt: number
     }
-const openapiResponsesSchema = z.object({
+export const openapiResponsesSchema = z.object({
   responses: z.array(z.object({ status: z.string(), media: z.string(), schema: z.json() })),
 })
 export const definitionSchema = z.looseObject({

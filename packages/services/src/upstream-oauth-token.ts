@@ -81,6 +81,7 @@ export function oauthTokenFetch(
   signal: AbortSignal,
   assertCurrent: () => void,
   recordIdentity?: (identity: ProviderIdentity) => void,
+  handoff?: Parameters<typeof oauthFetch>[5],
 ) {
   const fetchToken = oauthFetch(
     prepared.setup.tokenEndpoint,
@@ -88,6 +89,7 @@ export function oauthTokenFetch(
     'oauth',
     signal,
     assertCurrent,
+    handoff,
   )
 
   return async (...args: Parameters<typeof fetchToken>) => {

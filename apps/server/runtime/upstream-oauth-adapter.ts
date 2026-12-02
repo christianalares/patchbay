@@ -1,7 +1,11 @@
 import { workspaceIdSchema } from '@patchbay/contracts'
-import type { CollaborativeAuthentication, Installation } from '@patchbay/services'
+import type {
+  CollaborativeAuthentication,
+  Installation,
+  PostgresInstallation,
+} from '@patchbay/services'
 import { OperationError, tryCatch } from '@patchbay/utils'
-import { Hono } from 'hono'
+import { type Context, Hono } from 'hono'
 import { assertCollaborativeMutation } from './collaborative-request.js'
 import type { OwnerAdapter } from './owner-adapter.js'
 
@@ -83,16 +87,7 @@ export function createUpstreamOAuthAdapter(
     const returnPath = workspace.success
       ? `/workspaces/${workspace.data.id}/connections`
       : '/connections'
-    c.header(
-      'Content-Security-Policy',
-      "default-src 'none'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
-    )
-    c.header('Cache-Control', 'no-store')
-    c.header('Referrer-Policy', 'no-referrer')
-
-    return c.html(
-      `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Complete upstream authorization</title><body><h1>Upstream authorization</h1><p id="status">Completing authorization…</p><a href="${returnPath}">Return to Connections</a><script>const query=location.search;history.replaceState(null,'',location.pathname);const status=document.getElementById('status');if(query.length>8192){status.textContent='Authorization failed. Start again from Connections.';}else{fetch(location.pathname+'/complete',{method:'POST',headers:{'Content-Type':'application/json','X-Patchbay-Request':'1'},body:JSON.stringify({query})}).then(async r=>{if(!r.ok)throw new Error();const p=await r.json();location.replace(p.workspaceId?'/workspaces/'+encodeURIComponent(p.workspaceId)+'/connections/'+encodeURIComponent(p.connectionId)+'/authentication?upstreamAttempt='+encodeURIComponent(p.attemptId):'/connections?upstreamAttempt='+encodeURIComponent(p.attemptId)+'&connection='+encodeURIComponent(p.connectionId)+(p.catalogUpdateId?'&catalogUpdate='+encodeURIComponent(p.catalogUpdateId):''));}).catch(()=>{status.textContent='Authorization could not be completed. Return to Connections and start again. Previous working credentials remain in place.';});}</script></body></html>`,
-    )
+    return callbackPage(c, returnPath)
   })
   app.post(`${callback}/complete`, async (c) => {
     const authority = await authorize(c.req.raw.headers, c.req.param('workspaceId'), true)
@@ -157,10 +152,7 @@ export function createUpstreamOAuthAdapter(
 
       if (operation === 'start') {
         const result = await lifecycle.start(authority, origin, dev, data)
-        c.header(
-          'Set-Cookie',
-          `${flowCookiePrefix}${result.receipt.attemptId}=${result.flowProof}; HttpOnly; SameSite=Lax; Path=/api/; Max-Age=600${origin.startsWith('https:') ? '; Secure' : ''}`,
-        )
+        setFlowCookie(c, origin, result)
 
         return c.json(result.receipt)
       }
@@ -204,6 +196,101 @@ export function createUpstreamOAuthAdapter(
   })
 
   return app
+}
+
+export function createPostgresUpstreamOAuthAdapter(
+  installation: PostgresInstallation,
+  identity: ReturnType<PostgresInstallation['authenticateCollaborative']>,
+  origin: string,
+) {
+  const app = new Hono()
+  const lifecycle = installation.upstreamOAuth
+  const api = '/api/workspaces/:workspaceId'
+  const callback = `${api}/upstream/oauth/callback/:binding` as const
+  const connection = `${api}/connections/:id/oauth` as const
+  const authorize = (c: Context, workspaceId: string, mutation = false) => {
+    const { headers } = c.req.raw
+    if (mutation) {
+      assertCollaborativeMutation(headers, origin)
+    }
+
+    return identity.connectionAuthority(workspaceId, headers, personalWorkspace(headers))
+  }
+
+  app.get(callback, (c) => {
+    const workspace = workspaceIdSchema.safeParse({ id: c.req.param('workspaceId') })
+    return workspace.success
+      ? callbackPage(c, `/workspaces/${workspace.data.id}/connections`)
+      : c.notFound()
+  })
+  app.post(`${callback}/complete`, async (c) => {
+    const authority = await authorize(c, c.req.param('workspaceId'), true)
+    const input = await jsonInput(c.req.raw)
+    const flows = flowBindings(c.req.header('cookie') ?? '')
+    return c.json(await lifecycle.complete(authority, origin, c.req.param('binding'), flows, input))
+  })
+  app.get(connection, async (c) => {
+    const authority = await authorize(c, c.req.param('workspaceId'))
+    return c.json(await lifecycle.status(authority, c.req.param('id'), origin))
+  })
+  app.get(`${connection}/attempts/:attemptId`, async (c) => {
+    const authority = await authorize(c, c.req.param('workspaceId'))
+    const flows = flowBindings(c.req.header('cookie') ?? '')
+    return c.json(
+      await lifecycle.preview(authority, c.req.param('id'), c.req.param('attemptId'), flows),
+    )
+  })
+  app.post(`${connection}/:operation`, async (c) => {
+    const authority = await authorize(c, c.req.param('workspaceId'), true)
+    const input = await jsonInput(c.req.raw)
+    const data = {
+      ...(typeof input === 'object' && input !== null ? input : {}),
+      id: c.req.param('id'),
+    }
+    const flows = flowBindings(c.req.header('cookie') ?? '')
+
+    switch (c.req.param('operation')) {
+      case 'start': {
+        const result = await lifecycle.start(authority, origin, data)
+        setFlowCookie(c, origin, result)
+        return c.json(result.receipt)
+      }
+      case 'confirm':
+        return c.json(await lifecycle.confirm(authority, flows, data))
+      case 'cancel':
+        return c.json(await lifecycle.cancel(authority, flows, data))
+      case 'disconnect':
+        return c.json(await lifecycle.disconnect(authority, data))
+      default:
+        throw new OperationError('INPUT_INVALID', 'Choose a supported upstream OAuth operation.')
+    }
+  })
+
+  return app
+}
+
+function setFlowCookie(
+  c: Context,
+  origin: string,
+  result: { receipt: { attemptId: string }; flowProof: string },
+) {
+  c.header(
+    'Set-Cookie',
+    `${flowCookiePrefix}${result.receipt.attemptId}=${result.flowProof}; HttpOnly; SameSite=Lax; Path=/api/; Max-Age=600${origin.startsWith('https:') ? '; Secure' : ''}`,
+  )
+}
+
+function callbackPage(c: Context, returnPath: string) {
+  c.header(
+    'Content-Security-Policy',
+    "default-src 'none'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+  )
+  c.header('Cache-Control', 'no-store')
+  c.header('Referrer-Policy', 'no-referrer')
+
+  return c.html(
+    `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Complete upstream authorization</title><body><h1>Upstream authorization</h1><p id="status">Completing authorization…</p><a href="${returnPath}">Return to Connections</a><script>const query=location.search;history.replaceState(null,'',location.pathname);const status=document.getElementById('status');if(query.length>8192){status.textContent='Authorization failed. Start again from Connections.';}else{fetch(location.pathname+'/complete',{method:'POST',headers:{'Content-Type':'application/json','X-Patchbay-Request':'1'},body:JSON.stringify({query})}).then(async r=>{if(!r.ok)throw new Error();const p=await r.json();location.replace(p.workspaceId?'/workspaces/'+encodeURIComponent(p.workspaceId)+'/connections/'+encodeURIComponent(p.connectionId)+'/authentication?upstreamAttempt='+encodeURIComponent(p.attemptId):'/connections?upstreamAttempt='+encodeURIComponent(p.attemptId)+'&connection='+encodeURIComponent(p.connectionId)+(p.catalogUpdateId?'&catalogUpdate='+encodeURIComponent(p.catalogUpdateId):''));}).catch(()=>{status.textContent='Authorization could not be completed. Return to Connections and start again. Previous working credentials remain in place.';});}</script></body></html>`,
+  )
 }
 
 function personalWorkspace(headers: Headers) {

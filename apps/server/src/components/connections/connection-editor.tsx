@@ -22,7 +22,7 @@ export function ConnectionEditor({
   tokenOnly = false,
   preset,
 }: {
-  preset?: NonNullable<QueryOutput['catalog']['library'][number]['preset']> &
+  preset?: Extract<QueryOutput['catalog']['library'][number]['preset'], { kind: 'mcp' }> &
     Pick<QueryOutput['catalog']['library'][number], 'name'>
   simple?: boolean
   tokenOnly?: boolean

@@ -1,4 +1,6 @@
 import {
+  type bundledOAuthCreateSchema,
+  type bundledOpenapiCreateSchema,
   type catalogCreateSchema,
   type catalogCreateWriteSchema,
   type catalogForkSchema,
@@ -107,6 +109,32 @@ export function create(scope?: ConnectionWorkspace) {
     ...(scope ? connectionMutations(scope) : defaults),
     mutationFn: async (input: typeof catalogCreateWriteSchema._input) => {
       const result = await serverFns.catalog.create({
+        headers,
+        data: { scope, input },
+      })
+
+      return unwrapOwnerResult(result)
+    },
+  })
+}
+export function createBundledOpenapi(scope?: ConnectionWorkspace) {
+  return mutationOptions({
+    ...connectionMutations(scope),
+    mutationFn: async (input: typeof bundledOpenapiCreateSchema._input) => {
+      const result = await serverFns.catalog.createBundledOpenapi({
+        headers,
+        data: { scope, input },
+      })
+
+      return unwrapOwnerResult(result)
+    },
+  })
+}
+export function createBundledOAuth(scope?: ConnectionWorkspace) {
+  return mutationOptions({
+    ...connectionMutations(scope),
+    mutationFn: async (input: typeof bundledOAuthCreateSchema._input) => {
+      const result = await serverFns.catalog.createBundledOAuth({
         headers,
         data: { scope, input },
       })

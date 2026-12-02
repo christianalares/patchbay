@@ -1,5 +1,15 @@
 import { expect, type Page } from '@playwright/test'
 
+export async function visitWorkspaceAppSetup(page: Page, workspaceUrl: string, appName: string) {
+  const workspace = new URL(workspaceUrl)
+  const catalog = new URL('/connections/new', workspace)
+  catalog.searchParams.set('workspace', workspace.pathname.split('/').at(-1) ?? '')
+  await page.goto(catalog.toString())
+  const app = page.getByRole('link', { name: appName, exact: true })
+  await expect(app).toBeVisible()
+  await app.click()
+}
+
 export async function visitWorkspaceDirectory(page: Page) {
   const navigation = page.getByRole('navigation', { name: 'Main navigation' })
   const previousRelease = page.getByRole('navigation', { name: 'Workspace picker' })

@@ -11,6 +11,14 @@ export function hasPostgresRecoverySchema(appliedMigrations: number) {
   return appliedMigrations >= 3
 }
 
+export function hasPostgresOpenapiSchema(appliedMigrations: number) {
+  return appliedMigrations >= 6
+}
+
+export function hasPostgresProviderOAuth(appliedMigrations: number) {
+  return appliedMigrations >= 7
+}
+
 export function postgresMigrations() {
   return readMigrationFiles({ migrationsFolder })
 }

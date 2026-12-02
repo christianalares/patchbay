@@ -5,6 +5,7 @@ import { connectionIdSchema, connectionRemoveSchema } from '@patchbay/contracts'
 import { controlledClient } from './consumer-client.js'
 import { githubFixture, operator } from './github-fixture.js'
 import { availableLoopbackPort, createInstallation, expect, test } from './installation.js'
+import { connectTriggerDev, openapiFixture, triggerListRunsTool } from './openapi.js'
 import {
   assertToolDenied,
   createGrantStudio,
@@ -13,8 +14,8 @@ import {
 } from './personal-mcp-fixture.js'
 import { createPostgresDatabase, postgresBin } from './postgres-installation.js'
 import { createTlsProxy } from './tls-proxy.js'
-import { upstreamFixture } from './upstream.js'
-import { visitPersonalWorkspace } from './workspace-navigation.js'
+import { startWorkspaceOAuth, upstreamOAuthFixture } from './upstream-oauth.js'
+import { visitPersonalWorkspace, visitWorkspaceAppSetup } from './workspace-navigation.js'
 
 function proxyFetch(proxy: Awaited<ReturnType<typeof createTlsProxy>>): typeof fetch {
   return async (input, init) => {
@@ -50,8 +51,29 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
     const resource = `${mcpProxy.origin}/mcp`
     const github = await githubFixture(dashboard.origin)
     cleanup.push(github.close)
-    const upstream = await upstreamFixture()
-    cleanup.push(upstream.close)
+    const provider = await upstreamOAuthFixture(true, 'https://mcp.notion.com')
+    const upstream = provider.resource
+    provider.controls.scope = 'default'
+    provider.controls.expiresIn = 4
+    cleanup.push(() => provider.close())
+    const trigger = await openapiFixture()
+    trigger.controls.body = '{"data":[{"id":"fixture-run"}]}'
+    cleanup.push(trigger.close.bind(trigger))
+    const google = await upstreamOAuthFixture(false, 'https://accounts.google.com')
+    google.controls.authorizationPath = '/o/oauth2/v2/auth'
+    google.controls.tokenEndpoint = 'https://oauth2.googleapis.com/token'
+    google.controls.scope = 'https://www.googleapis.com/auth/gmail.readonly'
+    cleanup.push(() => google.close())
+    const gmail = await openapiFixture()
+    gmail.controls.body = '{"messages":[{"id":"fixture-message","threadId":"fixture-thread"}]}'
+    cleanup.push(gmail.close.bind(gmail))
+    const cloudflareOAuth = await upstreamOAuthFixture(true, 'https://mcp.cloudflare.com')
+    cloudflareOAuth.controls.scope = 'user:read account:read offline_access workers-scripts.read'
+    const cloudflare = cloudflareOAuth.resource
+    cloudflare.controls.tools = [
+      { name: 'whoami', inputSchema: { type: 'object', properties: {} } },
+    ]
+    cleanup.push(() => cloudflareOAuth.close())
     const context = await browser.newContext({ ignoreHTTPSErrors: true })
     cleanup.push(() => context.close())
     const setupCode = join(installation.directory, 'setup-code')
@@ -88,7 +110,11 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
           ...github.environment,
           ...(useEnvironment && { DATABASE_URL: database.url, AUTH_SECRET: environmentKey }),
           PATCHBAY_READINESS_HOST: 'healthcheck.railway.app',
-          PATCHBAY_TEST_NOTION_ORIGIN: new URL(upstream.endpoint).origin,
+          PATCHBAY_TEST_NOTION_ORIGIN: provider.transportOrigin,
+          PATCHBAY_TEST_GOOGLE_ORIGIN: google.transportOrigin,
+          PATCHBAY_TEST_GMAIL_ORIGIN: new URL(gmail.endpoint).origin,
+          PATCHBAY_TEST_TRIGGER_ORIGIN: new URL(trigger.endpoint).origin,
+          PATCHBAY_TEST_CLOUDFLARE_ORIGIN: cloudflareOAuth.transportOrigin,
           NODE_OPTIONS: `${github.environment.NODE_OPTIONS} --import ${new URL('./fixtures/notion-transport.mjs', import.meta.url).href}`,
         },
       )
@@ -176,6 +202,21 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
       .getByRole('link', { name: 'Connections', exact: true })
       .click()
     await page.getByRole('link', { name: 'Add Connection', exact: true }).click()
+    for (const app of [
+      'Calendar',
+      'Cloudflare',
+      'GitHub',
+      'Gmail',
+      'Neon',
+      'Notion',
+      'Railway',
+      'Slack',
+      'Supabase',
+      'Trigger.dev',
+      'Vercel',
+    ]) {
+      await expect(page.getByRole('link', { name: app, exact: true })).toBeVisible()
+    }
     await page.getByRole('link', { name: /Add MCP server/ }).click()
     await expect(page.getByRole('radio', { name: 'Sign in with OAuth', exact: true })).toHaveCount(
       0,
@@ -199,6 +240,86 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
     expect(saved.status()).toBe(200)
     const savedBody = await saved.text()
     expect(savedBody).not.toContain('postgres-fixture-canary')
+    const triggerKey = 'trigger-fixture-environment-key'
+    const triggerPath = await connectTriggerDev(page, `${dashboard.origin}${studio}`, triggerKey)
+    const { id: triggerId } = connectionIdSchema.parse({ id: triggerPath.split('/').at(-1) })
+    const savedTrigger = await context.request.get(`${dashboard.origin}/api${triggerPath}`)
+    expect(savedTrigger.status()).toBe(200)
+    expect(await savedTrigger.text()).not.toContain(triggerKey)
+    expect(trigger.requests).toEqual([])
+    const cloudflareKey = 'cloudflare-fixture-scoped-key'
+    await visitWorkspaceAppSetup(page, `${dashboard.origin}${studio}`, 'Cloudflare')
+    await expect(page.getByRole('heading', { name: 'Connect Cloudflare' })).toBeVisible()
+    await page.getByRole('link', { name: 'Use an API token' }).click()
+    await expect(page.getByLabel('Server URL', { exact: true })).toHaveValue(
+      'https://mcp.cloudflare.com/mcp',
+    )
+    await page.getByLabel('Header value or token', { exact: true }).fill(cloudflareKey)
+    await page.getByRole('button', { name: 'Save Connection', exact: true }).click()
+    await expect(page.getByRole('heading', { name: 'Cloudflare', exact: true })).toBeVisible()
+    const cloudflarePath = new URL(page.url()).pathname
+    const { id: cloudflareId } = connectionIdSchema.parse({ id: cloudflarePath.split('/').at(-1) })
+    const cloudflareOAuthPath = await startWorkspaceOAuth(
+      page,
+      `${dashboard.origin}${studio}`,
+      'Cloudflare OAuth fixture',
+      'Cloudflare',
+      cloudflareOAuth,
+    )
+    const { id: cloudflareOAuthId } = connectionIdSchema.parse({
+      id: cloudflareOAuthPath.split('/').at(-1),
+    })
+    await expect(
+      page.getByText(
+        `Reported permissions: ${cloudflareOAuth.controls.scope.replaceAll(' ', ', ')}`,
+      ),
+    ).toBeVisible()
+    const callback = cloudflareOAuth.callbacks.at(-1)
+    if (!callback) {
+      throw new Error('Expected the Cloudflare authorization callback.')
+    }
+    const replay = await context.request.post(`${callback.origin}${callback.pathname}/complete`, {
+      headers,
+      data: { query: callback.search },
+    })
+    expect(replay.ok()).toBe(false)
+    expect(cloudflareOAuth.traffic.filter(({ path }) => path === '/token')).toHaveLength(1)
+    await page.getByRole('button', { name: 'Confirm Connection' }).click()
+    await expect(page.getByText('Connected with OAuth')).toBeVisible()
+    const notionPath = await startWorkspaceOAuth(
+      page,
+      `${dashboard.origin}${studio}`,
+      'Notion OAuth fixture',
+      'Notion',
+      provider,
+    )
+    const { id: notionId } = connectionIdSchema.parse({ id: notionPath.split('/').at(-1) })
+    await expect(page.getByText('Reported permissions: default')).toBeVisible()
+    expect(provider.traffic.filter(({ path }) => path === '/token')).toHaveLength(1)
+    provider.controls.expiresIn = 4600
+    await page.getByRole('button', { name: 'Confirm Connection' }).click()
+    await expect(page.getByText('Connected with OAuth')).toBeVisible()
+    const oauthDetails = await context.request.get(`${dashboard.origin}/api${notionPath}`)
+    expect(oauthDetails.status()).toBe(200)
+    expect(await oauthDetails.text()).not.toContain('secret-canary')
+    const gmailApp = { id: 'fixture-oauth-client', secret: 'fixture-google-app-secret' }
+    const gmailPath = await startWorkspaceOAuth(
+      page,
+      `${dashboard.origin}${studio}`,
+      'Gmail OAuth fixture',
+      'Gmail',
+      google,
+      gmailApp,
+    )
+    const { id: gmailId } = connectionIdSchema.parse({ id: gmailPath.split('/').at(-1) })
+    await expect(page.getByText(`Reported permissions: ${google.controls.scope}`)).toBeVisible()
+    await page.getByRole('button', { name: 'Confirm Connection' }).click()
+    await expect(page.getByText('Connected with OAuth')).toBeVisible()
+    const googleTokenRequest = google.traffic.find(({ path }) => path === '/token')
+    expect(googleTokenRequest?.body.get('client_id')).toBe(gmailApp.id)
+    expect(googleTokenRequest?.body.get('client_secret')).toBe(gmailApp.secret)
+    expect(googleTokenRequest?.body.has('resource')).toBe(false)
+    expect(gmail.requests).toHaveLength(0)
     const signedOut = await context.request.post(`${dashboard.origin}/api/identity/logout`, {
       headers,
       data: {},
@@ -363,7 +484,148 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
         await peer.ready(peerReady)
         dashboard.routeTo(installation.url)
 
+        const triggerPage = await context.newPage()
+        await triggerPage.goto(`${dashboard.origin}${triggerPath}/access`)
+        const triggerGrant = triggerPage.getByRole('row').filter({ hasText: operator.email })
+        await triggerGrant.getByRole('button', { name: 'Edit grant' }).click()
+        await triggerPage.getByRole('radio', { name: 'All tools', exact: true }).check()
+        await triggerPage.getByRole('button', { name: 'Save grant' }).click()
+        await expect(triggerGrant.getByText('All tools', { exact: true })).toBeVisible()
+        const triggerTool = await findTool(mcp, triggerId, triggerListRunsTool)
+        const triggerCall = await mcp.callTool({
+          name: 'patchbay.call',
+          arguments: { ...triggerTool, arguments: {} },
+        })
+        expect(triggerCall.structuredContent).toEqual({ data: [{ id: 'fixture-run' }] })
+        expect(trigger.requests).toMatchObject([
+          {
+            method: 'GET',
+            url: '/api/v1/runs',
+            headers: { authorization: `Bearer ${triggerKey}` },
+          },
+        ])
+        await triggerGrant.getByRole('button', { name: 'Edit grant' }).click()
+        await triggerPage.getByRole('button', { name: 'Remove grant' }).click()
+        await expect(triggerGrant.getByText('No grant', { exact: true })).toBeVisible()
+        await assertToolDenied(mcp, triggerTool)
+        expect(trigger.requests).toHaveLength(1)
+
+        await triggerPage.goto(`${dashboard.origin}${cloudflarePath}/access`)
+        const cloudflareGrant = triggerPage.getByRole('row').filter({ hasText: operator.email })
+        await cloudflareGrant.getByRole('button', { name: 'Edit grant' }).click()
+        await triggerPage.getByRole('radio', { name: 'All tools', exact: true }).check()
+        await triggerPage.getByRole('button', { name: 'Save grant' }).click()
+        await expect(cloudflareGrant.getByText('All tools', { exact: true })).toBeVisible()
+        const cloudflareTool = await findTool(mcp, cloudflareId, 'whoami')
+        const cloudflareCall = await mcp.callTool({
+          name: 'patchbay.call',
+          arguments: { ...cloudflareTool, arguments: {} },
+        })
+        expect(cloudflareCall.content).toEqual([{ type: 'text', text: 'Selected account result' }])
+        expect(cloudflare.calls.filter(({ method }) => method === 'tools/call')).toMatchObject([
+          { authorization: `Bearer ${cloudflareKey}`, toolName: 'whoami' },
+        ])
+        await triggerPage.goto(`${dashboard.origin}${cloudflareOAuthPath}/access`)
+        await cloudflareGrant.getByRole('button', { name: 'Edit grant' }).click()
+        await triggerPage.getByRole('radio', { name: 'All tools', exact: true }).check()
+        await triggerPage.getByRole('button', { name: 'Save grant' }).click()
+        await expect(cloudflareGrant.getByText('All tools', { exact: true })).toBeVisible()
+        const cloudflareOAuthTool = await findTool(mcp, cloudflareOAuthId, 'whoami')
+        expect(
+          (
+            await mcp.callTool({
+              name: 'patchbay.call',
+              arguments: { ...cloudflareOAuthTool, arguments: {} },
+            })
+          ).content,
+        ).toEqual([{ type: 'text', text: 'Selected account result' }])
+        expect(
+          cloudflare.calls.filter(({ method }) => method === 'tools/call').at(-1),
+        ).toMatchObject({
+          authorization: 'Bearer access-private-secret-canary',
+          toolName: 'whoami',
+        })
+        await triggerPage.goto(`${dashboard.origin}${cloudflareOAuthPath}/authentication`)
+        await triggerPage.getByRole('button', { name: 'Disconnect', exact: true }).click()
+        await expect(
+          triggerPage.getByRole('button', { name: 'Sign in with provider' }),
+        ).toBeVisible()
+        const beforeDisconnectCheck = cloudflare.calls.length
+        await expect(
+          mcp.callTool({ name: 'patchbay.search', arguments: { connectionId: cloudflareOAuthId } }),
+        ).rejects.toMatchObject({ data: { code: 'CONNECTION_REAUTH_REQUIRED' } })
+        expect(cloudflare.calls).toHaveLength(beforeDisconnectCheck)
+        await triggerPage.close()
+
         const accessUrl = page.url()
+        const notionProbe = () =>
+          context.request.post(`${dashboard.origin}/api${notionPath}/probe`, { headers, data: {} })
+        provider.controls.holdToken = true
+        const firstProbe = notionProbe()
+        try {
+          await expect.poll(() => provider.held.length).toBe(1)
+          dashboard.routeTo(peerDashboard)
+          const secondProbe = notionProbe()
+          provider.release()
+          const results = await Promise.all([firstProbe, secondProbe])
+          for (const result of results) {
+            expect(result.status(), await result.text()).toBe(200)
+          }
+        } finally {
+          provider.controls.holdToken = false
+          provider.release()
+          dashboard.routeTo(installation.url)
+          await firstProbe
+        }
+        await page.goto(`${dashboard.origin}${notionPath}/access`)
+        const notionGrant = page.getByRole('row').filter({ hasText: operator.email })
+        await notionGrant.getByRole('button', { name: 'Edit grant' }).click()
+        await page.getByRole('radio', { name: 'All tools' }).check()
+        await page.getByRole('button', { name: 'Save grant' }).click()
+        const notionTool = await findTool(mcp, notionId, 'search')
+        const notionResult = await mcp.callTool({
+          name: 'patchbay.call',
+          arguments: { ...notionTool, arguments: { query: 'oauth fixture' } },
+        })
+        expect(notionResult.isError).not.toBe(true)
+        expect(
+          provider.traffic.filter(
+            ({ path, body }) => path === '/token' && body.get('grant_type') === 'refresh_token',
+          ),
+        ).toHaveLength(1)
+        expect(
+          upstream.calls.some(
+            ({ method, authorization }) =>
+              method === 'tools/call' &&
+              authorization === 'Bearer access-private-rotated-secret-canary',
+          ),
+        ).toBe(true)
+        await page.goto(`${dashboard.origin}${gmailPath}/access`)
+        const gmailGrant = page.getByRole('row').filter({ hasText: operator.email })
+        await gmailGrant.getByRole('button', { name: 'Edit grant' }).click()
+        await page.getByRole('radio', { name: 'All tools' }).check()
+        await page.getByRole('button', { name: 'Save grant' }).click()
+        await expect(gmailGrant.getByText('All tools', { exact: true })).toBeVisible()
+        const gmailTool = await findTool(
+          mcp,
+          gmailId,
+          JSON.stringify(['openapi', 'GET', '/users/{userId}/messages']),
+        )
+        const gmailResult = await mcp.callTool({
+          name: 'patchbay.call',
+          arguments: { ...gmailTool, arguments: { path: { userId: 'me' } } },
+        })
+        expect(gmailResult.structuredContent).toEqual({
+          messages: [{ id: 'fixture-message', threadId: 'fixture-thread' }],
+        })
+        expect(gmail.requests).toMatchObject([
+          {
+            method: 'GET',
+            url: '/gmail/v1/users/me/messages',
+            headers: { authorization: 'Bearer access-private-secret-canary' },
+          },
+        ])
+        await page.goto(accessUrl)
         await page.getByRole('link', { name: 'Clients', exact: true }).click()
         const clientRow = page.getByRole('row').filter({ hasText: 'PostgreSQL client' })
         await clientRow.getByRole('button', { name: 'Workspace access' }).click()
@@ -384,7 +646,10 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
             arguments: { ...target, arguments: { query } },
           })
         const callCount = () =>
-          upstream.calls.filter(({ method }) => method === 'tools/call').length
+          upstream.calls.filter(
+            ({ method, authorization }) =>
+              method === 'tools/call' && authorization === 'Bearer postgres-fixture-canary',
+          ).length
         const removeGrant = async () => {
           await grant.getByRole('button', { name: 'Edit grant' }).click()
           await page.getByRole('button', { name: 'Remove grant' }).click()

@@ -1,4 +1,8 @@
-import { upstreamOAuthGuidanceStatusSchema, upstreamOAuthPreviewSchema } from '@patchbay/contracts'
+import {
+  bundledOAuthStatusSchema,
+  upstreamOAuthGuidanceStatusSchema,
+  upstreamOAuthPreviewSchema,
+} from '@patchbay/contracts'
 import { queryOptions } from '@tanstack/react-query'
 import {
   type ConnectionWorkspace,
@@ -47,5 +51,14 @@ export function guidance(id = '', scope?: ConnectionWorkspace) {
         scope,
       )
     },
+  })
+}
+
+export function bundledStatus(id: string, scope?: ConnectionWorkspace) {
+  return queryOptions({
+    queryKey: [...connectionQueryKey(scope), id, 'oauth'],
+    meta: { protected: true, ...workspaceConnectionMeta(scope) },
+    retry: false,
+    queryFn: () => upstreamOAuthRequest(id, '', bundledOAuthStatusSchema, undefined, scope),
   })
 }

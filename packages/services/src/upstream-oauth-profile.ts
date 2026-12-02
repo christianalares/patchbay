@@ -138,10 +138,11 @@ export function oauthFetch(
   profile: 'oauth' | 'metadata',
   signal: AbortSignal,
   assertCurrent: () => void,
+  handoff?: Parameters<typeof createTargetFetch>[3],
 ) {
   const settings = endpointSettings(endpoint, dev)
 
-  return createTargetFetch(settings, signal, assertCurrent, undefined, {
+  return createTargetFetch(settings, signal, assertCurrent, handoff, {
     url: new URL(endpoint.url),
     responseProfile: profile,
   })

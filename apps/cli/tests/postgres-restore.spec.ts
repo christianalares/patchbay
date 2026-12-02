@@ -18,6 +18,7 @@ import {
   installationCliPath,
   test,
 } from './installation.js'
+import { connectTriggerDev, openapiFixture, triggerListRunsTool } from './openapi.js'
 import {
   assertToolDenied,
   createGrantStudio,
@@ -28,7 +29,11 @@ import { createPostgresDatabase, postgresBin } from './postgres-installation.js'
 import { damageSnapshot, transformArtifact } from './restore-artifact.js'
 import { restoreBackupSecret } from './restore-fixture.js'
 import { createTlsProxy } from './tls-proxy.js'
-import { upstreamFixture } from './upstream.js'
+import {
+  consentWorkspaceOAuth,
+  startWorkspaceOAuth,
+  upstreamOAuthFixture,
+} from './upstream-oauth.js'
 import { visitPersonalWorkspace } from './workspace-navigation.js'
 
 function proxyFetch(proxy: Awaited<ReturnType<typeof createTlsProxy>>): typeof fetch {
@@ -72,8 +77,13 @@ async function rehearseRestore(browser: Browser, fromSqlite: boolean) {
     cleanup.push(mcp.close)
     const github = await githubFixture(dashboard.origin)
     cleanup.push(github.close)
-    const upstream = await upstreamFixture()
-    cleanup.push(upstream.close)
+    const provider = await upstreamOAuthFixture(true, 'https://mcp.notion.com')
+    const upstream = provider.resource
+    provider.controls.scope = 'default'
+    cleanup.push(() => provider.close())
+    const trigger = await openapiFixture()
+    trigger.controls.body = '{"data":[]}'
+    cleanup.push(trigger.close.bind(trigger))
     const resource = `${mcp.origin}/mcp`
     const archive = join(installation.directory, 'source.pby')
     const destination = join(installation.directory, 'restored')
@@ -109,7 +119,8 @@ async function rehearseRestore(browser: Browser, fromSqlite: boolean) {
         {
           ...github.environment,
           ...storage(database),
-          PATCHBAY_TEST_NOTION_ORIGIN: new URL(upstream.endpoint).origin,
+          PATCHBAY_TEST_NOTION_ORIGIN: provider.transportOrigin,
+          PATCHBAY_TEST_TRIGGER_ORIGIN: new URL(trigger.endpoint).origin,
           NODE_OPTIONS: `${github.environment.NODE_OPTIONS} --import ${new URL('./fixtures/notion-transport.mjs', import.meta.url).href}`,
         },
         launcher,
@@ -225,6 +236,26 @@ async function rehearseRestore(browser: Browser, fromSqlite: boolean) {
     expect(created.status(), await created.text()).toBe(201)
     const { id: connectionId } = await created.json()
     const detail = `${dashboard.origin}${studio}/connections/${connectionId}`
+    const triggerKey = 'trigger-restore-fixture-key'
+    const triggerPath =
+      fromSqlite || retainedLauncher
+        ? null
+        : await connectTriggerDev(oldPage, `${dashboard.origin}${studio}`, triggerKey)
+    const oauthPath =
+      fromSqlite || retainedLauncher
+        ? null
+        : await startWorkspaceOAuth(
+            oldPage,
+            `${dashboard.origin}${studio}`,
+            'Archived Notion',
+            'Notion',
+            provider,
+          )
+    if (oauthPath) {
+      await oldPage.getByRole('button', { name: 'Confirm Connection' }).click()
+      await expect(oldPage.getByText('Connected with OAuth')).toBeVisible()
+    }
+    const oauthId = oauthPath?.split('/').at(-1)
     if (fromSqlite) {
       const observed = await oldPage.request.post(
         `${dashboard.origin}/api${studio}/connections/${connectionId}/probe`,
@@ -449,9 +480,10 @@ Client.prototype.query = function (statement, ...args) {
       const invalidBinding = join(installation.directory, 'invalid-credential.pby')
       await transformArtifact(archive, invalidBinding, restoreBackupSecret, ({ components }) => {
         const snapshot = JSON.parse(components[2]?.toString('utf8') ?? '')
-        const envelope = JSON.parse(snapshot.connection[0].encrypted_credential)
+        const row = snapshot.connection.find((row: { id: string }) => row.id === connectionId)
+        const envelope = JSON.parse(row.encrypted_credential)
         envelope[2] = Buffer.alloc(16).toString('base64')
-        snapshot.connection[0].encrypted_credential = JSON.stringify(envelope)
+        row.encrypted_credential = JSON.stringify(envelope)
         components[2] = Buffer.from(JSON.stringify(snapshot))
       })
       expect(
@@ -474,7 +506,17 @@ Client.prototype.query = function (statement, ...args) {
           !retainedLauncher && { collaborative_invitation: 1, workspace_invitation_consent: 1 }),
       },
     })
+    if (oauthId) {
+      expect(report.resetCounts.upstream_oauth).toBe(1)
+      expect(report.connections.find(({ id }) => id === oauthId)).toMatchObject({
+        category: 'oauth-fresh-consent',
+        state: 'review-required',
+        issuer: 'https://mcp.notion.com',
+      })
+      expect(restored.stdout).not.toContain('secret-canary')
+    }
     expect(restored.stdout).not.toContain(canary)
+    expect(restored.stdout).not.toContain(triggerKey)
     expect(await readFile(join(destination, 'restore-report.json'), 'utf8')).not.toContain(canary)
     expect(upstream.calls).toHaveLength(before)
     expect((await restore()).stderr).toContain('RESTORE_DESTINATION_EXISTS')
@@ -674,6 +716,51 @@ Client.prototype.query = function (statement, ...args) {
     expect((await invoke(freshMcp, 'after restart')).content).toEqual([
       { type: 'text', text: 'Selected account result' },
     ])
+    if (triggerPath) {
+      await freshPage.goto(`${dashboard.origin}${triggerPath}`)
+      await expect(
+        freshPage.getByRole('heading', { name: 'Review archived Connection' }),
+      ).toBeVisible()
+      await freshPage.getByRole('button', { name: 'Confirm archived binding' }).click()
+      await freshPage.getByRole('button', { name: 'Refresh tools', exact: true }).click()
+      await expect(freshPage.getByRole('status')).toContainText('Tools refreshed.')
+      await freshPage.getByRole('link', { name: 'Access', exact: true }).click()
+      const grant = freshPage.getByRole('row').filter({ hasText: operator.email })
+      await grant.getByRole('button', { name: 'Edit grant' }).click()
+      await freshPage.getByRole('radio', { name: 'All tools', exact: true }).check()
+      await freshPage.getByRole('button', { name: 'Save grant' }).click()
+      await expect(grant.getByText('All tools', { exact: true })).toBeVisible()
+      const target = await findTool(
+        freshMcp,
+        triggerPath.split('/').at(-1) ?? '',
+        triggerListRunsTool,
+      )
+      const result = await freshMcp.callTool({
+        name: 'patchbay.call',
+        arguments: { ...target, arguments: {} },
+      })
+      expect(result.structuredContent).toEqual({ data: [] })
+      expect(trigger.requests).toMatchObject([
+        { url: '/api/v1/runs', headers: { authorization: `Bearer ${triggerKey}` } },
+      ])
+    }
+    if (oauthPath) {
+      await freshPage.goto(`${dashboard.origin}${oauthPath}`)
+      await expect(
+        freshPage.getByRole('heading', { name: 'Review archived Connection' }),
+      ).toBeVisible()
+      await freshPage.getByRole('button', { name: 'Confirm archived binding' }).click()
+      await freshPage.getByRole('link', { name: 'Authentication', exact: true }).click()
+      const oauthStatus = await freshPage.request.get(`${dashboard.origin}/api${oauthPath}/oauth`)
+      expect(await oauthStatus.json()).toMatchObject({ connected: false, needsApp: false })
+      expect(provider.traffic.filter(({ path }) => path === '/token')).toHaveLength(1)
+      await consentWorkspaceOAuth(freshPage, provider)
+      await freshPage.getByRole('button', { name: 'Confirm Connection' }).click()
+      await expect(freshPage.getByText('Connected with OAuth')).toBeVisible()
+      await freshPage.getByRole('link', { name: 'Overview', exact: true }).click()
+      await freshPage.getByRole('button', { name: 'Refresh tools', exact: true }).click()
+      await expect(freshPage.getByRole('status')).toContainText('Tools refreshed.')
+    }
     await server.stop()
   } finally {
     try {

@@ -908,6 +908,7 @@ export function createCatalogService(
               authentication: setup?.authentication,
               multipleSetups: setups.length > 1,
               preset: null,
+              tokenPreset: null,
             }
           })
         })

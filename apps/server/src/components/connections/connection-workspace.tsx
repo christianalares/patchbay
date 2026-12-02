@@ -7,7 +7,7 @@ export const connectionAppSearch = z.object({
   origin: z.string().max(128),
   provider: z.string().max(128),
   setup: z.string().max(128),
-  method: z.enum(['oauth', 'browser']).optional(),
+  method: z.enum(['oauth', 'browser', 'token']).optional(),
 })
 
 export const connectionAuthSearch = z.object({

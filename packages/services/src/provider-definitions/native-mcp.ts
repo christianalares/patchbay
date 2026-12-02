@@ -10,52 +10,68 @@ function nativeProvider(input: {
   prerequisite: string
   authentication: Authentication
   caveats?: string[]
+  manualTokenPrerequisite?: string
+  revision?: number
 }): ProviderDefinition {
   const documentation = [{ label: `Official ${input.name} MCP setup`, url: input.documentation }]
+  const setup: ProviderDefinition['setups'][number] = {
+    id: 'hosted-mcp',
+    profile: 'mcp-http-v1',
+    requires: [
+      'mcp-2025-03-26',
+      ...(input.authentication.type === 'oauth-code' ? ['oauth-code-s256' as const] : []),
+    ],
+    target: { url: input.endpoint, protocolVersion: '2025-03-26' },
+    authentication: input.authentication,
+    guidance: {
+      prerequisites: [
+        { id: 'account', text: input.prerequisite, values: [], documentation: documentation[0] },
+      ],
+      steps: [
+        {
+          id: 'connect',
+          text: "Add a named Connection for the intended source, complete authentication, then refresh tools to discover the provider's current MCP tools. Grant only intended tools through Access Groups.",
+          values: [],
+          documentation: documentation[0],
+        },
+      ],
+      caveats: [
+        "Tools come from the provider's hosted MCP and can change or include writes. Provider-side token permissions and Patchbay Access Groups both apply. Only the Owner establishes Read-only classification.",
+        'Each Connection keeps separate credentials and grants. Saved labels do not verify the provider account. Actual account access must be checked separately.',
+        ...(input.caveats ?? []),
+      ],
+      documentation,
+    },
+  }
+  const setups = [setup]
+  if (input.manualTokenPrerequisite) {
+    setups.push({
+      ...setup,
+      id: 'hosted-mcp-token',
+      requires: ['mcp-2025-03-26'],
+      authentication: { type: 'bearer' },
+      guidance: {
+        ...setup.guidance,
+        prerequisites: [
+          {
+            id: 'account',
+            text: input.manualTokenPrerequisite,
+            values: [],
+            documentation: documentation[0],
+          },
+        ],
+      },
+    })
+  }
 
   return {
     schemaVersion: 1,
     providerId: input.id,
-    revision: 1,
+    revision: input.revision ?? 1,
     name: input.name,
     summary: input.summary,
     documentation,
-    setups: [
-      {
-        id: 'hosted-mcp',
-        profile: 'mcp-http-v1',
-        requires: [
-          'mcp-2025-03-26',
-          ...(input.authentication.type === 'oauth-code' ? ['oauth-code-s256'] : []),
-        ],
-        target: { url: input.endpoint, protocolVersion: '2025-03-26' },
-        authentication: input.authentication,
-        guidance: {
-          prerequisites: [
-            {
-              id: 'account',
-              text: input.prerequisite,
-              values: [],
-              documentation: documentation[0],
-            },
-          ],
-          steps: [
-            {
-              id: 'connect',
-              text: "Add a named Connection for the intended source, complete authentication, then refresh tools to discover the provider's current MCP tools. Grant only intended tools through Access Groups.",
-              values: [],
-              documentation: documentation[0],
-            },
-          ],
-          caveats: [
-            "Tools come from the provider's hosted MCP and can change or include writes. Provider-side token permissions and Patchbay Access Groups both apply. Only the Owner establishes Read-only classification.",
-            'Each Connection keeps separate credentials and grants. Saved labels do not verify the provider account. Actual account access must be checked separately.',
-            ...(input.caveats ?? []),
-          ],
-          documentation,
-        },
-      },
-    ],
+    setups,
   }
 }
 
@@ -87,6 +103,7 @@ export const nativeMcpDefinitions = [
   }),
   nativeProvider({
     id: 'neon',
+    revision: 2,
     name: 'Neon',
     endpoint: 'https://mcp.neon.tech/mcp',
     summary: "Connect to Neon's official MCP with browser sign-in and read access.",
@@ -108,7 +125,7 @@ export const nativeMcpDefinitions = [
         clientAuthMethod: 'none',
         scopes: ['read'],
         pkceS256: true,
-        issuerResponseParameterSupported: false,
+        issuerResponseParameterSupported: true,
         authorizationParameters: {},
         ignoredCallbackParameters: [],
       },
@@ -116,6 +133,7 @@ export const nativeMcpDefinitions = [
   }),
   nativeProvider({
     id: 'cloudflare',
+    revision: 2,
     name: 'Cloudflare',
     endpoint: 'https://mcp.cloudflare.com/mcp',
     summary: "Connect to Cloudflare's official MCP and choose permissions in Cloudflare.",
@@ -123,6 +141,8 @@ export const nativeMcpDefinitions = [
       'https://developers.cloudflare.com/agents/model-context-protocol/cloudflare/servers-for-cloudflare/',
     prerequisite:
       'Sign in to Cloudflare, select the intended accounts and review the API permissions in its consent flow. Patchbay automatically registers a separate OAuth client for this Connection.',
+    manualTokenPrerequisite:
+      'Create a Cloudflare user or account API token and choose the accounts and permissions it should use. Paste the API token here to connect to the official Cloudflare MCP server.',
     authentication: {
       type: 'oauth-code',
       setup: {
@@ -145,7 +165,7 @@ export const nativeMcpDefinitions = [
       },
     },
     caveats: [
-      "Cloudflare's execute tool can call many APIs. Patchbay permissions select the whole MCP tool, not individual API calls inside it. Limit API permissions in Cloudflare's consent flow accordingly.",
+      'Cloudflare enforces the selected account and API permissions for operations called through its execute tool.',
     ],
   }),
 ]
