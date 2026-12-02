@@ -58,6 +58,7 @@ async function main() {
   patchbay owner change|logout-all --profile NAME [--input-stdin] [--json]
   patchbay operator setup [--data-dir PATH] [--output PRIVATE_FILE] [--json]
   patchbay operator recover --data-dir PATH [--output PRIVATE_FILE] [--json]
+  patchbay operator invite [--data-dir PATH] --email ADDRESS [--json]
   patchbay operator signup [--data-dir PATH] --public-signup on|off [--json]
   patchbay owner setup [--data-dir PATH] [--identifier EMAIL] [--password-stdin] [--json]
   patchbay owner bootstrap [--data-dir PATH] [--output NEW_PRIVATE_FILE] [--json]

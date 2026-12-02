@@ -41,6 +41,7 @@ import {
   workspace,
   workspaceInvitationConsent,
 } from './schema.js'
+import { signupInvitationIdentifier, signupInvitationRecord } from './signup-invitation.js'
 
 const id = z.string().min(1).max(128)
 const epoch = z.string().regex(/^[a-f0-9]{64}$/)
@@ -115,6 +116,14 @@ export const collaborativeResetTables = {
 }
 
 function validateVerification(input: z.output<typeof verification>) {
+  if (input.identifier === signupInvitationIdentifier) {
+    const record = signupInvitationRecord(input.value)
+    if (input.id !== record.id || input.value !== record.value) {
+      throw restoreFailure()
+    }
+    return
+  }
+
   const state = z
     .strictObject({
       callbackURL: z.string().min(1).max(2048),

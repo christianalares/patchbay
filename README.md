@@ -72,7 +72,7 @@ DATABASE_URL=postgresql://USER:PASSWORD@HOST:PORT/DATABASE
 AUTH_SECRET=<shared application secret>
 GITHUB_CLIENT_ID=<development GitHub OAuth app ID>
 GITHUB_CLIENT_SECRET=<development GitHub OAuth app secret>
-SIGNUPS_ENABLED=false
+ALLOW_SIGNUP=false
 ```
 
 Use a direct or session-affine database URL reachable from the developer
@@ -82,11 +82,23 @@ existing installation, follow the [key migration instructions](docs/adr/0035-sha
 Dashboard and MCP listeners still run locally. Register the local dashboard's
 `/api/auth/callback/github` with its GitHub OAuth App.
 
-Run `pnpm dev` and sign in with GitHub. With `SIGNUPS_ENABLED=false`, an
-empty database admits one verified user. After that, existing users can sign in.
-Set it to `true` to allow more users to sign up. [Hosted signup policy](docs/adr/0036-use-environment-controlled-signup-for-hosted-accounts.md)
+Run `pnpm dev` and sign in with GitHub. With `ALLOW_SIGNUP=false`, existing
+users can sign in and new users need an invitation, including the first account
+on a fresh database. To invite yourself or someone else, run the following with
+the installation’s database and key configured, then share the dashboard sign-in URL.
 
-For self-hosted operator onboarding, omit `SIGNUPS_ENABLED` and follow the
+```sh
+patchbay operator invite --email person@example.com
+```
+
+The recipient has seven days to sign in with that verified primary GitHub email.
+First sign-in consumes the invitation and opens their own Personal Workspace.
+You can issue invites while hosted PostgreSQL is running with `AUTH_SECRET`.
+For a file-backed installation, stop the server and add `--data-dir PATH`.
+Set `ALLOW_SIGNUP=true` to open public registration. The previous variable name
+`SIGNUPS_ENABLED` is also accepted. [Hosted signup policy](docs/adr/0036-use-environment-controlled-signup-for-hosted-accounts.md)
+
+For self-hosted operator onboarding, omit both signup variables and follow the
 [installation claim instructions](docs/operations/docker.md#claim-the-installation).
 Without a database URL, development uses SQLite under `.patchbay-dev/`.
 Use a client callback

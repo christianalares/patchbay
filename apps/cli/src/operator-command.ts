@@ -15,6 +15,7 @@ export async function operatorCommand(args: string[]) {
     options: {
       'data-dir': { type: 'string' },
       output: { type: 'string' },
+      email: { type: 'string' },
       'public-signup': { type: 'string' },
       json: { type: 'boolean' },
     },
@@ -26,18 +27,25 @@ export async function operatorCommand(args: string[]) {
 
   if (
     ((requiresDirectory || directory !== undefined) && !directory?.trim()) ||
-    (operation !== 'setup' && operation !== 'recover' && operation !== 'signup') ||
+    !['setup', 'recover', 'signup', 'invite'].includes(operation ?? '') ||
     (operation !== 'signup' && publicSignup !== undefined) ||
+    (operation === 'invite'
+      ? !values.email || values.output !== undefined
+      : values.email !== undefined) ||
     (operation === 'signup' &&
       (values.output !== undefined || (publicSignup !== 'on' && publicSignup !== 'off')))
   ) {
     throw new OperationError(
       'COMMAND_INVALID',
-      'Stop Patchbay and use operator setup [--data-dir PATH] [--output PRIVATE_FILE], operator recover --data-dir PATH, or operator signup [--data-dir PATH] --public-signup on|off.',
+      'Stop Patchbay and use operator setup [--data-dir PATH] [--output PRIVATE_FILE], operator recover --data-dir PATH, operator signup [--data-dir PATH] --public-signup on|off, or operator invite [--data-dir PATH] --email ADDRESS.',
     )
   }
 
-  if (operation !== 'signup' && !values.output && (!process.stdout.isTTY || values.json)) {
+  if (
+    (operation === 'setup' || operation === 'recover') &&
+    !values.output &&
+    (!process.stdout.isTTY || values.json)
+  ) {
     throw new OperationError(
       'SECRET_OUTPUT_REQUIRED',
       'Choose a new private --output PATH file for the code. Ordinary JSON never includes secrets.',
@@ -49,7 +57,13 @@ export async function operatorCommand(args: string[]) {
   }
   const mode = operation === 'setup' ? 'initialize' : 'existing'
   const installation = await (storage.kind === 'postgresql'
-    ? openPostgresInstallation(directory, storage.connectionString, mode, storage.key)
+    ? openPostgresInstallation(
+        directory,
+        storage.connectionString,
+        mode,
+        storage.key,
+        operation === 'invite' ? 'shared-command' : 'maintenance',
+      )
     : openInstallation(directory ?? '', { collaborative: mode }))
   try {
     if (!installation.operatorSetup) {
@@ -57,6 +71,17 @@ export async function operatorCommand(args: string[]) {
         'INSTALLATION_MODE',
         'Select a collaborative installation data directory.',
       )
+    }
+
+    if (operation === 'invite') {
+      const invite = await installation.operatorSetup.invite(values.email)
+      process.stdout.write(
+        values.json
+          ? `${JSON.stringify(invite)}\n`
+          : `Invited ${invite.email} until ${invite.expiresAt}. Share your dashboard sign-in URL with the recipient.\n`,
+      )
+
+      return
     }
 
     if (operation === 'signup') {

@@ -27,6 +27,7 @@ import { organization } from 'better-auth/plugins/organization'
 import { github } from 'better-auth/social-providers'
 import { readGitHubIdentity } from './github-identity.js'
 import type { OperatorSetup } from './operator-setup.js'
+import { signupInvitationIdentifier } from './signup-invitation.js'
 import type { createWorkspaceInvitations } from './workspace-invitations.js'
 
 export type GitHubAuthenticationConfig = {
@@ -224,26 +225,32 @@ export function createGitHubAuthentication(
             const requestFlow = flow.getStore()
             const continuation = requestFlow?.callbackContinuation
             const invitation = requestFlow?.invitationMatch
-            let valid: boolean
-            if (continuation) {
-              const checked = await callbackSetup(requestFlow?.browser, continuation)
-              valid = checked !== null
-            } else if (invitation) {
-              valid = invitations?.allowsRegistration(invitation) === true
-            } else {
-              valid = signupsEnabled !== undefined || (await setup.allowsPublicSignup())
-            }
-
-            if (!context || !requestFlow || !user.emailVerified || !valid) {
+            if (!context || !requestFlow || !user.emailVerified) {
               throw new APIError('FORBIDDEN', { code: 'SIGNUP_CLOSED' })
             }
 
-            if (signupsEnabled === false) {
-              // OAuth registration holds the installation's write lock until the User,
-              // GitHub account and Personal Workspace commit together.
-              const transaction = await getCurrentAdapter(context.context.adapter)
-              const users = await transaction.findMany({ model: 'user', select: ['id'], limit: 1 })
-              if (users.length > 0) {
+            // Consume the verified recipient's invite in the OAuth registration transaction.
+            // A failed User, account or Personal Workspace write rolls this back too.
+            const transaction = await getCurrentAdapter(context.context.adapter)
+            const invited = await transaction.deleteMany({
+              model: 'verification',
+              where: [
+                { field: 'identifier', value: signupInvitationIdentifier },
+                { field: 'value', value: user.email },
+                { field: 'expiresAt', operator: 'gt', value: new Date() },
+              ],
+            })
+
+            if (continuation) {
+              const checked = await callbackSetup(requestFlow.browser, continuation)
+              if (!checked) {
+                throw new APIError('FORBIDDEN', { code: 'SIGNUP_CLOSED' })
+              }
+            } else if (invitation && !invitations?.allowsRegistration(invitation)) {
+              throw new APIError('FORBIDDEN', { code: 'SIGNUP_CLOSED' })
+            } else if (!invited) {
+              const allowed = signupsEnabled ?? (!!invitation || (await setup.allowsPublicSignup()))
+              if (!allowed) {
                 throw new APIError('FORBIDDEN', { code: 'SIGNUP_CLOSED' })
               }
             }

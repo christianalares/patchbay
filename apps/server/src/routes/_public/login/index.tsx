@@ -10,6 +10,7 @@ import { mutationOptions } from '../../../mutations'
 import { queryOptions } from '../../../queries'
 
 export const Route = createFileRoute('/_public/login/')({
+  head: () => ({ meta: [{ title: 'Sign in · Patchbay' }] }),
   validateSearch: (
     input: Record<string, unknown>,
   ): {

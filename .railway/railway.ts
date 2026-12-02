@@ -37,6 +37,7 @@ export default defineRailway((context) => {
       PATCHBAY_READINESS_HOST: 'healthcheck.railway.app',
       DATABASE_URL: database.env.DATABASE_URL,
       AUTH_SECRET: preserve(),
+      ALLOW_SIGNUP: preserve(),
       SIGNUPS_ENABLED: preserve(),
       GITHUB_CLIENT_ID: preserve(),
       GITHUB_CLIENT_SECRET: preserve(),

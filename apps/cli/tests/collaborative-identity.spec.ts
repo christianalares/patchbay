@@ -995,7 +995,7 @@ postgresTest.describe('PostgreSQL collaborative installation', () => {
   postgresTest.describe.configure({ timeout: 60_000 })
 
   postgresTest(
-    'closed hosted signup admits exactly one verified first user across app processes',
+    'closed hosted signup requires an operator invitation even for the first user across app processes',
     async ({ database, installation, browser, context }) => {
       const other = await createInstallation()
       const secondContext = await browser.newContext()
@@ -1028,11 +1028,30 @@ postgresTest.describe('PostgreSQL collaborative installation', () => {
               ...github.environment,
               DATABASE_URL: database.url,
               AUTH_SECRET: 'test-only-first-hosted-signup-race',
-              SIGNUPS_ENABLED: 'false',
+              ALLOW_SIGNUP: 'false',
             })
             return server.ready()
           }),
         )
+        first.github.select(operator)
+        const closed = await first.session.request.get(await callbackFor(first), {
+          maxRedirects: 0,
+        })
+        expect(closed.headers().location).toBe('/login?github=signup-closed')
+        const invite = await installation
+          .launch(
+            ['operator', 'invite', '--email', operator.email.toUpperCase(), '--json'],
+            false,
+            undefined,
+            {
+              DATABASE_URL: database.url,
+              AUTH_SECRET: 'test-only-first-hosted-signup-race',
+            },
+          )
+          .result()
+        expect(invite.code, invite.stderr).toBe(0)
+        expect(JSON.parse(invite.stdout)).toMatchObject({ email: operator.email })
+
         first.github.select({ ...operator, verified: false })
         const unverified = await first.session.request.get(await callbackFor(first), {
           maxRedirects: 0,
@@ -1049,7 +1068,7 @@ postgresTest.describe('PostgreSQL collaborative installation', () => {
             return { actor, location: response.headers().location }
           }),
         )
-        expect(results.map((result) => result.location).sort()).toEqual([
+        expect(results.map((result) => result.location)).toEqual([
           '/connections',
           '/login?github=signup-closed',
         ])
@@ -1084,10 +1103,19 @@ postgresTest.describe('PostgreSQL collaborative installation', () => {
           .result()
         expect(invalid.code).not.toBe(0)
         expect(invalid.stderr).toContain('SIGNUPS_ENABLED')
+        const conflicting = await installation
+          .launch(args, false, undefined, {
+            ...env,
+            SIGNUPS_ENABLED: 'true',
+            ALLOW_SIGNUP: 'false',
+          })
+          .result()
+        expect(conflicting.code).not.toBe(0)
+        expect(conflicting.stderr).toContain('must agree')
         await github.intercept(context)
         const open = installation.launch(args, false, undefined, {
           ...env,
-          SIGNUPS_ENABLED: 'true',
+          ALLOW_SIGNUP: 'true',
         })
         await open.ready()
         expect(await installation.status()).toMatchObject({ setup: 'not-applicable' })
@@ -1286,8 +1314,8 @@ postgresTest.describe('PostgreSQL collaborative installation', () => {
       expect(cli.code, cli.stderr).toBe(0)
       expect(JSON.parse(cli.stdout)).toEqual(snapshot)
       await page.goto(installation.url)
-      await expect(page.getByRole('heading', { name: 'Installation status' })).toBeVisible()
-      await expect(page.getByText('Ready', { exact: true })).toBeVisible()
+      await expect(page).toHaveURL(`${installation.url}/setup`)
+      await expect(page.getByRole('heading', { name: 'Claim the installation' })).toBeVisible()
       expect((await page.request.get(`${mcp}/mcp`)).status()).toBe(401)
 
       await database.stop()
@@ -1547,6 +1575,9 @@ async function verifyOperatorRestart(
     await visitPersonalWorkspace(page)
     await signOutAccount(page)
     await expect(page).toHaveURL(`${installation.url}/login`)
+    await page.goto(installation.url)
+    await expect(page).toHaveURL(`${installation.url}/login`)
+    await expect(page.getByRole('heading', { name: 'Sign in to Patchbay' })).toBeVisible()
     await page.getByRole('button', { name: 'Sign in with GitHub' }).click()
     await visitPersonalWorkspace(page)
     await expect(page).toHaveURL(workspace)
@@ -1556,6 +1587,51 @@ async function verifyOperatorRestart(
     await github.close()
   }
 }
+
+test('an expired signup invitation can be renewed for its verified recipient on SQLite', async ({
+  installation,
+  page,
+}) => {
+  await installation.advanceClock(0)
+  await issueSetup(installation)
+  const github = await githubFixture(installation.url)
+  try {
+    await github.intercept(page.context())
+    const inviteArgs = [
+      'operator',
+      'invite',
+      '--data-dir',
+      installation.dataDir,
+      '--email',
+      friend.email,
+    ]
+    const launch = () =>
+      installation.launch(serveArguments(installation), false, undefined, {
+        ...github.environment,
+        ALLOW_SIGNUP: 'false',
+      })
+    const invitation = await installation.launch(inviteArgs).result()
+    expect(invitation.code, invitation.stderr).toBe(0)
+    await installation.advanceClock(7 * 24 * 60 * 60 * 1000 + 1)
+    const server = launch()
+    await server.ready()
+    github.select(friend)
+    await githubSignIn(page, installation.url)
+    await expect(page.getByRole('alert')).toContainText('Public signup is closed')
+    await server.stop()
+
+    const renewed = await installation.launch(inviteArgs).result()
+    expect(renewed.code, renewed.stderr).toBe(0)
+    await launch().ready()
+    await githubSignIn(page, installation.url)
+    await expect(page).toHaveURL(`${installation.url}/connections`)
+    await visitPersonalWorkspace(page)
+    await expect(page.getByText(friend.email, { exact: true })).toBeVisible()
+    await expect(page.getByText('Installation Operator', { exact: true })).toHaveCount(0)
+  } finally {
+    await github.close()
+  }
+})
 
 test('public signup is private by default and grants each new GitHub User only a Personal Workspace', async ({
   installation,

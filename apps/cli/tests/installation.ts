@@ -63,6 +63,7 @@ export function installationEnvironment(environment: Record<string, string> = {}
   for (const name of [
     'DATABASE_URL',
     'AUTH_SECRET',
+    'ALLOW_SIGNUP',
     'SIGNUPS_ENABLED',
     'GITHUB_CLIENT_ID',
     'GITHUB_CLIENT_SECRET',
