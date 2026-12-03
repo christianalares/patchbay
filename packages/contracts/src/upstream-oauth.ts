@@ -108,7 +108,7 @@ export const bundledOAuthStatusSchema = z.strictObject({
   preregistered: z.boolean(),
   clientSecretRequired: z.boolean(),
   callback: z.url(),
-  authorizedCallback: z.url().nullable(),
+  reconnectCallback: z.url(),
   scopes: z.array(z.string()).nullable(),
 })
 export const upstreamOAuthCancelSchema = z.strictObject({

@@ -167,7 +167,14 @@ export function createPostgresUpstreamOAuth(
         const setup = setupFor(saved)
         const grant = saved.encryptedCredential ? credentials.grant(saved) : null
         const expired = grant?.expiresAt != null && grant.expiresAt <= Date.now()
-        const managedSlackApp = isSlackWebApiOAuth(setup) && !!slackClientId
+        const slack = isSlackWebApiOAuth(setup)
+        const managedSlackApp = slack && !!slackClientId
+        const callback = postgresUpstreamOAuthCallback(
+          origin,
+          setup,
+          saved.workspaceId,
+          slackClientId,
+        )
 
         return {
           revision: saved.revision,
@@ -185,8 +192,9 @@ export function createPostgresUpstreamOAuth(
           managedSlackApp,
           preregistered: setup.registration === 'preregistered',
           clientSecretRequired: setup.clientAuthMethod !== 'none',
-          callback: postgresUpstreamOAuthCallback(origin, setup, saved.workspaceId, slackClientId),
-          authorizedCallback: grant?.prepared.origin === origin ? grant.prepared.callback : null,
+          callback,
+          reconnectCallback:
+            slack && grant?.prepared.origin === origin ? grant.prepared.callback : callback,
           scopes: grant?.scopeEvidence ?? null,
         }
       })

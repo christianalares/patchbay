@@ -9,7 +9,7 @@ The selected default is recorded in [ADR 0025](../adr/0025-slack-web-api-user-oa
 
 ## Setup and authority
 
-The installation operator registers one Slack app through Slack's website,
+In an Owner-managed SQLite installation, the operator registers one Slack app through Slack's website,
 without a bot feature or Bot Token Scopes. The installation saves one reusable
 OAuth App Registration for the `web-api` setup. The first Client ID save establishes
 that default; the Slack app setup page under Connections manages it thereafter.
@@ -67,6 +67,9 @@ Slack without entering app credentials. The dashboard uses
 Configure the exact HTTPS URL in the Slack app and enable PKCE. Use the same
 Client ID on processes serving the same installation. See the
 [Railway setup steps](../../.railway/README.md#prepare-authentication).
+Provide the destination's `PATCHBAY_SLACK_CLIENT_ID` to `backup restore` as well
+as to the restored server so the recovery report shows the callback that fresh
+authorization will use.
 
 The callback recovers the originating Connection from a short-lived OAuth
 attempt and verifies its browser, session, Workspace authority, and exact

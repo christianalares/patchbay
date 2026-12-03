@@ -124,9 +124,9 @@ export function WorkspaceBundledOAuthManager({ id, attemptId }: { id: string; at
             <p className="text-sm">
               {showApp
                 ? 'Register this redirect URI with your provider.'
-                : 'Authorized redirect URI'}
+                : 'Redirect URI for reconnecting'}
               <code className="mt-1 block select-all break-all text-muted-foreground">
-                {showApp ? saved.callback : (saved.authorizedCallback ?? saved.callback)}
+                {showApp ? saved.callback : saved.reconnectCallback}
               </code>
             </p>
           )}
