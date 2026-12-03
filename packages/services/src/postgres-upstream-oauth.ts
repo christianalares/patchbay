@@ -22,7 +22,7 @@ import {
   type createConsumerCoordinator,
   dispatchUnderConsumerAuthority,
 } from './consumer-coordinator.js'
-import { postgresUpstreamOAuthCallback } from './oauth-guidance.js'
+import { isSlackWebApiOAuth, postgresUpstreamOAuthCallback } from './oauth-guidance.js'
 import { type PostgresWorkspaceAuthority, requireWorkspaceAccess } from './postgres-auth.js'
 import {
   connectionInWorkspace,
@@ -73,6 +73,7 @@ export function createPostgresUpstreamOAuth(
   credentials: PostgresUpstreamCredentials,
   key: Buffer,
   installationId: string,
+  slackClientId?: string,
 ) {
   const secrets = upstreamOAuthSecretStore(key, installationId)
   const budget = () => AbortSignal.any([storage.ownershipLost, AbortSignal.timeout(10_000)])
@@ -166,6 +167,14 @@ export function createPostgresUpstreamOAuth(
         const setup = setupFor(saved)
         const grant = saved.encryptedCredential ? credentials.grant(saved) : null
         const expired = grant?.expiresAt != null && grant.expiresAt <= Date.now()
+        const slack = isSlackWebApiOAuth(setup)
+        const managedSlackApp = slack && !!slackClientId
+        const callback = postgresUpstreamOAuthCallback(
+          origin,
+          setup,
+          saved.workspaceId,
+          slackClientId,
+        )
 
         return {
           revision: saved.revision,
@@ -176,10 +185,16 @@ export function createPostgresUpstreamOAuth(
             saved.credentialStatus === 'ready' &&
             !saved.oauthRefreshPending &&
             !(await connectionPaused(db, saved)),
-          needsApp: setup.registration === 'preregistered' && grant?.prepared.origin !== origin,
+          needsApp:
+            !managedSlackApp &&
+            setup.registration === 'preregistered' &&
+            grant?.prepared.origin !== origin,
+          managedSlackApp,
           preregistered: setup.registration === 'preregistered',
           clientSecretRequired: setup.clientAuthMethod !== 'none',
-          callback: postgresUpstreamOAuthCallback(origin, setup, saved.workspaceId),
+          callback,
+          reconnectCallback:
+            slack && grant?.prepared.origin === origin ? grant.prepared.callback : callback,
           scopes: grant?.scopeEvidence ?? null,
         }
       })
@@ -192,10 +207,24 @@ export function createPostgresUpstreamOAuth(
       }
 
       const bundled = setupFor(saved)
+      const slack = isSlackWebApiOAuth(bundled)
+      const managedClientId = slack ? slackClientId : undefined
+
+      if (managedClientId && (clientId !== undefined || clientSecret !== undefined)) {
+        throw new OperationError('INPUT_INVALID', 'This Connection uses the deployment Slack app.')
+      }
+
       const existing = saved.encryptedCredential && credentials.grant(saved).prepared
       const reuse = !!existing && existing.origin === origin && !clientId && !clientSecret
-      const setup = upstreamOAuthSetupSchema.parse({ ...bundled, clientId, clientSecret })
-      const callback = postgresUpstreamOAuthCallback(origin, setup, saved.workspaceId)
+      const setup = upstreamOAuthSetupSchema.parse({
+        ...bundled,
+        clientId: managedClientId ?? clientId,
+        clientSecret,
+      })
+      const callback =
+        slack && reuse
+          ? existing.callback
+          : postgresUpstreamOAuthCallback(origin, setup, saved.workspaceId, slackClientId)
       assertUpstreamOAuthOrigin(origin)
       assertWorkspaceOAuthNetwork(saved.workspaceId, setup)
       const assertSelected = async () => {

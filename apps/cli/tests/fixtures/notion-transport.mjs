@@ -9,12 +9,14 @@ const restOrigin = process.env.PATCHBAY_TEST_NOTION_REST_ORIGIN
 const triggerOrigin = process.env.PATCHBAY_TEST_TRIGGER_ORIGIN
 const googleOrigin = process.env.PATCHBAY_TEST_GOOGLE_ORIGIN
 const gmailOrigin = process.env.PATCHBAY_TEST_GMAIL_ORIGIN
+const slackOrigin = process.env.PATCHBAY_TEST_SLACK_ORIGIN
 const fixtures = new Map([
   [
     'https://accounts.google.com/.well-known/openid-configuration',
     googleOrigin && new URL('/metadata', googleOrigin),
   ],
   ['https://oauth2.googleapis.com/token', googleOrigin && new URL('/token', googleOrigin)],
+  ['https://slack.com/api/oauth.v2.user.access', slackOrigin && new URL('/token', slackOrigin)],
 ])
 
 const cloudflareOrigin = process.env.PATCHBAY_TEST_CLOUDFLARE_ORIGIN
@@ -37,6 +39,7 @@ dns.lookup = (hostname, options) => {
     (triggerOrigin && hostname === 'api.trigger.dev') ||
     (googleOrigin && ['accounts.google.com', 'oauth2.googleapis.com'].includes(hostname)) ||
     (gmailOrigin && hostname === 'gmail.googleapis.com') ||
+    (slackOrigin && hostname === 'slack.com') ||
     (cloudflareOrigin && hostname === 'mcp.cloudflare.com') ||
     (teamOrigin && hostname === teamHost)
   ) {

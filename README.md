@@ -704,9 +704,10 @@ See the [catalog contract](docs/design/catalog-contract.md) and
 ### Slack
 
 Choose **Connections → Add connection → Slack** for user-only OAuth through
-Slack's regular Web API. Create a Slack app using the manifest shown in Patchbay,
-register its exact HTTPS callback and enable PKCE. The manifest requests User
-Token Scopes only, with no bot. Save the Client ID, authorize the intended
+Slack's regular Web API. When the deployment provides a [shared Slack app](docs/design/slack-web-api-contract.md#deployment-configured-slack-app), sign in to Slack and confirm the workspace and account you selected.
+
+For operator-provided registration, create a Slack app with the [required User Token Scopes](docs/design/slack-web-api-contract.md#read-projection),
+register the exact HTTPS callback shown in Patchbay, and enable PKCE. Save the Client ID, authorize the intended
 workspace/user in your browser, then confirm the returned grant. No client CLI
 or server browser is required.
 

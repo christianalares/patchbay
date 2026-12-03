@@ -44,6 +44,7 @@ export async function openPostgresInstallation(
   mode: 'initialize' | 'existing',
   environmentKey?: Buffer,
   role: 'serve' | 'maintenance' = 'maintenance',
+  slackClientId?: string,
 ) {
   if (!environmentKey && !directory) {
     throw incompleteState()
@@ -97,6 +98,7 @@ export async function openPostgresInstallation(
       oauth,
       key,
       status.installationId,
+      slackClientId,
     )
     const bots = createPostgresWorkspaceBots(database, key, publication.authorityEpoch, coordinator)
     const tools = createPostgresConsumerTools(
@@ -114,6 +116,7 @@ export async function openPostgresInstallation(
       status.installationId,
       coordinator,
       oauth,
+      slackClientId,
     )
     const memberConnectionGrants = createPostgresMemberGrants(database, coordinator)
     opened = true

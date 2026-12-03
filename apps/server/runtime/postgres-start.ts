@@ -3,6 +3,7 @@ import { getRequestListener } from '@hono/node-server'
 import {
   botTokenPrefix,
   openPostgresInstallation,
+  readSlackClientId,
   storageCapabilityUnavailable,
 } from '@patchbay/services'
 import { createCollaborativeAdapter } from './collaborative-adapter.js'
@@ -36,12 +37,14 @@ export async function startPostgres(
   }
 
   const github = readCollaborativeConfiguration(config, process.env, true)
+  const slackClientId = readSlackClientId(process.env)
   const installation = await openPostgresInstallation(
     config.dataDir,
     postgres.connectionString,
     'initialize',
     postgres.key,
     'serve',
+    slackClientId,
   )
 
   try {

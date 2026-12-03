@@ -169,9 +169,7 @@ export const library = createServerFn({ method: 'GET' })
           context.workspaceServices.identity,
           data,
         )
-        await authority.assertWorkspace('read')
-        const { bundledWorkspaceApps } = await import('@patchbay/services')
-        return bundledWorkspaceApps()
+        return context.workspaceServices.connections.appLibrary(authority)
       }
 
       const authority = await connectionAuthority(context, data)

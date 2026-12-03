@@ -36,7 +36,7 @@ import {
   startWorkspaceOAuth,
   upstreamOAuthFixture,
 } from './upstream-oauth.js'
-import { visitPersonalWorkspace } from './workspace-navigation.js'
+import { visitPersonalWorkspace, visitWorkspaceAppSetup } from './workspace-navigation.js'
 
 function proxyFetch(proxy: Awaited<ReturnType<typeof createTlsProxy>>): typeof fetch {
   return async (input, init) => {
@@ -89,6 +89,8 @@ async function rehearseRestore(browser: Browser, fromSqlite: boolean) {
     const resource = `${mcp.origin}/mcp`
     const archive = join(installation.directory, 'source.pby')
     const destination = join(installation.directory, 'restored')
+    const slackClientId = '123456789.987654321'
+    const slackCallback = `${dashboard.origin}/api/upstream/oauth/callback/slack`
     const canary = 'private-postgres-restore-canary'
     const headers = {
       Origin: dashboard.origin,
@@ -96,7 +98,12 @@ async function rehearseRestore(browser: Browser, fromSqlite: boolean) {
       'X-Patchbay-Request': '1',
     }
     const cli = (args: string[], database: string, input?: string) => {
-      return installation.launch(args, false, input, { PATCHBAY_DATABASE_URL: database }).result()
+      return installation
+        .launch(args, false, input, {
+          PATCHBAY_DATABASE_URL: database,
+          PATCHBAY_SLACK_CLIENT_ID: slackClientId,
+        })
+        .result()
     }
     const retainedLauncher = fromSqlite
       ? retainedSqliteLauncher
@@ -121,6 +128,7 @@ async function rehearseRestore(browser: Browser, fromSqlite: boolean) {
         {
           ...github.environment,
           ...storage(database),
+          PATCHBAY_SLACK_CLIENT_ID: slackClientId,
           PATCHBAY_TEST_NOTION_ORIGIN: provider.transportOrigin,
           PATCHBAY_TEST_TRIGGER_ORIGIN: new URL(trigger.endpoint).origin,
           NODE_OPTIONS: `${github.environment.NODE_OPTIONS} --import ${new URL('./fixtures/notion-transport.mjs', import.meta.url).href}`,
@@ -253,9 +261,14 @@ async function rehearseRestore(browser: Browser, fromSqlite: boolean) {
             'Notion',
             provider,
           )
+    let slackPath: string | undefined
     if (oauthPath) {
       await oldPage.getByRole('button', { name: 'Confirm Connection' }).click()
       await expect(oldPage.getByText('Connected with OAuth')).toBeVisible()
+      await visitWorkspaceAppSetup(oldPage, `${dashboard.origin}${studio}`, 'Slack')
+      await oldPage.getByRole('button', { name: 'Set up OAuth' }).click()
+      await expect(oldPage.getByRole('button', { name: 'Sign in with provider' })).toBeEnabled()
+      slackPath = new URL(oldPage.url()).pathname.replace(/\/authentication$/, '')
     }
     const oauthId = oauthPath?.split('/').at(-1)
     if (fromSqlite) {
@@ -523,13 +536,20 @@ Client.prototype.query = function (statement, ...args) {
       },
     })
     if (oauthId) {
-      expect(report.resetCounts.upstream_oauth).toBe(1)
+      expect(report.resetCounts.upstream_oauth).toBe(2)
       expect(report.connections.find(({ id }) => id === oauthId)).toMatchObject({
         category: 'oauth-fresh-consent',
         state: 'review-required',
         issuer: 'https://mcp.notion.com',
       })
       expect(restored.stdout).not.toContain('secret-canary')
+    }
+    if (slackPath) {
+      const slackId = slackPath.split('/').at(-1)
+      expect(report.connections.find(({ id }) => id === slackId)).toMatchObject({
+        category: 'oauth-fresh-consent',
+        newCallback: slackCallback,
+      })
     }
     expect(restored.stdout).not.toContain(canary)
     expect(restored.stdout).not.toContain(triggerKey)
@@ -809,6 +829,15 @@ Client.prototype.query = function (statement, ...args) {
       await freshPage.getByRole('link', { name: 'Overview', exact: true }).click()
       await freshPage.getByRole('button', { name: 'Refresh tools', exact: true }).click()
       await expect(freshPage.getByRole('status')).toContainText('Tools refreshed.')
+    }
+    if (slackPath) {
+      await freshPage.goto(`${dashboard.origin}${slackPath}`)
+      await expect(freshPage.getByText(slackCallback, { exact: true })).toBeVisible()
+      await freshPage.getByRole('button', { name: 'Confirm archived binding' }).click()
+      await freshPage.getByRole('link', { name: 'Authentication', exact: true }).click()
+      const status = await freshPage.request.get(`${dashboard.origin}/api${slackPath}/oauth`)
+      const oauthStatus = await status.json()
+      expect(oauthStatus).toMatchObject({ callback: slackCallback, needsApp: false })
     }
     await server.stop()
   } finally {

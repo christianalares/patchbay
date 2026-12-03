@@ -399,7 +399,10 @@ export { bundledWorkspaceApps } from './catalog-seed.js'
 export { catalogClientLogo, clientLogoNames } from './client-logo-catalog.js'
 export type { CollaborativeAuthentication } from './collaborative-auth.js'
 export type { ConnectionAuthority } from './connection-authority.js'
-export { postgresGoogleOAuthCallbackPath } from './oauth-guidance.js'
+export {
+  postgresGoogleOAuthCallbackPath,
+  postgresSlackOAuthCallbackPath,
+} from './oauth-guidance.js'
 export { invalidCredentials, OwnerFailure } from './owner.js'
 export type { OwnerAuthentication } from './owner-auth.js'
 export type { PostgresAuthentication } from './postgres-auth.js'
@@ -411,6 +414,7 @@ export {
   allowsCollaborativeOrigin,
   defaultServerPort,
   readServerConfiguration,
+  readSlackClientId,
 } from './server-configuration.js'
 export { readSlackCliSessions } from './slack-cli-sessions.js'
 export { reviewStoppedWorkspace } from './stopped-workspace-review.js'

@@ -12,6 +12,7 @@ import { isOperationError, OperationError, tryCatch } from '@patchbay/utils'
 import { and, eq, isNotNull, ne } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import {
+  bundledWorkspaceApps,
   bundledWorkspaceOAuth,
   bundledWorkspaceOpenapi,
   bundledWorkspaceProviderId,
@@ -72,6 +73,7 @@ export function createPostgresConnections(
   installationId: string,
   coordinator: ReturnType<typeof createConsumerCoordinator>,
   oauthCredentials: PostgresUpstreamCredentials,
+  slackClientId?: string,
 ) {
   const secrets = connectionSecretStore(key, installationId)
   const stopped = new AbortController()
@@ -247,6 +249,7 @@ export function createPostgresConnections(
           report.destinationOrigin,
           saved.oauthBinding.setup,
           saved.workspaceId,
+          slackClientId,
         )
       : repair.newCallback
     const binding = workspaceConnectionReviewBinding(
@@ -275,6 +278,11 @@ export function createPostgresConnections(
   }
 
   return {
+    async appLibrary(authority: PostgresWorkspaceAuthority) {
+      await authority.assertWorkspace('read')
+
+      return bundledWorkspaceApps(!!slackClientId)
+    },
     stop() {
       stopped.abort()
     },

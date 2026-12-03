@@ -77,8 +77,15 @@ export function bundledWorkspaceProviderId(connection: {
   return provider?.providerId
 }
 
-function workspacePreset(providerId: string, setup: ProviderDefinition['setups'][number]) {
-  const prerequisite = setup.guidance.prerequisites.map((step) => step.text).join(' ')
+function workspacePreset(
+  providerId: string,
+  setup: ProviderDefinition['setups'][number],
+  managedSlack: boolean,
+) {
+  const prerequisite =
+    managedSlack && providerId === 'slack' && setup.id === 'web-api'
+      ? 'Sign in to Slack to read conversations and search messages available to your Slack account.'
+      : setup.guidance.prerequisites.map((step) => step.text).join(' ')
   if (setup.authentication.type === 'oauth-code') {
     return { kind: 'oauth' as const, prerequisite }
   }
@@ -103,9 +110,12 @@ function workspacePreset(providerId: string, setup: ProviderDefinition['setups']
   return null
 }
 
-export function bundledWorkspaceApps() {
+export function bundledWorkspaceApps(managedSlack = false) {
   return catalogSeed.definitions.map(({ providerId, name, summary, setups }) => {
-    const options = setups.map((setup) => ({ setup, preset: workspacePreset(providerId, setup) }))
+    const options = setups.map((setup) => ({
+      setup,
+      preset: workspacePreset(providerId, setup, managedSlack),
+    }))
     const selected = options.find(({ preset }) => preset !== null) ?? options[0]
     const setup = selected?.setup
     const preset = selected?.preset ?? null

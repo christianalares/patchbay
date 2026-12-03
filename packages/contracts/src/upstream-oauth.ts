@@ -104,9 +104,11 @@ export const bundledOAuthStatusSchema = z.strictObject({
   connected: z.boolean(),
   hasGrant: z.boolean(),
   needsApp: z.boolean(),
+  managedSlackApp: z.boolean(),
   preregistered: z.boolean(),
   clientSecretRequired: z.boolean(),
   callback: z.url(),
+  reconnectCallback: z.url(),
   scopes: z.array(z.string()).nullable(),
 })
 export const upstreamOAuthCancelSchema = z.strictObject({

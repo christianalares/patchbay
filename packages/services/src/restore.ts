@@ -165,6 +165,7 @@ export async function restoreInstallation(options: {
   secret: Buffer
   signal: AbortSignal
   environmentKey?: Buffer
+  slackClientId?: string
   postgres?: string
   fromSqlite?: boolean
 }) {
@@ -370,6 +371,7 @@ export async function restoreInstallation(options: {
         manifest,
         connectionString: options.postgres,
         ...(options.environmentKey && { environmentKey: options.environmentKey }),
+        ...(options.slackClientId && { slackClientId: options.slackClientId }),
         origin,
         signal,
         async beforeCommit() {
