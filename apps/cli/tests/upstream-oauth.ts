@@ -413,7 +413,10 @@ export async function startWorkspaceOAuth(
   name: string,
   appName: string,
   provider: Awaited<ReturnType<typeof upstreamOAuthFixture>>,
-  app?: { id: string; secret: string },
+  options?: {
+    app?: { id: string; secret: string }
+    beforeRedirect?: (callback: URL) => Promise<void>
+  },
 ) {
   await visitWorkspaceAppSetup(page, workspace, appName)
   await page.getByLabel('Connection name', { exact: true }).fill(name)
@@ -421,27 +424,28 @@ export async function startWorkspaceOAuth(
   const signIn = page.getByRole('button', { name: 'Sign in with provider' })
   await expect(signIn).toBeVisible()
   const authPath = new URL(page.url()).pathname
-  if (app) {
-    await page.getByLabel('OAuth client ID', { exact: true }).fill(app.id)
-    await page.getByLabel('OAuth client secret', { exact: true }).fill(app.secret)
+  if (options?.app) {
+    await page.getByLabel('OAuth client ID', { exact: true }).fill(options.app.id)
+    await page.getByLabel('OAuth client secret', { exact: true }).fill(options.app.secret)
   }
 
-  await consentWorkspaceOAuth(page, provider, signIn)
+  await consentWorkspaceOAuth(page, provider, options?.beforeRedirect)
   return authPath.replace(/\/authentication$/, '')
 }
 
 export async function consentWorkspaceOAuth(
   page: Page,
   provider: Awaited<ReturnType<typeof upstreamOAuthFixture>>,
-  signIn = page.getByRole('button', { name: 'Sign in with provider' }),
+  beforeRedirect?: (callback: URL) => Promise<void>,
 ) {
   const pattern = `${provider.origin}${provider.controls.authorizationPath}?*`
   await page.route(pattern, async (route) => {
     const callback = await provider.callback(route.request().url())
+    await beforeRedirect?.(callback)
     await route.fulfill({ status: 302, headers: { Location: callback.href } })
   })
   try {
-    await signIn.click()
+    await page.getByRole('button', { name: 'Sign in with provider' }).click()
     await expect(page.getByRole('heading', { name: 'Confirm provider access' })).toBeVisible()
   } finally {
     await page.unroute(pattern)
