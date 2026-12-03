@@ -415,11 +415,13 @@ export async function startWorkspaceOAuth(
   provider: Awaited<ReturnType<typeof upstreamOAuthFixture>>,
   options?: {
     app?: { id: string; secret: string }
+    beforeSetup?: () => Promise<void>
     beforeRedirect?: (callback: URL) => Promise<void>
   },
 ) {
   await visitWorkspaceAppSetup(page, workspace, appName)
   await page.getByLabel('Connection name', { exact: true }).fill(name)
+  await options?.beforeSetup?.()
   await page.getByRole('button', { name: 'Set up OAuth' }).click()
   const signIn = page.getByRole('button', { name: 'Sign in with provider' })
   await expect(signIn).toBeVisible()

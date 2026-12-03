@@ -1,6 +1,7 @@
 import { catalogOAuthPublicSetup, type ProviderDefinition } from '@patchbay/contracts'
 import { calendarDefinition } from './provider-definitions/calendar.js'
 import { gmailDefinition } from './provider-definitions/gmail.js'
+import { gmailReadWriteSetup } from './provider-definitions/gmail-read-write.js'
 import { nativeMcpDefinitions } from './provider-definitions/native-mcp.js'
 import { notionDefinition } from './provider-definitions/notion.js'
 import { railwayDefinition } from './provider-definitions/railway.js'
@@ -23,6 +24,12 @@ export const catalogSeed = {
   ],
 }
 
+const workspaceDefinitions = catalogSeed.definitions.map((provider) =>
+  provider.providerId === 'gmail'
+    ? { ...provider, setups: [...provider.setups, gmailReadWriteSetup] }
+    : provider,
+)
+
 export function bundledWorkspaceOpenapi(providerId: string, setupId: string) {
   const provider = [triggerDefinition, vercelDefinition].find(
     (item) => item.providerId === providerId,
@@ -32,7 +39,7 @@ export function bundledWorkspaceOpenapi(providerId: string, setupId: string) {
 }
 
 export function bundledWorkspaceOAuth(providerId: string, setupId: string) {
-  const provider = catalogSeed.definitions.find((item) => item.providerId === providerId)
+  const provider = workspaceDefinitions.find((item) => item.providerId === providerId)
   const setup = provider?.setups.find((item) => item.id === setupId)
   if (!provider || !setup || setup.authentication.type !== 'oauth-code') {
     return null
@@ -49,7 +56,7 @@ export function bundledWorkspaceProviderId(connection: {
   credentialType: string
   oauthBinding: { appId: string } | null
 }) {
-  const provider = catalogSeed.definitions.find(({ name, setups }) =>
+  const provider = workspaceDefinitions.find(({ name, setups }) =>
     setups.some(({ target, authentication }) => {
       const remote = 'url' in target
       if (
