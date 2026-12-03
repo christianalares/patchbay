@@ -65,7 +65,11 @@ test('enrolled clients discover Patchbay operations while an upstream fails', as
     const scoped = await invoke('patchbay.search', {
       connectionId: patchbayId,
     })
-    expect(scoped.body.result.structuredContent.items).toMatchObject(operations)
+    expect(scoped.body.result.structuredContent.items).toMatchObject([
+      operations[0],
+      { connectionId: patchbayId, toolName: 'connections.list' },
+      operations[1],
+    ])
     const filtered = await invoke('patchbay.search', {
       connectionId: patchbayId,
       query: 'UTF-8',
@@ -86,6 +90,25 @@ test('enrolled clients discover Patchbay operations while an upstream fails', as
     expect(described.body.result.structuredContent.inputSchema.required).toBeUndefined()
     expect(upstream.calls).toHaveLength(before)
 
+    const inventory = {
+      connections: [
+        {
+          connectionId: external.id,
+          connectionName: 'Notes',
+          providerName: 'Fixture',
+        },
+      ],
+    }
+    const listedConnections = await invoke('patchbay.search', { kind: 'connections' })
+    expect(listedConnections.body.result?.structuredContent).toEqual(inventory)
+    const inventorySearch = await invoke('patchbay.search', { query: 'Patchbay connections' })
+    const { connectionId, toolId, definitionFingerprint } =
+      inventorySearch.body.result.structuredContent.items[0]
+    const inventoryTarget = { connectionId, toolId, definitionFingerprint, arguments: {} }
+    const called = await invoke('patchbay.call', inventoryTarget)
+    expect(called.body.result?.structuredContent).toEqual(inventory)
+    expect(upstream.calls).toHaveLength(before)
+
     for (const args of [
       { query: 'notes' },
       { query: 'Patchbay skills', connectionId: external.id },
@@ -94,6 +117,10 @@ test('enrolled clients discover Patchbay operations while an upstream fails', as
       expect(ordinary.body.error?.data.code).toBe('UPSTREAM_INVALID_RESULT')
     }
     expect(upstream.calls.length).toBeGreaterThan(before)
+
+    await changeGrant(owner, group.id, external.id)
+    const afterRemoval = await invoke('patchbay.call', inventoryTarget)
+    expect(afterRemoval.body.result?.structuredContent).toEqual({ connections: [] })
   } finally {
     await client.close()
     await upstream.close()

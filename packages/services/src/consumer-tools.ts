@@ -3,6 +3,7 @@ import {
   activityClientMetadataSchema,
   builtInPatchbayConnection,
   toolCallSchema as callSchema,
+  connectionInventoryInputSchema,
   connectionSettingsSchema,
   personalWorkspaceName,
   toolSearchSchema as searchSchema,
@@ -19,6 +20,14 @@ import { botGrantedConnections, currentBotConnectionGrant } from './bot-connecti
 import { collaborativeOrganization, workspace } from './collaborative-schema.js'
 import { connectionWorkspaceFilter } from './connection-authority.js'
 import { discoverConnectionTools } from './connection-discovery.js'
+import {
+  type ConnectionInventoryInput,
+  connectionInventoryPage,
+  connectionInventorySearchItem,
+  connectionInventoryTool,
+  type InventoryConnection,
+  isConnectionInventoryBootstrap,
+} from './connection-inventory.js'
 import { connectionSecretStore } from './connection-secret.js'
 import {
   humanShortcutTools,
@@ -547,6 +556,29 @@ export function createConsumerToolService(
     return workspaceName ? { workspaceName } : {}
   }
 
+  function listConnections(context: ConsumerToolAuthority, args: ConnectionInventoryInput) {
+    const auth = authority(context)
+    const connections: InventoryConnection[] = []
+
+    for (const { id } of grantedConnections(auth)) {
+      const eligible = eligibleConnection(auth, id)
+      if (eligible) {
+        const { saved } = eligible
+        connections.push({
+          connectionId: id,
+          connectionName: saved.name,
+          providerName: saved.providerName,
+          ...connectionWorkspaceLabel(saved.workspaceId),
+        })
+      }
+    }
+
+    const page = connectionInventoryPage(connections, args, context, key, installationId)
+    authority(context)
+
+    return page
+  }
+
   const operations = {
     recentActivity,
     assertAuthority: authority,
@@ -558,6 +590,14 @@ export function createConsumerToolService(
       }
 
       const args = parsed.data
+      if (args.kind === 'connections') {
+        return consumer.coordinator.run(() => {
+          signal.throwIfAborted()
+
+          return listConnections(context, args)
+        })
+      }
+
       const auth = authority(context)
       const groupId = 'groupId' in auth ? auth.groupId : null
       const supportsShortcuts = !('botId' in auth)
@@ -573,8 +613,9 @@ export function createConsumerToolService(
         supportsShortcuts &&
         !args.connectionId &&
         args.query?.trim().toLowerCase() === shortcutBootstrapQuery.toLowerCase()
-      const builtInOnly =
-        supportsShortcuts && (bootstrap || args.connectionId === builtInPatchbayConnection.id)
+      const inventoryBootstrap = isConnectionInventoryBootstrap(args)
+      const scopedToPatchbay = args.connectionId === builtInPatchbayConnection.id
+      const builtInOnly = bootstrap || inventoryBootstrap || scopedToPatchbay
       const connections = builtInOnly ? [] : grantedConnections(auth)
 
       if (
@@ -638,7 +679,9 @@ export function createConsumerToolService(
         }
       }
       const builtInItems =
-        !supportsShortcuts || (!builtInOnly && (!groupId || args.connectionId))
+        !supportsShortcuts ||
+        inventoryBootstrap ||
+        (!builtInOnly && (!groupId || args.connectionId))
           ? []
           : (groupId ? shortcutTools : humanShortcutTools).map(
               ({
@@ -656,6 +699,16 @@ export function createConsumerToolService(
                 }
               },
             )
+      const inventoryItems =
+        inventoryBootstrap || scopedToPatchbay
+          ? [
+              {
+                ...connectionInventorySearchItem,
+                title: undefined,
+                searchText: connectionInventorySearchItem.description,
+              },
+            ]
+          : []
       const discovered = []
       for (const id of discoveredIds) {
         const scope = liveSearchAccess(id)
@@ -695,10 +748,11 @@ export function createConsumerToolService(
             }
           })
       })
-      const items = [...builtInItems, ...externalItems]
+      const items = [...builtInItems, ...inventoryItems, ...externalItems]
         .filter((item) => {
           return (
             bootstrap ||
+            inventoryBootstrap ||
             [
               item.connectionName,
               item.providerName,
@@ -757,6 +811,12 @@ export function createConsumerToolService(
       const { connectionId, toolId } = parsed.data
 
       if (connectionId === builtInPatchbayConnection.id) {
+        if (toolId === connectionInventoryTool.toolId) {
+          authority(context)
+
+          return connectionInventoryTool
+        }
+
         const authorization = shortcutAuthority(context)
         const definitions = 'groupId' in authorization ? shortcutTools : humanShortcutTools
         const tool = definitions.find((item) => item.toolId === toolId)
@@ -820,6 +880,21 @@ export function createConsumerToolService(
 
       if (args.connectionId === builtInPatchbayConnection.id) {
         const value = await consumer.coordinator.run(() => {
+          if (args.toolId === connectionInventoryTool.toolId) {
+            authority(context)
+            assertLive()
+            if (args.definitionFingerprint !== connectionInventoryTool.definitionFingerprint) {
+              throw toolDefinitionChanged()
+            }
+
+            const input = connectionInventoryInputSchema.safeParse(args.arguments)
+            if (!input.success) {
+              throw invalidToolInput()
+            }
+
+            return listConnections(context, input.data)
+          }
+
           const authorization = shortcutAuthority(context)
           assertLive()
           const definitions = 'groupId' in authorization ? shortcutTools : humanShortcutTools
@@ -1080,6 +1155,10 @@ export function createConsumerToolService(
           const { connectionId, toolId } = target.data
 
           if (connectionId === builtInPatchbayConnection.id) {
+            if (toolId === connectionInventoryTool.toolId) {
+              return connectionInventoryTool
+            }
+
             return shortcutTools.find((item) => item.toolId === toolId)
           }
 
