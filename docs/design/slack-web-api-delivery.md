@@ -57,3 +57,22 @@ those outcomes. No acceptance issue was closed by this delivery.
 
 The subsequent [installation app registration delivery](slack-app-registration-delivery.md)
 replaces repeated Client ID entry with a saved installation default.
+
+## Hosted PostgreSQL follow-up
+
+The Owner requested self-serve Slack Connections across all Patchbay Workspaces.
+[ADR 0037](../adr/0037-use-a-shared-slack-app-for-hosted-connections.md) extends
+the Slack setup from [#50](https://github.com/christianalares/patchbay/issues/50).
+The implementation starts at `32406ee` and the verified application source is
+`e59d316`. The hosted Slack app uses one callback and retains per-Connection grants.
+
+- The initial fixture reproduced the disabled sign-in button. A shorter red run
+  confirmed it before the OAuth exchange. The first override check received a
+  generic 503, and the final scenario verifies rejection with a 400.
+- `pnpm quality` passed. With `PATCHBAY_TEST_POSTGRES_BIN` pointing to PostgreSQL
+  18, `pnpm test:focused postgres-mcp.spec.ts postgres-restore.spec.ts slack-web-api.spec.ts`
+  passed the three selected scenarios for hosted authorization, callback recovery,
+  and existing Slack Web API authorization. The hosted scenario covered Personal
+  and Shared Workspaces, a wrong callback, and a caller-supplied Client ID override.
+- The shared HTTPS callback is registered in the Hidden Village Slack app.
+  Production release, environment configuration, and real Slack consent remain pending.
