@@ -186,62 +186,6 @@
   background: color-mix(in oklch, var(--primary), transparent 45%);
 }
 
-.prototype-metric-indicator {
-  position: absolute;
-  top: 14px;
-  left: 15px;
-  width: 23px;
-  height: 17px;
-  border: 1px solid color-mix(in oklch, var(--status-color), transparent 65%);
-  border-radius: 20px;
-  background: color-mix(in oklch, var(--status-color), transparent 90%);
-}
-
-.prototype-metric-indicator::after {
-  position: absolute;
-  inset: 4px 7px;
-  border-radius: 100%;
-  background: var(--status-color);
-  content: "";
-}
-
-.prototype-metric:has(.prototype-metric-indicator) p {
-  padding-left: 31px;
-}
-
-.dashboard-prototype [data-tone="danger"] {
-  --status-color: var(--danger);
-}
-
-.dashboard-prototype [data-tone="warning"] {
-  --status-color: var(--warning);
-}
-
-.prototype-status {
-  --status-color: var(--success);
-  height: 21px;
-  gap: 6px;
-  border-color: color-mix(in oklch, var(--status-color), transparent 70%);
-  padding: 1px 8px;
-  background: color-mix(in oklch, var(--status-color), transparent 92%);
-  color: var(--status-color);
-  font-size: 11px;
-  font-weight: 500;
-}
-
-.prototype-status[data-tone="danger"] {
-  --status-color: var(--danger);
-}
-.prototype-status[data-tone="warning"] {
-  --status-color: var(--warning);
-}
-.prototype-status[data-tone="info"] {
-  --status-color: var(--info);
-}
-.prototype-status[data-tone="muted"] {
-  --status-color: var(--muted-foreground);
-}
-
 .prototype-avatar {
   display: inline-flex;
   width: 21px;
@@ -274,16 +218,6 @@
 .prototype-avatar[data-tone="green"] {
   background: color-mix(in oklch, var(--success), transparent 84%);
   color: var(--success);
-}
-
-.prototype-live-dot {
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  flex-shrink: 0;
-  border-radius: 100%;
-  background: var(--success);
-  box-shadow: 0 0 0 3px color-mix(in oklch, var(--success), transparent 85%);
 }
 
 .prototype-filters {
@@ -431,14 +365,6 @@
 
 .prototype-group-tabs [data-slot="tabs-trigger"]::after {
   bottom: 0;
-}
-
-.prototype-tab-count {
-  border-radius: 5px;
-  padding: 0 5px;
-  background: var(--muted);
-  color: var(--muted-foreground);
-  font-size: 10px;
 }
 
 .prototype-group-tabs [data-slot="tabs-content"] {
@@ -628,10 +554,6 @@
   .prototype-metric [data-slot="card-content"] > div {
     flex-wrap: wrap;
     gap: 5px;
-  }
-  .prototype-metric-indicator {
-    top: 13px;
-    left: 12px;
   }
   .prototype-table-footer {
     flex-wrap: wrap;

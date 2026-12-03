@@ -4,6 +4,7 @@ import { queryOptions } from '../../queries'
 import { Icon } from '../icon'
 import { ThemeSwitcher } from '../theme-switcher'
 import { Avatar, AvatarFallback } from '../ui/avatar'
+import { Badge } from '../ui/badge'
 import { Button } from '../ui/button'
 import {
   Sidebar,
@@ -127,10 +128,7 @@ export function DashboardSidebar({
           <ThemeSwitcher />
         </div>
         <SidebarSeparator className="mx-0" />
-        <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          <span className="size-1.5 rounded-full bg-success ring-3 ring-success/15" />
-          Connected to Patchbay
-        </div>
+        <Badge variant="success">Connected to Patchbay</Badge>
         <div className="flex items-center gap-2.5">
           <Avatar size="sm">
             <AvatarFallback>O</AvatarFallback>

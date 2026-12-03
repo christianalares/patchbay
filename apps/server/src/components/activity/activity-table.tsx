@@ -1,8 +1,8 @@
 import type { QueryOutput } from '../../queries'
 import { ClientLabel } from '../dashboard/client-label'
 import { DashboardTable } from '../dashboard/dashboard-table'
-import { StatusBadge } from '../dashboard/status-badge'
 import { Icon } from '../icon'
+import { Badge } from '../ui/badge'
 import { Button } from '../ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../ui/collapsible'
 import { Progress } from '../ui/progress'
@@ -11,15 +11,15 @@ import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/ta
 
 export type ActivityItem = QueryOutput['activity']['list']['items'][number]
 const outcomes = {
-  success: { label: 'Success', tone: 'success' },
-  denied: { label: 'Denied', tone: 'danger' },
-  'tool-error': { label: 'Tool error', tone: 'warning' },
-  'provider-error': { label: 'Provider error', tone: 'warning' },
-  cancelled: { label: 'Cancelled', tone: 'muted' },
-  'timed-out': { label: 'Timed out', tone: 'warning' },
+  success: { label: 'Success', variant: 'success' },
+  denied: { label: 'Denied', variant: 'destructive' },
+  'tool-error': { label: 'Tool error', variant: 'warning' },
+  'provider-error': { label: 'Provider error', variant: 'warning' },
+  cancelled: { label: 'Cancelled', variant: 'muted' },
+  'timed-out': { label: 'Timed out', variant: 'warning' },
   'unknown-after-dispatch': {
     label: 'Unknown after dispatch',
-    tone: 'warning',
+    variant: 'warning',
   },
 } as const
 
@@ -70,7 +70,7 @@ export function ActivityTable({ items }: { items: ActivityItem[] }) {
                 </time>
               </TableCell>
               <TableCell>
-                <StatusBadge tone={outcome.tone}>{outcome.label}</StatusBadge>
+                <Badge variant={outcome.variant}>{outcome.label}</Badge>
               </TableCell>
               <TableCell>
                 <ClientLabel label={item.clientLabel ?? 'Unknown client'} />

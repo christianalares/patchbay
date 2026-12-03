@@ -3,7 +3,7 @@ import { alerts } from '../../overlays'
 import type { QueryOutput } from '../../queries'
 import { ClientLabel } from '../dashboard/client-label'
 import { DashboardTable } from '../dashboard/dashboard-table'
-import { StatusBadge } from '../dashboard/status-badge'
+import { Badge } from '../ui/badge'
 import { Button } from '../ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../ui/collapsible'
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/table'
@@ -55,9 +55,9 @@ export function ClientAuthorizationsTable({
                 </Collapsible>
               </TableCell>
               <TableCell>
-                <StatusBadge tone={authorization.status === 'active' ? 'success' : 'muted'}>
+                <Badge variant={authorization.status === 'active' ? 'success' : 'muted'}>
                   {authorization.status === 'active' ? 'Active' : 'Inactive'}
-                </StatusBadge>
+                </Badge>
               </TableCell>
               {showGroup && (
                 <TableCell>

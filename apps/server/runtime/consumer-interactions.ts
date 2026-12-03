@@ -41,7 +41,9 @@ export function consumerInteractions(
   const cookieName = `pb_consumer_proof${cookieSuffix}`
 
   return async (ctx, next) => {
-    const matched = /^\/interaction\/([^/]+)(?:\/(enroll|approve|cancel|forget))?$/.exec(ctx.path)
+    const matched = /^\/interaction\/([^/]+)(?:\/(enroll|approve|cancel|forget|logo))?$/.exec(
+      ctx.path,
+    )
 
     if (!matched) {
       await next()
@@ -55,6 +57,9 @@ export function consumerInteractions(
     const uid = matched[1] ?? ''
     const action = matched[2]
     const savedState = service.records.get('EnrollmentInteraction', uid)
+    if (action === 'logo' && !savedState) {
+      throw new OperationError('INVALID_ENROLLMENT', 'Start client authorization again.')
+    }
     if (ctx.method === 'POST' && action === 'enroll') {
       service.reserve(
         'enroll',
@@ -213,6 +218,12 @@ export function consumerInteractions(
           message: 'Refresh this authorization page and try again.',
         },
       }
+
+      return
+    }
+
+    if (action === 'logo') {
+      ctx.state.logoRegistration = service.records.get('Client', state.clientId) ?? null
 
       return
     }

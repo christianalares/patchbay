@@ -146,13 +146,11 @@ export function ActivityPrototype() {
           </div>
         </MetricCard>
         <MetricCard label="Denied">
-          <span className="prototype-metric-indicator" data-tone="danger" />
-          <strong className="prototype-metric-value">9</strong>
+          <strong className="prototype-metric-value text-destructive">9</strong>
           <span className="text-[10px] text-muted-foreground">2.2% of calls</span>
         </MetricCard>
         <MetricCard label="Errors">
-          <span className="prototype-metric-indicator" data-tone="warning" />
-          <strong className="prototype-metric-value">4</strong>
+          <strong className="prototype-metric-value text-warning">4</strong>
           <span className="text-[10px] text-muted-foreground">1 rate-limited upstream</span>
         </MetricCard>
         <MetricCard label="p95 latency">

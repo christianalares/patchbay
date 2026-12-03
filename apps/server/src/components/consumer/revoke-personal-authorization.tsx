@@ -1,4 +1,5 @@
 import { useMutation } from '@tanstack/react-query'
+import { useRef } from 'react'
 import { mutationOptions } from '../../mutations'
 import { alerts } from '../../overlays'
 import type { QueryOutput } from '../../queries'
@@ -20,9 +21,10 @@ export function RevokePersonalAuthorization({
   item: QueryOutput['consumer']['personalAuthorizations']['items'][number]
 }) {
   const revoke = useMutation(mutationOptions.consumer.revokePersonalAuthorization(personalId))
+  const cancel = useRef<HTMLButtonElement>(null)
 
   return (
-    <AlertDialogContent>
+    <AlertDialogContent initialFocus={cancel}>
       <AlertDialogHeader>
         <AlertDialogTitle>Revoke Client Authorization?</AlertDialogTitle>
         <AlertDialogDescription>
@@ -32,7 +34,9 @@ export function RevokePersonalAuthorization({
       </AlertDialogHeader>
       {revoke.error && <p role="alert">{revoke.error.message}</p>}
       <AlertDialogFooter>
-        <AlertDialogCancel disabled={revoke.isPending}>Cancel</AlertDialogCancel>
+        <AlertDialogCancel ref={cancel} disabled={revoke.isPending}>
+          Cancel
+        </AlertDialogCancel>
         <AlertDialogAction
           variant="destructive"
           disabled={revoke.isPending}

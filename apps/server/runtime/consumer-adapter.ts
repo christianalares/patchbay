@@ -5,6 +5,7 @@ import type {
   Installation,
   PostgresInstallation,
 } from '@patchbay/services'
+import { catalogClientLogo, clientLogoNames } from '@patchbay/services'
 import { isOperationError, tryCatch } from '@patchbay/utils'
 import { errors } from 'oidc-provider'
 import { z } from 'zod'
@@ -190,8 +191,13 @@ export async function createConsumerAdapter(
       }
     }
   })
-  provider.use(async (_ctx, next) => {
+  provider.use(async (ctx, next) => {
     await service.coordinator.run(next)
+    const registration: Record<string, unknown> | null | undefined = ctx.state.logoRegistration
+    if (registration !== undefined) {
+      // The interaction is validated under the coordinator. The icon lookup can do network I/O.
+      ctx.body = { icon: await catalogClientLogo(clientLogoNames(registration ?? undefined)) }
+    }
   })
   if (personal?.identity) {
     provider.use(

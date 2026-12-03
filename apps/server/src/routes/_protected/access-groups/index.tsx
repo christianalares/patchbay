@@ -3,10 +3,10 @@ import { createFileRoute, Link } from '@tanstack/react-router'
 import { DashboardTable } from '../../../components/dashboard/dashboard-table'
 import { PageHeading } from '../../../components/dashboard/page-heading'
 import { EmptyState, LoadingRows, QueryError } from '../../../components/dashboard/query-state'
-import { StatusBadge } from '../../../components/dashboard/status-badge'
 import { accessModeLabels } from '../../../components/forms/access-mode-choices'
 import { Icon } from '../../../components/icon'
 import { PageMain } from '../../../components/page'
+import { Badge } from '../../../components/ui/badge'
 import { buttonVariants } from '../../../components/ui/button'
 import {
   TableBody,
@@ -96,9 +96,9 @@ function AccessGroups() {
                       <div className="flex flex-wrap gap-2">
                         {[...new Set(group.grants.map((grant) => grant.mode))].map((mode) => {
                           return (
-                            <StatusBadge
+                            <Badge
                               key={mode}
-                              tone={
+                              variant={
                                 mode === 'all'
                                   ? 'success'
                                   : mode === 'read-only'
@@ -107,7 +107,7 @@ function AccessGroups() {
                               }
                             >
                               {accessModeLabels[mode]}
-                            </StatusBadge>
+                            </Badge>
                           )
                         })}
                       </div>

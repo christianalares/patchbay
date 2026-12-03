@@ -3,19 +3,14 @@ import { useEffect, useState } from 'react'
 import { PrototypePolicyForm } from '../forms/prototype-policy-form'
 import { Icon } from '../icon'
 import { ThemeSwitcher } from '../theme-switcher'
+import { Badge } from '../ui/badge'
 import { Button } from '../ui/button'
 import { Card, CardContent } from '../ui/card'
 import { TooltipProvider } from '../ui/tooltip'
 import { AccessGroupPrototype, ClientsTable, ConnectionsTable } from './access-group-prototype'
 import { ActivityPrototype } from './activity-prototype'
 import { type DashboardSearch, getGroup, initialPolicies } from './dashboard-data'
-import {
-  CopyButton,
-  DraftLink,
-  PageHeading,
-  SectionHeading,
-  StatusBadge,
-} from './dashboard-elements'
+import { CopyButton, DraftLink, PageHeading, SectionHeading } from './dashboard-elements'
 import { DashboardSidebar } from './dashboard-sidebar'
 import './dashboard-prototype.css'
 
@@ -107,7 +102,7 @@ export function DashboardPrototype({ search }: { search: DashboardSearch }) {
                 }
               />
               <div className="mb-6 flex items-center gap-2 text-xs text-muted-foreground">
-                <StatusBadge>3 connected</StatusBadge>
+                <Badge variant="success">3 connected</Badge>
                 <span>17 tools available across your installation</span>
               </div>
               <ConnectionsTable search={search} policies={policies} allConnections />

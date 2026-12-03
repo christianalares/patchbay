@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import {
   clientWorkspaceAccessSchema,
+  personalClientRenameSchema,
   personalClientRevokeSchema,
+  personalClientTargetSchema,
   personalWorkspaceName,
   workspaceIdSchema,
 } from '@patchbay/contracts'
@@ -110,6 +112,27 @@ export function createPostgresUserClients(
     const personal = await githubPersonalWorkspace(storage, saved.userId)
 
     return personal && { ...saved, workspaceId: personal.id }
+  }
+
+  async function requireAuthorization(
+    authority: Authority,
+    { personalId, authorizationId }: Pick<Authority, 'personalId'> & { authorizationId: string },
+    find: (id: string) => Promise<SavedAuthorization | undefined>,
+  ) {
+    if (personalId !== authority.personalId) {
+      throw new OperationError(
+        'UNAUTHORIZED',
+        'Your GitHub session changed. Sign in again to manage your Clients.',
+      )
+    }
+
+    const saved = await find(authorizationId)
+
+    if (saved?.userId !== authority.userId) {
+      throw clientAuthorizationUnavailable()
+    }
+
+    return saved
   }
 
   function revoke(id: string) {
@@ -312,22 +335,39 @@ export function createPostgresUserClients(
         return { resource, items }
       })
     },
+    logoRegistration(authority: Authority, input: unknown) {
+      return coordinator.run(async () => {
+        await authority.assert()
+        const target = personalClientTargetSchema.parse(input)
+        const saved = await requireAuthorization(authority, target, lookup)
+
+        return records.get('Client', saved.clientId)
+      })
+    },
+    renameAuthorization(authority: Authority, input: unknown) {
+      return coordinator.run(() =>
+        storage.transaction(async (db) => {
+          await authority.assert()
+          const change = personalClientRenameSchema.parse(input)
+          const access = await requireAuthorization(authority, change, binding)
+          work.assertWritable()
+          await db
+            .update(userClientAuthorization)
+            .set({ label: change.label })
+            .where(eq(userClientAuthorization.id, access.id))
+
+          return { saved: true }
+        }),
+      )
+    },
     setWorkspaceAccess(authority: Authority, input: unknown) {
       return coordinator.run(() =>
         storage.transaction(async (db) => {
           await authority.assert()
           const change = clientWorkspaceAccessSchema.parse(input)
-          const { authorizationId, personalId, enabled } = change
-          if (personalId !== authority.personalId) {
-            throw new OperationError(
-              'UNAUTHORIZED',
-              'Your GitHub session changed. Sign in again to manage your Clients.',
-            )
-          }
-          const access = await binding(authorizationId)
-          if (access?.userId !== authority.userId) {
-            throw clientAuthorizationUnavailable()
-          }
+          const access = await requireAuthorization(authority, change, binding)
+          const { authorizationId, enabled } = change
+
           if (change.kind === 'automatic') {
             if (enabled !== access.autoIncludeSharedWorkspaces) {
               const current = await sharedWorkspaces(db, access.userId)

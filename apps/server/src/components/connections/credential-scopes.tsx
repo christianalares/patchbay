@@ -2,6 +2,7 @@ import { Link } from '@tanstack/react-router'
 import { alerts } from '../../overlays'
 import type { QueryOutput } from '../../queries'
 import { Icon } from '../icon'
+import { Badge } from '../ui/badge'
 import { Button, buttonVariants } from '../ui/button'
 import { credentialInventory, toolTitle } from './credential-inventory'
 
@@ -69,15 +70,15 @@ export function CredentialScopes({
                         : 'Bearer token'}
                     </p>
                   </div>
-                  <span
-                    className={`shrink-0 rounded-full px-2 py-1 text-xs font-medium ${credential.status === 'reauth-required' ? 'bg-destructive/10 text-destructive' : 'bg-muted text-muted-foreground'}`}
+                  <Badge
+                    variant={credential.status === 'reauth-required' ? 'destructive' : 'muted'}
                   >
                     {credential.status === 'reauth-required'
                       ? 'Needs attention'
                       : credential.configured
                         ? 'Saved'
                         : 'Missing'}
-                  </span>
+                  </Badge>
                 </div>
                 <p className="text-xs text-muted-foreground">
                   Token stored securely · hidden after saving

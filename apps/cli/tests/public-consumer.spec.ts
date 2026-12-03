@@ -193,6 +193,13 @@ test('public OAuth uses the selected group, preserves private cookies and follow
       (await proxy.request(new URL(otherAttempt.url).pathname + new URL(otherAttempt.url).search))
         .status,
     ).toBe(400)
+    const logoResponse = page.waitForResponse((response) => response.url().endsWith('/logo'))
+    await page.goto(publicClient.authorization(resource).url)
+    await expect(page.getByLabel('Enrollment Password', { exact: true })).toBeVisible()
+    const logo = await logoResponse
+    expect(logo.status()).toBe(200)
+    expect(await logo.json()).toEqual({ icon: null })
+    await expect(page.locator('[data-slot="avatar-fallback"]')).toHaveText('PU')
     const publicTokens = await publicClient.enroll(page, resource, group.password)
     const cookiesAfter = await context.cookies(app.origin)
     for (const cookie of privateCookies) {

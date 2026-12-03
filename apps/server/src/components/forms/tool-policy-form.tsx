@@ -2,13 +2,13 @@ import { useForm } from '@tanstack/react-form'
 import { useState } from 'react'
 import type { MutationInput } from '../../mutations'
 import { inputValidators } from '../../server-fns'
-import { StatusBadge } from '../dashboard/status-badge'
 import { ToolPolicyTable } from '../tool-policies/tool-policy-table'
 import {
   effectLabels,
   type PolicyTool,
   type ToolInventory,
 } from '../tool-policies/tool-policy-view'
+import { Badge } from '../ui/badge'
 import { Button } from '../ui/button'
 import { Field, FieldError, FieldLabel } from '../ui/field'
 import { Input } from '../ui/input'
@@ -197,11 +197,9 @@ export function ToolPolicyForm({
                     className="min-w-0 flex flex-wrap gap-2"
                     aria-label="Saved access summary"
                   >
-                    <StatusBadge tone="success">{allowed} allowed</StatusBadge>
-                    <StatusBadge tone="muted">
-                      {inventory.tools.length - allowed} denied
-                    </StatusBadge>
-                    <StatusBadge tone="warning">{unreviewed} unreviewed</StatusBadge>
+                    <Badge variant="success">{allowed} allowed</Badge>
+                    <Badge variant="muted">{inventory.tools.length - allowed} denied</Badge>
+                    <Badge variant="warning">{unreviewed} unreviewed</Badge>
                   </section>
                   <span className="text-xs text-muted-foreground">
                     Saved access · {accessModeLabels[inventory.mode]} · {inventory.tools.length}{' '}

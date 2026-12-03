@@ -26,6 +26,9 @@ export const consumerInteractionSchema = z.discriminatedUnion('stage', [
   personalInteraction.extend({ stage: z.literal('restart') }),
 ])
 export const consumerInteractionIdSchema = z.string().regex(/^[A-Za-z0-9_-]{16,128}$/)
+export const consumerClientLogoSchema = z.object({
+  icon: z.string().startsWith('data:image/svg+xml;base64,').nullable(),
+})
 
 export function consumerInteractionPath(id: string) {
   return `/oauth/interaction/${consumerInteractionIdSchema.parse(id)}`
@@ -143,8 +146,13 @@ export const oauthClientIdSchema = z.strictObject({
 export const personalClientRevokeSchema = z.strictObject({
   authorizationId: z.string().regex(/^[A-Za-z0-9_-]{1,256}$/),
 })
-const clientWorkspaceAccessTarget = personalClientRevokeSchema.extend({
+export const personalClientTargetSchema = personalClientRevokeSchema.extend({
   personalId: z.uuid(),
+})
+export const personalClientRenameSchema = personalClientTargetSchema.extend({
+  label: z.string().trim().min(1, 'Enter a client name.').max(120),
+})
+const clientWorkspaceAccessTarget = personalClientTargetSchema.extend({
   enabled: z.boolean(),
 })
 export const clientWorkspaceAccessSchema = z.discriminatedUnion('kind', [

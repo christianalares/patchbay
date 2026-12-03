@@ -2,6 +2,7 @@ import { mkdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import { connectionIdSchema, connectionRemoveSchema } from '@patchbay/contracts'
+import { openClientAction, openClientEditor } from './client-controls.js'
 import { controlledClient } from './consumer-client.js'
 import { githubFixture, operator } from './github-fixture.js'
 import { availableLoopbackPort, createInstallation, expect, test } from './installation.js'
@@ -123,7 +124,7 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
           PATCHBAY_TEST_GMAIL_ORIGIN: new URL(gmail.endpoint).origin,
           PATCHBAY_TEST_TRIGGER_ORIGIN: new URL(trigger.endpoint).origin,
           PATCHBAY_TEST_CLOUDFLARE_ORIGIN: cloudflareOAuth.transportOrigin,
-          NODE_OPTIONS: `${github.environment.NODE_OPTIONS} --import ${new URL('./fixtures/notion-transport.mjs', import.meta.url).href}`,
+          NODE_OPTIONS: `${github.environment.NODE_OPTIONS} --import ${new URL('./fixtures/notion-transport.mjs', import.meta.url).href} --import ${new URL('./fixtures/client-logo-transport.mjs', import.meta.url).href}`,
         },
       )
     }
@@ -359,7 +360,7 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
 
     const client = await controlledClient(
       dashboard.origin,
-      'PostgreSQL client',
+      'Raycast MCP Client',
       'none',
       true,
       'mcp',
@@ -375,9 +376,20 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
       const authorization = client.authorization(resource)
       const exchanges = github.tokenExchanges
       await page.goto(authorization.url)
-      await page.getByRole('button', { name: 'Sign in with GitHub' }).click()
+      const signIn = page.getByRole('button', { name: 'Sign in with GitHub' })
+      const appIcon = page.locator('[data-slot="avatar-image"]')
+      await expect(signIn).toBeVisible()
+      await expect(appIcon).toBeVisible()
+      const logoUrl = `${dashboard.origin}${new URL(page.url()).pathname}/logo`
+      const invalidLogoRequest = await page.request.post(logoUrl, {
+        headers: { Origin: dashboard.origin, 'X-Patchbay-Request': '1' },
+        data: { nonce: 'invalid' },
+      })
+      expect(invalidLogoRequest.status()).toBe(403)
+      await signIn.click()
       const approve = page.getByRole('button', { name: 'Authorize client', exact: true })
       await expect(approve).toBeVisible()
+      await expect(appIcon).toBeVisible()
       expect(new URL(page.url()).origin).toBe(dashboard.origin)
       expect(github.tokenExchanges).toBe(exchanges + 1)
       await approve.click()
@@ -508,7 +520,7 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
         await expect(
           localClients.getByRole('heading', { name: 'Clients', exact: true }),
         ).toBeVisible()
-        await expect(localClients.getByText('PostgreSQL client', { exact: true })).toHaveCount(0)
+        await expect(localClients.getByText('Raycast MCP Client', { exact: true })).toHaveCount(0)
         await localClients.close()
         await local.stop()
         const peer = serve(true, peerDashboardPort, peerMcpPort)
@@ -660,9 +672,8 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
         ])
         await page.goto(accessUrl)
         await page.getByRole('link', { name: 'Clients', exact: true }).click()
-        const clientRow = page.getByRole('row').filter({ hasText: 'PostgreSQL client' })
-        await clientRow.getByRole('button', { name: 'Workspace access' }).click()
-        const selectedWorkspace = clientRow.getByRole('checkbox', {
+        const editor = await openClientEditor(page, 'Raycast MCP Client')
+        const selectedWorkspace = editor.getByRole('checkbox', {
           name: 'PostgreSQL Studio (Shared)',
         })
         await expect(selectedWorkspace).toBeChecked()
@@ -671,6 +682,9 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
         await assertToolDenied(mcp, target)
         await selectedWorkspace.click()
         await expect(selectedWorkspace).toBeChecked()
+        await editor.getByRole('textbox', { name: 'Client name' }).fill('Studio Client')
+        await editor.getByRole('button', { name: 'Save name' }).click()
+        await expect(editor).toHaveCount(0)
         await page.goto(accessUrl)
 
         const invoke = (query: string) =>
@@ -741,11 +755,14 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
         )
         await expect.poll(discoverCount).toBe(invocationHandshake)
         await page.getByRole('link', { name: 'Clients', exact: true }).click()
-        const row = page.getByRole('row').filter({ hasText: 'PostgreSQL client' })
+        const row = page.getByRole('row').filter({ hasText: 'Studio Client' })
+        await expect(row.locator('[data-slot="avatar-image"]')).toBeVisible()
         await expect(page.getByText(resource, { exact: true })).toBeVisible()
-        await row.getByRole('button', { name: 'Revoke authorization' }).click()
+        await openClientAction(page, 'Studio Client', 'Revoke')
         await page.getByRole('button', { name: 'Confirm revocation' }).click()
         await expect(row.getByText('Inactive', { exact: true })).toBeVisible()
+        await page.reload()
+        await expect(row.locator('[data-slot="avatar-image"]')).toBeVisible()
         delete upstream.controls.holdDiscoverNumber
         upstream.release()
         const denied = await pending

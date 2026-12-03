@@ -1,16 +1,22 @@
 import { useQuery } from '@tanstack/react-query'
 import { workspaceAccessDenied } from '../../lib/connection-workspace'
-import { alerts } from '../../overlays'
+import { alerts, modals } from '../../overlays'
 import { queryOptions } from '../../queries'
-import { ClientLabel } from '../dashboard/client-label'
 import { DashboardTable } from '../dashboard/dashboard-table'
 import { EmptyState, LoadingRows, QueryError } from '../dashboard/query-state'
-import { StatusBadge } from '../dashboard/status-badge'
+import { Icon } from '../icon'
 import { Badge } from '../ui/badge'
 import { Button } from '../ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '../ui/dropdown-menu'
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/table'
 import { useWorkspaceFilter, WorkspaceFilter } from '../workspaces/workspace-directory'
-import { ClientWorkspaceAccess } from './client-workspace-access'
+import { PersonalClientLabel } from './personal-client-label'
 
 export function PersonalClients({ personalId }: { personalId: string }) {
   const clients = useQuery(queryOptions.consumer.personalAuthorizations(personalId))
@@ -70,9 +76,10 @@ export function PersonalClients({ personalId }: { personalId: string }) {
               <TableHeader>
                 <TableRow>
                   <TableHead>Client</TableHead>
+                  <TableHead>Workspaces</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead>Authorized on</TableHead>
-                  <TableHead>
+                  <TableHead className="w-px">
                     <span className="sr-only">Actions</span>
                   </TableHead>
                 </TableRow>
@@ -80,34 +87,32 @@ export function PersonalClients({ personalId }: { personalId: string }) {
               <TableBody>
                 {rows.map((item) => {
                   const authorized = item.status === 'active'
+                  const workspaces = item.workspaceAccess?.workspaces.filter(
+                    (space) => space.enabled,
+                  )
 
                   return (
                     <TableRow key={item.id}>
-                      <TableCell className="whitespace-normal">
-                        <ClientLabel label={item.label} />
-                        {item.workspaceAccess && (
-                          <div className="mt-1 flex flex-wrap gap-1">
-                            {item.workspaceAccess.workspaces
-                              .filter((space) => space.enabled)
-                              .map((space) => (
-                                <Badge key={space.id} variant="secondary">
-                                  {space.name}
-                                </Badge>
-                              ))}
+                      <TableCell>
+                        <PersonalClientLabel personalId={personalId} authorization={item} />
+                      </TableCell>
+                      <TableCell>
+                        {workspaces?.length ? (
+                          <div className="flex max-w-sm flex-wrap gap-1">
+                            {workspaces.map((space) => (
+                              <Badge key={space.id} variant="secondary">
+                                {space.name}
+                              </Badge>
+                            ))}
                           </div>
-                        )}
-                        {item.workspaceAccess && (
-                          <ClientWorkspaceAccess
-                            personalId={personalId}
-                            authorizationId={item.id}
-                            access={item.workspaceAccess}
-                          />
+                        ) : (
+                          <span className="text-muted-foreground">—</span>
                         )}
                       </TableCell>
                       <TableCell>
-                        <StatusBadge tone={authorized ? 'success' : 'muted'}>
+                        <Badge variant={authorized ? 'success' : 'muted'}>
                           {authorized ? 'Authorized' : 'Inactive'}
-                        </StatusBadge>
+                        </Badge>
                       </TableCell>
                       <TableCell className="text-muted-foreground">
                         <time dateTime={item.createdAt}>
@@ -116,18 +121,40 @@ export function PersonalClients({ personalId }: { personalId: string }) {
                       </TableCell>
                       <TableCell className="text-right">
                         {authorized && (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => {
-                              alerts.pushModal('revokePersonalAuthorization', {
-                                personalId,
-                                item,
-                              })
-                            }}
-                          >
-                            Revoke authorization
-                          </Button>
+                          <DropdownMenu>
+                            <DropdownMenuTrigger
+                              render={<Button variant="ghost" size="icon-sm" />}
+                              aria-label={`Actions for ${item.label}`}
+                            >
+                              <Icon name="ellipsis" />
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end">
+                              <DropdownMenuItem
+                                onClick={() => {
+                                  modals.pushModal('editPersonalAuthorization', {
+                                    personalId,
+                                    authorizationId: item.id,
+                                  })
+                                }}
+                              >
+                                <Icon name="pencil" />
+                                Edit
+                              </DropdownMenuItem>
+                              <DropdownMenuSeparator />
+                              <DropdownMenuItem
+                                variant="destructive"
+                                onClick={() => {
+                                  alerts.pushModal('revokePersonalAuthorization', {
+                                    personalId,
+                                    item,
+                                  })
+                                }}
+                              >
+                                <Icon name="ban" />
+                                Revoke
+                              </DropdownMenuItem>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
                         )}
                       </TableCell>
                     </TableRow>

@@ -2,6 +2,7 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 import { connectionIdSchema, restoreReportSchema } from '@patchbay/contracts'
 import { expect, test } from '@playwright/test'
 import { z } from 'zod'
+import { openClientAction } from './client-controls.js'
 import { controlledClient } from './consumer-client.js'
 import { dataDir, restoredDataDir, withDockerRelease } from './docker-postgres-installation.js'
 import { operator } from './github-fixture.js'
@@ -208,7 +209,7 @@ for (const mode of ['compose', 'external'] as const) {
         if (release.mode === 'external') {
           await page.goto(`${dashboard.origin}/clients`)
           const row = page.getByRole('row').filter({ hasText: 'Packaged client' })
-          await row.getByRole('button', { name: 'Revoke authorization' }).click()
+          await openClientAction(page, 'Packaged client', 'Revoke')
           await page.getByRole('button', { name: 'Confirm revocation' }).click()
           await expect(row).toContainText('Inactive')
           const revoked = await mcp.request('/mcp', { headers: bearer })
