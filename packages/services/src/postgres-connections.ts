@@ -29,6 +29,7 @@ import {
   type createConsumerCoordinator,
   dispatchUnderConsumerAuthority,
 } from './consumer-coordinator.js'
+import { postgresUpstreamOAuthCallback } from './oauth-guidance.js'
 import { type PostgresWorkspaceAuthority, requireWorkspaceAccess } from './postgres-auth.js'
 import {
   assertConnectionReady,
@@ -241,8 +242,15 @@ export function createPostgresConnections(
       authority.userId,
       'manage',
     )
+    const newCallback = saved.oauthBinding
+      ? postgresUpstreamOAuthCallback(
+          report.destinationOrigin,
+          saved.oauthBinding.setup,
+          saved.workspaceId,
+        )
+      : repair.newCallback
     const binding = workspaceConnectionReviewBinding(
-      repair,
+      { ...repair, newCallback },
       saved,
       report.exportTime,
       shared === null,

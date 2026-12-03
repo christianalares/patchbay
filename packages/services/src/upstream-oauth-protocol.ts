@@ -1,7 +1,6 @@
 import { registerClient } from '@modelcontextprotocol/client'
 import type { UpstreamOAuthSetup } from '@patchbay/contracts'
 import { z } from 'zod'
-import { upstreamOAuthCallback } from './oauth-guidance.js'
 import {
   clientSchema,
   mcpOAuthResource,
@@ -12,9 +11,9 @@ import {
 } from './upstream-oauth-profile.js'
 
 export async function prepareUpstreamOAuth(
-  saved: { adapter: string; endpoint: string; workspaceId: string | null },
+  saved: { adapter: string; endpoint: string },
   setup: UpstreamOAuthSetup,
-  origin: string,
+  { origin, callback }: { origin: string; callback: string },
   dev: boolean,
   budget: () => AbortSignal,
   assertCurrent: () => void,
@@ -99,7 +98,6 @@ export async function prepareUpstreamOAuth(
       throw oauthInput()
     }
   }
-  const redirect = upstreamOAuthCallback(origin, setup.issuer, setup.appId, saved.workspaceId)
   let client: z.infer<typeof clientSchema>
   if (setup.registration === 'dynamic') {
     if (
@@ -116,7 +114,7 @@ export async function prepareUpstreamOAuth(
       metadata,
       clientMetadata: {
         client_name: 'Patchbay upstream Connection',
-        redirect_uris: [redirect],
+        redirect_uris: [callback],
         grant_types: ['authorization_code', 'refresh_token'],
         response_types: ['code'],
         token_endpoint_auth_method: setup.clientAuthMethod,
@@ -156,7 +154,7 @@ export async function prepareUpstreamOAuth(
     setup,
     metadata,
     client,
-    callback: redirect,
+    callback,
     origin,
     resource,
   }

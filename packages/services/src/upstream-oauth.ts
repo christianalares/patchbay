@@ -411,7 +411,14 @@ export function createUpstreamOAuthService(
       }
     }
 
-    return prepareUpstreamOAuth(saved, setup, origin, dev, budget, assertCurrent)
+    return prepareUpstreamOAuth(
+      saved,
+      setup,
+      { origin, callback: callback(origin, setup.issuer, setup.appId, saved.workspaceId) },
+      dev,
+      budget,
+      assertCurrent,
+    )
   }
 
   async function saveConfiguration(

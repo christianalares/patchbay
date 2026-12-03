@@ -118,14 +118,18 @@ export function WorkspaceBundledOAuthManager({ id, attemptId }: { id: string; at
                 : 'Sign in with the provider to authorize this Connection.'}
           </p>
           {saved.hasGrant && <ProviderPermissions scopes={saved.scopes} />}
+          {saved.preregistered && (
+            <p className="text-sm">
+              {showApp
+                ? 'Register this redirect URI with your provider.'
+                : 'Authorized redirect URI'}
+              <code className="mt-1 block select-all break-all text-muted-foreground">
+                {saved.callback}
+              </code>
+            </p>
+          )}
           {showApp && (
             <FieldGroup>
-              <p className="text-sm">
-                Add this redirect URI to your provider app, then enter its credentials.
-                <code className="mt-1 block select-all break-all text-muted-foreground">
-                  {saved.callback}
-                </code>
-              </p>
               <Field>
                 <FieldLabel htmlFor="provider-oauth-client-id">OAuth client ID</FieldLabel>
                 <Input

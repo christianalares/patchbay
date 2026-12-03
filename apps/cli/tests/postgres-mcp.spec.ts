@@ -328,7 +328,7 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
       'Gmail OAuth fixture',
       'Gmail',
       google,
-      gmailApp,
+      { app: gmailApp },
     )
     const { id: gmailId } = connectionIdSchema.parse({ id: gmailPath.split('/').at(-1) })
     await page.getByRole('button', { name: 'Reported permissions (1)', exact: true }).click()
@@ -336,10 +336,58 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
     await page.getByRole('button', { name: 'Confirm Connection' }).click()
     await expect(page.getByText('Connected with OAuth')).toBeVisible()
     const googleTokenRequest = google.traffic.find(({ path }) => path === '/token')
+    const googleCallback = `${dashboard.origin}/api/upstream/oauth/callback/google`
+    expect(googleTokenRequest?.body.get('redirect_uri')).toBe(googleCallback)
     expect(googleTokenRequest?.body.get('client_id')).toBe(gmailApp.id)
     expect(googleTokenRequest?.body.get('client_secret')).toBe(gmailApp.secret)
     expect(googleTokenRequest?.body.has('resource')).toBe(false)
     expect(gmail.requests).toHaveLength(0)
+    const invalidCompletions: boolean[] = []
+    const priorCookies = (await context.cookies(googleCallback))
+      .map(({ name, value }) => `${name}=${value}`)
+      .join('; ')
+    const personalGmailPath = await startWorkspaceOAuth(
+      page,
+      `${dashboard.origin}${personalWorkspacePath}`,
+      'Personal Gmail OAuth fixture',
+      'Gmail',
+      google,
+      {
+        app: gmailApp,
+        async beforeRedirect(googleResponse) {
+          const data = { query: googleResponse.search }
+          const wrongBrowser = await context.request.post(`${googleCallback}/complete`, {
+            headers: { ...headers, Cookie: priorCookies },
+            data,
+          })
+          invalidCompletions.push(wrongBrowser.ok())
+          const wrongEndpoint = await context.request.post(
+            `${callback.origin}${callback.pathname}/complete`,
+            { headers, data },
+          )
+          invalidCompletions.push(wrongEndpoint.ok())
+        },
+      },
+    )
+    expect(new URL(page.url()).pathname).toBe(`${personalGmailPath}/authentication`)
+    expect(personalGmailPath).toMatch(`${personalWorkspacePath}/connections/`)
+    expect(invalidCompletions).toEqual([false, false])
+    expect(
+      google.traffic
+        .filter(({ path }) => path === '/token')
+        .map(({ body }) => body.get('redirect_uri')),
+    ).toEqual([googleCallback, googleCallback])
+    await page.getByRole('button', { name: 'Confirm Connection' }).click()
+    await expect(page.getByText('Connected with OAuth')).toBeVisible()
+    const personalGmailUrl = `${dashboard.origin}/api${personalGmailPath}`
+    const personalGmailDetails = await context.request.get(personalGmailUrl)
+    const personalGmail = connectionRemoveSchema.strip().parse(await personalGmailDetails.json())
+    const removedPersonalGmail = await context.request.delete(personalGmailUrl, {
+      headers,
+      data: personalGmail,
+    })
+    expect(removedPersonalGmail.status()).toBe(200)
+    await page.goto(`${dashboard.origin}${gmailPath}/authentication`)
     await page.getByRole('link', { name: '← Connections', exact: true }).click()
     const cloudflareRow = page.getByRole('link', { name: /Cloudflare OAuth fixture/ })
     const cloudflareDetail = await context.request.get(
