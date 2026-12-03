@@ -3,6 +3,7 @@ import { useRef } from 'react'
 import { mutationOptions } from '../../mutations'
 import { alerts } from '../../overlays'
 import type { QueryOutput } from '../../queries'
+import { Icon } from '../icon'
 import {
   AlertDialogAction,
   AlertDialogCancel,
@@ -25,7 +26,16 @@ export function DeletePersonalAuthorization({
 
   return (
     <AlertDialogContent initialFocus={cancel}>
-      <AlertDialogHeader>
+      <AlertDialogCancel
+        variant="ghost"
+        size="icon-sm"
+        className="absolute top-4 right-4"
+        aria-label="Close dialog"
+        disabled={remove.isPending}
+      >
+        <Icon name="close" />
+      </AlertDialogCancel>
+      <AlertDialogHeader className="px-8 sm:pl-0">
         <AlertDialogTitle>Delete revoked client?</AlertDialogTitle>
         <AlertDialogDescription>Remove {item.label} from My clients.</AlertDialogDescription>
       </AlertDialogHeader>

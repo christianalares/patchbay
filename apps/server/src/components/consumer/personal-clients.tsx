@@ -28,7 +28,11 @@ const statusBadges = {
 } as const
 const dayMs = 86_400_000
 
-function AuthorizationExpiry({ expiresAt, now }: { expiresAt: string; now: number }) {
+function AuthorizationExpiry({ expiresAt, now }: { expiresAt: string | null; now: number }) {
+  if (expiresAt === null) {
+    return <span className="text-muted-foreground">Up to 5 min</span>
+  }
+
   const deadline = new Date(expiresAt)
   const daysLeft = Math.ceil((deadline.getTime() - now) / dayMs)
   const expiring = daysLeft >= 1 && daysLeft <= 7

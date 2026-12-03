@@ -307,7 +307,7 @@ async function rehearseRestore(browser: Browser, fromSqlite: boolean) {
       await openClientAction(oldPage, 'Retired client', 'Revoke')
     }
     await oldPage.getByRole('button', { name: 'Confirm revocation' }).click()
-    await expect(retiredRow).toContainText('Inactive')
+    await expect(retiredRow).toContainText(retainedLauncher ? 'Inactive' : 'Revoked')
     expect((await retired.client.refresh(retired.tokens.refresh_token, resource)).ok).toBe(false)
 
     if (!fromSqlite && !retainedLauncher) {

@@ -32,6 +32,7 @@ import {
   Trash2,
   UserRound,
   Users,
+  X,
 } from 'lucide-react'
 import type { ComponentProps } from 'react'
 
@@ -69,6 +70,7 @@ const icons = {
   settings: Settings,
   sun: Sun,
   users: Users,
+  close: X,
 }
 export type IconName = keyof typeof icons
 export function Icon({ name, ...props }: { name: IconName } & ComponentProps<typeof KeyRound>) {

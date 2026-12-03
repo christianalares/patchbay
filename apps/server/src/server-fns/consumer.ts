@@ -34,6 +34,12 @@ export const removeRegistration = createServerFn({ method: 'POST' })
   })
 
 function userClients(context: Register['server']['requestContext']) {
+  if (context.workspaceServices) {
+    const { userClients: clients, identity } = context.workspaceServices
+
+    return { clients, identity }
+  }
+
   const { collaborativeAuth, installation } = context.requireSqlite()
 
   if (!collaborativeAuth || !installation.userClients) {
@@ -47,12 +53,6 @@ export const personalAuthorizations = createServerFn({ method: 'GET' })
   .validator(workspaceIdSchema)
   .handler(({ context, data }) => {
     return result(async () => {
-      if (context.workspaceServices) {
-        const { identity, userClients } = context.workspaceServices
-        const authority = await identity.clientAuthority(getRequest().headers)
-
-        return userClients.authorizations(authority, data)
-      }
       const { clients, identity } = userClients(context)
       const authority = await identity.clientAuthority(getRequest().headers)
 
@@ -64,12 +64,7 @@ export const personalClientLogo = createServerFn({ method: 'GET' })
   .validator(personalClientTargetSchema)
   .handler(({ context, data }) => {
     return result(async () => {
-      const { identity, clients } = context.workspaceServices
-        ? {
-            identity: context.workspaceServices.identity,
-            clients: context.workspaceServices.userClients,
-          }
-        : userClients(context)
+      const { identity, clients } = userClients(context)
       const authority = await identity.clientAuthority(getRequest().headers)
       const registration = await clients.logoRegistration(authority, data)
 
@@ -83,12 +78,6 @@ export const setClientWorkspaceAccess = createServerFn({ method: 'POST' })
     return result(async () => {
       const { headers } = getRequest()
       assertCollaborativeMutation(headers, context.origin)
-      if (context.workspaceServices) {
-        const { identity, userClients } = context.workspaceServices
-        const authority = await identity.clientAuthority(headers)
-
-        return userClients.setWorkspaceAccess(authority, data)
-      }
       const { clients, identity } = userClients(context)
       const authority = await identity.clientAuthority(headers)
 
@@ -102,12 +91,6 @@ export const renamePersonalAuthorization = createServerFn({ method: 'POST' })
     return result(async () => {
       const { headers } = getRequest()
       assertCollaborativeMutation(headers, context.origin)
-      if (context.workspaceServices) {
-        const { identity, userClients } = context.workspaceServices
-        const authority = await identity.clientAuthority(headers)
-
-        return userClients.renameAuthorization(authority, data)
-      }
       const { clients, identity } = userClients(context)
       const authority = await identity.clientAuthority(headers)
 
@@ -121,12 +104,6 @@ export const revokePersonalAuthorization = createServerFn({ method: 'POST' })
     return result(async () => {
       const { headers } = getRequest()
       assertCollaborativeMutation(headers, context.origin)
-      if (context.workspaceServices) {
-        const { identity, userClients } = context.workspaceServices
-        const authority = await identity.clientAuthority(headers)
-
-        return userClients.revokeAuthorization(authority, data)
-      }
       const { clients, identity } = userClients(context)
       const authority = await identity.clientAuthority(headers)
 
@@ -140,12 +117,7 @@ export const deletePersonalAuthorization = createServerFn({ method: 'POST' })
     return result(async () => {
       const { headers } = getRequest()
       assertCollaborativeMutation(headers, context.origin)
-      const { identity, clients } = context.workspaceServices
-        ? {
-            identity: context.workspaceServices.identity,
-            clients: context.workspaceServices.userClients,
-          }
-        : userClients(context)
+      const { identity, clients } = userClients(context)
       const authority = await identity.clientAuthority(headers)
 
       return clients.deleteAuthorization(authority, data)

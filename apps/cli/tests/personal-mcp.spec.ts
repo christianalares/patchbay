@@ -175,6 +175,23 @@ test('a GitHub User delegates access at the canonical MCP resource', async ({
       expect(tokens.id_token).toBeUndefined()
       expect(tokens.refresh_token).toBeTruthy()
       expect((await initialize(resource, tokens.access_token)).status).toBe(200)
+      const accessOnly = await controlledClient(
+        origin,
+        'Access-only client',
+        'none',
+        false,
+        'mcp',
+        fetch,
+        'localhost',
+      )
+      try {
+        await delegate(page, accessOnly, resource)
+        await page.goto(`${origin}/clients`)
+        const row = page.getByRole('row').filter({ hasText: 'Access-only client' })
+        await expect(row.getByText('Up to 5 min', { exact: true })).toBeVisible()
+      } finally {
+        await accessOnly.close()
+      }
       await page.goto(client.authorization(resource).url)
       await expect(
         page.getByRole('button', { name: 'Authorize client', exact: true }),

@@ -72,16 +72,19 @@ export function clientAuthorizationUnavailable() {
 export function personalAuthorizationSummary(
   saved: Pick<SavedAuthorization, 'id' | 'label' | 'createdAt' | 'expiresAt' | 'revokedAt'>,
   active: boolean,
+  registration: Record<string, unknown> | undefined,
 ) {
   const status: 'active' | 'inactive' | 'revoked' =
     saved.revokedAt !== null ? 'revoked' : active ? 'active' : 'inactive'
+  const grantTypes = registration?.grant_types
+  const accessOnly = Array.isArray(grantTypes) && !grantTypes.includes('refresh_token')
 
   return {
     id: saved.id,
     label: saved.label,
     status,
     createdAt: new Date(saved.createdAt).toISOString(),
-    expiresAt: new Date(saved.expiresAt).toISOString(),
+    expiresAt: accessOnly ? null : new Date(saved.expiresAt).toISOString(),
   }
 }
 
@@ -363,7 +366,11 @@ export function createUserClientAuthorizations(
             const active = binding(saved.id)
 
             return {
-              ...personalAuthorizationSummary(saved, !!active),
+              ...personalAuthorizationSummary(
+                saved,
+                !!active,
+                active ? records.get('Client', saved.clientId) : undefined,
+              ),
               workspaceAccess: active ? workspaceAccess(active, workspaces) : null,
             }
           }),

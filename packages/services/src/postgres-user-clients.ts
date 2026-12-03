@@ -327,7 +327,11 @@ export function createPostgresUserClients(
               }
 
               return {
-                ...personalAuthorizationSummary(saved, !!access),
+                ...personalAuthorizationSummary(
+                  saved,
+                  !!access,
+                  access ? await records.get('Client', saved.clientId) : undefined,
+                ),
                 workspaceAccess,
               }
             }),
