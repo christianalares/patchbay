@@ -66,7 +66,7 @@ export function createBotConnectionGrants(
     authority: ConnectionAuthority,
     args: typeof botConnectionGrantTargetSchema._output,
   ) {
-    const workspaceId = requireBotManager(authority)
+    const { workspaceId } = requireBotManager(authority)
     requireWorkspaceConnection(db, workspaceId, args.connectionId)
     requireWorkspaceBot(db, workspaceId, args.botId)
     const current = db
@@ -88,7 +88,7 @@ export function createBotConnectionGrants(
       }
 
       const { connectionId } = parsed.data
-      const workspaceId = requireBotManager(authority)
+      const { workspaceId } = requireBotManager(authority)
       requireWorkspaceConnection(db, workspaceId, connectionId)
       const rows = db
         .select({ id: bot.id, name: bot.name, grant: botConnectionGrant })

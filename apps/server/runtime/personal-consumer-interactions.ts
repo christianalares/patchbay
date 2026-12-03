@@ -5,7 +5,10 @@ import { OperationError, tryCatch } from '@patchbay/utils'
 import type Provider from 'oidc-provider'
 import { z } from 'zod'
 import { assertCollaborativeMutation } from './collaborative-request.js'
-import { consumerInteractionDocument } from './consumer-interaction-view.js'
+import {
+  consumerInteractionContentSecurityPolicy,
+  consumerInteractionDocument,
+} from './consumer-interaction-view.js'
 import type { UserClients } from './consumer-profile.js'
 
 const nonceInput = z.strictObject({ nonce: z.string() })
@@ -24,9 +27,8 @@ export function personalConsumerInteractions(
   body: (request: import('node:http').IncomingMessage) => unknown,
 ): Parameters<Provider['use']>[0] {
   return async (ctx, next) => {
-    const match = /^\/interaction\/([A-Za-z0-9_-]{16,128})(?:\/(sign-in|approve|cancel))?$/.exec(
-      ctx.path,
-    )
+    const match =
+      /^\/interaction\/([A-Za-z0-9_-]{16,128})(?:\/(sign-in|approve|cancel|logo))?$/.exec(ctx.path)
 
     if (!match) {
       await next()
@@ -107,6 +109,7 @@ export function personalConsumerInteractions(
         await service.records.set('PersonalInteraction', id, consent, seconds)
       }
       ctx.type = 'html'
+      ctx.set('Content-Security-Policy', consumerInteractionContentSecurityPolicy)
       ctx.body = consumerInteractionDocument({
         uid: id,
         nonce: consent.nonce,
@@ -138,6 +141,16 @@ export function personalConsumerInteractions(
           message: "Use this browser's same-origin authorization page.",
         },
       }
+
+      return
+    }
+
+    if (action === 'logo') {
+      if (sessionChanged) {
+        throw unavailable()
+      }
+
+      ctx.state.logoRegistration = (await service.records.get('Client', clientId)) ?? null
 
       return
     }

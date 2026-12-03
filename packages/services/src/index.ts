@@ -55,6 +55,7 @@ export async function openInstallation(
     upstreamOAuthDevelopment?: boolean
     catalogDevelopment?: boolean
     slackCliWorkspaceFile?: string
+    publicBotId?: string
   } = {},
 ) {
   const dataDir = prepareStorage(directory)
@@ -226,6 +227,7 @@ export async function openInstallation(
           authorityEpoch,
           consumer.coordinator,
           collaborativeDatabase.assertOutsideOtherTransaction,
+          options.publicBotId,
         )
       : null
     const upstreamOAuth = createUpstreamOAuthService(
@@ -394,6 +396,7 @@ export {
   maxBackupBytes,
 } from './backup.js'
 export { bundledWorkspaceApps } from './catalog-seed.js'
+export { catalogClientLogo, clientLogoNames } from './client-logo-catalog.js'
 export type { CollaborativeAuthentication } from './collaborative-auth.js'
 export type { ConnectionAuthority } from './connection-authority.js'
 export { invalidCredentials, OwnerFailure } from './owner.js'

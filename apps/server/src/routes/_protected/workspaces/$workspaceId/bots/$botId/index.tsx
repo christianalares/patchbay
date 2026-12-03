@@ -25,6 +25,11 @@ function Screen() {
   const scope = { personalId, workspaceId: selectedWorkspace.id }
 
   return (
-    <BotDetails key={`${personalId}:${scope.workspaceId}:${botId}`} scope={scope} botId={botId} />
+    <BotDetails
+      key={`${personalId}:${scope.workspaceId}:${botId}`}
+      scope={scope}
+      workspaceName={selectedWorkspace.name}
+      botId={botId}
+    />
   )
 }

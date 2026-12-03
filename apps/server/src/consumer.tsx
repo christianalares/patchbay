@@ -1,16 +1,22 @@
 import {
   consumerActionResultSchema,
+  consumerClientLogoSchema,
   type consumerEnrollmentInputSchema,
+  consumerInteractionPath,
   consumerInteractionSchema,
   failureSchema,
   githubAuthorizationSchema,
   raycastIosCallback,
 } from '@patchbay/contracts'
 import { tryCatch } from '@patchbay/utils'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ConsumerEnrollmentForm } from './components/forms/consumer-enrollment-form'
+import { Icon } from './components/icon'
+import { ThemeProvider } from './components/theme-provider'
+import { Avatar, AvatarFallback, AvatarImage } from './components/ui/avatar'
 import { Button } from './components/ui/button'
+import { Card } from './components/ui/card'
 import './styles.css'
 
 const data = document.getElementById('consumer-data')
@@ -21,24 +27,48 @@ if (!data?.textContent || !root) {
 const interaction = consumerInteractionSchema.parse(JSON.parse(data.textContent))
 const defaults: typeof consumerEnrollmentInputSchema._input = { password: '' }
 
+function requestInteraction(action: string, password?: string, signal?: AbortSignal) {
+  return fetch(`${consumerInteractionPath(interaction.uid)}/${action}`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Patchbay-Request': '1',
+    },
+    body: JSON.stringify({
+      nonce: interaction.nonce,
+      ...(password === undefined ? {} : { password }),
+    }),
+    signal: signal ?? null,
+  })
+}
+
 function ConsumerPage() {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string>()
+  const [icon, setIcon] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (interaction.stage === 'restart') {
+      return
+    }
+
+    const request = new AbortController()
+    void tryCatch(async () => {
+      const response = await requestInteraction('logo', undefined, request.signal)
+      if (response.ok) {
+        const { icon } = consumerClientLogoSchema.parse(await response.json())
+        setIcon(icon)
+      }
+    })
+
+    return () => request.abort()
+  }, [])
+
   async function act(action: string, password?: string) {
     setPending(true)
     setError(undefined)
     const [failure, location] = await tryCatch(async () => {
-      const response = await fetch(`/oauth/interaction/${interaction.uid}/${action}`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Patchbay-Request': '1',
-        },
-        body: JSON.stringify({
-          nonce: interaction.nonce,
-          ...(password === undefined ? {} : { password }),
-        }),
-      })
+      const response = await requestInteraction(action, password)
       const rawResult: unknown = await response.json()
 
       if (action === 'sign-in' && response.ok) {
@@ -80,139 +110,159 @@ function ConsumerPage() {
     window.location.assign(location)
   }
 
+  const { stage, clientName } = interaction
+  const consent = stage === 'personal-consent' || stage === 'consent'
+  const heading =
+    stage === 'enroll'
+      ? 'Enter your Enrollment Password'
+      : stage === 'sign-in'
+        ? 'Sign in to authorize this client'
+        : stage === 'restart'
+          ? 'Restart client authorization'
+          : `Authorize ${clientName}`
+  const message =
+    error ??
+    (stage === 'sign-in' && interaction.signInError
+      ? 'GitHub sign-in could not be completed.'
+      : undefined)
+
   return (
-    <main className="mx-auto max-w-xl space-y-6 px-5 py-10">
-      <p className="text-sm font-medium text-muted-foreground">Patchbay · Client authorization</p>
-      <h1 className="text-2xl font-semibold">
-        {interaction.stage === 'enroll'
-          ? 'Enter your Enrollment Password'
-          : interaction.stage === 'sign-in'
-            ? 'Sign in to authorize this client'
-            : interaction.stage === 'restart'
-              ? 'Restart client authorization'
-              : `Authorize ${interaction.clientName}`}
-      </h1>
-      <p className="break-all text-sm text-muted-foreground">{interaction.resource}</p>
-      <p>
-        Client: {interaction.clientName}
-        <br />
-        Callback: {interaction.redirectHost}
-      </p>
-      {interaction.loopback && (
-        <p className="rounded-lg border p-3 text-sm">
-          This client returns to a loopback address on your computer. Continue only if you started
-          this authorization.
-        </p>
-      )}
-      {interaction.redirectHost === raycastIosCallback && (
-        <p className="rounded-lg border p-3 text-sm">
-          This client returns directly to the Raycast iPhone app. An app callback does not verify
-          the client&apos;s identity. Continue only if you started this authorization in Raycast.
-        </p>
-      )}
-      {interaction.stage === 'enroll' ? (
-        <ConsumerEnrollmentForm
-          defaults={defaults}
-          pending={pending}
-          error={error}
-          onSubmit={(password) => {
-            void act('enroll', password)
-          }}
-        />
-      ) : interaction.stage === 'sign-in' ? (
-        <>
-          <p>Use your Patchbay GitHub sign-in to review this authorization.</p>
-          {(error || interaction.signInError) && (
-            <p role="alert">{error ?? 'GitHub sign-in could not be completed.'}</p>
+    <main className="grid min-h-dvh place-items-center px-4 py-8">
+      <Card className="w-full max-w-[510px] gap-5 rounded-3xl border p-5 shadow-sm ring-0 sm:p-8">
+        <header className="space-y-1 text-center">
+          <div className="mb-4 flex items-center justify-center gap-3.5" aria-hidden="true">
+            <Avatar className="size-[68px] rounded-2xl bg-muted after:rounded-2xl">
+              {icon && (
+                <AvatarImage src={icon} alt="" className="rounded-none object-contain p-4" />
+              )}
+              <AvatarFallback className="rounded-2xl text-lg font-semibold">
+                {clientName.slice(0, 2).toUpperCase()}
+              </AvatarFallback>
+            </Avatar>
+            <Icon name="arrowLeftRight" className="size-8 text-muted-foreground" />
+            <span className="grid size-[68px] place-items-center rounded-2xl border border-brand/25 bg-brand/10 text-brand">
+              <Icon name="cable" className="size-9" />
+            </span>
+          </div>
+          <span className="sr-only">Patchbay client authorization</span>
+          <h1 className="wrap-anywhere text-2xl leading-tight font-semibold tracking-tight sm:text-[27px]">
+            {heading}
+          </h1>
+          {stage === 'personal-consent' && (
+            <p className="wrap-anywhere text-[13px] text-muted-foreground">
+              Signed in as{' '}
+              <strong className="font-medium text-foreground">{interaction.githubLogin}</strong>
+            </p>
           )}
+          {!consent && <p className="wrap-anywhere text-muted-foreground">{clientName}</p>}
+          <p className="wrap-anywhere font-mono text-xs text-muted-foreground">
+            {interaction.resource}
+          </p>
+        </header>
+        <div className="space-y-2.5 border-t pt-4 text-muted-foreground">
+          {stage === 'personal-consent' ? (
+            <>
+              <p>
+                <strong className="font-semibold text-foreground">Personal Workspace.</strong> Uses
+                current and future tools and acts on your behalf through connected accounts.
+              </p>
+              <p>
+                <strong className="font-semibold text-foreground">Shared Workspaces.</strong>{' '}
+                Follows your grants in eligible Workspaces and includes ones you join later by
+                default.
+              </p>
+              {!interaction.refresh && <p>Access credentials expire within five minutes.</p>}
+            </>
+          ) : stage === 'consent' ? (
+            <>
+              <h2 className="wrap-anywhere text-base font-semibold text-foreground">
+                {interaction.groupName}
+              </h2>
+              <p>
+                This client can use this Access Group&apos;s current permissions. The Owner can add
+                or remove Connections and tools later, including newly available tools allowed by
+                the group&apos;s modes, without asking you again.
+              </p>
+              <section aria-label="Current permissions">
+                <h3 className="font-medium text-foreground">Current permissions</h3>
+                {interaction.connections.length ? (
+                  <ul className="mt-1.5 space-y-1.5">
+                    {interaction.connections.map((item) => {
+                      return (
+                        <li key={item.id} className="wrap-anywhere">
+                          {item.name} ·{' '}
+                          {item.mode === 'all'
+                            ? 'All tools, including future tools'
+                            : item.mode === 'selected'
+                              ? 'Selected tools, requiring current Owner selection'
+                              : 'Read-only, requiring current Owner classification'}
+                        </li>
+                      )
+                    })}
+                  </ul>
+                ) : (
+                  <p>No Connections are currently granted.</p>
+                )}
+              </section>
+              <p>
+                {interaction.refresh
+                  ? 'You are approving continuing access. This client may refresh credentials for up to 365 days, with a 30-day inactivity limit. The Owner can revoke access sooner.'
+                  : 'Access credentials expire within five minutes. This client does not request continuing access.'}
+              </p>
+            </>
+          ) : stage === 'sign-in' ? (
+            <p>Use your Patchbay GitHub sign-in to review this authorization.</p>
+          ) : stage === 'restart' ? (
+            <p>
+              Your GitHub session changed or ended. Start authorization again from your MCP client.
+            </p>
+          ) : (
+            <ConsumerEnrollmentForm
+              formId="consumer-enrollment"
+              defaults={defaults}
+              pending={pending}
+              error={error}
+              onSubmit={(password) => {
+                void act('enroll', password)
+              }}
+            />
+          )}
+        </div>
+        <CallbackDetails />
+        {stage !== 'enroll' && message && (
+          <p role="alert" className="text-destructive">
+            {message}
+          </p>
+        )}
+        <footer className="grid gap-2 min-[380px]:grid-cols-2">
           <Button
+            variant="outline"
             disabled={pending}
             onClick={() => {
-              void act('sign-in')
+              void act('cancel')
             }}
           >
-            Sign in with GitHub
+            Cancel authorization
           </Button>
-        </>
-      ) : interaction.stage === 'restart' ? (
-        <>
-          <p>
-            Your GitHub session changed or ended. Start authorization again from your MCP client.
-          </p>
-          {error && <p role="alert">{error}</p>}
-        </>
-      ) : interaction.stage === 'personal-consent' ? (
-        <>
-          <p>Signed in as {interaction.githubLogin}</p>
-          <p>
-            This client can discover and call current and future tools in your Personal Workspace.
-            It can act on your behalf using the provider accounts you connect there.
-          </p>
-          <p>
-            This authorization follows your current grants in eligible Shared Workspaces. By
-            default, that includes Workspaces you join later.
-          </p>
-          <p className="text-sm">
-            {interaction.refresh
-              ? 'You are approving continuing access. The client can renew its access for up to 365 days, with a 30-day inactivity limit. You can revoke it anytime in Clients.'
-              : 'Access credentials expire within five minutes. You can revoke access sooner in Clients.'}
-          </p>
-          {error && <p role="alert">{error}</p>}
-          <Button
-            disabled={pending}
-            onClick={() => {
-              void act('approve')
-            }}
-          >
-            Authorize client
-          </Button>
-        </>
-      ) : (
-        <>
-          <h2 className="text-lg font-medium">{interaction.groupName}</h2>
-          <p>
-            This client can use this Access Group&apos;s current permissions. The Owner can add or
-            remove Connections and tools later, including newly available tools allowed by the
-            group&apos;s modes, without asking you again.
-          </p>
-          <section aria-label="Current permissions">
-            <h3 className="font-medium">Current permissions</h3>
-            {interaction.connections.length ? (
-              <ul className="mt-2 space-y-2">
-                {interaction.connections.map((item) => {
-                  return (
-                    <li key={item.id}>
-                      {item.name} ·{' '}
-                      {item.mode === 'all'
-                        ? 'All tools, including future tools'
-                        : item.mode === 'selected'
-                          ? 'Selected tools, requiring current Owner selection'
-                          : 'Read-only, requiring current Owner classification'}
-                    </li>
-                  )
-                })}
-              </ul>
-            ) : (
-              <p>No Connections are currently granted.</p>
-            )}
-          </section>
-          <p className="text-sm">
-            {interaction.refresh
-              ? 'You are approving continuing access. This client may refresh credentials for up to 365 days, with a 30-day inactivity limit. The Owner can revoke access sooner.'
-              : 'Access credentials expire within five minutes. This client does not request continuing access.'}
-          </p>
-          {error && <p role="alert">{error}</p>}
-          <div className="flex flex-wrap gap-3">
+          {stage === 'enroll' && (
+            <Button type="submit" form="consumer-enrollment" disabled={pending}>
+              {pending ? 'Checking…' : 'Continue'}
+            </Button>
+          )}
+          {(consent || stage === 'sign-in') && (
             <Button
               disabled={pending}
               onClick={() => {
-                void act('approve')
+                void act(consent ? 'approve' : 'sign-in')
               }}
             >
-              Authorize client
+              {consent ? 'Authorize client' : 'Sign in with GitHub'}
             </Button>
+          )}
+          {stage === 'consent' && (
             <Button
-              variant="outline"
+              variant="ghost"
+              className="min-[380px]:col-span-2"
               disabled={pending}
               onClick={() => {
                 void act('forget')
@@ -220,19 +270,50 @@ function ConsumerPage() {
             >
               Forget group in this browser
             </Button>
-          </div>
-        </>
-      )}
-      <Button
-        variant="ghost"
-        disabled={pending}
-        onClick={() => {
-          void act('cancel')
-        }}
-      >
-        Cancel authorization
-      </Button>
+          )}
+        </footer>
+      </Card>
     </main>
   )
 }
-createRoot(root).render(<ConsumerPage />)
+
+function CallbackDetails() {
+  const { loopback, redirectHost } = interaction
+  const raycastApp = redirectHost === raycastIosCallback
+  const callback = (
+    <p className="wrap-anywhere font-mono text-xs text-muted-foreground">
+      Callback: {redirectHost}
+    </p>
+  )
+
+  if (!loopback && !raycastApp) {
+    return callback
+  }
+
+  return (
+    <aside className="flex gap-2.5 rounded-lg border border-warning/25 bg-warning/5 p-3 text-xs">
+      <Icon name="monitor" className="mt-0.5 size-4 shrink-0 text-warning" />
+      <div className="min-w-0 space-y-1">
+        <p className="font-semibold">
+          {raycastApp ? 'Returns to the Raycast iPhone app' : 'Returns to this device'}
+        </p>
+        <p className="text-muted-foreground">
+          {raycastApp
+            ? "An app callback does not verify the client's identity. Continue only if you started this authorization in Raycast."
+            : 'Continue only if you started this authorization.'}
+        </p>
+        {raycastApp ? (
+          callback
+        ) : (
+          <p className="wrap-anywhere font-mono text-muted-foreground">{redirectHost}</p>
+        )}
+      </div>
+    </aside>
+  )
+}
+
+createRoot(root).render(
+  <ThemeProvider>
+    <ConsumerPage />
+  </ThemeProvider>,
+)

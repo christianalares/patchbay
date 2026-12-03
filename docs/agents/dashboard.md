@@ -96,6 +96,10 @@ provider owns the saved Light, Dark, or System preference and follows live syste
 changes in System mode. Keep the theme selector available on public and protected
 dashboard pages, and apply the preference before hydration to avoid a light flash.
 
+Use the shared `Badge` for compact status labels, tags, and count badges. Use its
+semantic color variants for statuses and keep badge labels free of decorative dots.
+Filled variants use a transparent border. Use the `outline` variant for a visible border.
+
 Keep reusable primitives in `components/ui/`, forms in `components/forms/`, and product components near the feature they serve. Do not put application components in the primitive directory to bypass its narrow exceptions.
 
 ## Icons
@@ -108,6 +112,11 @@ Use the shared `ProviderLogo` for bundled apps, keyed by their bundled Provider 
 Keep logo assets and their source/license information in `src/assets/providers/`;
 serve them with the application instead of fetching a logo service at runtime.
 Custom apps and MCP servers use locally bundled generic or category icons.
+
+On My clients, match the original OAuth client name against the
+[theSVG registry](https://github.com/glincker/thesvg/blob/main/docs/cdn-api.md).
+Fetch the catalog and matched SVGs on the server and cache them in memory. Use
+initials when a match or image is unavailable.
 
 Use locally bundled category icons for custom bank/data Connections when their
 Owner label identifies that category. This is presentation, not verified provider
@@ -159,12 +168,14 @@ Use the installed TanStack Form validation APIs and the generated field/label/er
 
 Core connection/authentication/tools/permissions workflows belong on the pages
 above. Reserve overlays for short confirmations, Enrollment Password proof/reveal,
-access reset, and creating and sharing invitations. Avoid stacking a workflow
-inside an inspector overlay.
+access reset, creating and sharing invitations, and short forms for Bot names and
+tokens. Avoid stacking a workflow inside an inspector overlay.
 
 Use pushmodal with the compatible Base UI adapter. Maintain separate typed modal, sheet, and alert registries, with their providers mounted once at the application root. Registry keys are camelCase; component files use kebab-case.
 
 Application components open and close overlays through the registries. Avoid inline dialog trees, trigger wrappers, and local open-state flags for application overlays. The registry supplies the matching root wrapper; entries render its content. Generated primitives may retain their own internal primitive composition.
+
+Show the standard top-right close button on dismissible dialogs, including dialogs with a footer dismiss action.
 
 The overlay container owns its mutation and closes after success. A failed submission keeps the overlay and user input available with an actionable error. Page containers follow the same success/error rules and own navigation. Check the selected pushmodal version's wrapper and lifecycle APIs instead of assuming an older reference signature.
 

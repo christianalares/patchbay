@@ -4,6 +4,7 @@ import {
   botTokenCreateSchema,
   botTokenIdSchema,
   botTokenRotateSchema,
+  botUpdateSchema,
 } from '@patchbay/contracts'
 import type { Installation } from '@patchbay/services'
 import { OperationError } from '@patchbay/utils'
@@ -87,6 +88,44 @@ export const create = createServerFn({ method: 'POST' })
     })
   })
 
+export const update = createServerFn({ method: 'POST' })
+  .validator(scopedInput(botUpdateSchema))
+  .handler(({ context, data: { scope, input } }) => {
+    return result(async () => {
+      if (context.workspaceServices) {
+        setResponseHeader('Cache-Control', 'private, no-store')
+        const { identity, bots } = context.workspaceServices
+        const authority = await workspaceConnectionAuthority(context, identity, scope, true)
+
+        return bots.update(authority, input)
+      }
+
+      const bots = botService(context.requireSqlite().installation)
+      const authority = await connectionAuthority(context, scope, true)
+
+      return bots.update(authority, input)
+    })
+  })
+
+export const remove = createServerFn({ method: 'POST' })
+  .validator(scopedInput(botIdSchema))
+  .handler(({ context, data: { scope, input } }) => {
+    return result(async () => {
+      if (context.workspaceServices) {
+        setResponseHeader('Cache-Control', 'private, no-store')
+        const { identity, bots } = context.workspaceServices
+        const authority = await workspaceConnectionAuthority(context, identity, scope, true)
+
+        return bots.remove(authority, input)
+      }
+
+      const bots = botService(context.requireSqlite().installation)
+      const authority = await connectionAuthority(context, scope, true)
+
+      return bots.remove(authority, input)
+    })
+  })
+
 export const issue = createServerFn({ method: 'POST' })
   .validator(scopedInput(botTokenCreateSchema))
   .handler(({ context, data: { scope, input } }) => {
@@ -125,6 +164,25 @@ export const rotate = createServerFn({ method: 'POST' })
     })
   })
 
+export const reveal = createServerFn({ method: 'POST' })
+  .validator(scopedInput(botTokenIdSchema))
+  .handler(({ context, data: { scope, input } }) => {
+    return result(async () => {
+      if (context.workspaceServices) {
+        setResponseHeader('Cache-Control', 'private, no-store')
+        const { identity, bots } = context.workspaceServices
+        const authority = await workspaceConnectionAuthority(context, identity, scope, true)
+
+        return bots.reveal(authority, input)
+      }
+
+      const bots = botService(context.requireSqlite().installation)
+      const authority = await connectionAuthority(context, scope, true)
+
+      return bots.reveal(authority, input)
+    })
+  })
+
 export const revoke = createServerFn({ method: 'POST' })
   .validator(scopedInput(botTokenIdSchema))
   .handler(({ context, data: { scope, input } }) => {
@@ -141,5 +199,24 @@ export const revoke = createServerFn({ method: 'POST' })
       const authority = await connectionAuthority(context, scope, true)
 
       return bots.revoke(authority, input)
+    })
+  })
+
+export const deleteRevoked = createServerFn({ method: 'POST' })
+  .validator(scopedInput(botTokenIdSchema))
+  .handler(({ context, data: { scope, input } }) => {
+    return result(async () => {
+      if (context.workspaceServices) {
+        setResponseHeader('Cache-Control', 'private, no-store')
+        const { identity, bots } = context.workspaceServices
+        const authority = await workspaceConnectionAuthority(context, identity, scope, true)
+
+        return bots.deleteRevoked(authority, input)
+      }
+
+      const bots = botService(context.requireSqlite().installation)
+      const authority = await connectionAuthority(context, scope, true)
+
+      return bots.deleteRevoked(authority, input)
     })
   })

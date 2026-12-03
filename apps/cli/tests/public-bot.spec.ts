@@ -7,11 +7,13 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   botInstallation,
+  botTokenRow,
   connectBot,
   createBot,
   createSharedWorkspace,
   issueBotToken,
   issueHumanToken,
+  openBotTokenAction,
   setBotGrant,
 } from './bot-installation.js'
 import { friend } from './github-fixture.js'
@@ -108,6 +110,7 @@ test('one configured Bot discovers and calls its granted tool over public HTTPS'
     }
 
     await createBot(page, 'Pilot Bot')
+    const botUrl = page.url()
     const botId = botIdFromUrl(page.url())
     const token = await issueBotToken(page, 'Pilot connector', 'Never')
     await page.goto(`${installation.url}${workspace}/connections/${connectionId}/access`)
@@ -116,6 +119,12 @@ test('one configured Bot discovers and calls its granted tool over public HTTPS'
     const disabled = await proxy.request('/mcp')
     expect(disabled.status).toBe(502)
     await app.restart(publicFlags(proxy.origin, port, botId))
+    await page.goto(botUrl)
+    await page.getByRole('button', { name: 'Delete Bot', exact: true }).click()
+    const deletion = page.getByRole('alertdialog', { name: 'Delete Bot?' })
+    await deletion.getByRole('button', { name: 'Delete Bot', exact: true }).click()
+    await expect(deletion.getByRole('alert')).toContainText('public listener configuration')
+    await deletion.getByRole('button', { name: 'Cancel' }).click()
     const discovery = await rpc(proxy, token, 'initialize', {
       protocolVersion: '2025-06-18',
       capabilities: {},
@@ -397,9 +406,7 @@ test('public MCP checks current Bot credentials and grants while private clients
     const botUrl = page.url()
     const botId = botIdFromUrl(botUrl)
     const lasting = await issueBotToken(page, 'Public connector', 'Never')
-    await page.getByRole('button', { name: 'Hide token' }).click()
     const expiring = await issueBotToken(page, 'Temporary connector', '7 days')
-    await page.getByRole('button', { name: 'Hide token' }).click()
     const revocable = await issueBotToken(page, 'Revocable connector', 'Never')
     const accessUrl = `${installation.url}${shared}/connections/${connectionId}/access`
     await page.goto(accessUrl)
@@ -499,10 +506,9 @@ test('public MCP checks current Bot credentials and grants while private clients
     ])
 
     await page.goto(botUrl)
-    const tokenRow = page.getByRole('listitem').filter({ hasText: 'Revocable connector' })
-    await tokenRow.getByRole('button', { name: 'Revoke token' }).click()
+    await openBotTokenAction(page, 'Revocable connector', 'Revoke token')
     await page.getByRole('button', { name: 'Confirm revocation' }).click()
-    await expect(tokenRow).toContainText('Revoked')
+    await expect(botTokenRow(page, 'Revocable connector')).toContainText('Revoked')
     const revoked = await rpc(proxy, revocable, 'tools/list')
     expect(revoked.status).toBe(401)
     await installation.advanceClock(7 * 86_400_000)

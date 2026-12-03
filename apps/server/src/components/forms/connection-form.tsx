@@ -4,10 +4,11 @@ import { ClientOnly } from '@tanstack/react-router'
 import { inputValidators } from '../../server-fns'
 import { Checkbox } from '../ui/checkbox'
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '../ui/field'
-import { RadioGroup, RadioGroupItem } from '../ui/radio-group'
+import { RadioGroup } from '../ui/radio-group'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select'
 import { AdvancedSettings } from './advanced-settings'
 import { OwnerInput } from './owner-input'
+import { RadioChoiceCard } from './radio-choice-card'
 import { TeamCredentialResource } from './team-credential-resource'
 
 type FormInput = typeof inputValidators.connections.form._input
@@ -287,16 +288,12 @@ export function ConnectionForm({
                           .filter(([value]) => value !== 'oauth' || allowProviderOAuth)
                           .map(([value, label]) => {
                             return (
-                              <Field
+                              <RadioChoiceCard
                                 key={value}
-                                orientation="horizontal"
-                                className="rounded-md border p-3"
-                              >
-                                <RadioGroupItem id={`${id}-credential-${value}`} value={value} />
-                                <FieldLabel htmlFor={`${id}-credential-${value}`}>
-                                  {label}
-                                </FieldLabel>
-                              </Field>
+                                id={`${id}-credential-${value}`}
+                                value={value}
+                                label={label}
+                              />
                             )
                           })}
                       </RadioGroup>

@@ -1,47 +1,43 @@
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useIsMutating, useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
 import { type ConnectionWorkspace, workspaceAccessDenied } from '../../lib/connection-workspace'
 import { RequestResultError } from '../../lib/request-result'
-import { mutationOptions } from '../../mutations'
-import { alerts } from '../../overlays'
-import { type QueryOutput, queryOptions } from '../../queries'
+import { alerts, modals } from '../../overlays'
+import { queryOptions } from '../../queries'
+import { DashboardTable } from '../dashboard/dashboard-table'
 import { PageHeading } from '../dashboard/page-heading'
-import { LoadingRows, QueryError } from '../dashboard/query-state'
-import { BotTokenForm } from '../forms/bot-token-form'
+import { EmptyState, LoadingRows, QueryError } from '../dashboard/query-state'
+import { Icon } from '../icon'
 import { PageMain } from '../page'
+import { Badge } from '../ui/badge'
 import { Button } from '../ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '../ui/card'
-import { Input } from '../ui/input'
-import { useBotTokenDelivery } from './bot-token-delivery'
+import { TableBody, TableCell, TableHead, TableRow } from '../ui/table'
+import { BotTokensTable } from './bot-tokens-table'
 
-type BotToken = QueryOutput['bots']['inspect']['tokens'][number]
-
-export function BotDetails({ botId, scope }: { botId: string; scope: ConnectionWorkspace }) {
-  const botQuery = useQuery(queryOptions.bots.inspect(botId, scope))
-  const [formVersion, setFormVersion] = useState(0)
-  const [rotation, setRotation] = useState<BotToken>()
-  const { beginDelivery, revealed, awaitingReveal, showPending, abandon, dismiss } =
-    useBotTokenDelivery(botQuery.refetch)
-  const issueMutation = useMutation(mutationOptions.bots.issue(scope, beginDelivery))
-  const rotateMutation = useMutation(mutationOptions.bots.rotate(scope, beginDelivery))
-  const mutationError = issueMutation.error ?? rotateMutation.error
-  const unavailable = [botQuery.error, mutationError].some((error) => {
-    return (
-      workspaceAccessDenied(error) ||
-      (error instanceof RequestResultError && error.code === 'BOT_UNAVAILABLE')
-    )
-  })
-  const revoked =
-    revealed &&
-    botQuery.data?.tokens.some((token) => token.id === revealed.tokenId && token.revokedAt !== null)
+export function BotDetails({
+  botId,
+  scope,
+  workspaceName,
+}: {
+  botId: string
+  scope: ConnectionWorkspace
+  workspaceName: string
+}) {
+  const options = queryOptions.bots.inspect(botId, scope)
+  const botQuery = useQuery(options)
+  const delivering = useIsMutating({ mutationKey: options.queryKey, exact: true }) > 0
+  const unavailable =
+    workspaceAccessDenied(botQuery.error) ||
+    (botQuery.error instanceof RequestResultError && botQuery.error.code === 'BOT_UNAVAILABLE')
   useEffect(() => {
     if (unavailable) {
-      abandon()
-    } else if (revoked) {
-      dismiss()
+      modals.popModal('revealBotToken')
+      modals.popModal('manageBotToken')
+      modals.popModal('editBot')
+      alerts.popModal('deleteBot')
     }
-  }, [unavailable, revoked, abandon, dismiss])
+  }, [unavailable])
 
   if (botQuery.isPending) {
     return <LoadingRows label="Loading Bot…" />
@@ -51,201 +47,111 @@ export function BotDetails({ botId, scope }: { botId: string; scope: ConnectionW
     return (
       <QueryError
         title="Bot unavailable"
-        message={botQuery.error?.message ?? mutationError?.message ?? 'Could not load the Bot.'}
+        message={botQuery.error?.message ?? 'Could not load the Bot.'}
       />
     )
   }
 
-  const bot = botQuery.data
+  const { id, name, resource, tokens } = botQuery.data
 
   return (
     <PageMain>
-      <Link
-        to="/clients"
-        search={{ tab: 'bots', workspace: scope.workspaceId }}
-        className="text-sm text-muted-foreground hover:underline"
-      >
-        Bots
-      </Link>
-      <PageHeading title={bot.name} />
-      {botQuery.error && <p role="alert">{botQuery.error.message}</p>}
-      <p className="text-sm text-muted-foreground">
-        Use <code className="break-all">{bot.resource}</code> as the MCP URL and send{' '}
-        <code>Authorization: Bearer &lt;token&gt;</code>.
-      </p>
-      <p className="text-sm text-muted-foreground">
-        Grant tools from the Access page of a{' '}
-        <Link to="/connections" search={{ workspace: scope.workspaceId }} className="underline">
-          Connection in this Workspace
+      <div className="space-y-2">
+        <Link
+          to="/clients"
+          search={{ tab: 'bots', workspace: scope.workspaceId }}
+          className="text-sm text-muted-foreground hover:underline"
+        >
+          Bots
         </Link>
-        .
-      </p>
-      <Card>
-        <CardHeader>
-          <CardTitle>Tokens</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {awaitingReveal && (
-            <div className="flex flex-wrap gap-2">
-              <Button type="button" variant="outline" onClick={() => void showPending()}>
-                Show new token
+        <PageHeading
+          title={name}
+          actions={
+            <>
+              <Button
+                variant="outline"
+                onClick={() => modals.pushModal('editBot', { scope, bot: { id, name } })}
+              >
+                <Icon name="pencil" data-icon="inline-start" />
+                Edit Bot
               </Button>
-              <Button type="button" variant="ghost" onClick={abandon}>
-                Discard reveal
+              <Button
+                variant="outline"
+                onClick={() =>
+                  alerts.pushModal('deleteBot', { scope, bot: { id, name }, fromDetails: true })
+                }
+              >
+                <Icon name="trash" data-icon="inline-start" />
+                Delete Bot
               </Button>
-            </div>
-          )}
-          {revealed && !revoked && (
-            <section aria-label="New Bot token" className="space-y-3 rounded-md border p-3">
-              <p role="status">Save this token now. It is shown only once.</p>
-              <Input
-                aria-label="Bot token"
-                readOnly
-                autoComplete="off"
-                spellCheck={false}
-                value={revealed.secret}
-              />
-              <Button type="button" variant="outline" onClick={dismiss}>
-                Hide token
-              </Button>
-            </section>
-          )}
-          {bot.tokens.length ? (
-            <ul className="divide-y rounded-md border">
-              {bot.tokens.map((token) => {
-                return (
-                  <li
-                    key={token.id}
-                    className="flex flex-wrap items-center justify-between gap-2 p-3 text-sm"
-                  >
-                    <span className="font-medium">{token.name}</span>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <TokenExpiry token={token} />
-                      {token.revokedAt === null && (
-                        <>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            disabled={
-                              issueMutation.isPending || rotation !== undefined || awaitingReveal
-                            }
-                            onClick={() => {
-                              rotateMutation.reset()
-                              setRotation(token)
-                            }}
-                          >
-                            Rotate token
-                          </Button>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            disabled={issueMutation.isPending || rotation !== undefined}
-                            onClick={() => {
-                              alerts.pushModal('revokeBotToken', {
-                                scope,
-                                botId,
-                                token,
-                              })
-                            }}
-                          >
-                            Revoke token
-                          </Button>
-                        </>
-                      )}
-                    </div>
-                  </li>
-                )
-              })}
-            </ul>
-          ) : (
-            <p className="text-sm text-muted-foreground">No tokens yet.</p>
-          )}
-          {rotation && (
-            <section
-              aria-labelledby="rotate-bot-token-heading"
-              className="space-y-4 rounded-md border p-4"
-            >
-              <h2 id="rotate-bot-token-heading" className="font-medium">
-                Rotate {rotation.name}
-              </h2>
-              <p className="text-sm text-muted-foreground">
-                The selected token stops working when its replacement is issued.
-              </p>
-              <BotTokenForm
-                id="rotate-bot-token"
-                existingName={rotation.name}
-                pending={rotateMutation.isPending}
-                error={rotateMutation.error?.message}
-                onSubmit={({ lifetime }) => {
-                  rotateMutation.mutate(
-                    { botId, tokenId: rotation.id, lifetime },
-                    {
-                      onSuccess: () => setRotation(undefined),
-                    },
-                  )
-                }}
-              />
-              <div className="flex gap-2">
-                <Button type="submit" form="rotate-bot-token" disabled={rotateMutation.isPending}>
-                  {rotateMutation.isPending ? 'Rotating…' : 'Rotate token'}
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={rotateMutation.isPending}
-                  onClick={() => setRotation(undefined)}
-                >
-                  Cancel
-                </Button>
-              </div>
-            </section>
-          )}
-          <div hidden={rotation !== undefined} className="space-y-4">
-            <BotTokenForm
-              key={formVersion}
-              id="new-bot-token"
-              pending={issueMutation.isPending || awaitingReveal}
-              error={issueMutation.error?.message}
-              onSubmit={(input) => {
-                issueMutation.mutate(
-                  { ...input, botId },
-                  {
-                    onSuccess: () => setFormVersion((version) => version + 1),
-                  },
-                )
-              }}
-            />
-            <Button
-              type="submit"
-              form="new-bot-token"
-              disabled={issueMutation.isPending || awaitingReveal}
-            >
-              {issueMutation.isPending ? 'Creating…' : 'Create token'}
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
+            </>
+          }
+        />
+      </div>
+      {botQuery.error && (
+        <QueryError
+          title="Bot details could not be refreshed"
+          message={botQuery.error.message}
+          onRetry={() => void botQuery.refetch()}
+        />
+      )}
+      <DashboardTable aria-label="Bot details">
+        <TableBody>
+          <TableRow>
+            <TableHead scope="row" className="w-1/4">
+              Workspace
+            </TableHead>
+            <TableCell>
+              <Badge variant="secondary">{workspaceName}</Badge>
+            </TableCell>
+          </TableRow>
+          <TableRow>
+            <TableHead scope="row">MCP URL</TableHead>
+            <TableCell className="whitespace-normal">
+              <code className="select-all break-all">{resource}</code>
+            </TableCell>
+          </TableRow>
+          <TableRow>
+            <TableHead scope="row">Authorization header</TableHead>
+            <TableCell className="whitespace-normal">
+              <code>Authorization: Bearer &lt;token&gt;</code>
+            </TableCell>
+          </TableRow>
+          <TableRow>
+            <TableHead scope="row">Tool access</TableHead>
+            <TableCell className="whitespace-normal">
+              Grant tools from the Access page of a{' '}
+              <Link
+                to="/connections"
+                search={{ workspace: scope.workspaceId }}
+                className="underline underline-offset-4"
+              >
+                Connection in this Workspace
+              </Link>
+              .
+            </TableCell>
+          </TableRow>
+        </TableBody>
+      </DashboardTable>
+      <section aria-labelledby="bot-tokens-heading" className="min-w-0 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 id="bot-tokens-heading" className="text-base font-semibold">
+            Tokens
+          </h2>
+          <Button
+            disabled={delivering}
+            onClick={() => modals.pushModal('manageBotToken', { scope, botId })}
+          >
+            <Icon name="plus" data-icon="inline-start" />
+            Create token
+          </Button>
+        </div>
+        {tokens.length > 0 ? (
+          <BotTokensTable tokens={tokens} scope={scope} botId={botId} delivering={delivering} />
+        ) : (
+          <EmptyState title="No tokens yet." icon="key" />
+        )}
+      </section>
     </PageMain>
-  )
-}
-
-function TokenExpiry({ token }: { token: BotToken }) {
-  if (token.revokedAt !== null) {
-    return <span className="text-muted-foreground">Revoked</span>
-  }
-
-  if (token.expiresAt === null) {
-    return <span className="text-muted-foreground">Never expires</span>
-  }
-
-  const expiry = new Date(token.expiresAt).toISOString()
-
-  return (
-    <span className="text-muted-foreground">
-      Expires{' '}
-      <time dateTime={expiry} title={expiry}>
-        {expiry.slice(0, 10)} UTC
-      </time>
-    </span>
   )
 }

@@ -1,5 +1,6 @@
 import { Icon, type IconName } from '../icon'
 import { ThemeSwitcher } from '../theme-switcher'
+import { Badge } from '../ui/badge'
 import type { DashboardSearch } from './dashboard-data'
 import { DraftLink } from './dashboard-elements'
 
@@ -75,9 +76,10 @@ export function DashboardSidebar({
         </div>
         <div className="mt-4 border-t pt-3">
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
-            <span className="prototype-live-dot" />
             <span className="font-mono">127.0.0.1:3000</span>
-            <span className="ml-auto text-[11px]">running</span>
+            <Badge variant="success" className="ml-auto">
+              running
+            </Badge>
           </div>
           <div className="mt-3 flex items-center gap-2.5 text-xs text-muted-foreground">
             <span className="flex size-6 items-center justify-center rounded-full bg-muted text-foreground">

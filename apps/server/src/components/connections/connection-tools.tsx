@@ -1,9 +1,9 @@
 import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
 import type { QueryOutput } from '../../queries'
-import { StatusBadge } from '../dashboard/status-badge'
 import { Icon } from '../icon'
 import { effectLabels } from '../tool-policies/tool-policy-view'
+import { Badge } from '../ui/badge'
 import { buttonVariants } from '../ui/button'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '../ui/input-group'
 import { credentialInventory, toolTitle } from './credential-inventory'
@@ -101,12 +101,11 @@ export function ConnectionTools({ connection }: { connection: Connection }) {
                         )}
                       </div>
                       <div className="flex flex-wrap items-center gap-3">
-                        <StatusBadge
-                          tone={tool.classification.value === 'unknown' ? 'warning' : 'info'}
-                          dot={false}
+                        <Badge
+                          variant={tool.classification.value === 'unknown' ? 'warning' : 'info'}
                         >
                           {effectLabels[tool.classification.value]}
-                        </StatusBadge>
+                        </Badge>
                         <Link
                           to="/connections/$connectionId/tools/$toolId"
                           params={{
@@ -121,9 +120,12 @@ export function ConnectionTools({ connection }: { connection: Connection }) {
                         </Link>
                       </div>
                       {tool.available && (
-                        <span className="rounded-md bg-primary/8 px-2 py-1 text-xs text-primary">
+                        <Badge
+                          variant="muted"
+                          className="h-auto max-w-full whitespace-normal wrap-anywhere"
+                        >
                           Uses {group.label}
-                        </span>
+                        </Badge>
                       )}
                       {connection.adapter === 'openapi' && (
                         <Link

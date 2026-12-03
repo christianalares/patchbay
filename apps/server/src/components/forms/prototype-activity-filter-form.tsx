@@ -8,6 +8,7 @@ import {
   filterDefaults,
   groups,
 } from '../prototype/dashboard-data'
+import { Badge } from '../ui/badge'
 import { Button } from '../ui/button'
 import { Input } from '../ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select'
@@ -175,10 +176,9 @@ export function PrototypeActivityFilterForm({
           ) : null
         }}
       </form.Subscribe>
-      <span className="ml-auto inline-flex items-center gap-2 whitespace-nowrap text-xs text-muted-foreground">
-        <span className="prototype-live-dot" />
+      <Badge variant="success" className="ml-auto">
         Live preview
-      </span>
+      </Badge>
     </form>
   )
 }

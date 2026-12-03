@@ -23,6 +23,18 @@ export function hasPostgresBots(appliedMigrations: number) {
   return appliedMigrations >= 8
 }
 
+export function hasPostgresClientDismissal(appliedMigrations: number) {
+  return appliedMigrations >= 9
+}
+
+export function hasPostgresBotTokenSuffix(appliedMigrations: number) {
+  return appliedMigrations >= 10
+}
+
+export function hasPostgresRevealableBotTokens(appliedMigrations: number) {
+  return appliedMigrations >= 11
+}
+
 export function postgresMigrations() {
   return readMigrationFiles({ migrationsFolder })
 }

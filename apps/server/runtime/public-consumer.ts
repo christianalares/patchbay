@@ -68,7 +68,9 @@ export async function createPublicConsumer(
       isConsumerIssuerMetadata(path) ||
       /^\/oauth\/(?:authorize|token|register|revoke|jwks|session\/end\/confirm)$/.test(path) ||
       /^\/oauth\/authorize\/[A-Za-z0-9_-]+$/.test(path) ||
-      /^\/oauth\/interaction\/[A-Za-z0-9_-]+(?:\/(?:enroll|approve|cancel|forget))?$/.test(path) ||
+      /^\/oauth\/interaction\/[A-Za-z0-9_-]+(?:\/(?:enroll|approve|cancel|forget|logo))?$/.test(
+        path,
+      ) ||
       path === '/assets/consumer.js' ||
       path === '/assets/consumer.css'
     )

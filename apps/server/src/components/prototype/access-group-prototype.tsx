@@ -1,5 +1,6 @@
 import { Icon } from '../icon'
 import { ProviderLogo } from '../provider-logo'
+import { Badge } from '../ui/badge'
 import { Button } from '../ui/button'
 import { Card, CardContent } from '../ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/table'
@@ -22,7 +23,6 @@ import {
   MetricCard,
   PageHeading,
   SectionHeading,
-  StatusBadge,
   ToolMeter,
 } from './dashboard-elements'
 
@@ -66,9 +66,9 @@ export function ClientsTable({
                   <ClientLabel client={client} />
                 </TableCell>
                 <TableCell>
-                  <StatusBadge tone={isRevoked ? 'muted' : 'success'}>
+                  <Badge variant={isRevoked ? 'muted' : 'success'}>
                     {isRevoked ? 'Revoked' : 'Active'}
-                  </StatusBadge>
+                  </Badge>
                 </TableCell>
                 {allGroups && (
                   <TableCell>
@@ -91,9 +91,7 @@ export function ClientsTable({
                 <TableCell className="text-right font-mono">{client.calls || '–'}</TableCell>
                 <TableCell className="text-right">
                   {showDenied ? (
-                    <StatusBadge tone="danger" dot={false}>
-                      1 · gmail.search_threads
-                    </StatusBadge>
+                    <Badge variant="destructive">1 · gmail.search_threads</Badge>
                   ) : isRevoked ? (
                     <span className="text-[11px] text-muted-foreground">
                       {client.revoked ? 'Revoked Oct 2' : 'Revoked just now'}
@@ -178,7 +176,7 @@ export function ConnectionsTable({
                 </TableCell>
                 <TableCell>
                   {allConnections ? (
-                    <StatusBadge>Connected</StatusBadge>
+                    <Badge variant="success">Connected</Badge>
                   ) : (
                     <AccessBadge mode={policy.mode} />
                   )}
@@ -202,9 +200,7 @@ export function ConnectionsTable({
                   ) : policy.blocked.length ? (
                     <span className="inline-flex flex-wrap items-center gap-2">
                       <span className="font-mono">{policy.blocked.join(', ')}</span>
-                      <StatusBadge tone="danger" dot={false}>
-                        blocked
-                      </StatusBadge>
+                      <Badge variant="destructive">blocked</Badge>
                     </span>
                   ) : (
                     '–'
@@ -263,12 +259,10 @@ function GroupOverview({
           </MetricCard>
           <MetricCard label="Calls · 24h">
             <strong className="prototype-metric-value">{group.calls}</strong>
-            <StatusBadge tone="danger" dot={false}>
-              {group.denied} denied
-            </StatusBadge>
-            <StatusBadge tone="warning" dot={false}>
+            <Badge variant="destructive">{group.denied} denied</Badge>
+            <Badge variant="warning">
               {group.errors} {group.errors === 1 ? 'error' : 'errors'}
-            </StatusBadge>
+            </Badge>
           </MetricCard>
         </div>
       )}
@@ -320,15 +314,14 @@ function GroupOverview({
                       <div className="flex flex-wrap items-center gap-2">
                         {apps.map((connection) => {
                           return (
-                            <StatusBadge
+                            <Badge
                               key={connection.id}
-                              tone={other.id === 'bookkeeping' ? 'warning' : 'info'}
-                              dot={false}
+                              variant={other.id === 'bookkeeping' ? 'warning' : 'info'}
                             >
                               {connection.name}
                               {other.id === 'bookkeeping' &&
                                 ` · ${policies[other.id][connection.id].allowed.length} selected tools`}
-                            </StatusBadge>
+                            </Badge>
                           )
                         })}
                         <span className="ml-auto text-[11px] text-muted-foreground">
@@ -424,7 +417,7 @@ export function AccessGroupPrototype({
             return (
               <TabsTrigger key={item.id} value={item.id}>
                 {item.name}
-                <span className="prototype-tab-count">{count}</span>
+                <Badge variant="muted">{count}</Badge>
               </TabsTrigger>
             )
           })}

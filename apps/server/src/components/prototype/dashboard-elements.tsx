@@ -28,37 +28,20 @@ export function DraftLink({
   )
 }
 
-export function StatusBadge({
-  children,
-  tone = 'success',
-  dot = true,
-}: {
-  children: ReactNode
-  tone?: 'success' | 'danger' | 'warning' | 'info' | 'muted'
-  dot?: boolean
-}) {
-  return (
-    <Badge variant="outline" className="prototype-status" data-tone={tone}>
-      {dot && <span className="size-1.5 shrink-0 rounded-full bg-current" />}
-      {children}
-    </Badge>
-  )
-}
-
 export function OutcomeBadge({ outcome }: { outcome: Outcome }) {
   return (
-    <StatusBadge
-      tone={outcome === 'Success' ? 'success' : outcome === 'Denied' ? 'danger' : 'warning'}
+    <Badge
+      variant={outcome === 'Success' ? 'success' : outcome === 'Denied' ? 'destructive' : 'warning'}
     >
       {outcome}
-    </StatusBadge>
+    </Badge>
   )
 }
 
 export function AccessBadge({ mode }: { mode: AccessMode }) {
   return (
-    <StatusBadge
-      tone={
+    <Badge
+      variant={
         mode === 'All tools'
           ? 'success'
           : mode === 'Read-only'
@@ -67,10 +50,9 @@ export function AccessBadge({ mode }: { mode: AccessMode }) {
               ? 'warning'
               : 'muted'
       }
-      dot={mode !== 'No access'}
     >
       {mode}
-    </StatusBadge>
+    </Badge>
   )
 }
 
@@ -183,7 +165,7 @@ export function PageHeading({
         <div>
           <div className="flex items-center gap-3">
             <h1 className="text-[22px] leading-tight font-semibold tracking-tight">{title}</h1>
-            {active && <StatusBadge>Active</StatusBadge>}
+            {active && <Badge variant="success">Active</Badge>}
           </div>
           <p className="mt-2 text-[13px] text-muted-foreground">{description}</p>
         </div>

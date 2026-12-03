@@ -1,7 +1,7 @@
 import { createContext, type ReactNode, useContext, useEffect, useState } from 'react'
+import { themeStorageKey } from '../../runtime/theme-script'
 
 type Theme = 'light' | 'dark' | 'system'
-const storageKey = 'patchbay-theme'
 
 function isTheme(value: unknown): value is Theme {
   return value === 'light' || value === 'dark' || value === 'system'
@@ -9,7 +9,7 @@ function isTheme(value: unknown): value is Theme {
 
 function readTheme(): Theme {
   try {
-    const value = localStorage.getItem(storageKey)
+    const value = localStorage.getItem(themeStorageKey)
 
     return isTheme(value) ? value : 'system'
   } catch {
@@ -24,18 +24,6 @@ function applyTheme(theme: Theme, systemDark: boolean) {
     theme === 'dark' || (theme === 'system' && systemDark),
   )
 }
-
-// Runs before the first paint. Keep the storage key and validation in sync above.
-export const themeScript = `(() => {
-  let theme = "system";
-  try {
-    const saved = localStorage.getItem("${storageKey}");
-    if (saved === "light" || saved === "dark") {
-      theme = saved;
-    }
-  } catch {}
-  document.documentElement.classList.toggle("dark", theme === "dark" || (theme === "system" && matchMedia("(prefers-color-scheme: dark)").matches));
-})();`
 
 const ThemeContext = createContext<{
   theme: Theme
@@ -57,7 +45,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     const media = window.matchMedia('(prefers-color-scheme: dark)')
     const update = () => applyTheme(theme, media.matches)
     const sync = (event: StorageEvent) => {
-      if (event.key === storageKey || event.key === null) {
+      if (event.key === themeStorageKey || event.key === null) {
         setTheme(readTheme())
       }
     }
@@ -76,7 +64,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     setTheme(value)
     applyTheme(value, window.matchMedia('(prefers-color-scheme: dark)').matches)
     try {
-      localStorage.setItem(storageKey, value)
+      localStorage.setItem(themeStorageKey, value)
     } catch {
       // Retain the in-memory preference when storage is unavailable.
     }

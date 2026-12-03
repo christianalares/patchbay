@@ -235,6 +235,7 @@ export const botToken = sqliteTable(
       .notNull()
       .references(() => bot.id, { onDelete: 'cascade' }),
     digest: text().notNull().unique(),
+    suffix: text().notNull(),
     authorityEpoch: text('authority_epoch').notNull(),
     name: text().notNull(),
     createdAt: integer('created_at').notNull(),

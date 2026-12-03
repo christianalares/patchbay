@@ -3,10 +3,11 @@ import { consumerEnrollmentInputSchema, raycastIosCallback } from '@patchbay/con
 import { OperationError, tryCatch } from '@patchbay/utils'
 import type Provider from 'oidc-provider'
 import { z } from 'zod'
-import { consumerInteractionDocument } from './consumer-interaction-view.js'
-import type { ConsumerService } from './consumer-profile.js'
-
-import { consumerContentSecurityPolicy } from './consumer-profile.js'
+import {
+  consumerInteractionContentSecurityPolicy,
+  consumerInteractionDocument,
+} from './consumer-interaction-view.js'
+import { type ConsumerService, consumerContentSecurityPolicy } from './consumer-profile.js'
 
 const entrySchema = z.object({
   groupId: z.string(),
@@ -41,7 +42,9 @@ export function consumerInteractions(
   const cookieName = `pb_consumer_proof${cookieSuffix}`
 
   return async (ctx, next) => {
-    const matched = /^\/interaction\/([^/]+)(?:\/(enroll|approve|cancel|forget))?$/.exec(ctx.path)
+    const matched = /^\/interaction\/([^/]+)(?:\/(enroll|approve|cancel|forget|logo))?$/.exec(
+      ctx.path,
+    )
 
     if (!matched) {
       await next()
@@ -55,6 +58,9 @@ export function consumerInteractions(
     const uid = matched[1] ?? ''
     const action = matched[2]
     const savedState = service.records.get('EnrollmentInteraction', uid)
+    if (action === 'logo' && !savedState) {
+      throw new OperationError('INVALID_ENROLLMENT', 'Start client authorization again.')
+    }
     if (ctx.method === 'POST' && action === 'enroll') {
       service.reserve(
         'enroll',
@@ -164,6 +170,7 @@ export function consumerInteractions(
       const client = await provider.Client.find(state.clientId)
       const redirect = new URL(state.redirect)
       ctx.type = 'html'
+      ctx.set('Content-Security-Policy', consumerInteractionContentSecurityPolicy)
       ctx.body = consumerInteractionDocument({
         uid,
         nonce: state.nonce,
@@ -213,6 +220,12 @@ export function consumerInteractions(
           message: 'Refresh this authorization page and try again.',
         },
       }
+
+      return
+    }
+
+    if (action === 'logo') {
+      ctx.state.logoRegistration = service.records.get('Client', state.clientId) ?? null
 
       return
     }

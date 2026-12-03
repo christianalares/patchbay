@@ -9,6 +9,7 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 import { tryCatch } from '@patchbay/utils'
 import type { Browser, Page } from '@playwright/test'
 import { createBot, issueBotToken } from './bot-installation.js'
+import { openClientAction } from './client-controls.js'
 import { controlledClient } from './consumer-client.js'
 import { githubFixture, operator } from './github-fixture.js'
 import {
@@ -564,9 +565,9 @@ async function verifySplitHttpsDevelopment({
         await page.getByRole('link', { name: 'Clients', exact: true }).click()
         const row = page.getByRole('row').filter({ hasText: 'Development client' })
         await expect(page.getByText(resource, { exact: true })).toBeVisible()
-        await row.getByRole('button', { name: 'Revoke authorization' }).click()
+        await openClientAction(page, 'Development client', 'Revoke')
         await page.getByRole('button', { name: 'Confirm revocation' }).click()
-        await expect(row.getByText('Inactive', { exact: true })).toBeVisible()
+        await expect(row.getByText('Revoked', { exact: true })).toBeVisible()
         const revoked = await mcpProxy.request('/mcp', { headers: bearer })
         expect(revoked.status).toBe(401)
         await expect(mcp.listTools()).rejects.toThrow()

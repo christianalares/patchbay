@@ -289,8 +289,10 @@ export async function connectHumanClient(page: Page, resource: string) {
 
 export async function createBot(page: Page, name: string) {
   await page.getByRole('link', { name: 'Bots', exact: true }).click()
-  await page.getByLabel('Bot name').fill(name)
-  await page.getByRole('button', { name: 'Create Bot' }).click()
+  await page.getByRole('button', { name: 'Create Bot', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Create Bot' })
+  await dialog.getByLabel('Bot name').fill(name)
+  await dialog.getByRole('button', { name: 'Create Bot', exact: true }).click()
   await expect(page.getByRole('heading', { name })).toBeVisible()
 }
 
@@ -308,18 +310,59 @@ export async function issueBotToken(
       request.postData()?.includes(name) === true
     )
   })
-  await page.getByLabel('Token name').fill(name)
+  const dialog = await openBotTokenCreation(page)
+  await dialog.getByLabel('Token name').fill(name)
   if (lifetime) {
-    await page.getByRole('radio', { name: lifetime, exact: true }).check()
+    const option = dialog.getByRole('radio', { name: lifetime, exact: true })
+    if (lifetime === 'Never') {
+      await expect(option).toHaveAccessibleDescription(/until it is revoked/)
+    }
+    await option.check()
   } else {
-    await expect(page.getByRole('radio', { name: '30 days' })).toBeChecked()
+    await expect(dialog.getByRole('radio', { name: '30 days' })).toBeChecked()
   }
-  await page.getByRole('button', { name: 'Create token' }).click()
+  await dialog.getByRole('button', { name: 'Create token', exact: true }).click()
   expect((await delivery).headers()['cache-control']).toContain('no-store')
-  const secret = page.getByRole('textbox', { name: 'Bot token', exact: true })
-  await expect(secret).toHaveValue(/^pb_bot_[A-Za-z0-9_-]{43}$/)
+  await expect(dialog).toHaveCount(0)
 
-  return secret.inputValue()
+  return revealBotToken(page)
+}
+
+export async function revealBotToken(page: Page) {
+  const dialog = page.getByRole('dialog', { name: 'Bot token', exact: true })
+  const secret = dialog.getByRole('textbox', { name: 'Bot token', exact: true })
+  await expect(secret).toHaveValue(/^pb_bot_[A-Za-z0-9_-]{43}$/)
+  const token = await secret.inputValue()
+  await dialog.getByRole('button', { name: 'Done', exact: true }).click()
+  await expect(dialog).toHaveCount(0)
+
+  return token
+}
+
+export async function openBotTokenCreation(page: Page) {
+  await page.getByRole('button', { name: 'Create token', exact: true }).click()
+
+  return page.getByRole('dialog', { name: 'Create token', exact: true })
+}
+
+export function botTokenRow(page: Page, name: string) {
+  return page
+    .getByRole('table', { name: 'Bot tokens' })
+    .getByRole('row')
+    .filter({
+      has: page.getByRole('cell', { name, exact: true }),
+    })
+}
+
+export async function openBotTokenAction(
+  page: Page,
+  name: string,
+  action: 'Rotate token' | 'Revoke token' | 'Delete token',
+) {
+  await botTokenRow(page, name)
+    .getByRole('button', { name: `Actions for ${name}` })
+    .click()
+  await page.getByRole('menuitem', { name: action, exact: true }).click()
 }
 
 export async function setBotGrant(page: Page, botName: string, mode: 'All tools' | 'Read-only') {

@@ -3,7 +3,9 @@ import {
   type oauthClientIdSchema,
   oauthClientReceiptSchema,
   type oauthClientRegistrationSchema,
+  type personalClientRenameSchema,
   type personalClientRevokeSchema,
+  type personalClientTargetSchema,
 } from '@patchbay/contracts'
 import { tryCatch } from '@patchbay/utils'
 import { mutationOptions } from '@tanstack/react-query'
@@ -82,10 +84,46 @@ export function revokePersonalAuthorization(personalId: string) {
   })
 }
 
+export function deletePersonalAuthorization() {
+  return mutationOptions({
+    mutationFn: async (input: typeof personalClientTargetSchema._input) => {
+      const result = await serverFns.consumer.deletePersonalAuthorization({
+        data: input,
+        headers: { 'X-Patchbay-Request': '1' },
+      })
+
+      return unwrapRequestResult(result)
+    },
+    onSuccess: (_data, { personalId }, _result, context) => {
+      return context.client.invalidateQueries(
+        queryOptions.consumer.personalAuthorizations(personalId),
+      )
+    },
+  })
+}
+
 export function setClientWorkspaceAccess() {
   return mutationOptions({
     mutationFn: async (input: typeof clientWorkspaceAccessSchema._input) => {
       const result = await serverFns.consumer.setClientWorkspaceAccess({
+        data: input,
+        headers: { 'X-Patchbay-Request': '1' },
+      })
+
+      return unwrapRequestResult(result)
+    },
+    onSuccess: (_data, { personalId }, _result, context) => {
+      return context.client.invalidateQueries(
+        queryOptions.consumer.personalAuthorizations(personalId),
+      )
+    },
+  })
+}
+
+export function renamePersonalAuthorization() {
+  return mutationOptions({
+    mutationFn: async (input: typeof personalClientRenameSchema._input) => {
+      const result = await serverFns.consumer.renamePersonalAuthorization({
         data: input,
         headers: { 'X-Patchbay-Request': '1' },
       })

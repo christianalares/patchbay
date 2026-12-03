@@ -12,6 +12,8 @@ import { scopedShortcutName } from './connection-shortcut-name.js'
 import { definitionSchema } from './consumer-tools.js'
 import {
   hasPostgresBots,
+  hasPostgresBotTokenSuffix,
+  hasPostgresClientDismissal,
   hasPostgresOpenapiSchema,
   hasPostgresProviderOAuth,
   hasPostgresRecoverySchema,
@@ -248,7 +250,10 @@ export function parsePostgresSnapshot(bytes: Buffer, applied: number): PostgresS
 
         return postgresSnapshotRecords[name].parse(
           value,
-          name === 'collaborative_invitation' && !hasSnapshotTable('account_invitation', applied),
+          (name === 'collaborative_invitation' &&
+            !hasSnapshotTable('account_invitation', applied)) ||
+            (name === 'user_client_authorization' && !hasPostgresClientDismissal(applied)) ||
+            (name === 'bot_token' && !hasPostgresBotTokenSuffix(applied)),
         )
       }),
     ] as const
@@ -512,6 +517,7 @@ export async function validatePostgresSnapshot(
     if (
       !bots.has(row.botId) ||
       row.name !== raw.name ||
+      (row.suffix === null && hasPostgresBotTokenSuffix(migrationCount)) ||
       (row.expiresAt !== null && row.expiresAt <= row.createdAt)
     ) {
       throw restoreFailure()

@@ -1,5 +1,6 @@
 import {
   botCreateSchema,
+  botTokenSuffixSchema,
   restoredGrantSelectionsSchema,
   restoreReportSchema,
   workspaceCreateSchema,
@@ -446,6 +447,7 @@ export function validateRestoreCollaborative(database: Database.Database) {
     z.uuid().parse(token.id)
     epoch.parse(token.digest)
     epoch.parse(token.authorityEpoch)
+    botTokenSuffixSchema.parse(token.suffix)
 
     if (
       !token.name.trim() ||

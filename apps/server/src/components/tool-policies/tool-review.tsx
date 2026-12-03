@@ -5,9 +5,9 @@ import { connectionAccessDenied } from '../../lib/connection-workspace'
 import { mutationOptions } from '../../mutations'
 import { queryOptions } from '../../queries'
 import { useConnectionWorkspace } from '../connections/connection-workspace'
-import { StatusBadge } from '../dashboard/status-badge'
 import { ToolClassificationForm } from '../forms/tool-classification-form'
 import { PageContent, PageDescription, PageHeader, PageTitle } from '../page'
+import { Badge } from '../ui/badge'
 import { Button } from '../ui/button'
 import { effectLabels } from './tool-policy-view'
 
@@ -99,9 +99,9 @@ export function ToolReview({
         <section aria-label={tool.name} className="space-y-5 rounded-xl border bg-card p-5">
           <div className="flex flex-wrap items-center gap-3">
             <h2 className="break-all font-mono text-sm font-medium">{tool.name}</h2>
-            <StatusBadge tone={tool.classification.value === 'unknown' ? 'warning' : 'info'}>
+            <Badge variant={tool.classification.value === 'unknown' ? 'warning' : 'info'}>
               {effectLabels[tool.classification.value]}
-            </StatusBadge>
+            </Badge>
           </div>
           {!tool.available && (
             <p className="text-sm text-destructive">{tool.reason ?? 'Definition unavailable.'}</p>

@@ -2,6 +2,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Page } from '@playwright/test'
+import { openClientEditor } from './client-controls.js'
 import { shortcutClient } from './connection-shortcut-client.js'
 import { filesystemShortcutClient } from './connection-shortcut-files.js'
 import { rpc } from './connection-shortcut-fixture.js'
@@ -166,12 +167,8 @@ test('Workspace exclusion reconciles one authorization without erasing an unavai
     await page.getByRole('link', { name: 'Clients', exact: true }).click()
 
     async function changeWorkspace(label: string, workspace: string, enabled: boolean) {
-      const row = page.getByRole('row').filter({ hasText: label })
-      const access = row.getByRole('button', { name: 'Workspace access' })
-      if ((await access.getAttribute('aria-expanded')) !== 'true') {
-        await access.click()
-      }
-      const toggle = row.getByRole('checkbox', {
+      const editor = await openClientEditor(page, label)
+      const toggle = editor.getByRole('checkbox', {
         name: `${workspace} (Shared)`,
         exact: true,
       })
@@ -179,6 +176,7 @@ test('Workspace exclusion reconciles one authorization without erasing an unavai
       await toggle.click()
       await expect(toggle).toBeChecked({ checked: enabled })
       await expect(toggle).toBeEnabled()
+      await editor.getByRole('button', { name: 'Close', exact: true }).click()
     }
 
     await changeWorkspace('Shortcut Laptop', 'Archive', false)

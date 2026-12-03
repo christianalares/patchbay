@@ -17,6 +17,7 @@ import { openPostgresDatabase } from './postgres-database.js'
 import {
   applyPostgresMigrations,
   createPostgresJournal,
+  hasPostgresRevealableBotTokens,
   postgresMigrations,
 } from './postgres-migrations.js'
 import { archivedPostgresWorkspacePolicies } from './postgres-recovery-state.js'
@@ -91,6 +92,7 @@ async function importRows(
 async function importPostgresSnapshot(
   db: NodePgDatabase,
   snapshot: PostgresSnapshot,
+  migrationCount: number,
   epoch: string,
   origin: string,
   restoredAt: number,
@@ -132,7 +134,9 @@ async function importPostgresSnapshot(
         }
       }
     }
-    await importRows(db, name, records, signal)
+    if (name !== 'bot_token' || hasPostgresRevealableBotTokens(migrationCount)) {
+      await importRows(db, name, records, signal)
+    }
   }
 
   for (const name of retired) {
@@ -336,6 +340,7 @@ export async function commitPostgresRestore(input: {
       const resetCounts = await importPostgresSnapshot(
         db,
         snapshot,
+        count,
         epoch,
         origin,
         restoredAt,
