@@ -12,7 +12,7 @@ import {
   verifyPublicationIdentity,
   writePublication,
 } from './installation-publication.js'
-import { upstreamOAuthCallback } from './oauth-guidance.js'
+import { postgresUpstreamOAuthCallback } from './oauth-guidance.js'
 import { openPostgresDatabase } from './postgres-database.js'
 import {
   applyPostgresMigrations,
@@ -36,6 +36,7 @@ import {
   postgresSnapshotRecords,
   retiredPostgresRecords,
 } from './postgres-snapshot-records.js'
+import { postgresGrantBinding } from './postgres-upstream-credentials.js'
 import {
   type BackupManifest,
   restoreFailure,
@@ -44,6 +45,8 @@ import {
 } from './restore-format.js'
 import { allowsCollaborativeOrigin } from './server-configuration.js'
 import { incompatiblePostgresDestination } from './stopped-postgres.js'
+import { grantSchema } from './upstream-oauth-profile.js'
+import { upstreamOAuthSecretStore } from './upstream-oauth-secret.js'
 
 async function requireEmptyDatabase(db: NodePgDatabase) {
   const {
@@ -166,6 +169,7 @@ async function buildReport(
   origin: string,
   restoredAt: number,
   resetCounts: Record<string, number>,
+  oauthSecrets: ReturnType<typeof upstreamOAuthSecretStore>,
 ) {
   const personalWorkspaceIds = new Set(
     snapshot.workspace.filter(({ row }) => row.personalOwnerId !== null).map(({ row }) => row.id),
@@ -207,6 +211,12 @@ async function buildReport(
     connections: snapshot.connection.map(({ row: saved }) => {
       const provenance = saved.workspaceCredentialProvenance
       const binding = saved.oauthBinding
+      const oldCallback =
+        binding && saved.encryptedCredential
+          ? grantSchema.parse(
+              oauthSecrets.decrypt('grant', postgresGrantBinding(saved), saved.encryptedCredential),
+            ).prepared.callback
+          : null
       return {
         id: saved.id,
         name: saved.name,
@@ -218,16 +228,9 @@ async function buildReport(
         resource: binding?.resource || saved.endpoint,
         issuer: binding?.issuer ?? null,
         appId: binding?.appId ?? null,
-        oldCallback: binding
-          ? upstreamOAuthCallback(
-              manifest.canonicalOrigin,
-              binding.issuer,
-              binding.appId,
-              saved.workspaceId,
-            )
-          : null,
+        oldCallback,
         newCallback: binding
-          ? upstreamOAuthCallback(origin, binding.issuer, binding.appId, saved.workspaceId)
+          ? postgresUpstreamOAuthCallback(origin, binding.setup, saved.workspaceId)
           : null,
         oauthSetup: null,
         coupling:
@@ -346,7 +349,15 @@ export async function commitPostgresRestore(input: {
         restoredAt,
         signal,
       )
-      const next = await buildReport(db, manifest, snapshot, origin, restoredAt, resetCounts)
+      const next = await buildReport(
+        db,
+        manifest,
+        snapshot,
+        origin,
+        restoredAt,
+        resetCounts,
+        upstreamOAuthSecretStore(key, identity.installationId),
+      )
       const reportText = serializeRestoreReport(next)
       await db.insert(restoreState).values({ value: next })
       // A successful recovery can itself be backed up, including its new report and retired authority.

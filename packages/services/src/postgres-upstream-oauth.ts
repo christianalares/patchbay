@@ -22,7 +22,7 @@ import {
   type createConsumerCoordinator,
   dispatchUnderConsumerAuthority,
 } from './consumer-coordinator.js'
-import { upstreamOAuthCallback } from './oauth-guidance.js'
+import { postgresUpstreamOAuthCallback } from './oauth-guidance.js'
 import { type PostgresWorkspaceAuthority, requireWorkspaceAccess } from './postgres-auth.js'
 import {
   connectionInWorkspace,
@@ -105,21 +105,29 @@ export function createPostgresUpstreamOAuth(
     status: Attempt['status'],
   ) {
     const saved = await selected(db, authority, row.connectionId)
-    const proofs = flows.get(row.id) ?? []
+    assertAttemptFlow(row, flows, status)
     if (
-      row.status !== status ||
       row.connectionRevision !== saved.revision ||
       row.userId !== authority.userId ||
       row.sessionId !== authority.sessionId ||
-      row.epoch !== authority.epoch ||
+      row.epoch !== authority.epoch
+    ) {
+      throw authorizationFailed()
+    }
+
+    return saved
+  }
+
+  function assertAttemptFlow(row: Attempt, flows: Flows, status: Attempt['status']) {
+    const proofs = flows.get(row.id) ?? []
+    if (
+      row.status !== status ||
       row.expiresAt <= Date.now() ||
       proofs.length !== 1 ||
       digest(proofs[0] ?? '') !== row.flowDigest
     ) {
       throw authorizationFailed()
     }
-
-    return saved
   }
 
   async function attemptById(db: NodePgDatabase, id: string) {
@@ -171,7 +179,7 @@ export function createPostgresUpstreamOAuth(
           needsApp: setup.registration === 'preregistered' && grant?.prepared.origin !== origin,
           preregistered: setup.registration === 'preregistered',
           clientSecretRequired: setup.clientAuthMethod !== 'none',
-          callback: upstreamOAuthCallback(origin, setup.issuer, setup.appId, authority.workspaceId),
+          callback: postgresUpstreamOAuthCallback(origin, setup, saved.workspaceId),
           scopes: grant?.scopeEvidence ?? null,
         }
       })
@@ -187,6 +195,7 @@ export function createPostgresUpstreamOAuth(
       const existing = saved.encryptedCredential && credentials.grant(saved).prepared
       const reuse = !!existing && existing.origin === origin && !clientId && !clientSecret
       const setup = upstreamOAuthSetupSchema.parse({ ...bundled, clientId, clientSecret })
+      const callback = postgresUpstreamOAuthCallback(origin, setup, saved.workspaceId)
       assertUpstreamOAuthOrigin(origin)
       assertWorkspaceOAuthNetwork(saved.workspaceId, setup)
       const assertSelected = async () => {
@@ -196,11 +205,11 @@ export function createPostgresUpstreamOAuth(
         }
       }
       const prepared = reuse
-        ? existing
+        ? { ...existing, callback }
         : await prepareUpstreamOAuth(
             saved,
             setup,
-            origin,
+            { origin, callback },
             false,
             budget,
             () => storage.ownershipLost.throwIfAborted(),
@@ -267,37 +276,35 @@ export function createPostgresUpstreamOAuth(
       }
     },
     async complete(
-      authority: PostgresWorkspaceAuthority,
+      authorize: (workspaceId: string) => Promise<PostgresWorkspaceAuthority>,
       origin: string,
-      bindingId: string,
+      callbackPath: string,
       flows: Flows,
       input: unknown,
     ) {
       const { query } = upstreamOAuthCompleteSchema.parse(input)
       const params = new URLSearchParams(query)
       const state = params.get('state')
-      if (!state || !/^[A-Za-z0-9_-]{43}$/.test(state)) {
+      if (!state || !/^[A-Za-z0-9_-]{43}$/.test(state) || !flows.size) {
         throw authorizationFailed()
       }
 
-      const { row, saved, prepared, codeVerifier } = await coordinator.run(() =>
+      const { row, saved, prepared, codeVerifier, authority } = await coordinator.run(() =>
         storage.transaction(async (db) => {
-          const [row] = await db
-            .select()
+          const [attempt] = await db
+            .select({ row: upstreamOauthAttempt, workspaceId: connection.workspaceId })
             .from(upstreamOauthAttempt)
+            .innerJoin(connection, eq(connection.id, upstreamOauthAttempt.connectionId))
             .where(eq(upstreamOauthAttempt.stateDigest, digest(state)))
-          if (!row) {
+          if (!attempt?.workspaceId) {
             throw authorizationFailed()
           }
+          const { row, workspaceId } = attempt
+          assertAttemptFlow(row, flows, 'pending')
+          const authority = await authorize(workspaceId)
           const saved = await currentAttempt(db, authority, row, flows, 'pending')
           const { prepared, codeVerifier } = pendingPayload.parse(
             secrets.decrypt(`attempt:${row.id}`, postgresGrantBinding(saved), row.encrypted),
-          )
-          const callback = upstreamOAuthCallback(
-            origin,
-            prepared.setup.issuer,
-            prepared.setup.appId,
-            saved.workspaceId,
           )
           const names = new Set([
             'state',
@@ -310,8 +317,7 @@ export function createPostgresUpstreamOAuth(
           ])
           if (
             prepared.origin !== origin ||
-            prepared.callback !== callback ||
-            !callback.endsWith(`/${bindingId}`) ||
+            prepared.callback !== `${origin}${callbackPath}` ||
             [...params].some(
               ([name, value]) =>
                 !names.has(name) || params.getAll(name).length !== 1 || value.length > 4096,
@@ -331,7 +337,7 @@ export function createPostgresUpstreamOAuth(
             .set({ status: 'consumed', encrypted: '' })
             .where(eq(upstreamOauthAttempt.id, row.id))
 
-          return { row, saved, prepared, codeVerifier }
+          return { row, saved, prepared, codeVerifier, authority }
         }),
       )
 

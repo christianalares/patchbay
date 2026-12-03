@@ -1,6 +1,20 @@
 import { createHash } from 'node:crypto'
 import type { UpstreamOAuthGuidance, UpstreamOAuthPublicSetup } from '@patchbay/contracts'
 
+export const postgresGoogleOAuthCallbackPath = '/api/upstream/oauth/callback/google'
+
+export function postgresUpstreamOAuthCallback(
+  origin: string,
+  setup: Pick<UpstreamOAuthPublicSetup, 'issuer' | 'appId' | 'registration'>,
+  workspaceId: string | null,
+) {
+  if (setup.issuer === 'https://accounts.google.com' && setup.registration === 'preregistered') {
+    return `${origin}${postgresGoogleOAuthCallbackPath}`
+  }
+
+  return upstreamOAuthCallback(origin, setup.issuer, setup.appId, workspaceId)
+}
+
 export function upstreamOAuthCallback(
   origin: string,
   issuer: string,

@@ -1,8 +1,9 @@
 import { workspaceIdSchema } from '@patchbay/contracts'
-import type {
-  CollaborativeAuthentication,
-  Installation,
-  PostgresInstallation,
+import {
+  type CollaborativeAuthentication,
+  type Installation,
+  type PostgresInstallation,
+  postgresGoogleOAuthCallbackPath,
 } from '@patchbay/services'
 import { OperationError, tryCatch } from '@patchbay/utils'
 import { type Context, Hono } from 'hono'
@@ -223,12 +224,26 @@ export function createPostgresUpstreamOAuthAdapter(
       ? callbackPage(c, `/workspaces/${workspace.data.id}/connections`)
       : c.notFound()
   })
-  app.post(`${callback}/complete`, async (c) => {
-    const authority = await authorize(c, c.req.param('workspaceId'), true)
-    const input = await jsonInput(c.req.raw)
-    const flows = flowBindings(c.req.header('cookie') ?? '')
-    return c.json(await lifecycle.complete(authority, origin, c.req.param('binding'), flows, input))
-  })
+  app.get(postgresGoogleOAuthCallbackPath, (c) => callbackPage(c, '/workspaces'))
+  app.on(
+    'POST',
+    [`${callback}/complete`, `${postgresGoogleOAuthCallbackPath}/complete`],
+    async (c) => {
+      assertCollaborativeMutation(c.req.raw.headers, origin)
+      const input = await jsonInput(c.req.raw)
+      const flows = flowBindings(c.req.header('cookie') ?? '')
+      const callbackPath = c.req.path.slice(0, -'/complete'.length)
+      return c.json(
+        await lifecycle.complete(
+          (workspaceId) => authorize(c, workspaceId),
+          origin,
+          callbackPath,
+          flows,
+          input,
+        ),
+      )
+    },
+  )
   app.get(connection, async (c) => {
     const authority = await authorize(c, c.req.param('workspaceId'))
     return c.json(await lifecycle.status(authority, c.req.param('id'), origin))
