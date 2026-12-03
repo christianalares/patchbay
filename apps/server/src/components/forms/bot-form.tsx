@@ -1,12 +1,15 @@
 import { useForm } from '@tanstack/react-form'
 import { ClientOnly } from '@tanstack/react-router'
+import { z } from 'zod'
 import { inputValidators } from '../../server-fns'
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '../ui/field'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select'
 import type { WorkspaceChoice } from '../workspaces/workspace-directory'
 import { OwnerInput } from './owner-input'
 
-const validator = inputValidators.bots.update.omit({ botId: true })
+const validator = inputValidators.bots.update
+  .omit({ botId: true })
+  .extend({ workspaceId: z.string() })
 
 export function BotForm({
   id,
