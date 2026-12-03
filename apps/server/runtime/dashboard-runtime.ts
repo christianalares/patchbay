@@ -41,6 +41,8 @@ export const collaborativeDashboardPages = [
   '/setup/confirm',
   '/profile',
   '/connections',
+  '/connections/patchbay',
+  '/connections/patchbay/tools',
   '/connections/new',
   '/connections/new/destination',
   '/activity',
