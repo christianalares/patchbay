@@ -5,7 +5,10 @@ import { OperationError, tryCatch } from '@patchbay/utils'
 import type Provider from 'oidc-provider'
 import { z } from 'zod'
 import { assertCollaborativeMutation } from './collaborative-request.js'
-import { consumerInteractionDocument } from './consumer-interaction-view.js'
+import {
+  consumerInteractionContentSecurityPolicy,
+  consumerInteractionDocument,
+} from './consumer-interaction-view.js'
 import type { UserClients } from './consumer-profile.js'
 
 const nonceInput = z.strictObject({ nonce: z.string() })
@@ -106,6 +109,7 @@ export function personalConsumerInteractions(
         await service.records.set('PersonalInteraction', id, consent, seconds)
       }
       ctx.type = 'html'
+      ctx.set('Content-Security-Policy', consumerInteractionContentSecurityPolicy)
       ctx.body = consumerInteractionDocument({
         uid: id,
         nonce: consent.nonce,

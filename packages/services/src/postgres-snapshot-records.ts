@@ -307,8 +307,10 @@ export const postgresSnapshotRecords = {
       createdAt: time,
       expiresAt: time,
       revokedAt: time.nullable(),
+      dismissedAt: time.nullable(),
       autoIncludeSharedWorkspaces: z.boolean(),
     }),
+    'dismissed_at',
   ),
   user_client_workspace_access: records(
     schema.userClientWorkspaceAccess,

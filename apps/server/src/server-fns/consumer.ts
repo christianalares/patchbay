@@ -133,3 +133,21 @@ export const revokePersonalAuthorization = createServerFn({ method: 'POST' })
       return clients.revokeAuthorization(authority, data)
     })
   })
+
+export const deletePersonalAuthorization = createServerFn({ method: 'POST' })
+  .validator(personalClientTargetSchema)
+  .handler(({ context, data }) => {
+    return result(async () => {
+      const { headers } = getRequest()
+      assertCollaborativeMutation(headers, context.origin)
+      const { identity, clients } = context.workspaceServices
+        ? {
+            identity: context.workspaceServices.identity,
+            clients: context.workspaceServices.userClients,
+          }
+        : userClients(context)
+      const authority = await identity.clientAuthority(headers)
+
+      return clients.deleteAuthorization(authority, data)
+    })
+  })

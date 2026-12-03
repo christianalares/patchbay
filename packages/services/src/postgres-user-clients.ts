@@ -8,7 +8,7 @@ import {
   workspaceIdSchema,
 } from '@patchbay/contracts'
 import { OperationError } from '@patchbay/utils'
-import { and, eq, gt, isNull, lt } from 'drizzle-orm'
+import { and, eq, gt, isNotNull, isNull, lt } from 'drizzle-orm'
 import type { BackupFence } from './backup-fence.js'
 import type { createConsumerCoordinator } from './consumer-coordinator.js'
 import { expiredClientRegistrations } from './consumer-records.js'
@@ -27,8 +27,10 @@ import {
   userClientWorkspaceAccess,
 } from './postgres-schema.js'
 import {
+  assertRevokedAuthorization,
   clientAuthorizationUnavailable,
   includedByDefault,
+  personalAuthorizationSummary,
   type UserClientAuthority,
 } from './user-client-authorizations.js'
 
@@ -295,41 +297,40 @@ export function createPostgresUserClients(
         ]
         const authorizations = await references(userId)
         const items = await Promise.all(
-          authorizations.map(async (saved) => {
-            const access = await binding(saved.id)
-            let workspaceAccess = null
-            if (access) {
-              const rows = await storage.run((db) => {
-                return db
-                  .select({
-                    workspaceId: userClientWorkspaceAccess.workspaceId,
-                    enabled: userClientWorkspaceAccess.enabled,
-                  })
-                  .from(userClientWorkspaceAccess)
-                  .where(eq(userClientWorkspaceAccess.authorizationId, access.id))
-              })
-              const selections = new Map(
-                rows.map(({ workspaceId, enabled }) => [workspaceId, enabled]),
-              )
-              workspaceAccess = {
-                autoIncludeSharedWorkspaces: access.autoIncludeSharedWorkspaces,
-                workspaces: workspaces.map((entry) => {
-                  return {
-                    ...entry,
-                    enabled: selections.get(entry.id) ?? includedByDefault(access, entry.id),
-                  }
-                }),
+          authorizations
+            .filter((saved) => saved.dismissedAt === null)
+            .map(async (saved) => {
+              const access = await binding(saved.id)
+              let workspaceAccess = null
+              if (access) {
+                const rows = await storage.run((db) => {
+                  return db
+                    .select({
+                      workspaceId: userClientWorkspaceAccess.workspaceId,
+                      enabled: userClientWorkspaceAccess.enabled,
+                    })
+                    .from(userClientWorkspaceAccess)
+                    .where(eq(userClientWorkspaceAccess.authorizationId, access.id))
+                })
+                const selections = new Map(
+                  rows.map(({ workspaceId, enabled }) => [workspaceId, enabled]),
+                )
+                workspaceAccess = {
+                  autoIncludeSharedWorkspaces: access.autoIncludeSharedWorkspaces,
+                  workspaces: workspaces.map((entry) => {
+                    return {
+                      ...entry,
+                      enabled: selections.get(entry.id) ?? includedByDefault(access, entry.id),
+                    }
+                  }),
+                }
               }
-            }
 
-            return {
-              id: saved.id,
-              label: saved.label,
-              status: access ? ('active' as const) : ('inactive' as const),
-              createdAt: new Date(saved.createdAt).toISOString(),
-              workspaceAccess,
-            }
-          }),
+              return {
+                ...personalAuthorizationSummary(saved, !!access),
+                workspaceAccess,
+              }
+            }),
         )
 
         return { resource, items }
@@ -414,6 +415,29 @@ export function createPostgresUserClients(
         await revoke(authorizationId)
 
         return { revoked: true }
+      })
+    },
+    deleteAuthorization(authority: Authority, input: unknown) {
+      return coordinator.run(async () => {
+        await authority.assert()
+        const target = personalClientTargetSchema.parse(input)
+        const saved = await requireAuthorization(authority, target, lookup)
+        assertRevokedAuthorization(saved)
+        work.assertWritable()
+        await storage.run((db) =>
+          db
+            .update(userClientAuthorization)
+            .set({ dismissedAt: Date.now() })
+            .where(
+              and(
+                eq(userClientAuthorization.id, saved.id),
+                isNotNull(userClientAuthorization.revokedAt),
+                isNull(userClientAuthorization.dismissedAt),
+              ),
+            ),
+        )
+
+        return { deleted: true }
       })
     },
   }

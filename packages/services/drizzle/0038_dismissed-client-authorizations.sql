@@ -1,0 +1,1 @@
+ALTER TABLE `user_client_authorization` ADD `dismissed_at` integer;

@@ -1,6 +1,7 @@
 import { type QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createRootRouteWithContext, HeadContent, Outlet, Scripts } from '@tanstack/react-router'
-import { ThemeProvider, themeScript } from '../components/theme-provider'
+import { themeScript } from '../../runtime/theme-script'
+import { ThemeProvider } from '../components/theme-provider'
 import { TooltipProvider } from '../components/ui/tooltip'
 import { alerts, modals, sheets } from '../overlays'
 import styles from '../styles.css?url'

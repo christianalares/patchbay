@@ -249,6 +249,7 @@ export const userClientAuthorization = sqliteTable(
     createdAt: integer('created_at').notNull(),
     expiresAt: integer('expires_at').notNull(),
     revokedAt: integer('revoked_at'),
+    dismissedAt: integer('dismissed_at'),
     autoIncludeSharedWorkspaces: integer('auto_include_shared_workspaces', {
       mode: 'boolean',
     })

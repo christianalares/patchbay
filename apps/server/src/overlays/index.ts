@@ -4,6 +4,7 @@ import { RemoveAccessGroup } from '../components/access-groups/remove-access-gro
 import { RevokeClientAuthorization } from '../components/access-groups/revoke-client-authorization'
 import { RemoveConnection } from '../components/connections/remove-connection'
 import { RemoveCredentialScope } from '../components/connections/remove-credential-scope'
+import { DeletePersonalAuthorization } from '../components/consumer/delete-personal-authorization'
 import { EditPersonalAuthorization } from '../components/consumer/edit-personal-authorization'
 import { RevokePersonalAuthorization } from '../components/consumer/revoke-personal-authorization'
 import { CreateInvitation } from '../components/invitations/create-invitation'
@@ -33,6 +34,7 @@ export const alerts = createPushModal({
     removeAccessGroup: RemoveAccessGroup,
     revokeClientAuthorization: RevokeClientAuthorization,
     revokePersonalAuthorization: RevokePersonalAuthorization,
+    deletePersonalAuthorization: DeletePersonalAuthorization,
     revokeBotToken: RevokeBotToken,
     removeWorkspaceMember: RemoveWorkspaceMember,
   },

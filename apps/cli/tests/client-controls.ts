@@ -1,6 +1,10 @@
 import type { Page } from '@playwright/test'
 
-export async function openClientAction(page: Page, label: string, action: 'Edit' | 'Revoke') {
+export async function openClientAction(
+  page: Page,
+  label: string,
+  action: 'Delete' | 'Edit' | 'Revoke',
+) {
   await page.getByRole('button', { name: `Actions for ${label}`, exact: true }).click()
   await page.getByRole('menuitem', { name: action, exact: true }).click()
 }

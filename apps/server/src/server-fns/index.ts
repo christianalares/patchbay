@@ -61,6 +61,7 @@ import {
   ownerLoginSchema,
   personalClientRenameSchema,
   personalClientRevokeSchema,
+  personalClientTargetSchema,
   restoreReviewFormSchema,
   restoreReviewSchema,
   slackCliSelectionSchema,
@@ -199,6 +200,7 @@ export const inputValidators = {
     renamePersonalAuthorization: personalClientRenameSchema,
     setClientWorkspaceAccess: clientWorkspaceAccessSchema,
     revokePersonalAuthorization: personalClientRevokeSchema,
+    deletePersonalAuthorization: personalClientTargetSchema,
   },
   accessGroups: {
     revokeAuthorization: clientAuthorizationRevokeSchema,

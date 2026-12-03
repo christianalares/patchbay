@@ -1,12 +1,13 @@
 import { useQuery } from '@tanstack/react-query'
 import { workspaceAccessDenied } from '../../lib/connection-workspace'
 import { alerts, modals } from '../../overlays'
-import { queryOptions } from '../../queries'
+import { type QueryOutput, queryOptions } from '../../queries'
 import { DashboardTable } from '../dashboard/dashboard-table'
 import { EmptyState, LoadingRows, QueryError } from '../dashboard/query-state'
 import { Icon } from '../icon'
 import { Badge } from '../ui/badge'
 import { Button } from '../ui/button'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../ui/collapsible'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -18,10 +19,91 @@ import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/ta
 import { useWorkspaceFilter, WorkspaceFilter } from '../workspaces/workspace-directory'
 import { PersonalClientLabel } from './personal-client-label'
 
+type Authorization = QueryOutput['consumer']['personalAuthorizations']['items'][number]
+
+const statusBadges = {
+  active: { label: 'Authorized', variant: 'success' },
+  inactive: { label: 'Inactive', variant: 'muted' },
+  revoked: { label: 'Revoked', variant: 'destructive' },
+} as const
+const dayMs = 86_400_000
+
+function AuthorizationExpiry({ expiresAt, now }: { expiresAt: string; now: number }) {
+  const deadline = new Date(expiresAt)
+  const daysLeft = Math.ceil((deadline.getTime() - now) / dayMs)
+  const expiring = daysLeft >= 1 && daysLeft <= 7
+
+  return (
+    <div className={expiring ? 'text-destructive' : 'text-muted-foreground'}>
+      <time dateTime={expiresAt} className={expiring ? 'font-semibold' : undefined}>
+        {deadline.toLocaleDateString()}
+      </time>
+      {expiring && (
+        <p className="text-xs">{daysLeft === 1 ? 'Within 1 day' : `In ${daysLeft} days`}</p>
+      )}
+    </div>
+  )
+}
+
+function AuthorizationActions({ item, personalId }: { item: Authorization; personalId: string }) {
+  if (item.status === 'inactive') {
+    return null
+  }
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={<Button variant="ghost" size="icon-sm" />}
+        aria-label={`Actions for ${item.label}`}
+      >
+        <Icon name="ellipsis" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        {item.status === 'revoked' ? (
+          <DropdownMenuItem
+            variant="destructive"
+            onClick={() => {
+              alerts.pushModal('deletePersonalAuthorization', { personalId, item })
+            }}
+          >
+            <Icon name="trash" />
+            Delete
+          </DropdownMenuItem>
+        ) : (
+          <>
+            <DropdownMenuItem
+              onClick={() => {
+                modals.pushModal('editPersonalAuthorization', {
+                  personalId,
+                  authorizationId: item.id,
+                })
+              }}
+            >
+              <Icon name="pencil" />
+              Edit
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              variant="destructive"
+              onClick={() => {
+                alerts.pushModal('revokePersonalAuthorization', { personalId, item })
+              }}
+            >
+              <Icon name="ban" />
+              Revoke
+            </DropdownMenuItem>
+          </>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
 export function PersonalClients({ personalId }: { personalId: string }) {
   const clients = useQuery(queryOptions.consumer.personalAuthorizations(personalId))
   const accessDenied = workspaceAccessDenied(clients.error)
   const data = accessDenied ? undefined : clients.data
+  const now = Date.now()
 
   const choices = new Map(
     data?.items.flatMap(
@@ -72,96 +154,84 @@ export function PersonalClients({ personalId }: { personalId: string }) {
           ) : !rows.length ? (
             <EmptyState title="No clients have this workspace enabled." icon="terminal" />
           ) : (
-            <DashboardTable aria-label="Client authorizations">
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Client</TableHead>
-                  <TableHead>Workspaces</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Authorized on</TableHead>
-                  <TableHead className="w-px">
-                    <span className="sr-only">Actions</span>
-                  </TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {rows.map((item) => {
-                  const authorized = item.status === 'active'
-                  const workspaces = item.workspaceAccess?.workspaces.filter(
-                    (space) => space.enabled,
-                  )
+            <Collapsible className="space-y-2">
+              <DashboardTable aria-label="Client authorizations">
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Client</TableHead>
+                    <TableHead>Workspaces</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead>Authorized on</TableHead>
+                    <TableHead>
+                      <span className="inline-flex items-center gap-1">
+                        Expires by
+                        <CollapsibleTrigger
+                          render={<Button variant="ghost" size="icon-xs" />}
+                          aria-label="About client expiry"
+                        >
+                          <Icon name="info" />
+                        </CollapsibleTrigger>
+                      </span>
+                    </TableHead>
+                    <TableHead className="w-px">
+                      <span className="sr-only">Actions</span>
+                    </TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {rows.map((item) => {
+                    const status = statusBadges[item.status]
+                    const workspaces = item.workspaceAccess?.workspaces.filter(
+                      (space) => space.enabled,
+                    )
 
-                  return (
-                    <TableRow key={item.id}>
-                      <TableCell>
-                        <PersonalClientLabel personalId={personalId} authorization={item} />
-                      </TableCell>
-                      <TableCell>
-                        {workspaces?.length ? (
-                          <div className="flex max-w-sm flex-wrap gap-1">
-                            {workspaces.map((space) => (
-                              <Badge key={space.id} variant="secondary">
-                                {space.name}
-                              </Badge>
-                            ))}
-                          </div>
-                        ) : (
-                          <span className="text-muted-foreground">—</span>
-                        )}
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant={authorized ? 'success' : 'muted'}>
-                          {authorized ? 'Authorized' : 'Inactive'}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="text-muted-foreground">
-                        <time dateTime={item.createdAt}>
-                          {new Date(item.createdAt).toLocaleDateString()}
-                        </time>
-                      </TableCell>
-                      <TableCell className="text-right">
-                        {authorized && (
-                          <DropdownMenu>
-                            <DropdownMenuTrigger
-                              render={<Button variant="ghost" size="icon-sm" />}
-                              aria-label={`Actions for ${item.label}`}
-                            >
-                              <Icon name="ellipsis" />
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end">
-                              <DropdownMenuItem
-                                onClick={() => {
-                                  modals.pushModal('editPersonalAuthorization', {
-                                    personalId,
-                                    authorizationId: item.id,
-                                  })
-                                }}
-                              >
-                                <Icon name="pencil" />
-                                Edit
-                              </DropdownMenuItem>
-                              <DropdownMenuSeparator />
-                              <DropdownMenuItem
-                                variant="destructive"
-                                onClick={() => {
-                                  alerts.pushModal('revokePersonalAuthorization', {
-                                    personalId,
-                                    item,
-                                  })
-                                }}
-                              >
-                                <Icon name="ban" />
-                                Revoke
-                              </DropdownMenuItem>
-                            </DropdownMenuContent>
-                          </DropdownMenu>
-                        )}
-                      </TableCell>
-                    </TableRow>
-                  )
-                })}
-              </TableBody>
-            </DashboardTable>
+                    return (
+                      <TableRow key={item.id}>
+                        <TableCell>
+                          <PersonalClientLabel personalId={personalId} authorization={item} />
+                        </TableCell>
+                        <TableCell>
+                          {workspaces?.length ? (
+                            <div className="flex max-w-sm flex-wrap gap-1">
+                              {workspaces.map((space) => (
+                                <Badge key={space.id} variant="secondary">
+                                  {space.name}
+                                </Badge>
+                              ))}
+                            </div>
+                          ) : (
+                            <span className="text-muted-foreground">—</span>
+                          )}
+                        </TableCell>
+                        <TableCell>
+                          <Badge variant={status.variant}>{status.label}</Badge>
+                        </TableCell>
+                        <TableCell className="text-muted-foreground">
+                          <time dateTime={item.createdAt}>
+                            {new Date(item.createdAt).toLocaleDateString()}
+                          </time>
+                        </TableCell>
+                        <TableCell>
+                          {item.status === 'active' ? (
+                            <AuthorizationExpiry expiresAt={item.expiresAt} now={now} />
+                          ) : (
+                            <span className="text-muted-foreground">—</span>
+                          )}
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <AuthorizationActions personalId={personalId} item={item} />
+                        </TableCell>
+                      </TableRow>
+                    )
+                  })}
+                </TableBody>
+              </DashboardTable>
+              <CollapsibleContent className="max-w-lg rounded-lg border px-3 py-2 text-xs text-muted-foreground">
+                These dates show the latest each authorization can last. Access that can be renewed
+                may end sooner after 30 days without a refresh. Access without refresh lasts up to
+                five minutes.
+              </CollapsibleContent>
+            </Collapsible>
           )}
         </>
       )}

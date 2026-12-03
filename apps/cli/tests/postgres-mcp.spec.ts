@@ -760,7 +760,7 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
         await expect(page.getByText(resource, { exact: true })).toBeVisible()
         await openClientAction(page, 'Studio Client', 'Revoke')
         await page.getByRole('button', { name: 'Confirm revocation' }).click()
-        await expect(row.getByText('Inactive', { exact: true })).toBeVisible()
+        await expect(row.getByText('Revoked', { exact: true })).toBeVisible()
         await page.reload()
         await expect(row.locator('[data-slot="avatar-image"]')).toBeVisible()
         delete upstream.controls.holdDiscoverNumber
@@ -775,6 +775,9 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
         await expect(mcp.listTools()).rejects.toThrow()
         await expect(invoke('after revocation')).rejects.toThrow()
         expect(callCount()).toBe(5)
+        await openClientAction(page, 'Studio Client', 'Delete')
+        await page.getByRole('button', { name: 'Delete client entry' }).click()
+        await expect(row).toHaveCount(0)
         mcpProxy.routeTo(`http://127.0.0.1:${mcpPort}`)
         await peer.stop()
         await server.stop()
@@ -782,6 +785,8 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
         await ready()
         expect((await mcpProxy.request('/mcp', { headers: bearer })).status).toBe(401)
         expect((await client.refresh(rotatedRefresh, resource)).status).toBe(400)
+        await page.reload()
+        await expect(row).toHaveCount(0)
 
         const oneTime = client.authorization(resource)
         await page.goto(oneTime.url)
