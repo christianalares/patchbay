@@ -303,5 +303,5 @@ export const gmailDefinition = {
         documentation,
       },
     },
-  ],
+  ] satisfies [ProviderDefinition['setups'][number]],
 } satisfies ProviderDefinition
