@@ -1,32 +1,35 @@
 import { useForm } from '@tanstack/react-form'
 import { ClientOnly } from '@tanstack/react-router'
-import { z } from 'zod'
 import { inputValidators } from '../../server-fns'
-import { Field, FieldError, FieldGroup, FieldLabel } from '../ui/field'
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '../ui/field'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select'
 import type { WorkspaceChoice } from '../workspaces/workspace-directory'
 import { OwnerInput } from './owner-input'
 
-const validator = inputValidators.bots.create.extend({ workspaceId: z.string() })
+const validator = inputValidators.bots.update.omit({ botId: true })
 
-export function BotCreateForm({
+export function BotForm({
   id,
   workspaces,
+  initialName = '',
   defaultWorkspaceId,
+  sourceWorkspaceId,
   pending,
   error,
   onSubmit,
 }: {
   id: string
   workspaces: WorkspaceChoice[]
+  initialName?: string
   defaultWorkspaceId: string | undefined
+  sourceWorkspaceId?: string
   pending: boolean
   error: string | undefined
   onSubmit: (input: typeof validator._input) => void
 }) {
   const items = workspaces.map((space) => ({ value: space.id, label: space.name }))
   const form = useForm({
-    defaultValues: { name: '', workspaceId: defaultWorkspaceId ?? '' },
+    defaultValues: { name: initialName, workspaceId: defaultWorkspaceId ?? '' },
     validators: {
       onSubmit: validator.refine(
         ({ workspaceId }) => items.some((item) => item.value === workspaceId),
@@ -68,6 +71,7 @@ export function BotCreateForm({
             {(field) => {
               const invalid = field.state.meta.errors.length > 0
               const value = items.find((item) => item.value === field.state.value)?.value ?? null
+              const moving = !!sourceWorkspaceId && !!value && sourceWorkspaceId !== value
 
               return (
                 <Field data-invalid={invalid}>
@@ -83,7 +87,13 @@ export function BotCreateForm({
                       className="w-full"
                       onBlur={field.handleBlur}
                       aria-invalid={invalid}
-                      aria-describedby={invalid ? `${id}-workspace-error` : undefined}
+                      aria-describedby={
+                        invalid
+                          ? `${id}-workspace-error`
+                          : moving
+                            ? `${id}-workspace-move`
+                            : undefined
+                      }
                     >
                       <SelectValue placeholder="Choose a workspace" />
                     </SelectTrigger>
@@ -96,6 +106,12 @@ export function BotCreateForm({
                     </SelectContent>
                   </Select>
                   <FieldError id={`${id}-workspace-error`} errors={field.state.meta.errors} />
+                  {moving && (
+                    <FieldDescription id={`${id}-workspace-move`}>
+                      Moving revokes this Bot’s tokens and removes its tool grants. Create new
+                      tokens and grant access again in the destination workspace.
+                    </FieldDescription>
+                  )}
                 </Field>
               )
             }}

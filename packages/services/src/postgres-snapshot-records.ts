@@ -1,5 +1,6 @@
 import {
   botCreateSchema,
+  botTokenSuffixSchema,
   bundledOAuthBindingSchema,
   catalogDigestSchema,
   connectionSettingsSchema,
@@ -288,12 +289,14 @@ export const postgresSnapshotRecords = {
       id: z.uuid(),
       botId: z.uuid(),
       digest: epoch,
+      suffix: botTokenSuffixSchema.nullable(),
       authorityEpoch: epoch,
       name: botCreateSchema.shape.name,
       createdAt: time,
       expiresAt: time.nullable(),
       revokedAt: time.nullable(),
     }),
+    'suffix',
   ),
   user_client_authorization: records(
     schema.userClientAuthorization,

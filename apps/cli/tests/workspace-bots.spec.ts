@@ -1,14 +1,19 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { builtInPatchbayConnection, shortcutBootstrapQuery } from '@patchbay/contracts'
+import Database from 'better-sqlite3'
 import {
   authorizeNotionConnection,
   botInstallation,
+  botTokenRow,
   connectBot,
   connectHumanClient,
   createBot,
   createSharedWorkspace,
   issueBotToken,
+  openBotTokenAction,
+  openBotTokenCreation,
+  revealBotToken,
   setBotGrant,
 } from './bot-installation.js'
 import { friend } from './github-fixture.js'
@@ -26,6 +31,10 @@ test('a Personal owner creates a Bot that starts without tool grants', async ({
     const personal = await app.claim(page)
     await app.connect(page, personal, 'Personal MCP')
     await createBot(page, 'Research Bot')
+    const botUrl = page.url()
+    await expect(page.getByRole('table', { name: 'Bot details' })).toContainText(
+      'Personal Workspace',
+    )
     const botList = `/clients?tab=bots&workspace=${personal.split('/').at(-1)}`
     const backToBots = page.getByRole('link', { name: 'Bots', exact: true })
     await expect(backToBots).toHaveAttribute('href', botList)
@@ -33,7 +42,18 @@ test('a Personal owner creates a Bot that starts without tool grants', async ({
     await expect(page).toHaveURL(installation.url + botList)
     await page.reload()
     await expect(page.getByRole('tab', { name: 'Bots', selected: true })).toBeVisible()
-    await page.getByRole('link', { name: /Research Bot/ }).click()
+    const bots = page.getByRole('table', { name: 'Bots', exact: true })
+    await bots.getByRole('button', { name: 'Actions for Research Bot', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'Edit', exact: true }).click()
+    const edit = page.getByRole('dialog', { name: 'Edit Bot', exact: true })
+    await expect(edit.getByLabel('Bot name')).toHaveValue('Research Bot')
+    await edit.getByLabel('Bot name').fill('  Renamed Research Bot  ')
+    await edit.getByRole('button', { name: 'Save changes', exact: true }).click()
+    await expect(edit).toHaveCount(0)
+    await expect(bots.getByRole('link', { name: 'Research Bot', exact: true })).toHaveCount(0)
+    await bots.getByRole('link', { name: 'Renamed Research Bot', exact: true }).click()
+    await expect(page).toHaveURL(botUrl)
+    await expect(page.getByRole('heading', { name: 'Renamed Research Bot' })).toBeVisible()
     const secret = await issueBotToken(page, 'Desktop')
     app.upstream.calls.length = 0
     const mcp = await connectBot(app.resource, secret)
@@ -72,12 +92,124 @@ test('a Personal owner creates a Bot that starts without tool grants', async ({
     } finally {
       await mcp.close()
     }
+
+    await app.stop()
+    // Reconstruct the stopped schema just before token suffixes were introduced.
+    const database = new Database(join(installation.dataDir, 'patchbay.sqlite'))
+    try {
+      database.exec(`
+        ALTER TABLE bot_token DROP COLUMN suffix;
+        DELETE FROM __drizzle_migrations
+          WHERE created_at IN (SELECT created_at FROM __drizzle_migrations ORDER BY created_at DESC LIMIT 2);
+      `)
+    } finally {
+      database.close()
+    }
+    await app.restart()
+    await expectBearerStatus(app.resource, secret, 401)
+    await page.goto(botUrl)
+    await expect(page.getByRole('heading', { name: 'Renamed Research Bot' })).toBeVisible()
+    await expect(page.getByText('No tokens yet.', { exact: true })).toBeVisible()
   } finally {
     await app.close()
   }
 })
 
-test('a token response held while the Bot page is hidden can be revealed once on return', async ({
+for (const backend of ['SQLite', 'PostgreSQL'] as const) {
+  test(`${backend} moves and deletes a Bot without carrying its access to another Workspace`, async ({
+    page,
+    installation: local,
+  }) => {
+    test.skip(backend === 'PostgreSQL' && !postgresBin, 'Set PATCHBAY_TEST_POSTGRES_BIN.')
+    test.setTimeout(75_000)
+    const database = backend === 'PostgreSQL' ? await createPostgresDatabase() : undefined
+    const installation = database
+      ? await createInstallation({
+          DATABASE_URL: database.url,
+          AUTH_SECRET: 'postgres-bot-move-fixture-authentication-secret',
+        })
+      : local
+    try {
+      const app = await botInstallation(installation)
+      try {
+        const personal = await app.claim(page)
+        const connection = await app.connect(page, personal, 'Original workspace MCP')
+        await app.probe(page, personal, connection)
+        await createBot(page, 'Movable Bot')
+        const sourceUrl = page.url()
+        const oldToken = await issueBotToken(page, 'Original token')
+        const sourceAccess = `${installation.url}${personal}/connections/${connection}/access`
+        await page.goto(sourceAccess)
+        await setBotGrant(page, 'Movable Bot', 'All tools')
+        await expectBearerStatus(app.resource, oldToken, 200)
+        const shared = await createSharedWorkspace(page, 'Destination Workspace')
+        const destinationUrl = sourceUrl.replace(personal, shared)
+        await page.goto(`${installation.url}/clients?tab=bots`)
+        await page.getByRole('button', { name: 'Actions for Movable Bot', exact: true }).click()
+        await page.getByRole('menuitem', { name: 'Edit', exact: true }).click()
+
+        const edit = page.getByRole('dialog', { name: 'Edit Bot', exact: true })
+        const workspace = edit.getByRole('combobox', { name: 'Workspace', exact: true })
+        await expect(workspace).toContainText('Personal Workspace')
+        await workspace.click()
+        await page.getByRole('option', { name: 'Destination Workspace', exact: true }).click()
+        await expect(edit.getByText('Moving revokes', { exact: false })).toBeVisible()
+        await edit.getByRole('button', { name: 'Save changes', exact: true }).click()
+        await expect(page).toHaveURL(destinationUrl)
+        await expect(page.getByRole('table', { name: 'Bot details' })).toContainText(
+          'Destination Workspace',
+        )
+        await expect(botTokenRow(page, 'Original token')).toContainText('Revoked')
+        await expectBearerStatus(app.resource, oldToken, 401)
+        const transferredToken = await issueBotToken(page, 'Destination token')
+        const client = await connectBot(app.resource, transferredToken)
+        try {
+          const result = await client.callTool({ name: 'patchbay.search', arguments: {} })
+          expect(result.structuredContent).toEqual({ items: [] })
+        } finally {
+          await client.close()
+        }
+
+        await page.goto(sourceUrl)
+        await expect(page.getByRole('alert')).toContainText('Bot not found in this Workspace')
+        await page.goto(destinationUrl)
+        await page.getByRole('button', { name: 'Edit Bot', exact: true }).click()
+        await workspace.click()
+        await page.getByRole('option', { name: 'Personal Workspace', exact: true }).click()
+        await edit.getByRole('button', { name: 'Save changes', exact: true }).click()
+        await expect(page).toHaveURL(sourceUrl)
+        await expectBearerStatus(app.resource, transferredToken, 401)
+        await page.goto(sourceAccess)
+        await expect(
+          page
+            .getByRole('table', { name: 'Bot Connection Grants' })
+            .getByRole('row', { name: /Movable Bot/ }),
+        ).toContainText('No grant')
+        await page.goto(sourceUrl)
+        const finalToken = await issueBotToken(page, 'Token before deletion')
+        await page.getByRole('button', { name: 'Delete Bot', exact: true }).click()
+        const deletion = page.getByRole('alertdialog', { name: 'Delete Bot?' })
+        await deletion.getByRole('button', { name: 'Cancel' }).click()
+        await expect(deletion).toHaveCount(0)
+        await expectBearerStatus(app.resource, finalToken, 200)
+        await page.getByRole('button', { name: 'Delete Bot', exact: true }).click()
+        await deletion.getByRole('button', { name: 'Delete Bot', exact: true }).click()
+        await expect(page).toHaveURL(/\/clients\?tab=bots/)
+        await expect(page.getByText('No Bots yet.', { exact: true })).toBeVisible()
+        await expectBearerStatus(app.resource, finalToken, 401)
+      } finally {
+        await app.close()
+      }
+    } finally {
+      if (database) {
+        await installation.dispose()
+        await database.dispose()
+      }
+    }
+  })
+}
+
+test('Bot tokens can be revealed again after hiding the tab and reloading the page', async ({
   page,
   installation,
 }) => {
@@ -94,8 +226,11 @@ test('a token response held while the Bot page is hidden can be revealed once on
   try {
     await app.claim(page)
     await createBot(page, 'Background Bot')
-    await issueBotToken(page, 'Existing token')
-    await page.getByRole('button', { name: 'Hide token' }).click()
+    const existing = await issueBotToken(page, 'Existing token')
+    await botTokenRow(page, 'Existing token')
+      .getByRole('button', { name: 'Reveal token for Existing token' })
+      .click()
+    expect(await revealBotToken(page)).toBe(existing)
 
     await page.route('**/_serverFn/**', async (route) => {
       if (!route.request().postData()?.includes('Background token')) {
@@ -107,6 +242,7 @@ test('a token response held while the Bot page is hidden can be revealed once on
       const response = await route.fetch()
       expect(response.ok()).toBe(true)
       expect(response.headers()['cache-control']).toContain('no-store')
+      expect(await response.text()).not.toContain('pb_bot_')
       markCaptured()
       await held
       await route.fulfill({ response })
@@ -121,40 +257,54 @@ test('a token response held while the Bot page is hidden can be revealed once on
         document.dispatchEvent(new Event('visibilitychange'))
       }, state)
     }
-    await page.getByLabel('Token name').fill('Background token')
-    await page.getByRole('button', { name: 'Create token' }).click()
+    const createToken = await openBotTokenCreation(page)
+    await createToken.getByLabel('Token name').fill('Background token')
+    await createToken.getByRole('button', { name: 'Create token' }).click()
     await captured
     await visibility('hidden')
     release()
-    const entry = (name: string) => {
-      return page.getByRole('listitem').filter({
-        has: page.getByText(name, { exact: true }),
-      })
-    }
-    await expect(entry('Background token')).toBeVisible()
-    const secret = page.getByRole('textbox', {
-      name: 'Bot token',
-      exact: true,
-    })
+    await expect(botTokenRow(page, 'Background token')).toBeVisible()
+    await expect(createToken).toHaveCount(0)
+    const revealDialog = page.getByRole('dialog', { name: 'Bot token', exact: true })
+    const secret = page.locator('input[aria-label="Bot token"]')
     await expect(secret).toHaveCount(0)
     await visibility('visible')
+    const eye = botTokenRow(page, 'Background token').getByRole('button', {
+      name: 'Reveal token for Background token',
+      exact: true,
+    })
+    await expect(revealDialog).toHaveCount(0)
+    await expect(page.getByRole('region', { name: 'New Bot token' })).toHaveCount(0)
+    await expect(secret).toHaveCount(0)
+    const revealResponse = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' && response.url().includes('/_serverFn/'),
+    )
+    await eye.click()
+    await expect(revealDialog).toBeVisible()
     await expect(secret).toHaveValue(/^pb_bot_[A-Za-z0-9_-]{43}$/)
-
-    await page.getByLabel('Token name').fill('Unsaved token')
-    await page.getByRole('radio', { name: '7 days' }).check()
-    await entry('Existing token').getByRole('button', { name: 'Rotate token' }).click()
-    await page
-      .getByRole('region', { name: 'Rotate Existing token' })
-      .getByRole('button', { name: 'Cancel' })
-      .click()
-    await expect(page.getByLabel('Token name')).toHaveValue('Unsaved token')
-    await expect(page.getByRole('radio', { name: '7 days' })).toBeChecked()
-    await entry('Existing token').getByRole('button', { name: 'Revoke token' }).click()
-    await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }).click()
-    await expect(secret).toBeVisible()
+    expect((await revealResponse).headers()['cache-control']).toContain('no-store')
+    const revealed = await secret.inputValue()
+    const suffix = revealed.slice(-4)
 
     await visibility('hidden')
     await visibility('visible')
+    await expect(secret).toHaveCount(0)
+    await expect(eye).toBeEnabled()
+    await expect(botTokenRow(page, 'Background token')).toContainText(`••••••••${suffix}`)
+    await page.reload()
+    await expect(secret).toHaveCount(0)
+    await eye.click()
+    await expect(secret).toHaveValue(revealed)
+    await revealDialog.getByRole('button', { name: 'Done' }).click()
+
+    await openBotTokenAction(page, 'Existing token', 'Rotate token')
+    const rotation = page.getByRole('dialog', { name: 'Rotate Existing token' })
+    await rotation.getByRole('radio', { name: '7 days' }).check()
+    await rotation.getByRole('button', { name: 'Cancel' }).click()
+    await expect(rotation).toHaveCount(0)
+    await openBotTokenAction(page, 'Existing token', 'Revoke token')
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }).click()
     await expect(secret).toHaveCount(0)
   } finally {
     release()
@@ -185,14 +335,8 @@ test('rotating or revoking one Bot token preserves other credentials and expiry 
     await createBot(page, 'Token Bot')
     const botUrl = page.url()
     const week = await issueBotToken(page, 'Week', '7 days')
-    await page.getByRole('button', { name: 'Hide token' }).click()
     const desktop = await issueBotToken(page, 'Desktop')
-    await page.getByRole('button', { name: 'Hide token' }).click()
     const backup = await issueBotToken(page, 'Fallback', '90 days')
-    await page.getByRole('button', { name: 'Hide token' }).click()
-    await expect(
-      page.getByRole('radio', { name: 'Never', exact: true }),
-    ).toHaveAccessibleDescription(/until it is revoked/)
     const runner = await issueBotToken(page, 'Runner', 'Never')
     const browserHasSecret = await page.evaluate((value) => {
       return JSON.stringify({
@@ -201,30 +345,23 @@ test('rotating or revoking one Bot token preserves other credentials and expiry 
       }).includes(value)
     }, runner)
     expect(browserHasSecret).toBe(false)
-    const entry = (name: string) => {
-      return page.getByRole('listitem').filter({ has: page.getByText(name, { exact: true }) })
-    }
+    const entry = (name: string) => botTokenRow(page, name)
     for (const [name, days] of [
       ['Week', 7],
       ['Desktop', 30],
       ['Fallback', 90],
     ] as const) {
-      await expect(entry(name).locator('time')).toHaveAttribute(
-        'datetime',
-        new Date(now + days * day).toISOString(),
-      )
+      const expiry = new Date(now + days * day).toISOString()
+      await expect(entry(name).locator(`time[datetime="${expiry}"]`)).toBeVisible()
     }
     await expect(entry('Runner')).toContainText('Never expires')
     await page.reload()
     await expect(page.getByRole('heading', { name: 'Token Bot' })).toBeVisible()
     await expect(page.getByRole('textbox', { name: 'Bot token', exact: true })).toHaveCount(0)
+    await expect(entry('Runner')).toContainText(`••••••••${runner.slice(-4)}`)
     await page.goto(`${installation.url}${personal}/connections/${connection}/access`)
     await setBotGrant(page, 'Token Bot', 'All tools')
     await page.goto(botUrl)
-    const rotate = entry('Desktop').getByRole('button', {
-      name: 'Rotate token',
-    })
-    await expect(rotate).toBeVisible()
 
     async function open(token: string) {
       const mcp = await connectBot(app.resource, token)
@@ -245,10 +382,19 @@ test('rotating or revoking one Bot token preserves other credentials and expiry 
     for (const client of clients) {
       expect((await invoke(client)).content).toHaveLength(1)
     }
-    await rotate.click()
-    const rotation = page.getByRole('region', { name: /Rotate Desktop/ })
-    await expect(rotation.getByRole('radio', { name: '30 days' })).toBeChecked()
-    await rotation.getByRole('radio', { name: '90 days' }).check()
+    await openBotTokenAction(page, 'Desktop', 'Rotate token')
+    const rotation = page.getByRole('dialog', { name: /Rotate Desktop/ })
+    const defaultLifetime = rotation.getByRole('radio', { name: '30 days' })
+    const replacementLifetime = rotation.getByRole('radio', { name: '90 days' })
+    await expect(defaultLifetime).toBeChecked()
+    await defaultLifetime.press('ArrowRight')
+    await expect(replacementLifetime).toBeChecked()
+    await replacementLifetime.press('ArrowLeft')
+    await rotation
+      .locator('label')
+      .filter({ has: page.getByRole('radio', { name: '90 days' }) })
+      .click({ position: { x: 4, y: 4 } })
+    await expect(replacementLifetime).toBeChecked()
     app.upstream.calls.length = 0
     const rotating = await app.holdFinalDispatch()
     const pendingRotation = invoke(primaryClient).catch((error: unknown) => {
@@ -259,7 +405,7 @@ test('rotating or revoking one Bot token preserves other credentials and expiry 
     try {
       await rotating.reached()
       await rotation.getByRole('button', { name: 'Rotate token' }).click()
-      await expect(entry('Desktop').filter({ hasText: 'Revoked' })).toHaveCount(1)
+      await expect(page.getByRole('dialog', { name: 'Bot token', exact: true })).toBeVisible()
     } finally {
       await rotating.release()
     }
@@ -267,22 +413,78 @@ test('rotating or revoking one Bot token preserves other credentials and expiry 
       error: { data: { code: 'TOOL_UNAVAILABLE' } },
     })
     expect(app.upstream.calls.some(({ method }) => method === 'tools/call')).toBe(false)
-    const replacement = await page
-      .getByRole('textbox', { name: 'Bot token', exact: true })
-      .inputValue()
+    const replacement = await revealBotToken(page)
+    await expect(entry('Desktop').filter({ hasText: 'Revoked' })).toHaveCount(1)
     expect(replacement === desktop).toBe(false)
+    const replacementExpiry = new Date(now + 90 * day).toISOString()
     await expect(
-      entry('Desktop').filter({ hasNotText: 'Revoked' }).locator('time'),
-    ).toHaveAttribute('datetime', new Date(now + 90 * day).toISOString())
+      entry('Desktop')
+        .filter({ hasNotText: 'Revoked' })
+        .locator(`time[datetime="${replacementExpiry}"]`),
+    ).toBeVisible()
     await expectBearerStatus(app.resource, desktop, 401)
     const replacementClient = await open(replacement)
     expect((await invoke(replacementClient)).content).toHaveLength(1)
     expect((await invoke(runnerClient)).content).toHaveLength(1)
     expect((await invoke(fallbackClient)).content).toHaveLength(1)
 
-    await entry('Fallback').getByRole('button', { name: 'Revoke token' }).click()
+    function nextTokenRequest() {
+      return page.waitForRequest((request) => {
+        return (
+          request.method() === 'POST' && new URL(request.url()).pathname.startsWith('/_serverFn/')
+        )
+      })
+    }
+    const fallbackReveal = nextTokenRequest()
+    await entry('Fallback').getByRole('button', { name: 'Reveal token for Fallback' }).click()
+    const fallbackRequest = await fallbackReveal
+    expect(await revealBotToken(page)).toBe(backup)
+
+    await openBotTokenAction(page, 'Fallback', 'Revoke token')
     await page.getByRole('button', { name: 'Confirm revocation' }).click()
-    await expect(entry('Fallback')).toContainText('Revoked')
+    const fallbackEntry = entry('Fallback')
+    await expect(fallbackEntry.getByText('Revoked', { exact: true })).toHaveClass(
+      /text-destructive/,
+    )
+    await expect(
+      fallbackEntry.getByRole('button', { name: 'Reveal token for Fallback' }),
+    ).toHaveCount(0)
+    const headers = {
+      Origin: installation.url,
+      'Content-Type': 'application/json',
+      'X-Patchbay-Request': '1',
+      'x-tsr-serverFn': 'true',
+    }
+    const rejectedReveal = await page.request.post(fallbackRequest.url(), {
+      headers,
+      data: fallbackRequest.postData() ?? '',
+    })
+    expect(rejectedReveal.status()).toBe(409)
+    expect(await rejectedReveal.text()).not.toContain('pb_bot_')
+
+    const runnerReveal = nextTokenRequest()
+    await entry('Runner').getByRole('button', { name: 'Reveal token for Runner' }).click()
+    const runnerRequest = await runnerReveal
+    expect(await revealBotToken(page)).toBe(runner)
+
+    await openBotTokenAction(page, 'Fallback', 'Delete token')
+    const deletion = page.getByRole('alertdialog', { name: 'Delete revoked token?' })
+    await deletion.getByRole('button', { name: 'Cancel' }).click()
+    await expect(fallbackEntry).toBeVisible()
+    await openBotTokenAction(page, 'Fallback', 'Delete token')
+    const deleting = nextTokenRequest()
+    await deletion.getByRole('button', { name: 'Delete token', exact: true }).click()
+    const deleteRequest = await deleting
+    await expect(deletion).toHaveCount(0)
+    await page.reload()
+    await expect(entry('Runner')).toBeVisible()
+    await expect(fallbackEntry).toHaveCount(0)
+    const rejectedDelete = await page.request.post(deleteRequest.url(), {
+      headers,
+      data: runnerRequest.postData() ?? '',
+    })
+    expect(rejectedDelete.status()).toBe(409)
+    await expect(entry('Runner')).toBeVisible()
     app.upstream.calls.length = 0
     await expectBearerStatus(app.resource, backup, 401)
     expect(app.upstream.calls).toEqual([])
@@ -376,7 +578,6 @@ test('PostgreSQL Bots use live Workspace grants and independent tokens across re
       await createBot(page, 'Reporting Bot')
       const botUrl = page.url()
       const primary = await issueBotToken(page, 'Primary', '7 days')
-      await page.getByRole('button', { name: 'Hide token' }).click()
       const fallback = await issueBotToken(page, 'Fallback', '7 days')
       const client = await connectBot(app.resource, fallback)
 
@@ -398,23 +599,42 @@ test('PostgreSQL Bots use live Workspace grants and independent tokens across re
         expect((await invoke()).content).toHaveLength(1)
 
         await page.goto(botUrl)
-        const primaryEntry = page.getByRole('listitem').filter({
-          has: page.getByText('Primary', { exact: true }),
-        })
-        await primaryEntry.getByRole('button', { name: 'Revoke token' }).click()
+        await page.getByRole('button', { name: 'Edit Bot', exact: true }).click()
+        const edit = page.getByRole('dialog', { name: 'Edit Bot', exact: true })
+        await edit.getByLabel('Bot name').fill('Renamed Reporting Bot')
+        await edit.getByRole('button', { name: 'Save changes', exact: true }).click()
+        await expect(page.getByRole('heading', { name: 'Renamed Reporting Bot' })).toBeVisible()
+        await expect(page).toHaveURL(botUrl)
+        const primaryEntry = botTokenRow(page, 'Primary')
+        await openBotTokenAction(page, 'Primary', 'Revoke token')
         await page.getByRole('button', { name: 'Confirm revocation' }).click()
         await expect(primaryEntry).toContainText('Revoked')
         const mcpPort = await availableLoopbackPort()
         const humanResource = `http://127.0.0.1:${mcpPort}`
         await app.restart(['--mcp-port', String(mcpPort), '--mcp-origin', humanResource])
         await expectBearerStatus(app.resource, primary, 401)
+        await page.goto(botUrl)
+        await expect(
+          primaryEntry.getByRole('button', { name: 'Reveal token for Primary' }),
+        ).toHaveCount(0)
+        await botTokenRow(page, 'Fallback')
+          .getByRole('button', { name: 'Reveal token for Fallback' })
+          .click()
+        expect(await revealBotToken(page)).toBe(fallback)
+        await openBotTokenAction(page, 'Primary', 'Delete token')
+        const deletion = page.getByRole('alertdialog', { name: 'Delete revoked token?' })
+        await deletion.getByRole('button', { name: 'Delete token', exact: true }).click()
+        await expect(deletion).toHaveCount(0)
+        await page.reload()
+        await expect(botTokenRow(page, 'Fallback')).toBeVisible()
+        await expect(primaryEntry).toHaveCount(0)
         await expectBearerStatus(`${humanResource}/mcp`, fallback, 401)
         expect((await invoke()).content).toHaveLength(1)
 
         await page.goto(`${installation.url}${workspace}/connections/${connection}/access`)
         const botGrant = page
           .getByRole('table', { name: 'Bot Connection Grants' })
-          .getByRole('row', { name: /Reporting Bot/ })
+          .getByRole('row', { name: /Renamed Reporting Bot/ })
         await botGrant.getByRole('button', { name: 'Edit grant' }).click()
         await page.getByRole('button', { name: 'Remove grant' }).click()
         await expect(botGrant).toContainText('No grant')
@@ -427,6 +647,19 @@ test('PostgreSQL Bots use live Workspace grants and independent tokens across re
       } finally {
         await client.close()
       }
+
+      await installation.freezeClock(now)
+      await expectBearerStatus(app.resource, fallback, 200)
+      await app.stop()
+      await database.execute(`
+        DELETE FROM drizzle.__drizzle_migrations
+          WHERE created_at = (SELECT max(created_at) FROM drizzle.__drizzle_migrations);
+      `)
+      await app.restart()
+      await expectBearerStatus(app.resource, fallback, 401)
+      await page.goto(botUrl)
+      await expect(page.getByRole('heading', { name: 'Renamed Reporting Bot' })).toBeVisible()
+      await expect(page.getByText('No tokens yet.', { exact: true })).toBeVisible()
     } finally {
       await app.stop()
       await app.close()
@@ -468,17 +701,16 @@ for (const phase of ['before provider handoff', 'after provider handoff'] as con
         await issueBotToken(page, 'Revoke this token'),
       )
       clients.push(withdrawn)
-      await page.getByRole('button', { name: 'Hide token' }).click()
       const other = await connectBot(app.resource, await issueBotToken(page, 'Keep this token'))
       clients.push(other)
       await page.goto(`${installation.url}${personal}/connections/${connectionId}/access`)
       await setBotGrant(page, 'OAuth Bot', 'All tools')
       await page.goto(botUrl)
-      const revoke = page
-        .getByRole('listitem')
-        .filter({ has: page.getByText('Revoke this token', { exact: true }) })
-        .getByRole('button', { name: 'Revoke token' })
-      await expect(revoke).toBeEnabled()
+      await expect(
+        botTokenRow(page, 'Revoke this token').getByRole('button', {
+          name: 'Actions for Revoke this token',
+        }),
+      ).toBeEnabled()
 
       const { name: _name, ...target } = observed
       const invoke = (client: typeof other) => {
@@ -515,7 +747,7 @@ for (const phase of ['before provider handoff', 'after provider handoff'] as con
           await expect.poll(() => upstream.held.length).toBe(1)
           expect(refreshes()).toHaveLength(1)
         }
-        await revoke.click()
+        await openBotTokenAction(page, 'Revoke this token', 'Revoke token')
         await page.getByRole('button', { name: 'Confirm revocation' }).click()
         await expect(page.getByRole('alertdialog')).toHaveCount(0)
       } finally {
@@ -726,11 +958,39 @@ test('Shared Owners and Admins manage Bots while members and human clients retai
 
     await admin.goto(ownerBotUrl)
     await expect(admin.getByRole('heading', { name: 'Owner Shared Bot' })).toBeVisible()
+    const renameCaptured = admin.waitForRequest((request) => {
+      return (
+        request.method() === 'POST' &&
+        new URL(request.url()).pathname.startsWith('/_serverFn/') &&
+        request.postData()?.includes('Renamed Shared Bot') === true
+      )
+    })
+    await admin.getByRole('button', { name: 'Edit Bot', exact: true }).click()
+    const edit = admin.getByRole('dialog', { name: 'Edit Bot', exact: true })
+    await edit.getByLabel('Bot name').fill('Renamed Shared Bot')
+    await edit.getByRole('button', { name: 'Save changes', exact: true }).click()
+    const renameWrite = await renameCaptured
+    await expect(admin.getByRole('heading', { name: 'Renamed Shared Bot' })).toBeVisible()
     await admin.goto(installation.url + shared)
     await createBot(admin, 'Admin Shared Bot')
     const botId = new URL(admin.url()).pathname.split('/').filter(Boolean).at(-1) ?? ''
     const bot = await connectBot(app.resource, await issueBotToken(admin, 'Studio runner'))
     clients.push(bot)
+    const revealCaptured = admin.waitForRequest((request) => {
+      return (
+        request.method() === 'POST' &&
+        new URL(request.url()).pathname.startsWith('/_serverFn/') &&
+        request.postData()?.includes(botId) === true
+      )
+    })
+    await botTokenRow(admin, 'Studio runner')
+      .getByRole('button', { name: 'Reveal token for Studio runner' })
+      .click()
+    const revealRequest = await revealCaptured
+    await admin
+      .getByRole('dialog', { name: 'Bot token', exact: true })
+      .getByRole('button', { name: 'Done' })
+      .click()
     app.upstream.calls.length = 0
     const search = (client: Awaited<ReturnType<typeof connectBot>>) => {
       return client.callTool({ name: 'patchbay.search', arguments: {} })
@@ -758,6 +1018,19 @@ test('Shared Owners and Admins manage Bots while members and human clients retai
       'X-Patchbay-Request': '1',
       'x-tsr-serverFn': 'true',
     }
+    const sourceWorkspaceId = shared.split('/').at(-1) ?? ''
+    const foreignWorkspaceId = personal.split('/').at(-1) ?? ''
+    const renameInput = renameWrite.postData() ?? ''
+    const destinationIndex = renameInput.lastIndexOf(sourceWorkspaceId)
+    expect(destinationIndex).toBeGreaterThan(renameInput.indexOf(sourceWorkspaceId))
+    const foreignMove = await admin.request.post(renameWrite.url(), {
+      headers,
+      data:
+        renameInput.slice(0, destinationIndex) +
+        foreignWorkspaceId +
+        renameInput.slice(destinationIndex + sourceWorkspaceId.length),
+    })
+    expect(foreignMove.status()).toBe(404)
     const adminAsForeignBot = await admin.request.post(grantWrite.url(), {
       headers,
       data: input.replaceAll(botId, personalBotId),
@@ -771,11 +1044,24 @@ test('Shared Owners and Admins manage Bots while members and human clients retai
 
       return href?.split('/').filter(Boolean).at(-1) ?? ''
     }
+    const adminPersonalId = await personalId(admin)
+    const memberPersonalId = await personalId(member)
     const memberWrite = await member.request.post(grantWrite.url(), {
       headers,
-      data: input.replaceAll(await personalId(admin), await personalId(member)),
+      data: input.replaceAll(adminPersonalId, memberPersonalId),
     })
     expect(memberWrite.status(), await memberWrite.text()).toBe(403)
+    const memberRename = await member.request.post(renameWrite.url(), {
+      headers,
+      data: (renameWrite.postData() ?? '').replaceAll(adminPersonalId, memberPersonalId),
+    })
+    expect(memberRename.status(), await memberRename.text()).toBe(403)
+    const memberReveal = await member.request.post(revealRequest.url(), {
+      headers,
+      data: (revealRequest.postData() ?? '').replaceAll(adminPersonalId, memberPersonalId),
+    })
+    expect(memberReveal.status()).toBe(403)
+    expect(await memberReveal.text()).not.toContain('pb_bot_')
     expect((await search(bot)).structuredContent).toMatchObject({
       items: [{ connectionId: sharedConnection, toolName: 'search' }],
     })

@@ -1,6 +1,6 @@
 import { accessModeSchema as modeSchema } from '@patchbay/contracts'
-import { Field, FieldLabel } from '../ui/field'
-import { RadioGroup, RadioGroupItem } from '../ui/radio-group'
+import { RadioGroup } from '../ui/radio-group'
+import { RadioChoiceCard } from './radio-choice-card'
 
 export const accessModeLabels = {
   all: 'All tools',
@@ -47,10 +47,7 @@ export function AccessModeChoices({
       >
         {Object.entries(accessModeLabels).map(([value, label]) => {
           return (
-            <Field key={value} orientation="horizontal" className="rounded-md border p-3">
-              <RadioGroupItem id={`${id}-mode-${value}`} value={value} />
-              <FieldLabel htmlFor={`${id}-mode-${value}`}>{label}</FieldLabel>
-            </Field>
+            <RadioChoiceCard key={value} id={`${id}-mode-${value}`} value={value} label={label} />
           )
         })}
       </RadioGroup>

@@ -55,6 +55,7 @@ export async function openInstallation(
     upstreamOAuthDevelopment?: boolean
     catalogDevelopment?: boolean
     slackCliWorkspaceFile?: string
+    publicBotId?: string
   } = {},
 ) {
   const dataDir = prepareStorage(directory)
@@ -226,6 +227,7 @@ export async function openInstallation(
           authorityEpoch,
           consumer.coordinator,
           collaborativeDatabase.assertOutsideOtherTransaction,
+          options.publicBotId,
         )
       : null
     const upstreamOAuth = createUpstreamOAuthService(
