@@ -2,10 +2,10 @@ import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { type QueryOutput, queryOptions } from '../../queries'
 import { DashboardTable } from '../dashboard/dashboard-table'
-import { StatusBadge } from '../dashboard/status-badge'
 import { accessModeLabels } from '../forms/access-mode-choices'
 import { Icon } from '../icon'
 import { ProviderLogo } from '../provider-logo'
+import { Badge } from '../ui/badge'
 import { Button } from '../ui/button'
 import { Progress } from '../ui/progress'
 import { Skeleton } from '../ui/skeleton'
@@ -94,8 +94,8 @@ function ConnectionGrantRow({
         </div>
       </TableCell>
       <TableCell>
-        <StatusBadge
-          tone={
+        <Badge
+          variant={
             !grant
               ? 'muted'
               : grant.mode === 'all'
@@ -104,10 +104,9 @@ function ConnectionGrantRow({
                   ? 'info'
                   : 'warning'
           }
-          dot={!!grant}
         >
           {grant ? accessModeLabels[grant.mode] : 'No access'}
-        </StatusBadge>
+        </Badge>
       </TableCell>
       <TableCell>
         {!grant ? (
@@ -138,9 +137,7 @@ function ConnectionGrantRow({
         ) : blocked.length ? (
           <div className="flex flex-wrap items-center gap-2">
             <span>{blocked.map((tool) => tool.name).join(', ')}</span>
-            <StatusBadge tone="danger" dot={false}>
-              blocked
-            </StatusBadge>
+            <Badge variant="destructive">blocked</Badge>
           </div>
         ) : (
           '–'

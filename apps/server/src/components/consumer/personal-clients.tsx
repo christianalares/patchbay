@@ -5,7 +5,6 @@ import { queryOptions } from '../../queries'
 import { ClientLabel } from '../dashboard/client-label'
 import { DashboardTable } from '../dashboard/dashboard-table'
 import { EmptyState, LoadingRows, QueryError } from '../dashboard/query-state'
-import { StatusBadge } from '../dashboard/status-badge'
 import { Badge } from '../ui/badge'
 import { Button } from '../ui/button'
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/table'
@@ -105,9 +104,9 @@ export function PersonalClients({ personalId }: { personalId: string }) {
                         )}
                       </TableCell>
                       <TableCell>
-                        <StatusBadge tone={authorized ? 'success' : 'muted'}>
+                        <Badge variant={authorized ? 'success' : 'muted'}>
                           {authorized ? 'Authorized' : 'Inactive'}
-                        </StatusBadge>
+                        </Badge>
                       </TableCell>
                       <TableCell className="text-muted-foreground">
                         <time dateTime={item.createdAt}>

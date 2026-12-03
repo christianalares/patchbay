@@ -13,6 +13,7 @@ import { EmptyState, LoadingRows, QueryError } from '../../../components/dashboa
 import { ConnectionSearchForm } from '../../../components/forms/connection-search-form'
 import { Icon } from '../../../components/icon'
 import { PageMain } from '../../../components/page'
+import { Badge } from '../../../components/ui/badge'
 import { buttonVariants } from '../../../components/ui/button'
 import { AllConnections } from '../../../components/workspaces/all-connections'
 import { queryOptions } from '../../../queries'
@@ -130,9 +131,7 @@ function Connections() {
           <section key={provider} className="space-y-3" aria-label={`${provider} connections`}>
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-sm font-semibold">{provider}</h2>
-              <span className="rounded-md bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
-                {items.length}
-              </span>
+              <Badge variant="muted">{items.length}</Badge>
               {items.some((connection) => {
                 return (
                   connection.catalog?.applied.origin === 'bundled' &&

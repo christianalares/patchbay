@@ -1,7 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import type { MutationInput } from '../../mutations'
 import { DashboardTable } from '../dashboard/dashboard-table'
-import { StatusBadge } from '../dashboard/status-badge'
+import { Badge } from '../ui/badge'
 import { Checkbox } from '../ui/checkbox'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select'
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/table'
@@ -93,23 +93,22 @@ export function ToolPolicyTable({
                 )}
               </TableCell>
               <TableCell>
-                <StatusBadge
-                  tone={
+                <Badge
+                  variant={
                     tool.classification.value === 'unknown'
                       ? 'warning'
                       : tool.classification.value === 'read-only'
                         ? 'info'
                         : 'muted'
                   }
-                  dot={false}
                 >
                   {effectLabels[tool.classification.value]}
-                </StatusBadge>
+                </Badge>
               </TableCell>
               <TableCell>
-                <StatusBadge tone={tool.effective.allowed ? 'success' : 'muted'}>
+                <Badge variant={tool.effective.allowed ? 'success' : 'muted'}>
                   {tool.effective.allowed ? 'Allowed' : 'Denied'}
-                </StatusBadge>
+                </Badge>
               </TableCell>
               <TableCell className="max-w-64 whitespace-normal text-muted-foreground">
                 {accessReason(tool)}

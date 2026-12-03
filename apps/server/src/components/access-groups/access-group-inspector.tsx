@@ -9,9 +9,9 @@ import { ActivityTable } from '../activity/activity-table'
 import { MetricCard } from '../dashboard/metric-card'
 import { PageHeading } from '../dashboard/page-heading'
 import { EmptyState, LoadingRows, QueryError } from '../dashboard/query-state'
-import { StatusBadge } from '../dashboard/status-badge'
 import { AccessGroupGrantForm } from '../forms/access-group-grant-form'
 import { Icon } from '../icon'
+import { Badge } from '../ui/badge'
 import { Button, buttonVariants } from '../ui/button'
 import { Card, CardContent } from '../ui/card'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../ui/collapsible'
@@ -39,7 +39,7 @@ export function AccessGroupInspector({ id }: { id: string }) {
         title={group?.name ?? 'Access Group'}
         section="Access Groups"
         description="Choose the connections and tools this group can reach. Its permissions apply to every client authorized to use it."
-        badge={group && <StatusBadge>Active</StatusBadge>}
+        badge={group && <Badge variant="success">Active</Badge>}
         actions={
           <>
             <Button
@@ -93,9 +93,7 @@ export function AccessGroupInspector({ id }: { id: string }) {
               return (
                 <TabsTrigger key={item.id} value={item.id}>
                   {item.name}
-                  <span className="rounded bg-muted px-1.5 text-[10px] text-muted-foreground">
-                    {item.grants.length}
-                  </span>
+                  <Badge variant="muted">{item.grants.length}</Badge>
                 </TabsTrigger>
               )
             })}

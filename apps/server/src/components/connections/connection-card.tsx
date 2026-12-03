@@ -87,12 +87,8 @@ export function ConnectionCard({ connection }: { connection: Connection }) {
               {['Default token', ...connection.credentialScopes.map((scope) => scope.label)].map(
                 (label) => {
                   return (
-                    <Badge
-                      key={label}
-                      variant="outline"
-                      className="flex h-auto max-w-full items-center gap-1.5 rounded-md bg-muted/30 px-2 py-1 text-xs font-normal text-muted-foreground"
-                    >
-                      <Icon name="key" className="size-3 shrink-0" />
+                    <Badge key={label} variant="muted" className="max-w-full">
+                      <Icon name="key" data-icon="inline-start" className="shrink-0" />
                       <span className="truncate">{label}</span>
                     </Badge>
                   )
@@ -107,18 +103,13 @@ export function ConnectionCard({ connection }: { connection: Connection }) {
           )}
         </CardContent>
         <CardFooter className="flex flex-wrap items-center justify-between gap-2 border-t bg-muted/20 px-5 py-3">
-          <span
-            className={`flex items-center gap-2 text-xs ${attention ? 'text-destructive' : 'text-muted-foreground'}`}
-          >
-            <span
-              className={`size-1.5 rounded-full ${attention ? 'bg-destructive' : 'bg-muted-foreground/50'}`}
-            />
+          <Badge variant={attention ? 'destructive' : 'muted'}>
             {attention
               ? 'Authentication needs attention'
               : connection.credential.type === 'none'
                 ? 'No authentication required'
                 : 'Credentials saved'}
-          </span>
+          </Badge>
           {connection.catalog?.pending && (
             <span className="text-xs font-medium text-primary">Update available</span>
           )}
