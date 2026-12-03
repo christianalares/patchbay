@@ -30,3 +30,20 @@ export function personalAuthorizations(personalId: string) {
     },
   })
 }
+
+export function personalClientLogo(personalId: string, authorizationId: string) {
+  return queryOptions({
+    queryKey: ['consumer', personalId, 'client-logo', authorizationId],
+    staleTime: 60 * 60_000,
+    meta: { protected: true },
+    retry: false,
+    queryFn: async ({ signal }) => {
+      const result = await serverFns.consumer.personalClientLogo({
+        data: { personalId, authorizationId },
+        signal,
+      })
+
+      return unwrapRequestResult(result)
+    },
+  })
+}

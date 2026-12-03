@@ -10,6 +10,7 @@ import {
 } from '@patchbay/contracts'
 import type { Browser } from '@playwright/test'
 import { createBot, issueBotToken, setBotGrant } from './bot-installation.js'
+import { openClientAction } from './client-controls.js'
 import { controlledClient } from './consumer-client.js'
 import { friend, githubFixture, operator } from './github-fixture.js'
 import {
@@ -300,7 +301,11 @@ async function rehearseRestore(browser: Browser, fromSqlite: boolean) {
     const retired = await authorize(oldPage, 'Retired client')
     await oldPage.goto(`${dashboard.origin}/clients`)
     const retiredRow = oldPage.getByRole('row').filter({ hasText: 'Retired client' })
-    await retiredRow.getByRole('button', { name: 'Revoke authorization' }).click()
+    if (retainedLauncher) {
+      await retiredRow.getByRole('button', { name: 'Revoke authorization' }).click()
+    } else {
+      await openClientAction(oldPage, 'Retired client', 'Revoke')
+    }
     await oldPage.getByRole('button', { name: 'Confirm revocation' }).click()
     await expect(retiredRow).toContainText('Inactive')
     expect((await retired.client.refresh(retired.tokens.refresh_token, resource)).ok).toBe(false)

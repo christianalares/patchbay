@@ -1,6 +1,8 @@
 import {
   clientWorkspaceAccessSchema,
+  personalClientRenameSchema,
   personalClientRevokeSchema,
+  personalClientTargetSchema,
   personalWorkspaceName,
   workspaceIdSchema,
 } from '@patchbay/contracts'
@@ -133,6 +135,32 @@ export function createUserClientAuthorizations(
     const workspace = githubPersonalWorkspace(db, saved.userId)
 
     return workspace ? { ...saved, workspaceId: workspace.id } : undefined
+  }
+
+  function requireAuthorization(
+    authority: UserClientAuthority,
+    {
+      personalId,
+      authorizationId,
+    }: Pick<UserClientAuthority, 'personalId'> & {
+      authorizationId: string
+    },
+    find: (id: string) => SavedAuthorization | undefined,
+  ) {
+    if (personalId !== authority.personalId) {
+      throw new OperationError(
+        'UNAUTHORIZED',
+        'Your GitHub session changed. Sign in again to manage your Clients.',
+      )
+    }
+
+    const saved = find(authorizationId)
+
+    if (saved?.userId !== authority.userId) {
+      throw clientAuthorizationUnavailable()
+    }
+
+    return saved
   }
 
   function references() {
@@ -318,24 +346,33 @@ export function createUserClientAuthorizations(
           }),
       }
     },
+    logoRegistration(authority: UserClientAuthority, input: unknown) {
+      authority.assert()
+      const target = personalClientTargetSchema.parse(input)
+      const saved = requireAuthorization(authority, target, lookup)
+
+      return records.get('Client', saved.clientId)
+    },
+    renameAuthorization(authority: UserClientAuthority, input: unknown) {
+      return consumer.coordinator.run(() => {
+        authority.assert()
+        const change = personalClientRenameSchema.parse(input)
+        const active = requireAuthorization(authority, change, binding)
+        assertWritable()
+        db.update(userClientAuthorization)
+          .set({ label: change.label })
+          .where(eq(userClientAuthorization.id, active.id))
+          .run()
+
+        return { saved: true }
+      })
+    },
     setWorkspaceAccess(authority: UserClientAuthority, input: unknown) {
       return consumer.coordinator.run(() => {
         authority.assert()
         const change = clientWorkspaceAccessSchema.parse(input)
-        const { authorizationId, personalId, enabled } = change
-
-        if (personalId !== authority.personalId) {
-          throw new OperationError(
-            'UNAUTHORIZED',
-            'Your GitHub session changed. Sign in again to manage your Clients.',
-          )
-        }
-
-        const active = binding(authorizationId)
-
-        if (active?.userId !== authority.userId) {
-          throw clientAuthorizationUnavailable()
-        }
+        const active = requireAuthorization(authority, change, binding)
+        const { authorizationId, enabled } = change
 
         assertWritable()
 

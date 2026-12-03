@@ -1,14 +1,17 @@
 import {
   consumerActionResultSchema,
+  consumerClientLogoSchema,
   type consumerEnrollmentInputSchema,
+  consumerInteractionPath,
   consumerInteractionSchema,
   failureSchema,
   githubAuthorizationSchema,
   raycastIosCallback,
 } from '@patchbay/contracts'
 import { tryCatch } from '@patchbay/utils'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
+import { ClientLabel } from './components/dashboard/client-label'
 import { ConsumerEnrollmentForm } from './components/forms/consumer-enrollment-form'
 import { Button } from './components/ui/button'
 import './styles.css'
@@ -21,24 +24,48 @@ if (!data?.textContent || !root) {
 const interaction = consumerInteractionSchema.parse(JSON.parse(data.textContent))
 const defaults: typeof consumerEnrollmentInputSchema._input = { password: '' }
 
+function requestInteraction(action: string, password?: string, signal?: AbortSignal) {
+  return fetch(`${consumerInteractionPath(interaction.uid)}/${action}`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Patchbay-Request': '1',
+    },
+    body: JSON.stringify({
+      nonce: interaction.nonce,
+      ...(password === undefined ? {} : { password }),
+    }),
+    signal: signal ?? null,
+  })
+}
+
 function ConsumerPage() {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string>()
+  const [icon, setIcon] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (interaction.stage === 'restart') {
+      return
+    }
+
+    const request = new AbortController()
+    void tryCatch(async () => {
+      const response = await requestInteraction('logo', undefined, request.signal)
+      if (response.ok) {
+        const { icon } = consumerClientLogoSchema.parse(await response.json())
+        setIcon(icon)
+      }
+    })
+
+    return () => request.abort()
+  }, [])
+
   async function act(action: string, password?: string) {
     setPending(true)
     setError(undefined)
     const [failure, location] = await tryCatch(async () => {
-      const response = await fetch(`/oauth/interaction/${interaction.uid}/${action}`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Patchbay-Request': '1',
-        },
-        body: JSON.stringify({
-          nonce: interaction.nonce,
-          ...(password === undefined ? {} : { password }),
-        }),
-      })
+      const response = await requestInteraction(action, password)
       const rawResult: unknown = await response.json()
 
       if (action === 'sign-in' && response.ok) {
@@ -93,11 +120,12 @@ function ConsumerPage() {
               : `Authorize ${interaction.clientName}`}
       </h1>
       <p className="break-all text-sm text-muted-foreground">{interaction.resource}</p>
-      <p>
-        Client: {interaction.clientName}
-        <br />
-        Callback: {interaction.redirectHost}
-      </p>
+      <div className="space-y-2">
+        <ClientLabel label={interaction.clientName} icon={icon} wrap />
+        <p className="break-all text-sm text-muted-foreground">
+          Callback: {interaction.redirectHost}
+        </p>
+      </div>
       {interaction.loopback && (
         <p className="rounded-lg border p-3 text-sm">
           This client returns to a loopback address on your computer. Continue only if you started

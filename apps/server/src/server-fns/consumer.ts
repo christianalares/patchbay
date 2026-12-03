@@ -1,9 +1,12 @@
 import {
   clientWorkspaceAccessSchema,
   oauthClientIdSchema,
+  personalClientRenameSchema,
   personalClientRevokeSchema,
+  personalClientTargetSchema,
   workspaceIdSchema,
 } from '@patchbay/contracts'
+import { catalogClientLogo, clientLogoNames } from '@patchbay/services'
 import { OperationError } from '@patchbay/utils'
 import type { Register } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
@@ -11,6 +14,7 @@ import { getRequest } from '@tanstack/react-start/server'
 import { assertCollaborativeMutation } from '../../runtime/collaborative-request'
 import type {} from '../request-context'
 import { result } from './result'
+
 export const registrations = createServerFn({ method: 'GET' }).handler(({ context }) => {
   return result(async () => {
     const authority = await context.requireSqlite().ownerAuth.authorize(getRequest().headers)
@@ -56,6 +60,23 @@ export const personalAuthorizations = createServerFn({ method: 'GET' })
     })
   })
 
+export const personalClientLogo = createServerFn({ method: 'GET' })
+  .validator(personalClientTargetSchema)
+  .handler(({ context, data }) => {
+    return result(async () => {
+      const { identity, clients } = context.workspaceServices
+        ? {
+            identity: context.workspaceServices.identity,
+            clients: context.workspaceServices.userClients,
+          }
+        : userClients(context)
+      const authority = await identity.clientAuthority(getRequest().headers)
+      const registration = await clients.logoRegistration(authority, data)
+
+      return catalogClientLogo(clientLogoNames(registration))
+    })
+  })
+
 export const setClientWorkspaceAccess = createServerFn({ method: 'POST' })
   .validator(clientWorkspaceAccessSchema)
   .handler(({ context, data }) => {
@@ -72,6 +93,25 @@ export const setClientWorkspaceAccess = createServerFn({ method: 'POST' })
       const authority = await identity.clientAuthority(headers)
 
       return clients.setWorkspaceAccess(authority, data)
+    })
+  })
+
+export const renamePersonalAuthorization = createServerFn({ method: 'POST' })
+  .validator(personalClientRenameSchema)
+  .handler(({ context, data }) => {
+    return result(async () => {
+      const { headers } = getRequest()
+      assertCollaborativeMutation(headers, context.origin)
+      if (context.workspaceServices) {
+        const { identity, userClients } = context.workspaceServices
+        const authority = await identity.clientAuthority(headers)
+
+        return userClients.renameAuthorization(authority, data)
+      }
+      const { clients, identity } = userClients(context)
+      const authority = await identity.clientAuthority(headers)
+
+      return clients.renameAuthorization(authority, data)
     })
   })
 

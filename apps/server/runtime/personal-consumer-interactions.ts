@@ -24,9 +24,8 @@ export function personalConsumerInteractions(
   body: (request: import('node:http').IncomingMessage) => unknown,
 ): Parameters<Provider['use']>[0] {
   return async (ctx, next) => {
-    const match = /^\/interaction\/([A-Za-z0-9_-]{16,128})(?:\/(sign-in|approve|cancel))?$/.exec(
-      ctx.path,
-    )
+    const match =
+      /^\/interaction\/([A-Za-z0-9_-]{16,128})(?:\/(sign-in|approve|cancel|logo))?$/.exec(ctx.path)
 
     if (!match) {
       await next()
@@ -138,6 +137,16 @@ export function personalConsumerInteractions(
           message: "Use this browser's same-origin authorization page.",
         },
       }
+
+      return
+    }
+
+    if (action === 'logo') {
+      if (sessionChanged) {
+        throw unavailable()
+      }
+
+      ctx.state.logoRegistration = (await service.records.get('Client', clientId)) ?? null
 
       return
     }

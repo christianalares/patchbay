@@ -1,5 +1,6 @@
 import type { Client } from '@modelcontextprotocol/client'
 import type { Locator, Page } from '@playwright/test'
+import { openClientEditor } from './client-controls.js'
 import { friend } from './github-fixture.js'
 import { expect, test } from './installation.js'
 import {
@@ -17,18 +18,12 @@ import { visitPersonalWorkspace } from './workspace-navigation.js'
 
 async function openWorkspaceAccess(page: Page, label: string) {
   await page.getByRole('link', { name: 'Clients', exact: true }).click()
-  const row = page.getByRole('row').filter({ hasText: label })
-  const access = row.getByRole('button', { name: 'Workspace access' })
-  await expect(access).toBeVisible()
-  if ((await access.getAttribute('aria-expanded')) !== 'true') {
-    await access.click()
-  }
 
-  return row
+  return openClientEditor(page, label)
 }
 
-function workspaceCheckbox(row: Locator, name: string) {
-  return row.getByRole('checkbox', { name, exact: true })
+function workspaceCheckbox(dialog: Locator, name: string) {
+  return dialog.getByRole('checkbox', { name, exact: true })
 }
 
 function workspaceId(path: string) {
@@ -82,8 +77,10 @@ test('a User can exclude and re-enable Personal for one of two authorized client
   test.setTimeout(60_000)
   const { url: origin } = installation
   const resource = `${origin}/mcp`
-  const app = await personalInstallation(installation)
-  const laptop = await personalClient(origin, 'Fixture Laptop')
+  const app = await personalInstallation(installation, {
+    preload: new URL('./fixtures/client-logo-transport.mjs', import.meta.url).href,
+  })
+  const laptop = await personalClient(origin, 'Linear MCP Client')
   const tablet = await personalClient(origin, 'Fixture Tablet')
   try {
     await app.claim(page)
@@ -100,7 +97,7 @@ test('a User can exclude and re-enable Personal for one of two authorized client
     try {
       const target = await findOnlyTool(first, own)
       await page.goto(`${origin}/workspaces`)
-      const access = await openWorkspaceAccess(page, 'Fixture Laptop')
+      const access = await openWorkspaceAccess(page, 'Linear MCP Client')
       const personal = workspaceCheckbox(access, 'Personal Workspace (Personal)')
       await expect(personal).toBeChecked()
       await personal.click()
@@ -118,21 +115,39 @@ test('a User can exclude and re-enable Personal for one of two authorized client
       await findOnlyTool(second, own)
       await expectSearchResult(second, target)
 
+      const name = access.getByRole('textbox', { name: 'Client name' })
+      await expect(name).toHaveValue('Linear MCP Client')
+      await name.fill('   ')
+      await access.getByRole('button', { name: 'Save name' }).click()
+      await expect(access.getByText('Enter a client name.')).toBeVisible()
+      await name.fill('  Work Laptop  ')
+      await access.getByRole('button', { name: 'Save name' }).click()
+      await expect(access).toHaveCount(0)
+      const laptopRow = page.getByRole('row').filter({ hasText: 'Work Laptop' })
+      const laptopIcon = laptopRow.locator('[data-slot="avatar-image"]')
+      await expect(laptopIcon).toBeVisible()
+
       const workspaceFilter = page.getByRole('combobox', { name: 'Filter by workspace' })
       await workspaceFilter.click()
       await page.getByRole('option', { name: 'Personal Workspace' }).click()
       await expect(workspaceFilter).toHaveAttribute('aria-expanded', 'false')
-      await expect(access).toHaveCount(0)
-      await expect(page.getByRole('row').filter({ hasText: 'Fixture Tablet' })).toBeVisible()
+      await expect(laptopRow).toHaveCount(0)
+      const tabletRow = page.getByRole('row').filter({ hasText: 'Fixture Tablet' })
+      await expect(tabletRow.getByText('FI', { exact: true })).toBeVisible()
 
       await app.restart()
       await page.reload()
-      const restored = await openWorkspaceAccess(page, 'Fixture Laptop')
+      const restored = await openWorkspaceAccess(page, 'Work Laptop')
+      await expect(restored.getByRole('textbox', { name: 'Client name' })).toHaveValue(
+        'Work Laptop',
+      )
       const savedPersonal = workspaceCheckbox(restored, 'Personal Workspace (Personal)')
       await expect(savedPersonal).not.toBeChecked()
       await assertToolDenied(first, target)
       await savedPersonal.click()
       await expect(savedPersonal).toBeChecked()
+      await restored.getByRole('button', { name: 'Close dialog', exact: true }).click()
+      await expect(laptopIcon).toBeVisible()
       await expectSearchResult(first, target)
       expect(laptop.callbacks).toHaveLength(1)
       expect(tablet.callbacks).toHaveLength(1)
@@ -183,6 +198,8 @@ test('per-client automatic inclusion follows new memberships and live grants', a
       await member.goto(origin + current)
       const following = await openWorkspaceAccess(member, 'Following Laptop')
       await expect(workspaceCheckbox(following, automaticInclusion)).toBeChecked()
+      await expect(following.getByRole('button', { name: 'Close', exact: true })).toBeVisible()
+      await following.getByRole('button', { name: 'Close dialog', exact: true }).click()
       const manual = await openWorkspaceAccess(member, 'Manual Tablet')
       const auto = workspaceCheckbox(manual, automaticInclusion)
       const currentStudio = workspaceCheckbox(manual, 'Current Studio (Shared)')
@@ -206,6 +223,7 @@ test('per-client automatic inclusion follows new memberships and live grants', a
       await joinGrantStudio(page, member, app.github, friend, 'Workspace Member', origin + later)
       const followingAfterJoin = await openWorkspaceAccess(member, 'Following Laptop')
       await expect(workspaceCheckbox(followingAfterJoin, 'Future Studio (Shared)')).toBeChecked()
+      await followingAfterJoin.getByRole('button', { name: 'Close', exact: true }).click()
       await openWorkspaceAccess(member, 'Manual Tablet')
       await expect(futureStudio).not.toBeChecked()
       await expect(currentStudio).toBeChecked()
@@ -272,6 +290,7 @@ test('per-client automatic inclusion follows new memberships and live grants', a
       expect(app.upstream.calls).toEqual([])
       await setFriendGrant(page, addedAccess, true)
 
+      await manualAfterJoin.getByRole('button', { name: 'Close', exact: true }).click()
       const laptopAccess = await openWorkspaceAccess(member, 'Following Laptop')
       const laptopFuture = workspaceCheckbox(laptopAccess, 'Future Studio (Shared)')
       app.upstream.calls.length = 0
@@ -434,14 +453,14 @@ test('same-name Workspace controls retain confirmed Clients data after a failed 
           (await response.text()).includes('Collision Laptop')
         )
       })
-      const row = await openWorkspaceAccess(member, 'Collision Laptop')
+      const editor = await openWorkspaceAccess(member, 'Collision Laptop')
       const clientsPath = new URL((await readingClients).url()).pathname
-      const own = workspaceCheckbox(row, 'Personal Workspace (Personal)')
-      const group = workspaceCheckbox(row, 'Personal Workspace (Shared)')
+      const own = workspaceCheckbox(editor, 'Personal Workspace (Personal)')
+      const group = workspaceCheckbox(editor, 'Personal Workspace (Shared)')
       await expect(own).toBeChecked()
       await expect(group).toBeChecked()
-      await expect(row.getByText('Personal', { exact: true })).toBeVisible()
-      await expect(row.getByText('Shared', { exact: true })).toBeVisible()
+      await expect(editor.getByText('Personal', { exact: true })).toBeVisible()
+      await expect(editor.getByText('Shared', { exact: true })).toBeVisible()
 
       await member.route(`**${clientsPath}*`, (route) => route.abort('failed'))
       const mutation = member.waitForRequest((request) => {
@@ -451,16 +470,12 @@ test('same-name Workspace controls retain confirmed Clients data after a failed 
       })
       await group.click()
       const request = await mutation
-      const refreshError = member.getByRole('alert').filter({
-        hasText: 'Clients could not be refreshed',
+      const refreshError = editor.getByRole('alert').filter({
+        hasText: 'Client could not be refreshed',
       })
       await expect(refreshError).toBeVisible()
       await expect(refreshError).toContainText('Showing the last loaded settings')
-      await expect(member.getByRole('table', { name: 'Client authorizations' })).toBeVisible()
-      await expect(row.getByRole('button', { name: 'Workspace access' })).toHaveAttribute(
-        'aria-expanded',
-        'true',
-      )
+      await expect(editor).toBeVisible()
       await expect(own).toBeChecked()
       await expect(group).toBeChecked()
       await assertToolDenied(first, sharedTool)
@@ -508,6 +523,26 @@ test('same-name Workspace controls retain confirmed Clients data after a failed 
       expect(wrongWorkspace.status()).toBe(404)
       await expectSearchResult(first, sharedTool)
 
+      const renameRequest = member.waitForRequest((request) => {
+        return request.method() === 'POST' && request.url().includes('/_serverFn/')
+      })
+      await editor.getByRole('textbox', { name: 'Client name' }).fill('Renamed Laptop')
+      await editor.getByRole('button', { name: 'Save name' }).click()
+      const rename = await renameRequest
+      const namePayload = rename.postData()
+      const renameContentType = rename.headers()['content-type']
+      if (!namePayload || !renameContentType) {
+        throw new Error('Expected the Client rename request.')
+      }
+
+      const deniedRename = await page.request.post(rename.url(), {
+        headers: { ...app.headers, 'Content-Type': renameContentType },
+        data: namePayload.replace(memberPersonalId, operatorPersonalId),
+      })
+      expect(deniedRename.status()).toBe(409)
+      await expect(member.getByText('Renamed Laptop', { exact: true })).toBeVisible()
+      await openClientEditor(member, 'Renamed Laptop')
+
       const signedOut = await member.request.post(`${origin}/api/identity/logout`, {
         headers: app.headers,
         data: {},
@@ -515,7 +550,8 @@ test('same-name Workspace controls retain confirmed Clients data after a failed 
       expect(signedOut.status()).toBe(200)
       await member.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
       await expect(member).toHaveURL(/\/login/)
-      await expect(member.getByText('Collision Laptop')).toHaveCount(0)
+      await expect(editor).toHaveCount(0)
+      await expect(member.getByText('Renamed Laptop')).toHaveCount(0)
     } finally {
       await first.close()
       await second.close()

@@ -113,6 +113,11 @@ Keep logo assets and their source/license information in `src/assets/providers/`
 serve them with the application instead of fetching a logo service at runtime.
 Custom apps and MCP servers use locally bundled generic or category icons.
 
+On My clients, match the original OAuth client name against the
+[theSVG registry](https://github.com/glincker/thesvg/blob/main/docs/cdn-api.md).
+Fetch the catalog and matched SVGs on the server and cache them in memory. Use
+initials when a match or image is unavailable.
+
 Use locally bundled category icons for custom bank/data Connections when their
 Owner label identifies that category. This is presentation, not verified provider
 identity. App selection distinguishes available definitions from services that

@@ -394,6 +394,7 @@ export {
   maxBackupBytes,
 } from './backup.js'
 export { bundledWorkspaceApps } from './catalog-seed.js'
+export { catalogClientLogo, clientLogoNames } from './client-logo-catalog.js'
 export type { CollaborativeAuthentication } from './collaborative-auth.js'
 export type { ConnectionAuthority } from './connection-authority.js'
 export { invalidCredentials, OwnerFailure } from './owner.js'

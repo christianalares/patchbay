@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { openClientAction } from './client-controls.js'
 import { controlledClient } from './consumer-client.js'
 import { initialize } from './consumer-installation.js'
 import { friend, githubFixture, operator } from './github-fixture.js'
@@ -989,6 +990,15 @@ test('Clients revokes one authorization and the other refreshes after restart', 
       await expect(tabletRow.getByText('Authorized', { exact: true })).toBeVisible()
       await expect(page.getByText(resource, { exact: true })).toBeVisible()
 
+      await openClientAction(page, 'Fixture Laptop', 'Revoke')
+      const confirmation = page.getByRole('alertdialog')
+      const cancel = confirmation.getByRole('button', { name: 'Cancel' })
+      await expect(cancel).toBeFocused()
+      await cancel.click()
+      await expect(confirmation).toHaveCount(0)
+      await expect(laptopRow.getByText('Authorized', { exact: true })).toBeVisible()
+      expect((await initialize(resource, laptop.access_token)).status).toBe(200)
+
       app.github.select(friend)
       await app.github.intercept(outsiderContext)
       const outsider = await outsiderContext.newPage()
@@ -1043,7 +1053,7 @@ test('Clients revokes one authorization and the other refreshes after restart', 
         }
         await route.continue()
       })
-      await laptopRow.getByRole('button', { name: 'Revoke authorization' }).click()
+      await openClientAction(page, 'Fixture Laptop', 'Revoke')
       await page.getByRole('button', { name: 'Confirm revocation' }).click()
       await expect(laptopRow.getByText('Inactive', { exact: true })).toBeVisible()
       await page.unroute('**/_serverFn/**')
@@ -1113,7 +1123,7 @@ test("a sibling sign-in clears the previous User's open Client authorization ale
     const previousTokens = await delegate(page, previous, resource)
     await page.goto(origin + previousWorkspace)
     await page.getByRole('link', { name: 'Clients', exact: true }).click()
-    await page.getByRole('button', { name: 'Revoke authorization' }).click()
+    await openClientAction(page, 'Previous User Client', 'Revoke')
     const alert = page.getByRole('alertdialog')
     await expect(alert.getByText(/Previous User Client will need/)).toBeVisible()
 
