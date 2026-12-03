@@ -322,13 +322,19 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
     expect(oauthDetails.status()).toBe(200)
     expect(await oauthDetails.text()).not.toContain('secret-canary')
     const gmailApp = { id: 'fixture-oauth-client', secret: 'fixture-google-app-secret' }
+    google.controls.account = 'shared-gmail'
+    google.controls.scope = 'https://www.googleapis.com/auth/gmail.modify'
     const gmailPath = await startWorkspaceOAuth(
       page,
       `${dashboard.origin}${studio}`,
       'Gmail OAuth fixture',
       'Gmail',
       google,
-      { app: gmailApp },
+      {
+        app: gmailApp,
+        beforeSetup: () =>
+          page.getByRole('radio', { name: 'Read and write' }).check({ timeout: 5000 }),
+      },
     )
     const { id: gmailId } = connectionIdSchema.parse({ id: gmailPath.split('/').at(-1) })
     await page.getByRole('button', { name: 'Reported permissions (1)', exact: true }).click()
@@ -342,6 +348,8 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
     expect(googleTokenRequest?.body.get('client_secret')).toBe(gmailApp.secret)
     expect(googleTokenRequest?.body.has('resource')).toBe(false)
     expect(gmail.requests).toHaveLength(0)
+    google.controls.account = 'personal-gmail'
+    google.controls.scope = 'https://www.googleapis.com/auth/gmail.readonly'
     const invalidCompletions: boolean[] = []
     const priorCookies = (await context.cookies(googleCallback))
       .map(({ name, value }) => `${name}=${value}`)
@@ -372,6 +380,14 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
     expect(new URL(page.url()).pathname).toBe(`${personalGmailPath}/authentication`)
     expect(personalGmailPath).toMatch(`${personalWorkspacePath}/connections/`)
     expect(invalidCompletions).toEqual([false, false])
+    expect(
+      google.traffic
+        .filter(({ path }) => path === '/o/oauth2/v2/auth')
+        .map(({ url }) => new URL(url).searchParams.get('scope')),
+    ).toEqual([
+      'https://www.googleapis.com/auth/gmail.modify',
+      'https://www.googleapis.com/auth/gmail.readonly',
+    ])
     expect(
       google.traffic
         .filter(({ path }) => path === '/token')
@@ -715,9 +731,88 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
           {
             method: 'GET',
             url: '/gmail/v1/users/me/messages',
-            headers: { authorization: 'Bearer access-private-secret-canary' },
+            headers: { authorization: 'Bearer access-shared-gmail-secret-canary' },
           },
         ])
+        const readMessage = await findTool(
+          mcp,
+          gmailId,
+          JSON.stringify(['openapi', 'GET', '/users/{userId}/messages/{id}']),
+        )
+        gmail.controls.body =
+          '{"id":"fixture-message","threadId":"fixture-thread","snippet":"hello"}'
+        const message = await mcp.callTool({
+          name: 'patchbay.call',
+          arguments: {
+            ...readMessage,
+            arguments: {
+              path: { userId: 'me', id: 'fixture-message' },
+              query: { format: 'full' },
+            },
+          },
+        })
+        expect(message.structuredContent).toMatchObject({ id: 'fixture-message', snippet: 'hello' })
+        const send = await findTool(
+          mcp,
+          gmailId,
+          JSON.stringify(['openapi', 'POST', '/users/me/messages/send']),
+        )
+        const draft = {
+          from: 'sender@example.com',
+          to: ['recipient@example.com'],
+          subject: 'Test message',
+          text: 'Hello from the Gmail fixture.',
+        }
+        await expect(
+          mcp.callTool({
+            name: 'patchbay.call',
+            arguments: {
+              ...send,
+              arguments: { body: { ...draft, subject: 'Hello\r\nBcc: other@example.com' } },
+            },
+          }),
+        ).rejects.toMatchObject({ data: { code: 'INPUT_INVALID' } })
+        gmail.controls.body = '{"id":"fixture-sent","threadId":"fixture-thread"}'
+        const sent = await mcp.callTool({
+          name: 'patchbay.call',
+          arguments: { ...send, arguments: { body: draft } },
+        })
+        expect(sent.structuredContent).toEqual({ id: 'fixture-sent', threadId: 'fixture-thread' })
+        const archive = await findTool(
+          mcp,
+          gmailId,
+          JSON.stringify(['openapi', 'POST', '/users/me/threads/{id}/modify']),
+        )
+        gmail.controls.body = '{"id":"fixture-thread"}'
+        const archived = await mcp.callTool({
+          name: 'patchbay.call',
+          arguments: { ...archive, arguments: { path: { id: 'fixture-thread' } } },
+        })
+        expect(archived.structuredContent).toEqual({ id: 'fixture-thread' })
+        expect(gmail.requests.slice(1)).toMatchObject([
+          {
+            method: 'GET',
+            url: '/gmail/v1/users/me/messages/fixture-message?format=full',
+            headers: { authorization: 'Bearer access-shared-gmail-secret-canary' },
+          },
+          {
+            method: 'POST',
+            url: '/gmail/v1/users/me/messages/send?fields=id%2CthreadId',
+            headers: { authorization: 'Bearer access-shared-gmail-secret-canary' },
+          },
+          {
+            method: 'POST',
+            url: '/gmail/v1/users/me/threads/fixture-thread/modify?fields=id',
+            headers: { authorization: 'Bearer access-shared-gmail-secret-canary' },
+            body: '{"removeLabelIds":["INBOX"]}',
+          },
+        ])
+        const rawEmail = JSON.parse(gmail.requests[2]?.body ?? '').raw
+        const email = Buffer.from(rawEmail, 'base64url').toString('utf8')
+        expect(email).toContain('From: sender@example.com\r\n')
+        expect(email).toContain('To: recipient@example.com\r\n')
+        expect(email).toContain('Subject: Test message\r\n')
+        expect(email).toContain('Hello from the Gmail fixture.')
         await page.goto(accessUrl)
         await page.getByRole('link', { name: 'Clients', exact: true }).click()
         const editor = await openClientEditor(page, 'Raycast MCP Client')
@@ -728,6 +823,9 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
         await selectedWorkspace.click()
         await expect(selectedWorkspace).not.toBeChecked()
         await assertToolDenied(mcp, target)
+        await assertToolDenied(mcp, send)
+        await assertToolDenied(mcp, archive)
+        expect(gmail.requests).toHaveLength(4)
         await selectedWorkspace.click()
         await expect(selectedWorkspace).toBeChecked()
         await editor.getByRole('textbox', { name: 'Client name' }).fill('Studio Client')

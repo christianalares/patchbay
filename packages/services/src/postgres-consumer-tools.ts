@@ -20,6 +20,7 @@ import {
   toolDefinitionChanged,
   toolUnavailable,
 } from './consumer-tools.js'
+import { gmailWriteArguments } from './gmail-invocation.js'
 import { invokeOpenapiTool } from './openapi-invocation.js'
 import { currentPostgresBotGrants } from './postgres-bot-grants.js'
 import {
@@ -45,6 +46,7 @@ import {
 import type { PostgresUpstreamCredentials } from './postgres-upstream-credentials.js'
 import type { PostgresUserClients } from './postgres-user-clients.js'
 import type { createPostgresWorkspaceBots } from './postgres-workspace-bots.js'
+import { gmailApiBaseUrl, gmailReadWriteAppId } from './provider-definitions/gmail-read-write.js'
 import { discoverRemoteTools } from './remote-mcp.js'
 import {
   assertToolAttemptLimit,
@@ -583,6 +585,12 @@ export function createPostgresConsumerTools(
           const definition = definitionSchema.parse(JSON.parse(tool.definition ?? 'null'))
           const adapter = saved.adapter === 'openapi' ? 'openapi' : 'remote-mcp'
           await validateToolValue(definition, args.arguments, false, live.signal, adapter)
+          const toolArguments =
+            adapter === 'openapi' &&
+            saved.endpoint === gmailApiBaseUrl &&
+            saved.oauthBinding?.appId === gmailReadWriteAppId
+              ? await gmailWriteArguments(definition.name, args.arguments)
+              : args.arguments
 
           const attribution = await activityActor(actor)
           identify({
@@ -611,7 +619,7 @@ export function createPostgresConsumerTools(
               prepared.settings,
               prepared.secret,
               definition,
-              args.arguments,
+              toolArguments,
               live.signal,
               live.deadline,
               discoveryDeadline,
