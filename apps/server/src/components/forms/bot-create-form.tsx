@@ -1,0 +1,108 @@
+import { useForm } from '@tanstack/react-form'
+import { ClientOnly } from '@tanstack/react-router'
+import { z } from 'zod'
+import { inputValidators } from '../../server-fns'
+import { Field, FieldError, FieldGroup, FieldLabel } from '../ui/field'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select'
+import type { WorkspaceChoice } from '../workspaces/workspace-directory'
+import { OwnerInput } from './owner-input'
+
+const validator = inputValidators.bots.create.extend({ workspaceId: z.string() })
+
+export function BotCreateForm({
+  id,
+  workspaces,
+  defaultWorkspaceId,
+  pending,
+  error,
+  onSubmit,
+}: {
+  id: string
+  workspaces: WorkspaceChoice[]
+  defaultWorkspaceId: string | undefined
+  pending: boolean
+  error: string | undefined
+  onSubmit: (input: typeof validator._input) => void
+}) {
+  const items = workspaces.map((space) => ({ value: space.id, label: space.name }))
+  const form = useForm({
+    defaultValues: { name: '', workspaceId: defaultWorkspaceId ?? '' },
+    validators: {
+      onSubmit: validator.refine(
+        ({ workspaceId }) => items.some((item) => item.value === workspaceId),
+        { path: ['workspaceId'], message: 'Choose a workspace.' },
+      ),
+    },
+    onSubmit: ({ value }) => onSubmit(value),
+  })
+
+  return (
+    <ClientOnly fallback={<p role="status">Loading Bot form…</p>}>
+      <form
+        id={id}
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault()
+          if (!pending) {
+            void form.handleSubmit()
+          }
+        }}
+      >
+        <FieldGroup>
+          <form.Field name="name">
+            {(field) => {
+              return (
+                <OwnerInput
+                  id={`${id}-name`}
+                  label="Bot name"
+                  value={field.state.value}
+                  onChange={field.handleChange}
+                  onBlur={field.handleBlur}
+                  errors={field.state.meta.errors}
+                  pending={pending}
+                />
+              )
+            }}
+          </form.Field>
+          <form.Field name="workspaceId">
+            {(field) => {
+              const invalid = field.state.meta.errors.length > 0
+              const value = items.find((item) => item.value === field.state.value)?.value ?? null
+
+              return (
+                <Field data-invalid={invalid}>
+                  <FieldLabel htmlFor={`${id}-workspace`}>Workspace</FieldLabel>
+                  <Select
+                    items={items}
+                    value={value}
+                    onValueChange={(next) => field.handleChange(next ?? '')}
+                    disabled={pending}
+                  >
+                    <SelectTrigger
+                      id={`${id}-workspace`}
+                      className="w-full"
+                      onBlur={field.handleBlur}
+                      aria-invalid={invalid}
+                      aria-describedby={invalid ? `${id}-workspace-error` : undefined}
+                    >
+                      <SelectValue placeholder="Choose a workspace" />
+                    </SelectTrigger>
+                    <SelectContent alignItemWithTrigger={false}>
+                      {items.map((item) => (
+                        <SelectItem key={item.value} value={item.value}>
+                          {item.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <FieldError id={`${id}-workspace-error`} errors={field.state.meta.errors} />
+                </Field>
+              )
+            }}
+          </form.Field>
+          {error && <FieldError>{error}</FieldError>}
+        </FieldGroup>
+      </form>
+    </ClientOnly>
+  )
+}

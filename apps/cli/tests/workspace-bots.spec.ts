@@ -713,6 +713,14 @@ test('Shared Owners and Admins manage Bots while members and human clients retai
       'Workspace Member',
     )
     await expect(member.getByRole('link', { name: 'Bots', exact: true })).toHaveCount(0)
+    await member.getByRole('link', { name: 'Clients', exact: true }).click()
+    await member.getByRole('tab', { name: 'Bots', exact: true }).click()
+    await member.getByRole('button', { name: 'Create Bot', exact: true }).click()
+    const createDialog = member.getByRole('dialog', { name: 'Create Bot' })
+    const destination = createDialog.getByRole('combobox', { name: 'Workspace', exact: true })
+    await expect(destination).toContainText('Personal Workspace')
+    await destination.click()
+    await expect(member.getByRole('option')).toHaveText(['Personal Workspace'])
     await member.goto(ownerBotUrl)
     await expect(member.getByRole('alert')).toContainText('Workspace Owners and Admins')
 

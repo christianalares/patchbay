@@ -231,7 +231,46 @@ async function browseWorkspaceLibrary(installation: Installation, page: Page, po
     await expect(workspaceFilter).toHaveText(/^All workspaces/)
     await navigation.getByRole('link', { name: 'Clients' }).click()
     await page.getByRole('tab', { name: 'Bots', exact: true }).click()
-    await expect(page.getByRole('link', { name: 'Create Bot', exact: true })).toHaveCount(3)
+    const openCreateBot = page.getByRole('button', { name: 'Create Bot', exact: true })
+    const dialog = page.getByRole('dialog', { name: 'Create Bot' })
+    const destination = dialog.getByRole('combobox', { name: 'Workspace', exact: true })
+    const submitBot = dialog.getByRole('button', { name: 'Create Bot', exact: true })
+    const bots = page.getByRole('table', { name: 'Bots', exact: true })
+    await expect(page.getByText('No Bots yet.', { exact: true })).toBeVisible()
+
+    await openCreateBot.click()
+    await dialog.getByLabel('Bot name').fill('Unassigned Bot')
+    await submitBot.click()
+    await expect(dialog.getByRole('alert')).toHaveText('Choose a workspace.')
+    await expect(dialog.getByLabel('Bot name')).toHaveValue('Unassigned Bot')
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await expect(dialog).toHaveCount(0)
+    await expect(page.getByText('No Bots yet.', { exact: true })).toBeVisible()
+
+    for (const [initialDestination, workspace, botName] of [
+      ['Choose a workspace', 'Studio', 'Studio Bot'],
+      ['Studio', 'Personal Workspace', 'Personal Bot'],
+    ] as const) {
+      await openCreateBot.click()
+      await expect(destination).toContainText(initialDestination)
+      await destination.click()
+      await expect(page.getByRole('option')).toHaveText(['Personal Workspace', 'Archive', 'Studio'])
+      await page.getByRole('option', { name: workspace, exact: true }).click()
+      await dialog.getByLabel('Bot name').fill(botName)
+      await submitBot.click()
+      await expect(page.getByRole('heading', { name: botName })).toBeVisible()
+      await expect(dialog).toHaveCount(0)
+      await page.getByRole('link', { name: 'Bots', exact: true }).click()
+    }
+
+    await workspaceFilter.click()
+    await page.getByRole('option', { name: 'All workspaces' }).click()
+    await expect(bots.getByRole('row', { name: 'Studio Bot Studio' })).toBeVisible()
+    await expect(bots.getByRole('row', { name: 'Personal Bot Personal Workspace' })).toBeVisible()
+    await workspaceFilter.click()
+    await page.getByRole('option', { name: 'Studio' }).click()
+    await expect(bots.getByRole('link', { name: 'Studio Bot' })).toBeVisible()
+    await expect(bots.getByRole('link', { name: 'Personal Bot' })).toHaveCount(0)
   } finally {
     await github.close()
   }

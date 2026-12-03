@@ -289,8 +289,10 @@ export async function connectHumanClient(page: Page, resource: string) {
 
 export async function createBot(page: Page, name: string) {
   await page.getByRole('link', { name: 'Bots', exact: true }).click()
-  await page.getByLabel('Bot name').fill(name)
-  await page.getByRole('button', { name: 'Create Bot' }).click()
+  await page.getByRole('button', { name: 'Create Bot', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Create Bot' })
+  await dialog.getByLabel('Bot name').fill(name)
+  await dialog.getByRole('button', { name: 'Create Bot', exact: true }).click()
   await expect(page.getByRole('heading', { name })).toBeVisible()
 }
 

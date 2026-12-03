@@ -20,6 +20,12 @@ export function workspaceChoices(directory: QueryOutput['workspaces']['list']) {
 }
 export type WorkspaceChoice = ReturnType<typeof workspaceChoices>[number]
 
+export function botWorkspaceChoices(directory: QueryOutput['workspaces']['list'] | undefined) {
+  return directory?.capabilities.bots
+    ? workspaceChoices(directory).filter((space) => space.role !== 'member')
+    : []
+}
+
 const ALL_WORKSPACES = 'all'
 
 export function useWorkspaceFilter<T extends { id: string; name: string }>(spaces: T[]) {
