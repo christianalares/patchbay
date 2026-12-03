@@ -1,14 +1,15 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useRouter } from '@tanstack/react-router'
-import { useEffect, useId } from 'react'
+import { useId } from 'react'
 import { accessibleWorkspaceData } from '../../lib/connection-workspace'
 import { mutationOptions } from '../../mutations'
 import { modals } from '../../overlays'
 import { queryOptions } from '../../queries'
 import { LoadingRows, QueryError } from '../dashboard/query-state'
-import { BotCreateForm } from '../forms/bot-create-form'
+import { BotForm } from '../forms/bot-form'
 import { Button } from '../ui/button'
 import { DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../ui/dialog'
+import { useDismissBotModalOnNavigation } from './use-dismiss-bot-modal-on-navigation'
 import { botWorkspaceChoices } from './workspace-directory'
 
 export function CreateBot({
@@ -26,13 +27,7 @@ export function CreateBot({
     initialWorkspaceId ?? (workspaces.length === 1 ? workspaces[0]?.id : undefined)
   const create = useMutation(mutationOptions.bots.create(personalId))
 
-  useEffect(() => {
-    return router.subscribe('onBeforeNavigate', ({ hrefChanged }) => {
-      if (hrefChanged) {
-        modals.popModal('createBot')
-      }
-    })
-  }, [router])
+  useDismissBotModalOnNavigation('createBot')
 
   return (
     <DialogContent showCloseButton={!create.isPending}>
@@ -47,7 +42,7 @@ export function CreateBot({
         />
       )}
       {workspaces.length > 0 ? (
-        <BotCreateForm
+        <BotForm
           id={formId}
           workspaces={workspaces}
           defaultWorkspaceId={defaultWorkspaceId}

@@ -17,6 +17,7 @@ import {
   botTokenCreateSchema,
   botTokenIdSchema,
   botTokenRotateSchema,
+  botUpdateSchema,
   browserOwnerSetupSchema,
   catalogCreateFormSchema,
   catalogCreateSchema,
@@ -129,9 +130,13 @@ export const inputValidators = {
   bots: {
     create: botCreateSchema,
     inspect: botIdSchema,
+    update: botUpdateSchema,
+    remove: botIdSchema,
     issue: botTokenCreateSchema,
     rotate: botTokenRotateSchema,
+    reveal: botTokenIdSchema,
     revoke: botTokenIdSchema,
+    deleteRevoked: botTokenIdSchema,
   },
   botConnectionGrants: {
     matrix: connectionAccessMatrixSchema,

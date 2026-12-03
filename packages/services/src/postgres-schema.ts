@@ -388,6 +388,7 @@ export const botToken = pgTable(
       .notNull()
       .references(() => bot.id, { onDelete: 'cascade' }),
     digest: text().notNull().unique(),
+    suffix: text().notNull(),
     authorityEpoch: text('authority_epoch').notNull(),
     name: text().notNull(),
     createdAt: bigint('created_at', { mode: 'number' }).notNull(),

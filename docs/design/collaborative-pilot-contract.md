@@ -68,9 +68,15 @@ Credential replacement keeps grant identities. Selections and read-only classifi
 
 The offboarding fixture uses a controlled delegated OAuth provider and a separate team-owned static credential with distinguishable requests. Connect existing human and Bot clients, remove the member who connected both, and show that the member loses Shared access while retaining Personal access. Show zero attempts against the paused member-backed provider for all clients, continuing calls against the team-owned provider, and successful repair by an authorized member. Include an ambiguous credential attributed to the departing member and a stale reconnect callback. This test observes requests at the provider boundary.
 
+## Bot ownership
+
+Each Bot belongs to one Workspace. Workspace managers can rename it or move it to a Workspace they also manage. A move keeps the Bot’s identity, revokes its tokens, and removes its tool grants. Issue new tokens and grant access in the destination Workspace. After confirmation, deleting a Bot removes its tokens and grants. Remove a Bot from the configured public listener before deleting it.
+
 ## Bot token lifetime
 
 Offer 7, 30 and 90 days, with 30 days selected by default. Offer **Never** as an explicit choice with text explaining that access continues until revocation. Use absolute expiry checked on every authenticated request. Rotation replaces only the selected token and supports the same expiration choices. This resolves the duration choice in [#78](https://github.com/christianalares/patchbay/issues/78).
+
+Show the last four characters of each Bot token for identification. When creation or rotation finishes in the visible tab, replace the form with the reveal dialog. Workspace Owners and Admins can reopen that dialog from listed tokens until they are revoked. Reveal rechecks management access and derives the value from the installation key, authority epoch and token identity. The browser requests the value through an uncached POST and clears it when the dialog closes, the page changes, or the tab is hidden. Expiration and revocation prevent MCP use. Workspace Owners and Admins can permanently delete a revoked token after confirming. The upgrade deletes previously issued tokens whose values cannot be reconstructed. Clients using those tokens need replacements.
 
 ## Grok Bot ingress
 

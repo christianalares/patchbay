@@ -2,9 +2,10 @@ import { botTokenLifetimeSchema } from '@patchbay/contracts'
 import { useForm } from '@tanstack/react-form'
 import { ClientOnly } from '@tanstack/react-router'
 import { inputValidators } from '../../server-fns'
-import { Field, FieldError, FieldGroup, FieldLabel } from '../ui/field'
-import { RadioGroup, RadioGroupItem } from '../ui/radio-group'
+import { Field, FieldError, FieldGroup } from '../ui/field'
+import { RadioGroup } from '../ui/radio-group'
 import { OwnerInput } from './owner-input'
+import { RadioChoiceCard } from './radio-choice-card'
 
 const validator = inputValidators.bots.issue
   .omit({ botId: true })
@@ -86,22 +87,17 @@ export function BotTokenForm({
                       }
                     }}
                     disabled={pending}
-                    className="grid grid-cols-2 gap-2 sm:grid-cols-4"
+                    className="grid grid-cols-2 gap-2"
                   >
                     {lifetimes.map(([value, label]) => {
                       return (
-                        <Field
+                        <RadioChoiceCard
                           key={value}
-                          orientation="horizontal"
-                          className="rounded-md border p-3"
-                        >
-                          <RadioGroupItem
-                            id={`${id}-${value}`}
-                            value={value}
-                            aria-describedby={value === 'never' ? `${id}-never-help` : undefined}
-                          />
-                          <FieldLabel htmlFor={`${id}-${value}`}>{label}</FieldLabel>
-                        </Field>
+                          id={`${id}-${value}`}
+                          value={value}
+                          label={label}
+                          aria-describedby={value === 'never' ? `${id}-never-help` : undefined}
+                        />
                       )
                     })}
                   </RadioGroup>

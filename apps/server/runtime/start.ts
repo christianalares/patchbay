@@ -42,6 +42,7 @@ async function start() {
   if (config.storage.kind === 'postgresql') {
     return startPostgres(config, config.storage)
   }
+  const ingress = config.publicIngress
   const installation = await openInstallation(config.dataDir, {
     ...(development
       ? { collaborative: 'initialize' }
@@ -51,6 +52,7 @@ async function start() {
     upstreamOAuthDevelopment: config.devUpstreamOAuth,
     catalogDevelopment: config.devCatalog,
     slackCliWorkspaceFile: config.slackCliWorkspaceFile,
+    ...(ingress?.kind === 'bot' && { publicBotId: ingress.botId }),
   })
   if (!installation.operatorSetup) {
     installation.catalog.start()
@@ -70,8 +72,6 @@ async function start() {
       }, 60_000)
   retention?.unref()
   try {
-    const ingress = config.publicIngress
-
     if (ingress?.kind === 'bot' && !installation.bots?.exists(ingress.botId)) {
       throw new OperationError(
         'CONFIG_INVALID',

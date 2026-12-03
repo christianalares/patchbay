@@ -1,13 +1,20 @@
 import { useQueries, useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { accessibleWorkspaceData } from '../../lib/connection-workspace'
-import { modals } from '../../overlays'
+import { alerts, modals } from '../../overlays'
 import { queryOptions } from '../../queries'
 import { DashboardTable } from '../dashboard/dashboard-table'
 import { EmptyState, LoadingRows, QueryError } from '../dashboard/query-state'
 import { Icon } from '../icon'
 import { Badge } from '../ui/badge'
 import { Button, buttonVariants } from '../ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '../ui/dropdown-menu'
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/table'
 import { botWorkspaceChoices, getWorkspaceFilter, WorkspaceFilter } from './workspace-directory'
 
@@ -109,6 +116,9 @@ export function ClientBots({
             <TableRow>
               <TableHead className="w-1/2">Bot</TableHead>
               <TableHead>Workspace</TableHead>
+              <TableHead className="w-px">
+                <span className="sr-only">Actions</span>
+              </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -125,6 +135,42 @@ export function ClientBots({
                 </TableCell>
                 <TableCell>
                   <Badge variant="secondary">{space.name}</Badge>
+                </TableCell>
+                <TableCell className="text-right">
+                  <DropdownMenu>
+                    <DropdownMenuTrigger
+                      render={<Button variant="ghost" size="icon-sm" />}
+                      aria-label={`Actions for ${bot.name}`}
+                    >
+                      <Icon name="ellipsis" />
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="w-max whitespace-nowrap">
+                      <DropdownMenuItem
+                        onClick={() => {
+                          modals.pushModal('editBot', {
+                            scope: { personalId, workspaceId: space.id },
+                            bot,
+                          })
+                        }}
+                      >
+                        <Icon name="pencil" />
+                        Edit
+                      </DropdownMenuItem>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem
+                        variant="destructive"
+                        onClick={() => {
+                          alerts.pushModal('deleteBot', {
+                            scope: { personalId, workspaceId: space.id },
+                            bot,
+                          })
+                        }}
+                      >
+                        <Icon name="trash" />
+                        Delete Bot
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
                 </TableCell>
               </TableRow>
             ))}

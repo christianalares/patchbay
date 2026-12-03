@@ -12,7 +12,9 @@ One Railway project contains `staging` and `production`. Each environment has a 
 
 Run `pnpm dev` from the repository root with the approved staging developer URL in your private `.env`. The URL uses the `patchbay_dev` role, Railway's public proxy host and port, and `sslmode=verify-full&sslrootcert=../../.railway/staging-postgres-ca.pem`. The server starts in `apps/server`, where that relative path resolves to the [staging CA](staging-postgres-ca.pem). For a SQL client launched elsewhere, point `sslrootcert` at the same file. The hosted app's administrative URL stays in Railway.
 
-The developer role can operate on application data and read the migration journal. Run schema migrations with the deployment role and grant the developer role access to any new runtime tables. The staging database requires TLS and SCRAM for this login. Its server certificate covers the internal and public hostnames. When replacing the proxy or renewing the certificate, include both names and verify a local connection. If the staging CA rotates, update the public CA certificate in this repository.
+The developer role can operate on application data and read the migration journal. Local and hosted servers can run concurrently when they support the same schema. Run branches with pending migrations against a separate PostgreSQL database. Store its settings in a private `.env.dev` and select it with `PATCHBAY_DEV_ENV_FILE=.env.dev pnpm dev`. Use a separate `AUTH_SECRET` for that database.
+
+The staging database requires TLS and SCRAM for the developer login. Its server certificate covers the internal and public hostnames. When replacing the proxy or renewing the certificate, include both names and verify a local connection. If the staging CA rotates, update the public CA certificate in this repository.
 
 ## Preview infrastructure changes
 
@@ -49,5 +51,14 @@ Railway builds `site` and `patchbay` from `staging` for staging and from `main` 
 Grant the Railway GitHub App access to the private repository before connecting the source. Initial provisioning can start a build when Railway connects it. If the read-back plan still shows `source.checkSuites` changes after creating the services, apply the follow-up plan before relying on the CI gate.
 
 Check that each staging deployment matches a successful `Quality` push run on `staging`. Check the site homepage, `/health/ready` on port `7331`, and protected resource discovery on the MCP hostname. After signing in to staging, authorize a real MCP client, call a test Connection, and repeat the call after redeploying.
+
+When staging upgrades the schema, stop any local servers using the staging database before deployment so the new server can acquire the exclusive lock. Include any new runtime tables and required privileges in [staging-runtime-grants.sql](staging-runtime-grants.sql) as part of the schema change. After the staging deployment applies the migrations, run the grant script from the repository root and verify a local connection using `patchbay_dev`. The developer role keeps read-only access to the migration journal.
+
+```sh
+railway ssh --project b0ce7780-46ed-4e0c-8a75-4c7bbc73a735 \
+  --environment staging --service postgres-staging -- \
+  psql -X -U postgres -d railway -v ON_ERROR_STOP=1 \
+  -c "$(cat .railway/staging-runtime-grants.sql)"
+```
 
 Promote a verified staging revision through a pull request into `main`. Confirm that both production deployments match the successful `Quality` push run on `main`. Repeat the public probes, GitHub sign-in, and an authenticated MCP call against the production hostnames.
