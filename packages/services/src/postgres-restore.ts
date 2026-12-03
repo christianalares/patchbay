@@ -170,6 +170,7 @@ async function buildReport(
   restoredAt: number,
   resetCounts: Record<string, number>,
   oauthSecrets: ReturnType<typeof upstreamOAuthSecretStore>,
+  slackClientId?: string,
 ) {
   const personalWorkspaceIds = new Set(
     snapshot.workspace.filter(({ row }) => row.personalOwnerId !== null).map(({ row }) => row.id),
@@ -230,7 +231,7 @@ async function buildReport(
         appId: binding?.appId ?? null,
         oldCallback,
         newCallback: binding
-          ? postgresUpstreamOAuthCallback(origin, binding.setup, saved.workspaceId)
+          ? postgresUpstreamOAuthCallback(origin, binding.setup, saved.workspaceId, slackClientId)
           : null,
         oauthSetup: null,
         coupling:
@@ -276,6 +277,7 @@ export async function commitPostgresRestore(input: {
   plaintext: string
   manifest: BackupManifest
   environmentKey?: Buffer
+  slackClientId?: string
   connectionString: string
   origin: string
   signal: AbortSignal
@@ -357,6 +359,7 @@ export async function commitPostgresRestore(input: {
         restoredAt,
         resetCounts,
         upstreamOAuthSecretStore(key, identity.installationId),
+        input.slackClientId,
       )
       const reportText = serializeRestoreReport(next)
       await db.insert(restoreState).values({ value: next })

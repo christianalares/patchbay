@@ -3,14 +3,23 @@ import { createServer, type IncomingHttpHeaders } from 'node:http'
 import { oauthProviderHarness } from './oauth-provider.js'
 import { upstreamOAuthFixture } from './upstream-oauth.js'
 
-export async function slackWebApiFixture() {
-  const oauth = await upstreamOAuthFixture()
+export async function slackUserOAuthFixture(publicOrigin?: 'https://slack.com') {
+  const oauth = await upstreamOAuthFixture(false, publicOrigin)
   oauth.controls.scope =
     'channels:read,groups:read,im:read,mpim:read,channels:history,groups:history,im:history,mpim:history,search:read,users:read'
   oauth.controls.tokenShape = 'slack-rfc'
   oauth.controls.uniqueTokens = true
   oauth.controls.iss = false
   oauth.controls.expiresIn = 120
+  if (publicOrigin) {
+    oauth.controls.authorizationPath = '/oauth/v2_user/authorize'
+  }
+
+  return oauth
+}
+
+export async function slackWebApiFixture() {
+  const oauth = await slackUserOAuthFixture()
   const calls: {
     url: string
     method: string

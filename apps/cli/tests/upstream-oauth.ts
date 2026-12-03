@@ -430,8 +430,10 @@ export async function startWorkspaceOAuth(
     await page.getByLabel('OAuth client ID', { exact: true }).fill(options.app.id)
     await page.getByLabel('OAuth client secret', { exact: true }).fill(options.app.secret)
   }
+  await expect(signIn).toBeEnabled()
 
   await consentWorkspaceOAuth(page, provider, options?.beforeRedirect)
+
   return authPath.replace(/\/authentication$/, '')
 }
 

@@ -44,6 +44,8 @@ Create a separate GitHub OAuth App per environment using the dashboard origin pl
 
 Keep `ALLOW_SIGNUP=false` for invitation-only registration. Set `PATCHBAY_APP_OWNER_GITHUB_ID` to the numeric ID from `gh api user --jq .id` on each app process and in your local staging environment. The configured owner can sign in to a fresh database and issue account invitations from Profile. Workspace Owners and Admins can invite from a Shared Workspace. Set `ALLOW_SIGNUP=true` to open public registration. Restart after changing these variables. [Hosted account signup](../docs/adr/0036-use-environment-controlled-signup-for-hosted-accounts.md)
 
+To make the shared Slack app available, add `<dashboard-origin>/api/upstream/oauth/callback/slack` to the Slack app's Redirect URLs and set `PATCHBAY_SLACK_CLIENT_ID` in the Patchbay service's variables. Use an app with PKCE and distribution enabled for the Slack workspaces you intend to support. Keep the prior redirect URLs needed by existing Connections. [Slack registration contract](../docs/design/slack-web-api-contract.md#deployment-configured-slack-app)
+
 ## Deploy and verify
 
 Railway builds `site` and `patchbay` from `staging` for staging and from `main` for production. All four services use **Wait for CI**. GitHub Actions runs `Quality` on pushes to both branches, with the full checks on every push to `main`. Apply infrastructure changes through the reviewed plan before merging application changes that depend on them. [GitHub autodeploys](https://docs.railway.com/deployments/github-autodeploys)

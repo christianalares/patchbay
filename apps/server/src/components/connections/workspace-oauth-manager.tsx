@@ -37,7 +37,7 @@ export function WorkspaceBundledOAuthManager({ id, attemptId }: { id: string; at
     return error ? <p role="alert">{error.message}</p> : <p role="status">Loading OAuth setup…</p>
   }
 
-  const showApp = saved.needsApp || changeApp
+  const showApp = !saved.managedSlackApp && (saved.needsApp || changeApp)
 
   async function reload() {
     setChangeApp(false)
@@ -115,16 +115,18 @@ export function WorkspaceBundledOAuthManager({ id, attemptId }: { id: string; at
               ? 'Connected with OAuth'
               : saved.hasGrant
                 ? 'Reconnect to renew provider access.'
-                : 'Sign in with the provider to authorize this Connection.'}
+                : saved.managedSlackApp
+                  ? 'Sign in to Slack and choose the workspace to authorize.'
+                  : 'Sign in with the provider to authorize this Connection.'}
           </p>
           {saved.hasGrant && <ProviderPermissions scopes={saved.scopes} />}
-          {saved.preregistered && (
+          {saved.preregistered && !saved.managedSlackApp && (
             <p className="text-sm">
               {showApp
                 ? 'Register this redirect URI with your provider.'
-                : 'Authorized redirect URI'}
+                : 'Redirect URI for reconnecting'}
               <code className="mt-1 block select-all break-all text-muted-foreground">
-                {saved.callback}
+                {showApp ? saved.callback : saved.reconnectCallback}
               </code>
             </p>
           )}
@@ -171,7 +173,7 @@ export function WorkspaceBundledOAuthManager({ id, attemptId }: { id: string; at
                   ? 'Reconnect'
                   : 'Sign in with provider'}
             </Button>
-            {saved.preregistered && !saved.needsApp && (
+            {saved.preregistered && !saved.managedSlackApp && !saved.needsApp && (
               <Button
                 type="button"
                 variant="outline"
