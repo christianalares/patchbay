@@ -16,7 +16,7 @@ export function needsAttention(connection: Connection) {
 }
 
 export function BuiltInConnectionCard() {
-  const { name, shortcutList, shortcutGet } = builtInPatchbayConnection
+  const { name, connectionList, shortcutList, shortcutGet } = builtInPatchbayConnection
 
   return (
     <Card className="gap-0 border py-0 shadow-none ring-0">
@@ -27,11 +27,12 @@ export function BuiltInConnectionCard() {
         <div className="min-w-0 flex-1">
           <h3 className="text-base font-semibold tracking-tight">{name}</h3>
           <p className="mt-1.5 text-xs text-muted-foreground">
-            Lists and delivers Connection Shortcuts for each Access Group.
+            Lists accessible Connections and delivers Connection Shortcuts.
           </p>
         </div>
       </CardHeader>
       <CardContent className="flex flex-wrap gap-2 px-5 pb-5">
+        <code>{connectionList.name}</code>
         <code>{shortcutList.name}</code>
         <code>{shortcutGet.name}</code>
       </CardContent>

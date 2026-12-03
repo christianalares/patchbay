@@ -1,7 +1,13 @@
 import { mkdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
-import { connectionIdSchema, connectionRemoveSchema } from '@patchbay/contracts'
+import {
+  connectionIdSchema,
+  connectionInventoryOutputSchema,
+  connectionRemoveSchema,
+  toolTargetSchema,
+} from '@patchbay/contracts'
+import { z } from 'zod'
 import { openClientAction, openClientEditor } from './client-controls.js'
 import { controlledClient } from './consumer-client.js'
 import { githubFixture, operator } from './github-fixture.js'
@@ -554,6 +560,11 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
         ])
         const search = await mcp.callTool({ name: 'patchbay.search', arguments: {} })
         expect(search.structuredContent).toMatchObject({ items: [] })
+        const ungrantedInventory = await mcp.callTool({
+          name: 'patchbay.search',
+          arguments: { kind: 'connections', query: 'PostgreSQL MCP fixture' },
+        })
+        expect(ungrantedInventory.structuredContent).toEqual({ connections: [] })
         expect(upstream.calls).toEqual([])
 
         await page.goto(`${dashboard.origin}${connectionPath}`)
@@ -877,6 +888,85 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
         expect(email).toContain('To: recipient@example.com\r\n')
         expect(email).toContain('Subject: Test message\r\n')
         expect(email).toContain('Hello from the Gmail fixture.')
+
+        const personalConnections = []
+        for (const name of ['Gmail Hidden Village', 'Gmail Kodiak', 'Gmail Privat']) {
+          const created = await context.request.post(
+            `${dashboard.origin}/api${personalWorkspacePath}/connections`,
+            {
+              headers,
+              data: {
+                ...workspaceConnectionSettings(name, 'fixture-inventory-key'),
+                providerName: 'Gmail',
+              },
+            },
+          )
+          expect(created.status()).toBe(201)
+          const { id } = connectionIdSchema.strip().parse(await created.json())
+          personalConnections.push({
+            connectionId: id,
+            connectionName: name,
+            providerName: 'Gmail',
+            workspaceName: 'Personal Workspace',
+          })
+        }
+
+        const beforeInventory = upstream.calls.length
+        const inventory = async (args = {}) => {
+          const result = await mcp.callTool({
+            name: 'patchbay.search',
+            arguments: { kind: 'connections', ...args },
+          })
+
+          return connectionInventoryOutputSchema.parse(result.structuredContent)
+        }
+        const firstPage = await inventory()
+        expect(firstPage.nextCursor).toBeUndefined()
+        expect(firstPage.connections.slice(0, 3)).toEqual(personalConnections)
+        expect(firstPage.connections).toContainEqual({
+          connectionId,
+          connectionName: 'PostgreSQL MCP fixture',
+          providerName: 'MCP server',
+          workspaceName: 'PostgreSQL Studio',
+        })
+        const builtIn = await mcp.callTool({
+          name: 'patchbay.search',
+          arguments: { query: 'Patchbay connections' },
+        })
+        expect(builtIn.structuredContent).toMatchObject({
+          items: [{ toolName: 'connections.list' }],
+        })
+        const {
+          items: [inventoryTarget],
+        } = z
+          .object({ items: z.tuple([toolTargetSchema.strip()]) })
+          .parse(builtIn.structuredContent)
+        const details = await mcp.callTool({
+          name: 'patchbay.describe',
+          arguments: inventoryTarget,
+        })
+        expect(details.structuredContent).toMatchObject({
+          untrusted: false,
+          classification: { value: 'read-only', provenance: 'release' },
+        })
+        const { definitionFingerprint } = z
+          .object({ definitionFingerprint: z.string() })
+          .parse(details.structuredContent)
+        const listBuiltIn = await mcp.callTool({
+          name: 'patchbay.call',
+          arguments: {
+            ...inventoryTarget,
+            definitionFingerprint,
+            arguments: {},
+          },
+        })
+        expect(listBuiltIn.structuredContent).toEqual(firstPage)
+        const limited = await inventory({ limit: 1 })
+        expect(limited.nextCursor).toEqual(expect.any(String))
+        const continued = await inventory({ limit: 1, cursor: limited.nextCursor })
+        expect(continued.connections).toEqual(personalConnections.slice(1, 2))
+        expect(upstream.calls).toHaveLength(beforeInventory)
+
         await page.goto(accessUrl)
         await page.getByRole('link', { name: 'Clients', exact: true }).click()
         const editor = await openClientEditor(page, 'Raycast MCP Client')
@@ -886,6 +976,11 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
         await expect(selectedWorkspace).toBeChecked()
         await selectedWorkspace.click()
         await expect(selectedWorkspace).not.toBeChecked()
+        expect(await inventory()).toEqual({ connections: personalConnections })
+        await expect(inventory({ limit: 1, cursor: limited.nextCursor })).rejects.toMatchObject({
+          data: { code: 'SEARCH_CHANGED' },
+        })
+        expect(upstream.calls).toHaveLength(beforeInventory)
         await assertToolDenied(mcp, target)
         await assertToolDenied(mcp, send)
         await assertToolDenied(mcp, archive)

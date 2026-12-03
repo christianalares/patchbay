@@ -584,6 +584,12 @@ test('PostgreSQL Bots use live Workspace grants and independent tokens across re
       try {
         const search = await client.callTool({ name: 'patchbay.search', arguments: {} })
         expect(search.structuredContent).toMatchObject({ items: [] })
+        const inventory = () =>
+          client.callTool({
+            name: 'patchbay.search',
+            arguments: { kind: 'connections' },
+          })
+        expect((await inventory()).structuredContent).toEqual({ connections: [] })
         const invoke = () => {
           return client.callTool({
             name: 'patchbay.call',
@@ -596,6 +602,16 @@ test('PostgreSQL Bots use live Workspace grants and independent tokens across re
 
         await page.goto(`${installation.url}${workspace}/connections/${connection}/access`)
         await setBotGrant(page, 'Reporting Bot', 'All tools')
+        expect((await inventory()).structuredContent).toMatchObject({
+          connections: [
+            {
+              connectionId: connection,
+              connectionName: 'Fixture MCP',
+              workspaceName: 'Automation',
+            },
+          ],
+        })
+        expect(app.upstream.calls).toEqual([])
         expect((await invoke()).content).toHaveLength(1)
 
         await page.goto(botUrl)
@@ -639,6 +655,7 @@ test('PostgreSQL Bots use live Workspace grants and independent tokens across re
         await page.getByRole('button', { name: 'Remove grant' }).click()
         await expect(botGrant).toContainText('No grant')
         app.upstream.calls.length = 0
+        expect((await inventory()).structuredContent).toEqual({ connections: [] })
         await expect(invoke()).rejects.toMatchObject({ data: { code: 'TOOL_UNAVAILABLE' } })
         expect(app.upstream.calls).toEqual([])
 

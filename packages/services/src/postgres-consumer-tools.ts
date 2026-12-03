@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import {
+  builtInPatchbayConnection,
+  connectionInventoryInputSchema,
   personalWorkspaceName,
   toolCallSchema,
   toolSearchSchema,
@@ -9,6 +11,14 @@ import { isOperationError, tryCatch } from '@patchbay/utils'
 import { and, eq, gt, inArray, lt, sql } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import type { BackupFence } from './backup-fence.js'
+import {
+  type ConnectionInventoryInput,
+  connectionInventoryPage,
+  connectionInventorySearchItem,
+  connectionInventoryTool,
+  type InventoryConnection,
+  isConnectionInventoryBootstrap,
+} from './connection-inventory.js'
 import { connectionSecretStore } from './connection-secret.js'
 import { connectionSettings } from './connection-settings.js'
 import { dispatchUnderConsumerAuthority } from './consumer-coordinator.js'
@@ -354,6 +364,61 @@ export function createPostgresConsumerTools(
     return scope?.personal ? personalWorkspaceName : (scope?.name ?? undefined)
   }
 
+  async function grantedConnections(db: NodePgDatabase, auth: Binding) {
+    if ('botId' in auth) {
+      const rows = await currentPostgresBotGrants(db, auth)
+
+      return rows.map(({ grant }) => ({ id: grant.connectionId }))
+    }
+
+    const personal = await db
+      .select({ id: connection.id })
+      .from(connection)
+      .where(eq(connection.workspaceId, auth.workspaceId))
+    const shared = await currentMemberGrants(db, auth.userId)
+
+    return [...personal, ...shared.map(({ grant }) => ({ id: grant.connectionId }))]
+  }
+
+  function listConnections(
+    context: ConsumerToolAuthority,
+    args: ConnectionInventoryInput,
+    assertCurrent: () => void,
+  ) {
+    return coordinator.run(() => {
+      return storage.transaction(async (db) => {
+        const auth = await assertAuthority(context)
+        const candidates = await grantedConnections(db, auth)
+        const connections: InventoryConnection[] = []
+
+        for (const { id } of candidates) {
+          assertCurrent()
+          const [error, access] = await tryCatch(() => readConsumerConnectionAccess(db, auth, id))
+          if (error) {
+            if (isOperationError(error) && error.code === 'TOOL_UNAVAILABLE') {
+              continue
+            }
+            throw error
+          }
+
+          const label = await workspaceName(db, access.workspaceId)
+          connections.push({
+            connectionId: id,
+            connectionName: access.saved.name,
+            providerName: access.saved.providerName,
+            workspaceName: label,
+          })
+        }
+
+        const page = connectionInventoryPage(connections, args, context, key, installationId)
+        assertAuthorizationTime(context, auth.expiresAt)
+        assertCurrent()
+
+        return page
+      })
+    })
+  }
+
   async function activityActor(actor: Binding) {
     if ('botId' in actor) {
       return { userId: null, actor: actor.botName }
@@ -386,24 +451,36 @@ export function createPostgresConsumerTools(
 
       const args = parsed.data
       return execution.run(context.authorizationId, signal, async (live) => {
+        if (args.kind === 'connections') {
+          return listConnections(context, args, live.assertCurrent)
+        }
+
+        const inventoryBootstrap = isConnectionInventoryBootstrap(args)
+        if (inventoryBootstrap || args.connectionId === builtInPatchbayConnection.id) {
+          return coordinator.run(async () => {
+            await assertAuthority(context)
+            const item = connectionInventorySearchItem
+            const query = args.query?.toLowerCase() ?? ''
+            const matches = [item.connectionName, item.toolName, item.description].some((value) => {
+              return value.toLowerCase().includes(query)
+            })
+            const items = inventoryBootstrap || matches ? [item] : []
+            const binding = JSON.stringify([
+              context.authorizationId,
+              context.resource,
+              query,
+              items,
+            ])
+            live.assertCurrent()
+
+            return toolSearchPage(items, args, binding, key, installationId)
+          })
+        }
+
         const connections = await coordinator.run(() =>
           storage.transaction(async (db) => {
             const auth = await assertAuthority(context)
-            if ('botId' in auth) {
-              const rows = await currentPostgresBotGrants(db, auth)
-
-              return rows.map(({ grant }) => ({ id: grant.connectionId }))
-            }
-
-            const personal = await db
-              .select({ id: connection.id })
-              .from(connection)
-              .where(eq(connection.workspaceId, auth.workspaceId))
-            const shared = (await currentMemberGrants(db, auth.userId)).map(({ grant }) => ({
-              id: grant.connectionId,
-            }))
-
-            return [...personal, ...shared]
+            return grantedConnections(db, auth)
           }),
         )
         if (args.connectionId && !connections.some(({ id }) => id === args.connectionId)) {
@@ -525,6 +602,17 @@ export function createPostgresConsumerTools(
 
       const { connectionId, toolId } = parsed.data
       return execution.run(context.authorizationId, signal, async ({ signal, assertCurrent }) => {
+        if (connectionId === builtInPatchbayConnection.id) {
+          await assertAuthority(context)
+          if (toolId !== connectionInventoryTool.toolId) {
+            throw toolUnavailable()
+          }
+
+          assertCurrent()
+
+          return connectionInventoryTool
+        }
+
         await refresh(context, connectionId, signal, toolId)
 
         return coordinator.run(async () => {
@@ -568,6 +656,27 @@ export function createPostgresConsumerTools(
         throw invalidToolInput()
       }
       const args = parsed.data
+      if (args.connectionId === builtInPatchbayConnection.id) {
+        return execution.run(context.authorizationId, signal, async ({ assertCurrent }) => {
+          await assertAuthority(context)
+          if (args.toolId !== connectionInventoryTool.toolId) {
+            throw toolUnavailable()
+          }
+          if (args.definitionFingerprint !== connectionInventoryTool.definitionFingerprint) {
+            throw toolDefinitionChanged()
+          }
+
+          const input = connectionInventoryInputSchema.safeParse(args.arguments)
+          if (!input.success) {
+            throw invalidToolInput()
+          }
+
+          const value = await listConnections(context, input.data, assertCurrent)
+
+          return { kind: 'first-party' as const, value }
+        })
+      }
+
       return recentActivity.observe((identify) =>
         execution.run(context.authorizationId, signal, async (live) => {
           const discoveryDeadline = Date.now() + 10_000
