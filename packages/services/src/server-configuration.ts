@@ -2,11 +2,28 @@ import { isIP } from 'node:net'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
-import { accessGroupIdSchema, botIdSchema } from '@patchbay/contracts'
+import {
+  accessGroupIdSchema,
+  botIdSchema,
+  upstreamOAuthProtocolValueSchema,
+} from '@patchbay/contracts'
 import { OperationError, tryCatch } from '@patchbay/utils'
 import { readStorageConfiguration } from './storage-configuration.js'
 
 export const defaultServerPort = 7331
+
+export function readSlackClientId(env: NodeJS.ProcessEnv) {
+  const parsed = upstreamOAuthProtocolValueSchema.optional().safeParse(env.PATCHBAY_SLACK_CLIENT_ID)
+
+  if (!parsed.success) {
+    throw new OperationError(
+      'CONFIG_INVALID',
+      'Set PATCHBAY_SLACK_CLIENT_ID to a valid Slack Client ID.',
+    )
+  }
+
+  return parsed.data
+}
 
 export function allowsCollaborativeOrigin(origin: URL) {
   return (

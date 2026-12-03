@@ -3,6 +3,7 @@ import { getRequestListener } from '@hono/node-server'
 import {
   botTokenPrefix,
   openPostgresInstallation,
+  readSlackClientId,
   storageCapabilityUnavailable,
 } from '@patchbay/services'
 import { createCollaborativeAdapter } from './collaborative-adapter.js'
@@ -10,7 +11,6 @@ import {
   githubConfigurationRequired,
   readCollaborativeConfiguration,
   type readConfiguration,
-  readSlackClientId,
 } from './configuration.js'
 import { createConsumerAdapter } from './consumer-adapter.js'
 import { createConsumerResource, isConsumerIssuerMetadata } from './consumer-resource.js'

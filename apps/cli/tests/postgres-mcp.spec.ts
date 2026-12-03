@@ -14,6 +14,7 @@ import {
   workspaceConnectionSettings,
 } from './personal-mcp-fixture.js'
 import { createPostgresDatabase, postgresBin } from './postgres-installation.js'
+import { slackUserOAuthFixture } from './slack-web-api.js'
 import { createTlsProxy } from './tls-proxy.js'
 import { startWorkspaceOAuth, upstreamOAuthFixture } from './upstream-oauth.js'
 import { visitPersonalWorkspace, visitWorkspaceAppSetup } from './workspace-navigation.js'
@@ -69,12 +70,7 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
     const gmail = await openapiFixture()
     gmail.controls.body = '{"messages":[{"id":"fixture-message","threadId":"fixture-thread"}]}'
     cleanup.push(gmail.close.bind(gmail))
-    const slack = await upstreamOAuthFixture(false, 'https://slack.com')
-    slack.controls.authorizationPath = '/oauth/v2_user/authorize'
-    slack.controls.tokenShape = 'slack-rfc'
-    slack.controls.scope =
-      'channels:read,groups:read,im:read,mpim:read,channels:history,groups:history,im:history,mpim:history,search:read,users:read'
-    slack.controls.iss = false
+    const slack = await slackUserOAuthFixture('https://slack.com')
     cleanup.push(() => slack.close())
     const slackClientId = '123456789.987654321'
     const cloudflareOAuth = await upstreamOAuthFixture(true, 'https://mcp.cloudflare.com')
@@ -413,6 +409,8 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
       data: personalGmail,
     })
     expect(removedPersonalGmail.status()).toBe(200)
+    await visitWorkspaceAppSetup(page, `${dashboard.origin}${personalWorkspacePath}`, 'Slack')
+    await expect(page.getByText('Register a Patchbay Slack app', { exact: false })).toHaveCount(0)
     const slackCallback = `${dashboard.origin}/api/upstream/oauth/callback/slack`
     const slackPaths: string[] = []
     for (const [workspace, name] of [
@@ -448,11 +446,9 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
     expect(
       slack.traffic
         .filter(({ path }) => path === '/token')
-        .map(({ body }) => [
-          body.get('client_id'),
-          body.get('redirect_uri'),
-          body.has('client_secret'),
-        ]),
+        .map(({ body }) => {
+          return [body.get('client_id'), body.get('redirect_uri'), body.has('client_secret')]
+        }),
     ).toEqual([
       [slackClientId, slackCallback, false],
       [slackClientId, slackCallback, false],
@@ -460,12 +456,14 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
     for (const path of slackPaths) {
       const slackUrl = `${dashboard.origin}/api${path}`
       const details = await context.request.get(slackUrl)
-      const { revision } = connectionRemoveSchema.strip().parse(await details.json())
+      const current = await details.json()
+      const { revision } = connectionRemoveSchema.strip().parse(current)
       const override = await context.request.post(`${slackUrl}/oauth/start`, {
         headers,
         data: { revision, clientId: '111111111.222222222' },
       })
       expect(override.status()).toBe(400)
+
       const removedSlack = await context.request.delete(slackUrl, { headers, data: { revision } })
       expect(removedSlack.status()).toBe(200)
     }

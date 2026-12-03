@@ -414,6 +414,7 @@ export {
   allowsCollaborativeOrigin,
   defaultServerPort,
   readServerConfiguration,
+  readSlackClientId,
 } from './server-configuration.js'
 export { readSlackCliSessions } from './slack-cli-sessions.js'
 export { reviewStoppedWorkspace } from './stopped-workspace-review.js'

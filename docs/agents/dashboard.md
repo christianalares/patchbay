@@ -65,7 +65,9 @@ their applied setup; alternate manual recipes remain available through the CLI
 or an explicitly imported custom app.
 
 Slack defaults to the browser-only user OAuth flow in the
-[Slack Web API contract](../design/slack-web-api-contract.md). Show the callback,
+[Slack Web API contract](../design/slack-web-api-contract.md). A deployment-configured
+Slack app takes users directly to the Slack sign-in step. For operator registration,
+show the callback,
 user-only app manifest and Client ID form for first setup, without a client secret
 for PKCE apps. Reuse the installation OAuth App Registration for subsequent
 workspace Connections. Manage its Client ID on the Slack app setup page linked

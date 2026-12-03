@@ -433,6 +433,7 @@ export async function startWorkspaceOAuth(
   await expect(signIn).toBeEnabled()
 
   await consentWorkspaceOAuth(page, provider, options?.beforeRedirect)
+
   return authPath.replace(/\/authentication$/, '')
 }
 

@@ -8,6 +8,7 @@ import {
   exportStoppedInstallation,
   exportStoppedPostgres,
   maxBackupBytes,
+  readSlackClientId,
   readStorageConfiguration,
   restoreInstallation,
   reviewStoppedPostgresWorkspace,
@@ -402,6 +403,7 @@ export async function backupCommand(args: string[]) {
       : values['password-file']
         ? await privateSecret(values['password-file'])
         : undefined
+    const slackClientId = postgres && readSlackClientId(process.env)
     const secret = backupSecretBytes(value)
     const controller = new AbortController()
     const abort = () => controller.abort()
@@ -417,6 +419,7 @@ export async function backupCommand(args: string[]) {
           ...(password === undefined ? {} : { password }),
           ...(postgres === undefined ? {} : { postgres }),
           ...(environmentKey && { environmentKey }),
+          ...(slackClientId && { slackClientId }),
           ...(values['from-sqlite'] ? { fromSqlite: true } : {}),
           secret,
           signal: controller.signal,
