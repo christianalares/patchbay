@@ -1,3 +1,4 @@
+import { builtInPatchbayConnection } from '@patchbay/contracts'
 import { useQueries, useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
@@ -57,6 +58,10 @@ function ConnectionList({
   onWorkspaceChange,
 }: ConnectionListScope & { spaces: WorkspaceChoice[] }) {
   const [search, setSearch] = useState('')
+  const query = search.trim().toLowerCase()
+  const { name: patchbayName, connectionList } = builtInPatchbayConnection
+  const showPatchbay =
+    !workspaceId && `${patchbayName} Built-in ${connectionList.name}`.toLowerCase().includes(query)
   const {
     visible,
     selected: destination,
@@ -78,7 +83,7 @@ function ConnectionList({
       [connection.name, connection.providerName, space.name]
         .join(' ')
         .toLowerCase()
-        .includes(search.trim().toLowerCase()),
+        .includes(query),
     )
     .sort(
       (a, b) =>
@@ -142,8 +147,20 @@ function ConnectionList({
             />
           ),
       )}
-      {rows.length > 0 ? (
+      {showPatchbay || rows.length > 0 ? (
         <ul className="divide-y overflow-hidden rounded-xl border bg-card">
+          {showPatchbay && (
+            <li className="flex items-center gap-3 px-4 py-3">
+              <ProviderLogo className="size-9" />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-medium">{patchbayName}</span>
+                <code className="block truncate text-xs text-muted-foreground">
+                  {connectionList.name}
+                </code>
+              </span>
+              <Badge variant="secondary">Built-in</Badge>
+            </li>
+          )}
           {rows.map(({ connection, space }) => {
             const description = [
               connection.name !== connection.providerName && connection.providerName,
