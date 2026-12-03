@@ -211,7 +211,7 @@ for (const mode of ['compose', 'external'] as const) {
           const row = page.getByRole('row').filter({ hasText: 'Packaged client' })
           await openClientAction(page, 'Packaged client', 'Revoke')
           await page.getByRole('button', { name: 'Confirm revocation' }).click()
-          await expect(row).toContainText('Inactive')
+          await expect(row).toContainText('Revoked')
           const revoked = await mcp.request('/mcp', { headers: bearer })
           expect(revoked.status).toBe(401)
 

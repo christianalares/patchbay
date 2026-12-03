@@ -1,5 +1,6 @@
 import {
   Activity,
+  ArrowLeftRight,
   ArrowRight,
   Ban,
   Cable,
@@ -11,6 +12,7 @@ import {
   Download,
   Ellipsis,
   FlaskConical,
+  Info,
   KeyRound,
   Landmark,
   LogOut,
@@ -30,6 +32,7 @@ import {
   Trash2,
   UserRound,
   Users,
+  X,
 } from 'lucide-react'
 import type { ComponentProps } from 'react'
 
@@ -40,6 +43,7 @@ const icons = {
   plus: Plus,
   check: Check,
   chevronRight: ChevronRight,
+  info: Info,
   copy: Copy,
   ellipsis: Ellipsis,
   pencil: Pencil,
@@ -54,6 +58,7 @@ const icons = {
   bank: Landmark,
   database: Database,
   arrowRight: ArrowRight,
+  arrowLeftRight: ArrowLeftRight,
   key: KeyRound,
   logout: LogOut,
   shield: ShieldCheck,
@@ -65,6 +70,7 @@ const icons = {
   settings: Settings,
   sun: Sun,
   users: Users,
+  close: X,
 }
 export type IconName = keyof typeof icons
 export function Icon({ name, ...props }: { name: IconName } & ComponentProps<typeof KeyRound>) {

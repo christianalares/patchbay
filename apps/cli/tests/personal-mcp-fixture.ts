@@ -208,7 +208,6 @@ export async function delegate(
   if (signIn) {
     await page.getByRole('button', { name: 'Sign in with GitHub' }).click()
   }
-  await expect(page.getByText(/current and future tools in your Personal Workspace/)).toBeVisible()
   await page.getByRole('button', { name: 'Authorize client', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Client callback received' })).toBeVisible()
   const callback = client.callbacks.at(-1)

@@ -567,7 +567,7 @@ async function verifySplitHttpsDevelopment({
         await expect(page.getByText(resource, { exact: true })).toBeVisible()
         await openClientAction(page, 'Development client', 'Revoke')
         await page.getByRole('button', { name: 'Confirm revocation' }).click()
-        await expect(row.getByText('Inactive', { exact: true })).toBeVisible()
+        await expect(row.getByText('Revoked', { exact: true })).toBeVisible()
         const revoked = await mcpProxy.request('/mcp', { headers: bearer })
         expect(revoked.status).toBe(401)
         await expect(mcp.listTools()).rejects.toThrow()

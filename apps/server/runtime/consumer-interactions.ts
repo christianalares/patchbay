@@ -3,10 +3,11 @@ import { consumerEnrollmentInputSchema, raycastIosCallback } from '@patchbay/con
 import { OperationError, tryCatch } from '@patchbay/utils'
 import type Provider from 'oidc-provider'
 import { z } from 'zod'
-import { consumerInteractionDocument } from './consumer-interaction-view.js'
-import type { ConsumerService } from './consumer-profile.js'
-
-import { consumerContentSecurityPolicy } from './consumer-profile.js'
+import {
+  consumerInteractionContentSecurityPolicy,
+  consumerInteractionDocument,
+} from './consumer-interaction-view.js'
+import { type ConsumerService, consumerContentSecurityPolicy } from './consumer-profile.js'
 
 const entrySchema = z.object({
   groupId: z.string(),
@@ -169,6 +170,7 @@ export function consumerInteractions(
       const client = await provider.Client.find(state.clientId)
       const redirect = new URL(state.redirect)
       ctx.type = 'html'
+      ctx.set('Content-Security-Policy', consumerInteractionContentSecurityPolicy)
       ctx.body = consumerInteractionDocument({
         uid,
         nonce: state.nonce,

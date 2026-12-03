@@ -1,15 +1,16 @@
 import { consumerEnrollmentInputSchema } from '@patchbay/contracts'
 import { useForm } from '@tanstack/react-form'
-import { Button } from '../ui/button'
 import { Field, FieldError, FieldLabel } from '../ui/field'
 import { Input } from '../ui/input'
 
 export function ConsumerEnrollmentForm({
+  formId,
   defaults,
   pending,
   error,
   onSubmit,
 }: {
+  formId: string
   defaults: typeof consumerEnrollmentInputSchema._input
   pending: boolean
   error: string | undefined
@@ -23,6 +24,7 @@ export function ConsumerEnrollmentForm({
 
   return (
     <form
+      id={formId}
       onSubmit={(event) => {
         event.preventDefault()
         if (!pending) {
@@ -54,9 +56,6 @@ export function ConsumerEnrollmentForm({
         }}
       </form.Field>
       {error && <p role="alert">{error}</p>}
-      <Button disabled={pending} type="submit">
-        {pending ? 'Checking…' : 'Continue'}
-      </Button>
     </form>
   )
 }

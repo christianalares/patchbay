@@ -7,7 +7,7 @@ import {
   workspaceIdSchema,
 } from '@patchbay/contracts'
 import { OperationError } from '@patchbay/utils'
-import { and, eq, isNull } from 'drizzle-orm'
+import { and, eq, isNotNull, isNull } from 'drizzle-orm'
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
 import type { BackupFence } from './backup-fence.js'
 import type { createCollaborativeAuthDatabase } from './collaborative-auth-database.js'
@@ -67,6 +67,34 @@ export function clientAuthorizationUnavailable() {
     'CLIENT_AUTHORIZATION_UNAVAILABLE',
     'This Client Authorization is unavailable.',
   )
+}
+
+export function personalAuthorizationSummary(
+  saved: Pick<SavedAuthorization, 'id' | 'label' | 'createdAt' | 'expiresAt' | 'revokedAt'>,
+  active: boolean,
+  registration: Record<string, unknown> | undefined,
+) {
+  const status: 'active' | 'inactive' | 'revoked' =
+    saved.revokedAt !== null ? 'revoked' : active ? 'active' : 'inactive'
+  const grantTypes = registration?.grant_types
+  const accessOnly = Array.isArray(grantTypes) && !grantTypes.includes('refresh_token')
+
+  return {
+    id: saved.id,
+    label: saved.label,
+    status,
+    createdAt: new Date(saved.createdAt).toISOString(),
+    expiresAt: accessOnly ? null : new Date(saved.expiresAt).toISOString(),
+  }
+}
+
+export function assertRevokedAuthorization(saved: Pick<SavedAuthorization, 'revokedAt'>) {
+  if (saved.revokedAt === null) {
+    throw new OperationError(
+      'CLIENT_AUTHORIZATION_UNAVAILABLE',
+      'Revoke this client before deleting its entry.',
+    )
+  }
 }
 
 export function createUserClientAuthorizations(
@@ -329,6 +357,7 @@ export function createUserClientAuthorizations(
             and(
               eq(userClientAuthorization.userId, userId),
               eq(userClientAuthorization.epoch, epoch),
+              isNull(userClientAuthorization.dismissedAt),
             ),
           )
           .orderBy(userClientAuthorization.createdAt)
@@ -337,10 +366,11 @@ export function createUserClientAuthorizations(
             const active = binding(saved.id)
 
             return {
-              id: saved.id,
-              label: saved.label,
-              status: active ? ('active' as const) : ('inactive' as const),
-              createdAt: new Date(saved.createdAt).toISOString(),
+              ...personalAuthorizationSummary(
+                saved,
+                !!active,
+                active ? records.get('Client', saved.clientId) : undefined,
+              ),
               workspaceAccess: active ? workspaceAccess(active, workspaces) : null,
             }
           }),
@@ -410,6 +440,27 @@ export function createUserClientAuthorizations(
         revoke(authorizationId)
 
         return { revoked: true }
+      })
+    },
+    deleteAuthorization(authority: UserClientAuthority, input: unknown) {
+      return consumer.coordinator.run(() => {
+        authority.assert()
+        const target = personalClientTargetSchema.parse(input)
+        const saved = requireAuthorization(authority, target, lookup)
+        assertRevokedAuthorization(saved)
+        assertWritable()
+        db.update(userClientAuthorization)
+          .set({ dismissedAt: Date.now() })
+          .where(
+            and(
+              eq(userClientAuthorization.id, saved.id),
+              isNotNull(userClientAuthorization.revokedAt),
+              isNull(userClientAuthorization.dismissedAt),
+            ),
+          )
+          .run()
+
+        return { deleted: true }
       })
     },
   }

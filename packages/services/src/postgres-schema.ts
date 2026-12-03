@@ -226,6 +226,7 @@ export const userClientAuthorization = pgTable(
     createdAt: bigint('created_at', { mode: 'number' }).notNull(),
     expiresAt: bigint('expires_at', { mode: 'number' }).notNull(),
     revokedAt: bigint('revoked_at', { mode: 'number' }),
+    dismissedAt: bigint('dismissed_at', { mode: 'number' }),
     autoIncludeSharedWorkspaces: boolean('auto_include_shared_workspaces').notNull().default(true),
   },
   (table) => [index('user_client_authorization_user').on(table.userId)],

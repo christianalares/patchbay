@@ -112,15 +112,19 @@ test('a GitHub User delegates access at the canonical MCP resource', async ({
         expect(response.status).toBe(400)
         expect(response.headers.get('location')).toBeNull()
       }
+      await page.emulateMedia({ colorScheme: 'light' })
+      await page.evaluate(() => localStorage.setItem('patchbay-theme', 'dark'))
+      await page.route('**/assets/consumer.js', (route) => route.abort())
       await page.goto(request.url)
+      await expect(page.locator('html')).toHaveClass(/dark/)
+      await page.unroute('**/assets/consumer.js')
+      await page.reload()
       await expect(
-        page.getByText(/current and future tools in your Personal Workspace/),
+        page.getByText(/Uses current and future tools and acts on your behalf/),
       ).toBeVisible()
-      await expect(
-        page.getByText(
-          /current grants in eligible Shared Workspaces.*By default, that includes Workspaces you join later/,
-        ),
-      ).toBeVisible()
+      await expect(page.getByText(/Follows your grants in eligible Workspaces/)).toBeVisible()
+      await expect(page.getByText(/365 days/)).toHaveCount(0)
+      await expect(page.getByRole('combobox', { name: 'Color theme' })).toHaveCount(0)
       const boot = await page.locator('#consumer-data').textContent()
       const { nonce } = JSON.parse(boot ?? '{}')
       const approve = `${page.url()}/approve`
@@ -171,6 +175,23 @@ test('a GitHub User delegates access at the canonical MCP resource', async ({
       expect(tokens.id_token).toBeUndefined()
       expect(tokens.refresh_token).toBeTruthy()
       expect((await initialize(resource, tokens.access_token)).status).toBe(200)
+      const accessOnly = await controlledClient(
+        origin,
+        'Access-only client',
+        'none',
+        false,
+        'mcp',
+        fetch,
+        'localhost',
+      )
+      try {
+        await delegate(page, accessOnly, resource)
+        await page.goto(`${origin}/clients`)
+        const row = page.getByRole('row').filter({ hasText: 'Access-only client' })
+        await expect(row.getByText('Up to 5 min', { exact: true })).toBeVisible()
+      } finally {
+        await accessOnly.close()
+      }
       await page.goto(client.authorization(resource).url)
       await expect(
         page.getByRole('button', { name: 'Authorize client', exact: true }),
@@ -989,6 +1010,14 @@ test('Clients revokes one authorization and the other refreshes after restart', 
       await expect(laptopRow.getByText('Authorized', { exact: true })).toBeVisible()
       await expect(tabletRow.getByText('Authorized', { exact: true })).toBeVisible()
       await expect(page.getByText(resource, { exact: true })).toBeVisible()
+      await expect(page.getByRole('columnheader', { name: /Expires by/ })).toBeVisible()
+      const expiry = laptopRow.locator('time').last()
+      const deadline = await expiry.getAttribute('datetime')
+      expect(deadline).toBeTruthy()
+      await page.clock.setFixedTime(new Date(Date.parse(deadline ?? '') - 6 * 86_400_000))
+      await page.reload()
+      await expect(laptopRow.getByText('In 6 days', { exact: true })).toBeVisible()
+      await page.clock.setFixedTime(new Date())
 
       await openClientAction(page, 'Fixture Laptop', 'Revoke')
       const confirmation = page.getByRole('alertdialog')
@@ -1055,7 +1084,9 @@ test('Clients revokes one authorization and the other refreshes after restart', 
       })
       await openClientAction(page, 'Fixture Laptop', 'Revoke')
       await page.getByRole('button', { name: 'Confirm revocation' }).click()
-      await expect(laptopRow.getByText('Inactive', { exact: true })).toBeVisible()
+      const revokedBadge = laptopRow.getByText('Revoked', { exact: true })
+      await expect(revokedBadge).toBeVisible()
+      await expect(revokedBadge).toHaveClass(/text-destructive/)
       await page.unroute('**/_serverFn/**')
       expect(unauthorizedRevocation).toBe(409)
       expect(bearerRevocation).toBe(403)
@@ -1070,6 +1101,16 @@ test('Clients revokes one authorization and the other refreshes after restart', 
       await expect(mcp.callTool({ name: 'patchbay.search', arguments: {} })).rejects.toThrow()
       expect(app.upstream.calls).toEqual([])
       expect((await first.refresh(laptop.refresh_token, resource)).status).toBe(400)
+
+      await laptopRow.getByRole('button', { name: 'Actions for Fixture Laptop' }).click()
+      const deleteMenu = page.getByRole('menu')
+      await expect(deleteMenu.getByRole('menuitem')).toHaveCount(1)
+      await deleteMenu.getByRole('menuitem', { name: 'Delete', exact: true }).click()
+      await confirmation.getByRole('button', { name: 'Cancel' }).click()
+      await expect(revokedBadge).toBeVisible()
+      await openClientAction(page, 'Fixture Laptop', 'Delete')
+      await confirmation.getByRole('button', { name: 'Delete client entry' }).click()
+      await expect(laptopRow).toHaveCount(0)
 
       await app.restart()
       expect((await initialize(resource, laptop.access_token)).status).toBe(401)
@@ -1094,7 +1135,7 @@ test('Clients revokes one authorization and the other refreshes after restart', 
         await continued.close()
       }
       await page.reload()
-      await expect(laptopRow.getByText('Inactive', { exact: true })).toBeVisible()
+      await expect(laptopRow).toHaveCount(0)
       await expect(tabletRow.getByText('Authorized', { exact: true })).toBeVisible()
     } finally {
       await mcp.close()
