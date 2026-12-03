@@ -13,12 +13,14 @@ import { ShareInvitation } from '../components/invitations/share-invitation'
 import { AlertDialog } from '../components/ui/alert-dialog'
 import { Dialog } from '../components/ui/dialog'
 import { Sheet } from '../components/ui/sheet'
+import { CreateBot } from '../components/workspaces/create-bot'
 import { RemoveWorkspaceMember } from '../components/workspaces/remove-workspace-member'
 import { RevokeBotToken } from '../components/workspaces/revoke-bot-token'
 
 export const modals = createPushModal({
   Wrapper: Dialog,
   modals: {
+    createBot: CreateBot,
     createInvitation: CreateInvitation,
     editPersonalAuthorization: EditPersonalAuthorization,
     enrollmentReveal: EnrollmentReveal,

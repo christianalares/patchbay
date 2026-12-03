@@ -1,5 +1,10 @@
 import { type MutationFunctionContext, mutationOptions } from '@tanstack/react-query'
-import { type ConnectionWorkspace, workspaceConnectionMeta } from '../lib/connection-workspace'
+import {
+  type ConnectionWorkspace,
+  workspaceAccessDenied,
+  workspaceConnectionMeta,
+} from '../lib/connection-workspace'
+import { clearDeniedWorkspaceQueries } from '../lib/protected-cache'
 import { unwrapRequestResult } from '../lib/request-result'
 import { queryOptions } from '../queries'
 import { type inputValidators, serverFns } from '../server-fns'
@@ -20,20 +25,27 @@ function refreshTokenList(scope: ConnectionWorkspace) {
   ) => context.client.invalidateQueries(queryOptions.bots.inspect(botId, scope))
 }
 
-export function create(scope: ConnectionWorkspace) {
+export function create(personalId: string) {
   return mutationOptions({
     gcTime: 0,
-    meta: workspaceConnectionMeta(scope),
-    mutationFn: async (input: typeof inputValidators.bots.create._input) => {
+    mutationFn: async ({
+      workspaceId,
+      ...input
+    }: typeof inputValidators.bots.create._input & { workspaceId: string }) => {
       const response = await serverFns.bots.create({
-        data: { scope, input },
+        data: { scope: { personalId, workspaceId }, input },
         headers,
       })
 
       return unwrapRequestResult(response)
     },
-    onSuccess: (_data, _input, _result, context) => {
-      return context.client.invalidateQueries(queryOptions.bots.list(scope))
+    onSuccess: (_data, { workspaceId }, _result, { client }) => {
+      return client.invalidateQueries(queryOptions.bots.list({ personalId, workspaceId }))
+    },
+    onError: (error, { workspaceId }, _result, { client }) => {
+      if (workspaceAccessDenied(error)) {
+        clearDeniedWorkspaceQueries(client, personalId, workspaceId)
+      }
     },
   })
 }

@@ -168,8 +168,8 @@ Use the installed TanStack Form validation APIs and the generated field/label/er
 
 Core connection/authentication/tools/permissions workflows belong on the pages
 above. Reserve overlays for short confirmations, Enrollment Password proof/reveal,
-access reset, and creating and sharing invitations. Avoid stacking a workflow
-inside an inspector overlay.
+access reset, creating and sharing invitations, and creating Bots. Avoid stacking
+a workflow inside an inspector overlay.
 
 Use pushmodal with the compatible Base UI adapter. Maintain separate typed modal, sheet, and alert registries, with their providers mounted once at the application root. Registry keys are camelCase; component files use kebab-case.
 
