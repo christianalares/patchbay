@@ -4,6 +4,7 @@ import {
   type Installation,
   type PostgresInstallation,
   postgresGoogleOAuthCallbackPath,
+  postgresSlackOAuthCallbackPath,
 } from '@patchbay/services'
 import { OperationError, tryCatch } from '@patchbay/utils'
 import { type Context, Hono } from 'hono'
@@ -224,10 +225,11 @@ export function createPostgresUpstreamOAuthAdapter(
       ? callbackPage(c, `/workspaces/${workspace.data.id}/connections`)
       : c.notFound()
   })
-  app.get(postgresGoogleOAuthCallbackPath, (c) => callbackPage(c, '/workspaces'))
+  const sharedCallbacks = [postgresGoogleOAuthCallbackPath, postgresSlackOAuthCallbackPath]
+  app.on('GET', sharedCallbacks, (c) => callbackPage(c, '/workspaces'))
   app.on(
     'POST',
-    [`${callback}/complete`, `${postgresGoogleOAuthCallbackPath}/complete`],
+    [`${callback}/complete`, ...sharedCallbacks.map((path) => `${path}/complete`)],
     async (c) => {
       assertCollaborativeMutation(c.req.raw.headers, origin)
       const input = await jsonInput(c.req.raw)

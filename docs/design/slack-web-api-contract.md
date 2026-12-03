@@ -47,8 +47,8 @@ where workspace policy permits; app restrictions or required administrator
 approval can prevent this. An operator can register the app in a workspace they
 control and activate unlisted distribution for testing/pilots in other workspaces,
 subject to Slack's distribution rules. This regular Web API route does not inherit
-Slack hosted MCP's internal/Marketplace-only eligibility. No shared Patchbay app
-broker, Marketplace publication, approval bypass or infrastructure service is in scope.
+Slack hosted MCP's internal/Marketplace-only eligibility. Workspace approval and
+Slack's distribution rules apply to both registration models.
 
 The reusable registration is limited to the bundled Slack Web API public-client
 setup. Local forks, hosted MCP, custom endpoints and other providers cannot inherit
@@ -56,6 +56,25 @@ it. New authorization checks the displayed registration revision before preparin
 its binding. Owner authority, revision checks and the backup fence protect app
 changes. The public Client ID is durable installation data and survives backup;
 user tokens remain encrypted per Connection.
+
+## Deployment-configured Slack app
+
+[ADR 0037](../adr/0037-use-a-shared-slack-app-for-hosted-connections.md) extends
+the Slack Web API setup to hosted PostgreSQL. With `PATCHBAY_SLACK_CLIENT_ID`
+configured, any User who can manage Connections in a Workspace can sign in to
+Slack without entering app credentials. The dashboard uses
+`<dashboard-origin>/api/upstream/oauth/callback/slack` for new authorizations.
+Configure the exact HTTPS URL in the Slack app and enable PKCE. Use the same
+Client ID on processes serving the same installation. See the
+[Railway setup steps](../../.railway/README.md#prepare-authentication).
+
+The callback recovers the originating Connection from a short-lived OAuth
+attempt and verifies its browser, session, Workspace authority, and exact
+callback before exchanging a code. Approval and encrypted token storage apply
+to that Connection. Reauthorization on the same origin reuses the saved Slack
+app and callback. After disconnecting, the next authorization uses the current
+deployment configuration. An installation without the environment setting can
+still enter a Slack app's Client ID and register the displayed Workspace callback.
 
 ## Read projection
 

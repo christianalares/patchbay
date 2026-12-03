@@ -1,10 +1,23 @@
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { upstreamOAuthProtocolValueSchema } from '@patchbay/contracts'
 import { allowsCollaborativeOrigin, readServerConfiguration } from '@patchbay/services'
 import { OperationError } from '@patchbay/utils'
 
 export function readConfiguration(args: string[], env: NodeJS.ProcessEnv) {
   return readServerConfiguration(args, env, { humanMcp: true })
+}
+
+export function readSlackClientId(env: NodeJS.ProcessEnv) {
+  const parsed = upstreamOAuthProtocolValueSchema.optional().safeParse(env.PATCHBAY_SLACK_CLIENT_ID)
+  if (!parsed.success) {
+    throw new OperationError(
+      'CONFIG_INVALID',
+      'Set PATCHBAY_SLACK_CLIENT_ID to a valid Slack Client ID.',
+    )
+  }
+
+  return parsed.data
 }
 
 export function readDevelopmentConfiguration(args: string[], env: NodeJS.ProcessEnv) {

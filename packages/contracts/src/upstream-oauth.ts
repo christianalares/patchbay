@@ -104,6 +104,7 @@ export const bundledOAuthStatusSchema = z.strictObject({
   connected: z.boolean(),
   hasGrant: z.boolean(),
   needsApp: z.boolean(),
+  managedApp: z.boolean(),
   preregistered: z.boolean(),
   clientSecretRequired: z.boolean(),
   callback: z.url(),

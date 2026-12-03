@@ -10,6 +10,7 @@ import {
   githubConfigurationRequired,
   readCollaborativeConfiguration,
   type readConfiguration,
+  readSlackClientId,
 } from './configuration.js'
 import { createConsumerAdapter } from './consumer-adapter.js'
 import { createConsumerResource, isConsumerIssuerMetadata } from './consumer-resource.js'
@@ -36,12 +37,14 @@ export async function startPostgres(
   }
 
   const github = readCollaborativeConfiguration(config, process.env, true)
+  const slackClientId = readSlackClientId(process.env)
   const installation = await openPostgresInstallation(
     config.dataDir,
     postgres.connectionString,
     'initialize',
     postgres.key,
     'serve',
+    slackClientId,
   )
 
   try {

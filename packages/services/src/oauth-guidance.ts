@@ -2,12 +2,18 @@ import { createHash } from 'node:crypto'
 import type { UpstreamOAuthGuidance, UpstreamOAuthPublicSetup } from '@patchbay/contracts'
 
 export const postgresGoogleOAuthCallbackPath = '/api/upstream/oauth/callback/google'
+export const postgresSlackOAuthCallbackPath = '/api/upstream/oauth/callback/slack'
 
 export function postgresUpstreamOAuthCallback(
   origin: string,
   setup: Pick<UpstreamOAuthPublicSetup, 'issuer' | 'appId' | 'registration'>,
   workspaceId: string | null,
+  managedSlack = false,
 ) {
+  if (managedSlack) {
+    return `${origin}${postgresSlackOAuthCallbackPath}`
+  }
+
   if (setup.issuer === 'https://accounts.google.com' && setup.registration === 'preregistered') {
     return `${origin}${postgresGoogleOAuthCallbackPath}`
   }

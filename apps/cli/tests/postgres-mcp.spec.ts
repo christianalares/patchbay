@@ -69,6 +69,14 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
     const gmail = await openapiFixture()
     gmail.controls.body = '{"messages":[{"id":"fixture-message","threadId":"fixture-thread"}]}'
     cleanup.push(gmail.close.bind(gmail))
+    const slack = await upstreamOAuthFixture(false, 'https://slack.com')
+    slack.controls.authorizationPath = '/oauth/v2_user/authorize'
+    slack.controls.tokenShape = 'slack-rfc'
+    slack.controls.scope =
+      'channels:read,groups:read,im:read,mpim:read,channels:history,groups:history,im:history,mpim:history,search:read,users:read'
+    slack.controls.iss = false
+    cleanup.push(() => slack.close())
+    const slackClientId = '123456789.987654321'
     const cloudflareOAuth = await upstreamOAuthFixture(true, 'https://mcp.cloudflare.com')
     const cloudflareScopes = [
       'user:read',
@@ -122,6 +130,8 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
           PATCHBAY_TEST_NOTION_ORIGIN: provider.transportOrigin,
           PATCHBAY_TEST_GOOGLE_ORIGIN: google.transportOrigin,
           PATCHBAY_TEST_GMAIL_ORIGIN: new URL(gmail.endpoint).origin,
+          PATCHBAY_SLACK_CLIENT_ID: slackClientId,
+          PATCHBAY_TEST_SLACK_ORIGIN: slack.transportOrigin,
           PATCHBAY_TEST_TRIGGER_ORIGIN: new URL(trigger.endpoint).origin,
           PATCHBAY_TEST_CLOUDFLARE_ORIGIN: cloudflareOAuth.transportOrigin,
           NODE_OPTIONS: `${github.environment.NODE_OPTIONS} --import ${new URL('./fixtures/notion-transport.mjs', import.meta.url).href} --import ${new URL('./fixtures/client-logo-transport.mjs', import.meta.url).href}`,
@@ -403,6 +413,62 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
       data: personalGmail,
     })
     expect(removedPersonalGmail.status()).toBe(200)
+    const slackCallback = `${dashboard.origin}/api/upstream/oauth/callback/slack`
+    const slackPaths: string[] = []
+    for (const [workspace, name] of [
+      [personalWorkspacePath, 'Personal Slack'],
+      [studio, 'Shared Slack'],
+    ] as const) {
+      const path = await startWorkspaceOAuth(
+        page,
+        `${dashboard.origin}${workspace}`,
+        name,
+        'Slack',
+        slack,
+        {
+          async beforeRedirect(response) {
+            expect(`${response.origin}${response.pathname}`).toBe(slackCallback)
+            const wrongProvider = await context.request.post(`${googleCallback}/complete`, {
+              headers,
+              data: { query: response.search },
+            })
+            expect(wrongProvider.ok()).toBe(false)
+            expect(slack.traffic.filter(({ path }) => path === '/token')).toHaveLength(
+              slackPaths.length,
+            )
+          },
+        },
+      )
+      expect(path).toContain(`${workspace}/connections/`)
+      expect(new URL(page.url()).pathname).toBe(`${path}/authentication`)
+      await page.getByRole('button', { name: 'Confirm Connection' }).click()
+      await expect(page.getByText('Connected with OAuth')).toBeVisible()
+      slackPaths.push(path)
+    }
+    expect(
+      slack.traffic
+        .filter(({ path }) => path === '/token')
+        .map(({ body }) => [
+          body.get('client_id'),
+          body.get('redirect_uri'),
+          body.has('client_secret'),
+        ]),
+    ).toEqual([
+      [slackClientId, slackCallback, false],
+      [slackClientId, slackCallback, false],
+    ])
+    for (const path of slackPaths) {
+      const slackUrl = `${dashboard.origin}/api${path}`
+      const details = await context.request.get(slackUrl)
+      const { revision } = connectionRemoveSchema.strip().parse(await details.json())
+      const override = await context.request.post(`${slackUrl}/oauth/start`, {
+        headers,
+        data: { revision, clientId: '111111111.222222222' },
+      })
+      expect(override.status()).toBe(400)
+      const removedSlack = await context.request.delete(slackUrl, { headers, data: { revision } })
+      expect(removedSlack.status()).toBe(200)
+    }
     await page.goto(`${dashboard.origin}${gmailPath}/authentication`)
     await page.getByRole('link', { name: '← Connections', exact: true }).click()
     const cloudflareRow = page.getByRole('link', { name: /Cloudflare OAuth fixture/ })
