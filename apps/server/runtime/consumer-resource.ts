@@ -25,6 +25,9 @@ import type { ConsumerProtocolService, ConsumerService } from './consumer-profil
 import { consumerAuthMethods as authMethods, consumerScopes as scopes } from './consumer-profile.js'
 import type { OwnerAdapter } from './owner-adapter.js'
 
+const consumerInstructions =
+  'Patchbay gives this client access to named Connections. The Built-in Patchbay Connection provides Patchbay’s own operations. Start with patchbay.search to discover what this client can use, then use patchbay.describe for a selected tool’s schema and patchbay.call to run it.'
+
 function structuredToolResult(value: Record<string, unknown>) {
   return {
     content: [{ type: 'text' as const, text: JSON.stringify(value) }],
@@ -98,7 +101,7 @@ export function createConsumerResource(
     ({ authInfo, requestInfo }) => {
       const server = new McpServer(
         { name: 'Patchbay', version: '0.1.0' },
-        { capabilities: { tools: { listChanged: false } } },
+        { capabilities: { tools: { listChanged: false } }, instructions: consumerInstructions },
       )
       const authorizationId = String(authInfo?.extra?.authorizationId ?? '')
       const resource = String(authInfo?.resource ?? '')
