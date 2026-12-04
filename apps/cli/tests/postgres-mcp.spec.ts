@@ -25,18 +25,29 @@ import { createTlsProxy } from './tls-proxy.js'
 import { startWorkspaceOAuth, upstreamOAuthFixture } from './upstream-oauth.js'
 import { visitPersonalWorkspace, visitWorkspaceAppSetup } from './workspace-navigation.js'
 
-function proxyFetch(proxy: Awaited<ReturnType<typeof createTlsProxy>>): typeof fetch {
+type McpExchange = { method: string; rpc?: string | undefined; status?: number }
+
+function proxyFetch(
+  proxy: Awaited<ReturnType<typeof createTlsProxy>>,
+  exchanges: McpExchange[],
+): typeof fetch {
   return async (input, init) => {
     const request = new Request(input, init)
     const url = new URL(request.url)
     expect(url.origin).toBe(proxy.origin)
     const body = request.body ? await request.text() : undefined
 
-    return proxy.request(url.pathname + url.search, {
+    const message = body ? z.object({ method: z.string() }).safeParse(JSON.parse(body)) : undefined
+    const exchange: McpExchange = { method: request.method, rpc: message?.data?.method }
+    exchanges.push(exchange)
+    const response = await proxy.request(url.pathname + url.search, {
       method: request.method,
       headers: Object.fromEntries(request.headers),
       ...(body === undefined ? {} : { body }),
     })
+    exchange.status = response.status
+
+    return response
   }
 }
 
@@ -544,20 +555,21 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
       const wrongListenerResource = await dashboard.request('/mcp', { headers: bearer })
       expect(wrongListenerResource.status).toBe(404)
 
+      const mcpExchanges: McpExchange[] = []
       const mcp = new Client({ name: 'Split-origin MCP fixture', version: '1' })
-      await mcp.connect(
-        new StreamableHTTPClientTransport(new URL(resource), {
-          fetch: proxyFetch(mcpProxy),
-          requestInit: {
-            headers: {
-              ...bearer,
-              'User-Agent': 'PatchbayActivityFixture/1.0',
-              'X-Forwarded-For': '203.0.113.91',
-            },
-          },
-        }),
-      )
       try {
+        await mcp.connect(
+          new StreamableHTTPClientTransport(new URL(resource), {
+            fetch: proxyFetch(mcpProxy, mcpExchanges),
+            requestInit: {
+              headers: {
+                ...bearer,
+                'User-Agent': 'PatchbayActivityFixture/1.0',
+                'X-Forwarded-For': '203.0.113.91',
+              },
+            },
+          }),
+        )
         expect(mcp.getInstructions()).toContain('The Built-in Patchbay Connection')
         const listed = await mcp.listTools()
         expect(listed.tools.map(({ name }) => name)).toEqual([
@@ -1171,6 +1183,9 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
           client.exchange(oneTimeCode, oneTime.verifier, resource),
         ])
         expect(exchangesAfterRestart.map(({ status }) => status).sort()).toEqual([200, 400])
+      } catch (error) {
+        console.error('Recent MCP fixture exchanges', mcpExchanges.slice(-12))
+        throw error
       } finally {
         await mcp.close()
       }
