@@ -19,7 +19,11 @@ in the roster. Management actions follow the actor's current role and the
 installation's capabilities. Clients separates personal MCP clients
 and Workspace Bots. Collaborative Activity shows the most recent 250 provider
 tool call results from the current server process, with workspace-wide visibility
-for owners and admins and personal call visibility for members.
+for owners and admins and personal call visibility for members. The Activity table
+opens newest first with Client logos and an initials fallback. Caller, IP address,
+User-Agent, duration, and application error codes are available through the
+Columns menu and call details. The call volume chart bins the two hours ending
+at the latest call's ten-minute boundary in UTC, using the loaded Activity data.
 
 The Owner dashboard follows Connections, Access Groups, Clients, and Activity. Clients
 lists Client Authorizations across Access Groups, not human accounts. Connections

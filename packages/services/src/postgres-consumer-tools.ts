@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import {
+  type activityClientMetadataSchema,
   builtInPatchbayConnection,
   connectionInventoryInputSchema,
   personalWorkspaceName,
@@ -90,7 +91,7 @@ export function createPostgresConsumerTools(
   oauthCredentials: PostgresUpstreamCredentials,
   bots: ReturnType<typeof createPostgresWorkspaceBots>,
 ) {
-  const recentActivity = createWorkspaceActivity()
+  const recentActivity = createWorkspaceActivity((id) => clients.records.get('Client', id))
   const { coordinator } = clients
   const secrets = connectionSecretStore(key, installationId)
   const execution = createToolExecution(
@@ -435,6 +436,7 @@ export function createPostgresConsumerTools(
     return {
       userId: actor.userId,
       actor: saved?.name ?? 'Workspace member',
+      clientId: actor.clientId,
       clientLabel: actor.label,
     }
   }
@@ -660,7 +662,12 @@ export function createPostgresConsumerTools(
         })
       })
     },
-    call(context: ConsumerToolAuthority, input: unknown, signal: AbortSignal, _metadata?: unknown) {
+    call(
+      context: ConsumerToolAuthority,
+      input: unknown,
+      signal: AbortSignal,
+      clientMetadata: typeof activityClientMetadataSchema._input = {},
+    ) {
       const parsed = toolCallSchema.safeParse(input)
       if (!parsed.success) {
         throw invalidToolInput()
@@ -687,8 +694,8 @@ export function createPostgresConsumerTools(
         })
       }
 
-      return recentActivity.observe((identify) =>
-        execution.run(context.authorizationId, signal, async (live) => {
+      return recentActivity.observe(clientMetadata, (identify) => {
+        return execution.run(context.authorizationId, signal, async (live) => {
           const discoveryDeadline = Date.now() + 10_000
           const prepared = await refresh(context, args.connectionId, live.signal, args.toolId)
           const readTarget = () => read(context, args.connectionId, args.toolId)
@@ -757,8 +764,8 @@ export function createPostgresConsumerTools(
           }
 
           return { kind: 'upstream' as const, value }
-        }),
-      )
+        })
+      })
     },
   }
 }

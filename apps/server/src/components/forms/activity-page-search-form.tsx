@@ -4,7 +4,15 @@ import { Icon } from '../icon'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '../ui/input-group'
 import { Kbd } from '../ui/kbd'
 
-export function ActivityPageSearchForm({ onChange }: { onChange: (query: string) => void }) {
+export function ActivityPageSearchForm({
+  onChange,
+  label = 'Search loaded Activity page',
+  placeholder = 'Search tool, client, IP, User-Agent or code…',
+}: {
+  onChange: (query: string) => void
+  label?: string
+  placeholder?: string
+}) {
   const searchRef = useRef<HTMLInputElement>(null)
   const form = useForm({
     defaultValues: { query: '' },
@@ -44,8 +52,8 @@ export function ActivityPageSearchForm({ onChange }: { onChange: (query: string)
               </InputGroupAddon>
               <InputGroupInput
                 ref={searchRef}
-                aria-label="Search loaded Activity page"
-                placeholder="Search tool, client, IP, User-Agent or code…"
+                aria-label={label}
+                placeholder={placeholder}
                 value={field.state.value}
                 onChange={(event) => field.handleChange(event.target.value)}
                 onBlur={field.handleBlur}
