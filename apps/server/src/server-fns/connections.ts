@@ -12,6 +12,7 @@ import {
   slackCliSelectionSchema,
   upstreamOAuthConfigureSchema,
 } from '@patchbay/contracts'
+import { builtInConnectionTools } from '@patchbay/services'
 import { OperationError } from '@patchbay/utils'
 import { createServerFn } from '@tanstack/react-start'
 import { getRequest } from '@tanstack/react-start/server'
@@ -22,6 +23,22 @@ import {
   workspaceConnectionAuthority,
 } from './connection-authority'
 import { result } from './result'
+
+export const builtIn = createServerFn({ method: 'GET' })
+  .validator(connectionWorkspaceSchema.optional())
+  .handler(({ context, data }) => {
+    return result(async () => {
+      if (context.workspaceServices) {
+        await workspaceConnectionAuthority(context, context.workspaceServices.identity, data)
+
+        return builtInConnectionTools('hosted')
+      }
+
+      const authority = await connectionAuthority(context, data)
+
+      return builtInConnectionTools('workspaceId' in authority ? 'workspace' : 'owner')
+    })
+  })
 
 export const list = createServerFn({ method: 'GET' })
   .validator(connectionWorkspaceSchema.optional())

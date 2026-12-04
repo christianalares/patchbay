@@ -227,6 +227,23 @@ async function browseWorkspaceLibrary(installation: Installation, page: Page, po
     await expect(workspaceFilter).toHaveAttribute('aria-expanded', 'false')
     await expect(workspaceFilter).toBeFocused()
     await expect(page.getByRole('link', { name: /Studio tools/ })).toBeVisible()
+    await page.getByRole('link', { name: /Patchbay connections\.list Built-in/ }).click()
+    await expect(page.getByRole('heading', { name: 'Patchbay', exact: true })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Manage clients' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Copy inventory prompt' })).toBeVisible()
+    const builtInNav = page.getByRole('navigation', { name: 'Patchbay navigation' })
+    await expect(builtInNav.getByRole('link')).toHaveText(['Overview', 'Tools'])
+    await builtInNav.getByRole('link', { name: 'Tools' }).click()
+    const builtInTools = page.getByRole('region', { name: 'Tools', exact: true })
+    await expect(builtInTools).toBeVisible()
+    await page.reload()
+    await expect(builtInTools.getByRole('heading', { level: 2 })).toHaveText(
+      postgres ? ['connections.list'] : ['connections.list', 'skills.list', 'skills.get'],
+    )
+    await expect(
+      builtInTools.getByRole('table', { name: 'connections.list inputs' }),
+    ).toContainText('cursor')
+    await page.getByRole('link', { name: '← Connections', exact: true }).click()
     await navigation.getByRole('link', { name: 'Activity' }).click()
     await expect(workspaceFilter).toHaveText(/^All workspaces/)
     await navigation.getByRole('link', { name: 'Clients' }).click()
