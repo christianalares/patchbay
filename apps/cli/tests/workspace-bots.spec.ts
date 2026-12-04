@@ -1106,6 +1106,19 @@ test('Shared Owners and Admins manage Bots while members and human clients retai
       { authorization: 'Bearer Studio MCP' },
     ])
 
+    await admin.goto(`${installation.url}/activity`)
+    const activityTable = admin.getByRole('table', { name: 'Activity calls' })
+    const botCall = activityTable.getByRole('row').filter({ hasText: 'Admin Shared Bot' })
+    await expect(botCall.getByText('Completed', { exact: true })).toBeVisible()
+    await botCall.getByRole('button', { name: /Details for search/ }).click()
+    await expect(
+      activityTable.getByText('127.0.0.1', { exact: true }).filter({ visible: true }),
+    ).toBeVisible()
+    await expect(activityTable).not.toContainText('Shared scope')
+    await member.goto(`${installation.url}/activity`)
+    await expect(member.getByText('No recent tool calls in this view.')).toBeVisible()
+    await expect(member.getByText('Admin Shared Bot')).toHaveCount(0)
+
     const human = await connectHumanClient(page, app.resource)
     clients.push(human)
     app.upstream.calls.length = 0
