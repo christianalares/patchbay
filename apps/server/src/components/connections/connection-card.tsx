@@ -19,31 +19,38 @@ export function BuiltInConnectionCard() {
   const { name, connectionList, shortcutList, shortcutGet } = builtInPatchbayConnection
 
   return (
-    <Card className="gap-0 border py-0 shadow-none ring-0">
-      <CardHeader className="flex items-start gap-4 p-5">
-        <span className="grid size-12 shrink-0 place-items-center rounded-xl bg-muted">
-          <Icon name="plug" className="size-5" />
-        </span>
-        <div className="min-w-0 flex-1">
-          <h3 className="text-base font-semibold tracking-tight">{name}</h3>
-          <p className="mt-1.5 text-xs text-muted-foreground">
-            Lists accessible Connections and delivers Connection Shortcuts.
-          </p>
-        </div>
-      </CardHeader>
-      <CardContent className="flex flex-wrap gap-2 px-5 pb-5">
-        <code>{connectionList.name}</code>
-        <code>{shortcutList.name}</code>
-        <code>{shortcutGet.name}</code>
-      </CardContent>
-      <CardFooter className="justify-between border-t bg-muted/20 px-5 py-3 text-xs text-muted-foreground">
-        <span className="flex items-center gap-2">
-          <Icon name="check" className="size-3.5" />
-          Installed
-        </span>
-        <span>Read-only</span>
-      </CardFooter>
-    </Card>
+    <Link
+      aria-label={`Inspect ${name}`}
+      to="/connections/patchbay"
+      className="group rounded-xl focus-visible:outline-2 focus-visible:outline-ring"
+    >
+      <Card className="h-full gap-0 border py-0 shadow-none ring-0 transition-colors group-hover:border-brand/40">
+        <CardHeader className="flex items-start gap-4 p-5">
+          <span className="grid size-12 shrink-0 place-items-center rounded-xl bg-muted">
+            <Icon name="plug" className="size-5" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <h3 className="text-base font-semibold tracking-tight">{name}</h3>
+            <p className="mt-1.5 text-xs text-muted-foreground">
+              Lists accessible Connections and delivers Connection Shortcuts.
+            </p>
+          </div>
+          <Icon name="arrowRight" className="size-4 shrink-0 text-muted-foreground" />
+        </CardHeader>
+        <CardContent className="flex flex-wrap gap-2 px-5 pb-5">
+          <code>{connectionList.name}</code>
+          <code>{shortcutList.name}</code>
+          <code>{shortcutGet.name}</code>
+        </CardContent>
+        <CardFooter className="justify-between border-t bg-muted/20 px-5 py-3 text-xs text-muted-foreground">
+          <span className="flex items-center gap-2">
+            <Icon name="check" className="size-3.5" />
+            Installed
+          </span>
+          <span>Read-only</span>
+        </CardFooter>
+      </Card>
+    </Link>
   )
 }
 

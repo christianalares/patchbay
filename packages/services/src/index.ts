@@ -46,6 +46,7 @@ import { createUpstreamOAuthService } from './upstream-oauth.js'
 import { createUserClientAuthorizations } from './user-client-authorizations.js'
 import { createWorkspaceBots } from './workspace-bots.js'
 
+export { builtInConnectionTools } from './built-in-connection-tools.js'
 export { botTokenPrefix } from './workspace-bots.js'
 
 export async function openInstallation(
