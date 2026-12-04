@@ -63,6 +63,13 @@ test('a Personal owner creates a Bot that starts without tool grants', async ({
         arguments: {},
       })
       expect(search.structuredContent).toMatchObject({ items: [] })
+      const builtIn = await mcp.callTool({
+        name: 'patchbay.search',
+        arguments: { kind: 'built-in-tools' },
+      })
+      expect(builtIn.structuredContent).toMatchObject({
+        items: [{ toolName: 'connections.list' }],
+      })
       const shortcuts = await mcp.callTool({
         name: 'patchbay.search',
         arguments: { query: shortcutBootstrapQuery },
@@ -584,6 +591,13 @@ test('PostgreSQL Bots use live Workspace grants and independent tokens across re
       try {
         const search = await client.callTool({ name: 'patchbay.search', arguments: {} })
         expect(search.structuredContent).toMatchObject({ items: [] })
+        const builtIn = await client.callTool({
+          name: 'patchbay.search',
+          arguments: { kind: 'built-in-tools' },
+        })
+        expect(builtIn.structuredContent).toMatchObject({
+          items: [{ toolName: 'connections.list' }],
+        })
         const inventory = () =>
           client.callTool({
             name: 'patchbay.search',

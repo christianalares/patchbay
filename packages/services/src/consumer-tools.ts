@@ -17,6 +17,7 @@ import { z } from 'zod'
 import { pruneActivity } from './activity.js'
 import type { BackupFence } from './backup-fence.js'
 import { botGrantedConnections, currentBotConnectionGrant } from './bot-connection-grants.js'
+import { searchBuiltInConnectionTools } from './built-in-connection-tools.js'
 import { collaborativeOrganization, workspace } from './collaborative-schema.js'
 import { connectionWorkspaceFilter } from './connection-authority.js'
 import { discoverConnectionTools } from './connection-discovery.js'
@@ -595,6 +596,16 @@ export function createConsumerToolService(
           signal.throwIfAborted()
 
           return listConnections(context, args)
+        })
+      }
+
+      if (args.kind === 'built-in-tools') {
+        return consumer.coordinator.run(() => {
+          signal.throwIfAborted()
+          const auth = authority(context)
+          const profile = 'botId' in auth ? 'bot' : 'groupId' in auth ? 'owner' : 'workspace'
+
+          return searchBuiltInConnectionTools(profile, args, context, key, installationId)
         })
       }
 

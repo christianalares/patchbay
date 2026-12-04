@@ -552,12 +552,16 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
         }),
       )
       try {
+        expect(mcp.getInstructions()).toContain('The Built-in Patchbay Connection')
         const listed = await mcp.listTools()
         expect(listed.tools.map(({ name }) => name)).toEqual([
           'patchbay.call',
           'patchbay.describe',
           'patchbay.search',
         ])
+        expect(listed.tools[2]?.description).toContain('{"kind":"built-in-tools"}')
+        expect(listed.tools[2]?.description).toContain('{"kind":"connections"}')
+        expect(listed.tools[2]?.description).not.toContain('Patchbay skills')
         const search = await mcp.callTool({ name: 'patchbay.search', arguments: {} })
         expect(search.structuredContent).toMatchObject({ items: [] })
         const ungrantedInventory = await mcp.callTool({
@@ -931,11 +935,16 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
         })
         const builtIn = await mcp.callTool({
           name: 'patchbay.search',
-          arguments: { query: 'Patchbay connections' },
+          arguments: { kind: 'built-in-tools' },
         })
         expect(builtIn.structuredContent).toMatchObject({
-          items: [{ toolName: 'connections.list' }],
+          items: [{ connectionName: 'Patchbay', toolName: 'connections.list' }],
         })
+        const bootstrap = await mcp.callTool({
+          name: 'patchbay.search',
+          arguments: { query: 'Patchbay connections' },
+        })
+        expect(bootstrap.structuredContent).toEqual(builtIn.structuredContent)
         const {
           items: [inventoryTarget],
         } = z

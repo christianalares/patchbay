@@ -34,10 +34,18 @@ export const connectionInventoryInputSchema = z.strictObject({
 })
 export const toolSearchSchema = connectionInventoryInputSchema
   .extend({
-    kind: z.enum(['tools', 'connections']).optional(),
-    connectionId: z.uuid().optional(),
+    kind: z
+      .enum(['tools', 'connections', 'built-in-tools'])
+      .describe(
+        'Use connections for accessible external Connections, built-in-tools for Patchbay’s own operations, or tools for general tool search.',
+      )
+      .optional(),
+    connectionId: z.uuid().describe('Limit general tool search to this Connection ID.').optional(),
   })
-  .refine(({ kind, connectionId }) => kind !== 'connections' || connectionId === undefined)
+  .refine(
+    ({ kind, connectionId }) =>
+      connectionId === undefined || kind === undefined || kind === 'tools',
+  )
 export const connectionInventoryOutputSchema = z.strictObject({
   connections: z.array(
     z.strictObject({
@@ -50,10 +58,10 @@ export const connectionInventoryOutputSchema = z.strictObject({
   nextCursor: z.string().optional(),
 })
 
-const inventoryInstructions =
-  'Use {"kind":"connections"} when asked which Connections are accessible. It returns one row per Connection with its exact name, provider, and Workspace when present. Follow nextCursor if returned.'
+const searchInstructions =
+  'Which Connections can I access? Use {"kind":"connections"} for exact Connection, provider, and Workspace names. What tools does Patchbay itself have? Use {"kind":"built-in-tools"} for operations on the Built-in Patchbay Connection. For tools on an external Connection, use its connectionId and an optional query. Follow nextCursor if returned.'
 
-export const consumerToolDefinitions = [
+export const personalToolDefinitions = [
   {
     name: 'patchbay.call',
     description:
@@ -68,18 +76,18 @@ export const consumerToolDefinitions = [
   },
   {
     name: 'patchbay.search',
-    description: `${inventoryInstructions} Otherwise search current permitted tools, optionally by Connection ID, without loading their schemas. Use the exact query "${connectionInventoryBootstrapQuery}" to find the built-in connections.list operation, or "${shortcutBootstrapQuery}" to find built-in skill operations. Omit the Connection ID for these queries.`,
+    description: searchInstructions,
     inputSchema: z.toJSONSchema(toolSearchSchema, { io: 'input' }),
   },
 ]
 
-export const personalToolDefinitions = consumerToolDefinitions
+export const botToolDefinitions = personalToolDefinitions
 
-export const botToolDefinitions = consumerToolDefinitions.map((tool) => {
+export const consumerToolDefinitions = personalToolDefinitions.map((tool) => {
   return tool.name === 'patchbay.search'
     ? {
         ...tool,
-        description: `${inventoryInstructions} Otherwise search the tools granted to this Bot in its Workspace without loading their schemas. Use the exact query "${connectionInventoryBootstrapQuery}" without a Connection ID to find the built-in connections.list operation.`,
+        description: `${searchInstructions} Existing skill sync clients can also use the exact query "${shortcutBootstrapQuery}" without a Connection ID.`,
       }
     : tool
 })
