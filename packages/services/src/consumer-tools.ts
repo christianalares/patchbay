@@ -123,7 +123,7 @@ export function createConsumerToolService(
   work: BackupFence,
   slackDevelopment = false,
 ) {
-  const recentActivity = createWorkspaceActivity()
+  const recentActivity = createWorkspaceActivity((id) => userClients?.records.get('Client', id))
   const execution = createToolExecution(sqliteToolAttempts(db), consumer.coordinator, work)
   const secrets = connectionSecretStore(key, installationId)
   const shortcuts = createConnectionShortcuts(db, key, installationId)
@@ -1016,7 +1016,7 @@ export function createConsumerToolService(
                   .from(collaborativeUser)
                   .where(eq(collaborativeUser.id, actor.userId))
                   .get()?.name ?? 'Workspace member'),
-          ...('userId' in actor && { clientLabel: actor.label }),
+          ...('userId' in actor && { clientId: actor.clientId, clientLabel: actor.label }),
           connection: prepared.saved.name,
           tool: tool.name,
         })
@@ -1148,7 +1148,9 @@ export function createConsumerToolService(
       if (userClients) {
         authority(context)
 
-        return recentActivity.observe((identify) => runCall(context, input, signal, identify))
+        return recentActivity.observe(clientMetadata, (identify) => {
+          return runCall(context, input, signal, identify)
+        })
       }
 
       const releaseCompletion = work.reserveCompletion()

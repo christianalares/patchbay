@@ -548,7 +548,13 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
       await mcp.connect(
         new StreamableHTTPClientTransport(new URL(resource), {
           fetch: proxyFetch(mcpProxy),
-          requestInit: { headers: bearer },
+          requestInit: {
+            headers: {
+              ...bearer,
+              'User-Agent': 'PatchbayActivityFixture/1.0',
+              'X-Forwarded-For': '203.0.113.91',
+            },
+          },
         }),
       )
       try {
@@ -628,14 +634,29 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
         expect(JSON.stringify(called)).not.toContain('postgres-fixture-canary')
         const activity = await context.newPage()
         await activity.goto(`${dashboard.origin}/activity`)
-        await expect(activity.getByText('PostgreSQL MCP fixture · search')).toBeVisible()
-        await expect(activity.getByText('Completed', { exact: true })).toBeVisible()
-        await expect(activity.getByText('Failed', { exact: true })).toHaveCount(0)
+        const activityTable = activity.getByRole('table', { name: 'Activity calls' })
+        const call = activityTable.getByRole('row').filter({ hasText: 'PostgreSQL MCP fixture' })
+        await expect(activityTable.getByRole('columnheader').first()).toHaveText('Client')
+        await expect(
+          call.getByText('search', { exact: true }).filter({ visible: true }),
+        ).toBeVisible()
+        await expect(call.getByText('Completed', { exact: true })).toBeVisible()
+        await expect(activityTable.getByText('Failed', { exact: true })).toHaveCount(0)
+        await activity.getByRole('button', { name: 'Columns', exact: true }).click()
+        for (const name of ['IP address', 'User-Agent', 'Duration']) {
+          await activity.getByRole('menuitemcheckbox', { name, exact: true }).click()
+        }
+        await activity.keyboard.press('Escape')
+        await expect(call.getByText('127.0.0.1', { exact: true })).toBeVisible()
+        await expect(call.getByText('PatchbayActivityFixture/1.0', { exact: true })).toBeVisible()
+        await expect(call.getByText(/^[\d,]+ ms$/)).toBeVisible()
+        await expect(activityTable.getByText('203.0.113.91', { exact: true })).toHaveCount(0)
+        await expect(activityTable).not.toContainText('postgres-fixture-canary')
         const workspaceFilter = activity.getByRole('combobox', { name: 'Filter by workspace' })
         await workspaceFilter.click()
         await activity.getByRole('option', { name: 'Personal Workspace' }).click()
         await expect(workspaceFilter).toHaveAttribute('aria-expanded', 'false')
-        await expect(activity.getByText('PostgreSQL MCP fixture · search')).toHaveCount(0)
+        await expect(activity.getByText('No recent tool calls in this view.')).toBeVisible()
         await activity.close()
         await server.stop()
         server = serve(true)
@@ -1054,6 +1075,15 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
           delete upstream.controls.callMode
           upstream.release()
         }
+        const renamedActivity = await context.newPage()
+        await renamedActivity.goto(`${dashboard.origin}/activity`)
+        const renamedCall = renamedActivity
+          .getByRole('table', { name: 'Activity calls' })
+          .getByRole('row')
+          .filter({ hasText: 'Studio Client' })
+          .first()
+        await expect(renamedCall.locator('[data-slot="avatar-image"]')).toBeVisible()
+        await renamedActivity.close()
         const beforeDenied = upstream.calls.length
         await assertToolDenied(mcp, target)
         expect(upstream.calls).toHaveLength(beforeDenied)
