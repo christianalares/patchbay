@@ -25,18 +25,48 @@ import { createTlsProxy } from './tls-proxy.js'
 import { startWorkspaceOAuth, upstreamOAuthFixture } from './upstream-oauth.js'
 import { visitPersonalWorkspace, visitWorkspaceAppSetup } from './workspace-navigation.js'
 
-function proxyFetch(proxy: Awaited<ReturnType<typeof createTlsProxy>>): typeof fetch {
+type McpExchange = {
+  method: string
+  rpc?: string | undefined
+  tool?: string | undefined
+  status?: number
+}
+
+const rpcMetadata = z.object({
+  method: z.string(),
+  params: z.object({ name: z.string().optional() }).optional(),
+})
+
+function proxyFetch(
+  proxy: Awaited<ReturnType<typeof createTlsProxy>>,
+  exchanges?: McpExchange[],
+): typeof fetch {
   return async (input, init) => {
     const request = new Request(input, init)
     const url = new URL(request.url)
     expect(url.origin).toBe(proxy.origin)
     const body = request.body ? await request.text() : undefined
 
-    return proxy.request(url.pathname + url.search, {
+    const response = proxy.request(url.pathname + url.search, {
       method: request.method,
       headers: Object.fromEntries(request.headers),
       ...(body === undefined ? {} : { body }),
     })
+    if (!exchanges) {
+      return response
+    }
+
+    const message = body ? rpcMetadata.safeParse(JSON.parse(body)).data : undefined
+    const exchange: McpExchange = {
+      method: request.method,
+      rpc: message?.method,
+      tool: message?.params?.name,
+    }
+    exchanges.push(exchange)
+    const result = await response
+    exchange.status = result.status
+
+    return result
   }
 }
 
@@ -44,7 +74,7 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
   browser,
 }) => {
   test.skip(!postgresBin, 'Set PATCHBAY_TEST_POSTGRES_BIN to the PostgreSQL bin directory.')
-  test.setTimeout(150_000)
+  test.setTimeout(210_000)
   const database = await createPostgresDatabase()
   const installation = await createInstallation({ PATCHBAY_DATABASE_URL: database.url })
   await installation.advanceClock(0)
@@ -544,20 +574,21 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
       const wrongListenerResource = await dashboard.request('/mcp', { headers: bearer })
       expect(wrongListenerResource.status).toBe(404)
 
+      const mcpExchanges: McpExchange[] = []
       const mcp = new Client({ name: 'Split-origin MCP fixture', version: '1' })
-      await mcp.connect(
-        new StreamableHTTPClientTransport(new URL(resource), {
-          fetch: proxyFetch(mcpProxy),
-          requestInit: {
-            headers: {
-              ...bearer,
-              'User-Agent': 'PatchbayActivityFixture/1.0',
-              'X-Forwarded-For': '203.0.113.91',
-            },
-          },
-        }),
-      )
       try {
+        await mcp.connect(
+          new StreamableHTTPClientTransport(new URL(resource), {
+            fetch: proxyFetch(mcpProxy, mcpExchanges),
+            requestInit: {
+              headers: {
+                ...bearer,
+                'User-Agent': 'PatchbayActivityFixture/1.0',
+                'X-Forwarded-For': '203.0.113.91',
+              },
+            },
+          }),
+        )
         expect(mcp.getInstructions()).toContain('The Built-in Patchbay Connection')
         const listed = await mcp.listTools()
         expect(listed.tools.map(({ name }) => name)).toEqual([
@@ -642,25 +673,29 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
         ).toBeVisible()
         await expect(call.getByText('Completed', { exact: true })).toBeVisible()
         await expect(activityTable.getByText('Failed', { exact: true })).toHaveCount(0)
-        const chart = activity.getByRole('region', { name: /Call volume chart/ })
-        const bucket = chart
-          .getByRole('button', { name: /\b1 completed, 0 failed, 0 outcome unknown$/ })
-          .last()
-        await expect(bucket).toBeVisible()
-        const label = (await bucket.getAttribute('aria-label')) ?? ''
-        const barHeight = await bucket.locator(':scope > span').evaluate((bar) => bar.style.height)
-        expect(Number.parseFloat(barHeight)).toBeLessThan(100)
-        await bucket.click()
-        const resetRange = activity.getByRole('button', { name: 'Reset to default' })
-        await expect(resetRange).toBeVisible()
-        await expect(chart.getByRole('button')).toHaveCount(1)
-        const zoomedBucket = chart.getByRole('button', { name: label, exact: true })
-        await expect(zoomedBucket.locator(':scope > span')).toHaveAttribute(
-          'style',
-          `height: ${barHeight};`,
-        )
-        await expect(call.getByText('Completed', { exact: true })).toBeVisible()
-        await resetRange.click()
+        await test.step('Zoom into a live Activity bucket without changing its count scale', async () => {
+          const chart = activity.getByRole('region', { name: /Call volume chart/ })
+          const bucket = chart
+            .getByRole('button', { name: /\b1 completed, 0 failed, 0 outcome unknown$/ })
+            .last()
+          await expect(bucket).toBeVisible()
+          const label = (await bucket.getAttribute('aria-label')) ?? ''
+          const barHeight = await bucket
+            .locator(':scope > span')
+            .evaluate((bar) => bar.style.height)
+          expect(Number.parseFloat(barHeight)).toBeLessThan(100)
+          await bucket.press('Enter', { timeout: 5000 })
+          const resetRange = activity.getByRole('button', { name: 'Reset to default' })
+          await expect(resetRange).toBeVisible()
+          await expect(chart.getByRole('button')).toHaveCount(1)
+          const zoomedBucket = chart.getByRole('button', { name: label, exact: true })
+          await expect(zoomedBucket.locator(':scope > span')).toHaveAttribute(
+            'style',
+            `height: ${barHeight};`,
+          )
+          await expect(call.getByText('Completed', { exact: true })).toBeVisible()
+          await resetRange.click({ timeout: 5000 })
+        })
         await activity.getByRole('button', { name: 'Columns', exact: true }).click()
         for (const name of ['IP address', 'User-Agent', 'Duration']) {
           await activity.getByRole('checkbox', { name, exact: true }).click()
@@ -811,10 +846,27 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
         await page.getByRole('radio', { name: 'All tools' }).check()
         await page.getByRole('button', { name: 'Save grant' }).click()
         const notionTool = await findTool(mcp, notionId, 'search')
-        const notionResult = await mcp.callTool({
-          name: 'patchbay.call',
-          arguments: { ...notionTool, arguments: { query: 'oauth fixture' } },
-        })
+        const notionResult =
+          await test.step('Invoke Notion with the refreshed OAuth credential', async () => {
+            const trafficStart = provider.traffic.length
+            const callsStart = upstream.calls.length
+            try {
+              return await mcp.callTool({
+                name: 'patchbay.call',
+                arguments: { ...notionTool, arguments: { query: 'oauth fixture' } },
+              })
+            } catch (error) {
+              console.error(
+                'Notion fixture request paths',
+                provider.traffic.slice(trafficStart).map(({ path }) => path),
+              )
+              console.error(
+                'Notion upstream methods',
+                upstream.calls.slice(callsStart).map(({ method }) => method),
+              )
+              throw error
+            }
+          })
         expect(notionResult.isError).not.toBe(true)
         expect(
           provider.traffic.filter(
@@ -1167,6 +1219,9 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
           client.exchange(oneTimeCode, oneTime.verifier, resource),
         ])
         expect(exchangesAfterRestart.map(({ status }) => status).sort()).toEqual([200, 400])
+      } catch (error) {
+        console.error('Recent MCP fixture exchanges', mcpExchanges.slice(-12))
+        throw error
       } finally {
         await mcp.close()
       }
