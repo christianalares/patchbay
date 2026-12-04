@@ -9,7 +9,7 @@ import {
   rpc,
 } from './connection-shortcut-fixture.js'
 import { controlledClient } from './consumer-client.js'
-import { consumerInstallation } from './consumer-installation.js'
+import { consumerInstallation, initialize } from './consumer-installation.js'
 import { expect, test } from './installation.js'
 import { identifier, password } from './management.js'
 import { upstreamFixture } from './upstream.js'
@@ -31,11 +31,14 @@ test('enrolled clients discover Patchbay operations while an upstream fails', as
     const created = await owner(
       'connections',
       'POST',
-      connectionSettings('Notes', upstream.endpoint),
+      connectionSettings('Patchbay', upstream.endpoint),
     )
     const external = readOwnerConnection(created)
     await changeGrant(owner, group.id, external.id, 'all')
     const tokens = await client.enroll(page, group.resource, group.password)
+    const initialized = await initialize(group.resource, tokens.access_token)
+    expect(initialized.status).toBe(200)
+    expect(await initialized.text()).toContain('The Built-in Patchbay Connection')
     const invoke = (name: string, args = {}) => {
       return rpc(group.resource, tokens.access_token, name, args)
     }
@@ -45,6 +48,8 @@ test('enrolled clients discover Patchbay operations while an upstream fails', as
       'patchbay.describe',
       'patchbay.search',
     ])
+    expect(listed.body.result.tools[2].description).toContain('{"kind":"built-in-tools"}')
+    expect(listed.body.result.tools[2].description).toContain('{"kind":"connections"}')
 
     await app.server.stop()
     await app.serve().ready()
@@ -70,6 +75,21 @@ test('enrolled clients discover Patchbay operations while an upstream fails', as
       { connectionId: patchbayId, toolName: 'connections.list' },
       operations[1],
     ])
+    const builtIn = (args = {}) => invoke('patchbay.search', { kind: 'built-in-tools', ...args })
+    const builtInPage = await builtIn()
+    expect(builtInPage.body.result?.structuredContent).toEqual(scoped.body.result.structuredContent)
+    const limited = await builtIn({ limit: 2 })
+    const { items, nextCursor } = limited.body.result.structuredContent
+    expect(items).toHaveLength(2)
+    expect(nextCursor).toEqual(expect.any(String))
+    const continued = await builtIn({ limit: 2, cursor: nextCursor })
+    expect(continued.body.result.structuredContent.items).toEqual(
+      scoped.body.result.structuredContent.items.slice(2),
+    )
+    const conflicting = await builtIn({ connectionId: external.id })
+    expect(conflicting.body.error?.data.code).toBe('INPUT_INVALID')
+    const explicitFilter = await builtIn({ query: 'UTF-8' })
+    expect(explicitFilter.body.result.structuredContent.items).toMatchObject([operations[0]])
     const filtered = await invoke('patchbay.search', {
       connectionId: patchbayId,
       query: 'UTF-8',
@@ -94,7 +114,7 @@ test('enrolled clients discover Patchbay operations while an upstream fails', as
       connections: [
         {
           connectionId: external.id,
-          connectionName: 'Notes',
+          connectionName: 'Patchbay',
           providerName: 'Fixture',
         },
       ],
@@ -110,7 +130,7 @@ test('enrolled clients discover Patchbay operations while an upstream fails', as
     expect(upstream.calls).toHaveLength(before)
 
     for (const args of [
-      { query: 'notes' },
+      { query: 'Patchbay' },
       { query: 'Patchbay skills', connectionId: external.id },
     ]) {
       const ordinary = await invoke('patchbay.search', args)
@@ -121,6 +141,9 @@ test('enrolled clients discover Patchbay operations while an upstream fails', as
     await changeGrant(owner, group.id, external.id)
     const afterRemoval = await invoke('patchbay.call', inventoryTarget)
     expect(afterRemoval.body.result?.structuredContent).toEqual({ connections: [] })
+    expect((await builtIn()).body.result.structuredContent).toEqual(
+      builtInPage.body.result.structuredContent,
+    )
   } finally {
     await client.close()
     await upstream.close()

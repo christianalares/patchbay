@@ -11,6 +11,7 @@ import { isOperationError, tryCatch } from '@patchbay/utils'
 import { and, eq, gt, inArray, lt, sql } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import type { BackupFence } from './backup-fence.js'
+import { searchBuiltInConnectionTools } from './built-in-connection-tools.js'
 import {
   type ConnectionInventoryInput,
   connectionInventoryPage,
@@ -453,6 +454,15 @@ export function createPostgresConsumerTools(
       return execution.run(context.authorizationId, signal, async (live) => {
         if (args.kind === 'connections') {
           return listConnections(context, args, live.assertCurrent)
+        }
+
+        if (args.kind === 'built-in-tools') {
+          return coordinator.run(async () => {
+            await assertAuthority(context)
+            live.assertCurrent()
+
+            return searchBuiltInConnectionTools('hosted', args, context, key, installationId)
+          })
         }
 
         const inventoryBootstrap = isConnectionInventoryBootstrap(args)

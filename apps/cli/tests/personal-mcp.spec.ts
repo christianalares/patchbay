@@ -276,6 +276,18 @@ test("a delegated client only discovers and calls the current User's Personal to
         'patchbay.search',
       ])
       app.upstream.calls.length = 0
+      const builtIn = await mcp.callTool({
+        name: 'patchbay.search',
+        arguments: { kind: 'built-in-tools' },
+      })
+      expect(builtIn.structuredContent).toMatchObject({
+        items: [
+          { toolName: 'skills.get' },
+          { toolName: 'connections.list' },
+          { toolName: 'skills.list' },
+        ],
+      })
+      expect(app.upstream.calls).toEqual([])
       const item = await findOnlyTool(mcp, own)
       expect(app.upstream.calls.length).toBeGreaterThan(0)
       expect(
