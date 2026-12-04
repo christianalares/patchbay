@@ -25,11 +25,21 @@ import { createTlsProxy } from './tls-proxy.js'
 import { startWorkspaceOAuth, upstreamOAuthFixture } from './upstream-oauth.js'
 import { visitPersonalWorkspace, visitWorkspaceAppSetup } from './workspace-navigation.js'
 
-type McpExchange = { method: string; rpc?: string | undefined; status?: number }
+type McpExchange = {
+  method: string
+  rpc?: string | undefined
+  tool?: string | undefined
+  status?: number
+}
+
+const rpcMetadata = z.object({
+  method: z.string(),
+  params: z.object({ name: z.string().optional() }).optional(),
+})
 
 function proxyFetch(
   proxy: Awaited<ReturnType<typeof createTlsProxy>>,
-  exchanges: McpExchange[],
+  exchanges?: McpExchange[],
 ): typeof fetch {
   return async (input, init) => {
     const request = new Request(input, init)
@@ -37,17 +47,26 @@ function proxyFetch(
     expect(url.origin).toBe(proxy.origin)
     const body = request.body ? await request.text() : undefined
 
-    const message = body ? z.object({ method: z.string() }).safeParse(JSON.parse(body)) : undefined
-    const exchange: McpExchange = { method: request.method, rpc: message?.data?.method }
-    exchanges.push(exchange)
-    const response = await proxy.request(url.pathname + url.search, {
+    const response = proxy.request(url.pathname + url.search, {
       method: request.method,
       headers: Object.fromEntries(request.headers),
       ...(body === undefined ? {} : { body }),
     })
-    exchange.status = response.status
+    if (!exchanges) {
+      return response
+    }
 
-    return response
+    const message = body ? rpcMetadata.safeParse(JSON.parse(body)).data : undefined
+    const exchange: McpExchange = {
+      method: request.method,
+      rpc: message?.method,
+      tool: message?.params?.name,
+    }
+    exchanges.push(exchange)
+    const result = await response
+    exchange.status = result.status
+
+    return result
   }
 }
 
