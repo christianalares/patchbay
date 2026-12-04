@@ -846,10 +846,27 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
         await page.getByRole('radio', { name: 'All tools' }).check()
         await page.getByRole('button', { name: 'Save grant' }).click()
         const notionTool = await findTool(mcp, notionId, 'search')
-        const notionResult = await mcp.callTool({
-          name: 'patchbay.call',
-          arguments: { ...notionTool, arguments: { query: 'oauth fixture' } },
-        })
+        const notionResult =
+          await test.step('Invoke Notion with the refreshed OAuth credential', async () => {
+            const trafficStart = provider.traffic.length
+            const callsStart = upstream.calls.length
+            try {
+              return await mcp.callTool({
+                name: 'patchbay.call',
+                arguments: { ...notionTool, arguments: { query: 'oauth fixture' } },
+              })
+            } catch (error) {
+              console.error(
+                'Notion fixture request paths',
+                provider.traffic.slice(trafficStart).map(({ path }) => path),
+              )
+              console.error(
+                'Notion upstream methods',
+                upstream.calls.slice(callsStart).map(({ method }) => method),
+              )
+              throw error
+            }
+          })
         expect(notionResult.isError).not.toBe(true)
         expect(
           provider.traffic.filter(
