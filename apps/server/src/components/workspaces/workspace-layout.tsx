@@ -31,6 +31,10 @@ const navigation = [
 ] as const
 
 export function WorkspaceLayout({ profile }: { profile: Profile }) {
+  const isActivity = useLocation({
+    select: ({ pathname }) => pathname.replace(/\/$/, '') === '/activity',
+  })
+
   return (
     <SidebarProvider>
       <a
@@ -40,7 +44,7 @@ export function WorkspaceLayout({ profile }: { profile: Profile }) {
         Skip to content
       </a>
       <WorkspaceSidebar profile={profile} />
-      <DashboardContent id="workspace-content">
+      <DashboardContent id="workspace-content" fullWidth={isActivity}>
         <Outlet />
       </DashboardContent>
     </SidebarProvider>

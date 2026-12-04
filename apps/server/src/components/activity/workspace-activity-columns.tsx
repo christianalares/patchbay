@@ -1,4 +1,5 @@
 import {
+  columnOrderingFeature,
   columnSizingFeature,
   columnVisibilityFeature,
   createColumnHelper,
@@ -29,6 +30,7 @@ const clientIcons = new Map([
 ])
 
 export const activityTableFeatures = tableFeatures({
+  columnOrderingFeature,
   columnSizingFeature,
   columnVisibilityFeature,
   rowSortingFeature,
@@ -56,7 +58,6 @@ export const activityColumns = column.columns([
     id: 'client',
     header: 'Client',
     size: 216,
-    enableHiding: false,
     sortFn: 'text',
     cell: ({ row, getValue, table }) => {
       const { tool, connection, clientLogo, workspaceName, at } = row.original
@@ -70,7 +71,7 @@ export const activityColumns = column.columns([
           >
             <ClientLabel label={getValue()} icon={clientIcon} />
           </div>
-          <div className="space-y-0.5 pt-1 text-xs text-muted-foreground @min-[52rem]:hidden">
+          <div className="space-y-0.5 pt-1 text-xs text-muted-foreground @min-[54rem]:hidden">
             {table.getColumn('tool')?.getIsVisible() && (
               <code title={`${connection} · ${tool}`} className="block truncate">
                 {tool}
@@ -120,12 +121,14 @@ export const activityColumns = column.columns([
   }),
   column.accessor('outcome', {
     header: 'Outcome',
-    size: 140,
+    size: 152,
     sortFn: 'text',
     cell: ({ getValue, row, table }) => {
       return (
         <>
-          <Badge variant={outcomeBadge[getValue()]}>{getValue()}</Badge>
+          <Badge variant={outcomeBadge[getValue()]} className="max-w-full" title={getValue()}>
+            <span className="truncate">{getValue()}</span>
+          </Badge>
           {table.getColumn('at')?.getIsVisible() && <CompactCallTime at={row.original.at} />}
         </>
       )
@@ -133,7 +136,7 @@ export const activityColumns = column.columns([
   }),
   column.accessor('at', {
     header: 'Time (UTC)',
-    size: 90,
+    size: 106,
     sortFn: 'basic',
     cell: ({ getValue }) => {
       return (
@@ -183,6 +186,8 @@ export const activityColumns = column.columns([
     id: 'details',
     header: 'Details',
     size: 48,
+    minSize: 48,
+    maxSize: 48,
     enableHiding: false,
     cell: ({ row }) => {
       const { tool, at } = row.original
@@ -198,7 +203,10 @@ export const activityColumns = column.columns([
           }
           aria-label={`Details for ${tool} at ${callTime.format(at)} UTC`}
         >
-          <Icon name="chevronRight" />
+          <Icon
+            name="chevronRight"
+            className="motion-safe:transition-transform motion-safe:duration-200"
+          />
         </CollapsibleTrigger>
       )
     },
@@ -209,7 +217,7 @@ function CompactCallTime({ at }: { at: number }) {
   return (
     <time
       dateTime={new Date(at).toISOString()}
-      className="mt-0.5 block text-xs text-muted-foreground tabular-nums @min-[52rem]:hidden"
+      className="mt-0.5 block text-xs text-muted-foreground tabular-nums @min-[54rem]:hidden"
     >
       {callTime.format(at)} UTC
     </time>

@@ -642,9 +642,28 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
         ).toBeVisible()
         await expect(call.getByText('Completed', { exact: true })).toBeVisible()
         await expect(activityTable.getByText('Failed', { exact: true })).toHaveCount(0)
+        const chart = activity.getByRole('region', { name: /Call volume chart/ })
+        const bucket = chart
+          .getByRole('button', { name: /\b1 completed, 0 failed, 0 outcome unknown$/ })
+          .last()
+        await expect(bucket).toBeVisible()
+        const label = (await bucket.getAttribute('aria-label')) ?? ''
+        const barHeight = await bucket.locator(':scope > span').evaluate((bar) => bar.style.height)
+        expect(Number.parseFloat(barHeight)).toBeLessThan(100)
+        await bucket.click()
+        const resetRange = activity.getByRole('button', { name: 'Reset to default' })
+        await expect(resetRange).toBeVisible()
+        await expect(chart.getByRole('button')).toHaveCount(1)
+        const zoomedBucket = chart.getByRole('button', { name: label, exact: true })
+        await expect(zoomedBucket.locator(':scope > span')).toHaveAttribute(
+          'style',
+          `height: ${barHeight};`,
+        )
+        await expect(call.getByText('Completed', { exact: true })).toBeVisible()
+        await resetRange.click()
         await activity.getByRole('button', { name: 'Columns', exact: true }).click()
         for (const name of ['IP address', 'User-Agent', 'Duration']) {
-          await activity.getByRole('menuitemcheckbox', { name, exact: true }).click()
+          await activity.getByRole('checkbox', { name, exact: true }).click()
         }
         await activity.keyboard.press('Escape')
         await expect(call.getByText('127.0.0.1', { exact: true })).toBeVisible()
@@ -1077,6 +1096,12 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
         }
         const renamedActivity = await context.newPage()
         await renamedActivity.goto(`${dashboard.origin}/activity`)
+        const restoredWorkspace = renamedActivity.getByRole('combobox', {
+          name: 'Filter by workspace',
+        })
+        await expect(restoredWorkspace).toContainText('Personal Workspace')
+        await restoredWorkspace.click()
+        await renamedActivity.getByRole('option', { name: 'All workspaces', exact: true }).click()
         const renamedCall = renamedActivity
           .getByRole('table', { name: 'Activity calls' })
           .getByRole('row')

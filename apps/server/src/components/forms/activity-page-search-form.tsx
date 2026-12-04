@@ -8,10 +8,12 @@ export function ActivityPageSearchForm({
   onChange,
   label = 'Search loaded Activity page',
   placeholder = 'Search tool, client, IP, User-Agent or code…',
+  value,
 }: {
   onChange: (query: string) => void
   label?: string
   placeholder?: string
+  value?: string
 }) {
   const searchRef = useRef<HTMLInputElement>(null)
   const form = useForm({
@@ -53,13 +55,15 @@ export function ActivityPageSearchForm({
               <InputGroupInput
                 ref={searchRef}
                 aria-label={label}
+                aria-keyshortcuts="/"
                 placeholder={placeholder}
-                value={field.state.value}
+                value={value ?? field.state.value}
+                maxLength={value === undefined ? undefined : 512}
                 onChange={(event) => field.handleChange(event.target.value)}
                 onBlur={field.handleBlur}
               />
               <InputGroupAddon align="inline-end">
-                <Kbd>/</Kbd>
+                <Kbd title="Press / to focus search">/</Kbd>
               </InputGroupAddon>
             </InputGroup>
           )
