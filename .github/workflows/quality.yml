@@ -70,7 +70,9 @@ jobs:
           - name: PostgreSQL migrations and identity (2/2)
             test: test:focused collaborative-identity.spec.ts --grep PostgreSQL --fully-parallel --shard 2/2
           - name: PostgreSQL MCP and recovery faults
-            test: test:focused personal-client-grants.spec.ts shared-client-grants.spec.ts personal-mcp.spec.ts client-offboarding.spec.ts postgres-mcp.spec.ts postgres-offboarding.spec.ts postgres-restore-faults.spec.ts workspace-bots.spec.ts --grep 'PostgreSQL|Client consent|Client grant edits|Client offboarding|Shared Owners and Admins|current member gains Shared tools' --grep-invert 'approves two complete'
+            test: test:focused postgres-mcp.spec.ts postgres-offboarding.spec.ts postgres-restore-faults.spec.ts --grep PostgreSQL --workers=1
+          - name: Client consent and grants
+            test: test:focused personal-client-grants.spec.ts shared-client-grants.spec.ts personal-mcp.spec.ts client-offboarding.spec.ts workspace-bots.spec.ts --grep 'PostgreSQL|Client consent|Client grant edits|Client offboarding|Shared Owners and Admins|current member gains Shared tools' --grep-invert 'approves two complete' --workers=1
           - name: Client grant capacity
             test: test:focused personal-client-grants.spec.ts --grep 'approves two complete' --workers=1
           - name: PostgreSQL backup and restore
