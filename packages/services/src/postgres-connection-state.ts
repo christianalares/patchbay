@@ -79,7 +79,7 @@ async function lacksSharedCredentialAuthority(
   return !source || (source.kind === 'member' && !(await hasMember(source.memberId, source.userId)))
 }
 
-export async function pauseUnownedSharedConnections(
+export async function pauseConnectionsWithoutCredentialAuthority(
   db: NodePgDatabase,
   workspaceId: string,
   organizationId: string,

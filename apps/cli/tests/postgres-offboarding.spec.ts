@@ -444,6 +444,7 @@ test('PostgreSQL static repair verifies the replacement before resuming the Conn
       await app.probe(page, workspace, id)
       const current = await findTool(client, id, 'search')
       expect(current.toolId).toBe(target.toolId)
+      expect(current.definitionFingerprint).not.toBe(target.definitionFingerprint)
       await invoke(client, current)
       expect(app.upstream.calls.at(-1)).toMatchObject({
         method: 'tools/call',

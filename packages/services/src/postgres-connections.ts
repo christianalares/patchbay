@@ -90,7 +90,7 @@ export function createPostgresConnections(
     activeProbes++
 
     return {
-      signal: AbortSignal.any([stopped.signal, AbortSignal.timeout(10_000)]),
+      signal: AbortSignal.any([stopped.signal, storage.ownershipLost, AbortSignal.timeout(10_000)]),
       finish() {
         activeProbes--
       },
@@ -114,7 +114,6 @@ export function createPostgresConnections(
     authority: PostgresWorkspaceAuthority,
     input: unknown,
     existing?: Saved,
-    allowPausedStaticReplacement = false,
     bundled?: { document?: string | undefined; oauth?: Saved['oauthBinding'] },
   ) {
     if (existing) {
@@ -144,14 +143,6 @@ export function createPostgresConnections(
     ) {
       throw storageCapabilityUnavailable()
     }
-    const paused = existing && (await connectionPaused(db, existing))
-    const replacingCredential =
-      (credential.type === 'bearer' || credential.type === 'header') &&
-      credential.secret !== undefined
-    if (paused && !oauth && !(allowPausedStaticReplacement && replacingCredential)) {
-      throw workspaceConnectionPaused()
-    }
-
     const member = await requireWorkspaceAccess(
       storage,
       authority.workspaceId,
@@ -445,7 +436,7 @@ export function createPostgresConnections(
         storage.transaction(async (db) => {
           await authority.assertWorkspace('manage')
           signal.throwIfAborted()
-          const { saved } = await configure(db, authority, settings, undefined, false, {
+          const { saved } = await configure(db, authority, settings, undefined, {
             document,
             oauth: binding,
           })
@@ -489,7 +480,7 @@ export function createPostgresConnections(
         storage.transaction(async (db) => {
           signal.throwIfAborted()
           await authority.assertWorkspace('manage')
-          const { saved } = await configure(db, authority, settings, undefined, false, { document })
+          const { saved } = await configure(db, authority, settings, undefined, { document })
           await db.insert(connection).values(saved)
           await installObservation(db, saved.id, tools)
 
@@ -515,52 +506,49 @@ export function createPostgresConnections(
           }
           const restoring = repair?.state === 'test-required'
           const paused = await connectionPaused(db, existing)
-          const needsCredentialCheck = paused && !restoring && existing.credentialType !== 'oauth'
-          const { saved, targetChanged } = await configure(
-            db,
-            authority,
-            settings,
-            existing,
-            restoring || needsCredentialCheck,
-          )
-          if (
-            restoring &&
-            (saved.endpoint !== existing.endpoint ||
-              saved.network !== existing.network ||
-              saved.protocolVersion !== existing.protocolVersion ||
-              saved.credentialType !== existing.credentialType ||
-              saved.headerName !== existing.headerName)
-          ) {
-            throw restoreReviewRequired()
-          }
-          if (!needsCredentialCheck) {
-            return { result: await saveEdit(db, saved, targetChanged) }
-          }
-
           const { credential } = settings
-          if (
-            (credential.type !== 'bearer' && credential.type !== 'header') ||
-            credential.secret === undefined ||
-            saved.adapter !== existing.adapter ||
-            saved.endpoint !== existing.endpoint ||
-            saved.network !== existing.network ||
-            saved.allowPlaintextCredentials !== existing.allowPlaintextCredentials ||
-            saved.protocolVersion !== existing.protocolVersion ||
-            saved.securityScheme !== existing.securityScheme ||
-            canonical(saved.securitySelections) !== canonical(existing.securitySelections) ||
-            saved.credentialType !== existing.credentialType ||
-            saved.headerName !== existing.headerName
-          ) {
+          const replacementSecret =
+            credential.type === 'bearer' || credential.type === 'header'
+              ? credential.secret
+              : undefined
+          const replacingPausedCredential = paused && credential.type !== 'oauth'
+          if (replacingPausedCredential && replacementSecret === undefined) {
             throw workspaceConnectionPaused()
           }
-          if (saved.adapter !== 'remote-mcp') {
-            throw new OperationError(
-              'WORKSPACE_REPAIR_UNVERIFIABLE',
-              'This OpenAPI setup has no supported credential check. The Connection remains unavailable.',
-            )
+
+          const { saved, targetChanged } = await configure(db, authority, settings, existing)
+          const credentialTargetChanged =
+            saved.endpoint !== existing.endpoint ||
+            saved.network !== existing.network ||
+            saved.protocolVersion !== existing.protocolVersion ||
+            saved.credentialType !== existing.credentialType ||
+            saved.headerName !== existing.headerName
+          if (restoring && credentialTargetChanged) {
+            throw restoreReviewRequired()
+          }
+          if (paused && replacementSecret !== undefined && !restoring) {
+            if (
+              credentialTargetChanged ||
+              saved.adapter !== existing.adapter ||
+              saved.allowPlaintextCredentials !== existing.allowPlaintextCredentials ||
+              saved.securityScheme !== existing.securityScheme ||
+              canonical(saved.securitySelections) !== canonical(existing.securitySelections)
+            ) {
+              throw workspaceConnectionPaused()
+            }
+            if (saved.adapter !== 'remote-mcp') {
+              throw new OperationError(
+                'WORKSPACE_REPAIR_UNVERIFIABLE',
+                'This OpenAPI setup has no supported credential check. The Connection remains unavailable.',
+              )
+            }
+
+            return { existing, saved, targetChanged, secret: replacementSecret }
           }
 
-          return { existing, saved, targetChanged, secret: credential.secret }
+          const result = await saveEdit(db, saved, targetChanged)
+
+          return { result }
         })
       })
       if ('result' in edit) {
@@ -568,22 +556,20 @@ export function createPostgresConnections(
       }
 
       const { signal, finish } = beginProbe()
-      const check = () => {
-        return storage.transaction(async (db) => {
-          await authority.assertWorkspace('manage')
-          const current = await connectionInWorkspace(db, authority.workspaceId, id)
-          if (
-            !sameConnectionBinding(current, edit.existing) ||
-            current.credentialStatus !== edit.existing.credentialStatus
-          ) {
-            throw new OperationError(
-              'CONNECTION_CHANGED',
-              'The Connection credential changed. Refresh its settings and try again.',
-            )
-          }
+      const check = async (db: NodePgDatabase) => {
+        await authority.assertWorkspace('manage')
+        const current = await connectionInWorkspace(db, authority.workspaceId, id)
+        if (
+          !sameConnectionBinding(current, edit.existing) ||
+          current.credentialStatus !== edit.existing.credentialStatus
+        ) {
+          throw new OperationError(
+            'CONNECTION_CHANGED',
+            'The Connection credential changed. Refresh its settings and try again.',
+          )
+        }
 
-          signal.throwIfAborted()
-        })
+        signal.throwIfAborted()
       }
 
       try {
@@ -594,12 +580,13 @@ export function createPostgresConnections(
           signal,
           () => signal.throwIfAborted(),
           undefined,
-          (start) => dispatchUnderConsumerAuthority(coordinator, check, start),
+          (start) =>
+            dispatchUnderConsumerAuthority(coordinator, () => storage.transaction(check), start),
         )
 
         return await coordinator.run(() => {
           return storage.transaction(async (db) => {
-            await check()
+            await check(db)
 
             return saveEdit(db, edit.saved, edit.targetChanged)
           })

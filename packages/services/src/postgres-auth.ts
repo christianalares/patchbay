@@ -8,7 +8,7 @@ import {
 } from '@patchbay/contracts'
 import { OperationError } from '@patchbay/utils'
 import type { BetterAuthOptions, DBAdapter, DBTransactionAdapter } from 'better-auth'
-import { and, asc, eq, gt, inArray, or } from 'drizzle-orm'
+import { and, asc, eq, gt } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import { createAccountInvitations } from './account-invitations.js'
 import type { CollaborativeAuthentication } from './collaborative-auth.js'
@@ -26,7 +26,6 @@ import {
   type GitHubAuthenticationConfig,
 } from './github-authentication.js'
 import type { OperatorSetup } from './operator-setup.js'
-import { pauseUnownedSharedConnections } from './postgres-connection-state.js'
 import type { PostgresDatabase } from './postgres-database.js'
 import { postgresInvitationStore } from './postgres-invitation-store.js'
 import { postgresWorkspaceReviewed } from './postgres-recovery-state.js'
@@ -38,11 +37,9 @@ import {
   collaborativeSession,
   collaborativeUser,
   collaborativeVerification,
-  connection,
-  upstreamOauthAttempt,
   workspace,
-  workspaceInvitationConsent,
 } from './postgres-schema.js'
+import { applyPostgresWorkspaceOffboarding } from './postgres-workspace-offboarding.js'
 import { serializeAuthAdapter } from './serialize-auth-adapter.js'
 import { bindWorkspaceInvitations, createWorkspaceInvitations } from './workspace-invitations.js'
 
@@ -296,42 +293,7 @@ export function createPostgresAuthentication(
             throw new OperationError('FORBIDDEN', 'You cannot remove this Workspace Member.')
           }
 
-          const pending = and(
-            eq(collaborativeInvitation.organizationId, shared.organizationId),
-            eq(collaborativeInvitation.inviterId, member.userId),
-            eq(collaborativeInvitation.status, 'pending'),
-          )
-          await db
-            .delete(workspaceInvitationConsent)
-            .where(
-              inArray(
-                workspaceInvitationConsent.invitationId,
-                db
-                  .select({ id: collaborativeInvitation.id })
-                  .from(collaborativeInvitation)
-                  .where(pending),
-              ),
-            )
-          await db.update(collaborativeInvitation).set({ status: 'canceled' }).where(pending)
-          await db.delete(collaborativeMember).where(eq(collaborativeMember.id, member.id))
-          const paused = await pauseUnownedSharedConnections(db, id, shared.organizationId)
-          await db
-            .delete(upstreamOauthAttempt)
-            .where(
-              or(
-                inArray(upstreamOauthAttempt.connectionId, paused),
-                and(
-                  eq(upstreamOauthAttempt.userId, member.userId),
-                  inArray(
-                    upstreamOauthAttempt.connectionId,
-                    db
-                      .select({ id: connection.id })
-                      .from(connection)
-                      .where(eq(connection.workspaceId, id)),
-                  ),
-                ),
-              ),
-            )
+          await applyPostgresWorkspaceOffboarding(db, shared, member)
 
           return { removed: true as const, memberId }
         }),
