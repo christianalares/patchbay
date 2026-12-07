@@ -7,6 +7,7 @@ import { controlledClient } from './consumer-client.js'
 import { finishWorkspaceInvitation, type friend, githubFixture } from './github-fixture.js'
 import { type createInstallation, expect } from './installation.js'
 import { readInvitationLink, selectInvitationRole } from './invitation-controls.js'
+import { type RetainedClientStore, retainClientAuthorization } from './retained-client-fixture.js'
 import type { createTlsProxy } from './tls-proxy.js'
 import { upstreamFixture } from './upstream.js'
 import { visitPersonalWorkspace, visitWorkspaceDirectory } from './workspace-navigation.js'
@@ -184,6 +185,10 @@ export async function personalInstallation(
         url: `${origin}/api${workspace}/connections/${id}`,
       }
     },
+    async probe(page: Page, connection: { url: string }) {
+      const response = await page.request.post(`${connection.url}/probe`, { headers })
+      expect(response.ok(), await response.text()).toBe(true)
+    },
     async restart(beforeStart?: () => void) {
       await server.stop()
       beforeStart?.()
@@ -202,12 +207,14 @@ export async function delegate(
   client: Awaited<ReturnType<typeof controlledClient>>,
   resource: string,
   signIn = false,
+  chooseTools?: (page: Page) => Promise<void>,
 ) {
   const request = client.authorization(resource)
   await page.goto(request.url)
   if (signIn) {
     await page.getByRole('button', { name: 'Sign in with GitHub' }).click()
   }
+  await chooseTools?.(page)
   await page.getByRole('button', { name: 'Authorize client', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Client callback received' })).toBeVisible()
   const callback = client.callbacks.at(-1)
@@ -225,6 +232,26 @@ export async function delegate(
     refresh_token: string
     expires_in: number
   }
+}
+
+export async function selectConsentTool(page: Page, connectionName: string, toolName: string) {
+  await page
+    .getByRole('group', { name: connectionName, exact: true })
+    .getByRole('checkbox', { name: toolName, exact: true })
+    .check()
+}
+
+export async function delegateRetained(
+  page: Page,
+  client: Awaited<ReturnType<typeof controlledClient>>,
+  resource: string,
+  store: RetainedClientStore,
+  signIn = false,
+) {
+  const tokens = await delegate(page, client, resource, signIn)
+  await retainClientAuthorization(store, client.id)
+
+  return tokens
 }
 
 export function personalClient(origin: string, name?: string) {

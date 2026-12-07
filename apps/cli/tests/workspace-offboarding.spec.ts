@@ -448,9 +448,11 @@ test('a departed OAuth supplier cannot complete consent and existing clients kee
       await departing.goto(`${installation.url}${studio}/connections/${id}/access`)
       await setBotGrant(departing, 'Studio Bot', id === oauthId ? 'Read-only' : 'All tools')
     }
-    const formerHuman = await connectHumanClient(departing, app.resource)
+    const formerHuman = await connectHumanClient(departing, app.resource, {
+      retained: installation.dataDir,
+    })
     clients.push(formerHuman)
-    const ownerToken = await issueHumanToken(page, app.resource)
+    const ownerToken = await issueHumanToken(page, app.resource, { retained: installation.dataDir })
     const ownerHuman = await connectBot(app.resource, ownerToken)
     clients.push(ownerHuman)
     const shortcut = shortcutClient(app.resource, ownerToken, {

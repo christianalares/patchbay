@@ -20,6 +20,7 @@ import {
   workspaceConnectionSettings,
 } from './personal-mcp-fixture.js'
 import { createPostgresDatabase, postgresBin } from './postgres-installation.js'
+import { retainClientAuthorization } from './retained-client-fixture.js'
 import { slackUserOAuthFixture } from './slack-web-api.js'
 import { createTlsProxy } from './tls-proxy.js'
 import { startWorkspaceOAuth, upstreamOAuthFixture } from './upstream-oauth.js'
@@ -538,6 +539,7 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
       expect(await mismatched.json()).toMatchObject({ error: 'invalid_target' })
       const matching = await client.exchange(code, authorization.verifier, resource)
       expect(matching.status, await matching.clone().text()).toBe(200)
+      await retainClientAuthorization(database, client.id)
       const { access_token: token, refresh_token: refreshToken } = await matching.json()
       expect(typeof refreshToken).toBe('string')
       const bearer = { Authorization: `Bearer ${token}` }

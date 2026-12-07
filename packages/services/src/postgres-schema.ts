@@ -18,6 +18,7 @@ import {
   uniqueIndex,
 } from 'drizzle-orm/pg-core'
 
+import type { ClientConnectionGrants } from './client-connection-grants.js'
 import type { SavedCredentialScope, WorkspaceCredentialProvenance } from './schema.js'
 
 export const installation = pgTable(
@@ -227,6 +228,7 @@ export const userClientAuthorization = pgTable(
     expiresAt: bigint('expires_at', { mode: 'number' }).notNull(),
     revokedAt: bigint('revoked_at', { mode: 'number' }),
     dismissedAt: bigint('dismissed_at', { mode: 'number' }),
+    connectionGrants: jsonb('connection_grants').$type<ClientConnectionGrants>(),
     autoIncludeSharedWorkspaces: boolean('auto_include_shared_workspaces').notNull().default(true),
   },
   (table) => [index('user_client_authorization_user').on(table.userId)],

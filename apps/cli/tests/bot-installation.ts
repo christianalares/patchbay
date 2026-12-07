@@ -7,6 +7,8 @@ import { controlledClient } from './consumer-client.js'
 import { finishWorkspaceInvitation, githubFixture, operator } from './github-fixture.js'
 import { type createInstallation, expect } from './installation.js'
 import { readInvitationLink, selectInvitationRole } from './invitation-controls.js'
+import { delegate, delegateRetained, selectConsentTool } from './personal-mcp-fixture.js'
+import type { RetainedClientStore } from './retained-client-fixture.js'
 import { upstreamFixture } from './upstream.js'
 import type { upstreamOAuthFixture } from './upstream-oauth.js'
 import { visitPersonalWorkspace, visitWorkspaceDirectory } from './workspace-navigation.js'
@@ -249,7 +251,9 @@ export async function authorizeNotionConnection(
   return id
 }
 
-export async function issueHumanToken(page: Page, resource: string) {
+type HumanConsent = { connectionName: string } | { retained: RetainedClientStore }
+
+export async function issueHumanToken(page: Page, resource: string, consent: HumanConsent) {
   const origin = new URL(resource).origin
   const client = await controlledClient(
     origin,
@@ -261,28 +265,21 @@ export async function issueHumanToken(page: Page, resource: string) {
     'localhost',
   )
   try {
-    const authorization = client.authorization(resource)
-    await page.goto(authorization.url)
-    await page.getByRole('button', { name: 'Authorize client', exact: true }).click()
-    await expect(page.getByRole('heading', { name: 'Client callback received' })).toBeVisible()
-    const callback = client.callbacks.at(-1)
-    expect(callback?.searchParams.get('state')).toBe(authorization.state)
-    const response = await client.exchange(
-      callback?.searchParams.get('code') ?? '',
-      authorization.verifier,
-      resource,
-    )
-    expect(response.status).toBe(200)
-    const { access_token: token } = await response.json()
+    const tokens =
+      'retained' in consent
+        ? await delegateRetained(page, client, resource, consent.retained)
+        : await delegate(page, client, resource, false, (consentPage) => {
+            return selectConsentTool(consentPage, consent.connectionName, 'search')
+          })
 
-    return String(token)
+    return tokens.access_token
   } finally {
     await client.close()
   }
 }
 
-export async function connectHumanClient(page: Page, resource: string) {
-  const token = await issueHumanToken(page, resource)
+export async function connectHumanClient(page: Page, resource: string, consent: HumanConsent) {
+  const token = await issueHumanToken(page, resource, consent)
 
   return connectBot(resource, token)
 }

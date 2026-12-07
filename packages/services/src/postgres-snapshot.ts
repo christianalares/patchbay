@@ -13,6 +13,7 @@ import { definitionSchema } from './consumer-tools.js'
 import {
   hasPostgresBots,
   hasPostgresBotTokenSuffix,
+  hasPostgresClientConnectionGrants,
   hasPostgresClientDismissal,
   hasPostgresOpenapiSchema,
   hasPostgresProviderOAuth,
@@ -71,6 +72,26 @@ function hasSnapshotTable(name: PostgresSnapshotTable, applied: number) {
     return applied >= invitationMigration
   }
   return !recoveryTables.has(name) || hasPostgresRecoverySchema(applied)
+}
+
+function absentNullableColumns(name: PostgresSnapshotTable, applied: number) {
+  const columns = []
+  if (name === 'collaborative_invitation' && !hasSnapshotTable('account_invitation', applied)) {
+    columns.push('used_at')
+  }
+  if (name === 'bot_token' && !hasPostgresBotTokenSuffix(applied)) {
+    columns.push('suffix')
+  }
+  if (name === 'user_client_authorization') {
+    if (!hasPostgresClientDismissal(applied)) {
+      columns.push('dismissed_at')
+    }
+    if (!hasPostgresClientConnectionGrants(applied)) {
+      columns.push('connection_grants')
+    }
+  }
+
+  return columns
 }
 
 export function postgresSnapshotMigrationCount(migrations: PostgresRestoreManifest['migrations']) {
@@ -240,6 +261,7 @@ export function parsePostgresSnapshot(bytes: Buffer, applied: number): PostgresS
       throw restoreFailure()
     }
     const rowLimit = postgresRowLimit(name)
+    const absentColumns = absentNullableColumns(name, applied)
 
     return [
       name,
@@ -248,13 +270,7 @@ export function parsePostgresSnapshot(bytes: Buffer, applied: number): PostgresS
           throw restoreFailure()
         }
 
-        return postgresSnapshotRecords[name].parse(
-          value,
-          (name === 'collaborative_invitation' &&
-            !hasSnapshotTable('account_invitation', applied)) ||
-            (name === 'user_client_authorization' && !hasPostgresClientDismissal(applied)) ||
-            (name === 'bot_token' && !hasPostgresBotTokenSuffix(applied)),
-        )
+        return postgresSnapshotRecords[name].parse(value, absentColumns)
       }),
     ] as const
   })
@@ -561,9 +577,11 @@ export async function validatePostgresSnapshot(
   }
   for (const { row } of snapshot.restore_history) {
     signal.throwIfAborted()
-    const legacyShape =
+    const absentColumns =
       row.category === 'collaborative_invitation' && !Object.hasOwn(row.value, 'used_at')
-    const retired = retiredPostgresRecords[row.category].parse(row.value, legacyShape)
+        ? ['used_at']
+        : []
+    const retired = retiredPostgresRecords[row.category].parse(row.value, absentColumns)
     if (row.category === 'consumer_record') {
       validateRestoredConsumerRecord(retired.row, key, installationId, row.epoch)
     }

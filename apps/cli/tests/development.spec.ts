@@ -26,6 +26,7 @@ import {
   workspaceConnectionSettings,
 } from './personal-mcp-fixture.js'
 import { createPostgresDatabase, postgresBin } from './postgres-installation.js'
+import { retainClientAuthorization } from './retained-client-fixture.js'
 import { createTlsProxy } from './tls-proxy.js'
 import { upstreamFixture } from './upstream.js'
 import { visitPersonalWorkspace } from './workspace-navigation.js'
@@ -516,6 +517,7 @@ async function verifySplitHttpsDevelopment({
       expect(await mismatched.json()).toMatchObject({ error: 'invalid_target' })
       const matching = await client.exchange(code, authorization.verifier, resource)
       expect(matching.status, await matching.clone().text()).toBe(200)
+      await retainClientAuthorization(database ?? installation.dataDir, client.id)
       const { access_token: token } = await matching.json()
       const bearer = { Authorization: `Bearer ${token}` }
       const wrongListenerResource = await dashboard.request('/mcp', { headers: bearer })

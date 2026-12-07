@@ -13,6 +13,7 @@ import {
   workspaceConnectionSettings,
 } from './personal-mcp-fixture.js'
 import { restoreBackupSecret } from './restore-fixture.js'
+import { retainClientAuthorization } from './retained-client-fixture.js'
 import { visitPersonalWorkspace } from './workspace-navigation.js'
 
 const image = process.env.PATCHBAY_DOCKER_IMAGE ?? ''
@@ -165,6 +166,10 @@ for (const mode of ['compose', 'external'] as const) {
         })
         expect(logout.status()).toBe(200)
         const originalAuthorization = await authorize('Packaged client', true)
+        await retainClientAuthorization(
+          release.clientStore('patchbay'),
+          originalAuthorization.oauth.id,
+        )
         const bearer = { Authorization: `Bearer ${originalAuthorization.tokens.access_token}` }
         const wrongListener = await dashboard.request('/mcp', { headers: bearer })
         expect(wrongListener.status).toBe(404)
@@ -277,6 +282,7 @@ for (const mode of ['compose', 'external'] as const) {
           expect(archivedSession.ok()).toBe(false)
           await claim(code)
           const fresh = await authorize('Recovered packaged client')
+          await retainClientAuthorization(release.clientStore('patchbay_restored'), fresh.oauth.id)
           await connect(freshClient, fresh.tokens.access_token)
           await assertToolDenied(freshClient, tool)
 

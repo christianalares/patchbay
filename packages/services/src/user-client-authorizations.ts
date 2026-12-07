@@ -10,6 +10,11 @@ import { OperationError } from '@patchbay/utils'
 import { and, eq, isNotNull, isNull } from 'drizzle-orm'
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
 import type { BackupFence } from './backup-fence.js'
+import {
+  type ClientConsentToolChoices,
+  consentConnections,
+  selectedClientConnectionGrants,
+} from './client-connection-grants.js'
 import type { createCollaborativeAuthDatabase } from './collaborative-auth-database.js'
 import { userClientAuthorization, userClientWorkspaceAccess } from './collaborative-schema.js'
 import {
@@ -20,6 +25,8 @@ import {
 import type { createConsumerService } from './consumer.js'
 import { consumerRecords, pruneClientRegistrations } from './consumer-records.js'
 import { consumerSecrets } from './consumer-secrets.js'
+import { restoreConnectionReady } from './restore-repairs.js'
+import { connection, connectionTool } from './schema.js'
 
 export type UserClientAuthority = {
   userId: string
@@ -29,7 +36,7 @@ export type UserClientAuthority = {
 type ClientConsent = Pick<
   typeof userClientAuthorization.$inferInsert,
   'id' | 'userId' | 'clientId' | 'resource' | 'label'
-> & { sessionId: string }
+> & { sessionId: string; toolChoices: ClientConsentToolChoices }
 type SavedAuthorization = typeof userClientAuthorization.$inferSelect
 type WorkspaceAccessDefaults = Pick<SavedAuthorization, 'autoIncludeSharedWorkspaces'> & {
   workspaceId: string
@@ -163,6 +170,39 @@ export function createUserClientAuthorizations(
     const workspace = githubPersonalWorkspace(db, saved.userId)
 
     return workspace ? { ...saved, workspaceId: workspace.id } : undefined
+  }
+
+  function availableConsentTools(workspaceId: string) {
+    const tools = db
+      .select({
+        connectionId: connection.id,
+        connectionName: connection.name,
+        toolId: connectionTool.id,
+        toolName: connectionTool.name,
+        revision: connectionTool.observationRevision,
+        fingerprint: connectionTool.fingerprint,
+      })
+      .from(connectionTool)
+      .innerJoin(connection, eq(connectionTool.connectionId, connection.id))
+      .where(
+        and(
+          eq(connection.workspaceId, workspaceId),
+          eq(connection.credentialStatus, 'ready'),
+          eq(connection.workspaceCredentialPaused, false),
+          eq(connectionTool.available, true),
+          isNotNull(connectionTool.definition),
+          isNotNull(connectionTool.fingerprint),
+        ),
+      )
+      .orderBy(connection.name, connection.id, connectionTool.name)
+      .all()
+    const repaired = new Set(
+      [...new Set(tools.map((tool) => tool.connectionId))].filter((id) => {
+        return restoreConnectionReady(db, id)
+      }),
+    )
+
+    return tools.filter((tool) => repaired.has(tool.connectionId))
   }
 
   function requireAuthorization(
@@ -299,27 +339,40 @@ export function createUserClientAuthorizations(
       assertWritable()
       pruneClientRegistrations(records, references(), (id) => !!binding(id))
     },
-    createAuthorization({ sessionId, ...consent }: ClientConsent) {
+    consentConnections(userId: string, sessionId: string) {
+      persistence.assertActiveSession(userId, sessionId)
+      const personal = githubPersonalWorkspace(db, userId)
+
+      return consentConnections(personal ? availableConsentTools(personal.id) : [])
+    },
+    createAuthorization({ sessionId, toolChoices, ...consent }: ClientConsent) {
       assertWritable()
-      persistence.assertActiveSession(consent.userId, sessionId)
+      db.transaction(() => {
+        persistence.assertActiveSession(consent.userId, sessionId)
+        const personal = githubPersonalWorkspace(db, consent.userId)
 
-      if (
-        consent.resource !== resource ||
-        !githubPersonalWorkspace(db, consent.userId) ||
-        !records.get('Client', consent.clientId)
-      ) {
-        throw new OperationError('INVALID_ENROLLMENT', 'Start client authorization again.')
-      }
+        if (
+          consent.resource !== resource ||
+          !personal ||
+          !records.get('Client', consent.clientId)
+        ) {
+          throw new OperationError('INVALID_ENROLLMENT', 'Start client authorization again.')
+        }
 
-      const createdAt = Date.now()
-      db.insert(userClientAuthorization)
-        .values({
-          ...consent,
-          epoch,
-          createdAt,
-          expiresAt: createdAt + 365 * 86400_000,
-        })
-        .run()
+        const tools = Object.keys(toolChoices).length ? availableConsentTools(personal.id) : []
+        const connectionGrants = selectedClientConnectionGrants(tools, toolChoices)
+        const createdAt = Date.now()
+        db.insert(userClientAuthorization)
+          .values({
+            ...consent,
+            epoch,
+            createdAt,
+            expiresAt: createdAt + 365 * 86400_000,
+            connectionGrants,
+            autoIncludeSharedWorkspaces: false,
+          })
+          .run()
+      })
     },
     authorizations(authority: UserClientAuthority, input: unknown) {
       authority.assert()
@@ -371,7 +424,8 @@ export function createUserClientAuthorizations(
                 !!active,
                 active ? records.get('Client', saved.clientId) : undefined,
               ),
-              workspaceAccess: active ? workspaceAccess(active, workspaces) : null,
+              workspaceAccess:
+                active?.connectionGrants === null ? workspaceAccess(active, workspaces) : null,
             }
           }),
       }
@@ -403,6 +457,10 @@ export function createUserClientAuthorizations(
         const change = clientWorkspaceAccessSchema.parse(input)
         const active = requireAuthorization(authority, change, binding)
         const { authorizationId, enabled } = change
+
+        if (active.connectionGrants !== null) {
+          throw clientAuthorizationUnavailable()
+        }
 
         assertWritable()
 

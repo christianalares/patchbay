@@ -9,7 +9,13 @@ import {
 } from '@patchbay/contracts'
 import { OperationError } from '@patchbay/utils'
 import { and, eq, gt, isNotNull, isNull, lt } from 'drizzle-orm'
+import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import type { BackupFence } from './backup-fence.js'
+import {
+  type ClientConsentToolChoices,
+  consentConnections,
+  selectedClientConnectionGrants,
+} from './client-connection-grants.js'
 import type { createConsumerCoordinator } from './consumer-coordinator.js'
 import { expiredClientRegistrations } from './consumer-records.js'
 import { consumerSecrets } from './consumer-secrets.js'
@@ -21,7 +27,10 @@ import {
 } from './postgres-auth.js'
 import { postgresConsumerRecords } from './postgres-consumer-records.js'
 import type { PostgresDatabase } from './postgres-database.js'
+import { postgresConnectionRepair } from './postgres-recovery-state.js'
 import {
+  connection,
+  connectionTool,
   consumerAttempt,
   userClientAuthorization,
   userClientWorkspaceAccess,
@@ -37,6 +46,40 @@ import {
 type SavedAuthorization = typeof userClientAuthorization.$inferSelect
 type Binding = SavedAuthorization & { workspaceId: string }
 type Authority = Omit<UserClientAuthority, 'assert'> & { assert(): void | Promise<void> }
+
+async function availableConsentTools(db: NodePgDatabase, workspaceId: string) {
+  const tools = await db
+    .select({
+      connectionId: connection.id,
+      connectionName: connection.name,
+      toolId: connectionTool.id,
+      toolName: connectionTool.name,
+      revision: connectionTool.observationRevision,
+      fingerprint: connectionTool.fingerprint,
+    })
+    .from(connectionTool)
+    .innerJoin(connection, eq(connectionTool.connectionId, connection.id))
+    .where(
+      and(
+        eq(connection.workspaceId, workspaceId),
+        eq(connection.credentialStatus, 'ready'),
+        eq(connection.workspaceCredentialPaused, false),
+        eq(connectionTool.available, true),
+        isNotNull(connectionTool.definition),
+        isNotNull(connectionTool.fingerprint),
+      ),
+    )
+    .orderBy(connection.name, connection.id, connectionTool.name)
+  const repaired = new Set<string>()
+  for (const id of new Set(tools.map((tool) => tool.connectionId))) {
+    const repair = await postgresConnectionRepair(db, id)
+    if (!repair || repair.state === 'repaired') {
+      repaired.add(id)
+    }
+  }
+
+  return tools.filter((tool) => repaired.has(tool.connectionId))
+}
 
 export function createPostgresUserClients(
   storage: PostgresDatabase,
@@ -250,30 +293,48 @@ export function createPostgresUserClients(
           .values({ id: randomUUID(), purpose, peer, attemptedAt: now })
       })
     },
+    consentConnections(userId: string, sessionId: string) {
+      return storage.transaction(async (db) => {
+        await assertActiveSession(storage, userId, sessionId)
+        const personal = await githubPersonalWorkspace(storage, userId)
+        const tools = personal ? await availableConsentTools(db, personal.id) : []
+
+        return consentConnections(tools)
+      })
+    },
     createAuthorization({
       sessionId,
+      toolChoices,
       ...consent
     }: Pick<SavedAuthorization, 'id' | 'userId' | 'clientId' | 'resource' | 'label'> & {
       sessionId: string
+      toolChoices: ClientConsentToolChoices
     }) {
       work.assertWritable()
 
       return storage.transaction(async (db) => {
         await assertActiveSession(storage, consent.userId, sessionId)
+        const personal = await githubPersonalWorkspace(storage, consent.userId)
         if (
           consent.resource !== resource ||
-          !(await githubPersonalWorkspace(storage, consent.userId)) ||
+          !personal ||
           !(await records.get('Client', consent.clientId))
         ) {
           throw new OperationError('INVALID_ENROLLMENT', 'Start client authorization again.')
         }
 
+        const tools = Object.keys(toolChoices).length
+          ? await availableConsentTools(db, personal.id)
+          : []
+        const connectionGrants = selectedClientConnectionGrants(tools, toolChoices)
         const createdAt = Date.now()
         await db.insert(userClientAuthorization).values({
           ...consent,
           epoch,
           createdAt,
           expiresAt: createdAt + 365 * 86400_000,
+          connectionGrants,
+          autoIncludeSharedWorkspaces: false,
         })
       })
     },
@@ -302,7 +363,7 @@ export function createPostgresUserClients(
             .map(async (saved) => {
               const access = await binding(saved.id)
               let workspaceAccess = null
-              if (access) {
+              if (access?.connectionGrants === null) {
                 const rows = await storage.run((db) => {
                   return db
                     .select({
@@ -372,6 +433,10 @@ export function createPostgresUserClients(
           const change = clientWorkspaceAccessSchema.parse(input)
           const access = await requireAuthorization(authority, change, binding)
           const { authorizationId, enabled } = change
+
+          if (access.connectionGrants !== null) {
+            throw clientAuthorizationUnavailable()
+          }
 
           if (change.kind === 'automatic') {
             if (enabled !== access.autoIncludeSharedWorkspaces) {

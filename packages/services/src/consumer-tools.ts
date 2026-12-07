@@ -177,6 +177,13 @@ export function createConsumerToolService(
   function eligibleConnection(authorization: ReturnType<typeof authority>, connectionId: string) {
     const isBot = 'botId' in authorization
     const userAuthorization = !isBot && 'workspaceId' in authorization ? authorization : undefined
+    const clientGrants = userAuthorization?.connectionGrants
+    const clientSelections = clientGrants?.[connectionId]
+
+    if (clientGrants && !clientSelections) {
+      return undefined
+    }
+
     const groupId = 'groupId' in authorization ? authorization.groupId : null
     const workspaceId = 'workspaceId' in authorization ? authorization.workspaceId : null
     const grant = groupId
@@ -198,7 +205,7 @@ export function createConsumerToolService(
 
     const directGrant = isBot
       ? currentBotConnectionGrant(db, authorization, connectionId)
-      : userAuthorization
+      : userAuthorization && !clientGrants
         ? currentMemberConnectionGrant(db, userAuthorization.userId, connectionId)
         : undefined
 
@@ -228,7 +235,7 @@ export function createConsumerToolService(
       return undefined
     }
 
-    return { saved, groupId, grant, directGrant }
+    return { saved, groupId, grant, directGrant, clientSelections }
   }
 
   function connectionAccess(
@@ -243,7 +250,7 @@ export function createConsumerToolService(
       throw toolUnavailable()
     }
 
-    const { saved, groupId, grant, directGrant } = eligible
+    const { saved, groupId, grant, directGrant, clientSelections } = eligible
     const tool = toolId
       ? db
           .select()
@@ -251,9 +258,11 @@ export function createConsumerToolService(
           .where(and(eq(connectionTool.id, toolId), eq(connectionTool.connectionId, connectionId)))
           .get()
       : undefined
-    const mode = grant?.mode ?? directGrant?.mode ?? 'all'
+    const mode = clientSelections ? 'selected' : (grant?.mode ?? directGrant?.mode ?? 'all')
     const policyFor = (id: string): Parameters<typeof effectiveToolPolicy>[2] => {
-      return groupId ? savedToolPolicy(db, groupId, id) : directGrant?.selections[id]
+      return groupId
+        ? savedToolPolicy(db, groupId, id)
+        : (clientSelections ?? directGrant?.selections)?.[id]
     }
     const policy = tool ? policyFor(tool.id) : undefined
 
@@ -272,7 +281,7 @@ export function createConsumerToolService(
       tool,
       mode,
       policyFor,
-      hasDirectGrant: !!directGrant,
+      hasDirectGrant: !!(clientSelections ?? directGrant),
       policyRevision: groupId ? consumer.currentGroup(groupId)?.revision : directGrant?.revision,
     }
   }
@@ -300,7 +309,10 @@ export function createConsumerToolService(
         return undefined
       }
 
-      const { saved } = eligible
+      const { saved, clientSelections } = eligible
+      if (clientSelections && !hasCurrentClientGrant(saved.id, clientSelections)) {
+        return undefined
+      }
 
       return {
         connectionId: saved.id,
@@ -352,6 +364,15 @@ export function createConsumerToolService(
       .from(connectionTool)
       .where(eq(connectionTool.connectionId, connectionId))
       .all()
+  }
+
+  function hasCurrentClientGrant(
+    connectionId: string,
+    selections: NonNullable<ReturnType<typeof eligibleConnection>>['clientSelections'],
+  ) {
+    return observedTools(connectionId).some((tool) => {
+      return effectiveToolPolicy('selected', tool, selections?.[tool.id]).allowed
+    })
   }
 
   function searchAccess(context: ConsumerToolAuthority, connectionId: string) {
@@ -518,6 +539,10 @@ export function createConsumerToolService(
     }
 
     if ('workspaceId' in auth) {
+      if (auth.connectionGrants) {
+        return Object.keys(auth.connectionGrants).map((id) => ({ id }))
+      }
+
       return [
         ...db
           .select({ id: connection.id })
@@ -563,7 +588,10 @@ export function createConsumerToolService(
 
     for (const { id } of grantedConnections(auth)) {
       const eligible = eligibleConnection(auth, id)
-      if (eligible) {
+      if (
+        eligible &&
+        (!eligible.clientSelections || hasCurrentClientGrant(id, eligible.clientSelections))
+      ) {
         const { saved } = eligible
         connections.push({
           connectionId: id,

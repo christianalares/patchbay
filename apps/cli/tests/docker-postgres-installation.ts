@@ -510,6 +510,27 @@ async function dockerRelease(selection: ReleaseSelection, defer: Cleanup) {
     mcp,
     upstreamCredential,
     github: githubBrowserFixture(githubOrigin),
+    clientStore(databaseName: 'patchbay' | 'patchbay_restored') {
+      return {
+        async execute(sql: string) {
+          const container = await launcher.databaseId()
+          await docker([
+            'exec',
+            container,
+            'psql',
+            '-X',
+            '-v',
+            'ON_ERROR_STOP=1',
+            '-U',
+            'patchbay',
+            '-d',
+            databaseName,
+            '-c',
+            sql,
+          ])
+        },
+      }
+    },
     async start(options?: StartOptions) {
       await launcher.start(options)
       const container = await launcher.appId()

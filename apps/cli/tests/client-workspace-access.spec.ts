@@ -8,6 +8,7 @@ import {
   connectMcp,
   createGrantStudio,
   delegate,
+  delegateRetained,
   findOnlyTool,
   findTool,
   joinGrantStudio,
@@ -90,8 +91,8 @@ test('a User can exclude and re-enable Personal for one of two authorized client
       'Operator MCP',
       'personal-canary',
     )
-    const laptopTokens = await delegate(page, laptop, resource)
-    const tabletTokens = await delegate(page, tablet, resource)
+    const laptopTokens = await delegateRetained(page, laptop, resource, installation.dataDir)
+    const tabletTokens = await delegateRetained(page, tablet, resource, installation.dataDir)
     const first = await connectMcp(resource, laptopTokens.access_token)
     const second = await connectMcp(resource, tabletTokens.access_token)
     try {
@@ -188,8 +189,8 @@ test('per-client automatic inclusion follows new memberships and live grants', a
     const added = await app.connect(page, later, 'Future MCP', 'future-canary')
     const addedAccess = `${origin}${later}/connections/${added.connectionId}/access`
 
-    const laptopTokens = await delegate(member, laptop, resource)
-    const tabletTokens = await delegate(member, tablet, resource)
+    const laptopTokens = await delegateRetained(member, laptop, resource, installation.dataDir)
+    const tabletTokens = await delegateRetained(member, tablet, resource, installation.dataDir)
     const first = await connectMcp(resource, laptopTokens.access_token)
     const second = await connectMcp(resource, tabletTokens.access_token)
     try {
@@ -348,8 +349,9 @@ test('a retained human authorization upgrades with existing access', async ({
   page,
   browser,
 }) => {
-  const launcher = process.env.PATCHBAY_PRE_CLIENT_WORKSPACE_ACCESS_LAUNCHER
-  test.skip(!launcher, 'Requires the retained launcher preceding Workspace access settings.')
+  const preGrantsLauncher = process.env.PATCHBAY_PRE_CLIENT_GRANTS_LAUNCHER
+  const launcher = preGrantsLauncher ?? process.env.PATCHBAY_PRE_CLIENT_WORKSPACE_ACCESS_LAUNCHER
+  test.skip(!launcher, 'Requires a retained launcher preceding Client Connection Grants.')
 
   if (!launcher) {
     return
@@ -368,7 +370,7 @@ test('a retained human authorization upgrades with existing access', async ({
     const studio = await createGrantStudio(page, 'Retained Studio')
     const shared = await app.connect(page, studio, 'Retained Shared MCP', 'retained-shared')
     await joinGrantStudio(page, member, app.github, friend, 'Workspace Member', origin + studio, {
-      retainedDashboard: true,
+      retainedDashboard: !preGrantsLauncher,
     })
     await setFriendGrant(page, `${origin}${studio}/connections/${shared.connectionId}/access`, true)
     await member.goto(`${origin}/workspaces`)
@@ -438,8 +440,8 @@ test('same-name Workspace controls retain confirmed Clients data after a failed 
     const memberPersonal = new URL(member.url()).pathname
     const memberPersonalId = workspaceId(memberPersonal)
     const personal = await app.connect(member, memberPersonal, 'Personal MCP', 'personal-canary')
-    const laptopTokens = await delegate(member, laptop, resource)
-    const tabletTokens = await delegate(member, tablet, resource)
+    const laptopTokens = await delegateRetained(member, laptop, resource, installation.dataDir)
+    const tabletTokens = await delegateRetained(member, tablet, resource, installation.dataDir)
     const first = await connectMcp(resource, laptopTokens.access_token)
     const second = await connectMcp(resource, tabletTokens.access_token)
     try {

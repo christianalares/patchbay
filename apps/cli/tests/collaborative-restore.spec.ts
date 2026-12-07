@@ -399,7 +399,7 @@ test('stopped collaborative restore requires fresh authority and Workspace polic
     expect((await get(page, `/api${personal}/connections/${staticId}`)).ok()).toBe(true)
     expect((await get(page, `/api${studio}/members`)).ok()).toBe(false)
     expect((await get(member, `/api${detail}`)).ok()).toBe(false)
-    const early = await issueHumanToken(member, app.resource)
+    const early = await issueHumanToken(member, app.resource, { retained: destination })
     const freshHuman = await connectBot(app.resource, early)
     clients.push(freshHuman)
     delegated.traffic.length = 0

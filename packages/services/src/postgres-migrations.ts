@@ -35,6 +35,10 @@ export function hasPostgresRevealableBotTokens(appliedMigrations: number) {
   return appliedMigrations >= 11
 }
 
+export function hasPostgresClientConnectionGrants(appliedMigrations: number) {
+  return appliedMigrations >= 12
+}
+
 export function postgresMigrations() {
   return readMigrationFiles({ migrationsFolder })
 }

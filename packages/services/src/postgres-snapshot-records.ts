@@ -38,23 +38,19 @@ const accountId = z
   .refine((value) => Number.isSafeInteger(Number(value)))
 const reset = collaborativeResetTables
 
-function records<S extends z.ZodType>(
-  table: PgTable,
-  recordSchema: S,
-  addedNullableColumn?: string,
-) {
+function records<S extends z.ZodType>(table: PgTable, recordSchema: S) {
   const columns = new Set(Object.values(getTableColumns(table)).map((column) => column.name))
   const values = z.record(z.string(), z.unknown())
 
   return {
     name: getTableName(table),
-    parse(value: unknown, legacyShape = false) {
+    parse(value: unknown, absentNullableColumns: string[] = []) {
       const raw = values.parse(value)
-      if (addedNullableColumn && legacyShape) {
-        if (Object.hasOwn(raw, addedNullableColumn)) {
+      for (const column of absentNullableColumns) {
+        if (Object.hasOwn(raw, column)) {
           throw restoreFailure()
         }
-        raw[addedNullableColumn] = null
+        raw[column] = null
       }
       const names = Object.keys(raw)
       if (names.length !== columns.size || names.some((name) => !columns.has(name))) {
@@ -110,7 +106,6 @@ export const retiredPostgresRecords = {
       initialGrants: workspaceInvitationGrantsSchema,
       usedAt: timestamp.nullable(),
     }),
-    'used_at',
   ),
   workspace_invitation_consent: records(
     schema.workspaceInvitationConsent,
@@ -296,7 +291,6 @@ export const postgresSnapshotRecords = {
       expiresAt: time.nullable(),
       revokedAt: time.nullable(),
     }),
-    'suffix',
   ),
   user_client_authorization: records(
     schema.userClientAuthorization,
@@ -311,9 +305,9 @@ export const postgresSnapshotRecords = {
       expiresAt: time,
       revokedAt: time.nullable(),
       dismissedAt: time.nullable(),
+      connectionGrants: z.record(z.uuid(), restoredGrantSelectionsSchema).nullable(),
       autoIncludeSharedWorkspaces: z.boolean(),
     }),
-    'dismissed_at',
   ),
   user_client_workspace_access: records(
     schema.userClientWorkspaceAccess,

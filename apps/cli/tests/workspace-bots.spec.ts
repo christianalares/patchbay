@@ -948,6 +948,7 @@ test('Shared Owners and Admins manage Bots while members and human clients retai
   try {
     const personal = await app.claim(page)
     const personalConnection = await app.connect(page, personal, 'Owner MCP')
+    await app.probe(page, personal, personalConnection)
     await createBot(page, 'Owner Personal Bot')
     const personalBotId = new URL(page.url()).pathname.split('/').filter(Boolean).at(-1) ?? ''
 
@@ -1119,7 +1120,7 @@ test('Shared Owners and Admins manage Bots while members and human clients retai
     await expect(member.getByText('No recent tool calls in this view.')).toBeVisible()
     await expect(member.getByText('Admin Shared Bot')).toHaveCount(0)
 
-    const human = await connectHumanClient(page, app.resource)
+    const human = await connectHumanClient(page, app.resource, { connectionName: 'Owner MCP' })
     clients.push(human)
     app.upstream.calls.length = 0
     expect((await search(human)).structuredContent).toMatchObject({

@@ -389,7 +389,9 @@ test('public MCP checks current Bot credentials and grants while private clients
     const personal = await app.claim(page)
     const personalConnection = await app.connect(page, personal, 'Private upstream')
     const [privateTool] = await app.probe(page, personal, personalConnection)
-    const humanToken = await issueHumanToken(page, app.resource)
+    const humanToken = await issueHumanToken(page, app.resource, {
+      connectionName: 'Private upstream',
+    })
     await page.goto(installation.url + personal)
 
     const shared = await createSharedWorkspace(page, 'Pilot Workspace')

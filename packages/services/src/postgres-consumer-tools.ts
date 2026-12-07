@@ -184,6 +184,15 @@ export function createPostgresConsumerTools(
       return current.grant
     }
 
+    if (auth.connectionGrants) {
+      const selections = auth.connectionGrants[saved.id]
+      if (workspaceId !== auth.workspaceId || !selections) {
+        throw toolUnavailable()
+      }
+
+      return { mode: 'selected' as const, selections, revision: undefined }
+    }
+
     const [current] =
       workspaceId === auth.workspaceId ? [] : await currentMemberGrants(db, auth.userId, saved.id)
     if (
@@ -373,6 +382,10 @@ export function createPostgresConsumerTools(
       return rows.map(({ grant }) => ({ id: grant.connectionId }))
     }
 
+    if (auth.connectionGrants) {
+      return Object.keys(auth.connectionGrants).map((id) => ({ id }))
+    }
+
     const personal = await db
       .select({ id: connection.id })
       .from(connection)
@@ -401,6 +414,14 @@ export function createPostgresConsumerTools(
               continue
             }
             throw error
+          }
+
+          if (
+            'connectionGrants' in auth &&
+            auth.connectionGrants &&
+            !(await observedTools(db, id)).some(access.allowed)
+          ) {
+            continue
           }
 
           const label = await workspaceName(db, access.workspaceId)

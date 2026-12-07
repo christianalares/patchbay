@@ -1,4 +1,5 @@
 import {
+  type clientConsentToolChoicesSchema,
   consumerActionResultSchema,
   consumerClientLogoSchema,
   type consumerEnrollmentInputSchema,
@@ -11,6 +12,7 @@ import {
 import { tryCatch } from '@patchbay/utils'
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
+import { ClientConsentForm } from './components/forms/client-consent-form'
 import { ConsumerEnrollmentForm } from './components/forms/consumer-enrollment-form'
 import { Icon } from './components/icon'
 import { ThemeProvider } from './components/theme-provider'
@@ -26,8 +28,11 @@ if (!data?.textContent || !root) {
 }
 const interaction = consumerInteractionSchema.parse(JSON.parse(data.textContent))
 const defaults: typeof consumerEnrollmentInputSchema._input = { password: '' }
+type InteractionPayload =
+  | { password: string }
+  | { toolChoices: typeof clientConsentToolChoicesSchema._input }
 
-function requestInteraction(action: string, password?: string, signal?: AbortSignal) {
+function requestInteraction(action: string, payload?: InteractionPayload, signal?: AbortSignal) {
   return fetch(`${consumerInteractionPath(interaction.uid)}/${action}`, {
     method: 'POST',
     headers: {
@@ -36,7 +41,7 @@ function requestInteraction(action: string, password?: string, signal?: AbortSig
     },
     body: JSON.stringify({
       nonce: interaction.nonce,
-      ...(password === undefined ? {} : { password }),
+      ...payload,
     }),
     signal: signal ?? null,
   })
@@ -64,11 +69,11 @@ function ConsumerPage() {
     return () => request.abort()
   }, [])
 
-  async function act(action: string, password?: string) {
+  async function act(action: string, payload?: InteractionPayload) {
     setPending(true)
     setError(undefined)
     const [failure, location] = await tryCatch(async () => {
-      const response = await requestInteraction(action, password)
+      const response = await requestInteraction(action, payload)
       const rawResult: unknown = await response.json()
 
       if (action === 'sign-in' && response.ok) {
@@ -162,15 +167,14 @@ function ConsumerPage() {
         <div className="space-y-2.5 border-t pt-4 text-muted-foreground">
           {stage === 'personal-consent' ? (
             <>
-              <p>
-                <strong className="font-semibold text-foreground">Personal Workspace.</strong> Uses
-                current and future tools and acts on your behalf through connected accounts.
-              </p>
-              <p>
-                <strong className="font-semibold text-foreground">Shared Workspaces.</strong>{' '}
-                Follows your grants in eligible Workspaces and includes ones you join later by
-                default.
-              </p>
+              <ClientConsentForm
+                formId="client-consent"
+                connections={interaction.connections}
+                pending={pending}
+                onSubmit={(toolChoices) => {
+                  void act('approve', { toolChoices })
+                }}
+              />
               {!interaction.refresh && <p>Access credentials expire within five minutes.</p>}
             </>
           ) : stage === 'consent' ? (
@@ -223,7 +227,7 @@ function ConsumerPage() {
               pending={pending}
               error={error}
               onSubmit={(password) => {
-                void act('enroll', password)
+                void act('enroll', { password })
               }}
             />
           )}
@@ -249,7 +253,12 @@ function ConsumerPage() {
               {pending ? 'Checking…' : 'Continue'}
             </Button>
           )}
-          {(consent || stage === 'sign-in') && (
+          {stage === 'personal-consent' && (
+            <Button type="submit" form="client-consent" disabled={pending}>
+              {pending ? 'Authorizing…' : 'Authorize client'}
+            </Button>
+          )}
+          {(stage === 'consent' || stage === 'sign-in') && (
             <Button
               disabled={pending}
               onClick={() => {

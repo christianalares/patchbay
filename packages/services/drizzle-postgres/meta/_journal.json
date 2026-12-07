@@ -78,6 +78,13 @@
       "when": 1796307927553,
       "tag": "0010_revealable-bot-tokens",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796652526217,
+      "tag": "0011_client-connection-grants",
+      "breakpoints": true
     }
   ]
 }

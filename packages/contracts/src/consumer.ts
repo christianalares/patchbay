@@ -18,11 +18,22 @@ const personalInteraction = interactionDetails.extend({
   githubLogin: z.string().nullable(),
   signInError: z.boolean(),
 })
+export const clientConsentToolChoicesSchema = z.record(z.uuid(), z.int().positive())
+const clientConsentConnectionsSchema = z.array(
+  z.object({
+    id: z.uuid(),
+    name: z.string(),
+    tools: z.array(z.object({ id: z.uuid(), name: z.string(), revision: z.int().positive() })),
+  }),
+)
 export const consumerInteractionSchema = z.discriminatedUnion('stage', [
   groupInteraction.extend({ stage: z.literal('enroll') }),
   groupInteraction.extend({ stage: z.literal('consent') }),
   personalInteraction.extend({ stage: z.literal('sign-in') }),
-  personalInteraction.extend({ stage: z.literal('personal-consent') }),
+  personalInteraction.extend({
+    stage: z.literal('personal-consent'),
+    connections: clientConsentConnectionsSchema,
+  }),
   personalInteraction.extend({ stage: z.literal('restart') }),
 ])
 export const consumerInteractionIdSchema = z.string().regex(/^[A-Za-z0-9_-]{16,128}$/)

@@ -31,6 +31,7 @@ import {
 import { createPostgresDatabase, postgresBin } from './postgres-installation.js'
 import { damageSnapshot, transformArtifact } from './restore-artifact.js'
 import { restoreBackupSecret } from './restore-fixture.js'
+import { type RetainedClientStore, retainClientAuthorization } from './retained-client-fixture.js'
 import { createTlsProxy } from './tls-proxy.js'
 import {
   consentWorkspaceOAuth,
@@ -178,7 +179,11 @@ async function rehearseRestore(browser: Browser, fromSqlite: boolean) {
 
       return new URL(page.url()).pathname
     }
-    const authorize = async (page: Awaited<ReturnType<typeof openPage>>, label: string) => {
+    const authorize = async (
+      page: Awaited<ReturnType<typeof openPage>>,
+      label: string,
+      retainSharedAccess?: RetainedClientStore,
+    ) => {
       const client = await controlledClient(
         dashboard.origin,
         label,
@@ -200,6 +205,9 @@ async function rehearseRestore(browser: Browser, fromSqlite: boolean) {
       )
       expect(response.status, await response.clone().text()).toBe(200)
       const tokens: { access_token: string; refresh_token: string } = await response.json()
+      if (retainSharedAccess) {
+        await retainClientAuthorization(retainSharedAccess, client.id)
+      }
 
       return { client, tokens }
     }
@@ -319,7 +327,7 @@ async function rehearseRestore(browser: Browser, fromSqlite: boolean) {
     }
     await oldPage.getByRole('button', { name: 'Save grant' }).click()
     await expect(grant.getByText(grantMode, { exact: true })).toBeVisible()
-    const old = await authorize(oldPage, 'Archived client')
+    const old = await authorize(oldPage, 'Archived client', retainedLauncher ? undefined : source)
     const oldMcp = await connect(old.tokens.access_token)
     const binding = await findTool(oldMcp, connectionId, 'search')
     let departedOpenapi: Awaited<ReturnType<typeof findTool>> | undefined
@@ -700,7 +708,7 @@ Client.prototype.query = function (statement, ...args) {
     const detailResponse = () =>
       freshPage.request.get(`${dashboard.origin}/api${studio}/connections/${connectionId}`)
     expect((await detailResponse()).ok()).toBe(false)
-    const fresh = await authorize(freshPage, 'Fresh PostgreSQL client')
+    const fresh = await authorize(freshPage, 'Fresh PostgreSQL client', target)
     const freshMcp = await connect(fresh.tokens.access_token)
     const restricted = await freshMcp.callTool({ name: 'patchbay.search', arguments: {} })
     expect(restricted.structuredContent).toMatchObject({ items: [] })
