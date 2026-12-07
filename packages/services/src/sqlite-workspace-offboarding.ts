@@ -1,6 +1,6 @@
 import { and, eq, inArray } from 'drizzle-orm'
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
-import { removeClientConnectionGrants } from './client-connection-grants.js'
+import { workspaceClientGrantRemovals } from './client-connection-grants.js'
 import {
   collaborativeInvitation,
   collaborativeMember,
@@ -21,7 +21,6 @@ function clearWorkspaceClientGrants(
     .from(connection)
     .where(eq(connection.workspaceId, workspaceId))
     .all()
-  const connectionIds = new Set(connections.map(({ id }) => id))
   const authorizations = db
     .select({
       id: userClientAuthorization.id,
@@ -31,29 +30,27 @@ function clearWorkspaceClientGrants(
     .where(eq(userClientAuthorization.userId, userId))
     .all()
 
-  for (const { id, connectionGrants } of authorizations) {
-    if (connectionGrants === null) {
-      // Retained Clients keep their Workspace defaults, with this Workspace excluded.
-      db.insert(userClientWorkspaceAccess)
-        .values({ authorizationId: id, workspaceId, enabled: false })
-        .onConflictDoUpdate({
-          target: [
-            userClientWorkspaceAccess.authorizationId,
-            userClientWorkspaceAccess.workspaceId,
-          ],
-          set: { enabled: false },
-        })
-        .run()
-      continue
-    }
+  const { grantUpdates, workspaceExclusions } = workspaceClientGrantRemovals(
+    workspaceId,
+    connections,
+    authorizations,
+  )
 
-    const remaining = removeClientConnectionGrants(connectionGrants, connectionIds)
-    if (remaining) {
-      db.update(userClientAuthorization)
-        .set({ connectionGrants: remaining })
-        .where(eq(userClientAuthorization.id, id))
-        .run()
-    }
+  for (const { id, connectionGrants } of grantUpdates) {
+    db.update(userClientAuthorization)
+      .set({ connectionGrants })
+      .where(eq(userClientAuthorization.id, id))
+      .run()
+  }
+
+  for (const exclusion of workspaceExclusions) {
+    db.insert(userClientWorkspaceAccess)
+      .values(exclusion)
+      .onConflictDoUpdate({
+        target: [userClientWorkspaceAccess.authorizationId, userClientWorkspaceAccess.workspaceId],
+        set: { enabled: exclusion.enabled },
+      })
+      .run()
   }
 }
 

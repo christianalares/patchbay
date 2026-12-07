@@ -1,6 +1,6 @@
 import { and, eq, inArray, or } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
-import { removeClientConnectionGrants } from './client-connection-grants.js'
+import { workspaceClientGrantRemovals } from './client-connection-grants.js'
 import { pauseConnectionsWithoutCredentialAuthority } from './postgres-connection-state.js'
 import {
   collaborativeInvitation,
@@ -17,7 +17,6 @@ async function clearWorkspaceClientGrants(db: NodePgDatabase, workspaceId: strin
     .select({ id: connection.id })
     .from(connection)
     .where(eq(connection.workspaceId, workspaceId))
-  const connectionIds = new Set(connections.map(({ id }) => id))
   const authorizations = await db
     .select({
       id: userClientAuthorization.id,
@@ -26,29 +25,27 @@ async function clearWorkspaceClientGrants(db: NodePgDatabase, workspaceId: strin
     .from(userClientAuthorization)
     .where(eq(userClientAuthorization.userId, userId))
 
-  for (const { id, connectionGrants } of authorizations) {
-    if (connectionGrants === null) {
-      // Retained Clients keep their Workspace defaults, with this Workspace excluded.
-      await db
-        .insert(userClientWorkspaceAccess)
-        .values({ authorizationId: id, workspaceId, enabled: false })
-        .onConflictDoUpdate({
-          target: [
-            userClientWorkspaceAccess.authorizationId,
-            userClientWorkspaceAccess.workspaceId,
-          ],
-          set: { enabled: false },
-        })
-      continue
-    }
+  const { grantUpdates, workspaceExclusions } = workspaceClientGrantRemovals(
+    workspaceId,
+    connections,
+    authorizations,
+  )
 
-    const remaining = removeClientConnectionGrants(connectionGrants, connectionIds)
-    if (remaining) {
-      await db
-        .update(userClientAuthorization)
-        .set({ connectionGrants: remaining })
-        .where(eq(userClientAuthorization.id, id))
-    }
+  for (const { id, connectionGrants } of grantUpdates) {
+    await db
+      .update(userClientAuthorization)
+      .set({ connectionGrants })
+      .where(eq(userClientAuthorization.id, id))
+  }
+
+  for (const exclusion of workspaceExclusions) {
+    await db
+      .insert(userClientWorkspaceAccess)
+      .values(exclusion)
+      .onConflictDoUpdate({
+        target: [userClientWorkspaceAccess.authorizationId, userClientWorkspaceAccess.workspaceId],
+        set: { enabled: exclusion.enabled },
+      })
   }
 }
 

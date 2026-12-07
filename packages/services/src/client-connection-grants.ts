@@ -13,16 +13,30 @@ type ClientConsentToolChoices = typeof clientConsentToolChoicesSchema._output
 type Selections = typeof restoredGrantSelectionsSchema._output
 export type ClientConnectionGrants = Record<string, Selections>
 
-export function removeClientConnectionGrants(
-  grants: ClientConnectionGrants,
-  connectionIds: ReadonlySet<string>,
+export function workspaceClientGrantRemovals(
+  workspaceId: string,
+  connections: { id: string }[],
+  authorizations: { id: string; connectionGrants: ClientConnectionGrants | null }[],
 ) {
-  const entries = Object.entries(grants)
-  const remaining = entries.filter(([id]) => !connectionIds.has(id))
+  const connectionIds = new Set(connections.map(({ id }) => id))
+  const grantUpdates: { id: string; connectionGrants: ClientConnectionGrants }[] = []
+  const workspaceExclusions: { authorizationId: string; workspaceId: string; enabled: false }[] = []
 
-  if (remaining.length !== entries.length) {
-    return Object.fromEntries(remaining)
+  for (const { id, connectionGrants } of authorizations) {
+    if (connectionGrants === null) {
+      // Retained Clients keep their Workspace defaults. An exclusion overrides those on rejoining.
+      workspaceExclusions.push({ authorizationId: id, workspaceId, enabled: false })
+      continue
+    }
+
+    const entries = Object.entries(connectionGrants)
+    const remaining = entries.filter(([connectionId]) => !connectionIds.has(connectionId))
+    if (remaining.length !== entries.length) {
+      grantUpdates.push({ id, connectionGrants: Object.fromEntries(remaining) })
+    }
   }
+
+  return { grantUpdates, workspaceExclusions }
 }
 
 type ClientGrantTool = {

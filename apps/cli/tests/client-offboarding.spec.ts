@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import type { Client } from '@modelcontextprotocol/client'
-import { connectionInventoryOutputSchema } from '@patchbay/contracts'
+import { clientGrantSavePath, connectionInventoryOutputSchema } from '@patchbay/contracts'
 import type { Page } from '@playwright/test'
 import { openClientEditor } from './client-controls.js'
 import { finishWorkspaceInvitation, friend, operator } from './github-fixture.js'
@@ -108,7 +108,8 @@ async function setupOffboarding(
     },
   })
   expect(response.status(), await response.text()).toBe(201)
-  const teamId = String((await response.json()).id)
+  const saved = await response.json()
+  const teamId = String(saved.id)
   const teamUrl = `${url}${studio}/connections/${teamId}`
   await app.probe(owner, { url: `${url}/api${studio}/connections/${teamId}` })
   await owner.goto(`${teamUrl}/access`)
@@ -159,7 +160,8 @@ const test = installationTest.extend<{
     const installation = await createInstallation(
       database ? { DATABASE_URL: database.url, AUTH_SECRET: randomBytes(32).toString('hex') } : {},
     )
-    const member = await browser.newPage()
+    const memberContext = await browser.newContext()
+    const member = await memberContext.newPage()
     const connections: Client[] = []
     const registrations: Awaited<ReturnType<typeof personalClient>>[] = []
     try {
@@ -221,7 +223,7 @@ const test = installationTest.extend<{
         await app.close()
       }
     } finally {
-      await member.context().close()
+      await memberContext.close()
       await installation.dispose()
       await database?.dispose()
     }
@@ -280,29 +282,58 @@ for (const backend of ['SQLite', 'PostgreSQL'] as const) {
         { authorization: 'Bearer studio-notes', toolName: 'fetch' },
       ])
 
-      await removeMember(page, studioUrl)
-      for (const phase of ['removed', 'rejoined']) {
-        if (phase === 'rejoined') {
-          await inviteMember(page, member, studioUrl, 'Studio Notes')
+      async function expectRemainingAccess() {
+        offboarding.resetProviderCalls()
+        for (const { client, studio, personal, other } of clients) {
+          await expectInventory(client, ['Personal Notes', 'Research Notes'])
+          await expectDepartedToolUnavailable(client, studio)
+          await invoke(client, personal)
+          await invoke(client, other)
         }
-        await test.step(phase, async () => {
-          offboarding.resetProviderCalls()
-          for (const { client, studio, personal, other } of clients) {
-            await expectInventory(client, ['Personal Notes', 'Research Notes'])
-            await expectDepartedToolUnavailable(client, studio)
-            await invoke(client, personal)
-            await invoke(client, other)
-          }
-          await expectInventory(ownerClient, ['Studio Notes'])
-          await invoke(ownerClient, ownerTool)
-          expect(offboarding.providerCalls()).toEqual([
-            { authorization: 'Bearer personal-notes', toolName: 'search' },
-            { authorization: 'Bearer research-notes', toolName: 'search' },
-            { authorization: 'Bearer personal-notes', toolName: 'fetch' },
-            { authorization: 'Bearer research-notes', toolName: 'fetch' },
-            { authorization: 'Bearer studio-notes', toolName: 'search' },
-          ])
+        await expectInventory(ownerClient, ['Studio Notes'])
+        await invoke(ownerClient, ownerTool)
+        expect(offboarding.providerCalls()).toEqual([
+          { authorization: 'Bearer personal-notes', toolName: 'search' },
+          { authorization: 'Bearer research-notes', toolName: 'search' },
+          { authorization: 'Bearer personal-notes', toolName: 'fetch' },
+          { authorization: 'Bearer research-notes', toolName: 'fetch' },
+          { authorization: 'Bearer studio-notes', toolName: 'search' },
+        ])
+      }
+
+      const staleEditor = await member.context().newPage()
+      let resumeSave = () => {}
+      const heldSave = new Promise<void>((resolve) => {
+        resumeSave = resolve
+      })
+      const grantSaveUrl = `**${clientGrantSavePath}`
+      try {
+        await staleEditor.goto(`${teamUrl}/access`)
+        const row = staleEditor.getByRole('row').filter({ hasText: 'Notes Laptop' })
+        await row.getByRole('button', { name: 'Edit grant' }).click()
+        await staleEditor.getByRole('checkbox', { name: 'fetch', exact: true }).check()
+        await staleEditor.route(grantSaveUrl, async (route) => {
+          await heldSave
+          await route.continue()
         })
+        await Promise.all([
+          staleEditor.waitForRequest(grantSaveUrl),
+          staleEditor.getByRole('button', { name: 'Save grant' }).click(),
+        ])
+
+        await removeMember(page, studioUrl)
+        await test.step('removed', expectRemainingAccess)
+        await inviteMember(page, member, studioUrl, 'Studio Notes')
+        await test.step('rejoined', expectRemainingAccess)
+
+        const response = staleEditor.waitForResponse(grantSaveUrl)
+        resumeSave()
+        const rejected = await response
+        expect(rejected.status()).toBe(409)
+        expect(await rejected.json()).toMatchObject({ error: { code: 'CLIENT_GRANT_CHANGED' } })
+      } finally {
+        resumeSave()
+        await staleEditor.close()
       }
 
       await member.goto(`${teamUrl}/access`)
