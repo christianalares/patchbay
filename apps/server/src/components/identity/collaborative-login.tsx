@@ -1,7 +1,7 @@
 import { useMutation } from '@tanstack/react-query'
 import { Link, useHydrated } from '@tanstack/react-router'
 import { mutationOptions } from '../../mutations'
-import { Icon } from '../icon'
+import { PatchbayLogo } from '../patchbay-logo'
 import { ProviderLogo } from '../provider-logo'
 import { Button } from '../ui/button'
 import { Card, CardContent } from '../ui/card'
@@ -33,7 +33,7 @@ export function CollaborativeLogin({
       <Card className="w-full rounded-2xl shadow-sm [--card-spacing:--spacing(7)] sm:[--card-spacing:--spacing(8)]">
         <CardContent className="flex flex-col items-center text-center">
           <div className="mb-5 grid size-12 place-items-center rounded-xl border bg-background shadow-xs">
-            <Icon name="cable" className="size-6" />
+            <PatchbayLogo className="size-6" />
           </div>
           <h1 className="text-2xl font-semibold tracking-tight">
             {publicSignup ? 'Welcome to Patchbay' : 'Sign in to Patchbay'}
