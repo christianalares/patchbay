@@ -257,8 +257,8 @@ export function createPostgresAuthentication(
 
       const { id, memberId } = parsed.data
 
-      return coordinator.run(() =>
-        storage.transaction(async (db) => {
+      return coordinator.run(() => {
+        return storage.transaction(async (db) => {
           const { user, session } = await requireSession(headers)
           await assertActiveSession(storage, user.id, session.id)
           const personal = await personalWorkspace(user.id)
@@ -296,8 +296,8 @@ export function createPostgresAuthentication(
           await applyPostgresWorkspaceOffboarding(db, shared, member)
 
           return { removed: true as const, memberId }
-        }),
-      )
+        })
+      })
     },
     async list(headers: Headers) {
       const { user } = await requireSession(headers)

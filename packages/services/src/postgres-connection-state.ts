@@ -76,7 +76,16 @@ async function lacksSharedCredentialAuthority(
     null,
     saved.credentialGeneration,
   )
-  return !source || (source.kind === 'member' && !(await hasMember(source.memberId, source.userId)))
+  if (!source) {
+    return true
+  }
+  if (source.kind === 'team') {
+    return false
+  }
+
+  const memberExists = await hasMember(source.memberId, source.userId)
+
+  return !memberExists
 }
 
 export async function pauseConnectionsWithoutCredentialAuthority(

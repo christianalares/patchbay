@@ -580,8 +580,13 @@ export function createPostgresConnections(
           signal,
           () => signal.throwIfAborted(),
           undefined,
-          (start) =>
-            dispatchUnderConsumerAuthority(coordinator, () => storage.transaction(check), start),
+          (start) => {
+            return dispatchUnderConsumerAuthority(
+              coordinator,
+              () => storage.transaction(check),
+              start,
+            )
+          },
         )
 
         return await coordinator.run(() => {
