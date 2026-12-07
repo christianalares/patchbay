@@ -1,5 +1,11 @@
+import { join } from 'node:path'
 import type { Client } from '@modelcontextprotocol/client'
-import { builtInPatchbayConnection } from '@patchbay/contracts'
+import {
+  builtInPatchbayConnection,
+  consumerActionResultSchema,
+  consumerInteractionSchema,
+} from '@patchbay/contracts'
+import Database from 'better-sqlite3'
 import { z } from 'zod'
 import { openClientAction, openClientEditor } from './client-controls.js'
 import { initialize } from './consumer-installation.js'
@@ -9,9 +15,11 @@ import {
   connectMcp,
   createGrantStudio,
   delegate,
+  exchangeDelegation,
   findTool,
   personalClient,
   personalInstallation,
+  selectConsentTool,
 } from './personal-mcp-fixture.js'
 import { createPostgresDatabase, postgresBin } from './postgres-installation.js'
 
@@ -120,6 +128,11 @@ for (const backend of ['SQLite', 'PostgreSQL']) {
             await app.probe(page, connection)
             await page.getByRole('button', { name: 'Authorize client', exact: true }).click()
             await expect(page.getByRole('alert')).toHaveText(
+              'The available tools changed. Reload this page and review your selection.',
+            )
+            const selection = page.getByRole('group', { name: 'Tool selection', exact: true })
+            await expect(selection).toHaveAttribute('aria-invalid', 'true')
+            await expect(selection).toHaveAccessibleDescription(
               'The available tools changed. Reload this page and review your selection.',
             )
             expect(client.callbacks).toHaveLength(2)
@@ -252,7 +265,93 @@ for (const backend of ['SQLite', 'PostgreSQL']) {
   })
 }
 
-test('Client consent saves a large explicit Personal tool selection', async ({
+for (const backend of ['SQLite', 'PostgreSQL']) {
+  test(`${backend} Client consent approves two complete 2,000-tool Connections`, async ({
+    page,
+  }) => {
+    test.skip(
+      backend === 'PostgreSQL' && !postgresBin,
+      'Set PATCHBAY_TEST_POSTGRES_BIN to the PostgreSQL bin directory.',
+    )
+    test.setTimeout(90_000)
+    const database = backend === 'PostgreSQL' ? await createPostgresDatabase() : undefined
+    const installation = await createInstallation(
+      database ? { PATCHBAY_DATABASE_URL: database.url } : {},
+    )
+    try {
+      const { url } = installation
+      const resource = `${url}/mcp`
+      const app = await personalInstallation(installation)
+      try {
+        await app.claim(page)
+        app.upstream.controls.tools = Array.from({ length: 2000 }, (_, index) => {
+          return {
+            name: `read-note-${index}`,
+            inputSchema: { type: 'object', properties: {} },
+          }
+        })
+        const workspace = new URL(page.url()).pathname
+        const first = await app.connect(page, workspace, 'Notes archive', 'archive-fixture')
+        const second = await app.connect(page, workspace, 'Current notes', 'current-fixture')
+        await app.probe(page, first)
+        await app.probe(page, second)
+        const client = await personalClient(url)
+        try {
+          const authorization = client.authorization(resource)
+          await page.goto(authorization.url)
+          await expect(page.getByRole('button', { name: 'Authorize client' })).toBeVisible()
+          const serialized = await page.locator('#consumer-data').textContent()
+          const interaction = consumerInteractionSchema.parse(JSON.parse(serialized ?? ''))
+          if (interaction.stage !== 'personal-consent') {
+            throw new Error('Expected Personal Workspace consent.')
+          }
+
+          expect(interaction.connections.map(({ tools }) => tools.length)).toEqual([2000, 2000])
+          const toolChoices = Object.fromEntries(
+            interaction.connections.flatMap(({ tools }) =>
+              tools.map(({ id, revision }) => [id, revision]),
+            ),
+          )
+          // Use the browser's real interaction cookie and published choices to exercise the full payload.
+          const data = { nonce: interaction.nonce, toolChoices }
+          expect(Buffer.byteLength(JSON.stringify(data))).toBeGreaterThan(128 * 1024)
+          const approved = await page.request.post(`${page.url()}/approve`, {
+            headers: app.headers,
+            data,
+          })
+          expect(approved.status(), await approved.text()).toBe(200)
+          const raw: unknown = await approved.json()
+          const { location } = consumerActionResultSchema.parse(raw)
+          await page.goto(new URL(location, url).href)
+          const tokens = await exchangeDelegation(page, client, authorization)
+          const mcp = await connectMcp(resource, tokens.access_token)
+          try {
+            for (const { connectionId } of [first, second]) {
+              const found = await mcp.callTool({
+                name: 'patchbay.search',
+                arguments: { connectionId, query: 'read-note-1999' },
+              })
+              expect(found.structuredContent).toMatchObject({
+                items: [{ connectionId, toolName: 'read-note-1999' }],
+              })
+            }
+          } finally {
+            await mcp.close()
+          }
+        } finally {
+          await client.close()
+        }
+      } finally {
+        await app.close()
+      }
+    } finally {
+      await installation.dispose()
+      await database?.dispose()
+    }
+  })
+}
+
+test('SQLite Client consent hides Connections with rejected credential scopes', async ({
   installation,
   page,
 }) => {
@@ -260,50 +359,94 @@ test('Client consent saves a large explicit Personal tool selection', async ({
   const { url } = installation
   const resource = `${url}/mcp`
   const app = await personalInstallation(installation)
-
   try {
     await app.claim(page)
-    app.upstream.controls.tools = Array.from({ length: 450 }, (_, index) => {
-      return {
-        name: `read-note-${String(index).padStart(3, '0')}`,
-        inputSchema: { type: 'object', properties: {} },
+    app.upstream.controls.scopedTools = {
+      'Bearer primary-scope-fixture': providerTools.filter(({ name }) => name === 'search'),
+      'Bearer secondary-scope-fixture': providerTools.filter(({ name }) => name === 'fetch'),
+    }
+    const personal = new URL(page.url()).pathname
+    const studio = await createGrantStudio(page)
+    const scoped = await app.connect(page, studio, 'Scoped notes', 'primary-scope-fixture')
+    const scope = await page.request.post(`${scoped.url}/scopes`, {
+      headers: app.headers,
+      data: {
+        revision: scoped.revision,
+        label: 'Secondary',
+        sourceIdentity: 'Notes resource',
+        confirmSameSource: true,
+        credential: { type: 'bearer', secret: 'secondary-scope-fixture' },
+      },
+    })
+    expect(scope.ok(), await scope.text()).toBe(true)
+    // The current scope editor is Shared-only. Stage a retained Personal Connection
+    // with an authentic secondary credential before exercising its public consent flow.
+    await app.restart(() => {
+      const database = new Database(join(installation.dataDir, 'patchbay.sqlite'), {
+        fileMustExist: true,
+      })
+      try {
+        const { changes } = database
+          .prepare(
+            "UPDATE connection SET workspace_id = ?, shortcut_name = 'pbc-personal-scoped-notes' WHERE id = ?",
+          )
+          .run(personal.split('/').at(-1), scoped.connectionId)
+        expect(changes).toBe(1)
+      } finally {
+        database.close()
       }
     })
-    const notes = await app.connect(
-      page,
-      new URL(page.url()).pathname,
-      'Notes archive',
-      'archive-fixture',
-    )
+    const notes = {
+      connectionId: scoped.connectionId,
+      url: `${url}/api${personal}/connections/${scoped.connectionId}`,
+    }
     await app.probe(page, notes)
     const client = await personalClient(url)
     try {
-      const approval = page.waitForRequest((request) => request.url().endsWith('/approve'))
-      const tokens = await delegate(page, client, resource, false, async () => {
-        const group = page.getByRole('group', { name: 'Notes archive', exact: true })
-        const tools = group.getByRole('checkbox')
-        await expect(tools).toHaveCount(450)
-        await tools.evaluateAll((elements) => {
-          // Leave one tool unchecked while submitting a selection above the ordinary OAuth limit.
-          for (const element of elements.slice(1)) {
-            if (element instanceof HTMLElement) {
-              element.click()
-            }
-          }
-        })
-        await expect(group.getByRole('checkbox', { checked: true })).toHaveCount(449)
+      const tokens = await delegate(page, client, resource, false, () => {
+        return selectConsentTool(page, 'Scoped notes', 'fetch')
       })
-      const request = await approval
-      expect(Buffer.byteLength(request.postData() ?? '')).toBeGreaterThan(16_384)
-
       const mcp = await connectMcp(resource, tokens.access_token)
       try {
-        const search = (query: string) =>
-          mcp.callTool({ name: 'patchbay.search', arguments: { query } })
-        const selected = await search('read-note-449')
-        expect(selected.structuredContent).toMatchObject({ items: [{ toolName: 'read-note-449' }] })
-        const excluded = await search('read-note-000')
-        expect(excluded.structuredContent).toMatchObject({ items: [] })
+        const fetch = await findTool(mcp, notes.connectionId, 'fetch')
+        await page.goto(client.authorization(resource).url)
+        await selectConsentTool(page, 'Scoped notes', 'search')
+
+        app.upstream.controls.heldAuthRejection = {
+          authorization: 'Bearer secondary-scope-fixture',
+          method: 'tools/call',
+          status: 401,
+        }
+        const call = mcp.callTool({ name: 'patchbay.call', arguments: { ...fetch, arguments: {} } })
+        await Promise.all([
+          expect(call).rejects.toMatchObject({ data: { code: 'CONNECTION_REAUTH_REQUIRED' } }),
+          (async () => {
+            await expect
+              .poll(() => app.upstream.calls.at(-1))
+              .toMatchObject({
+                method: 'tools/call',
+                authorization: 'Bearer secondary-scope-fixture',
+              })
+            app.upstream.release()
+          })(),
+        ])
+        const state = await page.request.get(notes.url)
+        const connection: unknown = await state.json()
+        expect(connection).toMatchObject({
+          credential: { status: 'ready' },
+          credentialScopes: [{ label: 'Secondary', credentialStatus: 'reauth-required' }],
+        })
+
+        await page.getByRole('button', { name: 'Authorize client', exact: true }).click()
+        await expect(page.getByRole('alert')).toHaveText(
+          'The available tools changed. Reload this page and review your selection.',
+        )
+        expect(client.callbacks).toHaveLength(1)
+        await page.reload()
+        await expect(
+          page.getByText('No Personal Workspace tools are available to select.'),
+        ).toBeVisible()
+        await expect(page.getByRole('group', { name: 'Scoped notes' })).toHaveCount(0)
       } finally {
         await mcp.close()
       }

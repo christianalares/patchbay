@@ -41,6 +41,15 @@ export async function postgresConnectionRepair(db: NodePgDatabase, id: string) {
   return row ? connectionRepairSchema.parse(row.value) : null
 }
 
+export function postgresUnrepairedConnectionIds() {
+  return sql`
+    SELECT repair.value->>'id'
+    FROM ${restoreState}, jsonb_array_elements(${restoreState.value}->'connections') AS repair
+    WHERE repair.value->>'id' IS NOT NULL
+      AND repair.value->>'state' IS DISTINCT FROM 'repaired'
+  `
+}
+
 export async function setPostgresConnectionRepair(
   db: NodePgDatabase,
   id: string,

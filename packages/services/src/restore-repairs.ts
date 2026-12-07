@@ -64,6 +64,14 @@ export function restoreConnectionReady(db: BetterSQLite3Database, id: string) {
 
   return !repair || repair.state === 'repaired'
 }
+export function unrepairedConnectionIds() {
+  return sql`
+    SELECT json_extract(repair.value, '$.id')
+    FROM ${restoreState}, json_each(${restoreState.value}, '$.connections') AS repair
+    WHERE json_extract(repair.value, '$.id') IS NOT NULL
+      AND json_extract(repair.value, '$.state') IS NOT 'repaired'
+  `
+}
 export function restoreConnectionGate(
   db: BetterSQLite3Database,
   id: string,

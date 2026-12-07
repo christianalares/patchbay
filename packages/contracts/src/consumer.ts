@@ -18,7 +18,10 @@ const personalInteraction = interactionDetails.extend({
   githubLogin: z.string().nullable(),
   signInError: z.boolean(),
 })
-export const clientConsentToolChoicesSchema = z.record(z.uuid(), z.int().positive())
+// Cover two full Remote MCP inventories while bounding the stored grant snapshot.
+export const clientConsentToolChoicesSchema = z
+  .record(z.uuid(), z.int().positive())
+  .refine((choices) => Object.keys(choices).length <= 4096, 'Select up to 4,096 tools.')
 export const clientConsentSubmissionSchema = z.strictObject({
   toolChoices: clientConsentToolChoicesSchema,
 })

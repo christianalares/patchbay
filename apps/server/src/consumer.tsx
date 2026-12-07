@@ -9,7 +9,7 @@ import {
   githubAuthorizationSchema,
   raycastIosCallback,
 } from '@patchbay/contracts'
-import { tryCatch } from '@patchbay/utils'
+import { isOperationError, OperationError, tryCatch } from '@patchbay/utils'
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ClientConsentForm } from './components/forms/client-consent-form'
@@ -50,7 +50,7 @@ function requestInteraction(action: string, payload?: InteractionPayload, signal
 
 function ConsumerPage() {
   const [pending, setPending] = useState(false)
-  const [error, setError] = useState<string>()
+  const [error, setError] = useState<Error>()
   const [icon, setIcon] = useState<string | null>(null)
 
   useEffect(() => {
@@ -76,8 +76,11 @@ function ConsumerPage() {
     const [failure, location] = await tryCatch(async () => {
       const response = await requestInteraction(action, payload)
 
-      if (stage === 'personal-consent' && response.status === 413) {
-        throw new Error('The selection is too large. Select fewer tools and try again.')
+      if (stage === 'personal-consent' && action === 'approve' && response.status === 413) {
+        throw new OperationError(
+          'CLIENT_CONSENT_SELECTION_TOO_LARGE',
+          'The selection is too large. Select fewer tools and try again.',
+        )
       }
 
       const rawResult: unknown = await response.json()
@@ -91,11 +94,12 @@ function ConsumerPage() {
       if (!response.ok || !result.success) {
         const failure = failureSchema.safeParse(rawResult)
 
-        throw new Error(
-          failure.success
-            ? failure.data.error.message
-            : 'Authorization could not be completed. Try again.',
-        )
+        if (failure.success) {
+          const { code, message } = failure.data.error
+          throw new OperationError(code, message)
+        }
+
+        throw new Error('Authorization could not be completed. Try again.')
       }
 
       const location = new URL(result.data.location, window.location.origin)
@@ -108,11 +112,7 @@ function ConsumerPage() {
     })
 
     if (failure) {
-      setError(
-        failure instanceof Error
-          ? failure.message
-          : 'Authorization could not be completed. Try again.',
-      )
+      setError(failure)
       setPending(false)
 
       return
@@ -123,6 +123,11 @@ function ConsumerPage() {
 
   const { stage, clientName } = interaction
   const consent = stage === 'personal-consent' || stage === 'consent'
+  const selectionError =
+    isOperationError(error) &&
+    ['CLIENT_CONSENT_TOOLS_CHANGED', 'CLIENT_CONSENT_SELECTION_TOO_LARGE'].includes(error.code)
+      ? error.message
+      : undefined
   const heading =
     stage === 'enroll'
       ? 'Enter your Enrollment Password'
@@ -132,7 +137,7 @@ function ConsumerPage() {
           ? 'Restart client authorization'
           : `Authorize ${clientName}`
   const message =
-    error ??
+    error?.message ??
     (stage === 'sign-in' && interaction.signInError
       ? 'GitHub sign-in could not be completed.'
       : undefined)
@@ -177,7 +182,8 @@ function ConsumerPage() {
                 formId="client-consent"
                 connections={interaction.connections}
                 defaults={consentDefaults}
-                error={error}
+                error={selectionError ? undefined : error?.message}
+                selectionError={selectionError}
                 pending={pending}
                 onSubmit={(selection) => {
                   void act('approve', selection)
@@ -233,7 +239,7 @@ function ConsumerPage() {
               formId="consumer-enrollment"
               defaults={defaults}
               pending={pending}
-              error={error}
+              error={error?.message}
               onSubmit={(password) => {
                 void act('enroll', { password })
               }}

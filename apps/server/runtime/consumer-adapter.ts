@@ -34,7 +34,8 @@ import {
 } from './personal-consumer-interactions.js'
 
 const object = z.record(z.string(), z.unknown())
-const personalConsentBodyLimit = 128 * 1024
+// A 4,096-tool selection fits with UUID keys and decimal observation revisions.
+const personalConsentBodyLimit = 256 * 1024
 
 export async function createConsumerAdapter(
   installation: Pick<Installation, 'tools' | 'bots'> | Pick<PostgresInstallation, 'tools' | 'bots'>,

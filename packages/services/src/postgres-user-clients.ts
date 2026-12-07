@@ -9,7 +9,7 @@ import {
   workspaceIdSchema,
 } from '@patchbay/contracts'
 import { OperationError } from '@patchbay/utils'
-import { and, eq, gt, isNotNull, isNull, lt } from 'drizzle-orm'
+import { and, eq, gt, inArray, isNotNull, isNull, lt, notInArray, sql } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import type { BackupFence } from './backup-fence.js'
 import { consentConnections, selectedClientConnectionGrants } from './client-connection-grants.js'
@@ -24,7 +24,7 @@ import {
 } from './postgres-auth.js'
 import { postgresConsumerRecords } from './postgres-consumer-records.js'
 import type { PostgresDatabase } from './postgres-database.js'
-import { postgresConnectionRepair } from './postgres-recovery-state.js'
+import { postgresUnrepairedConnectionIds } from './postgres-recovery-state.js'
 import {
   connection,
   connectionTool,
@@ -45,8 +45,8 @@ type SavedAuthorization = typeof userClientAuthorization.$inferSelect
 type Binding = SavedAuthorization & { workspaceId: string }
 type Authority = Omit<UserClientAuthority, 'assert'> & { assert(): void | Promise<void> }
 
-async function availableConsentTools(db: NodePgDatabase, workspaceId: string) {
-  const tools = await db
+function availableConsentTools(db: NodePgDatabase, workspaceId: string, selectedIds?: string[]) {
+  return db
     .select({
       connectionId: connection.id,
       connectionName: connection.name,
@@ -62,22 +62,18 @@ async function availableConsentTools(db: NodePgDatabase, workspaceId: string) {
         eq(connection.workspaceId, workspaceId),
         eq(connection.credentialStatus, 'ready'),
         eq(connection.workspaceCredentialPaused, false),
+        notInArray(connection.id, sql`(${postgresUnrepairedConnectionIds()})`),
         eq(connectionTool.available, true),
         isNotNull(connectionTool.definition),
         isNotNull(connectionTool.fingerprint),
+        selectedIds &&
+          inArray(
+            connectionTool.id,
+            sql`(SELECT jsonb_array_elements_text(${JSON.stringify(selectedIds)}::jsonb))`,
+          ),
       ),
     )
     .orderBy(connection.name, connection.id, connectionTool.name)
-  const availableConnections = new Set<string>()
-
-  for (const id of new Set(tools.map((tool) => tool.connectionId))) {
-    const repair = await postgresConnectionRepair(db, id)
-    if (!repair || repair.state === 'repaired') {
-      availableConnections.add(id)
-    }
-  }
-
-  return tools.filter((tool) => availableConnections.has(tool.connectionId))
 }
 
 export function createPostgresUserClients(
@@ -324,8 +320,9 @@ export function createPostgresUserClients(
           throw new OperationError('INVALID_ENROLLMENT', 'Start client authorization again.')
         }
 
-        const tools = Object.keys(choices).length
-          ? await availableConsentTools(db, personal.id)
+        const selectedIds = Object.keys(choices)
+        const tools = selectedIds.length
+          ? await availableConsentTools(db, personal.id, selectedIds)
           : []
         const connectionGrants = selectedClientConnectionGrants(tools, choices)
         const createdAt = Date.now()

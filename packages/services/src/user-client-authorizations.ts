@@ -8,7 +8,7 @@ import {
   workspaceIdSchema,
 } from '@patchbay/contracts'
 import { OperationError } from '@patchbay/utils'
-import { and, eq, isNotNull, isNull } from 'drizzle-orm'
+import { and, eq, inArray, isNotNull, isNull, notInArray, sql } from 'drizzle-orm'
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
 import type { BackupFence } from './backup-fence.js'
 import {
@@ -26,7 +26,7 @@ import {
 import type { createConsumerService } from './consumer.js'
 import { consumerRecords, pruneClientRegistrations } from './consumer-records.js'
 import { consumerSecrets } from './consumer-secrets.js'
-import { restoreConnectionReady } from './restore-repairs.js'
+import { unrepairedConnectionIds } from './restore-repairs.js'
 import { connection, connectionTool } from './schema.js'
 
 export type UserClientAuthority = {
@@ -188,8 +188,8 @@ export function createUserClientAuthorizations(
     return workspace ? { ...saved, workspaceId: workspace.id } : undefined
   }
 
-  function availableConsentTools(workspaceId: string) {
-    const tools = db
+  function availableConsentTools(workspaceId: string, selectedIds?: string[]) {
+    return db
       .select({
         connectionId: connection.id,
         connectionName: connection.name,
@@ -205,20 +205,23 @@ export function createUserClientAuthorizations(
           eq(connection.workspaceId, workspaceId),
           eq(connection.credentialStatus, 'ready'),
           eq(connection.workspaceCredentialPaused, false),
+          notInArray(connection.id, sql`(${unrepairedConnectionIds()})`),
+          sql`NOT EXISTS (
+            SELECT 1 FROM json_each(${connection.credentialScopes}) AS scope
+            WHERE json_extract(scope.value, '$.credentialStatus') IS NOT 'ready'
+          )`,
           eq(connectionTool.available, true),
           isNotNull(connectionTool.definition),
           isNotNull(connectionTool.fingerprint),
+          selectedIds &&
+            inArray(
+              connectionTool.id,
+              sql`(SELECT value FROM json_each(${JSON.stringify(selectedIds)}))`,
+            ),
         ),
       )
       .orderBy(connection.name, connection.id, connectionTool.name)
       .all()
-    const availableConnections = new Set(
-      [...new Set(tools.map((tool) => tool.connectionId))].filter((id) => {
-        return restoreConnectionReady(db, id)
-      }),
-    )
-
-    return tools.filter((tool) => availableConnections.has(tool.connectionId))
   }
 
   function requireAuthorization(
@@ -378,7 +381,8 @@ export function createUserClientAuthorizations(
           throw new OperationError('INVALID_ENROLLMENT', 'Start client authorization again.')
         }
 
-        const tools = Object.keys(choices).length ? availableConsentTools(personal.id) : []
+        const selectedIds = Object.keys(choices)
+        const tools = selectedIds.length ? availableConsentTools(personal.id, selectedIds) : []
         const connectionGrants = selectedClientConnectionGrants(tools, choices)
         const createdAt = Date.now()
         db.insert(userClientAuthorization)

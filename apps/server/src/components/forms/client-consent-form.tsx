@@ -4,7 +4,7 @@ import {
 } from '@patchbay/contracts'
 import { useForm } from '@tanstack/react-form'
 import { Checkbox } from '../ui/checkbox'
-import { Field, FieldLabel } from '../ui/field'
+import { Field, FieldError, FieldLabel } from '../ui/field'
 
 type ConsentSubmission = typeof clientConsentSubmissionSchema._input
 
@@ -12,6 +12,7 @@ export function ClientConsentForm({
   connections,
   defaults,
   error,
+  selectionError,
   formId,
   pending,
   onSubmit,
@@ -19,6 +20,7 @@ export function ClientConsentForm({
   connections: typeof clientConsentConnectionsSchema._output
   defaults: ConsentSubmission
   error: string | undefined
+  selectionError: string | undefined
   formId: string
   pending: boolean
   onSubmit: (submission: ConsentSubmission) => void
@@ -28,6 +30,7 @@ export function ClientConsentForm({
     validators: { onSubmit: clientConsentSubmissionSchema },
     onSubmit: ({ value }) => onSubmit(value),
   })
+  const selectionErrorId = `${formId}-selection-error`
 
   return (
     <form
@@ -47,8 +50,16 @@ export function ClientConsentForm({
           <p>Choose the tools this client can use through your connected accounts.</p>
           <form.Field name="toolChoices">
             {(field) => {
+              const errors = field.state.meta.errors
+              const invalid = !!selectionError || errors.length > 0
+
               return (
-                <div className="space-y-2">
+                <fieldset
+                  aria-label="Tool selection"
+                  aria-invalid={invalid || undefined}
+                  aria-describedby={invalid ? selectionErrorId : undefined}
+                  className="space-y-2"
+                >
                   {connections.map((connection) => {
                     return (
                       <fieldset key={connection.id} className="rounded-lg border px-3 pb-2">
@@ -85,7 +96,10 @@ export function ClientConsentForm({
                       </fieldset>
                     )
                   })}
-                </div>
+                  <FieldError id={selectionErrorId} errors={errors}>
+                    {selectionError}
+                  </FieldError>
+                </fieldset>
               )
             }}
           </form.Field>

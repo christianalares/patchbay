@@ -216,14 +216,23 @@ export async function delegate(
   }
   await chooseTools?.(page)
   await page.getByRole('button', { name: 'Authorize client', exact: true }).click()
+
+  return exchangeDelegation(page, client, request)
+}
+
+export async function exchangeDelegation(
+  page: Page,
+  client: Awaited<ReturnType<typeof controlledClient>>,
+  request: ReturnType<Awaited<ReturnType<typeof controlledClient>>['authorization']>,
+) {
   await expect(page.getByRole('heading', { name: 'Client callback received' })).toBeVisible()
   const callback = client.callbacks.at(-1)
   expect(callback?.searchParams.get('state')).toBe(request.state)
-  expect(callback?.searchParams.get('iss')).toBe(`${new URL(resource).origin}/oauth`)
+  expect(callback?.searchParams.get('iss')).toBe(`${new URL(request.url).origin}/oauth`)
   const response = await client.exchange(
     callback?.searchParams.get('code') ?? '',
     request.verifier,
-    resource,
+    request.resource,
   )
   expect(response.status, await response.clone().text()).toBe(200)
 
