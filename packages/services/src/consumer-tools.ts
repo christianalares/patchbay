@@ -271,15 +271,9 @@ export function createConsumerToolService(
         effectiveToolPolicy(mode, candidate, policyFor(candidate.id)).allowed
       )
     }
-    const policy = tool ? policyFor(tool.id) : undefined
+    const mustAllow = requireDefinition || clientSelections || directGrant || mode !== 'all'
 
-    if (
-      toolId &&
-      (!tool ||
-        policy?.blocked ||
-        ((requireDefinition || clientSelections || directGrant || mode !== 'all') &&
-          !allowed(tool)))
-    ) {
+    if (toolId && (!tool || (mustAllow ? !allowed(tool) : policyFor(tool.id)?.blocked))) {
       throw toolUnavailable()
     }
 
