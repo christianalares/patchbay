@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url'
 import { sql } from 'drizzle-orm'
 import { type MigrationMeta, readMigrationFiles } from 'drizzle-orm/migrator'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
-import { incompatibleState } from './migrations.js'
+import { clientGrantCutoverMigrationId, incompatibleState } from './migrations.js'
 
 const migrationsFolder = fileURLToPath(new URL('../drizzle-postgres', import.meta.url))
 
@@ -63,12 +63,18 @@ export async function createPostgresJournal(db: NodePgDatabase, acceptExistingSc
 export async function applyPostgresMigrations(
   db: NodePgDatabase,
   migrations: readonly MigrationMeta[],
+  convertClientGrants?: (tx: NodePgDatabase) => Promise<void>,
 ) {
   // DDL and journal entries belong to the caller's owning transaction.
   for (const migration of migrations) {
     for (const statement of migration.sql) {
       await db.execute(sql.raw(statement))
     }
+
+    if (migration.folderMillis === clientGrantCutoverMigrationId) {
+      await convertClientGrants?.(db)
+    }
+
     await db.execute(sql`
       INSERT INTO drizzle.__drizzle_migrations (hash, created_at)
       VALUES (${migration.hash}, ${migration.folderMillis})

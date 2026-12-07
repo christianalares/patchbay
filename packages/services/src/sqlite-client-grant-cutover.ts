@@ -1,12 +1,10 @@
 import { and, eq, gt, isNull, sql } from 'drizzle-orm'
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
-import type { ClientConnectionGrants } from './client-connection-grants.js'
 import {
-  assertClientGrantCutoverCapacity,
   clientGrantCutoverTooLarge,
+  createClientGrantSnapshot,
   hasSavedClientGrantCredential,
   maxSqliteClientGrantBytes,
-  retainedToolSelections,
 } from './client-grant-cutover.js'
 import { collaborativeMode, userClientAuthorization } from './collaborative-schema.js'
 import { githubPersonalWorkspace } from './collaborative-workspaces.js'
@@ -22,10 +20,10 @@ function snapshotClientGrants(
   db: BetterSQLite3Database,
   authorization: typeof userClientAuthorization.$inferSelect,
 ) {
-  const grants: ClientConnectionGrants = {}
+  const snapshot = createClientGrantSnapshot(authorization.id)
   const personal = githubPersonalWorkspace(db, authorization.userId)
   if (!personal) {
-    return grants
+    return snapshot.grants
   }
 
   const binding = { ...authorization, workspaceId: personal.id }
@@ -39,17 +37,17 @@ function snapshotClientGrants(
       continue
     }
 
-    grants[id] = {}
     if (!hasSavedClientGrantCredential(saved)) {
+      snapshot.include(id)
       continue
     }
 
     const member = currentMemberConnectionGrant(db, binding.userId, id)
     const tools = db.select().from(connectionTool).where(eq(connectionTool.connectionId, id)).all()
-    grants[id] = retainedToolSelections(tools, member)
+    snapshot.include(id, tools, member)
   }
 
-  return grants
+  return snapshot.grants
 }
 
 export function convertSqliteClientGrants(db: BetterSQLite3Database) {
@@ -78,8 +76,6 @@ export function convertSqliteClientGrants(db: BetterSQLite3Database) {
   for (const authorization of retained) {
     const { id } = authorization
     const connectionGrants = snapshotClientGrants(db, authorization)
-    assertClientGrantCutoverCapacity(id, connectionGrants)
-
     const { bytes } = db
       .update(userClientAuthorization)
       .set({ connectionGrants })

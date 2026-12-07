@@ -21,34 +21,37 @@ export async function migrateInstallation(
   const [error] = await tryCatch(() => {
     // The synchronous Drizzle migrator owns its transaction. Apply the same
     // release SQL and journal entries here so cutover can share the rollback.
-    db.transaction((tx) => {
-      if (!tx.get(sql`SELECT 1 FROM sqlite_schema WHERE name = '__drizzle_migrations'`)) {
-        tx.run(sql.raw(sqliteMigrationJournal))
-      }
-
-      const last = tx.get<{ created_at: number }>(
-        sql`SELECT created_at FROM __drizzle_migrations ORDER BY created_at DESC LIMIT 1`,
-      )
-
-      for (const migration of migrations) {
-        if (last && last.created_at >= migration.folderMillis) {
-          continue
+    db.transaction(
+      (tx) => {
+        if (!tx.get(sql`SELECT 1 FROM sqlite_schema WHERE name = '__drizzle_migrations'`)) {
+          tx.run(sql.raw(sqliteMigrationJournal))
         }
 
-        for (const statement of migration.sql) {
-          tx.run(sql.raw(statement))
-        }
+        const last = tx.get<{ created_at: number }>(
+          sql`SELECT created_at FROM __drizzle_migrations ORDER BY created_at DESC LIMIT 1`,
+        )
 
-        if (migration.folderMillis === clientGrantCutoverMigrationId) {
-          convertClientGrants?.(tx)
-        }
+        for (const migration of migrations) {
+          if (last && last.created_at >= migration.folderMillis) {
+            continue
+          }
 
-        tx.run(sql`
+          for (const statement of migration.sql) {
+            tx.run(sql.raw(statement))
+          }
+
+          if (migration.folderMillis === clientGrantCutoverMigrationId) {
+            convertClientGrants?.(tx)
+          }
+
+          tx.run(sql`
           INSERT INTO __drizzle_migrations ("hash", "created_at")
           VALUES (${migration.hash}, ${migration.folderMillis})
         `)
-      }
-    })
+        }
+      },
+      { behavior: 'immediate' },
+    )
   })
 
   if (error) {

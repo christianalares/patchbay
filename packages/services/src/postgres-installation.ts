@@ -17,7 +17,7 @@ import {
   verifyPublicationIdentity,
   writePublication,
 } from './installation-publication.js'
-import { clientGrantCutoverMigrationId, incompatibleState } from './migrations.js'
+import { incompatibleState } from './migrations.js'
 import { createPostgresAuthentication } from './postgres-auth.js'
 import { createPostgresBotGrants } from './postgres-bot-grants.js'
 import { convertPostgresClientGrants } from './postgres-client-grant-cutover.js'
@@ -264,15 +264,13 @@ async function initialize(
         )
       }
     }
-    const pending = migrations.slice(applied)
-    await applyPostgresMigrations(db, pending)
-
-    if (
-      state.installed &&
-      pending.some((migration) => migration.folderMillis === clientGrantCutoverMigrationId)
-    ) {
-      await convertPostgresClientGrants(db, publication.authorityEpoch)
-    }
+    await applyPostgresMigrations(
+      db,
+      migrations.slice(applied),
+      state.installed
+        ? (tx) => convertPostgresClientGrants(tx, publication.authorityEpoch)
+        : undefined,
+    )
 
     if (!state.installed) {
       await db.insert(installation).values({

@@ -1,11 +1,9 @@
 import { and, eq, gt, isNull, sql } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
-import type { ClientConnectionGrants } from './client-connection-grants.js'
 import {
-  assertClientGrantCutoverCapacity,
   clientGrantCutoverTooLarge,
+  createClientGrantSnapshot,
   hasSavedClientGrantCredential,
-  retainedToolSelections,
 } from './client-grant-cutover.js'
 import { postgresGithubPersonalWorkspace } from './postgres-auth.js'
 import {
@@ -25,10 +23,10 @@ async function snapshotClientGrants(
   db: NodePgDatabase,
   authorization: typeof userClientAuthorization.$inferSelect,
 ) {
-  const grants: ClientConnectionGrants = {}
+  const snapshot = createClientGrantSnapshot(authorization.id)
   const personal = await postgresGithubPersonalWorkspace(db, authorization.userId)
   if (!personal) {
-    return grants
+    return snapshot.grants
   }
 
   const binding = { ...authorization, workspaceId: personal.id }
@@ -44,18 +42,18 @@ async function snapshotClientGrants(
       continue
     }
 
-    grants[id] = {}
     if (!hasSavedClientGrantCredential(saved)) {
+      snapshot.include(id)
       continue
     }
 
     const [member] =
       saved.workspaceId === personal.id ? [] : await currentMemberGrants(db, binding.userId, id)
     const tools = await observedTools(db, id)
-    grants[id] = retainedToolSelections(tools, member?.grant)
+    snapshot.include(id, tools, member?.grant)
   }
 
-  return grants
+  return snapshot.grants
 }
 
 export async function convertPostgresClientGrants(db: NodePgDatabase, epoch: string) {
@@ -74,8 +72,6 @@ export async function convertPostgresClientGrants(db: NodePgDatabase, epoch: str
   for (const authorization of retained) {
     const { id } = authorization
     const connectionGrants = await snapshotClientGrants(db, authorization)
-    assertClientGrantCutoverCapacity(id, connectionGrants)
-
     const [stored] = await db
       .update(userClientAuthorization)
       .set({ connectionGrants })

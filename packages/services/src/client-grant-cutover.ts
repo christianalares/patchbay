@@ -27,23 +27,37 @@ type MemberGrant = {
   selections: Record<string, NonNullable<Parameters<typeof effectiveToolPolicy>[2]>>
 }
 
-export function retainedToolSelections(tools: Tool[], grant: MemberGrant | undefined) {
-  const selections: ClientConnectionGrants[string] = {}
+export function createClientGrantSnapshot(authorizationId: string) {
+  const grants: ClientConnectionGrants = {}
+  let toolCount = 0
 
-  for (const tool of tools) {
-    if (
-      tool.fingerprint &&
-      tool.observationRevision > 0 &&
-      effectiveToolPolicy(grant?.mode ?? 'all', tool, grant?.selections[tool.id]).allowed
-    ) {
-      selections[tool.id] = {
-        selectedFingerprint: tool.fingerprint,
-        selectedRevision: tool.observationRevision,
+  return {
+    grants,
+    include(connectionId: string, tools: Tool[] = [], member?: MemberGrant) {
+      const selections: ClientConnectionGrants[string] = {}
+      for (const tool of tools) {
+        if (
+          !tool.fingerprint ||
+          tool.observationRevision < 1 ||
+          !effectiveToolPolicy(member?.mode ?? 'all', tool, member?.selections[tool.id]).allowed
+        ) {
+          continue
+        }
+
+        toolCount += 1
+        if (toolCount > clientGrantToolLimit) {
+          throw clientGrantCutoverTooLarge(authorizationId)
+        }
+
+        selections[tool.id] = {
+          selectedFingerprint: tool.fingerprint,
+          selectedRevision: tool.observationRevision,
+        }
       }
-    }
-  }
 
-  return selections
+      grants[connectionId] = selections
+    },
+  }
 }
 
 export function hasSavedClientGrantCredential(
@@ -62,12 +76,6 @@ export function hasSavedClientGrantCredential(
     (saved.credentialType === 'none' || !!saved.encryptedCredential) &&
     saved.credentialScopes.every(({ credentialStatus }) => credentialStatus === 'ready')
   )
-}
-
-export function assertClientGrantCutoverCapacity(id: string, grants: ClientConnectionGrants) {
-  if (grantToolCount(grants) > clientGrantToolLimit) {
-    throw clientGrantCutoverTooLarge(id)
-  }
 }
 
 export function clientGrantCutoverTooLarge(id: string) {
