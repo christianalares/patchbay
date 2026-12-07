@@ -179,7 +179,13 @@ export const clientGrantSaveSchema = personalClientTargetSchema.extend({
   connectionId: z.uuid(),
   revision: z.string().regex(/^[a-f0-9]{64}$/),
   changes: z
-    .record(z.uuid(), z.strictObject({ revision: z.int().positive(), selected: z.boolean() }))
+    .record(
+      z.uuid(),
+      z.discriminatedUnion('selected', [
+        z.strictObject({ selected: z.literal(true), revision: z.int().positive() }),
+        z.strictObject({ selected: z.literal(false), revision: z.int().positive().optional() }),
+      ]),
+    )
     .refine((changes) => Object.keys(changes).length > 0, 'Change at least one tool to save.')
     .refine(
       (changes) => Object.keys(changes).length <= 2 * clientGrantToolLimit,

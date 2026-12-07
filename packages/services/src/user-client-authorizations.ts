@@ -576,7 +576,7 @@ export function createUserClientAuthorizations(
         const client = requireAuthorization(authority, target, binding)
         editableClientGrants(client.connectionGrants)
 
-        return clientGrantEditor([client], availableClientGrantTools(userId, personalId))
+        return clientGrantEditor([client], availableClientGrantTools(userId, personalId), 'client')
       }
 
       assertClientManagementWorkspace(authority, target.personalId)
@@ -589,7 +589,7 @@ export function createUserClientAuthorizations(
           )
         : []
 
-      return clientGrantEditor(clients, tools)
+      return clientGrantEditor(clients, tools, 'connection')
     },
     saveGrant(authority: UserClientAuthority, input: unknown) {
       const change = parseClientGrantChange(input)
@@ -599,10 +599,13 @@ export function createUserClientAuthorizations(
         const client = requireAuthorization(authority, change, binding)
         const current = editableClientGrants(client.connectionGrants)
         assertWritable()
-        const tools = availableClientGrantTools(authority.userId, authority.personalId, {
-          connectionId: change.connectionId,
-          selectedIds: Object.keys(change.changes),
-        })
+        const selectedIds = Object.keys(change.additions)
+        const tools = selectedIds.length
+          ? availableClientGrantTools(authority.userId, authority.personalId, {
+              connectionId: change.connectionId,
+              selectedIds,
+            })
+          : []
         const connectionGrants = updateClientConnectionGrant(current, change, tools)
 
         db.update(userClientAuthorization)

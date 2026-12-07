@@ -3,7 +3,7 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { useId, useState } from 'react'
 import { workspaceAccessDenied } from '../../lib/connection-workspace'
 import { RequestResultError } from '../../lib/request-result'
-import { mutationOptions } from '../../mutations'
+import { type MutationInput, mutationOptions } from '../../mutations'
 import { type QueryInput, type QueryOutput, queryOptions } from '../../queries'
 import { DashboardTable } from '../dashboard/dashboard-table'
 import { LoadingRows, QueryError } from '../dashboard/query-state'
@@ -14,6 +14,8 @@ import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/ta
 
 type Editor = QueryOutput['consumer']['clientGrantEditor']
 type Client = Editor['clients'][number]
+type SavedGrant = Client['unavailableGrants'][number]
+type GrantChanges = MutationInput['consumer']['saveClientGrant']['changes']
 type GrantRow = {
   client: Pick<Client, 'id' | 'label'>
   grant: Client['grants'][number]
@@ -32,6 +34,32 @@ function grantRows({ clients, connections }: Editor) {
   })
 }
 
+function visibleDraftConnection(draft: GrantRow, rows: GrantRow[]) {
+  const live = rows.find(
+    ({ client, connection }) =>
+      client.id === draft.client.id && connection.id === draft.connection.id,
+  )
+  if (!live) {
+    return undefined
+  }
+
+  const pinned = new Map(draft.connection.tools.map(({ id, revision }) => [id, revision]))
+  const tools = live.connection.tools.flatMap((tool) => {
+    const revision = pinned.get(tool.id)
+
+    return revision === undefined ? [] : [{ ...tool, revision }]
+  })
+
+  return tools.length ? { ...live.connection, tools } : undefined
+}
+
+function grantAccessDenied(error: unknown) {
+  return (
+    workspaceAccessDenied(error) ||
+    (error instanceof RequestResultError && error.code === 'CLIENT_AUTHORIZATION_UNAVAILABLE')
+  )
+}
+
 export function ClientConnectionGrants({
   target,
 }: {
@@ -41,17 +69,69 @@ export function ClientConnectionGrants({
   const [draft, setDraft] = useState<GrantRow>()
   const access = useQuery(queryOptions.consumer.clientGrantEditor(target))
   const save = useMutation(mutationOptions.consumer.saveClientGrant())
-  const accessDenied =
-    workspaceAccessDenied(access.error) ||
-    (access.error instanceof RequestResultError &&
-      access.error.code === 'CLIENT_AUTHORIZATION_UNAVAILABLE')
+  const accessDenied = grantAccessDenied(access.error)
   const editor = accessDenied ? undefined : access.data
   const rows = editor ? grantRows(editor) : []
   const connectionView = 'connectionId' in target
+  const client = connectionView ? undefined : editor?.clients[0]
+  const draftConnection = draft && visibleDraftConnection(draft, rows)
+  const selectionError =
+    save.error instanceof RequestResultError &&
+    ['CLIENT_CONSENT_TOOLS_CHANGED', 'CLIENT_GRANT_CHANGED', 'CLIENT_GRANT_LIMIT'].includes(
+      save.error.code,
+    )
+      ? save.error.message
+      : undefined
+
+  if (
+    draft &&
+    (editor || accessDenied) &&
+    draftConnection?.tools.length !== draft.connection.tools.length
+  ) {
+    // Keep the draft's write revision and drop choices as soon as the live view withdraws them.
+    setDraft(draftConnection ? { ...draft, connection: draftConnection } : undefined)
+  }
 
   function closeDraft() {
     setDraft(undefined)
     save.reset()
+  }
+
+  function submitGrant(
+    authorizationId: string,
+    { connectionId, revision }: Pick<SavedGrant, 'connectionId' | 'revision'>,
+    changes: GrantChanges,
+  ) {
+    save.mutate(
+      { personalId: target.personalId, authorizationId, connectionId, revision, changes },
+      {
+        onSuccess: closeDraft,
+        onError: async (error) => {
+          if (grantAccessDenied(error)) {
+            setDraft(undefined)
+            void access.refetch()
+          } else if (error instanceof RequestResultError) {
+            if (error.code === 'CLIENT_CONSENT_TOOLS_CHANGED') {
+              const refreshed = await access.refetch()
+              if (refreshed.isError) {
+                setDraft((current) => (current === draft ? undefined : current))
+              }
+            } else if (error.code === 'CLIENT_GRANT_CHANGED') {
+              void access.refetch()
+            }
+          }
+        },
+      },
+    )
+  }
+
+  function removeUnavailable(authorizationId: string, grant: SavedGrant) {
+    const changes: GrantChanges = {}
+    for (const id of grant.unavailableToolIds) {
+      changes[id] = { selected: false }
+    }
+
+    submitGrant(authorizationId, grant, changes)
   }
 
   return (
@@ -59,7 +139,7 @@ export function ClientConnectionGrants({
       {connectionView ? (
         <h2 className="font-semibold">My Clients</h2>
       ) : (
-        <PageTitle>{editor?.clients[0]?.label ?? 'Client tool access'}</PageTitle>
+        <PageTitle>{client?.label ?? 'Client tool access'}</PageTitle>
       )}
       {access.isPending && <LoadingRows label="Loading Client grants…" />}
       {access.error && (
@@ -108,25 +188,38 @@ export function ClientConnectionGrants({
                   </TableCell>
                   <TableCell>
                     {grant.selected.length} of {connection.tools.length} tools
-                    {grant.unavailableCount > 0 && (
+                    {grant.unavailableToolIds.length > 0 && (
                       <p className="text-xs text-muted-foreground">
-                        {grant.unavailableCount} currently unavailable
+                        {grant.unavailableToolIds.length} currently unavailable
                       </p>
                     )}
                   </TableCell>
                   <TableCell>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      disabled={!!draft || save.isPending}
-                      onClick={() => {
-                        save.reset()
-                        setDraft(row)
-                      }}
-                    >
-                      Edit grant
-                    </Button>
+                    <div className="flex justify-end gap-2">
+                      {grant.unavailableToolIds.length > 0 && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={!!draft || save.isPending}
+                          onClick={() => removeUnavailable(client.id, grant)}
+                        >
+                          Remove unavailable selections
+                        </Button>
+                      )}
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={!!draft || save.isPending}
+                        onClick={() => {
+                          save.reset()
+                          setDraft(row)
+                        }}
+                      >
+                        Edit grant
+                      </Button>
+                    </div>
                   </TableCell>
                 </TableRow>
               )
@@ -134,38 +227,51 @@ export function ClientConnectionGrants({
           </TableBody>
         </DashboardTable>
       )}
-      {editor && draft && (
+      {client && client.unavailableGrants.length > 0 && (
+        <section aria-labelledby={`${formId}-unavailable`} className="space-y-2">
+          <h2 id={`${formId}-unavailable`} className="font-semibold">
+            Unavailable Connection grants
+          </h2>
+          <ul className="divide-y rounded-lg border">
+            {client.unavailableGrants.map((grant, index) => {
+              const count = grant.unavailableToolIds.length
+              const countId = `${formId}-unavailable-${index}`
+
+              return (
+                <li
+                  key={grant.connectionId}
+                  className="flex items-center justify-between gap-3 p-3"
+                >
+                  <span id={countId} className="text-sm text-muted-foreground">
+                    {count} saved {count === 1 ? 'tool' : 'tools'}
+                  </span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    aria-describedby={countId}
+                    disabled={!!draft || save.isPending}
+                    onClick={() => removeUnavailable(client.id, grant)}
+                  >
+                    Remove unavailable grant
+                  </Button>
+                </li>
+              )
+            })}
+          </ul>
+        </section>
+      )}
+      {draft && draftConnection && (
         <section className="space-y-3 rounded-lg border bg-card p-4">
           {connectionView && <h3 className="font-medium">Grant for {draft.client.label}</h3>}
           <ClientGrantForm
             id={formId}
-            connection={draft.connection}
+            connection={draftConnection}
             selected={draft.grant.selected}
             pending={save.isPending}
-            error={save.error?.message}
-            onSubmit={({ changes }) => {
-              save.mutate(
-                {
-                  personalId: target.personalId,
-                  authorizationId: draft.client.id,
-                  connectionId: draft.connection.id,
-                  revision: draft.grant.revision,
-                  changes,
-                },
-                {
-                  onSuccess: closeDraft,
-                  onError: (error) => {
-                    if (
-                      error instanceof RequestResultError &&
-                      error.code === 'CLIENT_AUTHORIZATION_UNAVAILABLE'
-                    ) {
-                      setDraft(undefined)
-                      void access.refetch()
-                    }
-                  },
-                },
-              )
-            }}
+            error={selectionError ? undefined : save.error?.message}
+            selectionError={selectionError}
+            onSubmit={({ changes }) => submitGrant(draft.client.id, draft.grant, changes)}
           />
           <div className="flex flex-wrap gap-2">
             <Button type="submit" form={formId} disabled={save.isPending}>

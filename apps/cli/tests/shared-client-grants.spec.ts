@@ -1,4 +1,8 @@
-import { clientGrantSavePath, connectionInventoryOutputSchema } from '@patchbay/contracts'
+import {
+  clientGrantSavePath,
+  clientGrantSaveSchema,
+  connectionInventoryOutputSchema,
+} from '@patchbay/contracts'
 import type { Page } from '@playwright/test'
 import { friend, operator } from './github-fixture.js'
 import { createInstallation, expect, test } from './installation.js'
@@ -75,6 +79,17 @@ async function openClientToolAccess(page: Page, url: string, label: string) {
   await expect(edit).toBeVisible()
   await edit.click()
   await expect(page).toHaveURL(/\/clients\/[^/]+\/access\/?$/)
+}
+
+function waitForClientGrantSave(page: Page) {
+  return page.waitForResponse(
+    (response) => {
+      const { pathname } = new URL(response.url())
+
+      return pathname === clientGrantSavePath && response.request().method() === 'PATCH'
+    },
+    { timeout: 5000 },
+  )
 }
 
 async function sharedConnections(app: FixtureApp, owner: Page, member: Page) {
@@ -312,22 +327,16 @@ for (const backend of ['SQLite', 'PostgreSQL']) {
             await fetch.check()
 
             await setMemberGrant(page, sharedUrl, 'search')
-            const [denied] = await Promise.all([
-              member.waitForResponse(
-                (response) => {
-                  const { pathname } = new URL(response.url())
-
-                  return pathname === clientGrantSavePath && response.request().method() === 'PATCH'
-                },
-                { timeout: 5000 },
-              ),
-              save.click(),
-            ])
+            const [denied] = await Promise.all([waitForClientGrantSave(member), save.click()])
             expect(denied.status()).toBe(409)
             expect(await denied.json()).toMatchObject({
               error: { code: 'CLIENT_CONSENT_TOOLS_CHANGED' },
             })
             await expect(member.getByRole('alert')).toContainText('The available tools changed')
+            const draft = member.getByRole('group', { name: 'Shared Notes', exact: true })
+            await expect(fetch).toHaveCount(0)
+            await expect(draft.getByRole('checkbox', { name: 'search' })).toBeVisible()
+            await expect(draft).toHaveAccessibleDescription(/The available tools changed/)
 
             const body = denied.request().postData() ?? ''
             const memberPersonalId = memberWorkspace.split('/').at(-1) ?? ''
@@ -346,6 +355,14 @@ for (const backend of ['SQLite', 'PostgreSQL']) {
               'This Client Authorization is unavailable.',
             )
 
+            const memberGrant = await openMemberGrant(page, sharedUrl)
+            await page.getByRole('button', { name: 'Remove grant' }).click()
+            await expect(memberGrant.getByText('No grant')).toBeVisible()
+            await member.bringToFront()
+            await member.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+            await expect(sharedRow).toHaveCount(0)
+            await expect(draft).toHaveCount(0)
+
             // Restoring member authority must leave both rejected additions absent.
             await setMemberGrant(page, sharedUrl)
             app.upstream.calls.length = 0
@@ -363,6 +380,131 @@ for (const backend of ['SQLite', 'PostgreSQL']) {
       }
     } finally {
       await memberContext.close()
+      await installation.dispose()
+      await database?.dispose()
+    }
+  })
+
+  test(`${backend} Client grant edits remove unavailable selections without restoring access`, async ({
+    page,
+    browser,
+  }) => {
+    test.skip(backend === 'PostgreSQL' && !postgresBin, 'Set PATCHBAY_TEST_POSTGRES_BIN.')
+    test.setTimeout(90_000)
+    const database = backend === 'PostgreSQL' ? await createPostgresDatabase() : undefined
+    const installation = await createInstallation(
+      database ? { PATCHBAY_DATABASE_URL: database.url } : {},
+    )
+    const member = await browser.newPage()
+    try {
+      const { url } = installation
+      const resource = `${url}/mcp`
+      const app = await personalInstallation(installation)
+      try {
+        const { personal, shared, ungranted, studio } = await sharedConnections(app, page, member)
+        const sharedUrl = `${url}${studio}/connections/${shared.connectionId}`
+        const otherUrl = `${url}${studio}/connections/${ungranted.connectionId}`
+        await setMemberGrant(page, sharedUrl)
+        await setMemberGrant(page, otherUrl)
+        const client = await personalClient(url, 'Notes Client')
+        const independent = await personalClient(url, 'Independent Client')
+        try {
+          const tokens = await delegate(member, client, resource, false, async () => {
+            await selectConsentTool(member, 'Personal Notes', 'search')
+            await selectConsentTool(member, 'Shared Notes', 'search')
+            await selectConsentTool(member, 'Shared Notes', 'fetch')
+            await selectConsentTool(member, 'Other Shared Notes', 'search')
+          })
+          const separate = await delegate(member, independent, resource, false, async () => {
+            await selectConsentTool(member, 'Shared Notes', 'fetch')
+            await selectConsentTool(member, 'Other Shared Notes', 'search')
+          })
+          const mcp = await connectMcp(resource, tokens.access_token)
+          const otherMcp = await connectMcp(resource, separate.access_token)
+          try {
+            const fetch = await findTool(mcp, shared.connectionId, 'fetch')
+            const search = await findTool(mcp, shared.connectionId, 'search')
+            const otherSearch = await findTool(mcp, ungranted.connectionId, 'search')
+            const personalSearch = await findTool(mcp, personal.connectionId, 'search')
+
+            await setMemberGrant(page, sharedUrl, 'search')
+            await member.goto(`${sharedUrl}/access`)
+            const row = member.getByRole('row').filter({ hasText: 'Notes Client' })
+            await expect(row).toContainText('1 currently unavailable')
+            const clear = row.getByRole('button', { name: 'Remove unavailable selections' })
+            await expect(clear).toBeVisible()
+
+            // A removal in one grant cannot target a tool saved on another Connection.
+            await member.route(
+              `${url}${clientGrantSavePath}`,
+              async (route) => {
+                const incoming = clientGrantSaveSchema.parse(route.request().postDataJSON())
+                const removal = incoming.changes[fetch.toolId]
+                expect(removal).toMatchObject({ selected: false })
+                await route.continue({
+                  postData: JSON.stringify({
+                    ...incoming,
+                    changes: { [otherSearch.toolId]: removal },
+                  }),
+                })
+              },
+              { times: 1 },
+            )
+            const [invalid] = await Promise.all([waitForClientGrantSave(member), clear.click()])
+            expect(invalid.status()).toBe(409)
+            await expect(member.getByRole('alert')).toContainText('This Client grant changed')
+
+            const [saved] = await Promise.all([waitForClientGrantSave(member), clear.click()])
+            expect(saved.status()).toBe(204)
+            await expect(row.getByText('1 currently unavailable')).toHaveCount(0)
+            const stale = await member.request.patch(saved.url(), {
+              headers: app.headers,
+              data: saved.request().postData() ?? '',
+            })
+            expect(stale.status()).toBe(409)
+
+            const otherMemberGrant = await openMemberGrant(page, otherUrl)
+            await page.getByRole('button', { name: 'Remove grant' }).click()
+            await expect(otherMemberGrant.getByText('No grant')).toBeVisible()
+            await openClientToolAccess(member, url, 'Notes Client')
+            await expect(member.getByText('Other Shared Notes', { exact: true })).toHaveCount(0)
+            const unavailable = member.getByRole('region', {
+              name: 'Unavailable Connection grants',
+            })
+            await expect(unavailable).toContainText('1 saved tool')
+            await unavailable.getByRole('button', { name: 'Remove unavailable grant' }).click()
+            await expect(unavailable).toHaveCount(0)
+
+            await setMemberGrant(page, sharedUrl)
+            await setMemberGrant(page, otherUrl)
+            app.upstream.calls.length = 0
+            await assertToolDenied(mcp, fetch)
+            await assertToolDenied(mcp, otherSearch)
+            expect(app.upstream.calls).toEqual([])
+
+            for (const [authorization, target] of [
+              [mcp, search],
+              [mcp, personalSearch],
+              [otherMcp, fetch],
+              [otherMcp, otherSearch],
+            ] as const) {
+              await expect(invoke(authorization, target)).resolves.toMatchObject({
+                content: [{ type: 'text', text: 'Selected account result' }],
+              })
+            }
+          } finally {
+            await otherMcp.close()
+            await mcp.close()
+          }
+        } finally {
+          await independent.close()
+          await client.close()
+        }
+      } finally {
+        await app.close()
+      }
+    } finally {
+      await member.context().close()
       await installation.dispose()
       await database?.dispose()
     }

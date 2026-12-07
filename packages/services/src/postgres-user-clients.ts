@@ -479,7 +479,7 @@ export function createPostgresUserClients(
           editableClientGrants(client.connectionGrants)
           const tools = await availableClientGrantTools(db, userId, personalId)
 
-          return clientGrantEditor([client], tools)
+          return clientGrantEditor([client], tools, 'client')
         }
 
         assertClientManagementWorkspace(authority, target.personalId)
@@ -487,7 +487,7 @@ export function createPostgresUserClients(
         const saved = tools.length ? await references(userId) : []
         const clients = saved.filter((client) => client.dismissedAt === null && active(client))
 
-        return clientGrantEditor(clients, tools)
+        return clientGrantEditor(clients, tools, 'connection')
       })
     },
     saveGrant(authority: Authority, input: unknown) {
@@ -499,15 +499,13 @@ export function createPostgresUserClients(
           const client = await requireAuthorization(authority, change, binding)
           const current = editableClientGrants(client.connectionGrants)
           work.assertWritable()
-          const tools = await availableClientGrantTools(
-            db,
-            authority.userId,
-            authority.personalId,
-            {
-              connectionId: change.connectionId,
-              selectedIds: Object.keys(change.changes),
-            },
-          )
+          const selectedIds = Object.keys(change.additions)
+          const tools = selectedIds.length
+            ? await availableClientGrantTools(db, authority.userId, authority.personalId, {
+                connectionId: change.connectionId,
+                selectedIds,
+              })
+            : []
           const connectionGrants = updateClientConnectionGrant(current, change, tools)
 
           await db

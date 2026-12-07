@@ -14,6 +14,7 @@ export function ClientGrantForm({
   selected,
   pending,
   error,
+  selectionError,
   onSubmit,
 }: {
   id: string
@@ -21,6 +22,7 @@ export function ClientGrantForm({
   selected: string[]
   pending: boolean
   error: string | undefined
+  selectionError: string | undefined
   onSubmit: (input: GrantChanges) => void
 }) {
   const defaultValues: GrantChanges = { changes: {} }
@@ -39,6 +41,13 @@ export function ClientGrantForm({
         event.preventDefault()
 
         if (!pending) {
+          const current = form.getFieldValue('changes')
+          const visible = new Set(connection.tools.map(({ id }) => id))
+          const changes = Object.entries(current).filter(([id]) => visible.has(id))
+          if (changes.length !== Object.keys(current).length) {
+            form.setFieldValue('changes', Object.fromEntries(changes))
+          }
+
           void form.handleSubmit()
         }
       }}
@@ -46,11 +55,12 @@ export function ClientGrantForm({
       <form.Field name="changes">
         {(field) => {
           const errors = field.state.meta.errors
+          const invalid = !!selectionError || errors.length > 0
 
           return (
             <fieldset
-              aria-invalid={errors.length > 0 || undefined}
-              aria-describedby={errors.length ? `${id}-error` : undefined}
+              aria-invalid={invalid || undefined}
+              aria-describedby={invalid ? `${id}-error` : undefined}
               className="rounded-lg border px-3 pb-2"
             >
               <legend className="px-1 text-sm font-medium">{connection.name}</legend>
@@ -71,7 +81,9 @@ export function ClientGrantForm({
                           if (selected === initial) {
                             delete changes[tool.id]
                           } else {
-                            changes[tool.id] = { revision: tool.revision, selected }
+                            changes[tool.id] = selected
+                              ? { selected: true, revision: tool.revision }
+                              : { selected: false }
                           }
 
                           return changes
@@ -84,7 +96,9 @@ export function ClientGrantForm({
                   </Field>
                 )
               })}
-              <FieldError id={`${id}-error`} errors={errors} />
+              <FieldError id={`${id}-error`} errors={errors}>
+                {selectionError}
+              </FieldError>
             </fieldset>
           )
         }}

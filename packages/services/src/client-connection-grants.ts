@@ -80,7 +80,19 @@ export function parseClientGrantChange(input: unknown) {
     throw new OperationError('INPUT_INVALID', 'Review the Client grant and submit it again.')
   }
 
-  return parsed.data
+  const { changes, ...target } = parsed.data
+  const additions: ClientConsentToolChoices = {}
+  const removals: string[] = []
+
+  for (const [id, change] of Object.entries(changes)) {
+    if (change.selected) {
+      additions[id] = change.revision
+    } else {
+      removals.push(id)
+    }
+  }
+
+  return { ...target, additions, removals }
 }
 
 function grantRevision(selections: Selections) {
@@ -97,8 +109,10 @@ function grantRevision(selections: Selections) {
 export function clientGrantEditor(
   clients: { id: string; label: string; connectionGrants: ClientConnectionGrants | null }[],
   tools: ClientGrantTool[],
+  scope: 'client' | 'connection',
 ) {
   const connections = consentConnections(tools)
+  const visibleConnections = new Set(connections.map(({ id }) => id))
   const available = new Map(tools.map((tool) => [tool.toolId, tool]))
 
   return {
@@ -110,50 +124,65 @@ export function clientGrantEditor(
 
       const grants = connections.map(({ id: connectionId }) => {
         const saved = connectionGrants[connectionId] ?? {}
-        const ids = Object.keys(saved)
-        const selected = ids.filter((toolId) => {
-          const tool = available.get(toolId)
+        const selected: string[] = []
+        const unavailableToolIds: string[] = []
 
-          return tool && effectiveObservedToolPolicy('selected', tool, saved[toolId]).allowed
-        })
+        for (const [toolId, selection] of Object.entries(saved)) {
+          const tool = available.get(toolId)
+          if (
+            tool?.connectionId === connectionId &&
+            effectiveObservedToolPolicy('selected', tool, selection).allowed
+          ) {
+            selected.push(toolId)
+          } else {
+            unavailableToolIds.push(toolId)
+          }
+        }
 
         return {
           connectionId,
           revision: grantRevision(saved),
           selected,
-          unavailableCount: ids.length - selected.length,
+          unavailableToolIds,
         }
       })
+      const unavailableGrants =
+        scope === 'client'
+          ? Object.entries(connectionGrants)
+              .filter(([id]) => !visibleConnections.has(id))
+              .flatMap(([connectionId, saved]) => {
+                const unavailableToolIds = Object.keys(saved)
 
-      return [{ id, label, grants }]
+                return unavailableToolIds.length
+                  ? [{ connectionId, revision: grantRevision(saved), unavailableToolIds }]
+                  : []
+              })
+          : []
+
+      return [{ id, label, grants, unavailableGrants }]
     }),
   }
 }
 
 export function updateClientConnectionGrant(
   grants: ClientConnectionGrants,
-  { connectionId, revision, changes }: typeof clientGrantSaveSchema._output,
+  { connectionId, revision, additions, removals }: ReturnType<typeof parseClientGrantChange>,
   tools: ClientGrantTool[],
 ) {
   const current = grants[connectionId] ?? {}
 
-  if (revision !== grantRevision(current)) {
+  if (revision !== grantRevision(current) || removals.some((id) => !Object.hasOwn(current, id))) {
     throw new OperationError(
       'CLIENT_GRANT_CHANGED',
       'This Client grant changed. Refresh access and review your selection.',
     )
   }
 
-  const choices = Object.fromEntries(
-    Object.entries(changes).map(([id, change]) => [id, change.revision]),
-  )
-  const checked = selectedClientConnectionGrants(tools, choices)[connectionId] ?? {}
+  const checked = selectedClientConnectionGrants(tools, additions)[connectionId] ?? {}
   const selections = { ...current, ...checked }
 
-  for (const [id, change] of Object.entries(changes)) {
-    if (!change.selected) {
-      delete selections[id]
-    }
+  for (const id of removals) {
+    delete selections[id]
   }
 
   const next = { ...grants, [connectionId]: selections }
@@ -163,7 +192,7 @@ export function updateClientConnectionGrant(
   }
 
   const total = Object.values(next).reduce((count, grant) => count + Object.keys(grant).length, 0)
-  if (total > clientGrantToolLimit) {
+  if (Object.keys(additions).length > 0 && total > clientGrantToolLimit) {
     throw new OperationError('CLIENT_GRANT_LIMIT', 'A Client can have access to up to 4,096 tools.')
   }
 
