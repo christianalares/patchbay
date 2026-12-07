@@ -3,6 +3,8 @@ import { join } from 'node:path'
 import { connectionInventoryOutputSchema, restoreReportSchema } from '@patchbay/contracts'
 import type { Page } from '@playwright/test'
 import { openClientAction, openClientEditor } from './client-controls.js'
+import { controlledClient } from './consumer-client.js'
+import { consumerInstallation } from './consumer-installation.js'
 import { friend } from './github-fixture.js'
 import { createInstallation, expect, test } from './installation.js'
 import {
@@ -19,6 +21,7 @@ import {
 } from './personal-mcp-fixture.js'
 import { createPostgresDatabase, postgresBin } from './postgres-installation.js'
 import { restoreBackupSecret } from './restore-fixture.js'
+import { upstreamFixture } from './upstream.js'
 import { visitPersonalWorkspace } from './workspace-navigation.js'
 
 const launcher = process.env.PATCHBAY_PRE_CLIENT_GRANTS_LAUNCHER
@@ -62,7 +65,7 @@ for (const { backend, large } of [
       let chosenTool = 'search'
       let omittedTool = 'fetch'
       if (large) {
-        await observeCapacity(app, page, personal, 96)
+        await observeCapacity(app, page, personal, 97)
         connectionName = 'Overflow notes'
         chosenTool = 'read-note-95'
         omittedTool = 'read-note-94'
@@ -82,6 +85,10 @@ for (const { backend, large } of [
         large
           ? async () => {
               await page.getByRole('button', { name: 'Select all current tools' }).click()
+              await page
+                .getByRole('group', { name: 'Overflow notes', exact: true })
+                .getByRole('checkbox', { name: 'read-note-96', exact: true })
+                .uncheck()
               await expect(page.getByRole('checkbox', { checked: true })).toHaveCount(4096)
             }
           : undefined,
@@ -216,6 +223,70 @@ for (const { backend, large } of [
     }
   })
 }
+
+test('SQLite upgrade preserves an installation-level Access Group authorization', async ({
+  installation,
+  page,
+}) => {
+  test.skip(!launcher, 'Set PATCHBAY_PRE_CLIENT_GRANTS_LAUNCHER to the retained release.')
+  test.setTimeout(60_000)
+  const app = await consumerInstallation(installation, installation.url, [], launcher)
+  const upstream = await upstreamFixture()
+  const client = await controlledClient(installation.url)
+
+  try {
+    upstream.controls.tools = [searchTool]
+    const connections = `${installation.url}/api/management/v1/connections`
+    const created = await fetch(connections, {
+      method: 'POST',
+      headers: app.headers,
+      body: JSON.stringify({
+        ...workspaceConnectionSettings('Access Group notes', 'owner-profile-credential'),
+        endpoint: upstream.endpoint,
+        network: 'internal',
+        allowPlaintextCredentials: true,
+      }),
+    })
+    expect(created.status).toBe(200)
+    const { id } = await created.json()
+    const group = await app.group('Retained Access Group')
+    const grant = await fetch(
+      `${installation.url}/api/management/v1/access-groups/${group.id}/grants/${id}`,
+      {
+        method: 'PUT',
+        headers: app.headers,
+        body: JSON.stringify({ revision: group.revision, mode: 'all' }),
+      },
+    )
+    expect(grant.status).toBe(200)
+    const tokens = await client.enroll(page, group.resource, group.password)
+    const mcp = await connectMcp(group.resource, tokens.access_token)
+    try {
+      const target = await findTool(mcp, id, 'search')
+      await invoke(mcp, target)
+      await app.server.stop()
+      upstream.calls.length = 0
+      await app.serve().ready()
+      const refreshed = await client.refresh(tokens.refresh_token, group.resource)
+      expect(refreshed.status, await refreshed.clone().text()).toBe(200)
+      expect(upstream.calls).toEqual([])
+      const next = await connectMcp(group.resource, (await refreshed.json()).access_token)
+      try {
+        await invoke(next, target)
+        expect(upstream.calls.filter(({ method }) => method === 'tools/call')).toMatchObject([
+          { authorization: 'Bearer owner-profile-credential', toolName: 'search' },
+        ])
+      } finally {
+        await next.close()
+      }
+    } finally {
+      await mcp.close()
+    }
+  } finally {
+    await client.close()
+    await upstream.close()
+  }
+})
 
 async function inventory(mcp: Awaited<ReturnType<typeof connectMcp>>) {
   const result = await mcp.callTool({ name: 'patchbay.search', arguments: { kind: 'connections' } })

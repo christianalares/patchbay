@@ -6,14 +6,19 @@ export async function consumerInstallation(
   installation: Awaited<ReturnType<typeof createInstallation>>,
   origin = installation.url,
   runtime: string[] = [],
+  launcher?: string,
 ) {
   await installation.advanceClock(0)
-  const ownerSetup = await installation.setupOwner(identifier, password)
+  const ownerSetup = await installation.setupOwner(identifier, password, launcher)
   expect(ownerSetup.code).toBe(0)
-  const serve = () => {
-    return installation.serve(['--origin', origin, '--dev-consumer-oauth', ...runtime])
+  const serve = (nextLauncher?: string) => {
+    return installation.serve(
+      ['--origin', origin, '--dev-consumer-oauth', ...runtime],
+      false,
+      nextLauncher,
+    )
   }
-  const server = serve()
+  const server = serve(launcher)
   await server.ready()
   const cookie = await login(origin)
   const headers = browserHeaders(origin, cookie)
