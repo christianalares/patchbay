@@ -15,6 +15,7 @@ import { createRoot } from 'react-dom/client'
 import { ClientConsentForm } from './components/forms/client-consent-form'
 import { ConsumerEnrollmentForm } from './components/forms/consumer-enrollment-form'
 import { Icon } from './components/icon'
+import { PatchbayLogo } from './components/patchbay-logo'
 import { ThemeProvider } from './components/theme-provider'
 import { Avatar, AvatarFallback, AvatarImage } from './components/ui/avatar'
 import { Button } from './components/ui/button'
@@ -156,8 +157,8 @@ function ConsumerPage() {
               </AvatarFallback>
             </Avatar>
             <Icon name="arrowLeftRight" className="size-8 text-muted-foreground" />
-            <span className="grid size-[68px] place-items-center rounded-2xl border border-brand/25 bg-brand/10 text-brand">
-              <Icon name="cable" className="size-9" />
+            <span className="grid size-[68px] place-items-center rounded-2xl border border-brand/25 bg-brand/10">
+              <PatchbayLogo className="size-9" />
             </span>
           </div>
           <span className="sr-only">Patchbay client authorization</span>

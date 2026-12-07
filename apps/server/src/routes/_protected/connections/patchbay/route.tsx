@@ -40,7 +40,7 @@ function BuiltInPatchbayLayout() {
   return (
     <PageMain>
       <div className="flex items-center gap-3">
-        <ProviderLogo />
+        <ProviderLogo builtIn />
         <PageHeading
           title={builtInPatchbayConnection.name}
           badge={<Badge variant="secondary">Built-in</Badge>}

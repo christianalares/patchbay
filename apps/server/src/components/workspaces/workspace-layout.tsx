@@ -5,6 +5,7 @@ import type { QueryOutput } from '../../queries'
 import { DashboardContent } from '../dashboard/dashboard-content'
 import { QueryError } from '../dashboard/query-state'
 import { Icon } from '../icon'
+import { PatchbayLogo } from '../patchbay-logo'
 import { ThemeSwitcher } from '../theme-switcher'
 import { Button } from '../ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover'
@@ -68,7 +69,7 @@ function WorkspaceSidebar({ profile }: { profile: Profile }) {
           className="flex items-center gap-2.5 font-semibold tracking-tight"
         >
           <span className="grid size-8 place-items-center rounded-lg border bg-background">
-            <Icon name="cable" className="size-4" />
+            <PatchbayLogo className="size-4" />
           </span>
           Patchbay
         </Link>
