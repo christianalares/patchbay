@@ -13,6 +13,7 @@ import {
   restoreJson,
   unsupportedSqliteCutover,
 } from './restore-format.js'
+import { retiredBotTables } from './retired-bot-recovery.js'
 
 // Released 0036_workspace-credential-provenance. The decoder verifies every journal checksum.
 export const sqliteCutoverMigrationCount = 37
@@ -115,7 +116,10 @@ function requireOnlyBundledCatalogCache(database: Database.Database) {
 }
 
 export function writeSqliteCutoverSnapshot(database: Database.Database, stage: string) {
-  const names = Object.keys(postgresSnapshotRecords) as PostgresSnapshotTable[]
+  const retired = new Set<string>(retiredBotTables)
+  const names = (Object.keys(postgresSnapshotRecords) as PostgresSnapshotTable[]).filter(
+    (name) => !retired.has(name),
+  )
   // Keep the accepted conversion profile independent of PostgreSQL-only backup changes.
   const excluded = new Set([
     'restore_state',
@@ -123,9 +127,6 @@ export function writeSqliteCutoverSnapshot(database: Database.Database, stage: s
     'collaborative_invitation',
     'workspace_invitation_consent',
     'account_invitation',
-    'bot',
-    'bot_connection_grant',
-    'bot_token',
   ])
   const copied = new Set<string>(names.filter((name) => !excluded.has(name)))
   const tables = database

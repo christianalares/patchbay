@@ -428,6 +428,11 @@ async function verifySplitHttpsDevelopment({
     const wrongListenerMetadata = await dashboard.request(metadataPath)
     expect(wrongListenerToken.status).toBe(404)
     expect(wrongListenerMetadata.status).toBe(404)
+    const legacy = { headers: { Authorization: `Bearer pb_bot_${'x'.repeat(43)}` } }
+    const dashboardMcp = await dashboard.request('/mcp', legacy)
+    const retiredCredential = await mcpProxy.request('/mcp', legacy)
+    expect(dashboardMcp.status).toBe(404)
+    expect(retiredCredential.status).toBe(401)
     const wrongHost = await mcpProxy.request('/mcp', {
       headers: {
         Host: new URL(dashboard.origin).host,

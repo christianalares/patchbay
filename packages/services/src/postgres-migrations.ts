@@ -1,12 +1,10 @@
 import { fileURLToPath } from 'node:url'
-import { restoreReportSchema } from '@patchbay/contracts'
 import { eq, sql } from 'drizzle-orm'
 import { type MigrationMeta, readMigrationFiles } from 'drizzle-orm/migrator'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import { clientGrantCutoverMigrationId, incompatibleState } from './migrations.js'
-
 import { restoreState } from './postgres-schema.js'
-import { discardBotRecoveryEvidence } from './retired-bot-recovery.js'
+import { withoutBotRecoveryEvidence } from './retired-bot-recovery.js'
 
 const botRetirementMigrationId = 1796661479104
 const migrationsFolder = fileURLToPath(new URL('../drizzle-postgres', import.meta.url))
@@ -77,14 +75,9 @@ export async function applyPostgresMigrations(
     }
     if (migration.folderMillis === botRetirementMigrationId) {
       const [saved] = await db.select().from(restoreState)
-      if (saved) {
-        const report = restoreReportSchema.parse(saved.value)
-        if (discardBotRecoveryEvidence(report)) {
-          await db
-            .update(restoreState)
-            .set({ value: report })
-            .where(eq(restoreState.singleton, saved.singleton))
-        }
+      const report = saved && withoutBotRecoveryEvidence(saved.value)
+      if (report) {
+        await db.update(restoreState).set({ value: report }).where(eq(restoreState.singleton, 1))
       }
     }
 

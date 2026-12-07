@@ -1,73 +1,41 @@
-import { restoredGrantSelectionsSchema } from '@patchbay/contracts'
+import { type RestoredWorkspacePolicy, restoredGrantSelectionsSchema } from '@patchbay/contracts'
 import type Database from 'better-sqlite3'
 import { eq, getTableColumns, sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/better-sqlite3'
-import { check, index, integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core'
+import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core'
 import { z } from 'zod'
 import { restoreFailure, unsupportedSqliteCutover } from './restore-format.js'
 import { legacyBotName, legacyBotTokenSuffix, retiredBotTables } from './retired-bot-recovery.js'
-import {
-  collaborativeMode,
-  connection,
-  connectionTool,
-  type memberConnectionGrant,
-  workspace,
-} from './schema.js'
+import { collaborativeMode, connection, connectionTool } from './schema.js'
 
-// These tables describe supported pre-retirement backups and stopped reviews.
-export const bot = sqliteTable(
-  'bot',
-  {
-    id: text().primaryKey(),
-    workspaceId: text('workspace_id')
-      .notNull()
-      .references(() => workspace.id, { onDelete: 'cascade' }),
-    name: text().notNull(),
-  },
-  (table) => [index('bot_workspace').on(table.workspaceId)],
-)
+// Read projections for authenticated backups and stopped reviews before Bot retirement.
+export const bot = sqliteTable('bot', {
+  id: text().notNull(),
+  workspaceId: text('workspace_id').notNull(),
+  name: text().notNull(),
+})
 
-export const botToken = sqliteTable(
-  'bot_token',
-  {
-    id: text().primaryKey(),
-    botId: text('bot_id')
-      .notNull()
-      .references(() => bot.id, { onDelete: 'cascade' }),
-    digest: text().notNull().unique(),
-    suffix: text().notNull(),
-    authorityEpoch: text('authority_epoch').notNull(),
-    name: text().notNull(),
-    createdAt: integer('created_at').notNull(),
-    expiresAt: integer('expires_at'),
-    revokedAt: integer('revoked_at'),
-  },
-  (table) => [index('bot_token_bot').on(table.botId)],
-)
+const botToken = sqliteTable('bot_token', {
+  id: text().notNull(),
+  botId: text('bot_id').notNull(),
+  digest: text().notNull(),
+  suffix: text().notNull(),
+  authorityEpoch: text('authority_epoch').notNull(),
+  name: text().notNull(),
+  createdAt: integer('created_at').notNull(),
+  expiresAt: integer('expires_at'),
+  revokedAt: integer('revoked_at'),
+})
 
-export const botConnectionGrant = sqliteTable(
-  'bot_connection_grant',
-  {
-    botId: text('bot_id')
-      .notNull()
-      .references(() => bot.id, { onDelete: 'cascade' }),
-    connectionId: text('connection_id')
-      .notNull()
-      .references(() => connection.id, { onDelete: 'cascade' }),
-    mode: text({ enum: ['all', 'selected', 'read-only'] }).notNull(),
-    revision: text().notNull(),
-    selections: text({ mode: 'json' })
-      .$type<(typeof memberConnectionGrant.$inferSelect)['selections']>()
-      .notNull(),
-  },
-  (table) => {
-    return [
-      primaryKey({ columns: [table.botId, table.connectionId] }),
-      index('bot_connection_grant_connection').on(table.connectionId),
-      check('bot_connection_grant_mode', sql`${table.mode} IN ('all', 'selected', 'read-only')`),
-    ]
-  },
-)
+export const botConnectionGrant = sqliteTable('bot_connection_grant', {
+  botId: text('bot_id').notNull(),
+  connectionId: text('connection_id').notNull(),
+  mode: text({ enum: ['all', 'selected', 'read-only'] }).notNull(),
+  revision: text().notNull(),
+  selections: text({ mode: 'json' })
+    .$type<RestoredWorkspacePolicy['grants'][number]['selections']>()
+    .notNull(),
+})
 
 export function hasLegacySqliteBots(applied: number) {
   return applied >= 35 && applied < 44

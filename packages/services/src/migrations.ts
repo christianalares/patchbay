@@ -1,4 +1,3 @@
-import { restoreReportSchema } from '@patchbay/contracts'
 import { OperationError, tryCatch } from '@patchbay/utils'
 import { DrizzleError, eq, sql } from 'drizzle-orm'
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
@@ -7,9 +6,8 @@ import {
   isConnectionShortcutNameConstraint,
   retainedConnectionShortcutNameConflict,
 } from './connection-shortcut-name.js'
-
 import { serializeRestoreReport } from './restore-format.js'
-import { discardBotRecoveryEvidence } from './retired-bot-recovery.js'
+import { withoutBotRecoveryEvidence } from './retired-bot-recovery.js'
 import { restoreState } from './schema.js'
 
 const botRetirementMigrationId = 1796661478648
@@ -51,14 +49,12 @@ export async function migrateInstallation(
           }
           if (migration.folderMillis === botRetirementMigrationId) {
             const saved = tx.select().from(restoreState).get()
-            if (saved) {
-              const report = restoreReportSchema.parse(saved.value)
-              if (discardBotRecoveryEvidence(report)) {
-                tx.update(restoreState)
-                  .set({ value: sql`${serializeRestoreReport(report)}` })
-                  .where(eq(restoreState.singleton, saved.singleton))
-                  .run()
-              }
+            const report = saved && withoutBotRecoveryEvidence(saved.value)
+            if (report) {
+              tx.update(restoreState)
+                .set({ value: sql`${serializeRestoreReport(report)}` })
+                .where(eq(restoreState.singleton, 1))
+                .run()
             }
           }
 
