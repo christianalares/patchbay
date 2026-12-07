@@ -45,6 +45,7 @@ type ClientGrantTool = {
   workspaceName: string | null
   toolId: string
   toolName: string
+  memberId: string | null
   memberMode: Parameters<typeof effectiveObservedToolPolicy>[0] | null
   selectedFingerprint: string | null
   selectedRevision: number | null
@@ -138,7 +139,9 @@ export function clientGrantEditor(
   scope: 'client' | 'connection',
 ) {
   const connections = consentConnections(tools)
-  const visibleConnections = new Set(connections.map(({ id }) => id))
+  const membershipByConnection = new Map(
+    tools.map(({ connectionId, memberId }) => [connectionId, memberId]),
+  )
   const available = new Map(tools.map((tool) => [tool.toolId, tool]))
 
   return {
@@ -149,6 +152,7 @@ export function clientGrantEditor(
       }
 
       const grants = connections.map(({ id: connectionId }) => {
+        const memberId = membershipByConnection.get(connectionId)
         const saved = connectionGrants[connectionId] ?? {}
         const selected: string[] = []
         const unavailableToolIds: string[] = []
@@ -168,6 +172,7 @@ export function clientGrantEditor(
         return {
           connectionId,
           revision: grantRevision(saved),
+          ...(memberId && { memberId }),
           selected,
           unavailableToolIds,
         }
@@ -175,7 +180,7 @@ export function clientGrantEditor(
       const unavailableGrants =
         scope === 'client'
           ? Object.entries(connectionGrants)
-              .filter(([id]) => !visibleConnections.has(id))
+              .filter(([id]) => !membershipByConnection.has(id))
               .flatMap(([connectionId, saved]) => {
                 const unavailableToolIds = Object.keys(saved)
 
@@ -190,21 +195,39 @@ export function clientGrantEditor(
   }
 }
 
+function clientGrantChanged() {
+  return new OperationError(
+    'CLIENT_GRANT_CHANGED',
+    'This Client grant changed. Refresh access and review your selection.',
+  )
+}
+
 export function updateClientConnectionGrant(
   grants: ClientConnectionGrants,
-  { connectionId, revision, additions, removals }: ReturnType<typeof parseClientGrantChange>,
+  {
+    connectionId,
+    revision,
+    memberId,
+    additions,
+    removals,
+  }: ReturnType<typeof parseClientGrantChange>,
   tools: ClientGrantTool[],
 ) {
   const current = grants[connectionId] ?? {}
 
   if (revision !== grantRevision(current) || removals.some((id) => !Object.hasOwn(current, id))) {
-    throw new OperationError(
-      'CLIENT_GRANT_CHANGED',
-      'This Client grant changed. Refresh access and review your selection.',
-    )
+    throw clientGrantChanged()
   }
 
   const checked = selectedClientConnectionGrants(tools, additions)[connectionId] ?? {}
+  const adding = Object.keys(additions).length > 0
+  const liveMemberId =
+    tools.find((tool) => tool.connectionId === connectionId)?.memberId ?? undefined
+  // A new membership must invalidate an old addition even when the saved selections match.
+  if (adding && memberId !== liveMemberId) {
+    throw clientGrantChanged()
+  }
+
   const selections = { ...current, ...checked }
 
   for (const id of removals) {
@@ -218,7 +241,7 @@ export function updateClientConnectionGrant(
   }
 
   const total = Object.values(next).reduce((count, grant) => count + Object.keys(grant).length, 0)
-  if (Object.keys(additions).length > 0 && total > clientGrantToolLimit) {
+  if (adding && total > clientGrantToolLimit) {
     throw new OperationError('CLIENT_GRANT_LIMIT', 'A Client can have access to up to 4,096 tools.')
   }
 

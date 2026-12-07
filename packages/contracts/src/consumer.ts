@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { accessModeSchema } from './connection-grants.js'
+import { accessModeSchema, memberConnectionGrantTargetSchema } from './connection-grants.js'
 
 const interactionDetails = z.object({
   uid: z.string(),
@@ -178,6 +178,7 @@ export const clientGrantEditorSchema = z.union([
 export const clientGrantSaveSchema = personalClientTargetSchema.extend({
   connectionId: z.uuid(),
   revision: z.string().regex(/^[a-f0-9]{64}$/),
+  memberId: memberConnectionGrantTargetSchema.shape.memberId.optional(),
   changes: z
     .record(
       z.uuid(),

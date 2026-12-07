@@ -170,9 +170,9 @@ export function createCollaborativeAuthentication(
       return workspaceOperations(headers).members(id, expectedPersonalId)
     },
     removeMember(input: unknown, headers: Headers, expectedPersonalId?: string) {
-      return coordinator.run(() =>
-        workspaceOperations(headers).removeMember(input, expectedPersonalId),
-      )
+      return coordinator.run(() => {
+        return workspaceOperations(headers).removeMember(input, expectedPersonalId)
+      })
     },
     editMemberRole(input: unknown, headers: Headers) {
       return workspaceOperations(headers).editMemberRole(input)

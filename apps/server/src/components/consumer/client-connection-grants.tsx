@@ -99,11 +99,15 @@ export function ClientConnectionGrants({
 
   function submitGrant(
     authorizationId: string,
-    { connectionId, revision }: Pick<SavedGrant, 'connectionId' | 'revision'>,
+    {
+      connectionId,
+      revision,
+      memberId,
+    }: Pick<Client['grants'][number], 'connectionId' | 'revision' | 'memberId'>,
     changes: GrantChanges,
   ) {
     save.mutate(
-      { personalId: target.personalId, authorizationId, connectionId, revision, changes },
+      { personalId: target.personalId, authorizationId, connectionId, revision, memberId, changes },
       {
         onSuccess: closeDraft,
         onError: async (error) => {

@@ -250,6 +250,7 @@ export function createUserClientAuthorizations(
         ownerClassification: connectionTool.ownerClassification,
         classificationFingerprint: connectionTool.classificationFingerprint,
         classificationObservationRevision: connectionTool.classificationObservationRevision,
+        memberId: memberGrants.grant.memberId,
         memberMode: memberGrants.grant.mode,
         selectedFingerprint: sql<
           string | null

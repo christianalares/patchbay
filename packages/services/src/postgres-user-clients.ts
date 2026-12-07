@@ -79,6 +79,7 @@ async function availableClientGrantTools(
       ownerClassification: connectionTool.ownerClassification,
       classificationFingerprint: connectionTool.classificationFingerprint,
       classificationObservationRevision: connectionTool.classificationObservationRevision,
+      memberId: memberGrants.grant.memberId,
       memberMode: memberGrants.grant.mode,
       selectedFingerprint: sql<string | null>`${selection}->>'selectedFingerprint'`,
       selectedRevision: sql<number | null>`${selection}->>'selectedRevision'`.mapWith(Number),
