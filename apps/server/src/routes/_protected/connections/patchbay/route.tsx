@@ -1,5 +1,6 @@
 import { builtInPatchbayConnection } from '@patchbay/contracts'
 import { createFileRoute, Link, Outlet } from '@tanstack/react-router'
+import { DashboardBreadcrumbs } from '../../../../components/dashboard/dashboard-breadcrumbs'
 import { PageHeading } from '../../../../components/dashboard/page-heading'
 import { PageNavigation } from '../../../../components/dashboard/page-navigation'
 import { PageMain } from '../../../../components/page'
@@ -10,6 +11,7 @@ import { unwrapOwnerResult } from '../../../../lib/owner-client'
 import { serverFns } from '../../../../server-fns'
 
 export const Route = createFileRoute('/_protected/connections/patchbay')({
+  staticData: { headerBreadcrumbs: BuiltInBreadcrumbs },
   loader: async ({ context }) => {
     const personalId = context.personalWorkspace?.id
     const result = await serverFns.connections.builtIn(
@@ -21,12 +23,22 @@ export const Route = createFileRoute('/_protected/connections/patchbay')({
   component: BuiltInPatchbayLayout,
 })
 
+function BuiltInBreadcrumbs() {
+  return (
+    <DashboardBreadcrumbs
+      parent={
+        <Link to="/connections" activeOptions={{ exact: true }}>
+          Connections
+        </Link>
+      }
+      current={builtInPatchbayConnection.name}
+    />
+  )
+}
+
 function BuiltInPatchbayLayout() {
   return (
     <PageMain>
-      <Link to="/connections" className="text-sm text-muted-foreground hover:underline">
-        ← Connections
-      </Link>
       <div className="flex items-center gap-3">
         <ProviderLogo />
         <PageHeading

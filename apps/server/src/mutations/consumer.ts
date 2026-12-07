@@ -169,10 +169,13 @@ export function renamePersonalAuthorization() {
 
       return unwrapRequestResult(result)
     },
-    onSuccess: (_data, { personalId }, _result, context) => {
-      return context.client.invalidateQueries(
-        queryOptions.consumer.personalAuthorizations(personalId),
-      )
+    onSuccess: async (_data, { personalId, authorizationId }, _result, context) => {
+      await Promise.all([
+        context.client.invalidateQueries(queryOptions.consumer.personalAuthorizations(personalId)),
+        context.client.invalidateQueries(
+          queryOptions.consumer.clientGrantEditor({ personalId, authorizationId }),
+        ),
+      ])
     },
   })
 }

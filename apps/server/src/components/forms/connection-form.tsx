@@ -1,6 +1,7 @@
 import { connectionCredentialTypeSchema } from '@patchbay/contracts'
 import { useForm } from '@tanstack/react-form'
 import { ClientOnly } from '@tanstack/react-router'
+import { cn } from 'cn'
 import { inputValidators } from '../../server-fns'
 import { Checkbox } from '../ui/checkbox'
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '../ui/field'
@@ -275,7 +276,10 @@ export function ConnectionForm({
                         aria-labelledby={`${id}-credential-label`}
                         aria-invalid={field.state.meta.errors.length > 0}
                         aria-describedby={`${id}-credential-error`}
-                        className="grid gap-3 sm:grid-cols-2"
+                        className={cn(
+                          'grid gap-3',
+                          allowProviderOAuth ? 'sm:grid-cols-2' : 'sm:grid-cols-3',
+                        )}
                       >
                         {(
                           [

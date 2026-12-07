@@ -190,6 +190,12 @@ test('connection pages support direct links, reload and browser history without 
     await page.getByRole('link', { name: 'Inspect Bank Data', exact: true }).click()
     await expect(page).toHaveURL(`${installation.url}/connections/${connection.id}`)
     await expect(page.getByRole('dialog')).toHaveCount(0)
+    const breadcrumb = page.getByRole('navigation', { name: 'breadcrumb', exact: true })
+    await expect(breadcrumb.getByRole('link', { name: 'Connections' })).toHaveAttribute(
+      'href',
+      '/connections',
+    )
+    await expect(breadcrumb.locator('[aria-current="page"]')).toHaveText('Bank Data')
     await page.getByRole('link', { name: 'Tools', exact: true }).click()
     await expect(page).toHaveURL(`${installation.url}/connections/${connection.id}/tools`)
     await page.getByRole('button', { name: 'Refresh tools', exact: true }).click()

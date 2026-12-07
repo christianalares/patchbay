@@ -2,27 +2,37 @@ import { useQuery } from '@tanstack/react-query'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { z } from 'zod'
 import { AddConnection } from '../../../../components/connections/add-connection'
+import { DashboardBreadcrumbs } from '../../../../components/dashboard/dashboard-breadcrumbs'
 import { QueryError } from '../../../../components/dashboard/query-state'
 import { workspaceChoices } from '../../../../components/workspaces/workspace-directory'
 import { accessibleWorkspaceData } from '../../../../lib/connection-workspace'
 import { queryOptions } from '../../../../queries'
 export const Route = createFileRoute('/_protected/connections/new/')({
+  staticData: { headerBreadcrumbs: AddConnectionBreadcrumbs },
   validateSearch: z.object({ workspace: z.uuid().optional() }),
   component: Screen,
 })
-function Screen() {
-  const { personalWorkspace } = Route.useRouteContext()
+
+function AddConnectionBreadcrumbs() {
   const { workspace } = Route.useSearch()
 
   return (
+    <DashboardBreadcrumbs
+      parent={
+        <Link to="/connections" activeOptions={{ exact: true }} search={{ workspace }}>
+          Connections
+        </Link>
+      }
+      current="Add Connection"
+    />
+  )
+}
+
+function Screen() {
+  const { personalWorkspace } = Route.useRouteContext()
+
+  return (
     <main className="space-y-6">
-      <Link
-        to="/connections"
-        search={{ workspace }}
-        className="text-sm text-muted-foreground hover:underline"
-      >
-        ← Connections
-      </Link>
       {personalWorkspace ? (
         <WorkspaceLibrary personalId={personalWorkspace.id} />
       ) : (

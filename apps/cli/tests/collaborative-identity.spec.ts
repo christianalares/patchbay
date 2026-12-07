@@ -141,8 +141,16 @@ async function browseWorkspaceLibrary(installation: Installation, page: Page, po
       'Clients',
       'Activity',
     ])
-    await page.getByRole('button', { name: /Account menu for/ }).click()
-    await page.getByRole('link', { name: 'Profile', exact: true }).click()
+    const accountMenu = page.getByRole('button', { name: /Account menu for/ })
+    const popover = page.getByRole('dialog', { name: 'Account menu' })
+    await accountMenu.click()
+    await expect(popover).toBeVisible()
+    await expect(popover).toHaveAttribute('data-side', 'right')
+    await page.keyboard.press('Escape')
+    await expect(popover).toHaveCount(0)
+    await expect(accountMenu).toBeFocused()
+    await accountMenu.click()
+    await popover.getByRole('link', { name: 'Profile', exact: true }).click()
     await expect(page.getByRole('heading', { name: 'Profile' })).toBeVisible()
     await expect(page.getByText(operator.email)).toBeVisible()
     await createSharedWorkspace(page, 'Archive')
@@ -202,11 +210,23 @@ async function browseWorkspaceLibrary(installation: Installation, page: Page, po
     await page.getByRole('link', { name: 'Add Connection' }).click()
     await page.getByRole('link', { name: /Add MCP server/ }).click()
     await expect(page).toHaveURL(`${studio}/connections/new/mcp`)
+    if (postgres) {
+      const authentication = page.getByRole('radiogroup', { name: 'Authentication' })
+      const options = authentication.getByRole('radio')
+      await expect(options).toHaveCount(3)
+      const rows = await options.evaluateAll((radios) =>
+        radios.map((radio) => radio.getBoundingClientRect().top),
+      )
+      expect(new Set(rows).size).toBe(1)
+    }
     await page.getByLabel('Connection name').fill('Studio tools')
     await page.getByLabel('Server URL').fill('https://example.com/mcp')
     await page.getByRole('button', { name: 'Save Connection' }).click()
     await expect(page.getByRole('heading', { name: 'Studio tools', exact: true })).toBeVisible()
-    await navigation.getByRole('link', { name: 'Connections' }).click()
+    const connectionBreadcrumb = page.getByRole('navigation', { name: 'breadcrumb', exact: true })
+    await expect(connectionBreadcrumb.locator('[aria-current="page"]')).toHaveText('Studio tools')
+    await connectionBreadcrumb.getByRole('link', { name: 'Connections', exact: true }).click()
+    await expect(workspaceFilter).toContainText('Studio')
     await expect(page.getByRole('link', { name: /Studio tools/ })).toBeVisible()
     await workspaceFilter.click()
     await page.getByRole('option', { name: 'Personal Workspace' }).click()
@@ -243,7 +263,10 @@ async function browseWorkspaceLibrary(installation: Installation, page: Page, po
     await expect(
       builtInTools.getByRole('table', { name: 'connections.list inputs' }),
     ).toContainText('cursor')
-    await page.getByRole('link', { name: '← Connections', exact: true }).click()
+    await page
+      .getByRole('navigation', { name: 'breadcrumb', exact: true })
+      .getByRole('link', { name: 'Connections', exact: true })
+      .click()
     await navigation.getByRole('link', { name: 'Activity' }).click()
     await expect(workspaceFilter).toHaveText(/^All workspaces/)
     await navigation.getByRole('link', { name: 'Clients' }).click()

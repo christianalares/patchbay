@@ -1,22 +1,40 @@
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute, Link, Outlet } from '@tanstack/react-router'
+import { DashboardBreadcrumbs } from '../../../../components/dashboard/dashboard-breadcrumbs'
 import { PageNavigation } from '../../../../components/dashboard/page-navigation'
 import { PageMain } from '../../../../components/page'
 import { ProviderLogo } from '../../../../components/provider-logo'
 import { tabsTriggerClassName } from '../../../../components/ui/tabs'
+import { connectionAccessDenied } from '../../../../lib/connection-workspace'
 import { queryOptions } from '../../../../queries'
 export const Route = createFileRoute('/_protected/connections/$connectionId')({
+  staticData: { headerBreadcrumbs: ConnectionBreadcrumbs },
   component: ConnectionLayout,
 })
+
+function ConnectionBreadcrumbs() {
+  const { connectionId } = Route.useParams()
+  const connection = useQuery(queryOptions.connections.inspect(connectionId))
+  const name = connectionAccessDenied(connection.error) ? undefined : connection.data?.name
+
+  return (
+    <DashboardBreadcrumbs
+      parent={
+        <Link to="/connections" activeOptions={{ exact: true }}>
+          Connections
+        </Link>
+      }
+      current={name ?? 'Connection'}
+    />
+  )
+}
+
 function ConnectionLayout() {
   const { connectionId } = Route.useParams()
   const connection = useQuery(queryOptions.connections.inspect(connectionId))
 
   return (
     <PageMain>
-      <Link to="/connections" className="text-sm text-muted-foreground hover:underline">
-        ← Connections
-      </Link>
       <div className="flex items-center gap-3">
         <ProviderLogo
           name={connection.data?.name}

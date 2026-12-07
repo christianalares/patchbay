@@ -76,18 +76,7 @@ function AuthorizationActions({ item, personalId }: { item: Authorization; perso
           </DropdownMenuItem>
         ) : (
           <>
-            <DropdownMenuItem
-              onClick={() => {
-                modals.pushModal('editPersonalAuthorization', {
-                  personalId,
-                  authorizationId: item.id,
-                })
-              }}
-            >
-              <Icon name="pencil" />
-              Edit
-            </DropdownMenuItem>
-            {item.workspaceAccess?.editable === false && (
+            {item.workspaceAccess?.editable === false ? (
               <DropdownMenuItem
                 render={
                   <Link
@@ -96,8 +85,20 @@ function AuthorizationActions({ item, personalId }: { item: Authorization; perso
                   />
                 }
               >
-                <Icon name="key" />
-                Edit tool access
+                <Icon name="pencil" />
+                Edit
+              </DropdownMenuItem>
+            ) : (
+              <DropdownMenuItem
+                onClick={() => {
+                  modals.pushModal('editPersonalAuthorization', {
+                    personalId,
+                    authorizationId: item.id,
+                  })
+                }}
+              >
+                <Icon name="pencil" />
+                Edit
               </DropdownMenuItem>
             )}
             <DropdownMenuSeparator />

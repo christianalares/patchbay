@@ -5,6 +5,7 @@ import { RevokeClientAuthorization } from '../components/access-groups/revoke-cl
 import { RemoveConnection } from '../components/connections/remove-connection'
 import { RemoveCredentialScope } from '../components/connections/remove-credential-scope'
 import { DeletePersonalAuthorization } from '../components/consumer/delete-personal-authorization'
+import { EditClientGrant } from '../components/consumer/edit-client-grant'
 import { EditPersonalAuthorization } from '../components/consumer/edit-personal-authorization'
 import { RevokePersonalAuthorization } from '../components/consumer/revoke-personal-authorization'
 import { CreateInvitation } from '../components/invitations/create-invitation'
@@ -19,6 +20,7 @@ export const modals = createPushModal({
   Wrapper: Dialog,
   modals: {
     createInvitation: CreateInvitation,
+    editClientGrant: EditClientGrant,
     editPersonalAuthorization: EditPersonalAuthorization,
     enrollmentReveal: EnrollmentReveal,
     shareInvitation: ShareInvitation,

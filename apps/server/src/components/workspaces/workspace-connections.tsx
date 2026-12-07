@@ -35,9 +35,6 @@ export function WorkspaceConnectionLayout({ id }: { id: string }) {
 
   return (
     <PageMain>
-      <Link {...routes.list()} className="text-sm text-muted-foreground hover:underline">
-        ← Connections
-      </Link>
       {!connection && query.error ? (
         <QueryError
           title="Connection unavailable"
