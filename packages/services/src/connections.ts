@@ -795,6 +795,7 @@ export function createConnectionService(
 
           return {
             connectionId: id,
+            revision: saved.revision,
             tools: observed,
           }
         } finally {

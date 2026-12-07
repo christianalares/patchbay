@@ -1,6 +1,5 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { useState } from 'react'
 import { mutationOptions } from '../../mutations'
 import { queryOptions } from '../../queries'
 import { Button, buttonVariants } from '../ui/button'
@@ -14,7 +13,6 @@ export function ConnectionCheck({
 }) {
   const scope = useConnectionWorkspace()
   const routes = useConnectionRoutes()
-  const [checkedRevision, setCheckedRevision] = useState<number | null>(null)
   const query = useQuery(queryOptions.connections.inspect(id, scope))
   const probe = useMutation(mutationOptions.connections.probe(scope))
   const connection = query.data
@@ -23,7 +21,8 @@ export function ConnectionCheck({
     return null
   }
 
-  const checked = probe.isSuccess && checkedRevision === connection.revision
+  const checked =
+    probe.isSuccess && probe.data.connectionId === id && probe.data.revision === connection.revision
   const savedCredentials =
     Number(connection.credential.configured) + connection.credentialScopes.length
 
@@ -55,10 +54,7 @@ export function ConnectionCheck({
       <div className="flex flex-wrap gap-3">
         <Button
           disabled={probe.isPending || connection.paused}
-          onClick={() => {
-            const revision = connection.revision
-            probe.mutate({ id }, { onSuccess: () => setCheckedRevision(revision) })
-          }}
+          onClick={() => probe.mutate({ id })}
         >
           {probe.isPending ? 'Refreshing…' : 'Refresh tools'}
         </Button>

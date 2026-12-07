@@ -354,6 +354,14 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
     await expect(page.getByRole('cell', { name: google.controls.scope, exact: true })).toBeVisible()
     await page.getByRole('button', { name: 'Confirm Connection' }).click()
     await expect(page.getByText('Connected with OAuth')).toBeVisible()
+    // Reproduce the OpenAPI snapshot saved by a release before Gmail attachment support.
+    await database.execute(`
+      UPDATE connection
+      SET openapi_document = (openapi_document::jsonb #- ARRAY[
+        'paths', '/users/{userId}/messages/{messageId}/attachments/{id}'
+      ])::text
+      WHERE name = 'Gmail OAuth fixture'
+    `)
     const googleTokenRequest = google.traffic.find(({ path }) => path === '/token')
     const googleCallback = `${dashboard.origin}/api/upstream/oauth/callback/google`
     expect(googleTokenRequest?.body.get('redirect_uri')).toBe(googleCallback)
@@ -877,6 +885,41 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
           },
         })
         expect(message.structuredContent).toMatchObject({ id: 'fixture-message', snippet: 'hello' })
+        const attachmentKey = JSON.stringify([
+          'openapi',
+          'GET',
+          '/users/{userId}/messages/{messageId}/attachments/{id}',
+        ])
+        await expect(findTool(mcp, gmailId, attachmentKey)).rejects.toThrow(
+          'Expected permitted tool',
+        )
+
+        const googleExchanges = google.traffic.filter(({ path }) => path === '/token').length
+        await page.goto(`${dashboard.origin}${gmailPath}`)
+        await page.getByRole('button', { name: 'Refresh tools', exact: true }).click()
+        await expect(page.getByText('Tools refreshed. 6 supported tools.')).toBeVisible()
+        expect(google.traffic.filter(({ path }) => path === '/token')).toHaveLength(googleExchanges)
+        expect(gmail.requests).toHaveLength(2)
+
+        const refreshedReadMessage = await findTool(
+          mcp,
+          gmailId,
+          JSON.stringify(['openapi', 'GET', '/users/{userId}/messages/{id}']),
+        )
+        expect(refreshedReadMessage).toEqual(readMessage)
+        const getAttachment = await findTool(mcp, gmailId, attachmentKey)
+        gmail.controls.body = '{"size":3,"data":"-_8A"}'
+        const attachment = await mcp.callTool({
+          name: 'patchbay.call',
+          arguments: {
+            ...getAttachment,
+            arguments: {
+              path: { userId: 'me', messageId: 'fixture-message', id: 'fixture-attachment' },
+            },
+          },
+        })
+        expect(attachment.structuredContent).toEqual({ size: 3, data: '-_8A' })
+
         const send = await findTool(
           mcp,
           gmailId,
@@ -921,6 +964,11 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
             headers: { authorization: 'Bearer access-shared-gmail-secret-canary' },
           },
           {
+            method: 'GET',
+            url: '/gmail/v1/users/me/messages/fixture-message/attachments/fixture-attachment',
+            headers: { authorization: 'Bearer access-shared-gmail-secret-canary' },
+          },
+          {
             method: 'POST',
             url: '/gmail/v1/users/me/messages/send?fields=id%2CthreadId',
             headers: { authorization: 'Bearer access-shared-gmail-secret-canary' },
@@ -932,7 +980,7 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
             body: '{"removeLabelIds":["INBOX"]}',
           },
         ])
-        const rawEmail = JSON.parse(gmail.requests[2]?.body ?? '').raw
+        const rawEmail = JSON.parse(gmail.requests[3]?.body ?? '').raw
         const email = Buffer.from(rawEmail, 'base64url').toString('utf8')
         expect(email).toContain('From: sender@example.com\r\n')
         expect(email).toContain('To: recipient@example.com\r\n')
@@ -1037,9 +1085,10 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
         })
         expect(upstream.calls).toHaveLength(beforeInventory)
         await assertToolDenied(mcp, target)
+        await assertToolDenied(mcp, getAttachment)
         await assertToolDenied(mcp, send)
         await assertToolDenied(mcp, archive)
-        expect(gmail.requests).toHaveLength(4)
+        expect(gmail.requests).toHaveLength(5)
         await selectedWorkspace.click()
         await expect(selectedWorkspace).toBeChecked()
         await editor.getByRole('textbox', { name: 'Client name' }).fill('Studio Client')
