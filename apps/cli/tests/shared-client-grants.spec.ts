@@ -1,0 +1,714 @@
+import {
+  clientGrantSavePath,
+  clientGrantSaveSchema,
+  connectionInventoryOutputSchema,
+} from '@patchbay/contracts'
+import type { Page } from '@playwright/test'
+import { friend, operator } from './github-fixture.js'
+import { createInstallation, expect, test } from './installation.js'
+import {
+  assertToolDenied,
+  connectMcp,
+  createGrantStudio,
+  delegate,
+  delegateRetained,
+  findTool,
+  joinGrantStudio,
+  personalClient,
+  personalInstallation,
+  selectConsentTool,
+} from './personal-mcp-fixture.js'
+import { createPostgresDatabase, postgresBin } from './postgres-installation.js'
+import { visitPersonalWorkspace } from './workspace-navigation.js'
+
+const providerTools = [
+  { name: 'search', inputSchema: { type: 'object', properties: {} } },
+  { name: 'fetch', inputSchema: { type: 'object', properties: {} } },
+]
+
+type FixtureApp = Awaited<ReturnType<typeof personalInstallation>>
+
+async function openMemberGrant(owner: Page, connectionUrl: string, login = friend.login) {
+  await owner.goto(`${connectionUrl}/access`)
+  const row = owner
+    .getByRole('table', { name: 'Member Connection Grants' })
+    .getByRole('row')
+    .filter({ hasText: login })
+  await row.getByRole('button', { name: 'Edit grant' }).click()
+
+  return row
+}
+
+async function setMemberGrant(
+  owner: Page,
+  connectionUrl: string,
+  selectedTool?: string,
+  login = friend.login,
+) {
+  const row = await openMemberGrant(owner, connectionUrl, login)
+  const mode = selectedTool ? 'Selected tools' : 'All tools'
+  await owner.getByRole('radio', { name: mode, exact: true }).check()
+  if (selectedTool) {
+    await owner.getByRole('checkbox', { name: selectedTool, exact: true }).check()
+  }
+  await owner.getByRole('button', { name: 'Save grant' }).click()
+  await expect(row.getByText(mode, { exact: true })).toBeVisible()
+}
+
+async function selectAllCurrentTools(page: Page) {
+  const selectAll = page.getByRole('button', { name: 'Select all current tools' })
+  await expect(selectAll).toBeVisible()
+  await selectAll.click()
+}
+
+function connectionInventory(mcp: Awaited<ReturnType<typeof connectMcp>>) {
+  return mcp.callTool({ name: 'patchbay.search', arguments: { kind: 'connections' } })
+}
+
+function invoke(
+  mcp: Awaited<ReturnType<typeof connectMcp>>,
+  target: Awaited<ReturnType<typeof findTool>>,
+) {
+  return mcp.callTool({ name: 'patchbay.call', arguments: { ...target, arguments: {} } })
+}
+
+async function openClientToolAccess(page: Page, url: string, label: string) {
+  await page.goto(`${url}/clients`)
+  await page.getByRole('button', { name: `Actions for ${label}` }).click()
+  const edit = page.getByRole('menuitem', { name: 'Edit tool access' })
+  await expect(edit).toBeVisible()
+  await edit.click()
+  await expect(page).toHaveURL(/\/clients\/[^/]+\/access\/?$/)
+}
+
+function waitForClientGrantSave(page: Page) {
+  return page.waitForResponse(
+    (response) => {
+      const { pathname } = new URL(response.url())
+
+      return pathname === clientGrantSavePath && response.request().method() === 'PATCH'
+    },
+    { timeout: 5000 },
+  )
+}
+
+async function sharedConnections(app: FixtureApp, owner: Page, member: Page) {
+  await app.claim(owner)
+  const { origin, pathname: ownerWorkspace } = new URL(owner.url())
+  await app.github.intercept(member.context())
+  const studio = await createGrantStudio(owner)
+  await joinGrantStudio(owner, member, app.github, friend, 'Workspace Member', origin + studio)
+  await member.goto(`${origin}/workspaces`)
+  await visitPersonalWorkspace(member)
+  const memberWorkspace = new URL(member.url()).pathname
+  app.upstream.controls.tools = providerTools
+  const personal = await app.connect(
+    member,
+    memberWorkspace,
+    'Personal Notes',
+    'personal-notes-fixture',
+  )
+  const shared = await app.connect(owner, studio, 'Shared Notes', 'shared-notes-fixture')
+  const ungranted = await app.connect(owner, studio, 'Other Shared Notes', 'other-notes-fixture')
+  await app.probe(member, personal)
+  await app.probe(owner, shared)
+  await app.probe(owner, ungranted)
+
+  return { personal, shared, ungranted, studio, ownerWorkspace, memberWorkspace }
+}
+
+for (const backend of ['SQLite', 'PostgreSQL']) {
+  test(`${backend} Client grant edits apply from Clients and Connection Access`, async ({
+    page,
+    browser,
+  }) => {
+    test.skip(backend === 'PostgreSQL' && !postgresBin, 'Set PATCHBAY_TEST_POSTGRES_BIN.')
+    test.setTimeout(90_000)
+    const database = backend === 'PostgreSQL' ? await createPostgresDatabase() : undefined
+    const installation = await createInstallation(
+      database ? { PATCHBAY_DATABASE_URL: database.url } : {},
+    )
+    const memberContext = await browser.newContext()
+    const member = await memberContext.newPage()
+    try {
+      const { url } = installation
+      const resource = `${url}/mcp`
+      const app = await personalInstallation(installation)
+      try {
+        const { personal, shared, studio, memberWorkspace } = await sharedConnections(
+          app,
+          page,
+          member,
+        )
+        const sharedUrl = `${url}${studio}/connections/${shared.connectionId}`
+        await setMemberGrant(page, sharedUrl)
+        const client = await personalClient(url, 'Notes Client')
+        try {
+          const tokens = await delegate(member, client, resource, false, async () => {
+            await selectConsentTool(member, 'Personal Notes', 'search')
+            await selectConsentTool(member, 'Shared Notes', 'search')
+          })
+          const mcp = await connectMcp(resource, tokens.access_token)
+          try {
+            const search = await findTool(mcp, shared.connectionId, 'search')
+            const personalSearch = await findTool(mcp, personal.connectionId, 'search')
+            await expect(invoke(mcp, search)).resolves.toMatchObject({
+              content: [{ type: 'text', text: 'Selected account result' }],
+            })
+
+            await openClientToolAccess(member, url, 'Notes Client')
+            const sharedRow = member.getByRole('row').filter({ hasText: 'Shared Notes' })
+            await expect(sharedRow).toContainText('1 of 2 tools')
+            const clientUrl = member.url()
+            await sharedRow.getByRole('button', { name: 'Edit grant' }).click()
+            const clientForm = member.getByRole('group', { name: 'Shared Notes', exact: true })
+            await expect(clientForm.getByRole('checkbox', { name: 'search' })).toBeChecked()
+            await clientForm.getByRole('checkbox', { name: 'fetch' }).check()
+
+            const sibling = await member.context().newPage()
+            try {
+              await sibling.goto(
+                `${url}${memberWorkspace}/connections/${personal.connectionId}/access`,
+              )
+              const personalRow = sibling.getByRole('row').filter({ hasText: 'Notes Client' })
+              await personalRow.getByRole('button', { name: 'Edit grant' }).click()
+              await sibling.getByRole('checkbox', { name: 'fetch', exact: true }).check()
+              await sibling.getByRole('button', { name: 'Save grant' }).click()
+              await expect(personalRow).toContainText('2 of 2 tools')
+            } finally {
+              await sibling.close()
+            }
+
+            await member.getByRole('button', { name: 'Save grant' }).click()
+            await expect(sharedRow).toContainText('2 of 2 tools')
+
+            const fetch = await findTool(mcp, shared.connectionId, 'fetch')
+            app.upstream.calls.length = 0
+            await expect(invoke(mcp, fetch)).resolves.toMatchObject({
+              content: [{ type: 'text', text: 'Selected account result' }],
+            })
+            expect(
+              app.upstream.calls.filter(({ method }) => method === 'tools/call'),
+            ).toMatchObject([{ toolName: 'fetch', authorization: 'Bearer shared-notes-fixture' }])
+
+            const retained = await delegateRetained(
+              member,
+              client,
+              resource,
+              database ?? installation.dataDir,
+            )
+            await member.goto(sharedUrl)
+            await member.getByRole('link', { name: 'Access', exact: true }).click()
+            const access = member.getByRole('table', { name: 'Client Connection Grants' })
+            const clientRow = access.getByRole('row').filter({ hasText: 'Notes Client' })
+            await expect(clientRow).toHaveCount(1)
+            await expect(clientRow).toContainText('2 of 2 tools')
+            await clientRow.getByRole('button', { name: 'Edit grant' }).click()
+            const accessForm = member.getByRole('group', { name: 'Shared Notes', exact: true })
+            await expect(accessForm.getByRole('checkbox', { name: 'fetch' })).toBeChecked()
+            await accessForm.getByRole('checkbox', { name: 'search' }).uncheck()
+            await member.getByRole('button', { name: 'Save grant' }).click()
+            await expect(clientRow).toContainText('1 of 2 tools')
+
+            await member.goto(clientUrl)
+            await expect(sharedRow).toContainText('1 of 2 tools')
+            await sharedRow.getByRole('button', { name: 'Edit grant' }).click()
+            await expect(clientForm.getByRole('checkbox', { name: 'search' })).not.toBeChecked()
+            await expect(clientForm.getByRole('checkbox', { name: 'fetch' })).toBeChecked()
+
+            app.upstream.calls.length = 0
+            await assertToolDenied(mcp, search)
+            expect(app.upstream.calls).toEqual([])
+            const discovered = await mcp.callTool({
+              name: 'patchbay.search',
+              arguments: { connectionId: shared.connectionId },
+            })
+            expect(discovered.structuredContent).toMatchObject({ items: [{ toolName: 'fetch' }] })
+            await expect(invoke(mcp, personalSearch)).resolves.toMatchObject({
+              content: [{ type: 'text', text: 'Selected account result' }],
+            })
+            const personalFetch = await findTool(mcp, personal.connectionId, 'fetch')
+            await expect(invoke(mcp, personalFetch)).resolves.toMatchObject({
+              content: [{ type: 'text', text: 'Selected account result' }],
+            })
+
+            const retainedMcp = await connectMcp(resource, retained.access_token)
+            try {
+              await expect(invoke(retainedMcp, search)).resolves.toMatchObject({
+                content: [{ type: 'text', text: 'Selected account result' }],
+              })
+            } finally {
+              await retainedMcp.close()
+            }
+          } finally {
+            await mcp.close()
+          }
+        } finally {
+          await client.close()
+        }
+      } finally {
+        await app.close()
+      }
+    } finally {
+      await memberContext.close()
+      await installation.dispose()
+      await database?.dispose()
+    }
+  })
+
+  test(`${backend} Client grant edits reject stale drafts and changes outside current authority`, async ({
+    page,
+    browser,
+  }) => {
+    test.skip(backend === 'PostgreSQL' && !postgresBin, 'Set PATCHBAY_TEST_POSTGRES_BIN.')
+    test.setTimeout(90_000)
+    const database = backend === 'PostgreSQL' ? await createPostgresDatabase() : undefined
+    const installation = await createInstallation(
+      database ? { PATCHBAY_DATABASE_URL: database.url } : {},
+    )
+    const memberContext = await browser.newContext()
+    const member = await memberContext.newPage()
+    try {
+      const { url } = installation
+      const resource = `${url}/mcp`
+      const app = await personalInstallation(installation)
+      try {
+        const { shared, studio, ownerWorkspace, memberWorkspace } = await sharedConnections(
+          app,
+          page,
+          member,
+        )
+        const sharedUrl = `${url}${studio}/connections/${shared.connectionId}`
+        await setMemberGrant(page, sharedUrl)
+        const ownerClient = await personalClient(url, 'Owner Notes Client')
+        try {
+          await delegate(page, ownerClient, resource)
+          await setMemberGrant(page, sharedUrl, undefined, operator.login)
+          const grants = page.getByRole('table', { name: 'Client Connection Grants' })
+          await expect(grants.getByText('Owner Notes Client', { exact: true })).toBeVisible()
+        } finally {
+          await ownerClient.close()
+        }
+        const client = await personalClient(url, 'Notes Client')
+        try {
+          const tokens = await delegate(member, client, resource, false, async () => {
+            await selectConsentTool(member, 'Shared Notes', 'search')
+          })
+          const mcp = await connectMcp(resource, tokens.access_token)
+          try {
+            const search = await findTool(mcp, shared.connectionId, 'search')
+            await openClientToolAccess(member, url, 'Notes Client')
+            const sharedRow = member.getByRole('row').filter({ hasText: 'Shared Notes' })
+            const edit = sharedRow.getByRole('button', { name: 'Edit grant' })
+            const fetch = member.getByRole('checkbox', { name: 'fetch', exact: true })
+            const save = member.getByRole('button', { name: 'Save grant' })
+            await edit.click()
+            await fetch.check()
+
+            const sibling = await member.context().newPage()
+            try {
+              await sibling.goto(`${sharedUrl}/access`)
+              await expect(sibling.getByText('Owner Notes Client', { exact: true })).toHaveCount(0)
+              const row = sibling.getByRole('row').filter({ hasText: 'Notes Client' })
+              await row.getByRole('button', { name: 'Edit grant' }).click()
+              await sibling.getByRole('checkbox', { name: 'search', exact: true }).uncheck()
+              await sibling.getByRole('button', { name: 'Save grant' }).click()
+              await expect(row).toContainText('0 of 2 tools')
+            } finally {
+              await sibling.close()
+            }
+
+            await save.click()
+            await expect(member.getByRole('alert')).toContainText('This Client grant changed')
+            await expect(fetch).toBeChecked()
+            await member.getByRole('button', { name: 'Discard draft and refresh access' }).click()
+            await expect(sharedRow).toContainText('0 of 2 tools')
+            await edit.click()
+            await fetch.check()
+
+            await setMemberGrant(page, sharedUrl, 'search')
+            const [denied] = await Promise.all([waitForClientGrantSave(member), save.click()])
+            expect(denied.status()).toBe(409)
+            expect(await denied.json()).toMatchObject({
+              error: { code: 'CLIENT_CONSENT_TOOLS_CHANGED' },
+            })
+            await expect(member.getByRole('alert')).toContainText('The available tools changed')
+            const draft = member.getByRole('group', { name: 'Shared Notes', exact: true })
+            await expect(fetch).toHaveCount(0)
+            await expect(draft.getByRole('checkbox', { name: 'search' })).toBeVisible()
+            await expect(draft).toHaveAccessibleDescription(/The available tools changed/)
+
+            const body = denied.request().postData() ?? ''
+            const memberPersonalId = memberWorkspace.split('/').at(-1) ?? ''
+            const ownerPersonalId = ownerWorkspace.split('/').at(-1) ?? ''
+            expect(body).toContain(memberPersonalId)
+            const foreign = await page.request.patch(denied.url(), {
+              headers: app.headers,
+              data: body.replace(memberPersonalId, ownerPersonalId),
+            })
+            expect(foreign.status()).toBe(409)
+            expect(await foreign.json()).toMatchObject({
+              error: { code: 'CLIENT_AUTHORIZATION_UNAVAILABLE' },
+            })
+            await page.goto(member.url())
+            await expect(page.getByRole('alert')).toContainText(
+              'This Client Authorization is unavailable.',
+            )
+
+            const memberGrant = await openMemberGrant(page, sharedUrl)
+            await page.getByRole('button', { name: 'Remove grant' }).click()
+            await expect(memberGrant.getByText('No grant')).toBeVisible()
+            await member.bringToFront()
+            await member.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+            await expect(sharedRow).toHaveCount(0)
+            await expect(draft).toHaveCount(0)
+
+            // Restoring member authority must leave both rejected additions absent.
+            await setMemberGrant(page, sharedUrl)
+            app.upstream.calls.length = 0
+            await assertToolDenied(mcp, search)
+            expect((await connectionInventory(mcp)).structuredContent).toEqual({ connections: [] })
+            expect(app.upstream.calls).toEqual([])
+          } finally {
+            await mcp.close()
+          }
+        } finally {
+          await client.close()
+        }
+      } finally {
+        await app.close()
+      }
+    } finally {
+      await memberContext.close()
+      await installation.dispose()
+      await database?.dispose()
+    }
+  })
+
+  test(`${backend} Client grant edits remove unavailable selections without restoring access`, async ({
+    page,
+    browser,
+  }) => {
+    test.skip(backend === 'PostgreSQL' && !postgresBin, 'Set PATCHBAY_TEST_POSTGRES_BIN.')
+    test.setTimeout(90_000)
+    const database = backend === 'PostgreSQL' ? await createPostgresDatabase() : undefined
+    const installation = await createInstallation(
+      database ? { PATCHBAY_DATABASE_URL: database.url } : {},
+    )
+    const member = await browser.newPage()
+    try {
+      const { url } = installation
+      const resource = `${url}/mcp`
+      const app = await personalInstallation(installation)
+      try {
+        const { personal, shared, ungranted, studio } = await sharedConnections(app, page, member)
+        const sharedUrl = `${url}${studio}/connections/${shared.connectionId}`
+        const otherUrl = `${url}${studio}/connections/${ungranted.connectionId}`
+        await setMemberGrant(page, sharedUrl)
+        await setMemberGrant(page, otherUrl)
+        const client = await personalClient(url, 'Notes Client')
+        const independent = await personalClient(url, 'Independent Client')
+        try {
+          const tokens = await delegate(member, client, resource, false, async () => {
+            await selectConsentTool(member, 'Personal Notes', 'search')
+            await selectConsentTool(member, 'Shared Notes', 'search')
+            await selectConsentTool(member, 'Shared Notes', 'fetch')
+            await selectConsentTool(member, 'Other Shared Notes', 'search')
+          })
+          const separate = await delegate(member, independent, resource, false, async () => {
+            await selectConsentTool(member, 'Shared Notes', 'fetch')
+            await selectConsentTool(member, 'Other Shared Notes', 'search')
+          })
+          const mcp = await connectMcp(resource, tokens.access_token)
+          const otherMcp = await connectMcp(resource, separate.access_token)
+          try {
+            const fetch = await findTool(mcp, shared.connectionId, 'fetch')
+            const search = await findTool(mcp, shared.connectionId, 'search')
+            const otherSearch = await findTool(mcp, ungranted.connectionId, 'search')
+            const personalSearch = await findTool(mcp, personal.connectionId, 'search')
+
+            await setMemberGrant(page, sharedUrl, 'search')
+            await member.goto(`${sharedUrl}/access`)
+            const row = member.getByRole('row').filter({ hasText: 'Notes Client' })
+            await expect(row).toContainText('1 currently unavailable')
+            const clear = row.getByRole('button', { name: 'Remove unavailable selections' })
+            await expect(clear).toBeVisible()
+
+            // A removal in one grant cannot target a tool saved on another Connection.
+            await member.route(
+              `${url}${clientGrantSavePath}`,
+              async (route) => {
+                const incoming = clientGrantSaveSchema.parse(route.request().postDataJSON())
+                const removal = incoming.changes[fetch.toolId]
+                expect(removal).toMatchObject({ selected: false })
+                await route.continue({
+                  postData: JSON.stringify({
+                    ...incoming,
+                    changes: { [otherSearch.toolId]: removal },
+                  }),
+                })
+              },
+              { times: 1 },
+            )
+            const [invalid] = await Promise.all([waitForClientGrantSave(member), clear.click()])
+            expect(invalid.status()).toBe(409)
+            await expect(member.getByRole('alert')).toContainText('This Client grant changed')
+
+            const [saved] = await Promise.all([waitForClientGrantSave(member), clear.click()])
+            expect(saved.status()).toBe(204)
+            await expect(row.getByText('1 currently unavailable')).toHaveCount(0)
+            const stale = await member.request.patch(saved.url(), {
+              headers: app.headers,
+              data: saved.request().postData() ?? '',
+            })
+            expect(stale.status()).toBe(409)
+
+            const otherMemberGrant = await openMemberGrant(page, otherUrl)
+            await page.getByRole('button', { name: 'Remove grant' }).click()
+            await expect(otherMemberGrant.getByText('No grant')).toBeVisible()
+            await openClientToolAccess(member, url, 'Notes Client')
+            await expect(member.getByText('Other Shared Notes', { exact: true })).toHaveCount(0)
+            const unavailable = member.getByRole('region', {
+              name: 'Unavailable Connection grants',
+            })
+            await expect(unavailable).toContainText('1 saved tool')
+            await unavailable.getByRole('button', { name: 'Remove unavailable grant' }).click()
+            await expect(unavailable).toHaveCount(0)
+
+            await setMemberGrant(page, sharedUrl)
+            await setMemberGrant(page, otherUrl)
+            app.upstream.calls.length = 0
+            await assertToolDenied(mcp, fetch)
+            await assertToolDenied(mcp, otherSearch)
+            expect(app.upstream.calls).toEqual([])
+
+            for (const [authorization, target] of [
+              [mcp, search],
+              [mcp, personalSearch],
+              [otherMcp, fetch],
+              [otherMcp, otherSearch],
+            ] as const) {
+              await expect(invoke(authorization, target)).resolves.toMatchObject({
+                content: [{ type: 'text', text: 'Selected account result' }],
+              })
+            }
+          } finally {
+            await otherMcp.close()
+            await mcp.close()
+          }
+        } finally {
+          await independent.close()
+          await client.close()
+        }
+      } finally {
+        await app.close()
+      }
+    } finally {
+      await member.context().close()
+      await installation.dispose()
+      await database?.dispose()
+    }
+  })
+
+  test(`${backend} Client consent selects Personal and Shared tools within live member grants`, async ({
+    page,
+    browser,
+  }) => {
+    test.skip(backend === 'PostgreSQL' && !postgresBin, 'Set PATCHBAY_TEST_POSTGRES_BIN.')
+    test.setTimeout(90_000)
+    const database = backend === 'PostgreSQL' ? await createPostgresDatabase() : undefined
+    const installation = await createInstallation(
+      database ? { PATCHBAY_DATABASE_URL: database.url } : {},
+    )
+    const member = await browser.newPage()
+    try {
+      const { url } = installation
+      const resource = `${url}/mcp`
+      const app = await personalInstallation(installation)
+      try {
+        const { personal, shared, ungranted, studio } = await sharedConnections(app, page, member)
+        const sharedUrl = `${url}${studio}/connections/${shared.connectionId}`
+        await setMemberGrant(page, sharedUrl, 'search')
+        const client = await personalClient(url, 'Notes Client')
+        try {
+          const tokens = await delegate(member, client, resource, false, async () => {
+            const sharedNotes = member.getByRole('group', { name: 'Shared Notes', exact: true })
+            const search = sharedNotes.getByRole('checkbox', { name: 'search', exact: true })
+            await expect(search).toBeVisible()
+            await expect(search).not.toBeChecked()
+            await expect(sharedNotes.getByRole('checkbox')).toHaveCount(1)
+            await expect(member.getByRole('group', { name: 'Other Shared Notes' })).toHaveCount(0)
+            await search.check()
+          })
+          const mcp = await connectMcp(resource, tokens.access_token)
+          try {
+            const inventory = await connectionInventory(mcp)
+            expect(inventory.structuredContent).toEqual({
+              connections: [
+                {
+                  connectionId: shared.connectionId,
+                  connectionName: 'Shared Notes',
+                  providerName: 'Shared Notes',
+                  workspaceName: 'Grant Studio',
+                },
+              ],
+            })
+            const target = await findTool(mcp, shared.connectionId, 'search')
+            await expect(invoke(mcp, target)).resolves.toMatchObject({
+              content: [{ type: 'text', text: 'Selected account result' }],
+            })
+            expect(
+              app.upstream.calls.filter(({ method }) => method === 'tools/call'),
+            ).toMatchObject([{ toolName: 'search', authorization: 'Bearer shared-notes-fixture' }])
+          } finally {
+            await mcp.close()
+          }
+
+          await member.goto(`${url}/clients`)
+          const scopedClient = member.getByRole('row').filter({ hasText: 'Notes Client' })
+          await expect(scopedClient.getByText('Grant Studio', { exact: true })).toBeVisible()
+          await expect(scopedClient.getByText('Personal Workspace', { exact: true })).toHaveCount(0)
+
+          await setMemberGrant(page, sharedUrl)
+          const bulk = await delegate(member, client, resource, false, async () => {
+            const personalNotes = member.getByRole('group', { name: 'Personal Notes', exact: true })
+            const sharedNotes = member.getByRole('group', { name: 'Shared Notes', exact: true })
+            const sharedFetch = sharedNotes.getByRole('checkbox', { name: 'fetch', exact: true })
+            await selectAllCurrentTools(member)
+            await expect(personalNotes.getByRole('checkbox', { checked: true })).toHaveCount(2)
+            await expect(sharedNotes.getByRole('checkbox', { checked: true })).toHaveCount(2)
+            await sharedFetch.uncheck()
+
+            app.upstream.controls.scopedTools = {
+              'Bearer shared-notes-fixture': [
+                ...providerTools,
+                { name: 'archive', inputSchema: { type: 'object', properties: {} } },
+              ],
+            }
+            await app.probe(page, shared)
+            await setMemberGrant(page, `${url}${studio}/connections/${ungranted.connectionId}`)
+          })
+          const bulkMcp = await connectMcp(resource, bulk.access_token)
+          try {
+            const personalTarget = await findTool(bulkMcp, personal.connectionId, 'search')
+            const sharedTarget = await findTool(bulkMcp, shared.connectionId, 'search')
+            const reference = await delegate(member, client, resource, false, selectAllCurrentTools)
+            const referenceMcp = await connectMcp(resource, reference.access_token)
+            try {
+              const omitted = await findTool(referenceMcp, shared.connectionId, 'fetch')
+              const newTool = await findTool(referenceMcp, shared.connectionId, 'archive')
+              const newConnection = await findTool(referenceMcp, ungranted.connectionId, 'search')
+              const sharedSearch = await bulkMcp.callTool({
+                name: 'patchbay.search',
+                arguments: { connectionId: shared.connectionId },
+              })
+              expect(sharedSearch.structuredContent).toMatchObject({
+                items: [{ toolName: 'search' }],
+              })
+              app.upstream.calls.length = 0
+              const inventory = await connectionInventory(bulkMcp)
+              const { connections } = connectionInventoryOutputSchema.parse(
+                inventory.structuredContent,
+              )
+              expect(connections.map(({ connectionId }) => connectionId).sort()).toEqual(
+                [personal.connectionId, shared.connectionId].sort(),
+              )
+              for (const target of [omitted, newTool, newConnection]) {
+                await assertToolDenied(bulkMcp, target)
+              }
+              expect(app.upstream.calls).toEqual([])
+
+              await member.goto(client.authorization(resource).url)
+              await selectConsentTool(member, 'Shared Notes', 'search')
+
+              // Reduce the member grant after this Client's call has prepared, while
+              // the invocation transport is still handshaking with the provider.
+              const discoveries = () => {
+                return app.upstream.calls.filter(({ method }) => method === 'server/discover')
+                  .length
+              }
+              app.upstream.controls.holdDiscoverNumber = discoveries() + 2
+              const pending = invoke(bulkMcp, sharedTarget).then(
+                (value) => ({ value }),
+                (error: unknown) => ({ error }),
+              )
+              try {
+                await expect.poll(discoveries).toBe(app.upstream.controls.holdDiscoverNumber)
+                const row = await openMemberGrant(page, sharedUrl)
+                await page.getByRole('radio', { name: 'Selected tools', exact: true }).check()
+                await page.getByRole('checkbox', { name: 'search', exact: true }).uncheck()
+                await page.getByRole('checkbox', { name: 'fetch', exact: true }).check()
+                await page.getByRole('button', { name: 'Save grant' }).click()
+                await expect(row.getByText('Selected tools', { exact: true })).toBeVisible()
+              } finally {
+                delete app.upstream.controls.holdDiscoverNumber
+                app.upstream.release()
+              }
+              await expect(pending).resolves.toMatchObject({
+                error: { data: { code: 'TOOL_UNAVAILABLE' } },
+              })
+              expect(app.upstream.calls.filter(({ method }) => method === 'tools/call')).toEqual([])
+
+              await member.getByRole('button', { name: 'Authorize client', exact: true }).click()
+              await expect(member.getByRole('alert')).toHaveText(
+                'The available tools changed. Reload this page and review your selection.',
+              )
+              expect(client.callbacks).toHaveLength(3)
+              await member.reload()
+              const available = member.getByRole('group', { name: 'Shared Notes', exact: true })
+              await expect(available.getByRole('checkbox', { name: 'fetch' })).toBeVisible()
+              await expect(available.getByRole('checkbox')).toHaveCount(1)
+
+              app.upstream.calls.length = 0
+              await assertToolDenied(bulkMcp, sharedTarget)
+              await assertToolDenied(bulkMcp, omitted)
+              const remaining = await bulkMcp.callTool({ name: 'patchbay.search', arguments: {} })
+              expect(remaining.structuredContent).toMatchObject({
+                items: [
+                  { connectionId: personal.connectionId },
+                  { connectionId: personal.connectionId },
+                ],
+              })
+              expect(
+                app.upstream.calls.every(({ authorization }) => {
+                  return authorization === 'Bearer personal-notes-fixture'
+                }),
+              ).toBe(true)
+              await expect(invoke(bulkMcp, personalTarget)).resolves.toMatchObject({
+                content: [{ type: 'text', text: 'Selected account result' }],
+              })
+
+              const row = await openMemberGrant(page, sharedUrl)
+              await page.getByRole('button', { name: 'Remove grant' }).click()
+              await expect(row.getByText('No grant', { exact: true })).toBeVisible()
+              app.upstream.calls.length = 0
+              expect((await connectionInventory(bulkMcp)).structuredContent).toMatchObject({
+                connections: [{ connectionId: personal.connectionId }],
+              })
+              await expect(
+                bulkMcp.callTool({
+                  name: 'patchbay.search',
+                  arguments: { connectionId: shared.connectionId },
+                }),
+              ).rejects.toMatchObject({ data: { code: 'TOOL_UNAVAILABLE' } })
+              await assertToolDenied(bulkMcp, sharedTarget)
+              expect(app.upstream.calls).toEqual([])
+            } finally {
+              await referenceMcp.close()
+            }
+          } finally {
+            await bulkMcp.close()
+          }
+        } finally {
+          await client.close()
+        }
+      } finally {
+        await app.close()
+      }
+    } finally {
+      await member.context().close()
+      await installation.dispose()
+      await database?.dispose()
+    }
+  })
+}

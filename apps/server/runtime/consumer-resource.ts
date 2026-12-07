@@ -10,12 +10,8 @@ import {
   specTypeSchemas,
   verifyBearerToken,
 } from '@modelcontextprotocol/server'
-import {
-  botToolDefinitions,
-  consumerToolDefinitions,
-  personalToolDefinitions,
-} from '@patchbay/contracts'
-import { botTokenPrefix, type Installation, type PostgresInstallation } from '@patchbay/services'
+import { consumerToolDefinitions, personalToolDefinitions } from '@patchbay/contracts'
+import type { Installation, PostgresInstallation } from '@patchbay/services'
 import { exceedsJsonDepth, isOperationError, tryCatch } from '@patchbay/utils'
 import type Provider from 'oidc-provider'
 import { createActivityClientAddress } from './activity-client-address.js'
@@ -55,20 +51,17 @@ export function consumerResourceGroup(service: ConsumerService, origin: string, 
     : undefined
 }
 
-type ResourceProfile =
-  | {
-      kind: 'access-group' | 'personal'
-      service: ConsumerProtocolService
-      provider: Provider
-      resourceOrigin: string
-      assertCanonicalHost: OwnerAdapter['assertCanonicalHost']
-      resolveResourcePath(path: string): string | undefined
-    }
-  | { kind: 'public-bot'; botId: string }
-  | { kind: 'private-bot'; assertCanonicalHost: OwnerAdapter['assertCanonicalHost'] }
+type ResourceProfile = {
+  kind: 'access-group' | 'personal'
+  service: ConsumerProtocolService
+  provider: Provider
+  resourceOrigin: string
+  assertCanonicalHost: OwnerAdapter['assertCanonicalHost']
+  resolveResourcePath(path: string): string | undefined
+}
 
 export function createConsumerResource(
-  installation: Pick<Installation, 'tools' | 'bots'> | Pick<PostgresInstallation, 'tools' | 'bots'>,
+  installation: Pick<Installation, 'tools'> | Pick<PostgresInstallation, 'tools'>,
   config: Pick<
     Awaited<ReturnType<typeof readConfiguration>>,
     'origin' | 'devConsumerOAuth' | 'activityTrustedProxies'
@@ -76,10 +69,8 @@ export function createConsumerResource(
   profile: ResourceProfile,
 ) {
   const { tools } = installation
-  const oauth = profile.kind === 'personal' || profile.kind === 'access-group' ? profile : undefined
-  const workspaceResource = profile.kind !== 'access-group'
-  const resourceOrigin = oauth?.resourceOrigin ?? config.origin
-  const bots = workspaceResource && resourceOrigin === config.origin ? installation.bots : null
+  const workspaceResource = profile.kind === 'personal'
+  const { resourceOrigin } = profile
   const issuer = `${config.origin}/oauth`
   const enabled = config.origin.startsWith('https:') || config.devConsumerOAuth
   const peers = new WeakMap<Request, string>()
@@ -92,7 +83,7 @@ export function createConsumerResource(
       return true
     }
 
-    const registered = oauth && (await registeredOrigins(oauth.service, clientId))
+    const registered = await registeredOrigins(profile.service, clientId)
 
     return registered?.has(origin) ?? false
   }
@@ -105,24 +96,16 @@ export function createConsumerResource(
       )
       const authorizationId = String(authInfo?.extra?.authorizationId ?? '')
       const resource = String(authInfo?.resource ?? '')
-      const context =
-        authInfo?.extra?.kind === 'bot'
-          ? { kind: 'bot' as const, authorizationId, resource }
-          : {
-              authorizationId,
-              clientId: authInfo?.clientId ?? '',
-              resource,
-              expiresAt: authInfo?.expiresAt ?? 0,
-            }
+      const context = {
+        authorizationId,
+        clientId: authInfo?.clientId ?? '',
+        resource,
+        expiresAt: authInfo?.expiresAt ?? 0,
+      }
       server.server.setRequestHandler('tools/list', async () => {
         await tools.assertAuthority(context)
         const validated = await specTypeSchemas.ListToolsResult['~standard'].validate({
-          tools:
-            context.kind === 'bot'
-              ? botToolDefinitions
-              : profile.kind === 'personal'
-                ? personalToolDefinitions
-                : consumerToolDefinitions,
+          tools: workspaceResource ? personalToolDefinitions : consumerToolDefinitions,
           ttlMs: 0,
           cacheScope: 'private',
         })
@@ -214,15 +197,11 @@ export function createConsumerResource(
   ) => {
     const path = new URL(request.url).pathname
 
-    if (profile.kind === 'public-bot' && path !== '/mcp') {
-      return undefined
-    }
-
-    const metadata = !!oauth && path.startsWith('/.well-known/oauth-protected-resource/')
+    const metadata = path.startsWith('/.well-known/oauth-protected-resource/')
     const resourcePath = metadata
       ? path.slice('/.well-known/oauth-protected-resource'.length)
       : path
-    const issuerMetadata = !!oauth && isConsumerIssuerMetadata(path)
+    const issuerMetadata = isConsumerIssuerMetadata(path)
     const matched = workspaceResource
       ? resourcePath === '/mcp'
       : /^\/mcp\/[a-f0-9-]{36}$/.test(resourcePath)
@@ -235,13 +214,11 @@ export function createConsumerResource(
       return Response.json({ error: 'not_found' }, { status: 404 })
     }
 
-    if (profile.kind !== 'public-bot') {
-      profile.assertCanonicalHost(
-        request.headers,
-        rawHeaders,
-        issuerMetadata ? config.origin : resourceOrigin,
-      )
-    }
+    profile.assertCanonicalHost(
+      request.headers,
+      rawHeaders,
+      issuerMetadata ? config.origin : resourceOrigin,
+    )
 
     if (!enabled) {
       return Response.json(
@@ -294,7 +271,7 @@ export function createConsumerResource(
       )
     }
 
-    const resource = oauth ? oauth.resolveResourcePath(resourcePath) : `${resourceOrigin}/mcp`
+    const resource = profile.resolveResourcePath(resourcePath)
 
     if (!resource) {
       return Response.json({ error: 'not_found' }, { status: 404 })
@@ -314,7 +291,7 @@ export function createConsumerResource(
 
     const origin = request.headers.get('origin')
 
-    if (request.method === 'OPTIONS' && oauth) {
+    if (request.method === 'OPTIONS') {
       if (!origin || !(await allowsBrowserOrigin(origin))) {
         return Response.json({ error: 'access_denied' }, { status: 403 })
       }
@@ -338,29 +315,8 @@ export function createConsumerResource(
     const bearerOptions = {
       verifier: {
         async verifyAccessToken(token: string) {
-          if (!oauth || token.startsWith(botTokenPrefix)) {
-            const saved =
-              authorizationHeader.match(/^Bearer (\S+)$/i)?.[1] === token
-                ? await bots?.verifyToken(token)
-                : undefined
-
-            if (!saved || (profile.kind === 'public-bot' && saved.botId !== profile.botId)) {
-              throw new OAuthError(OAuthErrorCode.InvalidToken, 'Supply an active Bot token.')
-            }
-
-            return {
-              token,
-              clientId: saved.botId,
-              scopes: ['mcp'],
-              // The SDK requires a numeric expiry. The database represents Never as null.
-              expiresAt: saved.expiresAt === null ? Infinity : saved.expiresAt / 1000,
-              resource: new URL(resource),
-              extra: { kind: 'bot', authorizationId: saved.id },
-            }
-          }
-
-          const value = await oauth.provider.AccessToken.find(token)
-          const authorization = value?.grantId && (await oauth.service.binding(value.grantId))
+          const value = await profile.provider.AccessToken.find(token)
+          const authorization = value?.grantId && (await profile.service.binding(value.grantId))
 
           if (
             !value ||
@@ -390,11 +346,7 @@ export function createConsumerResource(
       },
       requiredScopes: ['mcp'],
       expectedResource: new URL(resource),
-      ...(oauth
-        ? {
-            resourceMetadataUrl: `${resourceOrigin}/.well-known/oauth-protected-resource${resourcePath}`,
-          }
-        : {}),
+      resourceMetadataUrl: `${resourceOrigin}/.well-known/oauth-protected-resource${resourcePath}`,
     }
     const [authorization] = authorizationHeader.split(',')
     const [verificationError, verified] = await tryCatch(() => {
@@ -429,14 +381,8 @@ export function createConsumerResource(
       return authInfo
     }
 
-    if (origin !== null) {
-      const allowed =
-        authInfo.extra?.kind === 'bot'
-          ? origin === config.origin
-          : await allowsBrowserOrigin(origin, authInfo.clientId)
-      if (!allowed) {
-        return Response.json({ error: 'access_denied' }, { status: 403 })
-      }
+    if (origin !== null && !(await allowsBrowserOrigin(origin, authInfo.clientId))) {
+      return Response.json({ error: 'access_denied' }, { status: 403 })
     }
 
     let parsedBody: unknown

@@ -3,10 +3,9 @@ import { OperationError } from '@patchbay/utils'
 import { asc, eq } from 'drizzle-orm'
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
 import { canonical, digest } from './catalog-validation.js'
+import { bot, botConnectionGrant } from './legacy-sqlite-bots.js'
 import { restoreReport } from './restore-repairs.js'
 import {
-  bot,
-  botConnectionGrant,
   collaborativeMember,
   collaborativeOrganization,
   collaborativeUser,
@@ -77,7 +76,7 @@ export function workspacePoliciesFromRows(rows: WorkspacePolicyRows) {
   return [...policies.values()]
 }
 
-export function archivedWorkspacePolicies(db: BetterSQLite3Database) {
+export function archivedWorkspacePolicies(db: BetterSQLite3Database, hasLegacyBots = false) {
   const workspaces = db
     .select({ id: workspace.id, name: collaborativeOrganization.name })
     .from(workspace)
@@ -100,11 +99,7 @@ export function archivedWorkspacePolicies(db: BetterSQLite3Database) {
     .innerJoin(collaborativeUser, eq(collaborativeUser.id, collaborativeMember.userId))
     .orderBy(asc(collaborativeMember.id))
     .all()
-  const bots = db
-    .select({ workspaceId: bot.workspaceId, id: bot.id, name: bot.name })
-    .from(bot)
-    .orderBy(asc(bot.id))
-    .all()
+  const bots = hasLegacyBots ? db.select().from(bot).orderBy(asc(bot.id)).all() : []
   const connections = db
     .select({ id: connection.id, name: connection.name, workspaceId: connection.workspaceId })
     .from(connection)
@@ -125,33 +120,43 @@ export function archivedWorkspacePolicies(db: BetterSQLite3Database) {
     .from(connectionTool)
     .orderBy(asc(connectionTool.id))
     .all()
-  const grants: WorkspacePolicyRows['grants'] = []
-  for (const [subjectKind, table, subjectId] of [
-    ['member', memberConnectionGrant, memberConnectionGrant.memberId],
-    ['bot', botConnectionGrant, botConnectionGrant.botId],
-  ] as const) {
-    const rows = db
-      .select({
-        workspaceId: connection.workspaceId,
-        connectionId: table.connectionId,
-        subjectId,
-        mode: table.mode,
-        selections: table.selections,
-      })
-      .from(table)
-      .innerJoin(connection, eq(connection.id, table.connectionId))
-      .orderBy(asc(table.connectionId), asc(subjectId))
-      .all()
-    for (const row of rows) {
-      grants.push({ ...row, subjectKind })
-    }
-  }
+  const memberGrants = db
+    .select({
+      workspaceId: connection.workspaceId,
+      connectionId: memberConnectionGrant.connectionId,
+      subjectId: memberConnectionGrant.memberId,
+      mode: memberConnectionGrant.mode,
+      selections: memberConnectionGrant.selections,
+    })
+    .from(memberConnectionGrant)
+    .innerJoin(connection, eq(connection.id, memberConnectionGrant.connectionId))
+    .orderBy(asc(memberConnectionGrant.connectionId), asc(memberConnectionGrant.memberId))
+    .all()
+  const botGrants = hasLegacyBots
+    ? db
+        .select({
+          workspaceId: connection.workspaceId,
+          connectionId: botConnectionGrant.connectionId,
+          subjectId: botConnectionGrant.botId,
+          mode: botConnectionGrant.mode,
+          selections: botConnectionGrant.selections,
+        })
+        .from(botConnectionGrant)
+        .innerJoin(connection, eq(connection.id, botConnectionGrant.connectionId))
+        .orderBy(asc(botConnectionGrant.connectionId), asc(botConnectionGrant.botId))
+        .all()
+    : []
+  const grants = [
+    ...memberGrants.map((row) => ({ ...row, subjectKind: 'member' as const })),
+    ...botGrants.map((row) => ({ ...row, subjectKind: 'bot' as const })),
+  ]
 
   return workspacePoliciesFromRows({ workspaces, members, bots, connections, tools, grants })
 }
 
 export function inspectRestoredWorkspacePolicy(
   db: BetterSQLite3Database,
+  hasLegacyBots: boolean,
   id: string,
   acknowledgment?: string,
 ) {
@@ -159,7 +164,7 @@ export function inspectRestoredWorkspacePolicy(
   if (acknowledgment !== undefined) {
     assertMatchingWorkspacePolicy(
       inspected.policy,
-      archivedWorkspacePolicies(db).find((saved) => saved.id === id),
+      archivedWorkspacePolicies(db, hasLegacyBots).find((saved) => saved.id === id),
     )
   }
 

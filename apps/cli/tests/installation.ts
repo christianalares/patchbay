@@ -223,7 +223,7 @@ export async function createInstallation(defaultEnvironment: Record<string, stri
     port,
     url,
     launch,
-    setupOwner(identifier: string, password: string) {
+    setupOwner(identifier: string, password: string, launcher?: string) {
       return launch(
         [
           'owner',
@@ -237,6 +237,8 @@ export async function createInstallation(defaultEnvironment: Record<string, stri
         ],
         false,
         password,
+        {},
+        launcher,
       ).result()
     },
     async bootstrapOwner(name: string) {
@@ -330,10 +332,13 @@ globalThis.Date = class extends NativeDate {
         await calibration.stop()
       }
     },
-    serve(extra: string[] = [], limitFileWrites: boolean | number = false) {
+    serve(extra: string[] = [], limitFileWrites: boolean | number = false, launcher?: string) {
       return launch(
         ['serve', '--data-dir', dataDir, '--port', String(port), ...extra],
         limitFileWrites,
+        undefined,
+        {},
+        launcher,
       )
     },
     async status() {

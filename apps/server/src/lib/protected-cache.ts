@@ -22,7 +22,6 @@ export function clearDeniedWorkspaceQueries(
     queryKey: connectionQueryKey({ personalId, workspaceId }),
   })
   queryClient.removeQueries(queryOptions.activity.recent({ personalId, workspaceId }))
-  queryClient.removeQueries(queryOptions.bots.list({ personalId, workspaceId }))
   queryClient.removeQueries(queryOptions.workspaces.inspect(personalId, workspaceId))
   queryClient.removeQueries(queryOptions.workspaces.members(personalId, workspaceId))
   queryClient.removeQueries(

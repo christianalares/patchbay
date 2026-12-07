@@ -2,11 +2,7 @@ import { isIP } from 'node:net'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
-import {
-  accessGroupIdSchema,
-  botIdSchema,
-  upstreamOAuthProtocolValueSchema,
-} from '@patchbay/contracts'
+import { accessGroupIdSchema, upstreamOAuthProtocolValueSchema } from '@patchbay/contracts'
 import { OperationError, tryCatch } from '@patchbay/utils'
 import { readStorageConfiguration } from './storage-configuration.js'
 
@@ -32,10 +28,7 @@ export function allowsCollaborativeOrigin(origin: URL) {
   )
 }
 
-type PublicIngress = { origin: string; port: number } & (
-  | { kind: 'access-group'; accessGroupId: string }
-  | { kind: 'bot'; botId: string }
-)
+type PublicIngress = { origin: string; port: number; accessGroupId: string }
 
 function sharesHost(first: URL, second: URL) {
   return (
@@ -85,7 +78,6 @@ export async function readServerConfiguration(
   const [error, parsed] = await tryCatch(() => {
     return parseArgs({
       args,
-      tokens: true,
       options: {
         'data-dir': { type: 'string' },
         'slackcli-file': { type: 'string' },
@@ -110,6 +102,13 @@ export async function readServerConfiguration(
     throw new OperationError(
       'CONFIG_INVALID',
       'Invalid serve options. Run patchbay serve --help for supported options.',
+    )
+  }
+
+  if (parsed.values['public-bot'] !== undefined) {
+    throw new OperationError(
+      'CONFIG_INVALID',
+      'The Bot-only listener has been retired. Remove --public-bot, --public-origin and --public-port from its serve or service configuration, remove its proxy mapping, and use the collaborative OAuth endpoint for Clients.',
     )
   }
 
@@ -251,22 +250,14 @@ export async function readServerConfiguration(
 
   let publicIngress: PublicIngress | undefined
   const groupId = parsed.values['public-access-group']
-  const botId = parsed.values['public-bot']
-  const publicOptions = [
-    parsed.values['public-origin'],
-    parsed.values['public-port'],
-    groupId,
-    botId,
-  ]
+  const publicOptions = [parsed.values['public-origin'], parsed.values['public-port'], groupId]
   if (publicOptions.some((value) => value !== undefined)) {
     const rawOrigin = parsed.values['public-origin'] ?? ''
     const group = accessGroupIdSchema.safeParse({ id: groupId })
-    const bot = botIdSchema.safeParse({ botId })
     const publicPort = portNumber(parsed.values['public-port'])
 
     if (
-      (groupId === undefined) === (botId === undefined) ||
-      (!group.success && !bot.success) ||
+      !group.success ||
       !URL.canParse(rawOrigin) ||
       publicPort === undefined ||
       publicPort === port ||
@@ -274,7 +265,7 @@ export async function readServerConfiguration(
     ) {
       throw new OperationError(
         'CONFIG_INVALID',
-        'Public ingress requires --public-origin, a distinct valid --public-port, and exactly one valid --public-access-group or --public-bot.',
+        'Public ingress requires --public-origin, a distinct valid --public-port, and a valid --public-access-group.',
       )
     }
 
@@ -292,38 +283,10 @@ export async function readServerConfiguration(
       )
     }
 
-    const address = { origin: publicOrigin.origin, port: publicPort }
-    if (bot.success) {
-      const hostAsSeenByPrivateListener = new URL(`${parsedOrigin.protocol}//${publicOrigin.host}`)
-        .host
-
-      if (
-        rawOrigin !== publicOrigin.origin ||
-        publicOrigin.port === '0' ||
-        !validHost(publicOrigin.hostname.replace(/^\[|\]$/g, '')) ||
-        hostAsSeenByPrivateListener === parsedOrigin.host
-      ) {
-        throw new OperationError(
-          'CONFIG_INVALID',
-          'The public Bot origin must be a canonical HTTPS origin with a Host distinct from the private origin.',
-        )
-      }
-
-      const flags = parsed.tokens.filter(
-        (token) => token.kind === 'option' && token.name.startsWith('public-'),
-      )
-
-      if (flags.length !== 3) {
-        throw new OperationError('CONFIG_INVALID', 'Supply each public Bot ingress option once.')
-      }
-
-      publicIngress = { ...address, kind: 'bot', botId: bot.data.botId }
-    } else if (group.success) {
-      publicIngress = {
-        ...address,
-        kind: 'access-group',
-        accessGroupId: group.data.id,
-      }
+    publicIngress = {
+      origin: publicOrigin.origin,
+      port: publicPort,
+      accessGroupId: group.data.id,
     }
   }
 

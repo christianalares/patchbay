@@ -288,6 +288,27 @@
       "when": 1796307927593,
       "tag": "0040_revealable-bot-tokens",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "6",
+      "when": 1796652526226,
+      "tag": "0041_client-connection-grants",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "6",
+      "when": 1796652526230,
+      "tag": "0042_client-grant-cutover",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "6",
+      "when": 1796661478648,
+      "tag": "0043_retire-bots",
+      "breakpoints": true
     }
   ]
 }

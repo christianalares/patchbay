@@ -2,8 +2,6 @@ import type { dataTagSymbol } from '@tanstack/react-query'
 import * as accessGroups from './access-groups'
 import * as activity from './activity'
 import * as backup from './backup'
-import * as botConnectionGrants from './bot-connection-grants'
-import * as bots from './bots'
 import * as catalog from './catalog'
 import * as connections from './connections'
 import * as consumer from './consumer'
@@ -21,8 +19,6 @@ import * as workspaces from './workspaces'
 export const queryOptions = {
   slackLogin,
   backup,
-  bots,
-  botConnectionGrants,
   catalog,
   upstreamOAuth,
   activity,
@@ -39,13 +35,6 @@ export const queryOptions = {
   owner: { current },
 }
 export type QueryInput = {
-  botConnectionGrants: {
-    matrix: Parameters<typeof botConnectionGrants.matrix>
-  }
-  bots: {
-    list: Parameters<typeof bots.list>
-    inspect: Parameters<typeof bots.inspect>
-  }
   memberConnectionGrants: {
     matrix: Parameters<typeof memberConnectionGrants.matrix>
   }
@@ -70,6 +59,7 @@ export type QueryInput = {
   consumer: {
     registrations: Parameters<typeof consumer.registrations>
     personalAuthorizations: Parameters<typeof consumer.personalAuthorizations>
+    clientGrantEditor: Parameters<typeof consumer.clientGrantEditor>
   }
   accessGroups: {
     list: Parameters<typeof accessGroups.list>
@@ -96,13 +86,6 @@ export type QueryInput = {
   owner: { current: Parameters<typeof current> }
 }
 export type QueryOutput = {
-  botConnectionGrants: {
-    matrix: ReturnType<typeof botConnectionGrants.matrix>['queryKey'][typeof dataTagSymbol]
-  }
-  bots: {
-    list: ReturnType<typeof bots.list>['queryKey'][typeof dataTagSymbol]
-    inspect: ReturnType<typeof bots.inspect>['queryKey'][typeof dataTagSymbol]
-  }
   memberConnectionGrants: {
     matrix: ReturnType<typeof memberConnectionGrants.matrix>['queryKey'][typeof dataTagSymbol]
   }
@@ -137,6 +120,9 @@ export type QueryOutput = {
     registrations: ReturnType<typeof consumer.registrations>['queryKey'][typeof dataTagSymbol]
     personalAuthorizations: ReturnType<
       typeof consumer.personalAuthorizations
+    >['queryKey'][typeof dataTagSymbol]
+    clientGrantEditor: ReturnType<
+      typeof consumer.clientGrantEditor
     >['queryKey'][typeof dataTagSymbol]
   }
   accessGroups: {

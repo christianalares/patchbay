@@ -9,7 +9,6 @@ import { promisify } from 'node:util'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import { tryCatch } from '@patchbay/utils'
 import { z } from 'zod'
-import { botInstallation, createBot, issueBotToken } from './bot-installation.js'
 import { controlledClient } from './consumer-client.js'
 import { consumerInstallation } from './consumer-installation.js'
 import { httpRequest } from './http.js'
@@ -1046,82 +1045,34 @@ test('native service preserves its restricted public ingress through stop and re
   }
 })
 
-test('native service preserves the collaborative Bot selector and loopback listener', async ({
+test('service install rejects retired Bot listener settings before publishing a job', async ({
   installation,
-  page,
 }) => {
-  test.skip(process.platform !== 'darwin', 'actual macOS LaunchAgent')
-  test.setTimeout(90_000)
-  const { readFile, writeFile } = await import('node:fs/promises')
-  const copied = await copyServiceRelease(installation.directory)
-  // Supply fixture credentials only to this isolated job. The setup browser
-  // already used the controlled provider before the native service starts.
-  const host = await readFile(copied.host, 'utf8')
-  await writeFile(
-    copied.host,
-    `process.env.GITHUB_CLIENT_ID = "fixture-id";
-process.env.GITHUB_CLIENT_SECRET = "fixture-secret";
-${host}`,
-  )
-  const app = await botInstallation(installation)
   const endpoint = await createInstallation()
-  const serviceDir = join(installation.directory, 'bot-ingress-service')
-  const flags = ['--service-dir', serviceDir]
-  const publicHost = 'pilot-native.example'
+  const serviceDir = join(installation.directory, 'retired-listener-service')
   try {
-    await app.claim(page)
-    await createBot(page, 'Native Bot')
-    const botId = new URL(page.url()).pathname.split('/').at(-1) ?? ''
-    const token = await issueBotToken(page, 'Native connector', 'Never')
-    await app.stop()
-    const installed = await cli(
-      [
-        'install',
-        ...flags,
-        '--data-dir',
-        installation.dataDir,
-        '--port',
-        String(installation.port),
-        '--origin',
-        installation.url,
-        '--dev-consumer-oauth',
-        '--public-origin',
-        `https://${publicHost}`,
-        '--public-port',
-        String(endpoint.port),
-        '--public-bot',
-        botId,
-      ],
-      copied.cli,
-    )
-    expect(installed.code, installed.stderr).toBe(0)
-    const list = () => {
-      return httpRequest(`${endpoint.url}/mcp`, {
-        method: 'POST',
-        headers: {
-          Host: publicHost,
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-          Accept: 'application/json, text/event-stream',
-        },
-        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
-      })
-    }
-    const original = await list()
-    expect(original.status).toBe(200)
-    const tools = await original.text()
-    expect(tools).toContain('patchbay.search')
-    await successful(['stop', ...flags])
-    await expect(list()).rejects.toThrow()
-    await successful(['start', ...flags])
-    const started = await list()
-    expect(started.status).toBe(200)
-    await successful(['restart', ...flags])
-    const restarted = await list()
-    expect(restarted.status).toBe(200)
+    const result = await cli([
+      'install',
+      '--service-dir',
+      serviceDir,
+      '--data-dir',
+      installation.dataDir,
+      '--port',
+      String(installation.port),
+      '--public-origin',
+      'https://retired.example',
+      '--public-port',
+      String(endpoint.port),
+      '--public-bot=11111111-1111-4111-8111-111111111111',
+    ])
+    expect(result.code).toBe(1)
+    expect(result.stderr).toContain('Remove --public-bot, --public-origin and --public-port')
+    expect(result.stderr).toContain('proxy mapping')
+    expect(result.stderr).toContain('collaborative OAuth endpoint')
+    expect(existsSync(serviceDir)).toBe(false)
+    await expect(fetch(`${installation.url}/health/ready`)).rejects.toThrow()
+    await expect(fetch(`${endpoint.url}/mcp`)).rejects.toThrow()
   } finally {
-    await cleanup(serviceDir)
     await endpoint.dispose()
-    await app.close()
   }
 })

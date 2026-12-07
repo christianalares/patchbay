@@ -1,6 +1,4 @@
 import {
-  botCreateSchema,
-  botTokenSuffixSchema,
   bundledOAuthBindingSchema,
   catalogDigestSchema,
   connectionSettingsSchema,
@@ -13,6 +11,8 @@ import {
 import { getTableColumns, getTableName } from 'drizzle-orm'
 import type { PgTable } from 'drizzle-orm/pg-core'
 import { z } from 'zod'
+import { restoredClientConnectionGrantsSchema } from './client-connection-grants.js'
+import { bot, botConnectionGrant, botToken } from './legacy-postgres-bots.js'
 import * as schema from './postgres-schema.js'
 import { collaborativeResetTables } from './restore-collaborative.js'
 import { restoreFailure } from './restore-format.js'
@@ -21,6 +21,7 @@ import {
   restoredConsumerRecordSchema,
   restoredCredentialProvenanceSchema,
 } from './restore-records.js'
+import { legacyBotName, legacyBotTokenSuffix } from './retired-bot-recovery.js'
 
 const id = z.string().min(1).max(128)
 const text = z.string().max(4096)
@@ -38,23 +39,19 @@ const accountId = z
   .refine((value) => Number.isSafeInteger(Number(value)))
 const reset = collaborativeResetTables
 
-function records<S extends z.ZodType>(
-  table: PgTable,
-  recordSchema: S,
-  addedNullableColumn?: string,
-) {
+function records<S extends z.ZodType>(table: PgTable, recordSchema: S) {
   const columns = new Set(Object.values(getTableColumns(table)).map((column) => column.name))
   const values = z.record(z.string(), z.unknown())
 
   return {
     name: getTableName(table),
-    parse(value: unknown, legacyShape = false) {
+    parse(value: unknown, absentNullableColumns: string[] = []) {
       const raw = values.parse(value)
-      if (addedNullableColumn && legacyShape) {
-        if (Object.hasOwn(raw, addedNullableColumn)) {
+      for (const column of absentNullableColumns) {
+        if (Object.hasOwn(raw, column)) {
           throw restoreFailure()
         }
-        raw[addedNullableColumn] = null
+        raw[column] = null
       }
       const names = Object.keys(raw)
       if (names.length !== columns.size || names.some((name) => !columns.has(name))) {
@@ -110,7 +107,6 @@ export const retiredPostgresRecords = {
       initialGrants: workspaceInvitationGrantsSchema,
       usedAt: timestamp.nullable(),
     }),
-    'used_at',
   ),
   workspace_invitation_consent: records(
     schema.workspaceInvitationConsent,
@@ -266,15 +262,15 @@ export const postgresSnapshotRecords = {
     }),
   ),
   bot: records(
-    schema.bot,
+    bot,
     z.strictObject({
       id: z.uuid(),
       workspaceId: z.uuid(),
-      name: botCreateSchema.shape.name,
+      name: legacyBotName,
     }),
   ),
   bot_connection_grant: records(
-    schema.botConnectionGrant,
+    botConnectionGrant,
     z.strictObject({
       botId: z.uuid(),
       connectionId: z.uuid(),
@@ -284,19 +280,18 @@ export const postgresSnapshotRecords = {
     }),
   ),
   bot_token: records(
-    schema.botToken,
+    botToken,
     z.strictObject({
       id: z.uuid(),
       botId: z.uuid(),
       digest: epoch,
-      suffix: botTokenSuffixSchema.nullable(),
+      suffix: legacyBotTokenSuffix.nullable(),
       authorityEpoch: epoch,
-      name: botCreateSchema.shape.name,
+      name: legacyBotName,
       createdAt: time,
       expiresAt: time.nullable(),
       revokedAt: time.nullable(),
     }),
-    'suffix',
   ),
   user_client_authorization: records(
     schema.userClientAuthorization,
@@ -311,9 +306,9 @@ export const postgresSnapshotRecords = {
       expiresAt: time,
       revokedAt: time.nullable(),
       dismissedAt: time.nullable(),
+      connectionGrants: restoredClientConnectionGrantsSchema.nullable(),
       autoIncludeSharedWorkspaces: z.boolean(),
     }),
-    'dismissed_at',
   ),
   user_client_workspace_access: records(
     schema.userClientWorkspaceAccess,

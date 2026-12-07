@@ -1,5 +1,8 @@
 import {
+  clientGrantSavePath,
+  type clientGrantSaveSchema,
   type clientWorkspaceAccessSchema,
+  failureSchema,
   type oauthClientIdSchema,
   oauthClientReceiptSchema,
   type oauthClientRegistrationSchema,
@@ -10,7 +13,7 @@ import {
 import { tryCatch } from '@patchbay/utils'
 import { mutationOptions } from '@tanstack/react-query'
 import { unwrapOwnerResult } from '../lib/owner-client'
-import { unwrapRequestResult } from '../lib/request-result'
+import { RequestResultError, unwrapRequestResult } from '../lib/request-result'
 import { queryOptions } from '../queries'
 import { serverFns } from '../server-fns'
 export function register() {
@@ -116,6 +119,42 @@ export function setClientWorkspaceAccess() {
       return context.client.invalidateQueries(
         queryOptions.consumer.personalAuthorizations(personalId),
       )
+    },
+  })
+}
+
+export function saveClientGrant() {
+  return mutationOptions({
+    mutationFn: async (input: typeof clientGrantSaveSchema._input) => {
+      const response = await fetch(clientGrantSavePath, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', 'X-Patchbay-Request': '1' },
+        body: JSON.stringify(input),
+      })
+
+      if (response.ok) {
+        return
+      }
+
+      const [error, body] = await tryCatch((): Promise<unknown> => response.json())
+      const failure = failureSchema.safeParse(body)
+
+      if (error || !failure.success) {
+        throw new Error('Client grant could not be saved.')
+      }
+
+      throw new RequestResultError(failure.data.error.code, failure.data.error.message)
+    },
+    onSuccess: async (_data, { personalId, authorizationId, connectionId }, _result, context) => {
+      await Promise.all([
+        context.client.invalidateQueries(queryOptions.consumer.personalAuthorizations(personalId)),
+        context.client.invalidateQueries(
+          queryOptions.consumer.clientGrantEditor({ personalId, authorizationId }),
+        ),
+        context.client.invalidateQueries(
+          queryOptions.consumer.clientGrantEditor({ personalId, connectionId }),
+        ),
+      ])
     },
   })
 }

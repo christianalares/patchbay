@@ -32,7 +32,6 @@ import { discoverRemoteTools } from './remote-mcp.js'
 import { restoreConnectionGate } from './restore-repairs.js'
 import {
   accessGroupGrant,
-  botConnectionGrant,
   connection,
   connectionCatalog,
   connectionTool,
@@ -129,18 +128,11 @@ export function createConnectionScopeManagement<T>(
     }
 
     const grants = saved.workspaceId
-      ? [
-          ...db
-            .select({ mode: memberConnectionGrant.mode })
-            .from(memberConnectionGrant)
-            .where(eq(memberConnectionGrant.connectionId, saved.id))
-            .all(),
-          ...db
-            .select({ mode: botConnectionGrant.mode })
-            .from(botConnectionGrant)
-            .where(eq(botConnectionGrant.connectionId, saved.id))
-            .all(),
-        ]
+      ? db
+          .select({ mode: memberConnectionGrant.mode })
+          .from(memberConnectionGrant)
+          .where(eq(memberConnectionGrant.connectionId, saved.id))
+          .all()
       : db
           .select({ mode: accessGroupGrant.mode })
           .from(accessGroupGrant)

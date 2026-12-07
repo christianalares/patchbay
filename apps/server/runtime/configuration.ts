@@ -44,7 +44,7 @@ export function readCollaborativeConfiguration(
   env: NodeJS.ProcessEnv,
   allowMissingGitHub = false,
 ) {
-  if (config.publicIngress?.kind === 'access-group') {
+  if (config.publicIngress) {
     throw new OperationError(
       'CONFIG_INVALID',
       'The restricted Access Group ingress requires an Owner installation.',

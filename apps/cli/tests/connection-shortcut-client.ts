@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { shortcutBootstrapQuery, type toolSearchSchema } from '@patchbay/contracts'
 import { tryCatch } from '@patchbay/utils'
 import { z } from 'zod'
 import {
@@ -163,7 +164,7 @@ export function shortcutClient(
     return success.data.result
   }
 
-  async function search(args: { query: string; connectionId?: string }) {
+  async function search(args: z.input<typeof toolSearchSchema>) {
     const result = await request('patchbay.search', args)
 
     return discovery.parse(result.structuredContent).items
@@ -184,21 +185,29 @@ export function shortcutClient(
     })
   }
 
-  let cachedQuery: string | undefined
+  let shortcutSearch: { kind: 'built-in-tools' } | { query: string } | undefined
   async function bootstrap(prompt: string) {
-    if (!cachedQuery) {
+    if (!shortcutSearch) {
       const result = await request('tools/list')
       const { tools } = listedTools.parse(result)
       const searchTool = tools.find((tool) => tool.name === 'patchbay.search')
-      cachedQuery = searchTool?.description.match(/exact query "([^"]+)"/)?.[1]
+      if (searchTool?.description.includes('"kind":"built-in-tools"')) {
+        shortcutSearch = { kind: 'built-in-tools' }
+      } else {
+        const query = searchTool?.description.match(/exact query "([^"]+)"/)?.[1]
+        if (query) {
+          shortcutSearch = { query }
+        }
+      }
     }
-    const query = cachedQuery
+    const query =
+      shortcutSearch && ('query' in shortcutSearch ? shortcutSearch.query : shortcutBootstrapQuery)
 
-    if (!query || prompt !== `sync ${query}`) {
+    if (!shortcutSearch || prompt !== `sync ${query}`) {
       throw new Error('The prompt did not identify an advertised sync entry')
     }
 
-    const operations = await search({ query })
+    const operations = await search(shortcutSearch)
     const listTarget = operations.find((tool) => tool.toolName === 'skills.list')
     const getTarget = operations.find((tool) => tool.toolName === 'skills.get')
 

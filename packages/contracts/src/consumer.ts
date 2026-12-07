@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { accessModeSchema } from './connection-grants.js'
+import { accessModeSchema, memberConnectionGrantTargetSchema } from './connection-grants.js'
 
 const interactionDetails = z.object({
   uid: z.string(),
@@ -18,11 +18,33 @@ const personalInteraction = interactionDetails.extend({
   githubLogin: z.string().nullable(),
   signInError: z.boolean(),
 })
+// Cover two full Remote MCP inventories while bounding the stored grant snapshot.
+export const clientGrantToolLimit = 4096
+export const clientConsentToolChoicesSchema = z
+  .record(z.uuid(), z.int().positive())
+  .refine(
+    (choices) => Object.keys(choices).length <= clientGrantToolLimit,
+    'Select up to 4,096 tools.',
+  )
+export const clientConsentSubmissionSchema = z.strictObject({
+  toolChoices: clientConsentToolChoicesSchema,
+})
+export const clientConsentConnectionsSchema = z.array(
+  z.object({
+    id: z.uuid(),
+    name: z.string(),
+    workspaceName: z.string().nullable(),
+    tools: z.array(z.object({ id: z.uuid(), name: z.string(), revision: z.int().positive() })),
+  }),
+)
 export const consumerInteractionSchema = z.discriminatedUnion('stage', [
   groupInteraction.extend({ stage: z.literal('enroll') }),
   groupInteraction.extend({ stage: z.literal('consent') }),
   personalInteraction.extend({ stage: z.literal('sign-in') }),
-  personalInteraction.extend({ stage: z.literal('personal-consent') }),
+  personalInteraction.extend({
+    stage: z.literal('personal-consent'),
+    connections: clientConsentConnectionsSchema,
+  }),
   personalInteraction.extend({ stage: z.literal('restart') }),
 ])
 export const consumerInteractionIdSchema = z.string().regex(/^[A-Za-z0-9_-]{16,128}$/)
@@ -149,6 +171,29 @@ export const personalClientRevokeSchema = z.strictObject({
 export const personalClientTargetSchema = personalClientRevokeSchema.extend({
   personalId: z.uuid(),
 })
+export const clientGrantEditorSchema = z.union([
+  personalClientTargetSchema,
+  z.strictObject({ personalId: z.uuid(), connectionId: z.uuid() }),
+])
+export const clientGrantSaveSchema = personalClientTargetSchema.extend({
+  connectionId: z.uuid(),
+  revision: z.string().regex(/^[a-f0-9]{64}$/),
+  memberId: memberConnectionGrantTargetSchema.shape.memberId.optional(),
+  changes: z
+    .record(
+      z.uuid(),
+      z.discriminatedUnion('selected', [
+        z.strictObject({ selected: z.literal(true), revision: z.int().positive() }),
+        z.strictObject({ selected: z.literal(false), revision: z.int().positive().optional() }),
+      ]),
+    )
+    .refine((changes) => Object.keys(changes).length > 0, 'Change at least one tool to save.')
+    .refine(
+      (changes) => Object.keys(changes).length <= 2 * clientGrantToolLimit,
+      'Change up to 8,192 selections at a time.',
+    ),
+})
+export const clientGrantSavePath = '/api/clients/grants'
 export const personalClientRenameSchema = personalClientTargetSchema.extend({
   label: z.string().trim().min(1, 'Enter a client name.').max(120),
 })

@@ -30,7 +30,6 @@ declare module '@tanstack/react-router' {
         providerIntegrations: boolean
         workspaceCapabilities: {
           administration: boolean
-          bots: boolean
           toolClassification: boolean
         }
         workspaceServices?: {
@@ -38,8 +37,6 @@ declare module '@tanstack/react-router' {
           recentActivity: PostgresInstallation['tools']['recentActivity']
           connections: PostgresInstallation['connections']
           memberConnectionGrants: PostgresInstallation['memberConnectionGrants']
-          bots: PostgresInstallation['bots']
-          botConnectionGrants: PostgresInstallation['botConnectionGrants']
           userClients: PostgresInstallation['userClients']
         }
         requireSqlite: () => {
@@ -53,12 +50,7 @@ declare module '@tanstack/react-router' {
         peer: string
         origin: string
         consumerOrigin: string
-        publicConsumer:
-          | Extract<
-              Awaited<ReturnType<typeof readConfiguration>>['publicIngress'],
-              { kind: 'access-group' }
-            >
-          | undefined
+        publicConsumer: Awaited<ReturnType<typeof readConfiguration>>['publicIngress']
         upstreamOAuthDevelopment: boolean
       }
     }

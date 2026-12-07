@@ -15,7 +15,7 @@ import type { WorkspaceConnectionAuthority } from './connection-authority.js'
 import { requireWorkspaceConnection } from './connection-authority.js'
 import type { createOwnerService, OwnerAuthority } from './owner.js'
 import { serializeRestoreReport } from './restore-format.js'
-import { accessGroup, connection, restoreState, workspace } from './schema.js'
+import { accessGroup, connection, restoreState } from './schema.js'
 
 export function restoreReport(db: BetterSQLite3Database) {
   const saved = db.select().from(restoreState).get()
@@ -37,16 +37,17 @@ export function restoreReviewRequired() {
 export function restoreGroupReady(db: BetterSQLite3Database, id: string) {
   return restoreReport(db)?.groups.find((group) => group.id === id)?.state !== 'review-required'
 }
+export function restrictedRestoredWorkspaceIds() {
+  return sql`
+    SELECT json_extract(policy.value, '$.id') AS id
+    FROM ${restoreState}, json_each(${restoreState.value}, '$.collaborative.workspaces') AS policy
+    WHERE json_extract(policy.value, '$.state') = 'review-required'
+  `
+}
 export function restrictedRestoredWorkspaces(db: BetterSQLite3Database) {
-  return new Set(
-    db
-      .all<{ id: string }>(sql`
-      SELECT json_extract(policy.value, '$.id') AS id
-      FROM ${restoreState}, json_each(${restoreState.value}, '$.collaborative.workspaces') AS policy
-      WHERE json_extract(policy.value, '$.state') = 'review-required'
-    `)
-      .map(({ id }) => id),
-  )
+  const rows = db.all<{ id: string }>(restrictedRestoredWorkspaceIds())
+
+  return new Set(rows.map(({ id }) => id))
 }
 export function restoreConnectionRepair(db: BetterSQLite3Database, id: string) {
   const repair = db.get<{ value: string }>(sql`
@@ -63,6 +64,14 @@ export function restoreConnectionReady(db: BetterSQLite3Database, id: string) {
   const repair = restoreConnectionRepair(db, id)
 
   return !repair || repair.state === 'repaired'
+}
+export function unrepairedConnectionIds() {
+  return sql`
+    SELECT json_extract(repair.value, '$.id')
+    FROM ${restoreState}, json_each(${restoreState.value}, '$.connections') AS repair
+    WHERE json_extract(repair.value, '$.id') IS NOT NULL
+      AND json_extract(repair.value, '$.state') IS NOT 'repaired'
+  `
 }
 export function restoreConnectionGate(
   db: BetterSQLite3Database,
@@ -127,7 +136,6 @@ export function workspaceConnectionReviewBinding(
   repair: RestoreReport['connections'][number],
   saved: Pick<typeof connection.$inferSelect, 'endpoint' | 'network' | 'revision'>,
   exportTime: string,
-  personal: boolean,
 ) {
   const evidence = repair.workspaceEvidence
   return {
@@ -144,7 +152,6 @@ export function workspaceConnectionReviewBinding(
       'Shared provider apps or accounts may couple grants. Review and repair each Connection independently.',
     revision: saved.revision,
     exportTime,
-    ...(personal ? { personalBotGrants: evidence?.personalBotGrants ?? null } : {}),
   }
 }
 
@@ -164,19 +171,13 @@ export function createRestoreRepairService(
       return null
     }
 
-    const personal =
-      db
-        .select({ owner: workspace.personalOwnerId })
-        .from(workspace)
-        .where(eq(workspace.id, authority.workspaceId))
-        .get()?.owner === authority.userId
     const evidence = repair.workspaceEvidence
 
     if (evidence && evidence.workspaceId !== authority.workspaceId) {
       throw restoreReviewRequired()
     }
 
-    const binding = workspaceConnectionReviewBinding(repair, saved, report.exportTime, personal)
+    const binding = workspaceConnectionReviewBinding(repair, saved, report.exportTime)
 
     return {
       ...binding,

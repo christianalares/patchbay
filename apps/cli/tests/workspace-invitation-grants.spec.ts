@@ -8,7 +8,7 @@ import {
   assertToolDenied,
   connectMcp,
   createGrantStudio,
-  delegate,
+  delegateRetained,
   findTool,
   personalClient,
   personalInstallation,
@@ -321,7 +321,7 @@ test('acceptance applies initial Connection Grants to an existing human client',
     const recipient = await recipientContext.newPage()
     await app.github.intercept(recipientContext)
     app.github.select(friend)
-    const tokens = await delegate(recipient, client, resource, true)
+    const tokens = await delegateRetained(recipient, client, resource, installation.dataDir, true)
     const mcp = await connectMcp(resource, tokens.access_token)
     try {
       const search = () => mcp.callTool({ name: 'patchbay.search', arguments: {} })

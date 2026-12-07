@@ -1,4 +1,6 @@
 import {
+  clientConsentToolChoicesSchema,
+  clientGrantEditorSchema,
   clientWorkspaceAccessSchema,
   personalClientRenameSchema,
   personalClientRevokeSchema,
@@ -7,11 +9,25 @@ import {
   workspaceIdSchema,
 } from '@patchbay/contracts'
 import { OperationError } from '@patchbay/utils'
-import { and, eq, isNotNull, isNull } from 'drizzle-orm'
+import { and, eq, inArray, isNotNull, isNull, notInArray, or, sql } from 'drizzle-orm'
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
 import type { BackupFence } from './backup-fence.js'
+import {
+  type ClientConnectionGrants,
+  clientGrantEditor,
+  consentConnections,
+  eligibleClientGrantTool,
+  parseClientGrantChange,
+  selectedClientConnectionGrants,
+  updateClientConnectionGrant,
+} from './client-connection-grants.js'
 import type { createCollaborativeAuthDatabase } from './collaborative-auth-database.js'
-import { userClientAuthorization, userClientWorkspaceAccess } from './collaborative-schema.js'
+import {
+  collaborativeOrganization,
+  userClientAuthorization,
+  userClientWorkspaceAccess,
+  workspace,
+} from './collaborative-schema.js'
 import {
   githubPersonalWorkspace,
   listSharedWorkspaces,
@@ -20,6 +36,10 @@ import {
 import type { createConsumerService } from './consumer.js'
 import { consumerRecords, pruneClientRegistrations } from './consumer-records.js'
 import { consumerSecrets } from './consumer-secrets.js'
+import { currentMemberGrants, memberGrantedConnections } from './member-connection-grants.js'
+import { restrictedRestoredWorkspaceIds, unrepairedConnectionIds } from './restore-repairs.js'
+import { connection, connectionTool } from './schema.js'
+import { sharedConnectionsWithCredentialAuthority } from './shared-connection-credentials.js'
 
 export type UserClientAuthority = {
   userId: string
@@ -29,14 +49,39 @@ export type UserClientAuthority = {
 type ClientConsent = Pick<
   typeof userClientAuthorization.$inferInsert,
   'id' | 'userId' | 'clientId' | 'resource' | 'label'
-> & { sessionId: string }
+> & { sessionId: string; toolChoices: unknown }
 type SavedAuthorization = typeof userClientAuthorization.$inferSelect
 type WorkspaceAccessDefaults = Pick<SavedAuthorization, 'autoIncludeSharedWorkspaces'> & {
   workspaceId: string
 }
+type ClientWorkspace = { id: string; name: string; kind: 'personal' | 'shared' }
 
 export function includedByDefault(authorization: WorkspaceAccessDefaults, workspaceId: string) {
   return workspaceId === authorization.workspaceId || authorization.autoIncludeSharedWorkspaces
+}
+
+export function clientGrantedConnectionIds(
+  authorizations: Pick<SavedAuthorization, 'connectionGrants'>[],
+) {
+  return [
+    ...new Set(
+      authorizations.flatMap(({ connectionGrants }) => Object.keys(connectionGrants ?? {})),
+    ),
+  ]
+}
+
+export function scopedWorkspaceAccess(
+  workspaces: ClientWorkspace[],
+  grants: ClientConnectionGrants,
+  workspaceByConnection: ReadonlyMap<string, string | null>,
+) {
+  const granted = new Set(Object.keys(grants).map((id) => workspaceByConnection.get(id)))
+
+  return {
+    editable: false,
+    autoIncludeSharedWorkspaces: false,
+    workspaces: workspaces.map((entry) => ({ ...entry, enabled: granted.has(entry.id) })),
+  }
 }
 
 export function userClientSelectsWorkspace(
@@ -62,11 +107,44 @@ export function userClientSelectsWorkspace(
   return selection?.enabled ?? includedByDefault(authorization, workspaceId)
 }
 
+export function legacyUserClientConnections(
+  db: BetterSQLite3Database,
+  { userId, workspaceId }: { userId: string; workspaceId: string },
+) {
+  const personal = db
+    .select({ id: connection.id })
+    .from(connection)
+    .where(eq(connection.workspaceId, workspaceId))
+    .all()
+
+  return [...personal, ...memberGrantedConnections(db, userId)]
+}
+
+export function assertClientManagementWorkspace(
+  authority: UserClientAuthority,
+  personalId: string,
+) {
+  if (personalId !== authority.personalId) {
+    throw new OperationError(
+      'UNAUTHORIZED',
+      'Your GitHub session changed. Sign in again to manage your Clients.',
+    )
+  }
+}
+
 export function clientAuthorizationUnavailable() {
   return new OperationError(
     'CLIENT_AUTHORIZATION_UNAVAILABLE',
     'This Client Authorization is unavailable.',
   )
+}
+
+export function editableClientGrants(connectionGrants: ClientConnectionGrants | null) {
+  if (connectionGrants === null) {
+    throw clientAuthorizationUnavailable()
+  }
+
+  return connectionGrants
 }
 
 export function personalAuthorizationSummary(
@@ -165,6 +243,80 @@ export function createUserClientAuthorizations(
     return workspace ? { ...saved, workspaceId: workspace.id } : undefined
   }
 
+  function availableClientGrantTools(
+    userId: string,
+    personalId: string,
+    filter: { selectedIds?: string[]; connectionId?: string } = {},
+  ) {
+    const memberGrants = currentMemberGrants(db, userId).as('current_member_grant')
+    const selectionPath = sql`'$.' || ${connectionTool.id}`
+
+    const tools = db
+      .select({
+        connectionId: connection.id,
+        connectionName: connection.name,
+        workspaceName: collaborativeOrganization.name,
+        toolId: connectionTool.id,
+        toolName: connectionTool.name,
+        observationRevision: connectionTool.observationRevision,
+        fingerprint: connectionTool.fingerprint,
+        ownerClassification: connectionTool.ownerClassification,
+        classificationFingerprint: connectionTool.classificationFingerprint,
+        classificationObservationRevision: connectionTool.classificationObservationRevision,
+        memberId: memberGrants.grant.memberId,
+        memberMode: memberGrants.grant.mode,
+        selectedFingerprint: sql<
+          string | null
+        >`json_extract(${memberGrants.grant.selections}, ${selectionPath} || '.selectedFingerprint')`,
+        selectedRevision: sql<
+          number | null
+        >`json_extract(${memberGrants.grant.selections}, ${selectionPath} || '.selectedRevision')`,
+      })
+      .from(connectionTool)
+      .innerJoin(connection, eq(connectionTool.connectionId, connection.id))
+      .innerJoin(workspace, eq(workspace.id, connection.workspaceId))
+      .leftJoin(
+        collaborativeOrganization,
+        eq(collaborativeOrganization.id, workspace.organizationId),
+      )
+      .leftJoin(memberGrants, eq(memberGrants.grant.connectionId, connection.id))
+      .where(
+        and(
+          or(eq(workspace.id, personalId), isNotNull(memberGrants.grant.connectionId)),
+          eq(connection.credentialStatus, 'ready'),
+          eq(connection.workspaceCredentialPaused, false),
+          notInArray(workspace.id, sql`(${restrictedRestoredWorkspaceIds()})`),
+          notInArray(connection.id, sql`(${unrepairedConnectionIds()})`),
+          sql`NOT EXISTS (
+            SELECT 1 FROM json_each(${connection.credentialScopes}) AS scope
+            WHERE json_extract(scope.value, '$.credentialStatus') IS NOT 'ready'
+          )`,
+          eq(connectionTool.available, true),
+          isNotNull(connectionTool.definition),
+          isNotNull(connectionTool.fingerprint),
+          filter.connectionId ? eq(connection.id, filter.connectionId) : undefined,
+          filter.selectedIds &&
+            inArray(
+              connectionTool.id,
+              sql`(SELECT value FROM json_each(${JSON.stringify(filter.selectedIds)}))`,
+            ),
+        ),
+      )
+      .orderBy(connection.name, connection.id, connectionTool.name)
+      .all()
+      .filter(eligibleClientGrantTool)
+    const shared = new Set(
+      tools.filter(({ memberMode }) => memberMode).map(({ connectionId }) => connectionId),
+    )
+    if (!shared.size) {
+      return tools
+    }
+
+    const ready = sharedConnectionsWithCredentialAuthority(db, [...shared])
+
+    return tools.filter(({ memberMode, connectionId }) => !memberMode || ready.has(connectionId))
+  }
+
   function requireAuthorization(
     authority: UserClientAuthority,
     {
@@ -175,13 +327,7 @@ export function createUserClientAuthorizations(
     },
     find: (id: string) => SavedAuthorization | undefined,
   ) {
-    if (personalId !== authority.personalId) {
-      throw new OperationError(
-        'UNAUTHORIZED',
-        'Your GitHub session changed. Sign in again to manage your Clients.',
-      )
-    }
-
+    assertClientManagementWorkspace(authority, personalId)
     const saved = find(authorizationId)
 
     if (saved?.userId !== authority.userId) {
@@ -199,9 +345,24 @@ export function createUserClientAuthorizations(
       .all()
   }
 
+  function personalAuthorizations(userId: string) {
+    return db
+      .select()
+      .from(userClientAuthorization)
+      .where(
+        and(
+          eq(userClientAuthorization.userId, userId),
+          eq(userClientAuthorization.epoch, epoch),
+          isNull(userClientAuthorization.dismissedAt),
+        ),
+      )
+      .orderBy(userClientAuthorization.createdAt)
+      .all()
+  }
+
   function workspaceAccess(
     active: Pick<SavedAuthorization, 'id'> & WorkspaceAccessDefaults,
-    workspaces: { id: string; name: string; kind: 'personal' | 'shared' }[],
+    workspaces: ClientWorkspace[],
   ) {
     const selections = db
       .select({
@@ -214,6 +375,7 @@ export function createUserClientAuthorizations(
     const selected = new Map(selections.map(({ workspaceId, enabled }) => [workspaceId, enabled]))
 
     return {
+      editable: true,
       autoIncludeSharedWorkspaces: active.autoIncludeSharedWorkspaces,
       workspaces: workspaces.map(({ id, name, kind }) => {
         return {
@@ -299,27 +461,45 @@ export function createUserClientAuthorizations(
       assertWritable()
       pruneClientRegistrations(records, references(), (id) => !!binding(id))
     },
-    createAuthorization({ sessionId, ...consent }: ClientConsent) {
+    consentConnections(userId: string, sessionId: string) {
+      persistence.assertActiveSession(userId, sessionId)
+      const personal = githubPersonalWorkspace(db, userId)
+
+      return consentConnections(personal ? availableClientGrantTools(userId, personal.id) : [])
+    },
+    createAuthorization({ sessionId, toolChoices, ...consent }: ClientConsent) {
       assertWritable()
-      persistence.assertActiveSession(consent.userId, sessionId)
+      const choices = clientConsentToolChoicesSchema.parse(toolChoices)
 
-      if (
-        consent.resource !== resource ||
-        !githubPersonalWorkspace(db, consent.userId) ||
-        !records.get('Client', consent.clientId)
-      ) {
-        throw new OperationError('INVALID_ENROLLMENT', 'Start client authorization again.')
-      }
+      db.transaction(() => {
+        persistence.assertActiveSession(consent.userId, sessionId)
+        const personal = githubPersonalWorkspace(db, consent.userId)
 
-      const createdAt = Date.now()
-      db.insert(userClientAuthorization)
-        .values({
-          ...consent,
-          epoch,
-          createdAt,
-          expiresAt: createdAt + 365 * 86400_000,
-        })
-        .run()
+        if (
+          consent.resource !== resource ||
+          !personal ||
+          !records.get('Client', consent.clientId)
+        ) {
+          throw new OperationError('INVALID_ENROLLMENT', 'Start client authorization again.')
+        }
+
+        const selectedIds = Object.keys(choices)
+        const tools = selectedIds.length
+          ? availableClientGrantTools(consent.userId, personal.id, { selectedIds })
+          : []
+        const connectionGrants = selectedClientConnectionGrants(tools, choices)
+        const createdAt = Date.now()
+        db.insert(userClientAuthorization)
+          .values({
+            ...consent,
+            epoch,
+            createdAt,
+            expiresAt: createdAt + 365 * 86400_000,
+            connectionGrants,
+            autoIncludeSharedWorkspaces: false,
+          })
+          .run()
+      })
     },
     authorizations(authority: UserClientAuthority, input: unknown) {
       authority.assert()
@@ -347,33 +527,51 @@ export function createUserClientAuthorizations(
           return { id, name, kind: 'shared' as const }
         }),
       ]
+      const authorizations = personalAuthorizations(userId)
+      const grantedIds = clientGrantedConnectionIds(authorizations)
+      const memberGrants = currentMemberGrants(db, userId).as('current_member_grant')
+      const scopes = grantedIds.length
+        ? db
+            .select({ id: connection.id, workspaceId: connection.workspaceId })
+            .from(connection)
+            .leftJoin(memberGrants, eq(memberGrants.grant.connectionId, connection.id))
+            .where(
+              and(
+                inArray(
+                  connection.id,
+                  sql`(SELECT value FROM json_each(${JSON.stringify(grantedIds)}))`,
+                ),
+                or(
+                  eq(connection.workspaceId, personalId),
+                  isNotNull(memberGrants.grant.connectionId),
+                ),
+              ),
+            )
+            .all()
+        : []
+      const workspaceByConnection = new Map(scopes.map(({ id, workspaceId }) => [id, workspaceId]))
 
       return {
         resource,
-        items: db
-          .select()
-          .from(userClientAuthorization)
-          .where(
-            and(
-              eq(userClientAuthorization.userId, userId),
-              eq(userClientAuthorization.epoch, epoch),
-              isNull(userClientAuthorization.dismissedAt),
-            ),
-          )
-          .orderBy(userClientAuthorization.createdAt)
-          .all()
-          .map((saved) => {
-            const active = binding(saved.id)
+        items: authorizations.map((saved) => {
+          const active = binding(saved.id)
+          let access = null
+          if (active) {
+            access =
+              active.connectionGrants === null
+                ? workspaceAccess(active, workspaces)
+                : scopedWorkspaceAccess(workspaces, active.connectionGrants, workspaceByConnection)
+          }
 
-            return {
-              ...personalAuthorizationSummary(
-                saved,
-                !!active,
-                active ? records.get('Client', saved.clientId) : undefined,
-              ),
-              workspaceAccess: active ? workspaceAccess(active, workspaces) : null,
-            }
-          }),
+          return {
+            ...personalAuthorizationSummary(
+              saved,
+              !!active,
+              active ? records.get('Client', saved.clientId) : undefined,
+            ),
+            workspaceAccess: access,
+          }
+        }),
       }
     },
     logoRegistration(authority: UserClientAuthority, input: unknown) {
@@ -382,6 +580,53 @@ export function createUserClientAuthorizations(
       const saved = requireAuthorization(authority, target, lookup)
 
       return records.get('Client', saved.clientId)
+    },
+    grantEditor(authority: UserClientAuthority, input: unknown) {
+      authority.assert()
+      const target = clientGrantEditorSchema.parse(input)
+      const { userId, personalId } = authority
+
+      if ('authorizationId' in target) {
+        const client = requireAuthorization(authority, target, binding)
+        editableClientGrants(client.connectionGrants)
+
+        return clientGrantEditor([client], availableClientGrantTools(userId, personalId), 'client')
+      }
+
+      assertClientManagementWorkspace(authority, target.personalId)
+      const tools = availableClientGrantTools(userId, personalId, target)
+      const clients = tools.length
+        ? personalAuthorizations(userId).filter(
+            ({ resource: savedResource, revokedAt, expiresAt }) => {
+              return savedResource === resource && revokedAt === null && expiresAt > Date.now()
+            },
+          )
+        : []
+
+      return clientGrantEditor(clients, tools, 'connection')
+    },
+    saveGrant(authority: UserClientAuthority, input: unknown) {
+      const change = parseClientGrantChange(input)
+
+      return consumer.coordinator.run(() => {
+        authority.assert()
+        const client = requireAuthorization(authority, change, binding)
+        const current = editableClientGrants(client.connectionGrants)
+        assertWritable()
+        const selectedIds = Object.keys(change.additions)
+        const tools = selectedIds.length
+          ? availableClientGrantTools(authority.userId, authority.personalId, {
+              connectionId: change.connectionId,
+              selectedIds,
+            })
+          : []
+        const connectionGrants = updateClientConnectionGrant(current, change, tools)
+
+        db.update(userClientAuthorization)
+          .set({ connectionGrants })
+          .where(eq(userClientAuthorization.id, client.id))
+          .run()
+      })
     },
     renameAuthorization(authority: UserClientAuthority, input: unknown) {
       return consumer.coordinator.run(() => {
@@ -403,6 +648,10 @@ export function createUserClientAuthorizations(
         const change = clientWorkspaceAccessSchema.parse(input)
         const active = requireAuthorization(authority, change, binding)
         const { authorizationId, enabled } = change
+
+        if (active.connectionGrants !== null) {
+          throw clientAuthorizationUnavailable()
+        }
 
         assertWritable()
 

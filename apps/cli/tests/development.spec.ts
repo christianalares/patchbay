@@ -8,7 +8,6 @@ import { fileURLToPath } from 'node:url'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import { tryCatch } from '@patchbay/utils'
 import type { Browser, Page } from '@playwright/test'
-import { createBot, issueBotToken } from './bot-installation.js'
 import { openClientAction } from './client-controls.js'
 import { controlledClient } from './consumer-client.js'
 import { githubFixture, operator } from './github-fixture.js'
@@ -26,6 +25,7 @@ import {
   workspaceConnectionSettings,
 } from './personal-mcp-fixture.js'
 import { createPostgresDatabase, postgresBin } from './postgres-installation.js'
+import { retainClientAuthorization } from './retained-client-fixture.js'
 import { createTlsProxy } from './tls-proxy.js'
 import { upstreamFixture } from './upstream.js'
 import { visitPersonalWorkspace } from './workspace-navigation.js'
@@ -428,6 +428,11 @@ async function verifySplitHttpsDevelopment({
     const wrongListenerMetadata = await dashboard.request(metadataPath)
     expect(wrongListenerToken.status).toBe(404)
     expect(wrongListenerMetadata.status).toBe(404)
+    const legacy = { headers: { Authorization: `Bearer pb_bot_${'x'.repeat(43)}` } }
+    const dashboardMcp = await dashboard.request('/mcp', legacy)
+    const retiredCredential = await mcpProxy.request('/mcp', legacy)
+    expect(dashboardMcp.status).toBe(404)
+    expect(retiredCredential.status).toBe(401)
     const wrongHost = await mcpProxy.request('/mcp', {
       headers: {
         Host: new URL(dashboard.origin).host,
@@ -444,23 +449,6 @@ async function verifySplitHttpsDevelopment({
     await page.getByRole('button', { name: 'Continue with GitHub' }).click()
     await page.getByRole('button', { name: 'Confirm Installation Operator' }).click()
     await visitPersonalWorkspace(page)
-
-    if (!database) {
-      await createBot(page, 'Development Bot')
-      const botToken = await issueBotToken(page, 'Development token')
-      const botClient = new Client({ name: 'Development Bot', version: '1' })
-      await botClient.connect(
-        new StreamableHTTPClientTransport(new URL('/mcp', dashboard.origin), {
-          fetch: proxyFetch(dashboard),
-          requestInit: { headers: { Authorization: `Bearer ${botToken}` } },
-        }),
-      )
-      await botClient.close()
-      const botDenied = await mcpProxy.request('/mcp', {
-        headers: { Authorization: `Bearer ${botToken}` },
-      })
-      expect(botDenied.status).toBe(401)
-    }
 
     await page.goto(`${dashboard.origin}/workspaces`)
     const studio = await createGrantStudio(page, 'Development Studio')
@@ -516,6 +504,7 @@ async function verifySplitHttpsDevelopment({
       expect(await mismatched.json()).toMatchObject({ error: 'invalid_target' })
       const matching = await client.exchange(code, authorization.verifier, resource)
       expect(matching.status, await matching.clone().text()).toBe(200)
+      await retainClientAuthorization(database ?? installation.dataDir, client.id)
       const { access_token: token } = await matching.json()
       const bearer = { Authorization: `Bearer ${token}` }
       const wrongListenerResource = await dashboard.request('/mcp', { headers: bearer })

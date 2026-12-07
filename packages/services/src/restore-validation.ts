@@ -15,10 +15,14 @@ import { pinnedKeys } from './catalog-validation.js'
 import { createConsumerService } from './consumer.js'
 import { verifyInstallationKey } from './installation-key.js'
 import { readPublication } from './installation-publication.js'
-import { migrateInstallation } from './migrations.js'
+import { hasLegacySqliteBots, validateLegacySqliteBots } from './legacy-sqlite-bots.js'
+import { migrateInstallation, sqliteMigrationJournal } from './migrations.js'
 import { upstreamOAuthCallback } from './oauth-guidance.js'
 import { createOwnerService } from './owner.js'
-import { collaborativeResetTables } from './restore-collaborative.js'
+import {
+  collaborativeResetTables,
+  validateArchivedWorkspacePolicies,
+} from './restore-collaborative.js'
 import { restoreOAuthValue, validateRestoreCredentials } from './restore-credentials.js'
 import { boundRestoreRows, validateRestoreDomain } from './restore-domain.js'
 import {
@@ -29,6 +33,7 @@ import {
   serializeRestoreReport,
   unsupportedSqliteCutover,
 } from './restore-format.js'
+import { restoreReport } from './restore-repairs.js'
 import { archiveWorkspaceConnectionEvidence } from './restore-workspace-evidence.js'
 import { archivedWorkspacePolicies } from './restore-workspace-policy.js'
 import {
@@ -46,6 +51,7 @@ import {
   restoreState,
   toolPolicy,
   upstreamOAuthSetup,
+  workspace,
 } from './schema.js'
 import { allowsCollaborativeOrigin } from './server-configuration.js'
 import { sqliteCutoverMigrationCount, writeSqliteCutoverSnapshot } from './sqlite-cutover.js'
@@ -76,7 +82,7 @@ function schemaObjects(database: Database.Database) {
 function validateSchema(database: Database.Database, migrations: MigrationMeta[], head: number) {
   // Keep supported release histories explicit alongside the current profile.
   const retainedHeads = [
-    21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40,
+    21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43,
   ]
 
   if (head !== migrations.length && !retainedHeads.includes(head)) {
@@ -85,9 +91,7 @@ function validateSchema(database: Database.Database, migrations: MigrationMeta[]
 
   const expected = new Database(':memory:')
   try {
-    expected.exec(
-      'CREATE TABLE "__drizzle_migrations" (\n\t\t\t\tid SERIAL PRIMARY KEY,\n\t\t\t\thash text NOT NULL,\n\t\t\t\tcreated_at numeric\n\t\t\t)',
-    )
+    expected.exec(sqliteMigrationJournal)
     for (const migration of migrations.slice(0, head)) {
       for (const sql of migration.sql) {
         expected.exec(sql)
@@ -234,6 +238,22 @@ async function validate(input: unknown) {
       throw restoreFailure()
     }
 
+    const archivedHead = manifest.migrations.length
+    validateLegacySqliteBots(database, archivedHead, fromSqlite)
+    if (hasLegacySqliteBots(archivedHead)) {
+      const report = restoreReport(db)
+      if (report) {
+        const shared = db
+          .select({ id: workspace.id, organizationId: workspace.organizationId })
+          .from(workspace)
+          .all()
+        validateArchivedWorkspacePolicies(
+          report,
+          new Set(shared.filter((scope) => scope.organizationId).map((scope) => scope.id)),
+        )
+      }
+    }
+
     await migrateInstallation(db, folder)
     validateSchema(database, migrations, migrations.length)
     validateRows(database)
@@ -313,7 +333,7 @@ async function validate(input: unknown) {
       ? retainedFloors[catalog.value.source.catalogId]
       : undefined
     const workspaceEvidence = collaborative
-      ? archiveWorkspaceConnectionEvidence(db, key, identity.installationId)
+      ? archiveWorkspaceConnectionEvidence(key, identity.installationId)
       : undefined
     const report = restoreReportSchema.parse({
       version: 1,
@@ -493,11 +513,9 @@ async function validate(input: unknown) {
         ).count
       }
       if (collaborative) {
-        for (const table of ['user_client_authorization', 'bot_token']) {
-          resetCounts[table] = database
-            .prepare(`UPDATE "${table}" SET revoked_at = ? WHERE revoked_at IS NULL`)
-            .run(restoredAt).changes
-        }
+        resetCounts.user_client_authorization = database
+          .prepare('UPDATE user_client_authorization SET revoked_at = ? WHERE revoked_at IS NULL')
+          .run(restoredAt).changes
         resetCounts.collaborative_invitation = database
           .prepare(
             "UPDATE collaborative_invitation SET status = 'canceled' WHERE status = 'pending'",

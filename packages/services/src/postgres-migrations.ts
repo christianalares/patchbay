@@ -1,9 +1,12 @@
 import { fileURLToPath } from 'node:url'
-import { sql } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
 import { type MigrationMeta, readMigrationFiles } from 'drizzle-orm/migrator'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
-import { incompatibleState } from './migrations.js'
+import { clientGrantCutoverMigrationId, incompatibleState } from './migrations.js'
+import { restoreState } from './postgres-schema.js'
+import { withoutBotRecoveryEvidence } from './retired-bot-recovery.js'
 
+const botRetirementMigrationId = 1796661479104
 const migrationsFolder = fileURLToPath(new URL('../drizzle-postgres', import.meta.url))
 
 export function hasPostgresRecoverySchema(appliedMigrations: number) {
@@ -19,8 +22,8 @@ export function hasPostgresProviderOAuth(appliedMigrations: number) {
   return appliedMigrations >= 7
 }
 
-export function hasPostgresBots(appliedMigrations: number) {
-  return appliedMigrations >= 8
+export function hasLegacyPostgresBots(appliedMigrations: number) {
+  return appliedMigrations >= 8 && appliedMigrations < 14
 }
 
 export function hasPostgresClientDismissal(appliedMigrations: number) {
@@ -31,8 +34,8 @@ export function hasPostgresBotTokenSuffix(appliedMigrations: number) {
   return appliedMigrations >= 10
 }
 
-export function hasPostgresRevealableBotTokens(appliedMigrations: number) {
-  return appliedMigrations >= 11
+export function hasPostgresClientConnectionGrants(appliedMigrations: number) {
+  return appliedMigrations >= 12
 }
 
 export function postgresMigrations() {
@@ -59,12 +62,25 @@ export async function createPostgresJournal(db: NodePgDatabase, acceptExistingSc
 export async function applyPostgresMigrations(
   db: NodePgDatabase,
   migrations: readonly MigrationMeta[],
+  convertClientGrants?: (tx: NodePgDatabase) => Promise<void>,
 ) {
   // DDL and journal entries belong to the caller's owning transaction.
   for (const migration of migrations) {
     for (const statement of migration.sql) {
       await db.execute(sql.raw(statement))
     }
+
+    if (migration.folderMillis === clientGrantCutoverMigrationId) {
+      await convertClientGrants?.(db)
+    }
+    if (migration.folderMillis === botRetirementMigrationId) {
+      const [saved] = await db.select().from(restoreState)
+      const report = saved && withoutBotRecoveryEvidence(saved.value)
+      if (report) {
+        await db.update(restoreState).set({ value: report }).where(eq(restoreState.singleton, 1))
+      }
+    }
+
     await db.execute(sql`
       INSERT INTO drizzle.__drizzle_migrations (hash, created_at)
       VALUES (${migration.hash}, ${migration.folderMillis})

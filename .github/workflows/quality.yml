@@ -70,9 +70,16 @@ jobs:
           - name: PostgreSQL migrations and identity (2/2)
             test: test:focused collaborative-identity.spec.ts --grep PostgreSQL --fully-parallel --shard 2/2
           - name: PostgreSQL MCP and recovery faults
-            test: test:focused postgres-mcp.spec.ts postgres-restore-faults.spec.ts workspace-bots.spec.ts --grep PostgreSQL
+            test: test:focused postgres-mcp.spec.ts postgres-offboarding.spec.ts postgres-restore-faults.spec.ts --grep PostgreSQL --workers=1
+          - name: Client consent and grants
+            test: test:focused personal-client-grants.spec.ts shared-client-grants.spec.ts personal-mcp.spec.ts client-offboarding.spec.ts --grep 'PostgreSQL|Client consent|Client grant edits|Client offboarding|current member gains Shared tools' --grep-invert 'approves two complete' --workers=1
+          - name: Client grant capacity
+            test: test:focused personal-client-grants.spec.ts --grep 'approves two complete' --workers=1
           - name: PostgreSQL backup and restore
             test: test:focused postgres-restore.spec.ts --grep PostgreSQL
+          - name: SQLite and PostgreSQL Client grant cutover
+            test: test:focused client-grants-upgrade.spec.ts bot-retirement.spec.ts --workers=1
+            retained: true
           - name: Development on PostgreSQL and SQLite
             test: test:dev
     env:
@@ -82,6 +89,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: ${{ matrix.suite.retained && '0' || '1' }}
       - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
         with:
           node-version-file: .node-version
@@ -104,5 +112,18 @@ jobs:
           key: playwright-headless-ubuntu-26.04-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
       - name: Install Playwright's headless Chromium
         run: pnpm exec playwright install --only-shell chromium
+      - name: Build the release preceding Client Connection Grants
+        if: matrix.suite.retained
+        run: |
+          source_dir="$(mktemp -d)"
+          git archive c40008a631932dd69f92b6e5aa734ee11b433f99 | tar -xf - -C "$source_dir"
+          (
+            cd "$source_dir"
+            pnpm install --frozen-lockfile
+            pnpm build
+          )
+          printf '#!/bin/sh\nexec node "%s/apps/cli/dist/main.js" "$@"\n' "$source_dir" > "$source_dir/patchbay"
+          chmod +x "$source_dir/patchbay"
+          echo "PATCHBAY_PRE_CLIENT_GRANTS_LAUNCHER=$source_dir/patchbay" >> "$GITHUB_ENV"
       - name: Run ${{ matrix.suite.name }} tests
         run: pnpm ${{ matrix.suite.test }} --reporter=list

@@ -260,7 +260,6 @@ export function createConnectionService(
 
       return {
         ...summary(saved),
-        botGrantsAvailable: true,
         tools,
       }
     },

@@ -106,11 +106,7 @@ export const removeMember = createServerFn({ method: 'POST' })
       const { headers } = getRequest()
       assertCollaborativeMutation(headers, context.origin)
 
-      return workspaces(context.requireSqlite().collaborativeAuth).removeMember(
-        data,
-        headers,
-        data.personalId,
-      )
+      return workspaces(context.identity).removeMember(data, headers, data.personalId)
     })
   })
 

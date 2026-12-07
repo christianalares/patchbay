@@ -4,6 +4,7 @@ import {
   suggestShortcutPrefix,
   workspaceCreateSchema,
   workspaceIdSchema,
+  workspaceMemberRemovalSchema,
 } from '@patchbay/contracts'
 import { OperationError } from '@patchbay/utils'
 import type { BetterAuthOptions, DBAdapter, DBTransactionAdapter } from 'better-auth'
@@ -13,6 +14,7 @@ import { createAccountInvitations } from './account-invitations.js'
 import type { CollaborativeAuthentication } from './collaborative-auth.js'
 import {
   assertWorkspaceRole,
+  canRemoveWorkspaceMember,
   personalWorkspaceSummary,
   workspaceUnavailable,
 } from './collaborative-workspaces.js'
@@ -37,6 +39,7 @@ import {
   collaborativeVerification,
   workspace,
 } from './postgres-schema.js'
+import { applyPostgresWorkspaceOffboarding } from './postgres-workspace-offboarding.js'
 import { serializeAuthAdapter } from './serialize-auth-adapter.js'
 import { bindWorkspaceInvitations, createWorkspaceInvitations } from './workspace-invitations.js'
 
@@ -201,7 +204,7 @@ export function createPostgresAuthentication(
 
   const workspaces: Pick<
     CollaborativeAuthentication['workspaces'],
-    'list' | 'inspect' | 'create' | 'members'
+    'list' | 'inspect' | 'create' | 'members' | 'removeMember'
   > = {
     async members(id, headers, expectedPersonalId) {
       if (!workspaceIdSchema.safeParse({ id }).success) {
@@ -225,6 +228,7 @@ export function createPostgresAuthentication(
             name: collaborativeUser.name,
             role: collaborativeMember.role,
             joinedAt: collaborativeMember.createdAt,
+            userId: collaborativeMember.userId,
           })
           .from(collaborativeMember)
           .innerJoin(collaborativeUser, eq(collaborativeUser.id, collaborativeMember.userId))
@@ -234,13 +238,65 @@ export function createPostgresAuthentication(
           throw workspaceUnavailable()
         }
         return {
-          members: members.map((member) => ({
-            ...member,
-            joinedAt: member.joinedAt.toISOString(),
-            canChangeRole: false,
-            canRemove: false,
-          })),
+          members: members.map(({ userId, ...member }) => {
+            return {
+              ...member,
+              joinedAt: member.joinedAt.toISOString(),
+              canChangeRole: false,
+              canRemove: canRemoveWorkspaceMember(shared.role, member.role, userId === user.id),
+            }
+          }),
         }
+      })
+    },
+    removeMember(input, headers, expectedPersonalId) {
+      const parsed = workspaceMemberRemovalSchema.safeParse(input)
+      if (!parsed.success) {
+        throw workspaceUnavailable()
+      }
+
+      const { id, memberId } = parsed.data
+
+      return coordinator.run(() => {
+        return storage.transaction(async (db) => {
+          const { user, session } = await requireSession(headers)
+          await assertActiveSession(storage, user.id, session.id)
+          const personal = await personalWorkspace(user.id)
+          if (
+            !personal ||
+            (expectedPersonalId !== undefined && expectedPersonalId !== personal.id)
+          ) {
+            throw workspaceUnavailable()
+          }
+
+          const shared = await requireWorkspaceAccess(storage, id, user.id, 'manage')
+          if (!shared) {
+            throw workspaceUnavailable()
+          }
+
+          const [member] = await db
+            .select()
+            .from(collaborativeMember)
+            .where(
+              and(
+                eq(collaborativeMember.id, memberId),
+                eq(collaborativeMember.organizationId, shared.organizationId),
+              ),
+            )
+          if (!member) {
+            throw new OperationError(
+              'WORKSPACE_MEMBER_UNAVAILABLE',
+              'Refresh the Workspace to see its current members.',
+            )
+          }
+          if (!canRemoveWorkspaceMember(shared.role, member.role, member.userId === user.id)) {
+            throw new OperationError('FORBIDDEN', 'You cannot remove this Workspace Member.')
+          }
+
+          await applyPostgresWorkspaceOffboarding(db, shared, member)
+
+          return { removed: true as const, memberId }
+        })
       })
     },
     async list(headers: Headers) {
@@ -394,21 +450,23 @@ export async function requireWorkspaceAccess(
 }
 
 export function githubPersonalWorkspace(storage: PostgresDatabase, userId: string) {
-  return storage.run(async (db) => {
-    const [personal] = await db
-      .select({ id: workspace.id })
-      .from(workspace)
-      .innerJoin(
-        collaborativeAccount,
-        and(
-          eq(collaborativeAccount.userId, workspace.personalOwnerId),
-          eq(collaborativeAccount.providerId, 'github'),
-        ),
-      )
-      .where(eq(workspace.personalOwnerId, userId))
+  return storage.run((db) => postgresGithubPersonalWorkspace(db, userId))
+}
 
-    return personal
-  })
+export async function postgresGithubPersonalWorkspace(db: NodePgDatabase, userId: string) {
+  const [personal] = await db
+    .select({ id: workspace.id })
+    .from(workspace)
+    .innerJoin(
+      collaborativeAccount,
+      and(
+        eq(collaborativeAccount.userId, workspace.personalOwnerId),
+        eq(collaborativeAccount.providerId, 'github'),
+      ),
+    )
+    .where(eq(workspace.personalOwnerId, userId))
+
+  return personal
 }
 
 export async function assertActiveSession(

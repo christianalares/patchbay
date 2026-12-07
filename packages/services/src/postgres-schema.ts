@@ -18,6 +18,7 @@ import {
   uniqueIndex,
 } from 'drizzle-orm/pg-core'
 
+import type { ClientConnectionGrants } from './client-connection-grants.js'
 import type { SavedCredentialScope, WorkspaceCredentialProvenance } from './schema.js'
 
 export const installation = pgTable(
@@ -227,6 +228,7 @@ export const userClientAuthorization = pgTable(
     expiresAt: bigint('expires_at', { mode: 'number' }).notNull(),
     revokedAt: bigint('revoked_at', { mode: 'number' }),
     dismissedAt: bigint('dismissed_at', { mode: 'number' }),
+    connectionGrants: jsonb('connection_grants').$type<ClientConnectionGrants>(),
     autoIncludeSharedWorkspaces: boolean('auto_include_shared_workspaces').notNull().default(true),
   },
   (table) => [index('user_client_authorization_user').on(table.userId)],
@@ -364,60 +366,6 @@ export const memberConnectionGrant = pgTable(
       primaryKey({ columns: [table.memberId, table.connectionId] }),
       index('member_connection_grant_connection').on(table.connectionId),
       check('member_connection_grant_mode', sql`${table.mode} IN ('all', 'selected', 'read-only')`),
-    ]
-  },
-)
-
-export const bot = pgTable(
-  'bot',
-  {
-    id: text().primaryKey(),
-    workspaceId: text('workspace_id')
-      .notNull()
-      .references(() => workspace.id, { onDelete: 'cascade' }),
-    name: text().notNull(),
-  },
-  (table) => [index('bot_workspace').on(table.workspaceId)],
-)
-
-export const botToken = pgTable(
-  'bot_token',
-  {
-    id: text().primaryKey(),
-    botId: text('bot_id')
-      .notNull()
-      .references(() => bot.id, { onDelete: 'cascade' }),
-    digest: text().notNull().unique(),
-    suffix: text().notNull(),
-    authorityEpoch: text('authority_epoch').notNull(),
-    name: text().notNull(),
-    createdAt: bigint('created_at', { mode: 'number' }).notNull(),
-    expiresAt: bigint('expires_at', { mode: 'number' }),
-    revokedAt: bigint('revoked_at', { mode: 'number' }),
-  },
-  (table) => [index('bot_token_bot').on(table.botId)],
-)
-
-export const botConnectionGrant = pgTable(
-  'bot_connection_grant',
-  {
-    botId: text('bot_id')
-      .notNull()
-      .references(() => bot.id, { onDelete: 'cascade' }),
-    connectionId: text('connection_id')
-      .notNull()
-      .references(() => connection.id, { onDelete: 'cascade' }),
-    mode: text({ enum: ['all', 'selected', 'read-only'] }).notNull(),
-    revision: text().notNull(),
-    selections: jsonb()
-      .$type<(typeof memberConnectionGrant.$inferSelect)['selections']>()
-      .notNull(),
-  },
-  (table) => {
-    return [
-      primaryKey({ columns: [table.botId, table.connectionId] }),
-      index('bot_connection_grant_connection').on(table.connectionId),
-      check('bot_connection_grant_mode', sql`${table.mode} IN ('all', 'selected', 'read-only')`),
     ]
   },
 )

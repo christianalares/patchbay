@@ -11,11 +11,13 @@ import {
   connectMcp,
   createGrantStudio,
   delegate,
+  delegateRetained,
   findOnlyTool,
   findTool,
   joinGrantStudio,
   personalClient,
   personalInstallation,
+  selectConsentTool,
 } from './personal-mcp-fixture.js'
 import { createTlsProxy } from './tls-proxy.js'
 import { visitPersonalWorkspace, visitWorkspaceDirectory } from './workspace-navigation.js'
@@ -119,10 +121,8 @@ test('a GitHub User delegates access at the canonical MCP resource', async ({
       await expect(page.locator('html')).toHaveClass(/dark/)
       await page.unroute('**/assets/consumer.js')
       await page.reload()
-      await expect(
-        page.getByText(/Uses current and future tools and acts on your behalf/),
-      ).toBeVisible()
-      await expect(page.getByText(/Follows your grants in eligible Workspaces/)).toBeVisible()
+      await expect(page.getByRole('heading', { name: 'Tool access' })).toBeVisible()
+      await expect(page.getByText('No Workspace tools are available to select.')).toBeVisible()
       await expect(page.getByText(/365 days/)).toHaveCount(0)
       await expect(page.getByRole('combobox', { name: 'Color theme' })).toHaveCount(0)
       const boot = await page.locator('#consumer-data').textContent()
@@ -135,18 +135,18 @@ test('a GitHub User delegates access at the canonical MCP resource', async ({
       }
       const wrongOrigin = await page.request.post(approve, {
         headers: { ...headers, Origin: 'http://untrusted.example' },
-        data: { nonce },
+        data: { nonce, toolChoices: {} },
       })
       expect(wrongOrigin.status()).toBe(403)
       const wrongNonce = await page.request.post(approve, {
         headers,
-        data: { nonce: 'invalid' },
+        data: { nonce: 'invalid', toolChoices: {} },
       })
       expect(wrongNonce.status()).toBe(403)
       const wrongBrowser = await fetch(approve, {
         method: 'POST',
         headers,
-        body: JSON.stringify({ nonce }),
+        body: JSON.stringify({ nonce, toolChoices: {} }),
       })
       expect(wrongBrowser.ok).toBe(false)
       expect(client.callbacks).toHaveLength(0)
@@ -205,7 +205,7 @@ test('a GitHub User delegates access at the canonical MCP resource', async ({
       expect(signedOut.status()).toBe(200)
       const denied = await page.request.post(staleApproval, {
         headers,
-        data: { nonce: JSON.parse(staleBoot ?? '{}').nonce },
+        data: { nonce: JSON.parse(staleBoot ?? '{}').nonce, toolChoices: {} },
       })
       expect(denied.status()).toBe(403)
       expect(client.callbacks).toHaveLength(1)
@@ -243,6 +243,7 @@ test("a delegated client only discovers and calls the current User's Personal to
     await app.claim(page)
     const personal = new URL(page.url()).pathname
     const own = await app.connect(page, personal, 'Operator MCP', 'operator-mcp-canary')
+    await app.probe(page, own)
     await visitWorkspaceDirectory(page)
     await page.getByRole('link', { name: 'Create Shared Workspace' }).click()
     await page.getByLabel('Workspace name').fill('Fixture Studio')
@@ -257,8 +258,8 @@ test("a delegated client only discovers and calls the current User's Personal to
     app.github.select(friend)
     await app.github.intercept(outsiderContext)
     const outsider = await outsiderContext.newPage()
-    const otherToken = await delegate(outsider, second, resource, true)
-    await outsider.goto(`${origin}/workspaces`)
+    await outsider.goto(`${origin}/login`)
+    await outsider.getByRole('button', { name: 'Continue with GitHub' }).click()
     await visitPersonalWorkspace(outsider)
     const other = await app.connect(
       outsider,
@@ -266,7 +267,13 @@ test("a delegated client only discovers and calls the current User's Personal to
       'Friend MCP',
       'friend-mcp-canary',
     )
-    const token = await delegate(page, first, resource)
+    await app.probe(outsider, other)
+    const otherToken = await delegate(outsider, second, resource, false, (consent) => {
+      return selectConsentTool(consent, 'Friend MCP', 'search')
+    })
+    const token = await delegate(page, first, resource, false, (consent) => {
+      return selectConsentTool(consent, 'Operator MCP', 'search')
+    })
     const mcp = await connectMcp(resource, token.access_token)
     const otherMcp = await connectMcp(resource, otherToken.access_token)
     try {
@@ -431,7 +438,7 @@ test('a current member gains Shared tools on the same MCP authorization', async 
     const member = await friendContext.newPage()
     app.github.select(friend)
     await app.github.intercept(friendContext)
-    const tokens = await delegate(member, client, resource, true)
+    const tokens = await delegateRetained(member, client, resource, installation.dataDir, true)
     await member.goto(`${origin}/workspaces`)
     await visitPersonalWorkspace(member)
     const own = await app.connect(
@@ -473,9 +480,9 @@ test('a current member gains Shared tools on the same MCP authorization', async 
       )
       await ordinary.goto(details)
       await expect(ordinary.getByRole('heading', { name: 'Shared MCP' })).toBeVisible()
-      await expect(ordinary.getByRole('link', { name: 'Access', exact: true })).toHaveCount(0)
-      await ordinary.goto(`${details}/access`)
-      await expect(ordinary.getByRole('alert')).toContainText('Workspace Owners and Admins')
+      await ordinary.getByRole('link', { name: 'Access', exact: true }).click()
+      const clientAccess = ordinary.getByRole('region', { name: 'Client tool access' })
+      await expect(clientAccess).toContainText('No tools are currently available to grant.')
       await expect(ordinary.getByRole('table', { name: 'Member Connection Grants' })).toHaveCount(0)
       await visitWorkspaceDirectory(ordinary)
       const ordinaryPersonal = await ordinary
@@ -645,7 +652,12 @@ test('a current member gains Shared tools on the same MCP authorization', async 
       await member.getByRole('radio', { name: 'All tools', exact: true }).check()
       await member.getByRole('button', { name: 'Save grant' }).click()
       await expect(ordinaryRow.getByText('All tools', { exact: true })).toBeVisible()
-      const ordinaryTokens = await delegate(ordinary, ordinaryClient, resource)
+      const ordinaryTokens = await delegateRetained(
+        ordinary,
+        ordinaryClient,
+        resource,
+        installation.dataDir,
+      )
       const ordinaryMcp = await connectMcp(resource, ordinaryTokens.access_token)
       try {
         expect(await findTool(ordinaryMcp, shared.connectionId, 'send')).toEqual(write)
@@ -719,7 +731,7 @@ test('Shared search drops an earlier Connection grant while a later upstream is 
       await expect(row.getByText('All tools', { exact: true })).toBeVisible()
     }
 
-    const tokens = await delegate(page, client, resource)
+    const tokens = await delegateRetained(page, client, resource, installation.dataDir)
     const mcp = await connectMcp(resource, tokens.access_token)
     try {
       const firstPage = await mcp.callTool({
@@ -803,7 +815,7 @@ test('Read-only Shared grants follow the reviewed tool definition', async ({
     const studio = await createGrantStudio(page)
     const connection = await app.connect(page, studio, 'Read-only MCP', 'reader-canary')
     const details = `${origin}${studio}/connections/${connection.connectionId}`
-    const tokens = await delegate(page, client, resource)
+    const tokens = await delegateRetained(page, client, resource, installation.dataDir)
     const mcp = await connectMcp(resource, tokens.access_token)
     try {
       await page.goto(details)
@@ -1008,8 +1020,10 @@ test('Clients revokes one authorization and the other refreshes after restart', 
       'Restart MCP',
       'restart-mcp-canary',
     )
-    const laptop = await delegate(page, first, resource)
-    const tablet = await delegate(page, second, resource)
+    await app.probe(page, own)
+    const chooseRestartTool = () => selectConsentTool(page, 'Restart MCP', 'search')
+    const laptop = await delegate(page, first, resource, false, chooseRestartTool)
+    const tablet = await delegate(page, second, resource, false, chooseRestartTool)
     const mcp = await connectMcp(resource, laptop.access_token)
     try {
       const cached = await findOnlyTool(mcp, own)

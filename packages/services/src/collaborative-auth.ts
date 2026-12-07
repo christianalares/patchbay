@@ -12,6 +12,7 @@ import {
   requireWorkspaceAccess,
 } from './collaborative-workspaces.js'
 import type { WorkspaceConnectionAuthority } from './connection-authority.js'
+import type { createConsumerCoordinator } from './consumer-coordinator.js'
 import {
   authHeaders,
   createGitHubAuthentication,
@@ -29,6 +30,7 @@ export function createCollaborativeAuthentication(
   authorityEpoch: string,
   setup: OperatorSetup,
   persistence: ReturnType<typeof createCollaborativeAuthDatabase>,
+  coordinator: ReturnType<typeof createConsumerCoordinator>,
   config: GitHubAuthenticationConfig,
 ) {
   const invitationStore = sqliteInvitationStore(db)
@@ -168,7 +170,9 @@ export function createCollaborativeAuthentication(
       return workspaceOperations(headers).members(id, expectedPersonalId)
     },
     removeMember(input: unknown, headers: Headers, expectedPersonalId?: string) {
-      return workspaceOperations(headers).removeMember(input, expectedPersonalId)
+      return coordinator.run(() => {
+        return workspaceOperations(headers).removeMember(input, expectedPersonalId)
+      })
     },
     editMemberRole(input: unknown, headers: Headers) {
       return workspaceOperations(headers).editMemberRole(input)

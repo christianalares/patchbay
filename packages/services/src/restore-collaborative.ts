@@ -1,6 +1,5 @@
 import {
-  botCreateSchema,
-  botTokenSuffixSchema,
+  type RestoreReport,
   restoredGrantSelectionsSchema,
   restoreReportSchema,
   workspaceCreateSchema,
@@ -16,9 +15,6 @@ import { camelRestoreRecord, restoredCredentialProvenanceSchema } from './restor
 import {
   accessGroup,
   accountInvitation,
-  bot,
-  botConnectionGrant,
-  botToken,
   collaborativeAccount,
   collaborativeInvitation,
   collaborativeMember,
@@ -159,6 +155,45 @@ function validateVerification(input: z.output<typeof verification>) {
   }
 }
 
+export function validateArchivedWorkspacePolicies(
+  report: RestoreReport | null,
+  sharedWorkspaceIds: ReadonlySet<string>,
+) {
+  const priorWorkspaceIds = new Set<string>()
+  for (const policy of report?.collaborative?.workspaces ?? []) {
+    if (priorWorkspaceIds.has(policy.id) || !sharedWorkspaceIds.has(policy.id)) {
+      throw restoreFailure()
+    }
+
+    priorWorkspaceIds.add(policy.id)
+    const memberIds = new Set(policy.members.map((item) => item.id))
+    const botIds = new Set(policy.bots.map((item) => item.id))
+    const targets = new Map(
+      policy.connections.map((item) => [item.id, new Set(item.tools.map((tool) => tool.id))]),
+    )
+
+    if (
+      memberIds.size !== policy.members.length ||
+      botIds.size !== policy.bots.length ||
+      targets.size !== policy.connections.length
+    ) {
+      throw restoreFailure()
+    }
+
+    for (const grant of policy.grants) {
+      const tools = targets.get(grant.connectionId)
+
+      if (
+        !tools ||
+        !(grant.subjectKind === 'bot' ? botIds : memberIds).has(grant.subjectId) ||
+        Object.keys(grant.selections).some((toolId) => !tools.has(toolId))
+      ) {
+        throw restoreFailure()
+      }
+    }
+  }
+}
+
 export function validateRestoreCollaborative(database: Database.Database) {
   const db = drizzle(database)
   const mode = db.select().from(collaborativeMode).get()
@@ -184,9 +219,6 @@ export function validateRestoreCollaborative(database: Database.Database) {
       'workspace',
       'user_client_authorization',
       'user_client_workspace_access',
-      'bot',
-      'bot_token',
-      'bot_connection_grant',
       'member_connection_grant',
     ]) {
       if (database.prepare(`SELECT 1 FROM "${table}" LIMIT 1`).get()) {
@@ -398,33 +430,13 @@ export function validateRestoreCollaborative(database: Database.Database) {
       .all()
       .map((saved) => [saved.id, saved]),
   )
-  const bots = new Map(
-    db
-      .select()
-      .from(bot)
-      .all()
-      .map((saved) => [saved.id, saved]),
-  )
-  for (const saved of bots.values()) {
-    z.uuid().parse(saved.id)
-
-    if (botCreateSchema.shape.name.parse(saved.name) !== saved.name) {
-      throw restoreFailure()
-    }
-  }
-  for (const grant of [
-    ...db.select().from(memberConnectionGrant).all(),
-    ...db.select().from(botConnectionGrant).all(),
-  ]) {
+  for (const grant of db.select().from(memberConnectionGrant).all()) {
     z.uuid().parse(grant.revision)
     const workspaceId = targets.get(grant.connectionId)?.workspaceId
 
     if (
       !workspaceId ||
-      ('botId' in grant
-        ? bots.get(grant.botId)?.workspaceId !== workspaceId
-        : workspaces.get(workspaceId)?.organizationId !==
-          members.get(grant.memberId)?.organizationId)
+      workspaces.get(workspaceId)?.organizationId !== members.get(grant.memberId)?.organizationId
     ) {
       throw restoreFailure()
     }
@@ -441,20 +453,6 @@ export function validateRestoreCollaborative(database: Database.Database) {
       ) {
         throw restoreFailure()
       }
-    }
-  }
-  for (const token of db.select().from(botToken).all()) {
-    z.uuid().parse(token.id)
-    epoch.parse(token.digest)
-    epoch.parse(token.authorityEpoch)
-    botTokenSuffixSchema.parse(token.suffix)
-
-    if (
-      !token.name.trim() ||
-      token.name.length > 100 ||
-      (token.expiresAt !== null && token.expiresAt <= token.createdAt)
-    ) {
-      throw restoreFailure()
     }
   }
   const clients = new Map<string, string>()
@@ -485,39 +483,10 @@ export function validateRestoreCollaborative(database: Database.Database) {
       throw restoreFailure()
     }
   }
-  const priorWorkspaceIds = new Set<string>()
-  for (const policy of report?.collaborative?.workspaces ?? []) {
-    if (priorWorkspaceIds.has(policy.id) || !workspaces.get(policy.id)?.organizationId) {
-      throw restoreFailure()
-    }
-
-    priorWorkspaceIds.add(policy.id)
-    const memberIds = new Set(policy.members.map((item) => item.id))
-    const botIds = new Set(policy.bots.map((item) => item.id))
-    const targets = new Map(
-      policy.connections.map((item) => [item.id, new Set(item.tools.map((tool) => tool.id))]),
-    )
-
-    if (
-      memberIds.size !== policy.members.length ||
-      botIds.size !== policy.bots.length ||
-      targets.size !== policy.connections.length
-    ) {
-      throw restoreFailure()
-    }
-
-    for (const grant of policy.grants) {
-      const tools = targets.get(grant.connectionId)
-
-      if (
-        !tools ||
-        !(grant.subjectKind === 'bot' ? botIds : memberIds).has(grant.subjectId) ||
-        Object.keys(grant.selections).some((toolId) => !tools.has(toolId))
-      ) {
-        throw restoreFailure()
-      }
-    }
-  }
+  validateArchivedWorkspacePolicies(
+    report || null,
+    new Set([...workspaces.values()].flatMap((scope) => (scope.organizationId ? [scope.id] : []))),
+  )
   const invitations = new Map(
     db
       .select()

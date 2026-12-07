@@ -12,7 +12,6 @@ export async function createTlsProxy(
   directory: string,
   backend: string,
   hostname = 'patchbay.example',
-  { publicBot = false } = {},
 ) {
   const keyPath = join(directory, 'proxy.key')
   const certPath = join(directory, 'proxy.crt')
@@ -36,36 +35,28 @@ export async function createTlsProxy(
   const [key, cert] = await Promise.all([readFile(keyPath), readFile(certPath)])
   const observations: Array<{ authorized: boolean }> = []
   let target = new URL(backend)
-  const proxy = createServer(
-    { key, cert, ...(publicBot ? { maxHeaderSize: 16 * 1024 } : {}) },
-    (incoming, outgoing) => {
-      observations.push({
-        authorized: incoming.headers.authorization !== undefined,
-      })
-      const upstream = httpRequest(
-        target,
-        {
-          path: incoming.url,
-          method: incoming.method,
-          headers: publicBot
-            ? incoming.rawHeaders
-            : { ...incoming.headers, 'x-forwarded-proto': 'https' },
-        },
-        (response) => {
-          outgoing.writeHead(response.statusCode ?? 502, response.headers)
-          response.pipe(outgoing)
-        },
-      )
-      upstream.on('error', () => {
-        outgoing.writeHead(502)
-        outgoing.end()
-      })
-      incoming.pipe(upstream)
-    },
-  )
-  if (publicBot) {
-    proxy.maxHeadersCount = 0
-  }
+  const proxy = createServer({ key, cert }, (incoming, outgoing) => {
+    observations.push({
+      authorized: incoming.headers.authorization !== undefined,
+    })
+    const upstream = httpRequest(
+      target,
+      {
+        path: incoming.url,
+        method: incoming.method,
+        headers: { ...incoming.headers, 'x-forwarded-proto': 'https' },
+      },
+      (response) => {
+        outgoing.writeHead(response.statusCode ?? 502, response.headers)
+        response.pipe(outgoing)
+      },
+    )
+    upstream.on('error', () => {
+      outgoing.writeHead(502)
+      outgoing.end()
+    })
+    incoming.pipe(upstream)
+  })
   proxy.listen(0, '127.0.0.1')
   await once(proxy, 'listening')
   const address = proxy.address()

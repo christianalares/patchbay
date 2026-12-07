@@ -140,37 +140,129 @@ export function workspaceCredentialSource(
   return { kind: 'member' as const, memberId: provenance.memberId, userId: provenance.userId }
 }
 
-function hasUnownedCredential(db: BetterSQLite3Database, saved: Saved, organizationId: string) {
-  function hasAuthority(
-    provenance: WorkspaceCredentialProvenance | null | undefined,
-    scopeId: string | null,
-    generation: number,
-  ) {
-    const source = workspaceCredentialSource(saved, provenance, scopeId, generation)
-    if (!source || source.kind === 'team') {
-      return source?.kind === 'team'
-    }
-
-    return !!db
-      .select({ id: collaborativeMember.id })
-      .from(collaborativeMember)
-      .where(
-        and(
-          eq(collaborativeMember.id, source.memberId),
-          eq(collaborativeMember.userId, source.userId),
-          eq(collaborativeMember.organizationId, organizationId),
-        ),
-      )
-      .get()
+function credentialSources(
+  saved: Pick<
+    Saved,
+    | 'id'
+    | 'endpoint'
+    | 'credentialGeneration'
+    | 'workspaceCredentialProvenance'
+    | 'credentialScopes'
+  >,
+  hasPrimaryCredential: boolean,
+) {
+  const sources = saved.credentialScopes.map((scope) => {
+    return workspaceCredentialSource(saved, scope.provenance, scope.id, scope.credentialGeneration)
+  })
+  if (hasPrimaryCredential) {
+    sources.unshift(
+      workspaceCredentialSource(
+        saved,
+        saved.workspaceCredentialProvenance,
+        null,
+        saved.credentialGeneration,
+      ),
+    )
   }
 
-  return (
-    (!!saved.encryptedCredential &&
-      !hasAuthority(saved.workspaceCredentialProvenance, null, saved.credentialGeneration)) ||
-    saved.credentialScopes.some((scope) => {
-      return !hasAuthority(scope.provenance, scope.id, scope.credentialGeneration)
-    })
+  return sources
+}
+
+function credentialsHaveAuthority(
+  sources: ReturnType<typeof credentialSources>,
+  hasMember: (memberId: string, userId: string) => boolean,
+) {
+  return sources.every((source) => {
+    return !!source && (source.kind === 'team' || hasMember(source.memberId, source.userId))
+  })
+}
+
+function hasUnownedCredential(db: BetterSQLite3Database, saved: Saved, organizationId: string) {
+  return !credentialsHaveAuthority(
+    credentialSources(saved, !!saved.encryptedCredential),
+    (memberId, userId) => {
+      return !!db
+        .select({ id: collaborativeMember.id })
+        .from(collaborativeMember)
+        .where(
+          and(
+            eq(collaborativeMember.id, memberId),
+            eq(collaborativeMember.userId, userId),
+            eq(collaborativeMember.organizationId, organizationId),
+          ),
+        )
+        .get()
+    },
   )
+}
+
+export function sharedConnectionsWithCredentialAuthority(db: BetterSQLite3Database, ids: string[]) {
+  const candidates = db
+    .select({
+      id: connection.id,
+      endpoint: connection.endpoint,
+      credentialGeneration: connection.credentialGeneration,
+      workspaceCredentialProvenance: connection.workspaceCredentialProvenance,
+      credentialScopes: connection.credentialScopes,
+      organizationId: workspace.organizationId,
+      hasPrimaryCredential: sql<boolean>`${connection.encryptedCredential} IS NOT NULL`.mapWith(
+        Boolean,
+      ),
+    })
+    .from(connection)
+    .innerJoin(workspace, eq(workspace.id, connection.workspaceId))
+    .where(inArray(connection.id, sql`(SELECT value FROM json_each(${JSON.stringify(ids)}))`))
+    .all()
+    .map(({ hasPrimaryCredential, ...binding }) => {
+      return {
+        id: binding.id,
+        organizationId: binding.organizationId,
+        sources: credentialSources(binding, hasPrimaryCredential),
+      }
+    })
+
+  const memberIds = new Set<string>()
+  for (const { sources } of candidates) {
+    for (const source of sources) {
+      if (source?.kind === 'member') {
+        memberIds.add(source.memberId)
+      }
+    }
+  }
+
+  const members = memberIds.size
+    ? db
+        .select({
+          id: collaborativeMember.id,
+          userId: collaborativeMember.userId,
+          organizationId: collaborativeMember.organizationId,
+        })
+        .from(collaborativeMember)
+        .where(
+          inArray(
+            collaborativeMember.id,
+            sql`(SELECT value FROM json_each(${JSON.stringify([...memberIds])}))`,
+          ),
+        )
+        .all()
+    : []
+  const memberById = new Map(members.map((member) => [member.id, member]))
+  const eligible = new Set<string>()
+
+  for (const { id, organizationId, sources } of candidates) {
+    if (
+      organizationId &&
+      credentialsHaveAuthority(sources, (memberId, userId) => {
+        const owner = memberById.get(memberId)
+
+        return owner?.organizationId === organizationId && owner.userId === userId
+      })
+    ) {
+      eligible.add(id)
+    }
+  }
+
+  return eligible
 }
 
 export function workspaceConnectionIsPaused(db: BetterSQLite3Database, saved: Saved) {

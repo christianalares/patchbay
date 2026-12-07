@@ -7,8 +7,7 @@ The [hosted dashboard](../adr/0036-use-environment-controlled-signup-for-hosted-
 The collaborative dashboard opens on Connections and links to Workspaces, Connections,
 Clients, and Activity. Keep the signed-in GitHub profile in the sidebar footer.
 Workspace filters default to all accessible Workspaces and can narrow the view to
-one Workspace. Links from a Workspace open the shared Connections page or the
-Bots tab on Clients with that Workspace selected. Show the owning Workspace on
+one Workspace. Links from a Workspace open the shared Connections page with that Workspace selected. Show the owning Workspace on
 each Connection and require an eligible destination at creation.
 The app library is a searchable card grid with category filters. Supported apps link directly
 to setup, and unsupported integrations are labeled with their availability.
@@ -16,8 +15,8 @@ Shared members can read the roster. Members and Invitations share a toolbar for
 roles that can issue invitations. When membership administration is supported,
 Workspace Owners can switch existing Members and Admins between those two roles
 in the roster. Management actions follow the actor's current role and the
-installation's capabilities. Clients separates personal MCP clients
-and Workspace Bots. Collaborative Activity shows the most recent 250 provider
+installation's capabilities. Clients shows the signed-in User's OAuth
+authorizations for interactive apps and unattended automations. Collaborative Activity shows the most recent 250 provider
 tool call results from the current server process, with workspace-wide visibility
 for owners and admins and personal call visibility for members. The Activity table
 opens newest first with Client logos and an initials fallback. Caller, IP address,
@@ -174,8 +173,7 @@ Use the installed TanStack Form validation APIs and the generated field/label/er
 
 Core connection/authentication/tools/permissions workflows belong on the pages
 above. Reserve overlays for short confirmations, Enrollment Password proof/reveal,
-access reset, creating and sharing invitations, and short forms for Bot names and
-tokens. Avoid stacking a workflow inside an inspector overlay.
+access reset, and creating and sharing invitations. Avoid stacking a workflow inside an inspector overlay.
 
 Use pushmodal with the compatible Base UI adapter. Maintain separate typed modal, sheet, and alert registries, with their providers mounted once at the application root. Registry keys are camelCase; component files use kebab-case.
 

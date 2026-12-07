@@ -38,9 +38,9 @@ async function main() {
   patchbay catalog update-preview|update-prepare|update-apply|update-cancel --profile NAME --input-stdin [--json]
   patchbay catalog import --profile NAME --document PATH [--id LOCAL_UUID --revision N] [--json]
   patchbay activity list --profile NAME [--group-id UUID] [--authorization-id ID] [--connection-id UUID] [--tool-id UUID] [--correlation-id UUID] [--outcome CATEGORY] [--from ISO_UTC] [--to ISO_UTC] [--limit 1-100] [--cursor CURSOR] [--json]
-  patchbay service install [--slackcli-file PATH] [--service-dir PATH] [--data-dir PATH] [--host HOST] [--port PORT] [--origin URL] [--activity-trusted-proxies IP,IP] [--public-origin HTTPS_ORIGIN --public-port PORT (--public-access-group UUID | --public-bot UUID)] [--json]
+  patchbay service install [--slackcli-file PATH] [--service-dir PATH] [--data-dir PATH] [--host HOST] [--port PORT] [--origin URL] [--activity-trusted-proxies IP,IP] [--public-origin HTTPS_ORIGIN --public-port PORT --public-access-group UUID] [--json]
   patchbay service status|start|stop|restart|uninstall [--service-dir PATH] [--json]
-  patchbay serve [--data-dir PATH] [--host HOST] [--port PORT] [--origin URL] [--mcp-origin URL --mcp-port PORT] [--activity-trusted-proxies IP,IP] [--public-origin HTTPS_ORIGIN --public-port PORT (--public-access-group UUID | --public-bot UUID)] [--slackcli-file PATH] [--dev-consumer-oauth] [--dev-upstream-oauth] [--dev-catalog]
+  patchbay serve [--data-dir PATH] [--host HOST] [--port PORT] [--origin URL] [--mcp-origin URL --mcp-port PORT] [--activity-trusted-proxies IP,IP] [--public-origin HTTPS_ORIGIN --public-port PORT --public-access-group UUID] [--slackcli-file PATH] [--dev-consumer-oauth] [--dev-upstream-oauth] [--dev-catalog]
   patchbay slack connect --url HTTPS_ORIGIN [--no-browser] [--id UUID] [--executable PATH] [--browser PATH] [--json]
   patchbay slack install-helper --url HTTPS_ORIGIN [--executable PATH] [--browser PATH] [--json]
   patchbay slack login [--executable ABSOLUTE_PATH] [--json]
@@ -123,8 +123,8 @@ requires a fresh absent absolute directory and an explicit origin. For an Owner
 archive supply a new Owner password, complete Settings → Recovery review, and
 enroll new management and consumer credentials. Collaborative installations use
 stopped export, fresh local operator setup and stopped Shared Workspace policy
-review. Workspace managers review and repair each Connection before use. Issue
-fresh human authorizations and Bot tokens after recovery. --yes acknowledges authority
+review. Workspace managers review and repair each Connection before use. Authorize
+Clients again through OAuth after recovery. --yes acknowledges authority
 reset for scripts. Existing directories are never overwritten or merged; after
 unconfirmed publication inspect the possible complete destination before retrying.
 PostgreSQL backup commands use DATABASE_URL and the matching AUTH_SECRET.
@@ -232,15 +232,13 @@ Consumer OAuth requires an HTTPS origin. --dev-consumer-oauth is an explicit
 HTTP development exception restricted to loopback host AND advertised origin.
 It does not establish production transport or real-client acceptance.
 
-Supply --public-origin and --public-port with one selector for a restricted
-loopback listener. --public-access-group selects an existing Access Group on an
-Owner installation and provides separate consumer OAuth. --public-bot selects
-one existing collaborative Bot and serves only /mcp with its Bot tokens. The
+Supply --public-origin, --public-port and --public-access-group for a restricted
+loopback listener serving an existing Access Group on an Owner installation. The
 operator forwards HTTPS to the separate port. See docs/operations/public-consumer.md.
 
 Consumer commands enroll separately from Owner management. login opens the
-browser for the Access Group's Enrollment Password and explicit consent; bots
-also need this initial operator approval. --no-browser prints the browser URL.
+browser for the Access Group's Enrollment Password and explicit consent.
+Unattended clients also need this initial operator approval. --no-browser prints the browser URL.
 Each profile has one exact resource and Client Authorization. Consumer storage
 defaults to ~/.patchbay-consumers (override --consumer-dir on any command),
 separate from ~/.patchbay-cli. Only --dev-consumer-oauth permits loopback HTTP;

@@ -11,8 +11,9 @@ import { connectionSecretStore } from './connection-secret.js'
 import { scopedShortcutName } from './connection-shortcut-name.js'
 import { definitionSchema } from './consumer-tools.js'
 import {
-  hasPostgresBots,
+  hasLegacyPostgresBots,
   hasPostgresBotTokenSuffix,
+  hasPostgresClientConnectionGrants,
   hasPostgresClientDismissal,
   hasPostgresOpenapiSchema,
   hasPostgresProviderOAuth,
@@ -41,6 +42,7 @@ import {
   restoreJson,
 } from './restore-format.js'
 import { validateRestoreConnectionSettings } from './restore-profiles.js'
+import { retiredBotTables } from './retired-bot-recovery.js'
 import { workspaceCredentialSource } from './shared-connection-credentials.js'
 import { toolDefinitionFingerprint } from './tool-fingerprint.js'
 import { prepareOpenapi } from './tool-preparation.js'
@@ -54,7 +56,7 @@ export const maxPostgresSnapshotRows = 50_000
 const maxRow = 1024 * 1024 + 4096
 const tables = Object.keys(postgresSnapshotRecords) as PostgresSnapshotTable[]
 const recoveryTables = new Set(['restore_history', 'restore_state'])
-const botTables = new Set(['bot', 'bot_connection_grant', 'bot_token'])
+const botTables = new Set<string>(retiredBotTables)
 const invitationMigrations = new Map([
   ['collaborative_invitation', 4],
   ['workspace_invitation_consent', 4],
@@ -63,7 +65,7 @@ const invitationMigrations = new Map([
 
 function hasSnapshotTable(name: PostgresSnapshotTable, applied: number) {
   if (botTables.has(name)) {
-    return hasPostgresBots(applied)
+    return hasLegacyPostgresBots(applied)
   }
 
   const invitationMigration = invitationMigrations.get(name)
@@ -71,6 +73,26 @@ function hasSnapshotTable(name: PostgresSnapshotTable, applied: number) {
     return applied >= invitationMigration
   }
   return !recoveryTables.has(name) || hasPostgresRecoverySchema(applied)
+}
+
+function absentNullableColumns(name: PostgresSnapshotTable, applied: number) {
+  const columns = []
+  if (name === 'collaborative_invitation' && !hasSnapshotTable('account_invitation', applied)) {
+    columns.push('used_at')
+  }
+  if (name === 'bot_token' && !hasPostgresBotTokenSuffix(applied)) {
+    columns.push('suffix')
+  }
+  if (name === 'user_client_authorization') {
+    if (!hasPostgresClientDismissal(applied)) {
+      columns.push('dismissed_at')
+    }
+    if (!hasPostgresClientConnectionGrants(applied)) {
+      columns.push('connection_grants')
+    }
+  }
+
+  return columns
 }
 
 export function postgresSnapshotMigrationCount(migrations: PostgresRestoreManifest['migrations']) {
@@ -155,7 +177,7 @@ export async function boundPostgresSnapshot(
   return plan
 }
 
-function postgresRowLimit(name: PostgresSnapshotTable) {
+export function postgresRowLimit(name: PostgresSnapshotTable) {
   return name === 'restore_state' ? maxRestoreReportBytes + 1024 : maxRow
 }
 
@@ -240,6 +262,7 @@ export function parsePostgresSnapshot(bytes: Buffer, applied: number): PostgresS
       throw restoreFailure()
     }
     const rowLimit = postgresRowLimit(name)
+    const absentColumns = absentNullableColumns(name, applied)
 
     return [
       name,
@@ -248,13 +271,7 @@ export function parsePostgresSnapshot(bytes: Buffer, applied: number): PostgresS
           throw restoreFailure()
         }
 
-        return postgresSnapshotRecords[name].parse(
-          value,
-          (name === 'collaborative_invitation' &&
-            !hasSnapshotTable('account_invitation', applied)) ||
-            (name === 'user_client_authorization' && !hasPostgresClientDismissal(applied)) ||
-            (name === 'bot_token' && !hasPostgresBotTokenSuffix(applied)),
-        )
+        return postgresSnapshotRecords[name].parse(value, absentColumns)
       }),
     ] as const
   })
@@ -450,7 +467,7 @@ export async function validatePostgresSnapshot(
       report.catalog.state !== 'unconfigured' ||
       (!hasPostgresProviderOAuth(migrationCount) &&
         report.connections.some((item) => item.category === 'oauth-fresh-consent')) ||
-      (!hasPostgresBots(migrationCount) &&
+      (!hasLegacyPostgresBots(migrationCount) &&
         report.collaborative.workspaces.some((item) => item.bots.length)))
   ) {
     throw restoreFailure('BACKUP_INCOMPATIBLE')
@@ -513,6 +530,11 @@ export async function validatePostgresSnapshot(
       throw restoreFailure()
     }
   }
+  // The retired rows never reach INSERT, so enforce their historical unique keys here.
+  indexBy(snapshot.bot_token, (row) => row.id)
+  indexBy(snapshot.bot_token, (row) => row.digest)
+  indexBy(snapshot.bot_connection_grant, (row) => `${row.botId}:${row.connectionId}`)
+
   for (const { row, raw } of snapshot.bot_token) {
     if (
       !bots.has(row.botId) ||
@@ -561,9 +583,11 @@ export async function validatePostgresSnapshot(
   }
   for (const { row } of snapshot.restore_history) {
     signal.throwIfAborted()
-    const legacyShape =
+    const absentColumns =
       row.category === 'collaborative_invitation' && !Object.hasOwn(row.value, 'used_at')
-    const retired = retiredPostgresRecords[row.category].parse(row.value, legacyShape)
+        ? ['used_at']
+        : []
+    const retired = retiredPostgresRecords[row.category].parse(row.value, absentColumns)
     if (row.category === 'consumer_record') {
       validateRestoredConsumerRecord(retired.row, key, installationId, row.epoch)
     }

@@ -12,7 +12,6 @@ import { createAccessGroupService } from './access-groups.js'
 import { createActivityService } from './activity.js'
 import { backupOrigin, createBackupService } from './backup.js'
 import { createBackupFence } from './backup-fence.js'
-import { createBotConnectionGrants } from './bot-connection-grants.js'
 import { createCatalogService } from './catalog.js'
 import { createCollaborativeAuthentication } from './collaborative-auth.js'
 import { createCollaborativeAuthDatabase } from './collaborative-auth-database.js'
@@ -40,14 +39,13 @@ import { createRestoreRepairService } from './restore-repairs.js'
 import { installation, owner } from './schema.js'
 import { createSlackCliService } from './slack-cli-sessions.js'
 import { createSlackLoginService } from './slack-login.js'
+import { convertSqliteClientGrants } from './sqlite-client-grant-cutover.js'
 import { prepareStorage } from './storage.js'
 import { createToolPolicyService } from './tool-policies.js'
 import { createUpstreamOAuthService } from './upstream-oauth.js'
 import { createUserClientAuthorizations } from './user-client-authorizations.js'
-import { createWorkspaceBots } from './workspace-bots.js'
 
 export { builtInConnectionTools } from './built-in-connection-tools.js'
-export { botTokenPrefix } from './workspace-bots.js'
 
 export async function openInstallation(
   directory: string,
@@ -56,7 +54,6 @@ export async function openInstallation(
     upstreamOAuthDevelopment?: boolean
     catalogDevelopment?: boolean
     slackCliWorkspaceFile?: string
-    publicBotId?: string
   } = {},
 ) {
   const dataDir = prepareStorage(directory)
@@ -129,7 +126,11 @@ export async function openInstallation(
     }
 
     configureDurability(sqlite)
-    await migrateInstallation(db, migrationsFolder)
+    await migrateInstallation(
+      db,
+      migrationsFolder,
+      existing ? convertSqliteClientGrants : undefined,
+    )
 
     if (!existing) {
       if (!publication) {
@@ -221,16 +222,6 @@ export async function openInstallation(
           collaborativeDatabase,
         )
       : null
-    const bots = collaborativeDatabase
-      ? createWorkspaceBots(
-          durableDb,
-          key,
-          authorityEpoch,
-          consumer.coordinator,
-          collaborativeDatabase.assertOutsideOtherTransaction,
-          options.publicBotId,
-        )
-      : null
     const upstreamOAuth = createUpstreamOAuthService(
       durableDb,
       key,
@@ -282,6 +273,7 @@ export async function openInstallation(
           authorityEpoch,
           operatorSetup,
           collaborativeDatabase,
+          consumer.coordinator,
           config,
         )
       },
@@ -306,9 +298,7 @@ export async function openInstallation(
       ),
       consumer,
       userClients,
-      bots,
       memberConnectionGrants: createMemberConnectionGrants(durableDb, consumer.coordinator),
-      botConnectionGrants: createBotConnectionGrants(durableDb, consumer.coordinator),
       toolPolicies: createToolPolicyService(durableDb, consumer.coordinator),
       tools: createConsumerToolService(
         durableDb,
@@ -316,7 +306,6 @@ export async function openInstallation(
         status.installationId,
         consumer,
         userClients,
-        bots,
         upstreamOAuth,
         work,
         options.catalogDevelopment ?? false,
