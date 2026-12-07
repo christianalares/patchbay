@@ -2,6 +2,7 @@ import {
   connectionEditSchema,
   connectionIdSchema,
   connectionSettingsSchema,
+  gmailAttachmentToolName,
   openapiImportSchema,
   slackSessionImportSchema,
 } from '@patchbay/contracts'
@@ -9,7 +10,7 @@ import { isOperationError, OperationError, tryCatch } from '@patchbay/utils'
 import { and, eq, inArray, sql } from 'drizzle-orm'
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
 import type { BackupFence } from './backup-fence.js'
-import { connectionCatalogStatus } from './catalog-connection.js'
+import { connectionCatalogStatus, workspaceGmailAttachmentUpdate } from './catalog-connection.js'
 import type { CatalogPin } from './catalog-state.js'
 import {
   assertConnectionAuthority,
@@ -205,6 +206,14 @@ export function createConnectionService(
         : null,
     })
   }
+
+  function gmailAttachmentUpdate(saved: typeof connection.$inferSelect) {
+    if (!saved.workspaceId || saved.credentialType !== 'oauth' || saved.openapiDocument === null) {
+      return null
+    }
+
+    return workspaceGmailAttachmentUpdate(db, saved.id, saved.openapiDocument)
+  }
   function assertRevision(id: string, revision: number, workspaceId: string | null = null) {
     const saved = selected(id, workspaceId)
 
@@ -260,6 +269,7 @@ export function createConnectionService(
 
       return {
         ...summary(saved),
+        gmailAttachmentUpdateAvailable: gmailAttachmentUpdate(saved) !== null,
         tools,
       }
     },
@@ -648,14 +658,23 @@ export function createConnectionService(
         })
       })
     },
-    async probe(authority: ConnectionAuthority, id: string) {
+    async probe(authority: ConnectionAuthority, id: string, enableGmailAttachments = false) {
       return work.run(async () => {
         assertConnectionAuthority(authority)
         const workspaceId = connectionWorkspaceId(authority)
         let saved = selected(id, workspaceId)
+        const repairPurpose = enableGmailAttachments ? 'use' : 'test'
         assertWorkspaceConnectionNetwork(workspaceId, saved)
-        restoreConnectionGate(db, id, 'test')
+        restoreConnectionGate(db, id, repairPurpose)
         assertWorkspaceConnectionActive(db, saved)
+
+        const gmailUpdate = enableGmailAttachments ? gmailAttachmentUpdate(saved) : null
+        if (enableGmailAttachments && !gmailUpdate) {
+          throw new OperationError(
+            'CONNECTION_CHANGED',
+            'A Gmail attachment update is unavailable for this Connection.',
+          )
+        }
 
         if (saved.credentialStatus !== 'ready') {
           throw reauthRequired()
@@ -680,7 +699,7 @@ export function createConnectionService(
           const assertCurrent = () => {
             assertConnectionAuthority(authority)
             const latest = assertRevision(id, saved.revision, workspaceId)
-            restoreConnectionGate(db, id, 'test')
+            restoreConnectionGate(db, id, repairPurpose)
             assertWorkspaceConnectionActive(db, latest)
 
             if (
@@ -696,12 +715,23 @@ export function createConnectionService(
           const [error, tools] = await tryCatch(async () => {
             if (saved.adapter === 'openapi') {
               const prepared = await prepareOpenapi(
-                saved.openapiDocument ?? '',
+                gmailUpdate?.document ?? saved.openapiDocument ?? '',
                 settings,
                 saved.targetRevision,
                 controller.signal,
                 saved.credentialType === 'oauth' ? upstreamOAuth.profile(saved) : undefined,
               )
+              if (
+                gmailUpdate &&
+                !prepared.some(
+                  ({ name, available }) => name === gmailAttachmentToolName && available,
+                )
+              ) {
+                throw new OperationError(
+                  'OPENAPI_INVALID',
+                  'The Gmail attachment tool could not be prepared.',
+                )
+              }
               if (
                 workspaceId &&
                 saved.credentialType !== 'oauth' &&
@@ -738,6 +768,9 @@ export function createConnectionService(
             )
           })
 
+          if (error && gmailUpdate) {
+            throw error
+          }
           if (error) {
             await coordinator.run(() => {
               assertConnectionAuthority(authority)
@@ -782,10 +815,22 @@ export function createConnectionService(
           }
 
           assertCurrent()
+          const revision = saved.revision + (gmailUpdate ? 1 : 0)
           const observed = await coordinator.run(() => {
             assertCurrent()
 
             return db.transaction(() => {
+              if (gmailUpdate) {
+                db.update(connection)
+                  .set({ openapiDocument: gmailUpdate.document, revision })
+                  .where(eq(connection.id, id))
+                  .run()
+                db.update(connectionCatalog)
+                  .set({ snapshot: gmailUpdate.snapshot })
+                  .where(eq(connectionCatalog.connectionId, id))
+                  .run()
+              }
+
               const observed = installToolObservation(db, id, tools)
               restoredConnectionVerified(db, id, 'test')
 
@@ -795,6 +840,7 @@ export function createConnectionService(
 
           return {
             connectionId: id,
+            revision,
             tools: observed,
           }
         } finally {

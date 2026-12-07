@@ -1,7 +1,7 @@
 import type {
   connectionConsolidateSchema,
   connectionEditSchema,
-  connectionIdSchema,
+  connectionProbeSchema,
   connectionRemoveSchema,
   connectionScopeAddSchema,
   connectionScopeRemoveSchema,
@@ -94,7 +94,7 @@ export function confirmRestoreReview(scope: ConnectionWorkspace) {
 export function probe(scope?: ConnectionWorkspace) {
   return mutationOptions({
     ...connectionMutations(scope),
-    mutationFn: (input: typeof connectionIdSchema._input) => {
+    mutationFn: (input: typeof connectionProbeSchema._input) => {
       return connectionResult(() => {
         return serverFns.connections.probe({
           data: { scope, input },

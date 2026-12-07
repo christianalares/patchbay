@@ -78,13 +78,14 @@ test('released Gmail recipe creates an OAuth Connection with exact bounded tools
     expect(Object.keys(authored.setups[0].target.document.paths).sort()).toEqual([
       '/users/{userId}/messages',
       '/users/{userId}/messages/{id}',
+      '/users/{userId}/messages/{messageId}/attachments/{id}',
       '/users/{userId}/profile',
     ])
     const guide = await request(`connections/${created.id}/oauth/guidance`)
     expect(guide.saved.provenance).toEqual({
       origin: 'bundled',
       providerId: 'gmail',
-      revision: 1,
+      revision: provider.revision,
       digest: provider.digest,
     })
     expect(guide.saved.callback).toMatch(/\/api\/upstream\/oauth\/callback\/[a-f0-9]{64}$/)
@@ -264,7 +265,7 @@ test('Gmail routes each account once, preserves metadata/full MIME JSON and requ
     expect(h.upstream.calls).toHaveLength(0)
     c = await h.consumer(page, [work.id, personal.id])
     const inventory = await c.items()
-    expect(inventory).toHaveLength(6)
+    expect(inventory).toHaveLength(8)
     const profile = await c.item(work.id, '/users/{userId}/profile')
     const privateProfile = await c.item(personal.id, '/users/{userId}/profile')
     const workIdentity = await c.call(profile, { path: { userId: 'me' } })
@@ -396,6 +397,67 @@ test('Gmail routes each account once, preserves metadata/full MIME JSON and requ
   }
 })
 
+test('Gmail attachment bytes require a separate permitted call on the same mailbox', async ({
+  installation,
+  page,
+}) => {
+  const { gmailHarness } = await import('./gmail.js')
+  const h = await gmailHarness(installation)
+  let c: Awaited<ReturnType<typeof h.consumer>> | undefined
+  try {
+    const work = await h.create()
+    await h.authorize(work.id)
+    c = await h.consumer(page, [work.id])
+    const message = await c.item(work.id, '/users/{userId}/messages/{id}')
+    const attachment = await c.item(
+      work.id,
+      '/users/{userId}/messages/{messageId}/attachments/{id}',
+    )
+    const messageId = 'work-message +'
+    const full = await c.call(message, {
+      path: { userId: 'me', id: messageId },
+      query: { format: 'full' },
+    })
+    const id = full.result.structuredContent.payload.parts[1].body.attachmentId
+    expect(h.upstream.calls).toHaveLength(1)
+
+    const path = { userId: 'me', messageId, id }
+    for (const args of [
+      { path: { userId: 'me', id } },
+      { path: { ...path, id: '../escape' } },
+      { path: { ...path, userId: 'other@example.test' } },
+      { path, query: { alt: 'media' } },
+    ]) {
+      const invalid = await c.call(attachment, args)
+      expect(invalid.error?.data.code).toBe('INPUT_INVALID')
+    }
+    expect(h.upstream.calls).toHaveLength(1)
+
+    h.upstream.controls.output = { size: 3, data: '-_8A' }
+    const fetched = await c.call(attachment, { path })
+    expect(fetched.result.structuredContent).toEqual({ size: 3, data: '-_8A' })
+    expect(h.upstream.calls.at(-1)).toMatchObject({
+      url: '/gmail/v1/users/me/messages/work-message%20%2B/attachments/never-fetch-attachment',
+      method: 'GET',
+      account: 'work',
+      body: '',
+    })
+
+    h.upstream.controls.output = { size: '3', data: '-_8A' }
+    const malformed = await c.call(attachment, { path })
+    expect(malformed.error?.data.code).toBe('UPSTREAM_INVALID_RESULT')
+    expect(malformed.result).toBeUndefined()
+
+    await h.grant(c.group, work.id, 'read-only')
+    const denied = await c.call(attachment, { path })
+    expect(denied.error?.data.code).toBe('TOOL_UNAVAILABLE')
+    expect(h.upstream.calls).toHaveLength(3)
+  } finally {
+    await c?.client.close()
+    await h.close()
+  }
+})
+
 test('Gmail callback enforces issuer, state, cookie and S256 binding before the single code exchange', async ({
   installation,
 }) => {
@@ -479,7 +541,7 @@ test('Gmail partial scopes block confirmation while broader scopes add no operat
     ])
     c = await h.consumer(page, [work.id])
     const inventory = await c.items()
-    expect(inventory).toHaveLength(3)
+    expect(inventory).toHaveLength(4)
     const profile = await c.item(work.id, '/users/{userId}/profile')
     await h.grant(c.group, work.id, 'read-only')
     const unclassified = await c.call(profile, { path: { userId: 'me' } })

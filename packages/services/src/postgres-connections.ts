@@ -5,12 +5,15 @@ import {
   connectionEditSchema,
   connectionIdSchema,
   connectionSettingsSchema,
+  gmailAttachmentPath,
+  gmailAttachmentToolName,
   personalShortcutPrefix,
   restoreWorkspaceConnectionReviewSchema,
 } from '@patchbay/contracts'
 import { isOperationError, OperationError, tryCatch } from '@patchbay/utils'
 import { and, eq, isNotNull, ne } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
+import { z } from 'zod'
 import {
   bundledWorkspaceApps,
   bundledWorkspaceOAuth,
@@ -54,6 +57,7 @@ import {
   type PostgresUpstreamCredentials,
   postgresOAuthProfile,
 } from './postgres-upstream-credentials.js'
+import { gmailDefinition } from './provider-definitions/gmail.js'
 import { discoverRemoteTools } from './remote-mcp.js'
 import { restoreReviewRequired, workspaceConnectionReviewBinding } from './restore-repairs.js'
 import {
@@ -66,6 +70,26 @@ import { prepareOpenapi } from './tool-preparation.js'
 import { mcpOAuthResource } from './upstream-oauth-profile.js'
 
 type Saved = typeof connection.$inferSelect
+const openapiPaths = z.looseObject({ paths: z.record(z.string(), z.unknown()) })
+
+function gmailAttachmentUpdate(saved: Saved) {
+  const document = saved.openapiDocument
+  if (document === null || bundledWorkspaceProviderId(saved) !== 'gmail') {
+    return null
+  }
+
+  const parsed = openapiPaths.safeParse(JSON.parse(document))
+  if (!parsed.success || Object.hasOwn(parsed.data.paths, gmailAttachmentPath)) {
+    return null
+  }
+
+  const attachment = gmailDefinition.setups[0].target.document.paths[gmailAttachmentPath]
+
+  return JSON.stringify({
+    ...parsed.data,
+    paths: { ...parsed.data.paths, [gmailAttachmentPath]: attachment },
+  })
+}
 
 export function createPostgresConnections(
   storage: PostgresDatabase,
@@ -372,8 +396,13 @@ export function createPostgresConnections(
           const saved = await connectionInWorkspace(db, authority.workspaceId, id)
           const details = await summary(db, saved)
           const tools = await observedTools(db, id)
+          const [updateError, update] = await tryCatch(() => gmailAttachmentUpdate(saved))
 
-          return { ...details, tools: tools.map(observedTool) }
+          return {
+            ...details,
+            gmailAttachmentUpdateAvailable: !updateError && update !== null,
+            tools: tools.map(observedTool),
+          }
         })
       })
     },
@@ -606,7 +635,7 @@ export function createPostgresConnections(
         }),
       )
     },
-    async probe(authority: PostgresWorkspaceAuthority, id: string) {
+    async probe(authority: PostgresWorkspaceAuthority, id: string, enableGmailAttachments = false) {
       const { signal, finish } = beginProbe()
       try {
         const read = async () => {
@@ -614,7 +643,11 @@ export function createPostgresConnections(
           return storage.run(async (db) => {
             const saved = await connectionInWorkspace(db, authority.workspaceId, id)
             const repair = await postgresConnectionRepair(db, id)
-            if (repair && !['test-required', 'repaired'].includes(repair.state)) {
+            if (
+              repair &&
+              repair.state !== 'repaired' &&
+              (repair.state !== 'test-required' || enableGmailAttachments)
+            ) {
               throw restoreReviewRequired()
             }
             await assertConnectionReady(db, saved)
@@ -646,18 +679,49 @@ export function createPostgresConnections(
           storage.ownershipLost.throwIfAborted()
           signal.throwIfAborted()
         }
-        const [error, tools] = await tryCatch(() => {
+        const [error, prepared] = await tryCatch(async () => {
           if (saved.adapter === 'openapi' && saved.openapiDocument !== null) {
-            return prepareOpenapi(
+            const tools = await prepareOpenapi(
               saved.openapiDocument,
               settings,
               saved.targetRevision,
               signal,
               oauth?.profile,
             )
+            if (!enableGmailAttachments) {
+              return { document: null, tools }
+            }
+
+            const document = gmailAttachmentUpdate(saved)
+            if (!document) {
+              throw new OperationError(
+                'CONNECTION_CHANGED',
+                'A Gmail attachment update is unavailable for this Connection.',
+              )
+            }
+
+            const updatedTools = await prepareOpenapi(
+              document,
+              settings,
+              saved.targetRevision,
+              signal,
+              oauth?.profile,
+            )
+            if (
+              !updatedTools.some(
+                ({ name, available }) => name === gmailAttachmentToolName && available,
+              )
+            ) {
+              throw new OperationError(
+                'OPENAPI_INVALID',
+                'The Gmail attachment tool could not be prepared.',
+              )
+            }
+
+            return { document, tools: updatedTools }
           }
 
-          return discoverRemoteTools(
+          const tools = await discoverRemoteTools(
             settings,
             secret,
             saved.targetRevision,
@@ -666,6 +730,8 @@ export function createPostgresConnections(
             undefined,
             (start) => dispatchUnderConsumerAuthority(coordinator, check, start),
           )
+
+          return { document: null, tools }
         })
         if (error) {
           if (isOperationError(error) && error.code === 'CONNECTION_REAUTH_REQUIRED') {
@@ -676,7 +742,16 @@ export function createPostgresConnections(
 
         return coordinator.run(async () => {
           await check()
+          const { document, tools } = prepared
+          const revision = saved.revision + (document ? 1 : 0)
           const observed = await storage.transaction(async (db) => {
+            if (document) {
+              await db
+                .update(connection)
+                .set({ openapiDocument: document, revision })
+                .where(eq(connection.id, id))
+            }
+
             const rows = await installObservation(db, id, tools)
             await setPostgresConnectionRepair(db, id, 'test-required', 'repaired')
             return rows
@@ -684,6 +759,7 @@ export function createPostgresConnections(
 
           return {
             connectionId: id,
+            revision,
             tools: observed.map(({ id, name, available, fingerprint, reason }) => ({
               id,
               name,

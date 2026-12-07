@@ -75,6 +75,10 @@ export const connectionIdSchema = z.strictObject({
   id: z.uuid(),
 })
 
+export const connectionProbeSchema = connectionIdSchema.extend({
+  enableGmailAttachments: z.literal(true).optional(),
+})
+
 export const connectionEditSchema = connectionSettingsSchema.extend({
   id: z.uuid(),
   revision: z.int().positive(),

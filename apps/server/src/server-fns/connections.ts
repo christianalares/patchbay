@@ -2,6 +2,7 @@ import {
   connectionConsolidateSchema,
   connectionEditSchema,
   connectionIdSchema,
+  connectionProbeSchema,
   connectionRemoveSchema,
   connectionScopeAddSchema,
   connectionScopeRemoveSchema,
@@ -162,18 +163,20 @@ export const edit = createServerFn({ method: 'POST' })
     })
   })
 export const probe = createServerFn({ method: 'POST' })
-  .validator(scopedInput(connectionIdSchema))
+  .validator(scopedInput(connectionProbeSchema))
   .handler(({ context, data: { scope, input } }) => {
     return result(async () => {
       if (context.workspaceServices) {
         const { identity, connections } = context.workspaceServices
         const authority = await workspaceConnectionAuthority(context, identity, scope, true)
 
-        return connections.probe(authority, input.id)
+        return connections.probe(authority, input.id, input.enableGmailAttachments)
       }
       const authority = await connectionAuthority(context, scope, true)
 
-      return context.requireSqlite().installation.connections.probe(authority, input.id)
+      return context
+        .requireSqlite()
+        .installation.connections.probe(authority, input.id, input.enableGmailAttachments)
     })
   })
 export const remove = createServerFn({ method: 'POST' })

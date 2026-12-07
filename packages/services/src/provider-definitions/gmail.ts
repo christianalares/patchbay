@@ -1,4 +1,4 @@
-import type { ProviderDefinition } from '@patchbay/contracts'
+import { gmailAttachmentPath, type ProviderDefinition } from '@patchbay/contracts'
 
 const scope = 'https://www.googleapis.com/auth/gmail.readonly'
 const documentation = [
@@ -39,8 +39,8 @@ const documentation = [
     url: 'https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/get',
   },
   {
-    label: 'Message and MIME JSON',
-    url: 'https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages',
+    label: 'Read message attachment',
+    url: 'https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages.attachments/get',
   },
 ]
 const userParameter = {
@@ -62,16 +62,15 @@ const messageSchema = {
   },
   additionalProperties: true,
 }
-
-// Release-owned supported projection, reviewed 2026-10-24 against these sources.
+// Release-owned supported projection based on the Gmail API references above.
 // Public catalog receipts supply the release, seed digest and definition digest.
 export const gmailDefinition = {
   schemaVersion: 1,
   providerId: 'gmail',
-  revision: 1,
+  revision: 2,
   name: 'Gmail',
   summary:
-    'Identify the mailbox, search/list messages and read message JSON using an operator-owned Google Web OAuth app. Bounded Patchbay Gmail v1 REST projection; actual account and consent verification remains H3.',
+    'Identify the mailbox, search messages, and read messages and attachments using an operator-owned Google Web OAuth app.',
   documentation,
   setups: [
     {
@@ -86,9 +85,9 @@ export const gmailDefinition = {
           openapi: '3.1.1',
           info: {
             title: 'Patchbay Gmail read projection',
-            version: '1',
+            version: '2',
             description:
-              'Manually maintained Patchbay revision 1, reviewed 2026-10-24 against official Gmail v1 references. Not an official Google schema or full API/semantic validation. Known response-envelope fields are validated while additive rich JSON stays unchanged under global byte/depth limits. No send, compose, modify, attachment retrieval, MIME decoding, HTML rendering, implicit pagination or secondary fetches.',
+              'Patchbay projection of the Gmail v1 API. Known response fields are validated and additive JSON is preserved under Patchbay’s response limits. Attachment data is returned in a separate call.',
           },
           servers: [{ url: 'https://gmail.googleapis.com/gmail/v1' }],
           components: {
@@ -219,6 +218,51 @@ export const gmailDefinition = {
                 },
               },
             },
+            [gmailAttachmentPath]: {
+              get: {
+                operationId: 'getAttachment',
+                summary: 'Read a Gmail message attachment',
+                description:
+                  'Call getMessage with format full and find the attachment in the MIME payload, including nested parts. Use the Gmail message ID as messageId and the part’s body.attachmentId as id. Decode the returned data from base64url and use the MIME type and filename from the part. Use body.data directly when Gmail includes the bytes in the message.',
+                parameters: [
+                  userParameter,
+                  {
+                    name: 'messageId',
+                    in: 'path',
+                    required: true,
+                    style: 'simple',
+                    explode: false,
+                    schema: { type: 'string', minLength: 1 },
+                  },
+                  {
+                    name: 'id',
+                    in: 'path',
+                    required: true,
+                    style: 'simple',
+                    explode: false,
+                    schema: { type: 'string', minLength: 1 },
+                  },
+                ],
+                responses: {
+                  '200': {
+                    description: 'Attachment size in bytes and base64url data',
+                    content: {
+                      'application/json': {
+                        schema: {
+                          type: 'object',
+                          required: ['size'],
+                          properties: {
+                            size: { type: 'integer', minimum: 0 },
+                            data: { type: 'string' },
+                          },
+                          additionalProperties: true,
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
           },
         },
       },
@@ -297,7 +341,7 @@ export const gmailDefinition = {
           'Local Connection IDs, labels and attempts are independent, but Google can combine/revoke project/account grants across client IDs and external copies. include_granted_scopes=false cannot prove disjoint refresh families or narrow an already broad token. Broader returned scopes never add operations or Access Group grants; missing required scopes disable affected tools.',
           "A fresh grant without a refresh token lasts only its access-token lifetime; reconnect is required before claiming unattended use. Missing expiry/scopes are not reported, never inferred from opaque tokens. Never borrow another Connection's token. Refresh is serialized per normal grant; an omitted replacement retains only that same grant's refresh token.",
           'Invalid grant/client, expired Testing consent, administrator policy denial or uncertain refresh requires fresh reconnect, without automatic browser consent, scope union or tool replay. Google may also revoke grants after inactivity, account/password changes or token limits. Local disconnect/delete never silently revokes the provider; explicit external revocation may invalidate known same-project/account Connections and unknown external copies.',
-          'Exactly profile, message list and metadata/full message JSON are supported with userId me. Request pages explicitly; no raw, attachments, MIME decode, HTML render or secondary fetch. Partial envelope validation preserves additive nested JSON within global byte/depth limits. Only the Owner establishes Read-only classification.',
+          'Use userId me for profile, message list, metadata or full message reads, and attachment retrieval. Request each page and attachment explicitly. Use the MIME part metadata and decode base64url attachment data in your client. Patchbay’s response limits apply. Only the Owner establishes Read-only classification.',
           'Normal restart preserves valid grants; D7 restore requires fresh authorization and repair. Actual account eligibility, app/callback/consent, requested/returned scope/refresh and real Gmail plus Calendar calls remain H3 #38. Either unverified service keeps H3 open.',
         ],
         documentation,

@@ -1,6 +1,8 @@
 import { eq } from 'drizzle-orm'
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
-import { catalogCandidate } from './catalog-state.js'
+import { type CatalogPin, catalogCandidate } from './catalog-state.js'
+import { canonical } from './catalog-validation.js'
+import { gmailDefinition } from './provider-definitions/gmail.js'
 import { catalogState, connectionCatalog } from './schema.js'
 
 export function connectionCatalogStatus(db: BetterSQLite3Database, id: string) {
@@ -33,4 +35,59 @@ export function connectionCatalogStatus(db: BetterSQLite3Database, id: string) {
           }
         : null,
   }
+}
+
+export function workspaceGmailAttachmentUpdate(
+  db: BetterSQLite3Database,
+  id: string,
+  appliedDocument: string,
+) {
+  const pin = db
+    .select()
+    .from(connectionCatalog)
+    .where(eq(connectionCatalog.connectionId, id))
+    .get()?.snapshot
+
+  if (pin?.origin !== 'bundled' || pin.providerId !== 'gmail' || pin.revision !== 1) {
+    return null
+  }
+
+  const provider = db.select().from(catalogState).get()?.value.bundled.gmail
+  const previous = pin.definition.setups.find(({ id }) => id === pin.setupId)
+  const next = provider?.definition?.setups.find(({ id }) => id === pin.setupId)
+
+  if (
+    !provider?.definition ||
+    provider.status !== 'compatible' ||
+    provider.revision !== 2 ||
+    provider.definitionJson !== canonical(gmailDefinition) ||
+    !previous ||
+    !next ||
+    !('document' in previous.target) ||
+    !('document' in next.target) ||
+    canonical(previous.authentication) !== canonical(next.authentication)
+  ) {
+    return null
+  }
+
+  const { document: previousDocument, ...previousTarget } = previous.target
+  const { document, ...target } = next.target
+  if (
+    JSON.stringify(previousDocument) !== appliedDocument ||
+    canonical(previousTarget) !== canonical(target)
+  ) {
+    return null
+  }
+
+  const snapshot = {
+    ...pin,
+    definition: provider.definition,
+    definitionJson: provider.definitionJson,
+    revision: provider.revision,
+    digest: provider.digest,
+    sourceGeneration: provider.provenance.sourceGeneration,
+    provenance: provider.provenance,
+  } satisfies CatalogPin
+
+  return { document: JSON.stringify(document), snapshot }
 }
