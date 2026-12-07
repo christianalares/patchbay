@@ -13,6 +13,18 @@ type ClientConsentToolChoices = typeof clientConsentToolChoicesSchema._output
 type Selections = typeof restoredGrantSelectionsSchema._output
 export type ClientConnectionGrants = Record<string, Selections>
 
+export function removeClientConnectionGrants(
+  grants: ClientConnectionGrants,
+  connectionIds: ReadonlySet<string>,
+) {
+  const entries = Object.entries(grants)
+  const remaining = entries.filter(([id]) => !connectionIds.has(id))
+
+  if (remaining.length !== entries.length) {
+    return Object.fromEntries(remaining)
+  }
+}
+
 type ClientGrantTool = {
   connectionId: string
   connectionName: string

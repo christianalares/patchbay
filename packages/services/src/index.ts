@@ -282,6 +282,7 @@ export async function openInstallation(
           authorityEpoch,
           operatorSetup,
           collaborativeDatabase,
+          consumer.coordinator,
           config,
         )
       },
