@@ -25,6 +25,7 @@ import {
   assertToolDenied,
   createGrantStudio,
   findTool,
+  joinGrantStudio,
   workspaceConnectionSettings,
 } from './personal-mcp-fixture.js'
 import { createPostgresDatabase, postgresBin } from './postgres-installation.js'
@@ -251,6 +252,35 @@ async function rehearseRestore(browser: Browser, fromSqlite: boolean) {
       fromSqlite || retainedLauncher
         ? null
         : await connectTriggerDev(oldPage, `${dashboard.origin}${studio}`, triggerKey)
+    let departedOpenapiId: string | undefined
+    if (triggerPath) {
+      const departing = await openPage()
+      await oldPage.goto(dashboard.origin + studio)
+      await joinGrantStudio(
+        oldPage,
+        departing,
+        github,
+        friend,
+        'Workspace Admin',
+        dashboard.origin + studio,
+      )
+      github.select(operator)
+      await visitWorkspaceAppSetup(departing, dashboard.origin + studio, 'Trigger.dev')
+      await departing.getByLabel('Connection name', { exact: true }).fill('Member Trigger.dev')
+      await departing.getByLabel('API key', { exact: true }).fill('departing-trigger-test-key')
+      await departing.getByRole('button', { name: 'Save Connection', exact: true }).click()
+      await expect(
+        departing.getByRole('heading', { name: 'Member Trigger.dev', exact: true }),
+      ).toBeVisible()
+      const path = new URL(departing.url()).pathname
+      departedOpenapiId = path.split('/').at(-1)
+      await oldPage.goto(`${dashboard.origin}${path}/access`)
+      const grant = oldPage.getByRole('row').filter({ hasText: operator.email })
+      await grant.getByRole('button', { name: 'Edit grant' }).click()
+      await oldPage.getByRole('radio', { name: 'All tools', exact: true }).check()
+      await oldPage.getByRole('button', { name: 'Save grant' }).click()
+      await expect(grant.getByText('All tools', { exact: true })).toBeVisible()
+    }
     const oauthPath =
       fromSqlite || retainedLauncher
         ? null
@@ -292,6 +322,20 @@ async function rehearseRestore(browser: Browser, fromSqlite: boolean) {
     const old = await authorize(oldPage, 'Archived client')
     const oldMcp = await connect(old.tokens.access_token)
     const binding = await findTool(oldMcp, connectionId, 'search')
+    let departedOpenapi: Awaited<ReturnType<typeof findTool>> | undefined
+    if (departedOpenapiId) {
+      departedOpenapi = await findTool(oldMcp, departedOpenapiId, triggerListRunsTool)
+      await oldPage.goto(dashboard.origin + studio)
+      const member = oldPage
+        .getByRole('table', { name: 'Workspace members' })
+        .getByRole('row')
+        .filter({ hasText: friend.login })
+      await member.getByRole('button', { name: 'Remove member' }).click()
+      await oldPage.getByRole('alertdialog').getByRole('button', { name: 'Remove member' }).click()
+      await expect(member).toHaveCount(0)
+      await assertToolDenied(oldMcp, departedOpenapi)
+      expect(trigger.requests).toEqual([])
+    }
     const invoke = (client: Client, query: string) => {
       return client.callTool({
         name: 'patchbay.call',
@@ -532,7 +576,7 @@ Client.prototype.query = function (statement, ...args) {
         user_client_authorization: 1,
         ...(archivedBot && { bot_token: 1 }),
         ...(!fromSqlite &&
-          !retainedLauncher && { collaborative_invitation: 1, workspace_invitation_consent: 1 }),
+          !retainedLauncher && { collaborative_invitation: 2, workspace_invitation_consent: 1 }),
       },
     })
     if (oauthId) {
@@ -785,6 +829,67 @@ Client.prototype.query = function (statement, ...args) {
     expect((await invoke(freshMcp, 'after restart')).content).toEqual([
       { type: 'text', text: 'Selected account result' },
     ])
+    if (departedOpenapi) {
+      const path = `${studio}/connections/${departedOpenapi.connectionId}`
+      const api = `${dashboard.origin}/api${path}`
+      await freshPage.goto(dashboard.origin + path)
+      await freshPage.getByRole('button', { name: 'Confirm archived binding' }).click()
+      await expect(
+        freshPage.getByRole('heading', { name: 'Review archived Connection' }),
+      ).toHaveCount(0)
+      const inspected = await freshPage.request.get(api)
+      const saved = await inspected.json()
+      expect(saved).toMatchObject({ paused: true, restoreState: 'test-required' })
+      const {
+        name,
+        providerName,
+        adapter,
+        securityScheme,
+        securitySelections,
+        endpoint,
+        network,
+        allowPlaintextCredentials,
+        protocolVersion,
+        revision,
+      } = saved
+      const replacement = await freshPage.request.patch(api, {
+        headers,
+        data: {
+          name,
+          providerName,
+          adapter,
+          securityScheme,
+          securitySelections,
+          endpoint,
+          network,
+          allowPlaintextCredentials,
+          protocolVersion,
+          revision,
+          credential: { type: 'bearer', secret: 'unverified-trigger-replacement' },
+        },
+      })
+      const refresh = await freshPage.request.post(`${api}/probe`, { headers, data: {} })
+      const discovered = await freshMcp.callTool({ name: 'patchbay.search', arguments: {} })
+      expect(discovered.structuredContent).toMatchObject({
+        items: expect.not.arrayContaining([
+          expect.objectContaining({ connectionId: departedOpenapi.connectionId }),
+        ]),
+      })
+      await assertToolDenied(freshMcp, departedOpenapi)
+      expect(trigger.requests).toEqual([])
+      expect(replacement.status(), await replacement.text()).toBe(409)
+      expect(await replacement.json()).toMatchObject({
+        error: { code: 'WORKSPACE_REPAIR_UNVERIFIABLE' },
+      })
+      expect(refresh.status(), await refresh.text()).toBe(409)
+      expect(await refresh.json()).toMatchObject({ error: { code: 'WORKSPACE_CONNECTION_PAUSED' } })
+      const after = await freshPage.request.get(api)
+      expect(await after.json()).toMatchObject({
+        paused: true,
+        restoreState: 'test-required',
+        revision,
+      })
+    }
     if (triggerPath) {
       await freshPage.goto(`${dashboard.origin}${triggerPath}`)
       await expect(

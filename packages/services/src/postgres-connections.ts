@@ -526,6 +526,13 @@ export function createPostgresConnections(
           if (restoring && credentialTargetChanged) {
             throw restoreReviewRequired()
           }
+          if (paused && replacementSecret !== undefined && saved.adapter === 'openapi') {
+            // A restore probe validates the OpenAPI definition without checking the credential.
+            throw new OperationError(
+              'WORKSPACE_REPAIR_UNVERIFIABLE',
+              'This OpenAPI setup has no supported credential check. The Connection remains unavailable.',
+            )
+          }
           if (paused && replacementSecret !== undefined && !restoring) {
             if (
               credentialTargetChanged ||
@@ -536,13 +543,6 @@ export function createPostgresConnections(
             ) {
               throw workspaceConnectionPaused()
             }
-            if (saved.adapter !== 'remote-mcp') {
-              throw new OperationError(
-                'WORKSPACE_REPAIR_UNVERIFIABLE',
-                'This OpenAPI setup has no supported credential check. The Connection remains unavailable.',
-              )
-            }
-
             return { existing, saved, targetChanged, secret: replacementSecret }
           }
 

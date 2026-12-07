@@ -1,6 +1,15 @@
 import { randomBytes } from 'node:crypto'
+import type { Client } from '@modelcontextprotocol/client'
 import type { Page } from '@playwright/test'
-import { botInstallation, connectHumanClient, createSharedWorkspace } from './bot-installation.js'
+import {
+  botInstallation,
+  connectBot,
+  connectHumanClient,
+  createBot,
+  createSharedWorkspace,
+  issueBotToken,
+  setBotGrant,
+} from './bot-installation.js'
 import { friend, operator } from './github-fixture.js'
 import { createInstallation, expect, test as installationTest } from './installation.js'
 import { readInvitationLink, selectInvitationRole } from './invitation-controls.js'
@@ -140,10 +149,9 @@ async function grantAllTools(page: Page, connectionUrl: string, name: string) {
   await expect(row.getByText('All tools', { exact: true })).toBeVisible()
 }
 
-type HumanClient = Awaited<ReturnType<typeof connectHumanClient>>
 type OAuthProvider = Awaited<ReturnType<typeof upstreamOAuthFixture>>
 
-async function invoke(client: HumanClient, target: Awaited<ReturnType<typeof findTool>>) {
+async function invoke(client: Client, target: Awaited<ReturnType<typeof findTool>>) {
   const result = await client.callTool({
     name: 'patchbay.call',
     arguments: { ...target, arguments: { query: 'Offboarding fixture' } },
@@ -173,7 +181,7 @@ async function beginProviderAuthorization(
   }
 }
 
-test('PostgreSQL removal pauses member OAuth and preserves eligible access on existing Clients', async ({
+test('PostgreSQL removal pauses member OAuth and preserves eligible access for Clients and a Shared Bot', async ({
   browser,
   page,
   postgresInstallation: installation,
@@ -182,7 +190,7 @@ test('PostgreSQL removal pauses member OAuth and preserves eligible access on ex
   const provider = await upstreamOAuthFixture(true, 'https://mcp.notion.com')
   provider.controls.scope = 'default'
   provider.controls.account = 'departing'
-  const clients: HumanClient[] = []
+  const clients: Client[] = []
 
   try {
     const app = await botInstallation(installation, provider)
@@ -239,6 +247,16 @@ test('PostgreSQL removal pauses member OAuth and preserves eligible access on ex
         }
       }
 
+      await departing.goto(installation.url + workspace)
+      await createBot(departing, 'Studio Bot')
+      const botToken = await issueBotToken(departing, 'Studio token')
+      const bot = await connectBot(app.resource, botToken)
+      clients.push(bot)
+      for (const path of [oauthPath, `${workspace}/connections/${teamId}`]) {
+        await departing.goto(`${installation.url}${path}/access`)
+        await setBotGrant(departing, 'Studio Bot', 'All tools')
+      }
+
       const formerClient = await connectHumanClient(departing, app.resource)
       clients.push(formerClient)
       const ownerClient = await connectHumanClient(page, app.resource)
@@ -247,12 +265,19 @@ test('PostgreSQL removal pauses member OAuth and preserves eligible access on ex
       const ownerDelegated = await findTool(ownerClient, oauthId, 'search')
       const formerTeam = await findTool(formerClient, teamId, 'search')
       const ownerTeam = await findTool(ownerClient, teamId, 'search')
+      const botDelegated = await findTool(bot, oauthId, 'search')
+      const botTeam = await findTool(bot, teamId, 'search')
       const personalTool = await findTool(formerClient, personalId, 'search')
       const otherTool = await findTool(formerClient, otherId, 'search')
       await invoke(formerClient, formerDelegated)
       await invoke(ownerClient, ownerDelegated)
       await invoke(formerClient, formerTeam)
+      await invoke(bot, botDelegated)
+      await invoke(bot, botTeam)
       expect(provider.resource.calls.filter(({ method }) => method === 'tools/call')).toEqual([
+        expect.objectContaining({
+          authorization: expect.stringContaining('Bearer access-departing-'),
+        }),
         expect.objectContaining({
           authorization: expect.stringContaining('Bearer access-departing-'),
         }),
@@ -311,6 +336,7 @@ test('PostgreSQL removal pauses member OAuth and preserves eligible access on ex
         [formerClient, formerDelegated],
         [ownerClient, ownerDelegated],
         [formerClient, formerTeam],
+        [bot, botDelegated],
       ] as const) {
         const search = await client.callTool({
           name: 'patchbay.search',
@@ -326,11 +352,17 @@ test('PostgreSQL removal pauses member OAuth and preserves eligible access on ex
       await invoke(formerClient, personalTool)
       await invoke(formerClient, otherTool)
       await invoke(ownerClient, ownerTeam)
+      await invoke(bot, botTeam)
       expect(
         app.upstream.calls
           .filter(({ method }) => method === 'tools/call')
           .map(({ authorization }) => authorization),
-      ).toEqual(['Bearer Personal service', 'Bearer Other service', 'Bearer team-service'])
+      ).toEqual([
+        'Bearer Personal service',
+        'Bearer Other service',
+        'Bearer team-service',
+        'Bearer team-service',
+      ])
 
       const paused = await page.request.get(oauthApi)
       const pausedDetails = await paused.json()
@@ -360,6 +392,8 @@ test('PostgreSQL removal pauses member OAuth and preserves eligible access on ex
       const repaired = await findTool(ownerClient, oauthId, 'search')
       expect(repaired.toolId).toBe(ownerDelegated.toolId)
       await invoke(ownerClient, repaired)
+      const repairedForBot = await findTool(bot, oauthId, 'search')
+      await invoke(bot, repairedForBot)
       expect(
         provider.resource.calls.filter(({ method }) => method === 'tools/call').at(-1),
       ).toMatchObject({
