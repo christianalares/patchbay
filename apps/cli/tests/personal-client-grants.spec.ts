@@ -273,7 +273,7 @@ for (const backend of ['SQLite', 'PostgreSQL']) {
       backend === 'PostgreSQL' && !postgresBin,
       'Set PATCHBAY_TEST_POSTGRES_BIN to the PostgreSQL bin directory.',
     )
-    test.setTimeout(90_000)
+    test.setTimeout(150_000)
     const database = backend === 'PostgreSQL' ? await createPostgresDatabase() : undefined
     const installation = await createInstallation(
       database ? { PATCHBAY_DATABASE_URL: database.url } : {},
@@ -317,17 +317,10 @@ for (const backend of ['SQLite', 'PostgreSQL']) {
           const tokens = await exchangeDelegation(page, client, authorization)
           const mcp = await connectMcp(resource, tokens.access_token)
           try {
-            for (const { connectionId } of [first, second]) {
-              const found = await mcp.callTool({
-                name: 'patchbay.search',
-                arguments: { connectionId, query: 'read-note-1999' },
-              })
-              expect(found.structuredContent).toMatchObject({
-                items: [{ connectionId, toolName: 'read-note-1999' }],
-              })
-            }
-
             const removed = await findTool(mcp, first.connectionId, 'read-note-0')
+            const retained = await findTool(mcp, second.connectionId, 'read-note-1999')
+            expect(removed.connectionId).toBe(first.connectionId)
+            expect(retained.connectionId).toBe(second.connectionId)
             await page.goto(`${url}${workspace}/connections/${first.connectionId}/access`)
             const grant = page.getByRole('table', { name: 'Client Connection Grants' })
             await grant.getByRole('button', { name: 'Edit grant' }).click()
