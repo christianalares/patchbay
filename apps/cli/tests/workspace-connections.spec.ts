@@ -320,6 +320,9 @@ test('a retained SQLite Workspace Gmail Connection enables attachments with its 
     await expect(page.getByText('Tools refreshed. 3 supported tools.')).toBeVisible()
     await page.getByRole('button', { name: 'Enable Gmail attachments', exact: true }).click()
     await expect(page.getByText('Tools refreshed. 4 supported tools.')).toBeVisible()
+    await expect(
+      page.getByRole('button', { name: 'Enable Gmail attachments', exact: true }),
+    ).toHaveCount(0)
     expect(google.traffic.filter(({ path }) => path === '/token')).toHaveLength(oauthExchanges)
     const details = await context.request.get(`${url}/api${connection.pathname}`)
     expect(details.ok()).toBe(true)
@@ -327,6 +330,7 @@ test('a retained SQLite Workspace Gmail Connection enables attachments with its 
     expect(receipt).toMatchObject({
       catalog: { applied: { providerId: 'gmail', revision: 2 } },
       credential: { type: 'oauth', configured: true },
+      gmailAttachmentUpdateAvailable: false,
     })
   } finally {
     await google.close()

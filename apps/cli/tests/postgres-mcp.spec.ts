@@ -418,7 +418,9 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
     await expect(page.getByText('Connected with OAuth')).toBeVisible()
     const personalGmailUrl = `${dashboard.origin}/api${personalGmailPath}`
     const personalGmailDetails = await context.request.get(personalGmailUrl)
-    const personalGmail = connectionRemoveSchema.strip().parse(await personalGmailDetails.json())
+    const personalGmailBody = await personalGmailDetails.json()
+    expect(personalGmailBody).toMatchObject({ gmailAttachmentUpdateAvailable: false })
+    const personalGmail = connectionRemoveSchema.strip().parse(personalGmailBody)
     const removedPersonalGmail = await context.request.delete(personalGmailUrl, {
       headers,
       data: personalGmail,

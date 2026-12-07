@@ -72,7 +72,12 @@ import { mcpOAuthResource } from './upstream-oauth-profile.js'
 type Saved = typeof connection.$inferSelect
 const openapiPaths = z.looseObject({ paths: z.record(z.string(), z.unknown()) })
 
-function gmailAttachmentUpdate(document: string) {
+function gmailAttachmentUpdate(saved: Saved) {
+  const document = saved.openapiDocument
+  if (document === null || bundledWorkspaceProviderId(saved) !== 'gmail') {
+    return null
+  }
+
   const parsed = openapiPaths.safeParse(JSON.parse(document))
   if (!parsed.success || Object.hasOwn(parsed.data.paths, gmailAttachmentPath)) {
     return null
@@ -391,8 +396,13 @@ export function createPostgresConnections(
           const saved = await connectionInWorkspace(db, authority.workspaceId, id)
           const details = await summary(db, saved)
           const tools = await observedTools(db, id)
+          const [updateError, update] = await tryCatch(() => gmailAttachmentUpdate(saved))
 
-          return { ...details, tools: tools.map(observedTool) }
+          return {
+            ...details,
+            gmailAttachmentUpdateAvailable: !updateError && update !== null,
+            tools: tools.map(observedTool),
+          }
         })
       })
     },
@@ -678,12 +688,16 @@ export function createPostgresConnections(
               signal,
               oauth?.profile,
             )
-            const document =
-              enableGmailAttachments && bundledWorkspaceProviderId(saved) === 'gmail'
-                ? gmailAttachmentUpdate(saved.openapiDocument)
-                : null
-            if (!document) {
+            if (!enableGmailAttachments) {
               return { document: null, tools }
+            }
+
+            const document = gmailAttachmentUpdate(saved)
+            if (!document) {
+              throw new OperationError(
+                'CONNECTION_CHANGED',
+                'A Gmail attachment update is unavailable for this Connection.',
+              )
             }
 
             const updatedTools = await prepareOpenapi(

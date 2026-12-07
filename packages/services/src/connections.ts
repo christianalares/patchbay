@@ -206,6 +206,14 @@ export function createConnectionService(
         : null,
     })
   }
+
+  function gmailAttachmentUpdate(saved: typeof connection.$inferSelect) {
+    if (!saved.workspaceId || saved.credentialType !== 'oauth' || saved.openapiDocument === null) {
+      return null
+    }
+
+    return workspaceGmailAttachmentUpdate(db, saved.id, saved.openapiDocument)
+  }
   function assertRevision(id: string, revision: number, workspaceId: string | null = null) {
     const saved = selected(id, workspaceId)
 
@@ -261,6 +269,7 @@ export function createConnectionService(
 
       return {
         ...summary(saved),
+        gmailAttachmentUpdateAvailable: gmailAttachmentUpdate(saved) !== null,
         tools,
       }
     },
@@ -659,13 +668,14 @@ export function createConnectionService(
         restoreConnectionGate(db, id, repairPurpose)
         assertWorkspaceConnectionActive(db, saved)
 
-        const gmailUpdate =
-          enableGmailAttachments &&
-          workspaceId &&
-          saved.credentialType === 'oauth' &&
-          saved.openapiDocument !== null
-            ? workspaceGmailAttachmentUpdate(db, id, saved.openapiDocument)
-            : null
+        const gmailUpdate = enableGmailAttachments ? gmailAttachmentUpdate(saved) : null
+        if (enableGmailAttachments && !gmailUpdate) {
+          throw new OperationError(
+            'CONNECTION_CHANGED',
+            'A Gmail attachment update is unavailable for this Connection.',
+          )
+        }
+
         if (saved.credentialStatus !== 'ready') {
           throw reauthRequired()
         }
@@ -758,6 +768,9 @@ export function createConnectionService(
             )
           })
 
+          if (error && gmailUpdate) {
+            throw error
+          }
           if (error) {
             await coordinator.run(() => {
               assertConnectionAuthority(authority)

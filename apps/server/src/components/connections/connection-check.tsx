@@ -1,4 +1,3 @@
-import { gmailAttachmentToolName } from '@patchbay/contracts'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { mutationOptions } from '../../mutations'
@@ -25,10 +24,8 @@ export function ConnectionCheck({
   const checked =
     probe.isSuccess && probe.data.connectionId === id && probe.data.revision === connection.revision
   const canEnableGmailAttachments =
-    !!scope &&
-    connection.bundledProviderId === 'gmail' &&
-    (!connection.restoreState || connection.restoreState === 'repaired') &&
-    !connection.tools.some(({ name }) => name === gmailAttachmentToolName)
+    connection.gmailAttachmentUpdateAvailable &&
+    (!connection.restoreState || connection.restoreState === 'repaired')
   const savedCredentials =
     Number(connection.credential.configured) + connection.credentialScopes.length
 
