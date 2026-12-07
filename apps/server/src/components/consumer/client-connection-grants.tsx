@@ -71,6 +71,9 @@ export function ClientConnectionGrants({
           {...(!accessDenied && { onRetry: () => void access.refetch() })}
         />
       )}
+      {editor && !draft && save.error && (
+        <QueryError title="Client grant could not be saved" message={save.error.message} />
+      )}
       {editor && rows.length === 0 && (
         <p className="text-sm text-muted-foreground">
           {editor.connections.length
@@ -117,7 +120,10 @@ export function ClientConnectionGrants({
                       size="sm"
                       variant="outline"
                       disabled={!!draft || save.isPending}
-                      onClick={() => setDraft(row)}
+                      onClick={() => {
+                        save.reset()
+                        setDraft(row)
+                      }}
                     >
                       Edit grant
                     </Button>
@@ -130,7 +136,7 @@ export function ClientConnectionGrants({
       )}
       {editor && draft && (
         <section className="space-y-3 rounded-lg border bg-card p-4">
-          <h3 className="font-medium">Grant for {draft.client.label}</h3>
+          {connectionView && <h3 className="font-medium">Grant for {draft.client.label}</h3>}
           <ClientGrantForm
             id={formId}
             connection={draft.connection}
@@ -146,7 +152,18 @@ export function ClientConnectionGrants({
                   revision: draft.grant.revision,
                   changes,
                 },
-                { onSuccess: closeDraft },
+                {
+                  onSuccess: closeDraft,
+                  onError: (error) => {
+                    if (
+                      error instanceof RequestResultError &&
+                      error.code === 'CLIENT_AUTHORIZATION_UNAVAILABLE'
+                    ) {
+                      setDraft(undefined)
+                      void access.refetch()
+                    }
+                  },
+                },
               )
             }}
           />

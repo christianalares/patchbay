@@ -22,6 +22,12 @@ function refresh(scope: ConnectionWorkspace) {
         queryOptions.memberConnectionGrants.matrix(input.connectionId, scope),
       ),
       context.client.invalidateQueries({ ...queryOptions.connections.list(scope), exact: true }),
+      context.client.invalidateQueries(
+        queryOptions.consumer.clientGrantEditor({
+          personalId: scope.personalId,
+          connectionId: input.connectionId,
+        }),
+      ),
     ])
   }
 }

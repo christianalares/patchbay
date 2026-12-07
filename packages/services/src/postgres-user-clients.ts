@@ -14,11 +14,9 @@ import { and, eq, gt, inArray, isNotNull, isNull, lt, notInArray, or, sql } from
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import type { BackupFence } from './backup-fence.js'
 import {
-  clientAuthorizationUnavailable,
   clientGrantEditor,
   consentConnections,
-  editableClientGrants,
-  eligibleConsentTool,
+  eligibleClientGrantTool,
   parseClientGrantChange,
   selectedClientConnectionGrants,
   updateClientConnectionGrant,
@@ -48,7 +46,9 @@ import {
 import {
   assertClientManagementWorkspace,
   assertRevokedAuthorization,
+  clientAuthorizationUnavailable,
   clientGrantedConnectionIds,
+  editableClientGrants,
   includedByDefault,
   personalAuthorizationSummary,
   scopedWorkspaceAccess,
@@ -59,7 +59,7 @@ type SavedAuthorization = typeof userClientAuthorization.$inferSelect
 type Binding = SavedAuthorization & { workspaceId: string }
 type Authority = Omit<UserClientAuthority, 'assert'> & { assert(): void | Promise<void> }
 
-async function availableConsentTools(
+async function availableClientGrantTools(
   db: NodePgDatabase,
   userId: string,
   personalId: string,
@@ -107,7 +107,7 @@ async function availableConsentTools(
     )
     .orderBy(connection.name, connection.id, connectionTool.name)
 
-  return rows.filter(eligibleConsentTool)
+  return rows.filter(eligibleClientGrantTool)
 }
 
 export function createPostgresUserClients(
@@ -320,7 +320,7 @@ export function createPostgresUserClients(
       return storage.transaction(async (db) => {
         await assertActiveSession(storage, userId, sessionId)
         const personal = await githubPersonalWorkspace(storage, userId)
-        const tools = personal ? await availableConsentTools(db, userId, personal.id) : []
+        const tools = personal ? await availableClientGrantTools(db, userId, personal.id) : []
 
         return consentConnections(tools)
       })
@@ -350,7 +350,7 @@ export function createPostgresUserClients(
 
         const selectedIds = Object.keys(choices)
         const tools = selectedIds.length
-          ? await availableConsentTools(db, consent.userId, personal.id, { selectedIds })
+          ? await availableClientGrantTools(db, consent.userId, personal.id, { selectedIds })
           : []
         const connectionGrants = selectedClientConnectionGrants(tools, choices)
         const createdAt = Date.now()
@@ -473,17 +473,17 @@ export function createPostgresUserClients(
         await authority.assert()
         const target = clientGrantEditorSchema.parse(input)
         const { userId, personalId } = authority
-        assertClientManagementWorkspace(authority, target.personalId)
 
         if ('authorizationId' in target) {
           const client = await requireAuthorization(authority, target, binding)
           editableClientGrants(client.connectionGrants)
-          const tools = await availableConsentTools(db, userId, personalId)
+          const tools = await availableClientGrantTools(db, userId, personalId)
 
           return clientGrantEditor([client], tools)
         }
 
-        const tools = await availableConsentTools(db, userId, personalId, target)
+        assertClientManagementWorkspace(authority, target.personalId)
+        const tools = await availableClientGrantTools(db, userId, personalId, target)
         const saved = tools.length ? await references(userId) : []
         const clients = saved.filter((client) => client.dismissedAt === null && active(client))
 
@@ -491,17 +491,23 @@ export function createPostgresUserClients(
       })
     },
     saveGrant(authority: Authority, input: unknown) {
+      const change = parseClientGrantChange(input)
+
       return coordinator.run(() =>
         storage.transaction(async (db) => {
           await authority.assert()
-          const change = parseClientGrantChange(input)
           const client = await requireAuthorization(authority, change, binding)
           const current = editableClientGrants(client.connectionGrants)
           work.assertWritable()
-          const tools = await availableConsentTools(db, authority.userId, authority.personalId, {
-            connectionId: change.connectionId,
-            selectedIds: Object.keys(change.changes),
-          })
+          const tools = await availableClientGrantTools(
+            db,
+            authority.userId,
+            authority.personalId,
+            {
+              connectionId: change.connectionId,
+              selectedIds: Object.keys(change.changes),
+            },
+          )
           const connectionGrants = updateClientConnectionGrant(current, change, tools)
 
           await db

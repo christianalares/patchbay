@@ -347,7 +347,7 @@ for (const backend of ['SQLite', 'PostgreSQL']) {
               page.getByRole('button', { name: 'Save grant' }).click(),
             ])
             expect(Buffer.byteLength(saved.request().postData() ?? '')).toBeGreaterThan(16_384)
-            expect(saved.status(), await saved.text()).toBe(204)
+            expect(saved.status()).toBe(204)
             await expect(grant.getByText('1700 of 2000 tools')).toBeVisible()
             app.upstream.calls.length = 0
             await assertToolDenied(mcp, removed)

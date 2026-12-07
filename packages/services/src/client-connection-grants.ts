@@ -13,7 +13,7 @@ type ClientConsentToolChoices = typeof clientConsentToolChoicesSchema._output
 type Selections = typeof restoredGrantSelectionsSchema._output
 export type ClientConnectionGrants = Record<string, Selections>
 
-type ConsentTool = {
+type ClientGrantTool = {
   connectionId: string
   connectionName: string
   workspaceName: string | null
@@ -24,11 +24,11 @@ type ConsentTool = {
   selectedRevision: number | null
 } & Parameters<typeof effectiveObservedToolPolicy>[1]
 
-export function eligibleConsentTool(tool: ConsentTool) {
+export function eligibleClientGrantTool(tool: ClientGrantTool) {
   return !tool.memberMode || effectiveObservedToolPolicy(tool.memberMode, tool, tool).allowed
 }
 
-export function consentConnections(rows: ConsentTool[]) {
+export function consentConnections(rows: ClientGrantTool[]) {
   const connections = new Map<string, (typeof clientConsentConnectionsSchema._output)[number]>()
 
   for (const row of rows) {
@@ -46,7 +46,7 @@ export function consentConnections(rows: ConsentTool[]) {
 }
 
 export function selectedClientConnectionGrants(
-  tools: ConsentTool[],
+  tools: ClientGrantTool[],
   choices: ClientConsentToolChoices,
 ) {
   const available = new Map(tools.map((tool) => [tool.toolId, tool]))
@@ -73,21 +73,6 @@ export function selectedClientConnectionGrants(
   return grants
 }
 
-export function clientAuthorizationUnavailable() {
-  return new OperationError(
-    'CLIENT_AUTHORIZATION_UNAVAILABLE',
-    'This Client Authorization is unavailable.',
-  )
-}
-
-export function editableClientGrants(connectionGrants: ClientConnectionGrants | null) {
-  if (connectionGrants === null) {
-    throw clientAuthorizationUnavailable()
-  }
-
-  return connectionGrants
-}
-
 export function parseClientGrantChange(input: unknown) {
   const parsed = clientGrantSaveSchema.safeParse(input)
 
@@ -100,20 +85,18 @@ export function parseClientGrantChange(input: unknown) {
 
 function grantRevision(selections: Selections) {
   // PostgreSQL JSONB and SQLite JSON can return the same selections in different orders.
-  const saved = Object.keys(selections)
-    .sort()
-    .map((id) => {
-      const selection = selections[id]
-
-      return [id, selection?.selectedFingerprint, selection?.selectedRevision]
+  const saved = Object.entries(selections)
+    .map(([id, { selectedFingerprint, selectedRevision }]) => {
+      return JSON.stringify([id, selectedFingerprint, selectedRevision])
     })
+    .sort()
 
-  return createHash('sha256').update(JSON.stringify(saved)).digest('hex')
+  return createHash('sha256').update(saved.join('\n')).digest('hex')
 }
 
 export function clientGrantEditor(
   clients: { id: string; label: string; connectionGrants: ClientConnectionGrants | null }[],
-  tools: ConsentTool[],
+  tools: ClientGrantTool[],
 ) {
   const connections = consentConnections(tools)
   const available = new Map(tools.map((tool) => [tool.toolId, tool]))
@@ -150,7 +133,7 @@ export function clientGrantEditor(
 export function updateClientConnectionGrant(
   grants: ClientConnectionGrants,
   { connectionId, revision, changes }: typeof clientGrantSaveSchema._output,
-  tools: ConsentTool[],
+  tools: ClientGrantTool[],
 ) {
   const current = grants[connectionId] ?? {}
 

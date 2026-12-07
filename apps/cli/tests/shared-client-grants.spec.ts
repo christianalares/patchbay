@@ -1,4 +1,4 @@
-import { connectionInventoryOutputSchema } from '@patchbay/contracts'
+import { clientGrantSavePath, connectionInventoryOutputSchema } from '@patchbay/contracts'
 import type { Page } from '@playwright/test'
 import { friend, operator } from './github-fixture.js'
 import { createInstallation, expect, test } from './installation.js'
@@ -265,7 +265,15 @@ for (const backend of ['SQLite', 'PostgreSQL']) {
         )
         const sharedUrl = `${url}${studio}/connections/${shared.connectionId}`
         await setMemberGrant(page, sharedUrl)
-        await setMemberGrant(page, sharedUrl, undefined, operator.login)
+        const ownerClient = await personalClient(url, 'Owner Notes Client')
+        try {
+          await delegate(page, ownerClient, resource)
+          await setMemberGrant(page, sharedUrl, undefined, operator.login)
+          const grants = page.getByRole('table', { name: 'Client Connection Grants' })
+          await expect(grants.getByText('Owner Notes Client', { exact: true })).toBeVisible()
+        } finally {
+          await ownerClient.close()
+        }
         const client = await personalClient(url, 'Notes Client')
         try {
           const tokens = await delegate(member, client, resource, false, async () => {
@@ -285,6 +293,7 @@ for (const backend of ['SQLite', 'PostgreSQL']) {
             const sibling = await member.context().newPage()
             try {
               await sibling.goto(`${sharedUrl}/access`)
+              await expect(sibling.getByText('Owner Notes Client', { exact: true })).toHaveCount(0)
               const row = sibling.getByRole('row').filter({ hasText: 'Notes Client' })
               await row.getByRole('button', { name: 'Edit grant' }).click()
               await sibling.getByRole('checkbox', { name: 'search', exact: true }).uncheck()
@@ -308,9 +317,7 @@ for (const backend of ['SQLite', 'PostgreSQL']) {
                 (response) => {
                   const { pathname } = new URL(response.url())
 
-                  return (
-                    pathname === '/api/clients/grants' && response.request().method() === 'PATCH'
-                  )
+                  return pathname === clientGrantSavePath && response.request().method() === 'PATCH'
                 },
                 { timeout: 5000 },
               ),

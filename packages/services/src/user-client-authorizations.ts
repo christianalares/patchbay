@@ -14,11 +14,9 @@ import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
 import type { BackupFence } from './backup-fence.js'
 import {
   type ClientConnectionGrants,
-  clientAuthorizationUnavailable,
   clientGrantEditor,
   consentConnections,
-  editableClientGrants,
-  eligibleConsentTool,
+  eligibleClientGrantTool,
   parseClientGrantChange,
   selectedClientConnectionGrants,
   updateClientConnectionGrant,
@@ -121,6 +119,21 @@ export function assertClientManagementWorkspace(
   }
 }
 
+export function clientAuthorizationUnavailable() {
+  return new OperationError(
+    'CLIENT_AUTHORIZATION_UNAVAILABLE',
+    'This Client Authorization is unavailable.',
+  )
+}
+
+export function editableClientGrants(connectionGrants: ClientConnectionGrants | null) {
+  if (connectionGrants === null) {
+    throw clientAuthorizationUnavailable()
+  }
+
+  return connectionGrants
+}
+
 export function personalAuthorizationSummary(
   saved: Pick<SavedAuthorization, 'id' | 'label' | 'createdAt' | 'expiresAt' | 'revokedAt'>,
   active: boolean,
@@ -217,7 +230,7 @@ export function createUserClientAuthorizations(
     return workspace ? { ...saved, workspaceId: workspace.id } : undefined
   }
 
-  function availableConsentTools(
+  function availableClientGrantTools(
     userId: string,
     personalId: string,
     filter: { selectedIds?: string[]; connectionId?: string } = {},
@@ -277,7 +290,7 @@ export function createUserClientAuthorizations(
       )
       .orderBy(connection.name, connection.id, connectionTool.name)
       .all()
-      .filter(eligibleConsentTool)
+      .filter(eligibleClientGrantTool)
     const shared = new Set(
       tools.filter(({ memberMode }) => memberMode).map(({ connectionId }) => connectionId),
     )
@@ -438,7 +451,7 @@ export function createUserClientAuthorizations(
       persistence.assertActiveSession(userId, sessionId)
       const personal = githubPersonalWorkspace(db, userId)
 
-      return consentConnections(personal ? availableConsentTools(userId, personal.id) : [])
+      return consentConnections(personal ? availableClientGrantTools(userId, personal.id) : [])
     },
     createAuthorization({ sessionId, toolChoices, ...consent }: ClientConsent) {
       assertWritable()
@@ -458,7 +471,7 @@ export function createUserClientAuthorizations(
 
         const selectedIds = Object.keys(choices)
         const tools = selectedIds.length
-          ? availableConsentTools(consent.userId, personal.id, { selectedIds })
+          ? availableClientGrantTools(consent.userId, personal.id, { selectedIds })
           : []
         const connectionGrants = selectedClientConnectionGrants(tools, choices)
         const createdAt = Date.now()
@@ -558,16 +571,16 @@ export function createUserClientAuthorizations(
       authority.assert()
       const target = clientGrantEditorSchema.parse(input)
       const { userId, personalId } = authority
-      assertClientManagementWorkspace(authority, target.personalId)
 
       if ('authorizationId' in target) {
         const client = requireAuthorization(authority, target, binding)
         editableClientGrants(client.connectionGrants)
 
-        return clientGrantEditor([client], availableConsentTools(userId, personalId))
+        return clientGrantEditor([client], availableClientGrantTools(userId, personalId))
       }
 
-      const tools = availableConsentTools(userId, personalId, target)
+      assertClientManagementWorkspace(authority, target.personalId)
+      const tools = availableClientGrantTools(userId, personalId, target)
       const clients = tools.length
         ? personalAuthorizations(userId).filter(
             ({ resource: savedResource, revokedAt, expiresAt }) => {
@@ -579,13 +592,14 @@ export function createUserClientAuthorizations(
       return clientGrantEditor(clients, tools)
     },
     saveGrant(authority: UserClientAuthority, input: unknown) {
+      const change = parseClientGrantChange(input)
+
       return consumer.coordinator.run(() => {
         authority.assert()
-        const change = parseClientGrantChange(input)
         const client = requireAuthorization(authority, change, binding)
         const current = editableClientGrants(client.connectionGrants)
         assertWritable()
-        const tools = availableConsentTools(authority.userId, authority.personalId, {
+        const tools = availableClientGrantTools(authority.userId, authority.personalId, {
           connectionId: change.connectionId,
           selectedIds: Object.keys(change.changes),
         })
