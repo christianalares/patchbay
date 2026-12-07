@@ -59,6 +59,37 @@ type SavedAuthorization = typeof userClientAuthorization.$inferSelect
 type Binding = SavedAuthorization & { workspaceId: string }
 type Authority = Omit<UserClientAuthority, 'assert'> & { assert(): void | Promise<void> }
 
+export async function legacyPostgresUserClientConnections(
+  db: NodePgDatabase,
+  { userId, workspaceId }: { userId: string; workspaceId: string },
+) {
+  const personal = await db
+    .select({ id: connection.id })
+    .from(connection)
+    .where(eq(connection.workspaceId, workspaceId))
+  const shared = await currentMemberGrants(db, userId)
+
+  return [...personal, ...shared.map(({ grant }) => ({ id: grant.connectionId }))]
+}
+
+export async function postgresUserClientSelectsWorkspace(
+  db: NodePgDatabase,
+  authorization: Pick<Binding, 'id' | 'workspaceId' | 'autoIncludeSharedWorkspaces'>,
+  workspaceId: string,
+) {
+  const [selection] = await db
+    .select({ enabled: userClientWorkspaceAccess.enabled })
+    .from(userClientWorkspaceAccess)
+    .where(
+      and(
+        eq(userClientWorkspaceAccess.authorizationId, authorization.id),
+        eq(userClientWorkspaceAccess.workspaceId, workspaceId),
+      ),
+    )
+
+  return selection?.enabled ?? includedByDefault(authorization, workspaceId)
+}
+
 async function availableClientGrantTools(
   db: NodePgDatabase,
   userId: string,
@@ -224,28 +255,11 @@ export function createPostgresUserClients(
     })
   }
 
-  async function selectedWorkspace(authorization: Binding, workspaceId: string) {
-    const [selection] = await storage.run((db) =>
-      db
-        .select({ enabled: userClientWorkspaceAccess.enabled })
-        .from(userClientWorkspaceAccess)
-        .where(
-          and(
-            eq(userClientWorkspaceAccess.authorizationId, authorization.id),
-            eq(userClientWorkspaceAccess.workspaceId, workspaceId),
-          ),
-        ),
-    )
-
-    return selection?.enabled ?? includedByDefault(authorization, workspaceId)
-  }
-
   return {
     coordinator,
     records,
     binding,
     revoke,
-    selectedWorkspace,
     cookieKey: secrets.cookieKey,
     account(userId: string) {
       return `user:${epoch}:${userId}`

@@ -176,7 +176,7 @@ export async function boundPostgresSnapshot(
   return plan
 }
 
-function postgresRowLimit(name: PostgresSnapshotTable) {
+export function postgresRowLimit(name: PostgresSnapshotTable) {
   return name === 'restore_state' ? maxRestoreReportBytes + 1024 : maxRow
 }
 

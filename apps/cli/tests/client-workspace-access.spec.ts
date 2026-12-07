@@ -7,7 +7,6 @@ import {
   assertToolDenied,
   connectMcp,
   createGrantStudio,
-  delegate,
   delegateRetained,
   findOnlyTool,
   findTool,
@@ -339,75 +338,6 @@ test('per-client automatic inclusion follows new memberships and live grants', a
   } finally {
     await laptop.close()
     await tablet.close()
-    await memberContext.close()
-    await app.close()
-  }
-})
-
-test('a retained human authorization upgrades with existing access', async ({
-  installation,
-  page,
-  browser,
-}) => {
-  const preGrantsLauncher = process.env.PATCHBAY_PRE_CLIENT_GRANTS_LAUNCHER
-  const launcher = preGrantsLauncher ?? process.env.PATCHBAY_PRE_CLIENT_WORKSPACE_ACCESS_LAUNCHER
-  test.skip(!launcher, 'Requires a retained launcher preceding Client Connection Grants.')
-
-  if (!launcher) {
-    return
-  }
-
-  test.setTimeout(90_000)
-  const { url: origin } = installation
-  const resource = `${origin}/mcp`
-  const app = await personalInstallation(installation, { launcher })
-  const memberContext = await browser.newContext()
-  const member = await memberContext.newPage()
-  const registration = await personalClient(origin, 'Retained Client')
-  try {
-    await app.claim(page)
-    await app.github.intercept(memberContext)
-    const studio = await createGrantStudio(page, 'Retained Studio')
-    const shared = await app.connect(page, studio, 'Retained Shared MCP', 'retained-shared')
-    await joinGrantStudio(page, member, app.github, friend, 'Workspace Member', origin + studio, {
-      retainedDashboard: !preGrantsLauncher,
-    })
-    await setFriendGrant(page, `${origin}${studio}/connections/${shared.connectionId}/access`, true)
-    await member.goto(`${origin}/workspaces`)
-    await visitPersonalWorkspace(member)
-    const memberPersonal = new URL(member.url()).pathname
-    const personal = await app.connect(
-      member,
-      memberPersonal,
-      'Retained Personal MCP',
-      'retained-personal',
-    )
-    const { access_token: token } = await delegate(member, registration, resource)
-    const mcp = await connectMcp(resource, token)
-    try {
-      const personalTool = await findTool(mcp, personal.connectionId, 'search')
-      const sharedTool = await findTool(mcp, shared.connectionId, 'search')
-      await app.restart()
-
-      await member.goto(origin + studio)
-      const access = await openWorkspaceAccess(member, 'Retained Client')
-      const sharedStudio = workspaceCheckbox(access, 'Retained Studio (Shared)')
-      await expect(workspaceCheckbox(access, automaticInclusion)).toBeChecked()
-      await expect(workspaceCheckbox(access, 'Personal Workspace (Personal)')).toBeChecked()
-      await expect(sharedStudio).toBeChecked()
-      await expectSearchResult(mcp, personalTool)
-      await expectSearchResult(mcp, sharedTool)
-
-      await sharedStudio.click()
-      await expect(sharedStudio).not.toBeChecked()
-      await assertToolDenied(mcp, sharedTool)
-      await expectSearchResult(mcp, personalTool)
-      expect(registration.callbacks).toHaveLength(1)
-    } finally {
-      await mcp.close()
-    }
-  } finally {
-    await registration.close()
     await memberContext.close()
     await app.close()
   }

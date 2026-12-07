@@ -38,15 +38,14 @@ import { currentPostgresBotGrants } from './postgres-bot-grants.js'
 import {
   assertConnectionReady,
   assertSupportedConnection,
-  connectionPaused,
   installObservation,
   observedTools,
+  postgresConsumerConnectionVisible,
   rejectCredential,
   sameConnectionBinding,
 } from './postgres-connection-state.js'
 import type { PostgresDatabase } from './postgres-database.js'
 import { currentMemberGrants } from './postgres-member-grants.js'
-import { postgresConnectionRepair } from './postgres-recovery-state.js'
 import {
   collaborativeOrganization,
   collaborativeUser,
@@ -56,7 +55,11 @@ import {
   workspace,
 } from './postgres-schema.js'
 import type { PostgresUpstreamCredentials } from './postgres-upstream-credentials.js'
-import type { PostgresUserClients } from './postgres-user-clients.js'
+import {
+  legacyPostgresUserClientConnections,
+  type PostgresUserClients,
+  postgresUserClientSelectsWorkspace,
+} from './postgres-user-clients.js'
 import type { createPostgresWorkspaceBots } from './postgres-workspace-bots.js'
 import { gmailApiBaseUrl, gmailReadWriteAppId } from './provider-definitions/gmail-read-write.js'
 import { discoverRemoteTools } from './remote-mcp.js'
@@ -193,7 +196,7 @@ export function createPostgresConsumerTools(
       workspaceId === auth.workspaceId ? [] : await currentMemberGrants(db, auth.userId, saved.id)
     if (
       (!current && workspaceId !== auth.workspaceId) ||
-      (!auth.connectionGrants && !(await clients.selectedWorkspace(auth, workspaceId)))
+      (!auth.connectionGrants && !(await postgresUserClientSelectsWorkspace(db, auth, workspaceId)))
     ) {
       throw toolUnavailable()
     }
@@ -210,13 +213,7 @@ export function createPostgresConsumerTools(
     const workspaceId = saved.workspaceId
     const { grant, clientSelections } = await connectionGrant(db, auth, saved, workspaceId)
 
-    const recovery = await postgresConnectionRepair(db, saved.id)
-    if (recovery && recovery.state !== 'repaired') {
-      throw toolUnavailable()
-    }
-
-    const paused = await connectionPaused(db, saved)
-    if (paused) {
+    if (!(await postgresConsumerConnectionVisible(db, saved))) {
       throw toolUnavailable()
     }
 
@@ -393,13 +390,7 @@ export function createPostgresConsumerTools(
       return Object.keys(auth.connectionGrants).map((id) => ({ id }))
     }
 
-    const personal = await db
-      .select({ id: connection.id })
-      .from(connection)
-      .where(eq(connection.workspaceId, auth.workspaceId))
-    const shared = await currentMemberGrants(db, auth.userId)
-
-    return [...personal, ...shared.map(({ grant }) => ({ id: grant.connectionId }))]
+    return legacyPostgresUserClientConnections(db, auth)
   }
 
   function listConnections(

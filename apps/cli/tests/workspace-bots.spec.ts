@@ -108,7 +108,7 @@ test('a Personal owner creates a Bot that starts without tool grants', async ({
         ALTER TABLE user_client_authorization DROP COLUMN connection_grants;
         ALTER TABLE bot_token DROP COLUMN suffix;
         DELETE FROM __drizzle_migrations
-          WHERE created_at IN (SELECT created_at FROM __drizzle_migrations ORDER BY created_at DESC LIMIT 3);
+          WHERE created_at >= 1796306229702;
       `)
     } finally {
       database.close()
@@ -683,10 +683,11 @@ test('PostgreSQL Bots use live Workspace grants and independent tokens across re
       await installation.freezeClock(now)
       await expectBearerStatus(app.resource, fallback, 200)
       await app.stop()
+      // Reconstruct the stopped schema just before revealable tokens were introduced.
       await database.execute(`
         ALTER TABLE user_client_authorization DROP COLUMN connection_grants;
         DELETE FROM drizzle.__drizzle_migrations
-          WHERE created_at IN (SELECT created_at FROM drizzle.__drizzle_migrations ORDER BY created_at DESC LIMIT 2);
+          WHERE created_at >= 1796307927553;
       `)
       await app.restart()
       await expectBearerStatus(app.resource, fallback, 401)

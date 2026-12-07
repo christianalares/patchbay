@@ -44,10 +44,7 @@ import {
   rejectCredentialScope,
   scopedSettings,
 } from './credential-scopes.js'
-import {
-  currentMemberConnectionGrant,
-  memberGrantedConnections,
-} from './member-connection-grants.js'
+import { currentMemberConnectionGrant } from './member-connection-grants.js'
 import { invokeOpenapiTool } from './openapi-invocation.js'
 import {
   restoreConnectionGate,
@@ -71,6 +68,7 @@ import { prepareOpenapi, validateToolValue } from './tool-preparation.js'
 import { toolSearchPage } from './tool-search-page.js'
 import {
   type createUserClientAuthorizations,
+  legacyUserClientConnections,
   userClientSelectsWorkspace,
 } from './user-client-authorizations.js'
 import { createWorkspaceActivity, type WorkspaceCall } from './workspace-activity.js'
@@ -112,6 +110,19 @@ export function invalidToolInput() {
     'Supply only the documented tool arguments with valid identifiers and JSON values.',
   )
 }
+
+export function consumerConnectionVisible(
+  db: BetterSQLite3Database,
+  saved: typeof connection.$inferSelect,
+) {
+  return (
+    (!saved.workspaceId ||
+      (!restrictedRestoredWorkspaces(db).has(saved.workspaceId) &&
+        restoreConnectionReady(db, saved.id))) &&
+    !workspaceConnectionIsPaused(db, saved)
+  )
+}
+
 export function createConsumerToolService(
   db: BetterSQLite3Database,
   key: Buffer,
@@ -226,10 +237,7 @@ export function createConsumerToolService(
     // The selection can only narrow current Personal ownership or a Shared grant.
     if (
       !saved ||
-      (saved.workspaceId &&
-        (restrictedRestoredWorkspaces(db).has(saved.workspaceId) ||
-          !restoreConnectionReady(db, saved.id))) ||
-      workspaceConnectionIsPaused(db, saved) ||
+      !consumerConnectionVisible(db, saved) ||
       (userAuthorization &&
         !clientGrants &&
         !userClientSelectsWorkspace(db, userAuthorization, saved.workspaceId))
@@ -525,14 +533,7 @@ export function createConsumerToolService(
         return Object.keys(auth.connectionGrants).map((id) => ({ id }))
       }
 
-      return [
-        ...db
-          .select({ id: connection.id })
-          .from(connection)
-          .where(eq(connection.workspaceId, auth.workspaceId))
-          .all(),
-        ...memberGrantedConnections(db, auth.userId),
-      ]
+      return legacyUserClientConnections(db, auth)
     }
 
     return db

@@ -15,7 +15,7 @@ import { pinnedKeys } from './catalog-validation.js'
 import { createConsumerService } from './consumer.js'
 import { verifyInstallationKey } from './installation-key.js'
 import { readPublication } from './installation-publication.js'
-import { migrateInstallation } from './migrations.js'
+import { migrateInstallation, sqliteMigrationJournal } from './migrations.js'
 import { upstreamOAuthCallback } from './oauth-guidance.js'
 import { createOwnerService } from './owner.js'
 import { collaborativeResetTables } from './restore-collaborative.js'
@@ -76,7 +76,7 @@ function schemaObjects(database: Database.Database) {
 function validateSchema(database: Database.Database, migrations: MigrationMeta[], head: number) {
   // Keep supported release histories explicit alongside the current profile.
   const retainedHeads = [
-    21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40,
+    21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42,
   ]
 
   if (head !== migrations.length && !retainedHeads.includes(head)) {
@@ -85,9 +85,7 @@ function validateSchema(database: Database.Database, migrations: MigrationMeta[]
 
   const expected = new Database(':memory:')
   try {
-    expected.exec(
-      'CREATE TABLE "__drizzle_migrations" (\n\t\t\t\tid SERIAL PRIMARY KEY,\n\t\t\t\thash text NOT NULL,\n\t\t\t\tcreated_at numeric\n\t\t\t)',
-    )
+    expected.exec(sqliteMigrationJournal)
     for (const migration of migrations.slice(0, head)) {
       for (const sql of migration.sql) {
         expected.exec(sql)

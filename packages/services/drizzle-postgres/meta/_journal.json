@@ -85,6 +85,13 @@
       "when": 1796652526217,
       "tag": "0011_client-connection-grants",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796652526230,
+      "tag": "0012_client-grant-cutover",
+      "breakpoints": true
     }
   ]
 }

@@ -113,12 +113,16 @@ export async function personalInstallation(
   const github = await githubFixture(origin)
   const upstream = await upstreamFixture()
   const notionTransport = fileURLToPath(new URL('./fixtures/notion-transport.mjs', import.meta.url))
-  const serve = (launcher?: string) => {
+  const serve = (
+    launcher?: string,
+    dataDir = installation.dataDir,
+    environment: Record<string, string> = {},
+  ) => {
     return installation.launch(
       [
         'serve',
         '--data-dir',
-        installation.dataDir,
+        dataDir,
         '--port',
         String(installation.port),
         '--origin',
@@ -131,6 +135,7 @@ export async function personalInstallation(
         ...github.environment,
         NODE_OPTIONS: `${github.environment.NODE_OPTIONS} --import ${notionTransport}${preload ? ` --import ${preload}` : ''}`,
         PATCHBAY_TEST_NOTION_ORIGIN: new URL(upstream.endpoint).origin,
+        ...environment,
       },
       launcher,
     )
@@ -162,10 +167,10 @@ export async function personalInstallation(
     github,
     upstream,
     headers,
-    async claim(page: Page) {
+    async claim(page: Page, setupFile = output) {
       await github.intercept(page.context())
       await page.goto(`${origin}/setup`)
-      const code = await readFile(output, 'utf8')
+      const code = await readFile(setupFile, 'utf8')
       await page.getByLabel('Setup code', { exact: true }).fill(code.trim())
       await page.getByRole('button', { name: 'Continue with GitHub' }).click()
       await page.getByRole('button', { name: 'Confirm Installation Operator' }).click()
@@ -188,6 +193,12 @@ export async function personalInstallation(
     async probe(page: Page, connection: { url: string }) {
       const response = await page.request.post(`${connection.url}/probe`, { headers })
       expect(response.ok(), await response.text()).toBe(true)
+    },
+    stop: () => server.stop(),
+    start(nextLauncher?: string, dataDir?: string, environment?: Record<string, string>) {
+      server = serve(nextLauncher, dataDir, environment)
+
+      return server
     },
     async restart(beforeStart?: () => void) {
       await server.stop()

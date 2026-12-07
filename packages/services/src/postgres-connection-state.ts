@@ -1,6 +1,7 @@
 import { OperationError } from '@patchbay/utils'
 import { and, eq, inArray, isNotNull, sql } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
+import { postgresConnectionRepair } from './postgres-recovery-state.js'
 import { collaborativeMember, connection, connectionTool, workspace } from './postgres-schema.js'
 import {
   workspaceConnectionPaused,
@@ -136,17 +137,30 @@ export async function pauseConnectionsWithoutCredentialAuthority(
   return affected
 }
 
+export function supportsPostgresConnection(saved: SavedConnection) {
+  return (
+    (saved.adapter === 'remote-mcp' || saved.adapter === 'openapi') &&
+    (saved.adapter === 'openapi') === (saved.openapiDocument !== null) &&
+    ['none', 'bearer', 'header', 'oauth'].includes(saved.credentialType) &&
+    !saved.credentialScopes.length &&
+    (saved.credentialType === 'oauth') === (saved.oauthBinding !== null) &&
+    (!saved.oauthRefreshPending || saved.credentialType === 'oauth')
+  )
+}
+
 export function assertSupportedConnection(saved: SavedConnection) {
-  if (
-    (saved.adapter !== 'remote-mcp' && saved.adapter !== 'openapi') ||
-    (saved.adapter === 'openapi') !== (saved.openapiDocument !== null) ||
-    !['none', 'bearer', 'header', 'oauth'].includes(saved.credentialType) ||
-    saved.credentialScopes.length ||
-    (saved.credentialType === 'oauth') !== (saved.oauthBinding !== null) ||
-    (saved.oauthRefreshPending && saved.credentialType !== 'oauth')
-  ) {
+  if (!supportsPostgresConnection(saved)) {
     throw storageCapabilityUnavailable()
   }
+}
+
+export async function postgresConsumerConnectionVisible(
+  db: NodePgDatabase,
+  saved: SavedConnection,
+) {
+  const recovery = await postgresConnectionRepair(db, saved.id)
+
+  return (!recovery || recovery.state === 'repaired') && !(await connectionPaused(db, saved))
 }
 
 export async function assertConnectionReady(db: NodePgDatabase, saved: SavedConnection) {

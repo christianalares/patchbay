@@ -40,6 +40,7 @@ import { createRestoreRepairService } from './restore-repairs.js'
 import { installation, owner } from './schema.js'
 import { createSlackCliService } from './slack-cli-sessions.js'
 import { createSlackLoginService } from './slack-login.js'
+import { convertSqliteClientGrants } from './sqlite-client-grant-cutover.js'
 import { prepareStorage } from './storage.js'
 import { createToolPolicyService } from './tool-policies.js'
 import { createUpstreamOAuthService } from './upstream-oauth.js'
@@ -129,7 +130,11 @@ export async function openInstallation(
     }
 
     configureDurability(sqlite)
-    await migrateInstallation(db, migrationsFolder)
+    await migrateInstallation(
+      db,
+      migrationsFolder,
+      existing ? convertSqliteClientGrants : undefined,
+    )
 
     if (!existing) {
       if (!publication) {

@@ -450,21 +450,23 @@ export async function requireWorkspaceAccess(
 }
 
 export function githubPersonalWorkspace(storage: PostgresDatabase, userId: string) {
-  return storage.run(async (db) => {
-    const [personal] = await db
-      .select({ id: workspace.id })
-      .from(workspace)
-      .innerJoin(
-        collaborativeAccount,
-        and(
-          eq(collaborativeAccount.userId, workspace.personalOwnerId),
-          eq(collaborativeAccount.providerId, 'github'),
-        ),
-      )
-      .where(eq(workspace.personalOwnerId, userId))
+  return storage.run((db) => postgresGithubPersonalWorkspace(db, userId))
+}
 
-    return personal
-  })
+export async function postgresGithubPersonalWorkspace(db: NodePgDatabase, userId: string) {
+  const [personal] = await db
+    .select({ id: workspace.id })
+    .from(workspace)
+    .innerJoin(
+      collaborativeAccount,
+      and(
+        eq(collaborativeAccount.userId, workspace.personalOwnerId),
+        eq(collaborativeAccount.providerId, 'github'),
+      ),
+    )
+    .where(eq(workspace.personalOwnerId, userId))
+
+  return personal
 }
 
 export async function assertActiveSession(

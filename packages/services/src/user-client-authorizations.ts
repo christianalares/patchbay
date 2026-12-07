@@ -36,7 +36,7 @@ import {
 import type { createConsumerService } from './consumer.js'
 import { consumerRecords, pruneClientRegistrations } from './consumer-records.js'
 import { consumerSecrets } from './consumer-secrets.js'
-import { currentMemberGrants } from './member-connection-grants.js'
+import { currentMemberGrants, memberGrantedConnections } from './member-connection-grants.js'
 import { restrictedRestoredWorkspaceIds, unrepairedConnectionIds } from './restore-repairs.js'
 import { connection, connectionTool } from './schema.js'
 import { sharedConnectionsWithCredentialAuthority } from './shared-connection-credentials.js'
@@ -105,6 +105,19 @@ export function userClientSelectsWorkspace(
     .get()
 
   return selection?.enabled ?? includedByDefault(authorization, workspaceId)
+}
+
+export function legacyUserClientConnections(
+  db: BetterSQLite3Database,
+  { userId, workspaceId }: { userId: string; workspaceId: string },
+) {
+  const personal = db
+    .select({ id: connection.id })
+    .from(connection)
+    .where(eq(connection.workspaceId, workspaceId))
+    .all()
+
+  return [...personal, ...memberGrantedConnections(db, userId)]
 }
 
 export function assertClientManagementWorkspace(
