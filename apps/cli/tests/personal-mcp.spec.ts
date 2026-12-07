@@ -121,10 +121,8 @@ test('a GitHub User delegates access at the canonical MCP resource', async ({
       await expect(page.locator('html')).toHaveClass(/dark/)
       await page.unroute('**/assets/consumer.js')
       await page.reload()
-      await expect(page.getByRole('heading', { name: 'Personal Workspace tools' })).toBeVisible()
-      await expect(
-        page.getByText('No Personal Workspace tools are available to select.'),
-      ).toBeVisible()
+      await expect(page.getByRole('heading', { name: 'Tool access' })).toBeVisible()
+      await expect(page.getByText('No Workspace tools are available to select.')).toBeVisible()
       await expect(page.getByText(/365 days/)).toHaveCount(0)
       await expect(page.getByRole('combobox', { name: 'Color theme' })).toHaveCount(0)
       const boot = await page.locator('#consumer-data').textContent()
