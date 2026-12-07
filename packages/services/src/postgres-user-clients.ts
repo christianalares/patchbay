@@ -9,10 +9,14 @@ import {
   workspaceIdSchema,
 } from '@patchbay/contracts'
 import { OperationError } from '@patchbay/utils'
-import { and, eq, gt, inArray, isNotNull, isNull, lt, notInArray, sql } from 'drizzle-orm'
+import { and, eq, gt, inArray, isNotNull, isNull, lt, notInArray, or, sql } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import type { BackupFence } from './backup-fence.js'
-import { consentConnections, selectedClientConnectionGrants } from './client-connection-grants.js'
+import {
+  consentConnections,
+  eligibleConsentTool,
+  selectedClientConnectionGrants,
+} from './client-connection-grants.js'
 import type { createConsumerCoordinator } from './consumer-coordinator.js'
 import { expiredClientRegistrations } from './consumer-records.js'
 import { consumerSecrets } from './consumer-secrets.js'
@@ -24,13 +28,16 @@ import {
 } from './postgres-auth.js'
 import { postgresConsumerRecords } from './postgres-consumer-records.js'
 import type { PostgresDatabase } from './postgres-database.js'
+import { currentMemberGrants } from './postgres-member-grants.js'
 import { postgresUnrepairedConnectionIds } from './postgres-recovery-state.js'
 import {
+  collaborativeOrganization,
   connection,
   connectionTool,
   consumerAttempt,
   userClientAuthorization,
   userClientWorkspaceAccess,
+  workspace,
 } from './postgres-schema.js'
 import {
   assertRevokedAuthorization,
@@ -45,21 +52,38 @@ type SavedAuthorization = typeof userClientAuthorization.$inferSelect
 type Binding = SavedAuthorization & { workspaceId: string }
 type Authority = Omit<UserClientAuthority, 'assert'> & { assert(): void | Promise<void> }
 
-function availableConsentTools(db: NodePgDatabase, workspaceId: string, selectedIds?: string[]) {
-  return db
+async function availableConsentTools(
+  db: NodePgDatabase,
+  userId: string,
+  personalId: string,
+  selectedIds?: string[],
+) {
+  const memberGrants = currentMemberGrants(db, userId).as('current_member_grant')
+  const selection = sql`(${memberGrants.grant.selections}->${connectionTool.id})`
+  const rows = await db
     .select({
       connectionId: connection.id,
       connectionName: connection.name,
+      workspaceName: collaborativeOrganization.name,
       toolId: connectionTool.id,
       toolName: connectionTool.name,
-      revision: connectionTool.observationRevision,
+      observationRevision: connectionTool.observationRevision,
       fingerprint: connectionTool.fingerprint,
+      ownerClassification: connectionTool.ownerClassification,
+      classificationFingerprint: connectionTool.classificationFingerprint,
+      classificationObservationRevision: connectionTool.classificationObservationRevision,
+      memberMode: memberGrants.grant.mode,
+      selectedFingerprint: sql<string | null>`${selection}->>'selectedFingerprint'`,
+      selectedRevision: sql<number | null>`${selection}->>'selectedRevision'`.mapWith(Number),
     })
     .from(connectionTool)
     .innerJoin(connection, eq(connectionTool.connectionId, connection.id))
+    .innerJoin(workspace, eq(workspace.id, connection.workspaceId))
+    .leftJoin(collaborativeOrganization, eq(collaborativeOrganization.id, workspace.organizationId))
+    .leftJoin(memberGrants, eq(memberGrants.grant.connectionId, connection.id))
     .where(
       and(
-        eq(connection.workspaceId, workspaceId),
+        or(eq(workspace.id, personalId), isNotNull(memberGrants.grant.connectionId)),
         eq(connection.credentialStatus, 'ready'),
         eq(connection.workspaceCredentialPaused, false),
         notInArray(connection.id, sql`(${postgresUnrepairedConnectionIds()})`),
@@ -74,6 +98,8 @@ function availableConsentTools(db: NodePgDatabase, workspaceId: string, selected
       ),
     )
     .orderBy(connection.name, connection.id, connectionTool.name)
+
+  return rows.filter(eligibleConsentTool)
 }
 
 export function createPostgresUserClients(
@@ -292,7 +318,7 @@ export function createPostgresUserClients(
       return storage.transaction(async (db) => {
         await assertActiveSession(storage, userId, sessionId)
         const personal = await githubPersonalWorkspace(storage, userId)
-        const tools = personal ? await availableConsentTools(db, personal.id) : []
+        const tools = personal ? await availableConsentTools(db, userId, personal.id) : []
 
         return consentConnections(tools)
       })
@@ -322,7 +348,7 @@ export function createPostgresUserClients(
 
         const selectedIds = Object.keys(choices)
         const tools = selectedIds.length
-          ? await availableConsentTools(db, personal.id, selectedIds)
+          ? await availableConsentTools(db, consent.userId, personal.id, selectedIds)
           : []
         const connectionGrants = selectedClientConnectionGrants(tools, choices)
         const createdAt = Date.now()

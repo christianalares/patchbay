@@ -181,29 +181,22 @@ export function createPostgresConsumerTools(
         throw toolUnavailable()
       }
 
-      return current.grant
+      return { grant: current.grant, clientSelections: undefined }
     }
 
-    if (auth.connectionGrants) {
-      const selections = auth.connectionGrants[saved.id]
-
-      if (workspaceId !== auth.workspaceId || !selections) {
-        throw toolUnavailable()
-      }
-
-      return { mode: 'selected' as const, selections, revision: undefined }
-    }
-
+    const clientSelections = auth.connectionGrants?.[saved.id]
     const [current] =
       workspaceId === auth.workspaceId ? [] : await currentMemberGrants(db, auth.userId, saved.id)
     if (
       (!current && workspaceId !== auth.workspaceId) ||
-      !(await clients.selectedWorkspace(auth, workspaceId))
+      (auth.connectionGrants
+        ? !clientSelections
+        : !(await clients.selectedWorkspace(auth, workspaceId)))
     ) {
       throw toolUnavailable()
     }
 
-    return current?.grant
+    return { grant: current?.grant, clientSelections }
   }
 
   async function readConsumerConnectionAccess(db: NodePgDatabase, auth: Binding, id: string) {
@@ -213,7 +206,7 @@ export function createPostgresConsumerTools(
     }
 
     const workspaceId = saved.workspaceId
-    const grant = await connectionGrant(db, auth, saved, workspaceId)
+    const { grant, clientSelections } = await connectionGrant(db, auth, saved, workspaceId)
 
     const recovery = await postgresConnectionRepair(db, saved.id)
     if (recovery && recovery.state !== 'repaired') {
@@ -227,16 +220,27 @@ export function createPostgresConsumerTools(
 
     assertSupportedConnection(saved)
     const mode = grant?.mode ?? 'all'
-    const allowed = (tool: Tool) =>
-      effectiveToolPolicy(mode, tool, grant?.selections[tool.id]).allowed
+    const allowed = (tool: Tool) => {
+      return (
+        (!clientSelections ||
+          effectiveToolPolicy('selected', tool, clientSelections[tool.id]).allowed) &&
+        effectiveToolPolicy(mode, tool, grant?.selections[tool.id]).allowed
+      )
+    }
 
-    return { saved, workspaceId, mode, policyRevision: grant?.revision, allowed }
+    return {
+      saved,
+      workspaceId,
+      restricted: !!clientSelections || mode !== 'all',
+      policyRevision: grant?.revision,
+      allowed,
+    }
   }
 
   async function searchInventory(db: NodePgDatabase, auth: Binding, id: string) {
     const access = await readConsumerConnectionAccess(db, auth, id)
     const tools = await observedTools(db, id)
-    if (access.mode !== 'all' && !tools.some(access.allowed)) {
+    if (access.restricted && !tools.some(access.allowed)) {
       throw toolUnavailable()
     }
 
@@ -261,12 +265,12 @@ export function createPostgresConsumerTools(
           .from(connectionTool)
           .where(and(eq(connectionTool.id, toolId), eq(connectionTool.connectionId, id)))
         const mustAllow =
-          requireDefinition || access.policyRevision !== undefined || access.mode !== 'all'
+          requireDefinition || access.policyRevision !== undefined || access.restricted
         if (!candidate || (mustAllow && !access.allowed(candidate))) {
           throw toolUnavailable()
         }
         tool = candidate
-      } else if (access.mode !== 'all') {
+      } else if (access.restricted) {
         const tools = await observedTools(db, id)
         if (!tools.some(access.allowed)) {
           throw toolUnavailable()

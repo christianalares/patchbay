@@ -8,16 +8,22 @@ import {
   workspaceIdSchema,
 } from '@patchbay/contracts'
 import { OperationError } from '@patchbay/utils'
-import { and, eq, inArray, isNotNull, isNull, notInArray, sql } from 'drizzle-orm'
+import { and, eq, inArray, isNotNull, isNull, notInArray, or, sql } from 'drizzle-orm'
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
 import type { BackupFence } from './backup-fence.js'
 import {
   type ClientConnectionGrants,
   consentConnections,
+  eligibleConsentTool,
   selectedClientConnectionGrants,
 } from './client-connection-grants.js'
 import type { createCollaborativeAuthDatabase } from './collaborative-auth-database.js'
-import { userClientAuthorization, userClientWorkspaceAccess } from './collaborative-schema.js'
+import {
+  collaborativeOrganization,
+  userClientAuthorization,
+  userClientWorkspaceAccess,
+  workspace,
+} from './collaborative-schema.js'
 import {
   githubPersonalWorkspace,
   listSharedWorkspaces,
@@ -26,7 +32,8 @@ import {
 import type { createConsumerService } from './consumer.js'
 import { consumerRecords, pruneClientRegistrations } from './consumer-records.js'
 import { consumerSecrets } from './consumer-secrets.js'
-import { unrepairedConnectionIds } from './restore-repairs.js'
+import { currentMemberGrants } from './member-connection-grants.js'
+import { restrictedRestoredWorkspaceIds, unrepairedConnectionIds } from './restore-repairs.js'
 import { connection, connectionTool } from './schema.js'
 
 export type UserClientAuthority = {
@@ -188,23 +195,44 @@ export function createUserClientAuthorizations(
     return workspace ? { ...saved, workspaceId: workspace.id } : undefined
   }
 
-  function availableConsentTools(workspaceId: string, selectedIds?: string[]) {
+  function availableConsentTools(userId: string, personalId: string, selectedIds?: string[]) {
+    const memberGrants = currentMemberGrants(db, userId).as('current_member_grant')
+    const selectionPath = sql`'$.' || ${connectionTool.id}`
+
     return db
       .select({
         connectionId: connection.id,
         connectionName: connection.name,
+        workspaceName: collaborativeOrganization.name,
         toolId: connectionTool.id,
         toolName: connectionTool.name,
-        revision: connectionTool.observationRevision,
+        observationRevision: connectionTool.observationRevision,
         fingerprint: connectionTool.fingerprint,
+        ownerClassification: connectionTool.ownerClassification,
+        classificationFingerprint: connectionTool.classificationFingerprint,
+        classificationObservationRevision: connectionTool.classificationObservationRevision,
+        memberMode: memberGrants.grant.mode,
+        selectedFingerprint: sql<
+          string | null
+        >`json_extract(${memberGrants.grant.selections}, ${selectionPath} || '.selectedFingerprint')`,
+        selectedRevision: sql<
+          number | null
+        >`json_extract(${memberGrants.grant.selections}, ${selectionPath} || '.selectedRevision')`,
       })
       .from(connectionTool)
       .innerJoin(connection, eq(connectionTool.connectionId, connection.id))
+      .innerJoin(workspace, eq(workspace.id, connection.workspaceId))
+      .leftJoin(
+        collaborativeOrganization,
+        eq(collaborativeOrganization.id, workspace.organizationId),
+      )
+      .leftJoin(memberGrants, eq(memberGrants.grant.connectionId, connection.id))
       .where(
         and(
-          eq(connection.workspaceId, workspaceId),
+          or(eq(workspace.id, personalId), isNotNull(memberGrants.grant.connectionId)),
           eq(connection.credentialStatus, 'ready'),
           eq(connection.workspaceCredentialPaused, false),
+          notInArray(workspace.id, sql`(${restrictedRestoredWorkspaceIds()})`),
           notInArray(connection.id, sql`(${unrepairedConnectionIds()})`),
           sql`NOT EXISTS (
             SELECT 1 FROM json_each(${connection.credentialScopes}) AS scope
@@ -222,6 +250,7 @@ export function createUserClientAuthorizations(
       )
       .orderBy(connection.name, connection.id, connectionTool.name)
       .all()
+      .filter(eligibleConsentTool)
   }
 
   function requireAuthorization(
@@ -363,7 +392,7 @@ export function createUserClientAuthorizations(
       persistence.assertActiveSession(userId, sessionId)
       const personal = githubPersonalWorkspace(db, userId)
 
-      return consentConnections(personal ? availableConsentTools(personal.id) : [])
+      return consentConnections(personal ? availableConsentTools(userId, personal.id) : [])
     },
     createAuthorization({ sessionId, toolChoices, ...consent }: ClientConsent) {
       assertWritable()
@@ -382,7 +411,9 @@ export function createUserClientAuthorizations(
         }
 
         const selectedIds = Object.keys(choices)
-        const tools = selectedIds.length ? availableConsentTools(personal.id, selectedIds) : []
+        const tools = selectedIds.length
+          ? availableConsentTools(consent.userId, personal.id, selectedIds)
+          : []
         const connectionGrants = selectedClientConnectionGrants(tools, choices)
         const createdAt = Date.now()
         db.insert(userClientAuthorization)

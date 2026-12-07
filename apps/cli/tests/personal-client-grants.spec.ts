@@ -1,10 +1,6 @@
 import { join } from 'node:path'
 import type { Client } from '@modelcontextprotocol/client'
-import {
-  builtInPatchbayConnection,
-  consumerActionResultSchema,
-  consumerInteractionSchema,
-} from '@patchbay/contracts'
+import { builtInPatchbayConnection, consumerInteractionSchema } from '@patchbay/contracts'
 import Database from 'better-sqlite3'
 import { z } from 'zod'
 import { openClientAction, openClientEditor } from './client-controls.js'
@@ -307,22 +303,13 @@ for (const backend of ['SQLite', 'PostgreSQL']) {
           }
 
           expect(interaction.connections.map(({ tools }) => tools.length)).toEqual([2000, 2000])
-          const toolChoices = Object.fromEntries(
-            interaction.connections.flatMap(({ tools }) =>
-              tools.map(({ id, revision }) => [id, revision]),
-            ),
-          )
-          // Use the browser's real interaction cookie and published choices to exercise the full payload.
-          const data = { nonce: interaction.nonce, toolChoices }
-          expect(Buffer.byteLength(JSON.stringify(data))).toBeGreaterThan(128 * 1024)
-          const approved = await page.request.post(`${page.url()}/approve`, {
-            headers: app.headers,
-            data,
-          })
-          expect(approved.status(), await approved.text()).toBe(200)
-          const raw: unknown = await approved.json()
-          const { location } = consumerActionResultSchema.parse(raw)
-          await page.goto(new URL(location, url).href)
+          const selectAll = page.getByRole('button', { name: 'Select all current tools' })
+          const approve = page.getByRole('button', { name: 'Authorize client', exact: true })
+          await selectAll.click()
+          await expect(page.getByRole('checkbox', { checked: true })).toHaveCount(4000)
+          const approvalUrl = `${page.url()}/approve`
+          const [approval] = await Promise.all([page.waitForRequest(approvalUrl), approve.click()])
+          expect(Buffer.byteLength(approval.postData() ?? '')).toBeGreaterThan(128 * 1024)
           const tokens = await exchangeDelegation(page, client, authorization)
           const mcp = await connectMcp(resource, tokens.access_token)
           try {
@@ -337,6 +324,44 @@ for (const backend of ['SQLite', 'PostgreSQL']) {
             }
           } finally {
             await mcp.close()
+          }
+
+          app.upstream.controls.scopedTools = {
+            'Bearer overflow-fixture': app.upstream.controls.tools.slice(0, 97),
+          }
+          const overflow = await app.connect(page, workspace, 'Extra notes', 'overflow-fixture')
+          await app.probe(page, overflow)
+          const oversized = client.authorization(resource)
+          await page.goto(oversized.url)
+          await selectAll.click()
+          await expect(page.getByRole('checkbox', { checked: true })).toHaveCount(4097)
+          await approve.click()
+          await expect(page.getByRole('alert')).toHaveText('Select up to 4,096 tools.')
+          expect(client.callbacks).toHaveLength(1)
+
+          const extra = page.getByRole('group', { name: 'Extra notes', exact: true })
+          await extra.getByRole('checkbox', { name: 'read-note-96', exact: true }).uncheck()
+          await expect(page.getByRole('checkbox', { checked: true })).toHaveCount(4096)
+          await approve.click()
+          const narrowed = await exchangeDelegation(page, client, oversized)
+          const narrowedMcp = await connectMcp(resource, narrowed.access_token)
+          try {
+            const found = await narrowedMcp.callTool({
+              name: 'patchbay.search',
+              arguments: { connectionId: overflow.connectionId, query: 'read-note-9' },
+            })
+            expect(found.structuredContent).toMatchObject({
+              items: expect.arrayContaining([
+                expect.objectContaining({ toolName: 'read-note-95' }),
+              ]),
+            })
+            expect(found.structuredContent).not.toMatchObject({
+              items: expect.arrayContaining([
+                expect.objectContaining({ toolName: 'read-note-96' }),
+              ]),
+            })
+          } finally {
+            await narrowedMcp.close()
           }
         } finally {
           await client.close()
@@ -443,9 +468,7 @@ test('SQLite Client consent hides Connections with rejected credential scopes', 
         )
         expect(client.callbacks).toHaveLength(1)
         await page.reload()
-        await expect(
-          page.getByText('No Personal Workspace tools are available to select.'),
-        ).toBeVisible()
+        await expect(page.getByText('No Workspace tools are available to select.')).toBeVisible()
         await expect(page.getByRole('group', { name: 'Scoped notes' })).toHaveCount(0)
       } finally {
         await mcp.close()

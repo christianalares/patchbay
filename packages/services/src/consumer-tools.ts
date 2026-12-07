@@ -205,7 +205,7 @@ export function createConsumerToolService(
 
     const directGrant = isBot
       ? currentBotConnectionGrant(db, authorization, connectionId)
-      : userAuthorization && !clientGrants
+      : userAuthorization
         ? currentMemberConnectionGrant(db, userAuthorization.userId, connectionId)
         : undefined
 
@@ -230,7 +230,9 @@ export function createConsumerToolService(
         (restrictedRestoredWorkspaces(db).has(saved.workspaceId) ||
           !restoreConnectionReady(db, saved.id))) ||
       workspaceConnectionIsPaused(db, saved) ||
-      (userAuthorization && !userClientSelectsWorkspace(db, userAuthorization, saved.workspaceId))
+      (userAuthorization &&
+        !clientGrants &&
+        !userClientSelectsWorkspace(db, userAuthorization, saved.workspaceId))
     ) {
       return undefined
     }
@@ -258,11 +260,16 @@ export function createConsumerToolService(
           .where(and(eq(connectionTool.id, toolId), eq(connectionTool.connectionId, connectionId)))
           .get()
       : undefined
-    const mode = clientSelections ? 'selected' : (grant?.mode ?? directGrant?.mode ?? 'all')
+    const mode = grant?.mode ?? directGrant?.mode ?? 'all'
     const policyFor = (id: string): Parameters<typeof effectiveToolPolicy>[2] => {
-      return groupId
-        ? savedToolPolicy(db, groupId, id)
-        : (clientSelections ?? directGrant?.selections)?.[id]
+      return groupId ? savedToolPolicy(db, groupId, id) : directGrant?.selections[id]
+    }
+    const allowed = (candidate: typeof connectionTool.$inferSelect) => {
+      return (
+        (!clientSelections ||
+          effectiveToolPolicy('selected', candidate, clientSelections[candidate.id]).allowed) &&
+        effectiveToolPolicy(mode, candidate, policyFor(candidate.id)).allowed
+      )
     }
     const policy = tool ? policyFor(tool.id) : undefined
 
@@ -270,8 +277,8 @@ export function createConsumerToolService(
       toolId &&
       (!tool ||
         policy?.blocked ||
-        ((requireDefinition || directGrant || mode !== 'all') &&
-          !effectiveToolPolicy(mode, tool, policy).allowed))
+        ((requireDefinition || clientSelections || directGrant || mode !== 'all') &&
+          !allowed(tool)))
     ) {
       throw toolUnavailable()
     }
@@ -279,9 +286,8 @@ export function createConsumerToolService(
     return {
       saved,
       tool,
-      mode,
-      policyFor,
-      hasDirectGrant: !!(clientSelections ?? directGrant),
+      allowed,
+      restricted: !!clientSelections || (!!directGrant && mode !== 'all'),
       policyRevision: groupId ? consumer.currentGroup(groupId)?.revision : directGrant?.revision,
     }
   }
@@ -365,15 +371,9 @@ export function createConsumerToolService(
 
   function searchAccess(context: ConsumerToolAuthority, connectionId: string) {
     const access = connectionAccess(context, connectionId)
-    const { saved, hasDirectGrant, mode, policyFor } = access
+    const { saved, restricted, allowed } = access
     // A restricted grant can discover only from an existing valid approval.
-    if (
-      hasDirectGrant &&
-      mode !== 'all' &&
-      !observedTools(saved.id).some((tool) => {
-        return effectiveToolPolicy(mode, tool, policyFor(tool.id)).allowed
-      })
-    ) {
+    if (restricted && !observedTools(saved.id).some(allowed)) {
       return null
     }
 
@@ -748,13 +748,11 @@ export function createConsumerToolService(
           }
         }
       }
-      const externalItems = discovered.flatMap(({ saved, mode, policyFor }) => {
+      const externalItems = discovered.flatMap(({ saved, allowed }) => {
         const workspaceLabel = connectionWorkspaceLabel(saved.workspaceId)
 
         return observedTools(saved.id)
-          .filter((tool) => {
-            return effectiveToolPolicy(mode, tool, policyFor(tool.id)).allowed
-          })
+          .filter(allowed)
           .map((tool) => {
             const definition = definitionSchema.parse(JSON.parse(tool.definition ?? 'null'))
 

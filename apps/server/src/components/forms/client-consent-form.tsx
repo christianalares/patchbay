@@ -1,8 +1,10 @@
 import {
   type clientConsentConnectionsSchema,
   clientConsentSubmissionSchema,
+  personalWorkspaceName,
 } from '@patchbay/contracts'
 import { useForm } from '@tanstack/react-form'
+import { Button } from '../ui/button'
 import { Checkbox } from '../ui/checkbox'
 import { Field, FieldError, FieldLabel } from '../ui/field'
 
@@ -44,7 +46,7 @@ export function ClientConsentForm({
         }
       }}
     >
-      <h2 className="text-base font-semibold text-foreground">Personal Workspace tools</h2>
+      <h2 className="text-base font-semibold text-foreground">Tool access</h2>
       {connections.length ? (
         <>
           <p>Choose the tools this client can use through your connected accounts.</p>
@@ -60,12 +62,38 @@ export function ClientConsentForm({
                   aria-describedby={invalid ? selectionErrorId : undefined}
                   className="space-y-2"
                 >
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={pending}
+                    onClick={() => {
+                      const choices: ConsentSubmission['toolChoices'] = {}
+                      for (const { tools } of connections) {
+                        for (const { id, revision } of tools) {
+                          choices[id] = revision
+                        }
+                      }
+
+                      field.handleChange(choices)
+                    }}
+                  >
+                    Select all current tools
+                  </Button>
                   {connections.map((connection) => {
+                    const workspaceDescription = `${formId}-workspace-${connection.id}`
+
                     return (
-                      <fieldset key={connection.id} className="rounded-lg border px-3 pb-2">
+                      <fieldset
+                        key={connection.id}
+                        aria-describedby={workspaceDescription}
+                        className="rounded-lg border px-3 pb-2"
+                      >
                         <legend className="wrap-anywhere px-1 text-sm font-medium text-foreground">
                           {connection.name}
                         </legend>
+                        <p id={workspaceDescription} className="wrap-anywhere text-xs">
+                          {connection.workspaceName ?? personalWorkspaceName}
+                        </p>
                         {connection.tools.map((tool) => {
                           return (
                             <Field key={tool.id} orientation="horizontal" className="gap-2 py-1">
@@ -105,7 +133,7 @@ export function ClientConsentForm({
           </form.Field>
         </>
       ) : (
-        <p>No Personal Workspace tools are available to select.</p>
+        <p>No Workspace tools are available to select.</p>
       )}
       {error && (
         <p role="alert" className="text-destructive">

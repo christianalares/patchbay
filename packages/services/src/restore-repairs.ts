@@ -37,16 +37,17 @@ export function restoreReviewRequired() {
 export function restoreGroupReady(db: BetterSQLite3Database, id: string) {
   return restoreReport(db)?.groups.find((group) => group.id === id)?.state !== 'review-required'
 }
+export function restrictedRestoredWorkspaceIds() {
+  return sql`
+    SELECT json_extract(policy.value, '$.id') AS id
+    FROM ${restoreState}, json_each(${restoreState.value}, '$.collaborative.workspaces') AS policy
+    WHERE json_extract(policy.value, '$.state') = 'review-required'
+  `
+}
 export function restrictedRestoredWorkspaces(db: BetterSQLite3Database) {
-  return new Set(
-    db
-      .all<{ id: string }>(sql`
-      SELECT json_extract(policy.value, '$.id') AS id
-      FROM ${restoreState}, json_each(${restoreState.value}, '$.collaborative.workspaces') AS policy
-      WHERE json_extract(policy.value, '$.state') = 'review-required'
-    `)
-      .map(({ id }) => id),
-  )
+  const rows = db.all<{ id: string }>(restrictedRestoredWorkspaceIds())
+
+  return new Set(rows.map(({ id }) => id))
 }
 export function restoreConnectionRepair(db: BetterSQLite3Database, id: string) {
   const repair = db.get<{ value: string }>(sql`
