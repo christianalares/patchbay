@@ -480,9 +480,9 @@ test('a current member gains Shared tools on the same MCP authorization', async 
       )
       await ordinary.goto(details)
       await expect(ordinary.getByRole('heading', { name: 'Shared MCP' })).toBeVisible()
-      await expect(ordinary.getByRole('link', { name: 'Access', exact: true })).toHaveCount(0)
-      await ordinary.goto(`${details}/access`)
-      await expect(ordinary.getByRole('alert')).toContainText('Workspace Owners and Admins')
+      await ordinary.getByRole('link', { name: 'Access', exact: true }).click()
+      const clientAccess = ordinary.getByRole('region', { name: 'Client tool access' })
+      await expect(clientAccess).toContainText('No tools are currently available to grant.')
       await expect(ordinary.getByRole('table', { name: 'Member Connection Grants' })).toHaveCount(0)
       await visitWorkspaceDirectory(ordinary)
       const ordinaryPersonal = await ordinary
