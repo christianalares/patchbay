@@ -7,7 +7,7 @@ import {
 } from '@patchbay/contracts'
 import Database from 'better-sqlite3'
 import { z } from 'zod'
-import { openClientAction, openClientEditor } from './client-controls.js'
+import { openClientAction } from './client-controls.js'
 import { initialize } from './consumer-installation.js'
 import { createInstallation, expect, test } from './installation.js'
 import {
@@ -113,10 +113,11 @@ for (const backend of ['SQLite', 'PostgreSQL']) {
           }
           const rename = async (label: string) => {
             await page.goto(`${url}/clients`)
-            const editor = await openClientEditor(page, clientName)
+            await openClientAction(page, clientName, 'Edit')
+            const editor = page.getByRole('region', { name: 'Client tool access' })
             await editor.getByRole('textbox', { name: 'Client name' }).fill(label)
             await editor.getByRole('button', { name: 'Save name', exact: true }).click()
-            await expect(editor).toHaveCount(0)
+            await expect(editor.getByRole('heading', { name: label, exact: true })).toBeVisible()
           }
           const empty = await delegate(page, client, resource, false, choose())
           await rename('Empty authorization')

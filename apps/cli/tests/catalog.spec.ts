@@ -961,7 +961,10 @@ test('remote profile CLI and hydrated dashboard browse and create the same pinne
     await expect(page.getByRole('main')).toContainText('No credentials are required.')
     await page.getByRole('button', { name: 'Add connection' }).click()
     await expect(page.getByRole('button', { name: 'Refresh tools', exact: true })).toBeVisible()
-    await page.getByRole('link', { name: '← Connections', exact: true }).click()
+    await page
+      .getByRole('navigation', { name: 'breadcrumb', exact: true })
+      .getByRole('link', { name: 'Connections', exact: true })
+      .click()
     await expect(page).toHaveURL(`${installation.url}/connections`)
     const connections = await fetch(`${installation.url}/api/management/v1/connections`, {
       headers: runtime.headers,

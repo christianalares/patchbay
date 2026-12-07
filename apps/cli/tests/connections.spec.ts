@@ -497,7 +497,10 @@ test('dashboard retains failed Connection input and supports inspect, probe, edi
       })
       .click()
     await expect(page.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible()
-    await page.getByRole('link', { name: '← Connections', exact: true }).click()
+    await page
+      .getByRole('navigation', { name: 'breadcrumb', exact: true })
+      .getByRole('link', { name: 'Connections', exact: true })
+      .click()
     const workCreated = await page.request.post(
       `${installation.url}/api/management/v1/connections`,
       {
@@ -569,7 +572,10 @@ test('dashboard retains failed Connection input and supports inspect, probe, edi
         exact: true,
       })
       .click()
-    await page.getByRole('link', { name: '← Connections', exact: true }).click()
+    await page
+      .getByRole('navigation', { name: 'breadcrumb', exact: true })
+      .getByRole('link', { name: 'Connections', exact: true })
+      .click()
     await expect(
       page.getByRole('link', {
         name: 'Inspect Memories Personal',

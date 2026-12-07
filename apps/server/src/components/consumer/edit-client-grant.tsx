@@ -1,0 +1,142 @@
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { useEffect, useId, useState } from 'react'
+import { RequestResultError } from '../../lib/request-result'
+import { mutationOptions } from '../../mutations'
+import { modals } from '../../overlays'
+import { queryOptions } from '../../queries'
+import { ClientGrantForm } from '../forms/client-grant-form'
+import { Button } from '../ui/button'
+import { DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../ui/dialog'
+import {
+  type ClientGrantRow,
+  type ClientGrantTarget,
+  clientGrantAccessDenied,
+} from './client-grant-data'
+
+export function EditClientGrant({
+  target,
+  draft,
+}: {
+  target: ClientGrantTarget
+  draft: ClientGrantRow
+}) {
+  const formId = useId()
+  const [pinnedTools, setPinnedTools] = useState(draft.connection.tools)
+  const access = useQuery({
+    ...queryOptions.consumer.clientGrantEditor(target),
+    refetchOnMount: false,
+  })
+  const save = useMutation(mutationOptions.consumer.saveClientGrant())
+  const accessDenied = clientGrantAccessDenied(access.error)
+  const client = access.data?.clients.find(({ id }) => id === draft.client.id)
+  const grantVisible = client?.grants.some(
+    ({ connectionId }) => connectionId === draft.connection.id,
+  )
+  const connection =
+    !accessDenied && grantVisible
+      ? access.data?.connections.find(({ id }) => id === draft.connection.id)
+      : undefined
+  const revisions = new Map(pinnedTools.map(({ id, revision }) => [id, revision]))
+  const tools = connection?.tools.flatMap((tool) => {
+    const revision = revisions.get(tool.id)
+
+    return revision === undefined ? [] : [{ ...tool, revision }]
+  })
+
+  if (tools && tools.length < pinnedTools.length) {
+    // Drop withdrawn choices while preserving the original write revisions.
+    setPinnedTools(tools)
+  }
+
+  const unavailable = accessDenied || (!!access.data && !tools?.length)
+  useEffect(() => {
+    if (unavailable) {
+      modals.popModal('editClientGrant')
+    }
+  }, [unavailable])
+
+  if (!connection || !tools?.length) {
+    return null
+  }
+
+  const selectionError =
+    save.error instanceof RequestResultError &&
+    ['CLIENT_CONSENT_TOOLS_CHANGED', 'CLIENT_GRANT_CHANGED', 'CLIENT_GRANT_LIMIT'].includes(
+      save.error.code,
+    )
+      ? save.error.message
+      : undefined
+
+  return (
+    <DialogContent
+      className="max-h-[calc(100dvh-2rem)] grid-rows-[auto_minmax(0,1fr)_auto] sm:max-w-lg"
+      showCloseButton={!save.isPending}
+    >
+      <DialogHeader>
+        <DialogTitle>Edit grant for {client?.label ?? draft.client.label}</DialogTitle>
+      </DialogHeader>
+      <div className="-mx-6 overflow-y-auto px-6 py-1">
+        <ClientGrantForm
+          id={formId}
+          connection={{ ...connection, tools }}
+          selected={draft.grant.selected}
+          pending={save.isPending}
+          error={selectionError ? undefined : save.error?.message}
+          selectionError={selectionError}
+          onSubmit={({ changes }) => {
+            const { connectionId, revision, memberId } = draft.grant
+            save.mutate(
+              {
+                personalId: target.personalId,
+                authorizationId: draft.client.id,
+                connectionId,
+                revision,
+                memberId,
+                changes,
+              },
+              {
+                onSuccess: () => modals.popModal('editClientGrant'),
+                onError: async (error) => {
+                  if (clientGrantAccessDenied(error)) {
+                    modals.popModal('editClientGrant')
+                    void access.refetch()
+                  } else if (error instanceof RequestResultError) {
+                    if (error.code === 'CLIENT_CONSENT_TOOLS_CHANGED') {
+                      const refreshed = await access.refetch()
+                      if (refreshed.isError) {
+                        modals.popModal('editClientGrant')
+                      }
+                    } else if (error.code === 'CLIENT_GRANT_CHANGED') {
+                      void access.refetch()
+                    }
+                  }
+                },
+              },
+            )
+          }}
+        />
+      </div>
+      <DialogFooter className="sm:flex-wrap">
+        {save.error && (
+          <Button
+            type="button"
+            variant="outline"
+            disabled={save.isPending}
+            onClick={() => {
+              modals.popModal('editClientGrant')
+              void access.refetch()
+            }}
+          >
+            Discard draft and refresh access
+          </Button>
+        )}
+        <DialogClose render={<Button variant="outline" disabled={save.isPending} />}>
+          Cancel
+        </DialogClose>
+        <Button type="submit" form={formId} disabled={save.isPending}>
+          {save.isPending ? 'Saving…' : 'Save grant'}
+        </Button>
+      </DialogFooter>
+    </DialogContent>
+  )
+}

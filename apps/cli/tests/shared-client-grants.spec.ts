@@ -75,7 +75,7 @@ function invoke(
 async function openClientToolAccess(page: Page, url: string, label: string) {
   await page.goto(`${url}/clients`)
   await page.getByRole('button', { name: `Actions for ${label}` }).click()
-  const edit = page.getByRole('menuitem', { name: 'Edit tool access' })
+  const edit = page.getByRole('menuitem', { name: 'Edit', exact: true })
   await expect(edit).toBeVisible()
   await edit.click()
   await expect(page).toHaveURL(/\/clients\/[^/]+\/access\/?$/)
@@ -159,9 +159,24 @@ for (const backend of ['SQLite', 'PostgreSQL']) {
             await openClientToolAccess(member, url, 'Notes Client')
             const sharedRow = member.getByRole('row').filter({ hasText: 'Shared Notes' })
             await expect(sharedRow).toContainText('1 of 2 tools')
+            const viewport = member.viewportSize()
+            if (viewport) {
+              await member.setViewportSize({ width: viewport.width, height: 190 })
+              const scroller = member.getByRole('region', {
+                name: 'Client Connection Grants table',
+              })
+              expect(
+                await scroller.evaluate((element) => {
+                  element.scrollTop = element.scrollHeight
+                  return element.scrollTop
+                }),
+              ).toBeGreaterThan(0)
+              await member.setViewportSize(viewport)
+            }
             const clientUrl = member.url()
             await sharedRow.getByRole('button', { name: 'Edit grant' }).click()
-            const clientForm = member.getByRole('group', { name: 'Shared Notes', exact: true })
+            const dialog = member.getByRole('dialog', { name: 'Edit grant for Notes Client' })
+            const clientForm = dialog.getByRole('group', { name: 'Shared Notes', exact: true })
             await expect(clientForm.getByRole('checkbox', { name: 'search' })).toBeChecked()
             await clientForm.getByRole('checkbox', { name: 'fetch' }).check()
 
@@ -179,8 +194,9 @@ for (const backend of ['SQLite', 'PostgreSQL']) {
               await sibling.close()
             }
 
-            await member.getByRole('button', { name: 'Save grant' }).click()
+            await dialog.getByRole('button', { name: 'Save grant' }).click()
             await expect(sharedRow).toContainText('2 of 2 tools')
+            await expect(dialog).toHaveCount(0)
 
             const fetch = await findTool(mcp, shared.connectionId, 'fetch')
             app.upstream.calls.length = 0

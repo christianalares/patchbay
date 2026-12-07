@@ -475,7 +475,10 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
       expect(removedSlack.status()).toBe(200)
     }
     await page.goto(`${dashboard.origin}${gmailPath}/authentication`)
-    await page.getByRole('link', { name: '← Connections', exact: true }).click()
+    await page
+      .getByRole('navigation', { name: 'breadcrumb', exact: true })
+      .getByRole('link', { name: 'Connections', exact: true })
+      .click()
     const cloudflareRow = page.getByRole('link', { name: /Cloudflare OAuth fixture/ })
     const cloudflareDetail = await context.request.get(
       `${dashboard.origin}/api${cloudflareOAuthPath}`,
