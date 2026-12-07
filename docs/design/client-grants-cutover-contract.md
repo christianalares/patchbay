@@ -14,11 +14,11 @@ If preserving the complete grant would exceed the supported 4,096-tool limit or 
 
 ## Older backups
 
-Validate previously supported SQLite and PostgreSQL backup versions against the exact release-owned migration history and archived schema. Apply cutover changes inside the existing stopped restore and publication boundary. Preserve the supported Workspace, Connection, and member policy data and apply the existing repair gates. Discard retired Bot identities, grants, and tokens from restored live state at cutover. The fresh restore authority epoch invalidates archived OAuth credentials, and newly authorized Clients choose their grants through the OAuth consent flow.
+Validate previously supported SQLite and PostgreSQL backup versions against the exact release-owned migration history and archived schema. Apply cutover changes inside the existing stopped restore and publication boundary. Preserve the supported Workspace, Connection, and member policy data and apply the existing repair gates. Discard retired Bot identities, grants, and tokens from restored live state at cutover. The fresh restore authority epoch invalidates archived OAuth credentials, and newly authorized Clients choose their grants through the OAuth consent flow. Pending Shared Workspace reviews on previously restored installations retain their Member policy and require the digest of the updated review.
 
 ## Retired Bot listener
 
-Reject an explicit Bot-only listener configuration before readiness with a migration message. The operator removes the Bot listener flags from the serve or service configuration, removes its proxy mapping, and uses the existing collaborative OAuth endpoint for new Clients.
+Reject an explicit Bot-only listener configuration before readiness with a migration message. Follow the [operator cutover procedure](../operations/public-consumer.md#replace-a-retired-bot-listener) to remove `--public-bot`, `--public-origin`, and `--public-port` from the retired listener’s configuration and remove its proxy mapping. New Clients use the collaborative OAuth endpoint shown on **Clients**.
 
 ## Retained-installation verification
 

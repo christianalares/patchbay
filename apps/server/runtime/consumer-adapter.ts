@@ -38,7 +38,7 @@ const object = z.record(z.string(), z.unknown())
 const personalConsentBodyLimit = 256 * 1024
 
 export async function createConsumerAdapter(
-  installation: Pick<Installation, 'tools' | 'bots'> | Pick<PostgresInstallation, 'tools' | 'bots'>,
+  installation: Pick<Installation, 'tools'> | Pick<PostgresInstallation, 'tools'>,
   config: Awaited<ReturnType<typeof readConfiguration>>,
   ownerAuth: Pick<
     ReturnType<typeof createOwnerAdapter>,

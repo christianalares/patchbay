@@ -1,52 +1,26 @@
 import { useQueries, useQuery } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
-import { z } from 'zod'
 import { ClientAuthorizationsTable } from '../../../components/access-groups/client-authorizations-table'
 import { PersonalClients } from '../../../components/consumer/personal-clients'
 import { PageHeading } from '../../../components/dashboard/page-heading'
 import { EmptyState, LoadingRows, QueryError } from '../../../components/dashboard/query-state'
 import { PageMain } from '../../../components/page'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../../components/ui/tabs'
-import { ClientBots } from '../../../components/workspaces/client-bots'
 import { queryOptions } from '../../../queries'
 
 export const Route = createFileRoute('/_protected/clients/')({
-  validateSearch: z.object({ tab: z.literal('bots').optional(), workspace: z.uuid().optional() }),
   component: Clients,
 })
 
 function Clients() {
   const { personalWorkspace } = Route.useRouteContext()
-  const { tab, workspace } = Route.useSearch()
-  const navigate = Route.useNavigate()
 
   return personalWorkspace ? (
     <PageMain key={personalWorkspace.id}>
-      <PageHeading title="Clients" />
-      <Tabs
-        value={tab ?? 'clients'}
-        onValueChange={(value) => {
-          void navigate({ search: { tab: value === 'bots' ? 'bots' : undefined } })
-        }}
-        className="gap-4"
-      >
-        <TabsList aria-label="Client type">
-          <TabsTrigger value="clients">My clients</TabsTrigger>
-          <TabsTrigger value="bots">Bots</TabsTrigger>
-        </TabsList>
-        <TabsContent value="clients">
-          <PersonalClients personalId={personalWorkspace.id} />
-        </TabsContent>
-        <TabsContent value="bots">
-          <ClientBots
-            personalId={personalWorkspace.id}
-            workspaceId={workspace}
-            onWorkspaceChange={(workspace) => {
-              void navigate({ search: { tab: 'bots', workspace } })
-            }}
-          />
-        </TabsContent>
-      </Tabs>
+      <PageHeading
+        title="Clients"
+        description="Authorize interactive apps and unattended automations through OAuth in your browser. Clients with refresh support can continue unattended."
+      />
+      <PersonalClients personalId={personalWorkspace.id} />
     </PageMain>
   ) : (
     <GroupClients />

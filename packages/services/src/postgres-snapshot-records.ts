@@ -1,6 +1,4 @@
 import {
-  botCreateSchema,
-  botTokenSuffixSchema,
   bundledOAuthBindingSchema,
   catalogDigestSchema,
   connectionSettingsSchema,
@@ -14,6 +12,7 @@ import { getTableColumns, getTableName } from 'drizzle-orm'
 import type { PgTable } from 'drizzle-orm/pg-core'
 import { z } from 'zod'
 import { restoredClientConnectionGrantsSchema } from './client-connection-grants.js'
+import { bot, botConnectionGrant, botToken } from './legacy-postgres-bots.js'
 import * as schema from './postgres-schema.js'
 import { collaborativeResetTables } from './restore-collaborative.js'
 import { restoreFailure } from './restore-format.js'
@@ -22,6 +21,7 @@ import {
   restoredConsumerRecordSchema,
   restoredCredentialProvenanceSchema,
 } from './restore-records.js'
+import { legacyBotName, legacyBotTokenSuffix } from './retired-bot-recovery.js'
 
 const id = z.string().min(1).max(128)
 const text = z.string().max(4096)
@@ -262,15 +262,15 @@ export const postgresSnapshotRecords = {
     }),
   ),
   bot: records(
-    schema.bot,
+    bot,
     z.strictObject({
       id: z.uuid(),
       workspaceId: z.uuid(),
-      name: botCreateSchema.shape.name,
+      name: legacyBotName,
     }),
   ),
   bot_connection_grant: records(
-    schema.botConnectionGrant,
+    botConnectionGrant,
     z.strictObject({
       botId: z.uuid(),
       connectionId: z.uuid(),
@@ -280,14 +280,14 @@ export const postgresSnapshotRecords = {
     }),
   ),
   bot_token: records(
-    schema.botToken,
+    botToken,
     z.strictObject({
       id: z.uuid(),
       botId: z.uuid(),
       digest: epoch,
-      suffix: botTokenSuffixSchema.nullable(),
+      suffix: legacyBotTokenSuffix.nullable(),
       authorityEpoch: epoch,
-      name: botCreateSchema.shape.name,
+      name: legacyBotName,
       createdAt: time,
       expiresAt: time.nullable(),
       revokedAt: time.nullable(),

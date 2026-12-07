@@ -16,7 +16,6 @@ import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
 import { z } from 'zod'
 import { pruneActivity } from './activity.js'
 import type { BackupFence } from './backup-fence.js'
-import { botGrantedConnections, currentBotConnectionGrant } from './bot-connection-grants.js'
 import { searchBuiltInConnectionTools } from './built-in-connection-tools.js'
 import { collaborativeOrganization, workspace } from './collaborative-schema.js'
 import { connectionWorkspaceFilter } from './connection-authority.js'
@@ -72,22 +71,14 @@ import {
   userClientSelectsWorkspace,
 } from './user-client-authorizations.js'
 import { createWorkspaceActivity, type WorkspaceCall } from './workspace-activity.js'
-import type { createWorkspaceBots } from './workspace-bots.js'
 import { assertWorkspaceConnectionNetwork } from './workspace-connection-network.js'
 
-export type ConsumerToolAuthority =
-  | {
-      kind: 'bot'
-      authorizationId: string
-      resource: string
-    }
-  | {
-      kind?: never
-      authorizationId: string
-      clientId: string
-      resource: string
-      expiresAt: number
-    }
+export type ConsumerToolAuthority = {
+  authorizationId: string
+  clientId: string
+  resource: string
+  expiresAt: number
+}
 export const openapiResponsesSchema = z.object({
   responses: z.array(z.object({ status: z.string(), media: z.string(), schema: z.json() })),
 })
@@ -129,7 +120,6 @@ export function createConsumerToolService(
   installationId: string,
   consumer: ReturnType<typeof createConsumerService>,
   userClients: ReturnType<typeof createUserClientAuthorizations> | null,
-  bots: ReturnType<typeof createWorkspaceBots> | null,
   upstreamOAuth: ReturnType<typeof import('./upstream-oauth.js').createUpstreamOAuthService>,
   work: BackupFence,
   slackDevelopment = false,
@@ -139,16 +129,6 @@ export function createConsumerToolService(
   const secrets = connectionSecretStore(key, installationId)
   const shortcuts = createConnectionShortcuts(db, key, installationId)
   function authority(context: ConsumerToolAuthority) {
-    if (context.kind === 'bot') {
-      const saved = bots?.binding(context.authorizationId)
-
-      if (!saved) {
-        throw toolUnavailable()
-      }
-
-      return saved
-    }
-
     const saved = userClients
       ? userClients.binding(context.authorizationId)
       : consumer.binding(context.authorizationId)
@@ -175,19 +155,8 @@ export function createConsumerToolService(
     return saved
   }
 
-  function shortcutAuthority(context: ConsumerToolAuthority) {
-    const saved = authority(context)
-
-    if ('botId' in saved) {
-      throw toolUnavailable()
-    }
-
-    return saved
-  }
-
   function eligibleConnection(authorization: ReturnType<typeof authority>, connectionId: string) {
-    const isBot = 'botId' in authorization
-    const userAuthorization = !isBot && 'workspaceId' in authorization ? authorization : undefined
+    const userAuthorization = 'workspaceId' in authorization ? authorization : undefined
     const clientGrants = userAuthorization?.connectionGrants
     const clientSelections = clientGrants?.[connectionId]
 
@@ -214,15 +183,9 @@ export function createConsumerToolService(
       return undefined
     }
 
-    const directGrant = isBot
-      ? currentBotConnectionGrant(db, authorization, connectionId)
-      : userAuthorization
-        ? currentMemberConnectionGrant(db, userAuthorization.userId, connectionId)
-        : undefined
-
-    if (isBot && !directGrant) {
-      return undefined
-    }
+    const directGrant = userAuthorization
+      ? currentMemberConnectionGrant(db, userAuthorization.userId, connectionId)
+      : undefined
 
     const saved = db
       .select()
@@ -230,7 +193,7 @@ export function createConsumerToolService(
       .where(
         and(
           eq(connection.id, connectionId),
-          isBot || !directGrant ? connectionWorkspaceFilter(workspaceId) : undefined,
+          !directGrant ? connectionWorkspaceFilter(workspaceId) : undefined,
         ),
       )
       .get()
@@ -296,7 +259,7 @@ export function createConsumerToolService(
 
   function shortcutCatalogScope(
     context: ConsumerToolAuthority,
-    authorization: ReturnType<typeof shortcutAuthority>,
+    authorization: ReturnType<typeof authority>,
   ) {
     if ('groupId' in authorization) {
       const group = consumer.currentGroup(authorization.groupId)
@@ -311,7 +274,7 @@ export function createConsumerToolService(
     function get(id: string) {
       // Authorization failure aborts the snapshot. Connection exclusion
       // omits only this entry, including when grants change between requests.
-      const eligible = eligibleConnection(shortcutAuthority(context), id)
+      const eligible = eligibleConnection(authority(context), id)
 
       if (!eligible) {
         return undefined
@@ -524,10 +487,6 @@ export function createConsumerToolService(
   }
 
   function grantedConnections(auth: ReturnType<typeof authority>) {
-    if ('botId' in auth) {
-      return botGrantedConnections(db, auth)
-    }
-
     if ('workspaceId' in auth) {
       if (auth.connectionGrants) {
         return Object.keys(auth.connectionGrants).map((id) => ({ id }))
@@ -611,7 +570,7 @@ export function createConsumerToolService(
         return consumer.coordinator.run(() => {
           signal.throwIfAborted()
           const auth = authority(context)
-          const profile = 'botId' in auth ? 'bot' : 'groupId' in auth ? 'owner' : 'workspace'
+          const profile = 'groupId' in auth ? 'owner' : 'workspace'
 
           return searchBuiltInConnectionTools(profile, args, context, key, installationId)
         })
@@ -619,7 +578,6 @@ export function createConsumerToolService(
 
       const auth = authority(context)
       const groupId = 'groupId' in auth ? auth.groupId : null
-      const supportsShortcuts = !('botId' in auth)
       const maySkipUnavailable = (error: unknown) => {
         return (
           !args.connectionId &&
@@ -629,7 +587,6 @@ export function createConsumerToolService(
         )
       }
       const bootstrap =
-        supportsShortcuts &&
         !args.connectionId &&
         args.query?.trim().toLowerCase() === shortcutBootstrapQuery.toLowerCase()
       const inventoryBootstrap = isConnectionInventoryBootstrap(args)
@@ -698,9 +655,7 @@ export function createConsumerToolService(
         }
       }
       const builtInItems =
-        !supportsShortcuts ||
-        inventoryBootstrap ||
-        (!builtInOnly && (!groupId || args.connectionId))
+        inventoryBootstrap || (!builtInOnly && (!groupId || args.connectionId))
           ? []
           : (groupId ? shortcutTools : humanShortcutTools).map(
               ({
@@ -834,7 +789,7 @@ export function createConsumerToolService(
           return connectionInventoryTool
         }
 
-        const authorization = shortcutAuthority(context)
+        const authorization = authority(context)
         const definitions = 'groupId' in authorization ? shortcutTools : humanShortcutTools
         const tool = definitions.find((item) => item.toolId === toolId)
 
@@ -912,7 +867,7 @@ export function createConsumerToolService(
             return listConnections(context, input.data)
           }
 
-          const authorization = shortcutAuthority(context)
+          const authorization = authority(context)
           assertLive()
           const definitions = 'groupId' in authorization ? shortcutTools : humanShortcutTools
           const tool = definitions.find((item) => item.toolId === args.toolId)
@@ -940,7 +895,7 @@ export function createConsumerToolService(
               throw toolUnavailable()
             }
 
-            shortcutAuthority(context)
+            authority(context)
             assertLive()
 
             return bundle
@@ -964,7 +919,7 @@ export function createConsumerToolService(
             scope,
             input.data,
           )
-          shortcutAuthority(context)
+          authority(context)
           assertLive()
 
           return page
@@ -1013,16 +968,15 @@ export function createConsumerToolService(
       if (actor && 'workspaceId' in actor && prepared.saved.workspaceId) {
         identify?.({
           workspaceId: prepared.saved.workspaceId,
-          userId: 'userId' in actor ? actor.userId : null,
+          userId: actor.userId,
           actor:
-            'botName' in actor
-              ? actor.botName
-              : (db
-                  .select({ name: collaborativeUser.name })
-                  .from(collaborativeUser)
-                  .where(eq(collaborativeUser.id, actor.userId))
-                  .get()?.name ?? 'Workspace member'),
-          ...('userId' in actor && { clientId: actor.clientId, clientLabel: actor.label }),
+            db
+              .select({ name: collaborativeUser.name })
+              .from(collaborativeUser)
+              .where(eq(collaborativeUser.id, actor.userId))
+              .get()?.name ?? 'Workspace member',
+          clientId: actor.clientId,
+          clientLabel: actor.label,
           connection: prepared.saved.name,
           tool: tool.name,
         })

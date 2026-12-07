@@ -1,15 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import type { Client } from '@modelcontextprotocol/client'
 import type { Page } from '@playwright/test'
-import {
-  botInstallation,
-  connectBot,
-  connectHumanClient,
-  createBot,
-  createSharedWorkspace,
-  issueBotToken,
-  setBotGrant,
-} from './bot-installation.js'
 import { friend, operator } from './github-fixture.js'
 import { createInstallation, expect, test as installationTest } from './installation.js'
 import { readInvitationLink, selectInvitationRole } from './invitation-controls.js'
@@ -20,6 +11,11 @@ import {
   startWorkspaceOAuth,
   upstreamOAuthFixture,
 } from './upstream-oauth.js'
+import {
+  connectHumanClient,
+  createSharedWorkspace,
+  workspaceInstallation,
+} from './workspace-installation.js'
 import { visitPersonalWorkspace, visitWorkspaceAppSetup } from './workspace-navigation.js'
 
 const test = installationTest.extend<{
@@ -74,7 +70,7 @@ test('PostgreSQL Workspace member removal enforces the current roles', async ({
   postgresInstallation: { installation },
 }) => {
   test.setTimeout(90_000)
-  const app = await botInstallation(installation)
+  const app = await workspaceInstallation(installation)
   const contexts = await Promise.all([
     browser.newContext(),
     browser.newContext(),
@@ -184,7 +180,7 @@ async function beginProviderAuthorization(
   }
 }
 
-test('PostgreSQL removal pauses member OAuth and preserves eligible access for Clients and a Shared Bot', async ({
+test('PostgreSQL removal pauses member OAuth and preserves eligible access for independently scoped Clients', async ({
   browser,
   page,
   postgresInstallation: { installation, database },
@@ -196,7 +192,7 @@ test('PostgreSQL removal pauses member OAuth and preserves eligible access for C
   const clients: Client[] = []
 
   try {
-    const app = await botInstallation(installation, provider)
+    const app = await workspaceInstallation(installation, provider)
     const departingContext = await browser.newContext()
     const inviteeContext = await browser.newContext()
     const rejoiningContext = await browser.newContext()
@@ -250,15 +246,15 @@ test('PostgreSQL removal pauses member OAuth and preserves eligible access for C
         }
       }
 
-      await departing.goto(installation.url + workspace)
-      await createBot(departing, 'Studio Bot')
-      const botToken = await issueBotToken(departing, 'Studio token')
-      const bot = await connectBot(app.resource, botToken)
-      clients.push(bot)
-      for (const path of [oauthPath, `${workspace}/connections/${teamId}`]) {
-        await departing.goto(`${installation.url}${path}/access`)
-        await setBotGrant(departing, 'Studio Bot', 'All tools')
-      }
+      const automation = await connectHumanClient(
+        page,
+        app.resource,
+        {
+          connectionNames: ['Member delegated service', 'Team service'],
+        },
+        'Studio automation',
+      )
+      clients.push(automation)
 
       const formerClient = await connectHumanClient(departing, app.resource, { retained: database })
       clients.push(formerClient)
@@ -268,15 +264,15 @@ test('PostgreSQL removal pauses member OAuth and preserves eligible access for C
       const ownerDelegated = await findTool(ownerClient, oauthId, 'search')
       const formerTeam = await findTool(formerClient, teamId, 'search')
       const ownerTeam = await findTool(ownerClient, teamId, 'search')
-      const botDelegated = await findTool(bot, oauthId, 'search')
-      const botTeam = await findTool(bot, teamId, 'search')
+      const automationDelegated = await findTool(automation, oauthId, 'search')
+      const automationTeam = await findTool(automation, teamId, 'search')
       const personalTool = await findTool(formerClient, personalId, 'search')
       const otherTool = await findTool(formerClient, otherId, 'search')
       await invoke(formerClient, formerDelegated)
       await invoke(ownerClient, ownerDelegated)
       await invoke(formerClient, formerTeam)
-      await invoke(bot, botDelegated)
-      await invoke(bot, botTeam)
+      await invoke(automation, automationDelegated)
+      await invoke(automation, automationTeam)
       expect(provider.resource.calls.filter(({ method }) => method === 'tools/call')).toEqual([
         expect.objectContaining({
           authorization: expect.stringContaining('Bearer access-departing-'),
@@ -339,7 +335,7 @@ test('PostgreSQL removal pauses member OAuth and preserves eligible access for C
         [formerClient, formerDelegated],
         [ownerClient, ownerDelegated],
         [formerClient, formerTeam],
-        [bot, botDelegated],
+        [automation, automationDelegated],
       ] as const) {
         const search = await client.callTool({
           name: 'patchbay.search',
@@ -355,7 +351,7 @@ test('PostgreSQL removal pauses member OAuth and preserves eligible access for C
       await invoke(formerClient, personalTool)
       await invoke(formerClient, otherTool)
       await invoke(ownerClient, ownerTeam)
-      await invoke(bot, botTeam)
+      await invoke(automation, automationTeam)
       expect(
         app.upstream.calls
           .filter(({ method }) => method === 'tools/call')
@@ -395,8 +391,15 @@ test('PostgreSQL removal pauses member OAuth and preserves eligible access for C
       const repaired = await findTool(ownerClient, oauthId, 'search')
       expect(repaired.toolId).toBe(ownerDelegated.toolId)
       await invoke(ownerClient, repaired)
-      const repairedForBot = await findTool(bot, oauthId, 'search')
-      await invoke(bot, repairedForBot)
+      await page.goto(`${installation.url}${oauthPath}/access`)
+      const automationGrant = page
+        .getByRole('table', { name: 'Client Connection Grants' })
+        .getByRole('row', { name: /Studio automation/ })
+      await automationGrant.getByRole('button', { name: 'Edit grant' }).click()
+      await page.getByRole('checkbox', { name: 'search', exact: true }).check()
+      await page.getByRole('button', { name: 'Save grant' }).click()
+      await expect(automationGrant).toContainText('1 of 1 tools')
+      await invoke(automation, repaired)
       expect(
         provider.resource.calls.filter(({ method }) => method === 'tools/call').at(-1),
       ).toMatchObject({
@@ -423,7 +426,7 @@ test('PostgreSQL static repair verifies the replacement before resuming the Conn
   postgresInstallation: { installation, database },
 }) => {
   test.setTimeout(75_000)
-  const app = await botInstallation(installation)
+  const app = await workspaceInstallation(installation)
   const departingContext = await browser.newContext()
   try {
     await app.claim(page)

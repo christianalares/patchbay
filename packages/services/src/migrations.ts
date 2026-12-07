@@ -1,5 +1,6 @@
+import { restoreReportSchema } from '@patchbay/contracts'
 import { OperationError, tryCatch } from '@patchbay/utils'
-import { DrizzleError, sql } from 'drizzle-orm'
+import { DrizzleError, eq, sql } from 'drizzle-orm'
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
 import { readMigrationFiles } from 'drizzle-orm/migrator'
 import {
@@ -7,6 +8,11 @@ import {
   retainedConnectionShortcutNameConflict,
 } from './connection-shortcut-name.js'
 
+import { serializeRestoreReport } from './restore-format.js'
+import { discardBotRecoveryEvidence } from './retired-bot-recovery.js'
+import { restoreState } from './schema.js'
+
+const botRetirementMigrationId = 1796661478648
 export const clientGrantCutoverMigrationId = 1796652526230
 
 // Keep the journal definition used by retained releases and archive validation.
@@ -42,6 +48,18 @@ export async function migrateInstallation(
 
           if (migration.folderMillis === clientGrantCutoverMigrationId) {
             convertClientGrants?.(tx)
+          }
+          if (migration.folderMillis === botRetirementMigrationId) {
+            const saved = tx.select().from(restoreState).get()
+            if (saved) {
+              const report = restoreReportSchema.parse(saved.value)
+              if (discardBotRecoveryEvidence(report)) {
+                tx.update(restoreState)
+                  .set({ value: sql`${serializeRestoreReport(report)}` })
+                  .where(eq(restoreState.singleton, saved.singleton))
+                  .run()
+              }
+            }
           }
 
           tx.run(sql`

@@ -1,9 +1,8 @@
 import { restoreReportSchema } from '@patchbay/contracts'
 import { eq, type SQLWrapper, sql } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
+import { bot, botConnectionGrant } from './legacy-postgres-bots.js'
 import {
-  bot,
-  botConnectionGrant,
   collaborativeMember,
   collaborativeOrganization,
   collaborativeUser,
@@ -69,7 +68,7 @@ export async function setPostgresConnectionRepair(
 
 export async function archivedPostgresWorkspacePolicies(
   db: NodePgDatabase,
-  hasBots: boolean,
+  hasLegacyBots = false,
   id?: string,
 ) {
   const selected = id === undefined ? undefined : eq(workspace.id, id)
@@ -129,14 +128,14 @@ export async function archivedPostgresWorkspacePolicies(
     .innerJoin(connection, eq(connection.id, memberConnectionGrant.connectionId))
     .where(target)
     .orderBy(memberConnectionGrant.connectionId, memberConnectionGrant.memberId)
-  const bots = hasBots
+  const bots = hasLegacyBots
     ? await db
         .select()
         .from(bot)
         .where(id === undefined ? undefined : eq(bot.workspaceId, id))
         .orderBy(bot.id)
     : []
-  const botGrants = hasBots
+  const botGrants = hasLegacyBots
     ? await db
         .select({
           workspaceId: connection.workspaceId,

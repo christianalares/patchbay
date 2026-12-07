@@ -13,7 +13,7 @@ const { id, name, connectionList } = builtInPatchbayConnection
 const definition = {
   name: connectionList.name,
   description:
-    'List external Connections accessible to the current Client Authorization or Bot. Returns exact Connection and Workspace names from Patchbay.',
+    'List external Connections accessible to the current Client Authorization. Returns exact Connection and Workspace names from Patchbay.',
   inputSchema: z.toJSONSchema(connectionInventoryInputSchema, { io: 'input' }),
   outputSchema: z.toJSONSchema(connectionInventoryOutputSchema),
 }

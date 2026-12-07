@@ -1,13 +1,17 @@
 import { readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import type { Page } from '@playwright/test'
 import { controlledClient } from './consumer-client.js'
 import { finishWorkspaceInvitation, githubFixture, operator } from './github-fixture.js'
 import { type createInstallation, expect } from './installation.js'
 import { readInvitationLink, selectInvitationRole } from './invitation-controls.js'
-import { delegate, delegateRetained, selectConsentTool } from './personal-mcp-fixture.js'
+import {
+  connectMcp,
+  delegate,
+  delegateRetained,
+  selectConsentTool,
+} from './personal-mcp-fixture.js'
 import type { RetainedClientStore } from './retained-client-fixture.js'
 import { upstreamFixture } from './upstream.js'
 import type { upstreamOAuthFixture } from './upstream-oauth.js'
@@ -20,14 +24,14 @@ const workspaceHeaders = (origin: string) => {
   }
 }
 
-export async function botInstallation(
+export async function workspaceInstallation(
   installation: Awaited<ReturnType<typeof createInstallation>>,
   notionOAuth?: Awaited<ReturnType<typeof upstreamOAuthFixture>>,
   retainedLauncher?: string,
   notionRestOrigin?: string,
 ) {
   const { url: origin } = installation
-  const codeFile = join(installation.directory, 'bot-test-setup')
+  const codeFile = join(installation.directory, 'workspace-test-setup')
   const setup = await installation
     .launch(
       ['operator', 'setup', '--data-dir', installation.dataDir, '--output', codeFile],
@@ -42,14 +46,17 @@ export async function botInstallation(
   const github = await githubFixture(origin)
   const upstream = await upstreamFixture()
   const transport = fileURLToPath(new URL('./fixtures/notion-transport.mjs', import.meta.url))
-  const dispatcher = fileURLToPath(new URL('./fixtures/bot-dispatch-gate.mjs', import.meta.url))
-  const dispatchGate = join(installation.directory, 'bot-final-dispatch')
+  const dispatcher = fileURLToPath(
+    new URL('./fixtures/workspace-dispatch-gate.mjs', import.meta.url),
+  )
+  const dispatchGate = join(installation.directory, 'workspace-final-dispatch')
   const releaseDispatch = () => rm(dispatchGate, { force: true })
   const serve = (
     flags: string[] = [],
     preload?: string,
     launcher?: string,
     dataDir = installation.dataDir,
+    environment: Record<string, string> = {},
   ) => {
     return installation.launch(
       [
@@ -67,13 +74,14 @@ export async function botInstallation(
       undefined,
       {
         ...github.environment,
+        ...environment,
         PATCHBAY_APP_OWNER_GITHUB_ID: String(operator.id),
         NODE_OPTIONS: `${github.environment.NODE_OPTIONS} --import ${transport} --import ${dispatcher}${preload ? ` --import ${preload}` : ''}`,
         PATCHBAY_TEST_NOTION_ORIGIN:
           notionOAuth?.transportOrigin ?? new URL(upstream.endpoint).origin,
         PATCHBAY_TEST_NOTION_REST_ORIGIN: notionRestOrigin ?? '',
         PATCHBAY_TEST_TEAM_ORIGIN: new URL(upstream.endpoint).origin,
-        PATCHBAY_TEST_BOT_DNS_GATE: dispatchGate,
+        PATCHBAY_TEST_WORKSPACE_DNS_GATE: dispatchGate,
       },
       launcher,
     )
@@ -94,8 +102,12 @@ export async function botInstallation(
     resource: `${origin}/mcp`,
     output: () => server.output(),
     launch: serve,
-    launchRestored: (dataDir: string, flags: string[] = []) => {
-      return serve(flags, undefined, undefined, dataDir)
+    launchRestored: (
+      dataDir: string,
+      flags: string[] = [],
+      environment: Record<string, string> = {},
+    ) => {
+      return serve(flags, undefined, undefined, dataDir, environment)
     },
     stop: () => server.stop(),
     async invite(
@@ -130,12 +142,12 @@ export async function botInstallation(
         release: releaseDispatch,
       }
     },
-    async claim(page: Page) {
+    async claim(page: Page, setupFile = codeFile) {
       await github.intercept(page.context())
       await page.goto(`${origin}/setup`)
       await page
         .getByLabel('Setup code', { exact: true })
-        .fill((await readFile(codeFile, 'utf8')).trim())
+        .fill((await readFile(setupFile, 'utf8')).trim())
       await page.getByRole('button', { name: 'Continue with GitHub' }).click()
       await page.getByRole('button', { name: 'Confirm Installation Operator' }).click()
       await visitPersonalWorkspace(page)
@@ -198,17 +210,6 @@ export async function botInstallation(
   }
 }
 
-export async function connectBot(resource: string, token: string) {
-  const mcp = new Client({ name: 'Bot fixture', version: '1' })
-  await mcp.connect(
-    new StreamableHTTPClientTransport(new URL(resource), {
-      requestInit: { headers: { Authorization: `Bearer ${token}` } },
-    }),
-  )
-
-  return mcp
-}
-
 export async function authorizeNotionConnection(
   page: Page,
   workspace: string,
@@ -251,25 +252,29 @@ export async function authorizeNotionConnection(
   return id
 }
 
-type HumanConsent = { connectionName: string } | { retained: RetainedClientStore }
+type HumanConsent =
+  | { connectionName: string }
+  | { connectionNames: string[] }
+  | { retained: RetainedClientStore }
 
-export async function issueHumanToken(page: Page, resource: string, consent: HumanConsent) {
+export async function issueHumanToken(
+  page: Page,
+  resource: string,
+  consent: HumanConsent,
+  label = 'Human fixture client',
+) {
   const origin = new URL(resource).origin
-  const client = await controlledClient(
-    origin,
-    'Human fixture client',
-    'none',
-    true,
-    'mcp',
-    fetch,
-    'localhost',
-  )
+  const client = await controlledClient(origin, label, 'none', true, 'mcp', fetch, 'localhost')
   try {
     const tokens =
       'retained' in consent
         ? await delegateRetained(page, client, resource, consent.retained)
-        : await delegate(page, client, resource, false, (consentPage) => {
-            return selectConsentTool(consentPage, consent.connectionName, 'search')
+        : await delegate(page, client, resource, false, async (consentPage) => {
+            const names =
+              'connectionNames' in consent ? consent.connectionNames : [consent.connectionName]
+            for (const name of names) {
+              await selectConsentTool(consentPage, name, 'search')
+            }
           })
 
     return tokens.access_token
@@ -278,98 +283,15 @@ export async function issueHumanToken(page: Page, resource: string, consent: Hum
   }
 }
 
-export async function connectHumanClient(page: Page, resource: string, consent: HumanConsent) {
-  const token = await issueHumanToken(page, resource, consent)
-
-  return connectBot(resource, token)
-}
-
-export async function createBot(page: Page, name: string) {
-  await page.getByRole('link', { name: 'Bots', exact: true }).click()
-  await page.getByRole('button', { name: 'Create Bot', exact: true }).click()
-  const dialog = page.getByRole('dialog', { name: 'Create Bot' })
-  await dialog.getByLabel('Bot name').fill(name)
-  await dialog.getByRole('button', { name: 'Create Bot', exact: true }).click()
-  await expect(page.getByRole('heading', { name })).toBeVisible()
-}
-
-export async function issueBotToken(
+export async function connectHumanClient(
   page: Page,
-  name: string,
-  lifetime?: '7 days' | '30 days' | '90 days' | 'Never',
+  resource: string,
+  consent: HumanConsent,
+  label?: string,
 ) {
-  const delivery = page.waitForResponse((response) => {
-    const request = response.request()
+  const token = await issueHumanToken(page, resource, consent, label)
 
-    return (
-      request.method() === 'POST' &&
-      new URL(request.url()).pathname.startsWith('/_serverFn/') &&
-      request.postData()?.includes(name) === true
-    )
-  })
-  const dialog = await openBotTokenCreation(page)
-  await dialog.getByLabel('Token name').fill(name)
-  if (lifetime) {
-    const option = dialog.getByRole('radio', { name: lifetime, exact: true })
-    if (lifetime === 'Never') {
-      await expect(option).toHaveAccessibleDescription(/until it is revoked/)
-    }
-    await option.check()
-  } else {
-    await expect(dialog.getByRole('radio', { name: '30 days' })).toBeChecked()
-  }
-  await dialog.getByRole('button', { name: 'Create token', exact: true }).click()
-  expect((await delivery).headers()['cache-control']).toContain('no-store')
-  await expect(dialog).toHaveCount(0)
-
-  return revealBotToken(page)
-}
-
-export async function revealBotToken(page: Page) {
-  const dialog = page.getByRole('dialog', { name: 'Bot token', exact: true })
-  const secret = dialog.getByRole('textbox', { name: 'Bot token', exact: true })
-  await expect(secret).toHaveValue(/^pb_bot_[A-Za-z0-9_-]{43}$/)
-  const token = await secret.inputValue()
-  await dialog.getByRole('button', { name: 'Done', exact: true }).click()
-  await expect(dialog).toHaveCount(0)
-
-  return token
-}
-
-export async function openBotTokenCreation(page: Page) {
-  await page.getByRole('button', { name: 'Create token', exact: true }).click()
-
-  return page.getByRole('dialog', { name: 'Create token', exact: true })
-}
-
-export function botTokenRow(page: Page, name: string) {
-  return page
-    .getByRole('table', { name: 'Bot tokens' })
-    .getByRole('row')
-    .filter({
-      has: page.getByRole('cell', { name, exact: true }),
-    })
-}
-
-export async function openBotTokenAction(
-  page: Page,
-  name: string,
-  action: 'Rotate token' | 'Revoke token' | 'Delete token',
-) {
-  await botTokenRow(page, name)
-    .getByRole('button', { name: `Actions for ${name}` })
-    .click()
-  await page.getByRole('menuitem', { name: action, exact: true }).click()
-}
-
-export async function setBotGrant(page: Page, botName: string, mode: 'All tools' | 'Read-only') {
-  const row = page
-    .getByRole('table', { name: 'Bot Connection Grants' })
-    .getByRole('row', { name: new RegExp(botName) })
-  await row.getByRole('button', { name: 'Edit grant' }).click()
-  await page.getByRole('radio', { name: mode, exact: true }).check()
-  await page.getByRole('button', { name: 'Save grant' }).click()
-  await expect(row.getByText(mode, { exact: true })).toBeVisible()
+  return connectMcp(resource, token)
 }
 
 export async function createSharedWorkspace(page: Page, name: string) {

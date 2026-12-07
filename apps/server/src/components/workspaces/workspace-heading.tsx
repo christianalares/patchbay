@@ -9,9 +9,6 @@ export function WorkspaceHeading({
 }: {
   workspace: QueryOutput['workspaces']['inspect']
 }) {
-  const showBots =
-    workspace.capabilities.bots && (workspace.kind === 'personal' || workspace.role !== 'member')
-
   return (
     <PageHeader>
       <p id="workspace-kind" className="text-sm text-muted-foreground">
@@ -32,11 +29,6 @@ export function WorkspaceHeading({
         <Link to="/connections" search={{ workspace: workspace.id }}>
           Connections
         </Link>
-        {showBots && (
-          <Link to="/clients" search={{ tab: 'bots', workspace: workspace.id }}>
-            Bots
-          </Link>
-        )}
       </nav>
     </PageHeader>
   )

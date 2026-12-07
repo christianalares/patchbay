@@ -185,11 +185,11 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
     await page.getByRole('button', { name: 'Confirm Installation Operator' }).click()
     await visitPersonalWorkspace(page)
     const personalWorkspacePath = new URL(page.url()).pathname
-    await expect(page.getByRole('link', { name: 'Bots', exact: true })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Bots', exact: true })).toHaveCount(0)
 
     await page.goto(`${dashboard.origin}/workspaces`)
     const studio = await createGrantStudio(page, 'PostgreSQL Studio')
-    await expect(page.getByRole('link', { name: 'Bots', exact: true })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Bots', exact: true })).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'Invite member', exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Save Workspace name' })).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'Save Shortcut Prefix' })).toHaveCount(0)
@@ -1220,7 +1220,7 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
     await expect(page).toHaveURL(
       `${dashboard.origin}${personalWorkspacePath}/connections/${personalCloudflareId}/access`,
     )
-    await expect(page.getByRole('heading', { name: 'Bot access' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'My Clients', exact: true })).toBeVisible()
     await server.stop()
   } finally {
     try {

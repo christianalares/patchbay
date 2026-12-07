@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto'
 import { open, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import { type ArchivedWorkspaceConnectionEvidence, restoreReportSchema } from '@patchbay/contracts'
+import { restoreReportSchema } from '@patchbay/contracts'
 import { OperationError, tryCatch } from '@patchbay/utils'
 import { sql } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
@@ -17,7 +17,6 @@ import { openPostgresDatabase } from './postgres-database.js'
 import {
   applyPostgresMigrations,
   createPostgresJournal,
-  hasPostgresRevealableBotTokens,
   postgresMigrations,
 } from './postgres-migrations.js'
 import { archivedPostgresWorkspacePolicies } from './postgres-recovery-state.js'
@@ -43,6 +42,7 @@ import {
   serializeRestoreReport,
   unsupportedSqliteCutover,
 } from './restore-format.js'
+import { retiredBotTables } from './retired-bot-recovery.js'
 import { allowsCollaborativeOrigin } from './server-configuration.js'
 import { incompatiblePostgresDestination } from './stopped-postgres.js'
 import { grantSchema } from './upstream-oauth-profile.js'
@@ -95,7 +95,6 @@ async function importRows(
 async function importPostgresSnapshot(
   db: NodePgDatabase,
   snapshot: PostgresSnapshot,
-  migrationCount: number,
   epoch: string,
   origin: string,
   restoredAt: number,
@@ -103,8 +102,9 @@ async function importPostgresSnapshot(
 ) {
   const resetCounts: Record<string, number> = {}
   const retired = Object.keys(retiredPostgresRecords) as (keyof typeof retiredPostgresRecords)[]
+  const excluded = new Set<string>(['restore_state', ...retired, ...retiredBotTables])
   for (const name of Object.keys(postgresSnapshotRecords) as PostgresSnapshotTable[]) {
-    if (name === 'restore_state' || retired.some((table) => table === name)) {
+    if (excluded.has(name)) {
       continue
     }
 
@@ -128,7 +128,7 @@ async function importPostgresSnapshot(
         }
       }
     }
-    if (name === 'user_client_authorization' || name === 'bot_token') {
+    if (name === 'user_client_authorization') {
       resetCounts[name] = 0
       for (const [index, record] of records.entries()) {
         if (record.revoked_at === null) {
@@ -137,9 +137,7 @@ async function importPostgresSnapshot(
         }
       }
     }
-    if (name !== 'bot_token' || hasPostgresRevealableBotTokens(migrationCount)) {
-      await importRows(db, name, records, signal)
-    }
+    await importRows(db, name, records, signal)
   }
 
   for (const name of retired) {
@@ -172,27 +170,6 @@ async function buildReport(
   oauthSecrets: ReturnType<typeof upstreamOAuthSecretStore>,
   slackClientId?: string,
 ) {
-  const personalWorkspaceIds = new Set(
-    snapshot.workspace.filter(({ row }) => row.personalOwnerId !== null).map(({ row }) => row.id),
-  )
-  const bots = new Map(
-    snapshot.bot
-      .filter(({ row }) => personalWorkspaceIds.has(row.workspaceId))
-      .map(({ row }) => [row.id, row]),
-  )
-  const grants = new Map<
-    string,
-    NonNullable<ArchivedWorkspaceConnectionEvidence['personalBotGrants']>
-  >()
-  for (const { row } of snapshot.bot_connection_grant) {
-    const saved = bots.get(row.botId)
-    if (saved) {
-      const entries = grants.get(row.connectionId) ?? []
-      entries.push({ id: saved.id, name: saved.name, mode: row.mode, selections: row.selections })
-      grants.set(row.connectionId, entries)
-    }
-  }
-
   return restoreReportSchema.parse({
     version: 1,
     installationId: manifest.installationId,
@@ -205,7 +182,7 @@ async function buildReport(
     owner: 'setup-required',
     collaborative: {
       operator: 'local-setup-required',
-      workspaces: await archivedPostgresWorkspacePolicies(db, true),
+      workspaces: await archivedPostgresWorkspacePolicies(db),
     },
     clients: 'new-registration-and-authorization-required',
     groups: [],
@@ -238,7 +215,6 @@ async function buildReport(
           'Shared provider accounts may couple grants. Review and repair each Connection independently.',
         workspaceEvidence: {
           workspaceId: saved.workspaceId,
-          personalBotGrants: (grants.get(saved.id) ?? []).sort((a, b) => a.id.localeCompare(b.id)),
           providerBindings: provenance
             ? [
                 {
@@ -345,7 +321,6 @@ export async function commitPostgresRestore(input: {
       const resetCounts = await importPostgresSnapshot(
         db,
         snapshot,
-        count,
         epoch,
         origin,
         restoredAt,

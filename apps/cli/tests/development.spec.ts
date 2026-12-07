@@ -8,7 +8,6 @@ import { fileURLToPath } from 'node:url'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import { tryCatch } from '@patchbay/utils'
 import type { Browser, Page } from '@playwright/test'
-import { createBot, issueBotToken } from './bot-installation.js'
 import { openClientAction } from './client-controls.js'
 import { controlledClient } from './consumer-client.js'
 import { githubFixture, operator } from './github-fixture.js'
@@ -445,23 +444,6 @@ async function verifySplitHttpsDevelopment({
     await page.getByRole('button', { name: 'Continue with GitHub' }).click()
     await page.getByRole('button', { name: 'Confirm Installation Operator' }).click()
     await visitPersonalWorkspace(page)
-
-    if (!database) {
-      await createBot(page, 'Development Bot')
-      const botToken = await issueBotToken(page, 'Development token')
-      const botClient = new Client({ name: 'Development Bot', version: '1' })
-      await botClient.connect(
-        new StreamableHTTPClientTransport(new URL('/mcp', dashboard.origin), {
-          fetch: proxyFetch(dashboard),
-          requestInit: { headers: { Authorization: `Bearer ${botToken}` } },
-        }),
-      )
-      await botClient.close()
-      const botDenied = await mcpProxy.request('/mcp', {
-        headers: { Authorization: `Bearer ${botToken}` },
-      })
-      expect(botDenied.status).toBe(401)
-    }
 
     await page.goto(`${dashboard.origin}/workspaces`)
     const studio = await createGrantStudio(page, 'Development Studio')

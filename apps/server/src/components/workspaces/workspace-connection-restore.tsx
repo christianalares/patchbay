@@ -75,19 +75,6 @@ export function WorkspaceConnectionRestoreReview({
               </pre>
             </details>
           )}
-          {review.personalBotGrants === null && (
-            <p className="text-sm">
-              This recovery report predates archived Personal Bot grant evidence.
-            </p>
-          )}
-          {!!review.personalBotGrants?.length && (
-            <details className="text-sm">
-              <summary>Archived Personal Bot grants</summary>
-              <pre className="whitespace-pre-wrap break-all">
-                {JSON.stringify(review.personalBotGrants, null, 2)}
-              </pre>
-            </details>
-          )}
           <p className="text-sm">
             {review.category === 'oauth-fresh-consent'
               ? 'Reconnect at the provider to give fresh consent, then refresh tools.'

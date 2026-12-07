@@ -254,9 +254,8 @@ function argumentsFor(config: ServerConfiguration) {
       ? [
           '--public-origin',
           config.publicIngress.origin,
-          ...(config.publicIngress.kind === 'bot'
-            ? ['--public-bot', config.publicIngress.botId]
-            : ['--public-access-group', config.publicIngress.accessGroupId]),
+          '--public-access-group',
+          config.publicIngress.accessGroupId,
           '--public-port',
           String(config.publicIngress.port),
         ]

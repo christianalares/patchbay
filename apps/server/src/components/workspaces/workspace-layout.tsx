@@ -56,11 +56,7 @@ function WorkspaceSidebar({ profile }: { profile: Profile }) {
   const { pathname } = useLocation()
   const hydrated = useHydrated()
   const logout = useMutation(mutationOptions.identity.logout())
-  const activeSection = pathname.includes('/bots')
-    ? '/clients'
-    : pathname.includes('/connections')
-      ? '/connections'
-      : pathname
+  const activeSection = pathname.includes('/connections') ? '/connections' : pathname
   const closeMobile = () => setOpenMobile(false)
 
   return (

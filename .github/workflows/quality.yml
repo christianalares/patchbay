@@ -72,13 +72,13 @@ jobs:
           - name: PostgreSQL MCP and recovery faults
             test: test:focused postgres-mcp.spec.ts postgres-offboarding.spec.ts postgres-restore-faults.spec.ts --grep PostgreSQL --workers=1
           - name: Client consent and grants
-            test: test:focused personal-client-grants.spec.ts shared-client-grants.spec.ts personal-mcp.spec.ts client-offboarding.spec.ts workspace-bots.spec.ts --grep 'PostgreSQL|Client consent|Client grant edits|Client offboarding|Shared Owners and Admins|current member gains Shared tools' --grep-invert 'approves two complete' --workers=1
+            test: test:focused personal-client-grants.spec.ts shared-client-grants.spec.ts personal-mcp.spec.ts client-offboarding.spec.ts --grep 'PostgreSQL|Client consent|Client grant edits|Client offboarding|current member gains Shared tools' --grep-invert 'approves two complete' --workers=1
           - name: Client grant capacity
             test: test:focused personal-client-grants.spec.ts --grep 'approves two complete' --workers=1
           - name: PostgreSQL backup and restore
             test: test:focused postgres-restore.spec.ts --grep PostgreSQL
           - name: SQLite and PostgreSQL Client grant cutover
-            test: test:focused client-grants-upgrade.spec.ts --workers=1
+            test: test:focused client-grants-upgrade.spec.ts bot-retirement.spec.ts --workers=1
             retained: true
           - name: Development on PostgreSQL and SQLite
             test: test:dev

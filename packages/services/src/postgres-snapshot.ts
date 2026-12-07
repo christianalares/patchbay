@@ -11,7 +11,7 @@ import { connectionSecretStore } from './connection-secret.js'
 import { scopedShortcutName } from './connection-shortcut-name.js'
 import { definitionSchema } from './consumer-tools.js'
 import {
-  hasPostgresBots,
+  hasLegacyPostgresBots,
   hasPostgresBotTokenSuffix,
   hasPostgresClientConnectionGrants,
   hasPostgresClientDismissal,
@@ -42,6 +42,7 @@ import {
   restoreJson,
 } from './restore-format.js'
 import { validateRestoreConnectionSettings } from './restore-profiles.js'
+import { retiredBotTables } from './retired-bot-recovery.js'
 import { workspaceCredentialSource } from './shared-connection-credentials.js'
 import { toolDefinitionFingerprint } from './tool-fingerprint.js'
 import { prepareOpenapi } from './tool-preparation.js'
@@ -55,7 +56,7 @@ export const maxPostgresSnapshotRows = 50_000
 const maxRow = 1024 * 1024 + 4096
 const tables = Object.keys(postgresSnapshotRecords) as PostgresSnapshotTable[]
 const recoveryTables = new Set(['restore_history', 'restore_state'])
-const botTables = new Set(['bot', 'bot_connection_grant', 'bot_token'])
+const botTables = new Set<string>(retiredBotTables)
 const invitationMigrations = new Map([
   ['collaborative_invitation', 4],
   ['workspace_invitation_consent', 4],
@@ -64,7 +65,7 @@ const invitationMigrations = new Map([
 
 function hasSnapshotTable(name: PostgresSnapshotTable, applied: number) {
   if (botTables.has(name)) {
-    return hasPostgresBots(applied)
+    return hasLegacyPostgresBots(applied)
   }
 
   const invitationMigration = invitationMigrations.get(name)
@@ -466,7 +467,7 @@ export async function validatePostgresSnapshot(
       report.catalog.state !== 'unconfigured' ||
       (!hasPostgresProviderOAuth(migrationCount) &&
         report.connections.some((item) => item.category === 'oauth-fresh-consent')) ||
-      (!hasPostgresBots(migrationCount) &&
+      (!hasLegacyPostgresBots(migrationCount) &&
         report.collaborative.workspaces.some((item) => item.bots.length)))
   ) {
     throw restoreFailure('BACKUP_INCOMPATIBLE')
@@ -529,6 +530,11 @@ export async function validatePostgresSnapshot(
       throw restoreFailure()
     }
   }
+  // The retired rows never reach INSERT, so enforce their historical unique keys here.
+  indexBy(snapshot.bot_token, (row) => row.id)
+  indexBy(snapshot.bot_token, (row) => row.digest)
+  indexBy(snapshot.bot_connection_grant, (row) => `${row.botId}:${row.connectionId}`)
+
   for (const { row, raw } of snapshot.bot_token) {
     if (
       !bots.has(row.botId) ||

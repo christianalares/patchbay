@@ -4,17 +4,12 @@ import { join } from 'node:path'
 import { restoreReportSchema } from '@patchbay/contracts'
 import type { Page } from '@playwright/test'
 import Database from 'better-sqlite3'
-import {
-  botInstallation,
-  createBot,
-  createSharedWorkspace,
-  setBotGrant,
-} from './bot-installation.js'
 import { friend, operator } from './github-fixture.js'
 import { type createInstallation, expect, test } from './installation.js'
 import { damageSnapshot, transformArtifact } from './restore-artifact.js'
 import { restoreBackupSecret } from './restore-fixture.js'
 import { upstreamOAuthFixture } from './upstream-oauth.js'
+import { createSharedWorkspace, workspaceInstallation } from './workspace-installation.js'
 import { visitPersonalWorkspace, visitWorkspaceDirectory } from './workspace-navigation.js'
 
 function backupCommands(installation: Awaited<ReturnType<typeof createInstallation>>) {
@@ -126,7 +121,7 @@ async function archivedBinding(page: Page, url: string) {
   return { url: response.url(), body: await response.text(), headers }
 }
 
-test('Workspace recovery shows scoped archived provider and Personal Bot evidence', async ({
+test('Workspace recovery shows scoped archived provider evidence', async ({
   installation,
   browser,
   page,
@@ -135,7 +130,7 @@ test('Workspace recovery shows scoped archived provider and Personal Bot evidenc
   const delegated = await upstreamOAuthFixture(true, 'https://mcp.notion.com')
   delegated.controls.resource = `${delegated.origin}/mcp`
   delegated.controls.tokenShape = 'slack-rfc'
-  const app = await botInstallation(installation, delegated)
+  const app = await workspaceInstallation(installation, delegated)
   const memberContext = await browser.newContext()
   const member = await memberContext.newPage()
   const commands = backupCommands(installation)
@@ -253,11 +248,7 @@ test('Workspace recovery shows scoped archived provider and Personal Bot evidenc
     expect(possibleMemberHome).toMatch(/^\/workspaces\//)
     const memberHome = possibleMemberHome ?? ''
     const personal = await connect(member, memberHome, 'No subject')
-    await member.goto(url + memberHome)
-    await createBot(member, 'Archived bot')
     const privateDetail = `${url}${memberHome}/connections/${personal}`
-    await member.goto(`${privateDetail}/access`)
-    await setBotGrant(member, 'Archived bot', 'All tools')
     await app.stop()
 
     const archive = join(installation.directory, 'scoped.pby')
@@ -319,17 +310,8 @@ test('Workspace recovery shows scoped archived provider and Personal Bot evidenc
     const before = await archivedBinding(member, privateDetail)
     expect(before.body).not.toContain('ULOCAL123')
     await expect.soft(view).toContainText('Provider subject unavailable', { timeout: 1000 })
-    await member.goto(`${privateDetail}/access`)
-    await setBotGrant(member, 'Archived bot', 'Read-only')
-    const after = await archivedBinding(member, privateDetail)
-    expect.soft(after.body).toBe(before.body)
-    await view.getByText('Archived Personal Bot grants').click()
-    await expect.soft(view).toContainText('"mode": "all"', { timeout: 1000 })
-    await expect.soft(view).not.toContainText('"mode": "read-only"', { timeout: 1000 })
     await view.getByRole('button', { name: 'Confirm archived binding' }).click()
     await expect(view).toHaveCount(0)
-    await member.goto(`${privateDetail}/access`)
-    await expect(member.getByRole('row', { name: /Archived bot/ })).toContainText('Read-only')
     await server.stop()
   } finally {
     await memberContext.close()
@@ -344,7 +326,7 @@ for (const inventory of [1, 3000]) {
     page,
   }) => {
     test.setTimeout(90_000)
-    const app = await botInstallation(installation)
+    const app = await workspaceInstallation(installation)
     const commands = backupCommands(installation)
     try {
       await app.claim(page)

@@ -34,7 +34,6 @@ import {
 } from './consumer-tools.js'
 import { gmailWriteArguments } from './gmail-invocation.js'
 import { invokeOpenapiTool } from './openapi-invocation.js'
-import { currentPostgresBotGrants } from './postgres-bot-grants.js'
 import {
   assertConnectionReady,
   assertSupportedConnection,
@@ -60,7 +59,6 @@ import {
   type PostgresUserClients,
   postgresUserClientSelectsWorkspace,
 } from './postgres-user-clients.js'
-import type { createPostgresWorkspaceBots } from './postgres-workspace-bots.js'
 import { gmailApiBaseUrl, gmailReadWriteAppId } from './provider-definitions/gmail-read-write.js'
 import { discoverRemoteTools } from './remote-mcp.js'
 import {
@@ -77,13 +75,7 @@ import { createWorkspaceActivity } from './workspace-activity.js'
 
 type Connection = typeof connection.$inferSelect
 type Tool = typeof connectionTool.$inferSelect
-type Binding = NonNullable<
-  Awaited<
-    ReturnType<
-      PostgresUserClients['binding'] | ReturnType<typeof createPostgresWorkspaceBots>['binding']
-    >
-  >
->
+type Binding = NonNullable<Awaited<ReturnType<PostgresUserClients['binding']>>>
 
 export function createPostgresConsumerTools(
   storage: PostgresDatabase,
@@ -92,7 +84,6 @@ export function createPostgresConsumerTools(
   clients: PostgresUserClients,
   work: BackupFence,
   oauthCredentials: PostgresUpstreamCredentials,
-  bots: ReturnType<typeof createPostgresWorkspaceBots>,
 ) {
   const recentActivity = createWorkspaceActivity((id) => clients.records.get('Client', id))
   const { coordinator } = clients
@@ -137,17 +128,6 @@ export function createPostgresConsumerTools(
   )
 
   async function assertAuthority(context: ConsumerToolAuthority) {
-    if (context.kind === 'bot') {
-      const saved = await bots.binding(context.authorizationId)
-      if (!saved) {
-        throw toolUnavailable()
-      }
-
-      assertAuthorizationTime(context, saved.expiresAt)
-
-      return saved
-    }
-
     const saved = await clients.binding(context.authorizationId)
     if (!saved || saved.clientId !== context.clientId || saved.resource !== context.resource) {
       throw toolUnavailable()
@@ -165,8 +145,8 @@ export function createPostgresConsumerTools(
     const now = Date.now()
     if (
       (authorizationExpiry !== null && authorizationExpiry <= now) ||
-      (context.kind !== 'bot' &&
-        (!Number.isFinite(context.expiresAt) || context.expiresAt * 1000 <= now))
+      !Number.isFinite(context.expiresAt) ||
+      context.expiresAt * 1000 <= now
     ) {
       throw toolUnavailable()
     }
@@ -178,15 +158,6 @@ export function createPostgresConsumerTools(
     saved: Connection,
     workspaceId: string,
   ) {
-    if ('botId' in auth) {
-      const [current] = await currentPostgresBotGrants(db, auth, saved.id)
-      if (!current) {
-        throw toolUnavailable()
-      }
-
-      return { grant: current.grant, clientSelections: undefined }
-    }
-
     const clientSelections = auth.connectionGrants?.[saved.id]
     if (auth.connectionGrants && !clientSelections) {
       throw toolUnavailable()
@@ -380,12 +351,6 @@ export function createPostgresConsumerTools(
   }
 
   async function grantedConnections(db: NodePgDatabase, auth: Binding) {
-    if ('botId' in auth) {
-      const rows = await currentPostgresBotGrants(db, auth)
-
-      return rows.map(({ grant }) => ({ id: grant.connectionId }))
-    }
-
     if (auth.connectionGrants) {
       return Object.keys(auth.connectionGrants).map((id) => ({ id }))
     }
@@ -433,10 +398,6 @@ export function createPostgresConsumerTools(
   }
 
   async function activityActor(actor: Binding) {
-    if ('botId' in actor) {
-      return { userId: null, actor: actor.botName }
-    }
-
     const [saved] = await storage.run((db) => {
       return db
         .select({ name: collaborativeUser.name })

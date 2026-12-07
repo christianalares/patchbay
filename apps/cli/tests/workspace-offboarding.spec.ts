@@ -1,23 +1,19 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import {
-  authorizeNotionConnection,
-  botInstallation,
-  connectBot,
-  connectHumanClient,
-  createBot,
-  createSharedWorkspace,
-  issueBotToken,
-  issueHumanToken,
-  setBotGrant,
-} from './bot-installation.js'
 import { shortcutClient } from './connection-shortcut-client.js'
 import { friend, operator } from './github-fixture.js'
 import { expect, test } from './installation.js'
 import { readInvitationLink, selectInvitationRole } from './invitation-controls.js'
 import { notionFixture, privateToken, replacementToken, workToken } from './notion.js'
-import { personalClient } from './personal-mcp-fixture.js'
+import { assertToolDenied, connectMcp, findTool, personalClient } from './personal-mcp-fixture.js'
 import { upstreamOAuthFixture } from './upstream-oauth.js'
+import {
+  authorizeNotionConnection,
+  connectHumanClient,
+  createSharedWorkspace,
+  issueHumanToken,
+  workspaceInstallation,
+} from './workspace-installation.js'
 import { visitPersonalWorkspace, visitWorkspaceDirectory } from './workspace-navigation.js'
 
 test('rejecting an Owner directory leaves its retained launcher usable', async ({
@@ -75,7 +71,7 @@ test('a stale Shared OAuth screen cannot reconnect or disconnect after an accoun
   const delegated = await upstreamOAuthFixture(true, 'https://mcp.notion.com')
   delegated.controls.scope = 'default'
   delegated.controls.resource = `${delegated.origin}/mcp`
-  const app = await botInstallation(installation, delegated)
+  const app = await workspaceInstallation(installation, delegated)
   const friendContext = await browser.newContext()
   try {
     await app.claim(page)
@@ -142,7 +138,7 @@ test('removing a member immediately withdraws their Shared Workspace access', as
   page,
   installation,
 }) => {
-  const app = await botInstallation(installation)
+  const app = await workspaceInstallation(installation)
   const friendContext = await browser.newContext()
   try {
     await app.claim(page)
@@ -177,7 +173,7 @@ test('offboarding pauses supplied static credentials and preserves attested team
   page,
   installation,
 }) => {
-  const app = await botInstallation(installation)
+  const app = await workspaceInstallation(installation)
   const context = await browser.newContext()
   try {
     await app.claim(page)
@@ -263,25 +259,30 @@ test('offboarding pauses supplied static credentials and preserves attested team
     await app.probe(member, workspace, ambiguous)
     await app.probe(member, workspace, teamId)
     const { members } = await (await page.request.get(`${root}/members`)).json()
-    await page.goto(installation.url + workspace)
-    await createBot(page, 'Studio Bot')
     const access = `${installation.url}${workspace}/connections/${ambiguous}/access`
     await page.goto(access)
     const ownerGrant = page
       .getByRole('table', { name: 'Member Connection Grants' })
       .getByRole('row', { name: /octocat/ })
-    const botGrant = page
-      .getByRole('table', { name: 'Bot Connection Grants' })
-      .getByRole('row', { name: /Studio Bot/ })
     await ownerGrant.getByRole('button', { name: 'Edit grant' }).click()
     await page.getByRole('radio', { name: 'All tools', exact: true }).check()
     await page.getByRole('button', { name: 'Save grant' }).click()
     await expect(ownerGrant).toContainText('All tools')
-    await setBotGrant(page, 'Studio Bot', 'All tools')
-    const counts = [ownerGrant, botGrant].map((row) => row.getByRole('cell').nth(2))
-    for (const count of counts) {
-      await expect(count).toHaveText(/^[1-9]\d*$/)
-    }
+    const count = ownerGrant.getByRole('cell').nth(2)
+    await expect(count).toHaveText(/^[1-9]\d*$/)
+    const automation = await connectHumanClient(
+      page,
+      app.resource,
+      {
+        connectionName: 'Member supplied',
+      },
+      'Static repair automation',
+    )
+    const tool = await findTool(automation, ambiguous, 'search')
+    await automation.callTool({
+      name: 'patchbay.call',
+      arguments: { ...tool, arguments: { query: 'before removal' } },
+    })
     const departing = members.find((entry: { name: string }) => entry.name === friend.login)
     expect(
       (
@@ -303,12 +304,13 @@ test('offboarding pauses supplied static credentials and preserves attested team
     })
     expect(app.upstream.calls).toEqual([])
     await page.goto(access)
-    for (const row of [ownerGrant, botGrant]) {
-      await expect(row).toContainText('All tools')
-      await expect(row.getByRole('cell').nth(2)).toHaveText('0')
-      await expect(row.getByRole('button', { name: 'Edit grant' })).toBeEnabled()
-    }
-    await expect(page.getByText('Connection paused. Saved grants remain editable.')).toHaveCount(2)
+    await expect(ownerGrant).toContainText('All tools')
+    await expect(count).toHaveText('0')
+    await expect(ownerGrant.getByRole('button', { name: 'Edit grant' })).toBeEnabled()
+    await expect(page.getByText('Connection paused. Saved grants remain editable.')).toBeVisible()
+    await assertToolDenied(automation, tool)
+    expect(app.upstream.calls).toEqual([])
+    await automation.close()
     const paused = await (await page.request.get(`${root}/connections/${ambiguous}`)).json()
     const repaired = await page.request.patch(`${root}/connections/${ambiguous}`, {
       ...request,
@@ -321,9 +323,7 @@ test('offboarding pauses supplied static credentials and preserves attested team
     expect(repaired.status(), await repaired.text()).toBe(200)
     await app.probe(page, workspace, ambiguous)
     await page.goto(access)
-    for (const count of counts) {
-      await expect(count).toHaveText(/^[1-9]\d*$/)
-    }
+    await expect(count).toHaveText(/^[1-9]\d*$/)
     await app.probe(page, workspace, teamId)
     expect(app.upstream.calls.some((call) => call.authorization === 'Bearer team-token')).toBe(true)
   } finally {
@@ -344,10 +344,10 @@ test('a departed OAuth supplier cannot complete consent and existing clients kee
   delegated.controls.resource = `${delegated.origin}/mcp`
   delegated.controls.account = 'departing'
   delegated.controls.expiresIn = 120
-  const app = await botInstallation(installation, delegated)
+  const app = await workspaceInstallation(installation, delegated)
   const context = await browser.newContext()
   const inviteeContext = await browser.newContext()
-  const clients: Awaited<ReturnType<typeof connectBot>>[] = []
+  const clients: Awaited<ReturnType<typeof connectMcp>>[] = []
   try {
     await app.claim(page)
     const studio = await createSharedWorkspace(page, 'Studio')
@@ -441,20 +441,23 @@ test('a departed OAuth supplier cannot complete consent and existing clients kee
         )
       }
     }
-    await departing.goto(installation.url + studio)
-    await createBot(departing, 'Studio Bot')
-    const bot = await connectBot(app.resource, await issueBotToken(departing, 'Studio token'))
-    clients.push(bot)
-    for (const id of [oauthId, teamId]) {
-      await departing.goto(`${installation.url}${studio}/connections/${id}/access`)
-      await setBotGrant(departing, 'Studio Bot', id === oauthId ? 'Read-only' : 'All tools')
-    }
+    const details = await page.request.get(`${root}/connections/${oauthId}`)
+    const oauthName = (await details.json()).name as string
+    const automation = await connectHumanClient(
+      page,
+      app.resource,
+      {
+        connectionNames: [oauthName, 'Team service'],
+      },
+      'Studio automation',
+    )
+    clients.push(automation)
     const formerHuman = await connectHumanClient(departing, app.resource, {
       retained: installation.dataDir,
     })
     clients.push(formerHuman)
     const ownerToken = await issueHumanToken(page, app.resource, { retained: installation.dataDir })
-    const ownerHuman = await connectBot(app.resource, ownerToken)
+    const ownerHuman = await connectMcp(app.resource, ownerToken)
     clients.push(ownerHuman)
     const shortcut = shortcutClient(app.resource, ownerToken, {
       server: { key: 'offboarding-human', resourceVerified: true },
@@ -468,7 +471,7 @@ test('a departed OAuth supplier cannot complete consent and existing clients kee
     }
 
     expect(await protocol.bundle(priorCatalog, originalEntry)).toContain(oauthId)
-    async function tools(client: typeof bot) {
+    async function tools(client: typeof automation) {
       const outcome = await client.callTool({
         name: 'patchbay.search',
         arguments: {},
@@ -483,7 +486,7 @@ test('a departed OAuth supplier cannot complete consent and existing clients kee
 
       return value.items
     }
-    async function invoke(client: typeof bot, id: string) {
+    async function invoke(client: typeof automation, id: string) {
       const found = (await tools(client)).find(({ connectionId }) => connectionId === id)
 
       if (!found) {
@@ -505,8 +508,8 @@ test('a departed OAuth supplier cannot complete consent and existing clients kee
     }
     const staleTarget = await invoke(formerHuman, oauthId)
     await invoke(ownerHuman, oauthId)
-    await invoke(bot, oauthId)
-    await invoke(bot, teamId)
+    await invoke(automation, oauthId)
+    await invoke(automation, teamId)
     async function beginOAuth(browserPage: typeof page) {
       const base = `${root}/connections/${oauthId}`
       const { revision } = await (await browserPage.request.get(base)).json()
@@ -561,7 +564,7 @@ test('a departed OAuth supplier cannot complete consent and existing clients kee
     const completing = stale.complete()
     await expect.poll(() => delegated.held.length).toBe(1)
     await installation.advanceClock(65_000)
-    const lateRefresh = bot
+    const lateRefresh = automation
       .callTool({
         name: 'patchbay.call',
         arguments: {
@@ -607,7 +610,7 @@ test('a departed OAuth supplier cannot complete consent and existing clients kee
     expect((await tools(formerHuman)).map(({ connectionId }) => connectionId).sort()).toEqual(
       [personalId, otherId].sort(),
     )
-    for (const stillAuthorized of [ownerHuman, bot]) {
+    for (const stillAuthorized of [ownerHuman, automation]) {
       await expect(
         stillAuthorized.callTool({
           name: 'patchbay.call',
@@ -661,18 +664,23 @@ test('a departed OAuth supplier cannot complete consent and existing clients kee
       .getByRole('row', { name: /octocat/ })
     await expect(ownerGrant).toContainText('Selected tools')
     await expect(ownerGrant).toContainText('Review required')
-    const botGrant = page
-      .getByRole('table', { name: 'Bot Connection Grants' })
-      .getByRole('row', { name: /Studio Bot/ })
-    await expect(botGrant).toContainText('Read-only')
-    await expect(botGrant).toContainText('Review required')
-    expect((await tools(bot)).some(({ connectionId }) => connectionId === oauthId)).toBe(false)
+    expect((await tools(automation)).some(({ connectionId }) => connectionId === oauthId)).toBe(
+      false,
+    )
     await grantMember(studio, oauthId, 'octocat', 'Selected tools')
     await reviewSearchEffect()
     const restoredTarget = await invoke(ownerHuman, oauthId)
     expect(restoredTarget.toolId).toBe(staleTarget.toolId)
     expect(restoredTarget.definitionFingerprint).not.toBe(staleTarget.definitionFingerprint)
-    await invoke(bot, oauthId)
+    await page.goto(`${installation.url}${studio}/connections/${oauthId}/access`)
+    const automationGrant = page
+      .getByRole('table', { name: 'Client Connection Grants' })
+      .getByRole('row', { name: /Studio automation/ })
+    await automationGrant.getByRole('button', { name: 'Edit grant' }).click()
+    await page.getByRole('checkbox', { name: 'search', exact: true }).check()
+    await page.getByRole('button', { name: 'Save grant' }).click()
+    await expect(automationGrant).toContainText('1 of 1 tools')
+    await invoke(automation, oauthId)
     expect(
       delegated.resource.calls.some((call) => {
         return (
@@ -703,7 +711,7 @@ test('a departing supplier on an additional scope pauses the whole Connection', 
   installation,
 }) => {
   test.setTimeout(60_000)
-  const app = await botInstallation(installation)
+  const app = await workspaceInstallation(installation)
   const context = await browser.newContext()
   const repairerContext = await browser.newContext()
   try {
@@ -859,7 +867,7 @@ test('an upgraded Shared Connection with no supplier is paused until a verified 
     !retainedLauncher,
     'Requires the retained release launcher from before credential provenance.',
   )
-  const app = await botInstallation(installation, undefined, retainedLauncher)
+  const app = await workspaceInstallation(installation, undefined, retainedLauncher)
   try {
     await app.claim(page)
     const studio = await createSharedWorkspace(page, 'Retained Studio')
@@ -966,7 +974,7 @@ test("catalog-backed static repair verifies only the provider's safe credential 
 }) => {
   test.setTimeout(60_000)
   const upstream = await notionFixture()
-  const app = await botInstallation(
+  const app = await workspaceInstallation(
     installation,
     undefined,
     undefined,

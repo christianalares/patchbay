@@ -1,27 +1,10 @@
 # Restricted public MCP ingress
 
-Choose the ingress settings for the installation's mode. Each mode uses a separate loopback port and an operator-managed HTTPS proxy.
+## Replace a retired Bot listener
 
-## Expose one collaborative Bot
+Remove `--public-bot`, `--public-origin`, and `--public-port` from the configuration that served the Bot. Remove the HTTPS proxy or Funnel mapping to that Bot's loopback port. For a macOS LaunchAgent, stop and uninstall the owned service, then reinstall it with the same data directory and updated options. [Native service operations](native-service.md)
 
-Create the Bot and grant its required tools from the private Workspace dashboard. Copy the Bot UUID from the last segment of its details URL. Issue a token for the connector in the same dashboard.
-
-```sh
-patchbay serve --data-dir "$HOME/.patchbay-pilot" --host 127.0.0.1 --port 7331 \
-  --origin https://pilot-private.example \
-  --public-origin https://pilot-public.example --public-port 7332 \
-  --public-bot EXISTING_BOT_UUID
-```
-
-Supply all three public options once. Use the dedicated HTTPS origin as it will appear on the wire, with a lowercase hostname and any non-default port. Use the origin without a trailing slash, credentials, path, query, or fragment. Its Host and the loopback port must each differ from their private equivalents. Use an existing Bot from this collaborative installation. Keep the GitHub OAuth credentials in the server environment as required for private sign-in.
-
-Terminate TLS at the proxy and forward to `http://127.0.0.1:7332` in the listener's network namespace. Preserve the exact public Host, the raw request target, and the MCP method, headers and body. Preserve one `Authorization` header for the connector's Bearer token. Reject ambiguous targets or duplicate Host or Authorization at the proxy, or pass them through unchanged for Patchbay to reject. Strip incoming forwarding metadata and omit proxy-generated `Forwarded`, `Via`, `X-Forwarded`, `X-Forwarded-*`, `X-Original-*`, `X-Real-IP` and `X-Rewrite-URL` headers on requests to this listener. Patchbay uses its configured origin and the socket peer here.
-
-The Bot listener enforces a 16 KiB HTTP header budget and checks every field it accepts. Configure the proxy to reject requests that exceed its own header limits. A valid target and Host can receive 503 while startup is pending. The listener admits MCP work after both sockets bind and startup records the private origin.
-
-Connect the remote MCP client to `https://pilot-public.example/mcp` with `Authorization: Bearer <Bot token>`. Check for a 401 from `/mcp` without a token and a 404 from `/health/ready` and OAuth discovery paths. With the token, initialize MCP, list tools and try a permitted tool against the intended Connection. Bot token expiry, revocation and grant edits apply on the next request. The same Bot token also works on the private MCP endpoint under its live grants. The public listener accepts only the configured Bot's bearer authority and serves only exact `/mcp`.
-
-To remove access, revoke the connector's token in the private dashboard. To remove the ingress, remove its proxy mapping and restart without the three public flags. The other installation's public Access Group mapping can serve its current clients throughout the pilot. The approved pilot hostname and real Grok connector verification are tracked in [#68](https://github.com/christianalares/patchbay/issues/68) and [#81](https://github.com/christianalares/patchbay/issues/81).
+Start the upgraded installation and use the **MCP URL** on **Clients**. It is the collaborative OAuth `/mcp` endpoint on the dashboard origin or the dedicated MCP origin if configured. Approve access in the browser and select the Connection tools the Client needs. An unattended Client can continue using OAuth refresh credentials after that approval. Existing OAuth Clients keep their exact resource and authorization when upgrading in place. [Client grant cutover](../design/client-grants-cutover-contract.md)
 
 ## Expose one Owner Access Group
 

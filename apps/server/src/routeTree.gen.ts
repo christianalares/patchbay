@@ -63,7 +63,6 @@ import { Route as ProtectedAccessGroupsGroupIdConnectionsConnectionIdIndexRouteI
 import { Route as ProtectedConnectionsConnectionIdCredentialsScopeIdIndexRouteImport } from './routes/_protected/connections/$connectionId/credentials/$scopeId/index'
 import { Route as ProtectedConnectionsConnectionIdCredentialsConsolidateIndexRouteImport } from './routes/_protected/connections/$connectionId/credentials/consolidate/index'
 import { Route as ProtectedConnectionsConnectionIdCredentialsNewIndexRouteImport } from './routes/_protected/connections/$connectionId/credentials/new/index'
-import { Route as ProtectedWorkspacesWorkspaceIdBotsBotIdIndexRouteImport } from './routes/_protected/workspaces/$workspaceId/bots/$botId/index'
 import { Route as ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdIndexRouteImport } from './routes/_protected/workspaces/$workspaceId/connections/$connectionId/index'
 import { Route as ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdAccessIndexRouteImport } from './routes/_protected/workspaces/$workspaceId/connections/$connectionId/access/index'
 import { Route as ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdAuthenticationIndexRouteImport } from './routes/_protected/workspaces/$workspaceId/connections/$connectionId/authentication/index'
@@ -385,12 +384,6 @@ const ProtectedConnectionsConnectionIdCredentialsNewIndexRoute =
     path: '/credentials/new/',
     getParentRoute: () => ProtectedConnectionsConnectionIdRouteRoute,
   } as any)
-const ProtectedWorkspacesWorkspaceIdBotsBotIdIndexRoute =
-  ProtectedWorkspacesWorkspaceIdBotsBotIdIndexRouteImport.update({
-    id: '/bots/$botId/',
-    path: '/bots/$botId/',
-    getParentRoute: () => ProtectedWorkspacesWorkspaceIdRouteRoute,
-  } as any)
 const ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdIndexRoute =
   ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdIndexRouteImport.update({
     id: '/',
@@ -520,7 +513,6 @@ export interface FileRoutesByFullPath {
   '/connections/$connectionId/credentials/$scopeId/': typeof ProtectedConnectionsConnectionIdCredentialsScopeIdIndexRoute
   '/connections/$connectionId/credentials/consolidate/': typeof ProtectedConnectionsConnectionIdCredentialsConsolidateIndexRoute
   '/connections/$connectionId/credentials/new/': typeof ProtectedConnectionsConnectionIdCredentialsNewIndexRoute
-  '/workspaces/$workspaceId/bots/$botId/': typeof ProtectedWorkspacesWorkspaceIdBotsBotIdIndexRoute
   '/workspaces/$workspaceId/connections/$connectionId/': typeof ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdIndexRoute
   '/workspaces/$workspaceId/connections/$connectionId/access/': typeof ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdAccessIndexRoute
   '/workspaces/$workspaceId/connections/$connectionId/authentication/': typeof ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdAuthenticationIndexRoute
@@ -578,7 +570,6 @@ export interface FileRoutesByTo {
   '/connections/$connectionId/credentials/$scopeId': typeof ProtectedConnectionsConnectionIdCredentialsScopeIdIndexRoute
   '/connections/$connectionId/credentials/consolidate': typeof ProtectedConnectionsConnectionIdCredentialsConsolidateIndexRoute
   '/connections/$connectionId/credentials/new': typeof ProtectedConnectionsConnectionIdCredentialsNewIndexRoute
-  '/workspaces/$workspaceId/bots/$botId': typeof ProtectedWorkspacesWorkspaceIdBotsBotIdIndexRoute
   '/workspaces/$workspaceId/connections/$connectionId': typeof ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdIndexRoute
   '/workspaces/$workspaceId/connections/$connectionId/access': typeof ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdAccessIndexRoute
   '/workspaces/$workspaceId/connections/$connectionId/authentication': typeof ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdAuthenticationIndexRoute
@@ -645,7 +636,6 @@ export interface FileRoutesById {
   '/_protected/connections/$connectionId/credentials/$scopeId/': typeof ProtectedConnectionsConnectionIdCredentialsScopeIdIndexRoute
   '/_protected/connections/$connectionId/credentials/consolidate/': typeof ProtectedConnectionsConnectionIdCredentialsConsolidateIndexRoute
   '/_protected/connections/$connectionId/credentials/new/': typeof ProtectedConnectionsConnectionIdCredentialsNewIndexRoute
-  '/_protected/workspaces/$workspaceId/bots/$botId/': typeof ProtectedWorkspacesWorkspaceIdBotsBotIdIndexRoute
   '/_protected/workspaces/$workspaceId/connections/$connectionId/': typeof ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdIndexRoute
   '/_protected/workspaces/$workspaceId/connections/$connectionId/access/': typeof ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdAccessIndexRoute
   '/_protected/workspaces/$workspaceId/connections/$connectionId/authentication/': typeof ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdAuthenticationIndexRoute
@@ -711,7 +701,6 @@ export interface FileRouteTypes {
     | '/connections/$connectionId/credentials/$scopeId/'
     | '/connections/$connectionId/credentials/consolidate/'
     | '/connections/$connectionId/credentials/new/'
-    | '/workspaces/$workspaceId/bots/$botId/'
     | '/workspaces/$workspaceId/connections/$connectionId/'
     | '/workspaces/$workspaceId/connections/$connectionId/access/'
     | '/workspaces/$workspaceId/connections/$connectionId/authentication/'
@@ -769,7 +758,6 @@ export interface FileRouteTypes {
     | '/connections/$connectionId/credentials/$scopeId'
     | '/connections/$connectionId/credentials/consolidate'
     | '/connections/$connectionId/credentials/new'
-    | '/workspaces/$workspaceId/bots/$botId'
     | '/workspaces/$workspaceId/connections/$connectionId'
     | '/workspaces/$workspaceId/connections/$connectionId/access'
     | '/workspaces/$workspaceId/connections/$connectionId/authentication'
@@ -835,7 +823,6 @@ export interface FileRouteTypes {
     | '/_protected/connections/$connectionId/credentials/$scopeId/'
     | '/_protected/connections/$connectionId/credentials/consolidate/'
     | '/_protected/connections/$connectionId/credentials/new/'
-    | '/_protected/workspaces/$workspaceId/bots/$botId/'
     | '/_protected/workspaces/$workspaceId/connections/$connectionId/'
     | '/_protected/workspaces/$workspaceId/connections/$connectionId/access/'
     | '/_protected/workspaces/$workspaceId/connections/$connectionId/authentication/'
@@ -1233,13 +1220,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProtectedConnectionsConnectionIdCredentialsNewIndexRouteImport
       parentRoute: typeof ProtectedConnectionsConnectionIdRouteRoute
     }
-    '/_protected/workspaces/$workspaceId/bots/$botId/': {
-      id: '/_protected/workspaces/$workspaceId/bots/$botId/'
-      path: '/bots/$botId'
-      fullPath: '/workspaces/$workspaceId/bots/$botId/'
-      preLoaderRoute: typeof ProtectedWorkspacesWorkspaceIdBotsBotIdIndexRouteImport
-      parentRoute: typeof ProtectedWorkspacesWorkspaceIdRouteRoute
-    }
     '/_protected/workspaces/$workspaceId/connections/$connectionId/': {
       id: '/_protected/workspaces/$workspaceId/connections/$connectionId/'
       path: '/'
@@ -1481,7 +1461,6 @@ interface ProtectedWorkspacesWorkspaceIdRouteRouteChildren {
   ProtectedWorkspacesWorkspaceIdConnectionsRouteRoute: typeof ProtectedWorkspacesWorkspaceIdConnectionsRouteRouteWithChildren
   ProtectedWorkspacesWorkspaceIdIndexRoute: typeof ProtectedWorkspacesWorkspaceIdIndexRoute
   ProtectedWorkspacesWorkspaceIdInviteIndexRoute: typeof ProtectedWorkspacesWorkspaceIdInviteIndexRoute
-  ProtectedWorkspacesWorkspaceIdBotsBotIdIndexRoute: typeof ProtectedWorkspacesWorkspaceIdBotsBotIdIndexRoute
 }
 
 const ProtectedWorkspacesWorkspaceIdRouteRouteChildren: ProtectedWorkspacesWorkspaceIdRouteRouteChildren =
@@ -1492,8 +1471,6 @@ const ProtectedWorkspacesWorkspaceIdRouteRouteChildren: ProtectedWorkspacesWorks
       ProtectedWorkspacesWorkspaceIdIndexRoute,
     ProtectedWorkspacesWorkspaceIdInviteIndexRoute:
       ProtectedWorkspacesWorkspaceIdInviteIndexRoute,
-    ProtectedWorkspacesWorkspaceIdBotsBotIdIndexRoute:
-      ProtectedWorkspacesWorkspaceIdBotsBotIdIndexRoute,
   }
 
 const ProtectedWorkspacesWorkspaceIdRouteRouteWithChildren =

@@ -15,7 +15,7 @@ import type { WorkspaceConnectionAuthority } from './connection-authority.js'
 import { requireWorkspaceConnection } from './connection-authority.js'
 import type { createOwnerService, OwnerAuthority } from './owner.js'
 import { serializeRestoreReport } from './restore-format.js'
-import { accessGroup, connection, restoreState, workspace } from './schema.js'
+import { accessGroup, connection, restoreState } from './schema.js'
 
 export function restoreReport(db: BetterSQLite3Database) {
   const saved = db.select().from(restoreState).get()
@@ -136,7 +136,6 @@ export function workspaceConnectionReviewBinding(
   repair: RestoreReport['connections'][number],
   saved: Pick<typeof connection.$inferSelect, 'endpoint' | 'network' | 'revision'>,
   exportTime: string,
-  personal: boolean,
 ) {
   const evidence = repair.workspaceEvidence
   return {
@@ -153,7 +152,6 @@ export function workspaceConnectionReviewBinding(
       'Shared provider apps or accounts may couple grants. Review and repair each Connection independently.',
     revision: saved.revision,
     exportTime,
-    ...(personal ? { personalBotGrants: evidence?.personalBotGrants ?? null } : {}),
   }
 }
 
@@ -173,19 +171,13 @@ export function createRestoreRepairService(
       return null
     }
 
-    const personal =
-      db
-        .select({ owner: workspace.personalOwnerId })
-        .from(workspace)
-        .where(eq(workspace.id, authority.workspaceId))
-        .get()?.owner === authority.userId
     const evidence = repair.workspaceEvidence
 
     if (evidence && evidence.workspaceId !== authority.workspaceId) {
       throw restoreReviewRequired()
     }
 
-    const binding = workspaceConnectionReviewBinding(repair, saved, report.exportTime, personal)
+    const binding = workspaceConnectionReviewBinding(repair, saved, report.exportTime)
 
     return {
       ...binding,

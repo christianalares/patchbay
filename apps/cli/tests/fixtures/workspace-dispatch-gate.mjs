@@ -4,7 +4,7 @@ import { syncBuiltinESMExports } from 'node:module'
 import { setTimeout } from 'node:timers/promises'
 
 const lookup = dns.lookup
-const gate = process.env.PATCHBAY_TEST_BOT_DNS_GATE
+const gate = process.env.PATCHBAY_TEST_WORKSPACE_DNS_GATE
 const counter = `${gate}.count`
 
 dns.lookup = async (hostname, options) => {

@@ -256,12 +256,7 @@ export function createPostgresConnections(
       throw restoreReviewRequired()
     }
 
-    const shared = await requireWorkspaceAccess(
-      storage,
-      authority.workspaceId,
-      authority.userId,
-      'manage',
-    )
+    await requireWorkspaceAccess(storage, authority.workspaceId, authority.userId, 'manage')
     const newCallback = saved.oauthBinding
       ? postgresUpstreamOAuthCallback(
           report.destinationOrigin,
@@ -274,7 +269,6 @@ export function createPostgresConnections(
       { ...repair, newCallback },
       saved,
       report.exportTime,
-      shared === null,
     )
     const bindingDigest = digest(
       canonical([
@@ -379,7 +373,7 @@ export function createPostgresConnections(
           const details = await summary(db, saved)
           const tools = await observedTools(db, id)
 
-          return { ...details, botGrantsAvailable: true, tools: tools.map(observedTool) }
+          return { ...details, tools: tools.map(observedTool) }
         })
       })
     },

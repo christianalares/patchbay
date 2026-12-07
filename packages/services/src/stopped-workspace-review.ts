@@ -14,6 +14,7 @@ import {
   readPublication,
   verifyPublicationIdentity,
 } from './installation-publication.js'
+import { hasLegacySqliteBots } from './legacy-sqlite-bots.js'
 import { verifyMigrationHistory } from './migrations.js'
 import { inspectRestoredWorkspacePolicy } from './restore-workspace-policy.js'
 import { collaborativeMode, installation, restoreState } from './schema.js'
@@ -60,7 +61,7 @@ export async function reviewStoppedWorkspace(directory: string, input: unknown) 
       })
       reader.pragma('trusted_schema = OFF')
       const db = drizzle(reader)
-      verifyMigrationHistory(db, migrationsFolder)
+      const migrations = verifyMigrationHistory(db, migrationsFolder)
       const identities = db
         .select({
           singleton: installation.singleton,
@@ -97,7 +98,12 @@ export async function reviewStoppedWorkspace(directory: string, input: unknown) 
       }
 
       const { workspaceId, acknowledgment } = parsed.data
-      const { receipt, index } = inspectRestoredWorkspacePolicy(db, workspaceId, acknowledgment)
+      const { receipt, index } = inspectRestoredWorkspacePolicy(
+        db,
+        hasLegacySqliteBots(migrations.length),
+        workspaceId,
+        acknowledgment,
+      )
 
       if (receipt.installationId !== identity.installationId) {
         throw incompleteState()

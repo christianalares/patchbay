@@ -92,6 +92,13 @@
       "when": 1796652526230,
       "tag": "0012_client-grant-cutover",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796661479104,
+      "tag": "0013_retire-bots",
+      "breakpoints": true
     }
   ]
 }
