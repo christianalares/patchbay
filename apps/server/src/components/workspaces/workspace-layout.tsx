@@ -1,5 +1,5 @@
 import { useMutation } from '@tanstack/react-query'
-import { Link, Outlet, useHydrated, useLocation } from '@tanstack/react-router'
+import { Link, Outlet, useHydrated, useLocation, useMatches } from '@tanstack/react-router'
 import { mutationOptions } from '../../mutations'
 import type { QueryOutput } from '../../queries'
 import { DashboardContent } from '../dashboard/dashboard-content'
@@ -23,6 +23,12 @@ import {
   useSidebar,
 } from '../ui/sidebar'
 
+declare module '@tanstack/react-router' {
+  interface StaticDataRouteOption {
+    workspaceFullWidth?: boolean
+  }
+}
+
 type Profile = NonNullable<QueryOutput['identity']['workspace']>
 const navigation = [
   { to: '/workspaces', label: 'Workspaces', icon: 'workspaces' },
@@ -32,8 +38,8 @@ const navigation = [
 ] as const
 
 export function WorkspaceLayout({ profile }: { profile: Profile }) {
-  const isActivity = useLocation({
-    select: ({ pathname }) => pathname.replace(/\/$/, '') === '/activity',
+  const fullWidth = useMatches({
+    select: (matches) => matches.some(({ staticData }) => staticData.workspaceFullWidth),
   })
 
   return (
@@ -45,7 +51,7 @@ export function WorkspaceLayout({ profile }: { profile: Profile }) {
         Skip to content
       </a>
       <WorkspaceSidebar profile={profile} />
-      <DashboardContent id="workspace-content" fullWidth={isActivity}>
+      <DashboardContent id="workspace-content" fullWidth={fullWidth}>
         <Outlet />
       </DashboardContent>
     </SidebarProvider>

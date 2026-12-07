@@ -1,4 +1,5 @@
 import { useForm } from '@tanstack/react-form'
+import type { ReactNode } from 'react'
 import { inputValidators } from '../../server-fns'
 import { FieldError, FieldGroup } from '../ui/field'
 import { OwnerInput } from './owner-input'
@@ -11,12 +12,14 @@ export function ClientNameForm({
   name,
   disabled,
   error,
+  action,
   onSubmit,
 }: {
   id: string
   name: string
   disabled: boolean
   error: string | undefined
+  action?: ReactNode
   onSubmit: (input: FormInput) => void
 }) {
   const defaultValues: FormInput = { label: name }
@@ -49,6 +52,7 @@ export function ClientNameForm({
                 onBlur={field.handleBlur}
                 errors={field.state.meta.errors}
                 pending={disabled}
+                action={action}
               />
             )
           }}

@@ -227,7 +227,35 @@ async function browseWorkspaceLibrary(installation: Installation, page: Page, po
     await expect(connectionBreadcrumb.locator('[aria-current="page"]')).toHaveText('Studio tools')
     await connectionBreadcrumb.getByRole('link', { name: 'Connections', exact: true }).click()
     await expect(workspaceFilter).toContainText('Studio')
-    await expect(page.getByRole('link', { name: /Studio tools/ })).toBeVisible()
+    const connectionLink = page.getByRole('link', { name: /Studio tools/ })
+    await expect(connectionLink).toBeVisible()
+    const workspaceId = new URL(studio).pathname.slice('/workspaces/'.length)
+    const workspaceRead = (url: URL) =>
+      url.pathname.startsWith('/_serverFn/') && url.search.includes(workspaceId)
+    const pendingRead = page.waitForRequest((request) => workspaceRead(new URL(request.url())))
+    let releaseRead = () => {}
+    const heldRead = new Promise<void>((resolve) => {
+      releaseRead = resolve
+    })
+    await page.route(
+      workspaceRead,
+      async (route) => {
+        await heldRead
+        await route.continue()
+      },
+      { times: 1 },
+    )
+    await connectionLink.click()
+    const request = await pendingRead
+    try {
+      await expect(page.getByRole('heading', { name: 'Connections', exact: true })).toBeVisible()
+      await expect(connectionBreadcrumb.locator('[aria-current="page"]')).toHaveText('Connections')
+    } finally {
+      releaseRead()
+      await request.response()
+    }
+    await expect(connectionBreadcrumb.locator('[aria-current="page"]')).toHaveText('Studio tools')
+    await connectionBreadcrumb.getByRole('link', { name: 'Connections', exact: true }).click()
     await workspaceFilter.click()
     await page.getByRole('option', { name: 'Personal Workspace' }).click()
     await expect(workspaceFilter).toHaveAttribute('aria-expanded', 'false')
@@ -267,12 +295,41 @@ async function browseWorkspaceLibrary(installation: Installation, page: Page, po
       .getByRole('navigation', { name: 'breadcrumb', exact: true })
       .getByRole('link', { name: 'Connections', exact: true })
       .click()
-    await navigation.getByRole('link', { name: 'Activity' }).click()
-    await expect(workspaceFilter).toHaveText(/^All workspaces/)
+    await page.setViewportSize({ width: 1920, height: 900 })
     await navigation.getByRole('link', { name: 'Clients' }).click()
-    await expect(page.getByRole('heading', { name: 'Clients' })).toBeVisible()
+    const clientsHeading = page.getByRole('heading', { name: 'Clients', exact: true })
+    await expect(clientsHeading).toBeVisible()
     await expect(page.getByRole('heading', { name: 'MCP URL' })).toBeVisible()
     await expect(page.getByText('No client authorizations yet')).toBeVisible()
+    const clientsBox = await clientsHeading.boundingBox()
+    const serverRead = '**/_serverFn/**'
+    const pendingActivity = page.waitForRequest(serverRead)
+    let releaseActivity = () => {}
+    const heldActivity = new Promise<void>((resolve) => {
+      releaseActivity = resolve
+    })
+    await page.route(
+      serverRead,
+      async (route) => {
+        await heldActivity
+        await route.continue()
+      },
+      { times: 1 },
+    )
+    await navigation.getByRole('link', { name: 'Activity' }).click()
+    const activityRead = await pendingActivity
+    try {
+      await expect(clientsHeading).toBeVisible()
+      expect((await clientsHeading.boundingBox())?.x).toBe(clientsBox?.x)
+      await expect(connectionBreadcrumb.locator('[aria-current="page"]')).toHaveText('Clients')
+    } finally {
+      releaseActivity()
+      await activityRead.response()
+    }
+    const activityHeading = page.getByRole('heading', { name: 'Activity', exact: true })
+    await expect(activityHeading).toBeVisible()
+    expect((await activityHeading.boundingBox())?.x).toBeLessThan(clientsBox?.x ?? 0)
+    await expect(workspaceFilter).toHaveText(/^All workspaces/)
   } finally {
     await github.close()
   }

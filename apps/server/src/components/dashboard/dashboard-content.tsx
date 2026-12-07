@@ -1,9 +1,20 @@
-import { Link, useHydrated, useMatches } from '@tanstack/react-router'
+import { useHydrated, useMatches } from '@tanstack/react-router'
 import { cn } from 'cn'
 import type { ReactNode } from 'react'
 import { ThemeSwitcher } from '../theme-switcher'
 import { Separator } from '../ui/separator'
 import { SidebarTrigger, useSidebar } from '../ui/sidebar'
+import { DashboardBreadcrumbs } from './dashboard-breadcrumbs'
+
+const sectionTitles = new Map([
+  ['workspaces', 'Workspaces'],
+  ['connections', 'Connections'],
+  ['access-groups', 'Access Groups'],
+  ['clients', 'Clients'],
+  ['activity', 'Activity'],
+  ['profile', 'Profile'],
+  ['settings', 'Settings'],
+])
 
 export function DashboardContent({
   id,
@@ -15,42 +26,39 @@ export function DashboardContent({
   fullWidth?: boolean
 }) {
   const Breadcrumbs = useMatches({
-    select: (matches) =>
-      matches.findLast((match) => match.staticData.headerBreadcrumbs)?.staticData.headerBreadcrumbs,
+    select: (matches) => {
+      // The URL can already point at the destination while the previous page is still visible.
+      const section = matches.at(-1)?.pathname.split('/')[1] ?? ''
+      return (
+        matches.findLast((match) => match.staticData.headerBreadcrumbs)?.staticData
+          .headerBreadcrumbs ??
+        sectionTitles.get(section) ??
+        'Patchbay'
+      )
+    },
   })
   const { open, openMobile, isMobile } = useSidebar()
   const hydrated = useHydrated()
 
   return (
     <div className="min-w-0 flex-1 bg-background">
-      <header className={cn('border-b', !Breadcrumbs && open && 'md:hidden')}>
-        <div
-          className={cn(
-            'mx-auto flex h-14 items-center gap-2 px-4 sm:px-6 lg:px-8',
-            !fullWidth && 'max-w-7xl',
-          )}
-        >
-          <SidebarTrigger
-            className="-ml-1 shrink-0"
-            disabled={!hydrated}
-            aria-expanded={isMobile ? openMobile : open}
-          />
-          {Breadcrumbs ? (
-            <>
-              <Separator
-                orientation="vertical"
-                className="data-vertical:h-4 data-vertical:self-auto"
-              />
-              <Breadcrumbs />
-            </>
-          ) : (
-            <Link to="/connections" className="font-semibold md:hidden">
-              Patchbay
-            </Link>
-          )}
-          <div className="ml-auto shrink-0 md:hidden">
-            <ThemeSwitcher />
-          </div>
+      <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b bg-background px-4">
+        <SidebarTrigger
+          className="-ml-1 shrink-0"
+          disabled={!hydrated}
+          aria-expanded={isMobile ? openMobile : open}
+        />
+        <Separator
+          orientation="vertical"
+          className="shrink-0 data-vertical:h-4 data-vertical:self-auto"
+        />
+        {typeof Breadcrumbs === 'string' ? (
+          <DashboardBreadcrumbs current={Breadcrumbs} />
+        ) : (
+          <Breadcrumbs />
+        )}
+        <div className="ml-auto shrink-0 md:hidden">
+          <ThemeSwitcher />
         </div>
       </header>
       <div
