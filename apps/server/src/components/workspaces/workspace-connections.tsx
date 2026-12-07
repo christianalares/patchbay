@@ -70,21 +70,18 @@ export function WorkspaceConnectionLayout({ id }: { id: string }) {
                   Tools
                 </Link>
               )}
+              {scope && (
+                <Link
+                  to="/workspaces/$workspaceId/connections/$connectionId/access"
+                  params={{ workspaceId: scope.workspaceId, connectionId: id }}
+                  activeProps={{ 'data-active': '' }}
+                  className={tabsTriggerClassName}
+                >
+                  Access
+                </Link>
+              )}
               {destination?.manage && (
                 <>
-                  {(destination.kind === 'shared' || connection.botGrantsAvailable) && (
-                    <Link
-                      to="/workspaces/$workspaceId/connections/$connectionId/access"
-                      params={{
-                        workspaceId: destination.workspaceId,
-                        connectionId: id,
-                      }}
-                      activeProps={{ 'data-active': '' }}
-                      className={tabsTriggerClassName}
-                    >
-                      Access
-                    </Link>
-                  )}
                   <Link
                     {...routes.authentication(id)}
                     activeProps={{ 'data-active': '' }}

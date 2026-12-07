@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import {
   clientConsentToolChoicesSchema,
+  clientGrantEditorSchema,
   clientWorkspaceAccessSchema,
   personalClientRenameSchema,
   personalClientRevokeSchema,
@@ -13,9 +14,14 @@ import { and, eq, gt, inArray, isNotNull, isNull, lt, notInArray, or, sql } from
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import type { BackupFence } from './backup-fence.js'
 import {
+  clientAuthorizationUnavailable,
+  clientGrantEditor,
   consentConnections,
+  editableClientGrants,
   eligibleConsentTool,
+  parseClientGrantChange,
   selectedClientConnectionGrants,
+  updateClientConnectionGrant,
 } from './client-connection-grants.js'
 import type { createConsumerCoordinator } from './consumer-coordinator.js'
 import { expiredClientRegistrations } from './consumer-records.js'
@@ -40,8 +46,8 @@ import {
   workspace,
 } from './postgres-schema.js'
 import {
+  assertClientManagementWorkspace,
   assertRevokedAuthorization,
-  clientAuthorizationUnavailable,
   clientGrantedConnectionIds,
   includedByDefault,
   personalAuthorizationSummary,
@@ -57,7 +63,7 @@ async function availableConsentTools(
   db: NodePgDatabase,
   userId: string,
   personalId: string,
-  selectedIds?: string[],
+  filter: { selectedIds?: string[]; connectionId?: string } = {},
 ) {
   const memberGrants = currentMemberGrants(db, userId).as('current_member_grant')
   const selection = sql`(${memberGrants.grant.selections}->${connectionTool.id})`
@@ -91,10 +97,11 @@ async function availableConsentTools(
         eq(connectionTool.available, true),
         isNotNull(connectionTool.definition),
         isNotNull(connectionTool.fingerprint),
-        selectedIds &&
+        filter.connectionId ? eq(connection.id, filter.connectionId) : undefined,
+        filter.selectedIds &&
           inArray(
             connectionTool.id,
-            sql`(SELECT jsonb_array_elements_text(${JSON.stringify(selectedIds)}::jsonb))`,
+            sql`(SELECT jsonb_array_elements_text(${JSON.stringify(filter.selectedIds)}::jsonb))`,
           ),
       ),
     )
@@ -186,13 +193,7 @@ export function createPostgresUserClients(
     { personalId, authorizationId }: Pick<Authority, 'personalId'> & { authorizationId: string },
     find: (id: string) => Promise<SavedAuthorization | undefined>,
   ) {
-    if (personalId !== authority.personalId) {
-      throw new OperationError(
-        'UNAUTHORIZED',
-        'Your GitHub session changed. Sign in again to manage your Clients.',
-      )
-    }
-
+    assertClientManagementWorkspace(authority, personalId)
     const saved = await find(authorizationId)
 
     if (saved?.userId !== authority.userId) {
@@ -349,7 +350,7 @@ export function createPostgresUserClients(
 
         const selectedIds = Object.keys(choices)
         const tools = selectedIds.length
-          ? await availableConsentTools(db, consent.userId, personal.id, selectedIds)
+          ? await availableConsentTools(db, consent.userId, personal.id, { selectedIds })
           : []
         const connectionGrants = selectedClientConnectionGrants(tools, choices)
         const createdAt = Date.now()
@@ -466,6 +467,49 @@ export function createPostgresUserClients(
 
         return records.get('Client', saved.clientId)
       })
+    },
+    grantEditor(authority: Authority, input: unknown) {
+      return storage.transaction(async (db) => {
+        await authority.assert()
+        const target = clientGrantEditorSchema.parse(input)
+        const { userId, personalId } = authority
+        assertClientManagementWorkspace(authority, target.personalId)
+
+        if ('authorizationId' in target) {
+          const client = await requireAuthorization(authority, target, binding)
+          editableClientGrants(client.connectionGrants)
+          const tools = await availableConsentTools(db, userId, personalId)
+
+          return clientGrantEditor([client], tools)
+        }
+
+        const tools = await availableConsentTools(db, userId, personalId, target)
+        const saved = tools.length ? await references(userId) : []
+        const clients = saved.filter((client) => client.dismissedAt === null && active(client))
+
+        return clientGrantEditor(clients, tools)
+      })
+    },
+    saveGrant(authority: Authority, input: unknown) {
+      return coordinator.run(() =>
+        storage.transaction(async (db) => {
+          await authority.assert()
+          const change = parseClientGrantChange(input)
+          const client = await requireAuthorization(authority, change, binding)
+          const current = editableClientGrants(client.connectionGrants)
+          work.assertWritable()
+          const tools = await availableConsentTools(db, authority.userId, authority.personalId, {
+            connectionId: change.connectionId,
+            selectedIds: Object.keys(change.changes),
+          })
+          const connectionGrants = updateClientConnectionGrant(current, change, tools)
+
+          await db
+            .update(userClientAuthorization)
+            .set({ connectionGrants })
+            .where(eq(userClientAuthorization.id, client.id))
+        }),
+      )
     },
     renameAuthorization(authority: Authority, input: unknown) {
       return coordinator.run(() =>

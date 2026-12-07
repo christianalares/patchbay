@@ -70,6 +70,7 @@ export type QueryInput = {
   consumer: {
     registrations: Parameters<typeof consumer.registrations>
     personalAuthorizations: Parameters<typeof consumer.personalAuthorizations>
+    clientGrantEditor: Parameters<typeof consumer.clientGrantEditor>
   }
   accessGroups: {
     list: Parameters<typeof accessGroups.list>
@@ -137,6 +138,9 @@ export type QueryOutput = {
     registrations: ReturnType<typeof consumer.registrations>['queryKey'][typeof dataTagSymbol]
     personalAuthorizations: ReturnType<
       typeof consumer.personalAuthorizations
+    >['queryKey'][typeof dataTagSymbol]
+    clientGrantEditor: ReturnType<
+      typeof consumer.clientGrantEditor
     >['queryKey'][typeof dataTagSymbol]
   }
   accessGroups: {

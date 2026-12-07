@@ -7,6 +7,7 @@ import { isOperationError, OperationError, tryCatch } from '@patchbay/utils'
 import type { Next } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { createBackupAdapter } from './backup-adapter.js'
+import { createClientGrantAdapter } from './client-grant-adapter.js'
 import { createCollaborativeAdapter } from './collaborative-adapter.js'
 import {
   readCollaborativeConfiguration,
@@ -16,9 +17,9 @@ import {
 import { createConsumerAdapter } from './consumer-adapter.js'
 import { createConsumerResource, isConsumerIssuerMetadata } from './consumer-resource.js'
 import {
-  collaborativeDashboardPages,
   createDashboardApp,
   type DashboardContext,
+  isCollaborativeDashboardPage,
   limitDashboardBody,
   loadDashboard,
   protectCollaborativeDashboard,
@@ -170,6 +171,12 @@ async function start() {
     if (collaborative) {
       protectCollaborativeDashboard(app, config.origin, config.readinessHost)
       app.use(consumerResource)
+      if (collaborativeAuth && installation.userClients) {
+        app.route(
+          '/',
+          createClientGrantAdapter(installation.userClients, collaborativeAuth, config.origin),
+        )
+      }
       app.use(limitDashboardBody)
       if (collaborativeAuth) {
         app.route('/', createCollaborativeAdapter(collaborativeAuth, config.origin))
@@ -193,7 +200,7 @@ async function start() {
         if (
           path.startsWith('/_serverFn/') ||
           (c.req.method === 'GET' &&
-            (collaborativeDashboardPages.includes(path) ||
+            (isCollaborativeDashboardPage(path) ||
               ['/recovery', '/recovery/confirm'].includes(path) ||
               /^\/workspaces\/[^/]+(?:\/invite|\/bots(?:\/[^/]+)?|\/connections(?:\/.*)?)?$/.test(
                 path,

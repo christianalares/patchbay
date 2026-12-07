@@ -1034,7 +1034,9 @@ test('Shared Owners and Admins manage Bots while members and human clients retai
 
     const accessUrl = `${installation.url}${shared}/connections/${sharedConnection}/access`
     await member.goto(accessUrl)
-    await expect(member.getByRole('alert')).toContainText('Workspace Owners and Admins')
+    await expect(member.getByRole('heading', { name: 'My Clients', exact: true })).toBeVisible()
+    await expect(member.getByRole('region', { name: 'Member access', exact: true })).toHaveCount(0)
+    await expect(member.getByRole('region', { name: 'Bot access', exact: true })).toHaveCount(0)
     await admin.goto(accessUrl)
     const captured = admin.waitForRequest((request) => {
       return (

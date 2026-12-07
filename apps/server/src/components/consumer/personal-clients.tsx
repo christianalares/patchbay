@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { Link } from '@tanstack/react-router'
 import { workspaceAccessDenied } from '../../lib/connection-workspace'
 import { alerts, modals } from '../../overlays'
 import { type QueryOutput, queryOptions } from '../../queries'
@@ -86,6 +87,19 @@ function AuthorizationActions({ item, personalId }: { item: Authorization; perso
               <Icon name="pencil" />
               Edit
             </DropdownMenuItem>
+            {item.workspaceAccess?.editable === false && (
+              <DropdownMenuItem
+                render={
+                  <Link
+                    to="/clients/$authorizationId/access"
+                    params={{ authorizationId: item.id }}
+                  />
+                }
+              >
+                <Icon name="key" />
+                Edit tool access
+              </DropdownMenuItem>
+            )}
             <DropdownMenuSeparator />
             <DropdownMenuItem
               variant="destructive"

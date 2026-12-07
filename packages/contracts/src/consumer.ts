@@ -19,9 +19,13 @@ const personalInteraction = interactionDetails.extend({
   signInError: z.boolean(),
 })
 // Cover two full Remote MCP inventories while bounding the stored grant snapshot.
+export const clientGrantToolLimit = 4096
 export const clientConsentToolChoicesSchema = z
   .record(z.uuid(), z.int().positive())
-  .refine((choices) => Object.keys(choices).length <= 4096, 'Select up to 4,096 tools.')
+  .refine(
+    (choices) => Object.keys(choices).length <= clientGrantToolLimit,
+    'Select up to 4,096 tools.',
+  )
 export const clientConsentSubmissionSchema = z.strictObject({
   toolChoices: clientConsentToolChoicesSchema,
 })
@@ -167,6 +171,22 @@ export const personalClientRevokeSchema = z.strictObject({
 export const personalClientTargetSchema = personalClientRevokeSchema.extend({
   personalId: z.uuid(),
 })
+export const clientGrantEditorSchema = z.union([
+  personalClientTargetSchema,
+  z.strictObject({ personalId: z.uuid(), connectionId: z.uuid() }),
+])
+export const clientGrantSaveSchema = personalClientTargetSchema.extend({
+  connectionId: z.uuid(),
+  revision: z.string().regex(/^[a-f0-9]{64}$/),
+  changes: z
+    .record(z.uuid(), z.strictObject({ revision: z.int().positive(), selected: z.boolean() }))
+    .refine((changes) => Object.keys(changes).length > 0, 'Change at least one tool to save.')
+    .refine(
+      (changes) => Object.keys(changes).length <= 2 * clientGrantToolLimit,
+      'Change up to 8,192 selections at a time.',
+    ),
+})
+export const clientGrantSavePath = '/api/clients/grants'
 export const personalClientRenameSchema = personalClientTargetSchema.extend({
   label: z.string().trim().min(1, 'Enter a client name.').max(120),
 })

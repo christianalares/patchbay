@@ -1,6 +1,10 @@
 import { join } from 'node:path'
 import type { Client } from '@modelcontextprotocol/client'
-import { builtInPatchbayConnection, consumerInteractionSchema } from '@patchbay/contracts'
+import {
+  builtInPatchbayConnection,
+  clientGrantSavePath,
+  consumerInteractionSchema,
+} from '@patchbay/contracts'
 import Database from 'better-sqlite3'
 import { z } from 'zod'
 import { openClientAction, openClientEditor } from './client-controls.js'
@@ -322,6 +326,32 @@ for (const backend of ['SQLite', 'PostgreSQL']) {
                 items: [{ connectionId, toolName: 'read-note-1999' }],
               })
             }
+
+            const removed = await findTool(mcp, first.connectionId, 'read-note-0')
+            await page.goto(`${url}${workspace}/connections/${first.connectionId}/access`)
+            const grant = page.getByRole('table', { name: 'Client Connection Grants' })
+            await grant.getByRole('button', { name: 'Edit grant' }).click()
+            const draft = page.getByRole('group', { name: 'Notes archive', exact: true })
+            const checked = draft.getByRole('checkbox', { checked: true })
+            await expect(checked).toHaveCount(2000)
+            await checked.evaluateAll((elements) => {
+              for (const element of elements.slice(0, 300)) {
+                if (element instanceof HTMLElement) {
+                  element.click()
+                }
+              }
+            })
+            await expect(checked).toHaveCount(1700)
+            const [saved] = await Promise.all([
+              page.waitForResponse(`${url}${clientGrantSavePath}`, { timeout: 5000 }),
+              page.getByRole('button', { name: 'Save grant' }).click(),
+            ])
+            expect(Buffer.byteLength(saved.request().postData() ?? '')).toBeGreaterThan(16_384)
+            expect(saved.status(), await saved.text()).toBe(204)
+            await expect(grant.getByText('1700 of 2000 tools')).toBeVisible()
+            app.upstream.calls.length = 0
+            await assertToolDenied(mcp, removed)
+            expect(app.upstream.calls).toEqual([])
           } finally {
             await mcp.close()
           }

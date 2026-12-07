@@ -6,6 +6,7 @@ import {
   readSlackClientId,
   storageCapabilityUnavailable,
 } from '@patchbay/services'
+import { createClientGrantAdapter } from './client-grant-adapter.js'
 import { createCollaborativeAdapter } from './collaborative-adapter.js'
 import {
   githubConfigurationRequired,
@@ -15,8 +16,8 @@ import {
 import { createConsumerAdapter } from './consumer-adapter.js'
 import { createConsumerResource, isConsumerIssuerMetadata } from './consumer-resource.js'
 import {
-  collaborativeDashboardPages,
   createDashboardApp,
+  isCollaborativeDashboardPage,
   limitDashboardBody,
   loadDashboard,
   protectCollaborativeDashboard,
@@ -145,6 +146,9 @@ export async function startPostgres(
       }
       await next()
     })
+    if (identity) {
+      app.route('/', createClientGrantAdapter(installation.userClients, identity, config.origin))
+    }
     app.use(limitDashboardBody)
     if (identity) {
       app.route('/', createCollaborativeAdapter(identity, config.origin))
@@ -158,7 +162,7 @@ export async function startPostgres(
       if (
         path.startsWith('/_serverFn/') ||
         (c.req.method === 'GET' &&
-          (collaborativeDashboardPages.includes(path) ||
+          (isCollaborativeDashboardPage(path) ||
             (identity?.signupsEnabled !== undefined &&
               ['/recovery', '/recovery/confirm'].includes(path)) ||
             /^\/invitations\/[^/]+$/.test(path) ||

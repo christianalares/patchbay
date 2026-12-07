@@ -1,5 +1,6 @@
 import {
   clientConsentToolChoicesSchema,
+  clientGrantEditorSchema,
   clientWorkspaceAccessSchema,
   personalClientRenameSchema,
   personalClientRevokeSchema,
@@ -13,9 +14,14 @@ import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
 import type { BackupFence } from './backup-fence.js'
 import {
   type ClientConnectionGrants,
+  clientAuthorizationUnavailable,
+  clientGrantEditor,
   consentConnections,
+  editableClientGrants,
   eligibleConsentTool,
+  parseClientGrantChange,
   selectedClientConnectionGrants,
+  updateClientConnectionGrant,
 } from './client-connection-grants.js'
 import type { createCollaborativeAuthDatabase } from './collaborative-auth-database.js'
 import {
@@ -103,11 +109,16 @@ export function userClientSelectsWorkspace(
   return selection?.enabled ?? includedByDefault(authorization, workspaceId)
 }
 
-export function clientAuthorizationUnavailable() {
-  return new OperationError(
-    'CLIENT_AUTHORIZATION_UNAVAILABLE',
-    'This Client Authorization is unavailable.',
-  )
+export function assertClientManagementWorkspace(
+  authority: UserClientAuthority,
+  personalId: string,
+) {
+  if (personalId !== authority.personalId) {
+    throw new OperationError(
+      'UNAUTHORIZED',
+      'Your GitHub session changed. Sign in again to manage your Clients.',
+    )
+  }
 }
 
 export function personalAuthorizationSummary(
@@ -206,7 +217,11 @@ export function createUserClientAuthorizations(
     return workspace ? { ...saved, workspaceId: workspace.id } : undefined
   }
 
-  function availableConsentTools(userId: string, personalId: string, selectedIds?: string[]) {
+  function availableConsentTools(
+    userId: string,
+    personalId: string,
+    filter: { selectedIds?: string[]; connectionId?: string } = {},
+  ) {
     const memberGrants = currentMemberGrants(db, userId).as('current_member_grant')
     const selectionPath = sql`'$.' || ${connectionTool.id}`
 
@@ -252,10 +267,11 @@ export function createUserClientAuthorizations(
           eq(connectionTool.available, true),
           isNotNull(connectionTool.definition),
           isNotNull(connectionTool.fingerprint),
-          selectedIds &&
+          filter.connectionId ? eq(connection.id, filter.connectionId) : undefined,
+          filter.selectedIds &&
             inArray(
               connectionTool.id,
-              sql`(SELECT value FROM json_each(${JSON.stringify(selectedIds)}))`,
+              sql`(SELECT value FROM json_each(${JSON.stringify(filter.selectedIds)}))`,
             ),
         ),
       )
@@ -284,13 +300,7 @@ export function createUserClientAuthorizations(
     },
     find: (id: string) => SavedAuthorization | undefined,
   ) {
-    if (personalId !== authority.personalId) {
-      throw new OperationError(
-        'UNAUTHORIZED',
-        'Your GitHub session changed. Sign in again to manage your Clients.',
-      )
-    }
-
+    assertClientManagementWorkspace(authority, personalId)
     const saved = find(authorizationId)
 
     if (saved?.userId !== authority.userId) {
@@ -305,6 +315,21 @@ export function createUserClientAuthorizations(
       .select()
       .from(userClientAuthorization)
       .where(eq(userClientAuthorization.epoch, epoch))
+      .all()
+  }
+
+  function personalAuthorizations(userId: string) {
+    return db
+      .select()
+      .from(userClientAuthorization)
+      .where(
+        and(
+          eq(userClientAuthorization.userId, userId),
+          eq(userClientAuthorization.epoch, epoch),
+          isNull(userClientAuthorization.dismissedAt),
+        ),
+      )
+      .orderBy(userClientAuthorization.createdAt)
       .all()
   }
 
@@ -433,7 +458,7 @@ export function createUserClientAuthorizations(
 
         const selectedIds = Object.keys(choices)
         const tools = selectedIds.length
-          ? availableConsentTools(consent.userId, personal.id, selectedIds)
+          ? availableConsentTools(consent.userId, personal.id, { selectedIds })
           : []
         const connectionGrants = selectedClientConnectionGrants(tools, choices)
         const createdAt = Date.now()
@@ -475,18 +500,7 @@ export function createUserClientAuthorizations(
           return { id, name, kind: 'shared' as const }
         }),
       ]
-      const authorizations = db
-        .select()
-        .from(userClientAuthorization)
-        .where(
-          and(
-            eq(userClientAuthorization.userId, userId),
-            eq(userClientAuthorization.epoch, epoch),
-            isNull(userClientAuthorization.dismissedAt),
-          ),
-        )
-        .orderBy(userClientAuthorization.createdAt)
-        .all()
+      const authorizations = personalAuthorizations(userId)
       const grantedIds = clientGrantedConnectionIds(authorizations)
       const memberGrants = currentMemberGrants(db, userId).as('current_member_grant')
       const scopes = grantedIds.length
@@ -539,6 +553,49 @@ export function createUserClientAuthorizations(
       const saved = requireAuthorization(authority, target, lookup)
 
       return records.get('Client', saved.clientId)
+    },
+    grantEditor(authority: UserClientAuthority, input: unknown) {
+      authority.assert()
+      const target = clientGrantEditorSchema.parse(input)
+      const { userId, personalId } = authority
+      assertClientManagementWorkspace(authority, target.personalId)
+
+      if ('authorizationId' in target) {
+        const client = requireAuthorization(authority, target, binding)
+        editableClientGrants(client.connectionGrants)
+
+        return clientGrantEditor([client], availableConsentTools(userId, personalId))
+      }
+
+      const tools = availableConsentTools(userId, personalId, target)
+      const clients = tools.length
+        ? personalAuthorizations(userId).filter(
+            ({ resource: savedResource, revokedAt, expiresAt }) => {
+              return savedResource === resource && revokedAt === null && expiresAt > Date.now()
+            },
+          )
+        : []
+
+      return clientGrantEditor(clients, tools)
+    },
+    saveGrant(authority: UserClientAuthority, input: unknown) {
+      return consumer.coordinator.run(() => {
+        authority.assert()
+        const change = parseClientGrantChange(input)
+        const client = requireAuthorization(authority, change, binding)
+        const current = editableClientGrants(client.connectionGrants)
+        assertWritable()
+        const tools = availableConsentTools(authority.userId, authority.personalId, {
+          connectionId: change.connectionId,
+          selectedIds: Object.keys(change.changes),
+        })
+        const connectionGrants = updateClientConnectionGrant(current, change, tools)
+
+        db.update(userClientAuthorization)
+          .set({ connectionGrants })
+          .where(eq(userClientAuthorization.id, client.id))
+          .run()
+      })
     },
     renameAuthorization(authority: UserClientAuthority, input: unknown) {
       return consumer.coordinator.run(() => {

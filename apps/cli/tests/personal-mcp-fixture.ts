@@ -308,7 +308,7 @@ export async function findOnlyTool(client: Client, connection: { connectionId: s
 export async function findTool(client: Client, connectionId: string, toolName: string) {
   const result = await client.callTool({
     name: 'patchbay.search',
-    arguments: { connectionId },
+    arguments: { connectionId, query: toolName },
   })
   const item = (
     result.structuredContent as {
