@@ -23,7 +23,10 @@ import {
 import { visitPersonalWorkspace, visitWorkspaceAppSetup } from './workspace-navigation.js'
 
 const test = installationTest.extend<{
-  postgresInstallation: Awaited<ReturnType<typeof createInstallation>>
+  postgresInstallation: {
+    installation: Awaited<ReturnType<typeof createInstallation>>
+    database: Awaited<ReturnType<typeof createPostgresDatabase>>
+  }
 }>({
   // biome-ignore lint/correctness/noEmptyPattern: this fixture has no dependencies
   postgresInstallation: async ({}, use) => {
@@ -34,7 +37,7 @@ const test = installationTest.extend<{
         AUTH_SECRET: randomBytes(32).toString('hex'),
       })
       try {
-        await use(installation)
+        await use({ installation, database })
       } finally {
         await installation.dispose()
       }
@@ -68,7 +71,7 @@ async function removeMember(page: Page, name: string) {
 test('PostgreSQL Workspace member removal enforces the current roles', async ({
   browser,
   page,
-  postgresInstallation: installation,
+  postgresInstallation: { installation },
 }) => {
   test.setTimeout(90_000)
   const app = await botInstallation(installation)
@@ -184,7 +187,7 @@ async function beginProviderAuthorization(
 test('PostgreSQL removal pauses member OAuth and preserves eligible access for Clients and a Shared Bot', async ({
   browser,
   page,
-  postgresInstallation: installation,
+  postgresInstallation: { installation, database },
 }) => {
   test.setTimeout(90_000)
   const provider = await upstreamOAuthFixture(true, 'https://mcp.notion.com')
@@ -257,9 +260,9 @@ test('PostgreSQL removal pauses member OAuth and preserves eligible access for C
         await setBotGrant(departing, 'Studio Bot', 'All tools')
       }
 
-      const formerClient = await connectHumanClient(departing, app.resource)
+      const formerClient = await connectHumanClient(departing, app.resource, { retained: database })
       clients.push(formerClient)
-      const ownerClient = await connectHumanClient(page, app.resource)
+      const ownerClient = await connectHumanClient(page, app.resource, { retained: database })
       clients.push(ownerClient)
       const formerDelegated = await findTool(formerClient, oauthId, 'search')
       const ownerDelegated = await findTool(ownerClient, oauthId, 'search')
@@ -417,7 +420,7 @@ test('PostgreSQL removal pauses member OAuth and preserves eligible access for C
 test('PostgreSQL static repair verifies the replacement before resuming the Connection', async ({
   browser,
   page,
-  postgresInstallation: installation,
+  postgresInstallation: { installation, database },
 }) => {
   test.setTimeout(75_000)
   const app = await botInstallation(installation)
@@ -432,7 +435,7 @@ test('PostgreSQL static repair verifies the replacement before resuming the Conn
     const path = `${workspace}/connections/${id}`
     const api = `${installation.url}/api${path}`
     await grantAllTools(page, installation.url + path, operator.login)
-    const client = await connectHumanClient(page, app.resource)
+    const client = await connectHumanClient(page, app.resource, { retained: database })
     try {
       const target = await findTool(client, id, 'search')
       await invoke(client, target)
