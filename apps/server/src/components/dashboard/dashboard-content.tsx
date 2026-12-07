@@ -1,8 +1,20 @@
-import { Link } from '@tanstack/react-router'
+import { useHydrated, useMatches } from '@tanstack/react-router'
 import { cn } from 'cn'
 import type { ReactNode } from 'react'
 import { ThemeSwitcher } from '../theme-switcher'
-import { SidebarTrigger } from '../ui/sidebar'
+import { Separator } from '../ui/separator'
+import { SidebarTrigger, useSidebar } from '../ui/sidebar'
+import { DashboardBreadcrumbs } from './dashboard-breadcrumbs'
+
+const sectionTitles = new Map([
+  ['workspaces', 'Workspaces'],
+  ['connections', 'Connections'],
+  ['access-groups', 'Access Groups'],
+  ['clients', 'Clients'],
+  ['activity', 'Activity'],
+  ['profile', 'Profile'],
+  ['settings', 'Settings'],
+])
 
 export function DashboardContent({
   id,
@@ -13,14 +25,39 @@ export function DashboardContent({
   children: ReactNode
   fullWidth?: boolean
 }) {
+  const Breadcrumbs = useMatches({
+    select: (matches) => {
+      // The URL can already point at the destination while the previous page is still visible.
+      const section = matches.at(-1)?.pathname.split('/')[1] ?? ''
+      return (
+        matches.findLast((match) => match.staticData.headerBreadcrumbs)?.staticData
+          .headerBreadcrumbs ??
+        sectionTitles.get(section) ??
+        'Patchbay'
+      )
+    },
+  })
+  const { open, openMobile, isMobile } = useSidebar()
+  const hydrated = useHydrated()
+
   return (
     <div className="min-w-0 flex-1 bg-background">
-      <header className="flex h-14 items-center gap-3 border-b px-4 md:hidden">
-        <SidebarTrigger />
-        <Link to="/connections" className="font-semibold">
-          Patchbay
-        </Link>
-        <div className="ml-auto">
+      <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b bg-background px-4">
+        <SidebarTrigger
+          className="-ml-1 shrink-0"
+          disabled={!hydrated}
+          aria-expanded={isMobile ? openMobile : open}
+        />
+        <Separator
+          orientation="vertical"
+          className="shrink-0 data-vertical:h-4 data-vertical:self-auto"
+        />
+        {typeof Breadcrumbs === 'string' ? (
+          <DashboardBreadcrumbs current={Breadcrumbs} />
+        ) : (
+          <Breadcrumbs />
+        )}
+        <div className="ml-auto shrink-0 md:hidden">
           <ThemeSwitcher />
         </div>
       </header>

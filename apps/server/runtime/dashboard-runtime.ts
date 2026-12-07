@@ -34,7 +34,7 @@ export async function loadDashboard(
   }
 }
 
-export const collaborativeDashboardPages = [
+const collaborativeDashboardPages = [
   '/',
   '/login',
   '/setup',
@@ -49,6 +49,13 @@ export const collaborativeDashboardPages = [
   '/workspaces',
   '/clients',
 ]
+
+export function isCollaborativeDashboardPage(path: string) {
+  return (
+    collaborativeDashboardPages.includes(path) ||
+    /^\/clients\/[A-Za-z0-9_-]{1,256}\/access$/.test(path)
+  )
+}
 
 export function createDashboardApp() {
   const app = new Hono<{ Bindings: HttpBindings }>()

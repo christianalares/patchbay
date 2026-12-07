@@ -39,39 +39,39 @@ export function EditPersonalAuthorization({
       </DialogHeader>
       <div className="-mx-6 space-y-5 overflow-y-auto px-6 py-1">
         {client.isPending && <p role="status">Loading client…</p>}
-        {item?.workspaceAccess && (
-          <>
-            <ClientNameForm
-              id={formId}
-              name={item.label}
-              disabled={rename.isPending}
-              error={rename.error?.message}
-              onSubmit={({ label }) => {
-                if (!busy) {
-                  rename.mutate(
-                    { personalId, authorizationId, label },
-                    { onSuccess: () => modals.popModal('editPersonalAuthorization') },
-                  )
-                }
-              }}
-            />
-            <ClientWorkspaceAccess
-              access={item.workspaceAccess}
-              disabled={busy}
-              onAutomaticChange={(enabled) => {
-                workspaceAccess.mutate({ kind: 'automatic', personalId, authorizationId, enabled })
-              }}
-              onWorkspaceChange={(workspaceId, enabled) => {
-                workspaceAccess.mutate({
-                  kind: 'workspace',
-                  personalId,
-                  authorizationId,
-                  workspaceId,
-                  enabled,
-                })
-              }}
-            />
-          </>
+        {item?.status === 'active' && (
+          <ClientNameForm
+            id={formId}
+            name={item.label}
+            disabled={rename.isPending}
+            error={rename.error?.message}
+            onSubmit={({ label }) => {
+              if (!busy) {
+                rename.mutate(
+                  { personalId, authorizationId, label },
+                  { onSuccess: () => modals.popModal('editPersonalAuthorization') },
+                )
+              }
+            }}
+          />
+        )}
+        {item?.workspaceAccess?.editable && (
+          <ClientWorkspaceAccess
+            access={item.workspaceAccess}
+            disabled={busy}
+            onAutomaticChange={(enabled) => {
+              workspaceAccess.mutate({ kind: 'automatic', personalId, authorizationId, enabled })
+            }}
+            onWorkspaceChange={(workspaceId, enabled) => {
+              workspaceAccess.mutate({
+                kind: 'workspace',
+                personalId,
+                authorizationId,
+                workspaceId,
+                enabled,
+              })
+            }}
+          />
         )}
         {workspaceAccess.isPending && (
           <p role="status" className="text-xs text-muted-foreground">
@@ -100,13 +100,13 @@ export function EditPersonalAuthorization({
             })}
           />
         )}
-        {!client.error && !client.isPending && !item?.workspaceAccess && (
+        {!client.error && !client.isPending && item?.status !== 'active' && (
           <p>This Client Authorization is unavailable.</p>
         )}
       </div>
       <DialogFooter>
         <DialogClose render={<Button variant="outline" disabled={busy} />}>Close</DialogClose>
-        {item?.workspaceAccess && (
+        {item?.status === 'active' && (
           <Button type="submit" form={formId} disabled={busy}>
             {rename.isPending ? 'Saving name…' : 'Save name'}
           </Button>

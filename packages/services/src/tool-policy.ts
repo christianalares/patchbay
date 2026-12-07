@@ -9,6 +9,14 @@ type ToolSelection = Pick<
   'selectedFingerprint' | 'selectedRevision'
 >
 type ToolRules = ToolSelection & { blocked?: boolean }
+type ObservedPolicyTool = Pick<
+  typeof connectionTool.$inferSelect,
+  | 'fingerprint'
+  | 'observationRevision'
+  | 'ownerClassification'
+  | 'classificationFingerprint'
+  | 'classificationObservationRevision'
+>
 
 export function savedToolPolicy(db: BetterSQLite3Database, groupId: string, toolId: string) {
   return db
@@ -52,11 +60,13 @@ export function hasCurrentSelection(
   tool: typeof connectionTool.$inferSelect,
   policy?: ToolSelection,
 ) {
-  return !!(
-    tool.available &&
-    tool.definition &&
+  return !!(tool.available && tool.definition && matchesObservation(tool, policy))
+}
+
+function matchesObservation(tool: ObservedPolicyTool, policy?: ToolSelection) {
+  return (
     policy?.selectedFingerprint === tool.fingerprint &&
-    policy?.selectedRevision === tool.observationRevision
+    policy.selectedRevision === tool.observationRevision
   )
 }
 
@@ -69,6 +79,14 @@ export function effectiveToolPolicy(
     return { allowed: false, reason: 'unavailable' }
   }
 
+  return effectiveObservedToolPolicy(mode, tool, policy)
+}
+
+export function effectiveObservedToolPolicy(
+  mode: typeof accessModeSchema._output,
+  tool: ObservedPolicyTool,
+  policy?: ToolRules,
+) {
   if (policy?.blocked) {
     return { allowed: false, reason: 'blocked' }
   }
@@ -77,11 +95,14 @@ export function effectiveToolPolicy(
     return { allowed: true, reason: 'all-tools' }
   }
 
-  if (mode === 'selected' && hasCurrentSelection(tool, policy)) {
+  if (mode === 'selected' && matchesObservation(tool, policy)) {
     return { allowed: true, reason: 'selected' }
   }
 
-  if (mode === 'read-only' && effectiveClassification(tool).value === 'read-only') {
+  if (
+    mode === 'read-only' &&
+    effectiveClassification({ ...tool, available: true }).value === 'read-only'
+  ) {
     return { allowed: true, reason: 'owner-read-only' }
   }
 

@@ -1,9 +1,8 @@
 import { restoreReportSchema } from '@patchbay/contracts'
 import { eq, type SQLWrapper, sql } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
+import { bot, botConnectionGrant } from './legacy-postgres-bots.js'
 import {
-  bot,
-  botConnectionGrant,
   collaborativeMember,
   collaborativeOrganization,
   collaborativeUser,
@@ -41,6 +40,15 @@ export async function postgresConnectionRepair(db: NodePgDatabase, id: string) {
   return row ? connectionRepairSchema.parse(row.value) : null
 }
 
+export function postgresUnrepairedConnectionIds() {
+  return sql`
+    SELECT repair.value->>'id'
+    FROM ${restoreState}, jsonb_array_elements(${restoreState.value}->'connections') AS repair
+    WHERE repair.value->>'id' IS NOT NULL
+      AND repair.value->>'state' IS DISTINCT FROM 'repaired'
+  `
+}
+
 export async function setPostgresConnectionRepair(
   db: NodePgDatabase,
   id: string,
@@ -60,7 +68,7 @@ export async function setPostgresConnectionRepair(
 
 export async function archivedPostgresWorkspacePolicies(
   db: NodePgDatabase,
-  hasBots: boolean,
+  hasLegacyBots = false,
   id?: string,
 ) {
   const selected = id === undefined ? undefined : eq(workspace.id, id)
@@ -120,14 +128,14 @@ export async function archivedPostgresWorkspacePolicies(
     .innerJoin(connection, eq(connection.id, memberConnectionGrant.connectionId))
     .where(target)
     .orderBy(memberConnectionGrant.connectionId, memberConnectionGrant.memberId)
-  const bots = hasBots
+  const bots = hasLegacyBots
     ? await db
         .select()
         .from(bot)
         .where(id === undefined ? undefined : eq(bot.workspaceId, id))
         .orderBy(bot.id)
     : []
-  const botGrants = hasBots
+  const botGrants = hasLegacyBots
     ? await db
         .select({
           workspaceId: connection.workspaceId,

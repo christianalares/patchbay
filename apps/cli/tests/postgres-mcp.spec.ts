@@ -20,6 +20,7 @@ import {
   workspaceConnectionSettings,
 } from './personal-mcp-fixture.js'
 import { createPostgresDatabase, postgresBin } from './postgres-installation.js'
+import { retainClientAuthorization } from './retained-client-fixture.js'
 import { slackUserOAuthFixture } from './slack-web-api.js'
 import { createTlsProxy } from './tls-proxy.js'
 import { startWorkspaceOAuth, upstreamOAuthFixture } from './upstream-oauth.js'
@@ -214,11 +215,11 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
     await page.getByRole('button', { name: 'Confirm Installation Operator' }).click()
     await visitPersonalWorkspace(page)
     const personalWorkspacePath = new URL(page.url()).pathname
-    await expect(page.getByRole('link', { name: 'Bots', exact: true })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Bots', exact: true })).toHaveCount(0)
 
     await page.goto(`${dashboard.origin}/workspaces`)
     const studio = await createGrantStudio(page, 'PostgreSQL Studio')
-    await expect(page.getByRole('link', { name: 'Bots', exact: true })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Bots', exact: true })).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'Invite member', exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Save Workspace name' })).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'Save Shortcut Prefix' })).toHaveCount(0)
@@ -383,6 +384,14 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
     await expect(page.getByRole('cell', { name: google.controls.scope, exact: true })).toBeVisible()
     await page.getByRole('button', { name: 'Confirm Connection' }).click()
     await expect(page.getByText('Connected with OAuth')).toBeVisible()
+    // Reproduce the OpenAPI snapshot saved by a release before Gmail attachment support.
+    await database.execute(`
+      UPDATE connection
+      SET openapi_document = (openapi_document::jsonb #- ARRAY[
+        'paths', '/users/{userId}/messages/{messageId}/attachments/{id}'
+      ])::text
+      WHERE name = 'Gmail OAuth fixture'
+    `)
     const googleTokenRequest = google.traffic.find(({ path }) => path === '/token')
     const googleCallback = `${dashboard.origin}/api/upstream/oauth/callback/google`
     expect(googleTokenRequest?.body.get('redirect_uri')).toBe(googleCallback)
@@ -439,7 +448,9 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
     await expect(page.getByText('Connected with OAuth')).toBeVisible()
     const personalGmailUrl = `${dashboard.origin}/api${personalGmailPath}`
     const personalGmailDetails = await context.request.get(personalGmailUrl)
-    const personalGmail = connectionRemoveSchema.strip().parse(await personalGmailDetails.json())
+    const personalGmailBody = await personalGmailDetails.json()
+    expect(personalGmailBody).toMatchObject({ gmailAttachmentUpdateAvailable: false })
+    const personalGmail = connectionRemoveSchema.strip().parse(personalGmailBody)
     const removedPersonalGmail = await context.request.delete(personalGmailUrl, {
       headers,
       data: personalGmail,
@@ -504,7 +515,10 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
       expect(removedSlack.status()).toBe(200)
     }
     await page.goto(`${dashboard.origin}${gmailPath}/authentication`)
-    await page.getByRole('link', { name: '← Connections', exact: true }).click()
+    await page
+      .getByRole('navigation', { name: 'breadcrumb', exact: true })
+      .getByRole('link', { name: 'Connections', exact: true })
+      .click()
     const cloudflareRow = page.getByRole('link', { name: /Cloudflare OAuth fixture/ })
     const cloudflareDetail = await context.request.get(
       `${dashboard.origin}/api${cloudflareOAuthPath}`,
@@ -568,6 +582,7 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
       expect(await mismatched.json()).toMatchObject({ error: 'invalid_target' })
       const matching = await client.exchange(code, authorization.verifier, resource)
       expect(matching.status, await matching.clone().text()).toBe(200)
+      await retainClientAuthorization(database, client.id)
       const { access_token: token, refresh_token: refreshToken } = await matching.json()
       expect(typeof refreshToken).toBe('string')
       const bearer = { Authorization: `Bearer ${token}` }
@@ -923,6 +938,47 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
           },
         })
         expect(message.structuredContent).toMatchObject({ id: 'fixture-message', snippet: 'hello' })
+        const attachmentKey = JSON.stringify([
+          'openapi',
+          'GET',
+          '/users/{userId}/messages/{messageId}/attachments/{id}',
+        ])
+        await expect(findTool(mcp, gmailId, attachmentKey)).rejects.toThrow(
+          'Expected permitted tool',
+        )
+
+        const googleExchanges = google.traffic.filter(({ path }) => path === '/token').length
+        await page.goto(`${dashboard.origin}${gmailPath}`)
+        await page.getByRole('button', { name: 'Refresh tools', exact: true }).click()
+        await expect(page.getByText('Tools refreshed. 5 supported tools.')).toBeVisible()
+        await expect(findTool(mcp, gmailId, attachmentKey)).rejects.toThrow(
+          'Expected permitted tool',
+        )
+
+        await page.getByRole('button', { name: 'Enable Gmail attachments', exact: true }).click()
+        await expect(page.getByText('Tools refreshed. 6 supported tools.')).toBeVisible()
+        expect(google.traffic.filter(({ path }) => path === '/token')).toHaveLength(googleExchanges)
+        expect(gmail.requests).toHaveLength(2)
+
+        const refreshedReadMessage = await findTool(
+          mcp,
+          gmailId,
+          JSON.stringify(['openapi', 'GET', '/users/{userId}/messages/{id}']),
+        )
+        expect(refreshedReadMessage).toEqual(readMessage)
+        const getAttachment = await findTool(mcp, gmailId, attachmentKey)
+        gmail.controls.body = '{"size":3,"data":"-_8A"}'
+        const attachment = await mcp.callTool({
+          name: 'patchbay.call',
+          arguments: {
+            ...getAttachment,
+            arguments: {
+              path: { userId: 'me', messageId: 'fixture-message', id: 'fixture-attachment' },
+            },
+          },
+        })
+        expect(attachment.structuredContent).toEqual({ size: 3, data: '-_8A' })
+
         const send = await findTool(
           mcp,
           gmailId,
@@ -967,6 +1023,11 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
             headers: { authorization: 'Bearer access-shared-gmail-secret-canary' },
           },
           {
+            method: 'GET',
+            url: '/gmail/v1/users/me/messages/fixture-message/attachments/fixture-attachment',
+            headers: { authorization: 'Bearer access-shared-gmail-secret-canary' },
+          },
+          {
             method: 'POST',
             url: '/gmail/v1/users/me/messages/send?fields=id%2CthreadId',
             headers: { authorization: 'Bearer access-shared-gmail-secret-canary' },
@@ -978,7 +1039,7 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
             body: '{"removeLabelIds":["INBOX"]}',
           },
         ])
-        const rawEmail = JSON.parse(gmail.requests[2]?.body ?? '').raw
+        const rawEmail = JSON.parse(gmail.requests[3]?.body ?? '').raw
         const email = Buffer.from(rawEmail, 'base64url').toString('utf8')
         expect(email).toContain('From: sender@example.com\r\n')
         expect(email).toContain('To: recipient@example.com\r\n')
@@ -1083,9 +1144,10 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
         })
         expect(upstream.calls).toHaveLength(beforeInventory)
         await assertToolDenied(mcp, target)
+        await assertToolDenied(mcp, getAttachment)
         await assertToolDenied(mcp, send)
         await assertToolDenied(mcp, archive)
-        expect(gmail.requests).toHaveLength(4)
+        expect(gmail.requests).toHaveLength(5)
         await selectedWorkspace.click()
         await expect(selectedWorkspace).toBeChecked()
         await editor.getByRole('textbox', { name: 'Client name' }).fill('Studio Client')
@@ -1269,7 +1331,7 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
     await expect(page).toHaveURL(
       `${dashboard.origin}${personalWorkspacePath}/connections/${personalCloudflareId}/access`,
     )
-    await expect(page.getByRole('heading', { name: 'Bot access' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'My Clients', exact: true })).toBeVisible()
     await server.stop()
   } finally {
     try {

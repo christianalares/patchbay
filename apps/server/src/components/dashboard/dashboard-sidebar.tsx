@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link, useLocation } from '@tanstack/react-router'
 import { queryOptions } from '../../queries'
 import { Icon } from '../icon'
+import { PatchbayLogo } from '../patchbay-logo'
 import { ThemeSwitcher } from '../theme-switcher'
 import { Avatar, AvatarFallback } from '../ui/avatar'
 import { Badge } from '../ui/badge'
@@ -50,8 +51,8 @@ export function DashboardSidebar({
           className="flex items-center gap-2.5 font-semibold tracking-tight"
           onClick={() => setOpenMobile(false)}
         >
-          <span className="flex size-8 items-center justify-center rounded-lg border border-brand/25 bg-brand/10 text-brand">
-            <Icon name="cable" className="size-4" />
+          <span className="flex size-8 items-center justify-center rounded-lg border border-brand/25 bg-brand/10">
+            <PatchbayLogo className="size-4" />
           </span>
           <span className="text-base">Patchbay</span>
         </Link>

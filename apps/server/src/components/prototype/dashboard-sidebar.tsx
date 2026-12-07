@@ -1,4 +1,5 @@
 import { Icon, type IconName } from '../icon'
+import { PatchbayLogo } from '../patchbay-logo'
 import { ThemeSwitcher } from '../theme-switcher'
 import { Badge } from '../ui/badge'
 import type { DashboardSearch } from './dashboard-data'
@@ -29,7 +30,7 @@ export function DashboardSidebar({
     <aside id="draft-navigation" className="prototype-sidebar" data-mobile-open={mobileOpen}>
       <div className="flex items-center gap-2.5 px-2 pb-9 pt-1">
         <span className="prototype-brand">
-          <Icon name="cable" className="size-4" />
+          <PatchbayLogo className="size-4" />
         </span>
         <DraftLink
           search={{ ...search, view: 'activity' }}

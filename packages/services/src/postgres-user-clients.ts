@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import {
+  clientConsentToolChoicesSchema,
+  clientGrantEditorSchema,
   clientWorkspaceAccessSchema,
   personalClientRenameSchema,
   personalClientRevokeSchema,
@@ -8,8 +10,17 @@ import {
   workspaceIdSchema,
 } from '@patchbay/contracts'
 import { OperationError } from '@patchbay/utils'
-import { and, eq, gt, isNotNull, isNull, lt } from 'drizzle-orm'
+import { and, eq, gt, inArray, isNotNull, isNull, lt, notInArray, or, sql } from 'drizzle-orm'
+import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import type { BackupFence } from './backup-fence.js'
+import {
+  clientGrantEditor,
+  consentConnections,
+  eligibleClientGrantTool,
+  parseClientGrantChange,
+  selectedClientConnectionGrants,
+  updateClientConnectionGrant,
+} from './client-connection-grants.js'
 import type { createConsumerCoordinator } from './consumer-coordinator.js'
 import { expiredClientRegistrations } from './consumer-records.js'
 import { consumerSecrets } from './consumer-secrets.js'
@@ -21,22 +32,115 @@ import {
 } from './postgres-auth.js'
 import { postgresConsumerRecords } from './postgres-consumer-records.js'
 import type { PostgresDatabase } from './postgres-database.js'
+import { currentMemberGrants } from './postgres-member-grants.js'
+import { postgresUnrepairedConnectionIds } from './postgres-recovery-state.js'
 import {
+  collaborativeOrganization,
+  connection,
+  connectionTool,
   consumerAttempt,
   userClientAuthorization,
   userClientWorkspaceAccess,
+  workspace,
 } from './postgres-schema.js'
 import {
+  assertClientManagementWorkspace,
   assertRevokedAuthorization,
   clientAuthorizationUnavailable,
+  clientGrantedConnectionIds,
+  editableClientGrants,
   includedByDefault,
   personalAuthorizationSummary,
+  scopedWorkspaceAccess,
   type UserClientAuthority,
 } from './user-client-authorizations.js'
 
 type SavedAuthorization = typeof userClientAuthorization.$inferSelect
 type Binding = SavedAuthorization & { workspaceId: string }
 type Authority = Omit<UserClientAuthority, 'assert'> & { assert(): void | Promise<void> }
+
+export async function legacyPostgresUserClientConnections(
+  db: NodePgDatabase,
+  { userId, workspaceId }: { userId: string; workspaceId: string },
+) {
+  const personal = await db
+    .select({ id: connection.id })
+    .from(connection)
+    .where(eq(connection.workspaceId, workspaceId))
+  const shared = await currentMemberGrants(db, userId)
+
+  return [...personal, ...shared.map(({ grant }) => ({ id: grant.connectionId }))]
+}
+
+export async function postgresUserClientSelectsWorkspace(
+  db: NodePgDatabase,
+  authorization: Pick<Binding, 'id' | 'workspaceId' | 'autoIncludeSharedWorkspaces'>,
+  workspaceId: string,
+) {
+  const [selection] = await db
+    .select({ enabled: userClientWorkspaceAccess.enabled })
+    .from(userClientWorkspaceAccess)
+    .where(
+      and(
+        eq(userClientWorkspaceAccess.authorizationId, authorization.id),
+        eq(userClientWorkspaceAccess.workspaceId, workspaceId),
+      ),
+    )
+
+  return selection?.enabled ?? includedByDefault(authorization, workspaceId)
+}
+
+async function availableClientGrantTools(
+  db: NodePgDatabase,
+  userId: string,
+  personalId: string,
+  filter: { selectedIds?: string[]; connectionId?: string } = {},
+) {
+  const memberGrants = currentMemberGrants(db, userId).as('current_member_grant')
+  const selection = sql`(${memberGrants.grant.selections}->${connectionTool.id})`
+  const rows = await db
+    .select({
+      connectionId: connection.id,
+      connectionName: connection.name,
+      workspaceName: collaborativeOrganization.name,
+      toolId: connectionTool.id,
+      toolName: connectionTool.name,
+      observationRevision: connectionTool.observationRevision,
+      fingerprint: connectionTool.fingerprint,
+      ownerClassification: connectionTool.ownerClassification,
+      classificationFingerprint: connectionTool.classificationFingerprint,
+      classificationObservationRevision: connectionTool.classificationObservationRevision,
+      memberId: memberGrants.grant.memberId,
+      memberMode: memberGrants.grant.mode,
+      selectedFingerprint: sql<string | null>`${selection}->>'selectedFingerprint'`,
+      selectedRevision: sql<number | null>`${selection}->>'selectedRevision'`.mapWith(Number),
+    })
+    .from(connectionTool)
+    .innerJoin(connection, eq(connectionTool.connectionId, connection.id))
+    .innerJoin(workspace, eq(workspace.id, connection.workspaceId))
+    .leftJoin(collaborativeOrganization, eq(collaborativeOrganization.id, workspace.organizationId))
+    .leftJoin(memberGrants, eq(memberGrants.grant.connectionId, connection.id))
+    .where(
+      and(
+        or(eq(workspace.id, personalId), isNotNull(memberGrants.grant.connectionId)),
+        eq(connection.credentialStatus, 'ready'),
+        eq(connection.workspaceCredentialPaused, false),
+        notInArray(connection.id, sql`(${postgresUnrepairedConnectionIds()})`),
+        eq(connectionTool.available, true),
+        isNotNull(connectionTool.definition),
+        isNotNull(connectionTool.fingerprint),
+        filter.connectionId ? eq(connection.id, filter.connectionId) : undefined,
+        filter.selectedIds &&
+          inArray(
+            connectionTool.id,
+            sql`(SELECT jsonb_array_elements_text(${JSON.stringify(filter.selectedIds)}::jsonb))`,
+          ),
+      ),
+    )
+    .orderBy(connection.name, connection.id, connectionTool.name)
+
+  return rows.filter(eligibleClientGrantTool)
+}
 
 export function createPostgresUserClients(
   storage: PostgresDatabase,
@@ -121,13 +225,7 @@ export function createPostgresUserClients(
     { personalId, authorizationId }: Pick<Authority, 'personalId'> & { authorizationId: string },
     find: (id: string) => Promise<SavedAuthorization | undefined>,
   ) {
-    if (personalId !== authority.personalId) {
-      throw new OperationError(
-        'UNAUTHORIZED',
-        'Your GitHub session changed. Sign in again to manage your Clients.',
-      )
-    }
-
+    assertClientManagementWorkspace(authority, personalId)
     const saved = await find(authorizationId)
 
     if (saved?.userId !== authority.userId) {
@@ -157,28 +255,11 @@ export function createPostgresUserClients(
     })
   }
 
-  async function selectedWorkspace(authorization: Binding, workspaceId: string) {
-    const [selection] = await storage.run((db) =>
-      db
-        .select({ enabled: userClientWorkspaceAccess.enabled })
-        .from(userClientWorkspaceAccess)
-        .where(
-          and(
-            eq(userClientWorkspaceAccess.authorizationId, authorization.id),
-            eq(userClientWorkspaceAccess.workspaceId, workspaceId),
-          ),
-        ),
-    )
-
-    return selection?.enabled ?? includedByDefault(authorization, workspaceId)
-  }
-
   return {
     coordinator,
     records,
     binding,
     revoke,
-    selectedWorkspace,
     cookieKey: secrets.cookieKey,
     account(userId: string) {
       return `user:${epoch}:${userId}`
@@ -250,30 +331,51 @@ export function createPostgresUserClients(
           .values({ id: randomUUID(), purpose, peer, attemptedAt: now })
       })
     },
+    consentConnections(userId: string, sessionId: string) {
+      return storage.transaction(async (db) => {
+        await assertActiveSession(storage, userId, sessionId)
+        const personal = await githubPersonalWorkspace(storage, userId)
+        const tools = personal ? await availableClientGrantTools(db, userId, personal.id) : []
+
+        return consentConnections(tools)
+      })
+    },
     createAuthorization({
       sessionId,
+      toolChoices,
       ...consent
     }: Pick<SavedAuthorization, 'id' | 'userId' | 'clientId' | 'resource' | 'label'> & {
       sessionId: string
+      toolChoices: unknown
     }) {
       work.assertWritable()
+      const choices = clientConsentToolChoicesSchema.parse(toolChoices)
 
       return storage.transaction(async (db) => {
         await assertActiveSession(storage, consent.userId, sessionId)
+        const personal = await githubPersonalWorkspace(storage, consent.userId)
+
         if (
           consent.resource !== resource ||
-          !(await githubPersonalWorkspace(storage, consent.userId)) ||
+          !personal ||
           !(await records.get('Client', consent.clientId))
         ) {
           throw new OperationError('INVALID_ENROLLMENT', 'Start client authorization again.')
         }
 
+        const selectedIds = Object.keys(choices)
+        const tools = selectedIds.length
+          ? await availableClientGrantTools(db, consent.userId, personal.id, { selectedIds })
+          : []
+        const connectionGrants = selectedClientConnectionGrants(tools, choices)
         const createdAt = Date.now()
         await db.insert(userClientAuthorization).values({
           ...consent,
           epoch,
           createdAt,
           expiresAt: createdAt + 365 * 86400_000,
+          connectionGrants,
+          autoIncludeSharedWorkspaces: false,
         })
       })
     },
@@ -295,46 +397,78 @@ export function createPostgresUserClients(
           { id: personalId, name: personalWorkspaceName, kind: 'personal' as const },
           ...shared.map(({ id, name }) => ({ id, name, kind: 'shared' as const })),
         ]
-        const authorizations = await references(userId)
-        const items = await Promise.all(
-          authorizations
-            .filter((saved) => saved.dismissedAt === null)
-            .map(async (saved) => {
-              const access = await binding(saved.id)
-              let workspaceAccess = null
-              if (access) {
-                const rows = await storage.run((db) => {
-                  return db
-                    .select({
-                      workspaceId: userClientWorkspaceAccess.workspaceId,
-                      enabled: userClientWorkspaceAccess.enabled,
-                    })
-                    .from(userClientWorkspaceAccess)
-                    .where(eq(userClientWorkspaceAccess.authorizationId, access.id))
-                })
-                const selections = new Map(
-                  rows.map(({ workspaceId, enabled }) => [workspaceId, enabled]),
-                )
-                workspaceAccess = {
-                  autoIncludeSharedWorkspaces: access.autoIncludeSharedWorkspaces,
-                  workspaces: workspaces.map((entry) => {
-                    return {
-                      ...entry,
-                      enabled: selections.get(entry.id) ?? includedByDefault(access, entry.id),
-                    }
-                  }),
-                }
-              }
+        const saved = await references(userId)
+        const authorizations = saved.filter(({ dismissedAt }) => dismissedAt === null)
+        const grantedIds = clientGrantedConnectionIds(authorizations)
+        const scopes = grantedIds.length
+          ? await storage.run((db) => {
+              const memberGrants = currentMemberGrants(db, userId).as('current_member_grant')
 
-              return {
-                ...personalAuthorizationSummary(
-                  saved,
-                  !!access,
-                  access ? await records.get('Client', saved.clientId) : undefined,
-                ),
-                workspaceAccess,
+              return db
+                .select({ id: connection.id, workspaceId: connection.workspaceId })
+                .from(connection)
+                .leftJoin(memberGrants, eq(memberGrants.grant.connectionId, connection.id))
+                .where(
+                  and(
+                    inArray(
+                      connection.id,
+                      sql`(SELECT jsonb_array_elements_text(${JSON.stringify(grantedIds)}::jsonb))`,
+                    ),
+                    or(
+                      eq(connection.workspaceId, personalId),
+                      isNotNull(memberGrants.grant.connectionId),
+                    ),
+                  ),
+                )
+            })
+          : []
+        const workspaceByConnection = new Map(
+          scopes.map(({ id, workspaceId }) => [id, workspaceId]),
+        )
+        const items = await Promise.all(
+          authorizations.map(async (saved) => {
+            const access = await binding(saved.id)
+            let workspaceAccess = null
+            if (access?.connectionGrants === null) {
+              const rows = await storage.run((db) => {
+                return db
+                  .select({
+                    workspaceId: userClientWorkspaceAccess.workspaceId,
+                    enabled: userClientWorkspaceAccess.enabled,
+                  })
+                  .from(userClientWorkspaceAccess)
+                  .where(eq(userClientWorkspaceAccess.authorizationId, access.id))
+              })
+              const selections = new Map(
+                rows.map(({ workspaceId, enabled }) => [workspaceId, enabled]),
+              )
+              workspaceAccess = {
+                editable: true,
+                autoIncludeSharedWorkspaces: access.autoIncludeSharedWorkspaces,
+                workspaces: workspaces.map((entry) => {
+                  return {
+                    ...entry,
+                    enabled: selections.get(entry.id) ?? includedByDefault(access, entry.id),
+                  }
+                }),
               }
-            }),
+            } else if (access) {
+              workspaceAccess = scopedWorkspaceAccess(
+                workspaces,
+                access.connectionGrants,
+                workspaceByConnection,
+              )
+            }
+
+            return {
+              ...personalAuthorizationSummary(
+                saved,
+                !!access,
+                access ? await records.get('Client', saved.clientId) : undefined,
+              ),
+              workspaceAccess,
+            }
+          }),
         )
 
         return { resource, items }
@@ -348,6 +482,53 @@ export function createPostgresUserClients(
 
         return records.get('Client', saved.clientId)
       })
+    },
+    grantEditor(authority: Authority, input: unknown) {
+      return storage.transaction(async (db) => {
+        await authority.assert()
+        const target = clientGrantEditorSchema.parse(input)
+        const { userId, personalId } = authority
+
+        if ('authorizationId' in target) {
+          const client = await requireAuthorization(authority, target, binding)
+          editableClientGrants(client.connectionGrants)
+          const tools = await availableClientGrantTools(db, userId, personalId)
+
+          return clientGrantEditor([client], tools, 'client')
+        }
+
+        assertClientManagementWorkspace(authority, target.personalId)
+        const tools = await availableClientGrantTools(db, userId, personalId, target)
+        const saved = tools.length ? await references(userId) : []
+        const clients = saved.filter((client) => client.dismissedAt === null && active(client))
+
+        return clientGrantEditor(clients, tools, 'connection')
+      })
+    },
+    saveGrant(authority: Authority, input: unknown) {
+      const change = parseClientGrantChange(input)
+
+      return coordinator.run(() =>
+        storage.transaction(async (db) => {
+          await authority.assert()
+          const client = await requireAuthorization(authority, change, binding)
+          const current = editableClientGrants(client.connectionGrants)
+          work.assertWritable()
+          const selectedIds = Object.keys(change.additions)
+          const tools = selectedIds.length
+            ? await availableClientGrantTools(db, authority.userId, authority.personalId, {
+                connectionId: change.connectionId,
+                selectedIds,
+              })
+            : []
+          const connectionGrants = updateClientConnectionGrant(current, change, tools)
+
+          await db
+            .update(userClientAuthorization)
+            .set({ connectionGrants })
+            .where(eq(userClientAuthorization.id, client.id))
+        }),
+      )
     },
     renameAuthorization(authority: Authority, input: unknown) {
       return coordinator.run(() =>
@@ -372,6 +553,10 @@ export function createPostgresUserClients(
           const change = clientWorkspaceAccessSchema.parse(input)
           const access = await requireAuthorization(authority, change, binding)
           const { authorizationId, enabled } = change
+
+          if (access.connectionGrants !== null) {
+            throw clientAuthorizationUnavailable()
+          }
 
           if (change.kind === 'automatic') {
             if (enabled !== access.autoIncludeSharedWorkspaces) {

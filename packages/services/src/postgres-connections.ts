@@ -5,12 +5,15 @@ import {
   connectionEditSchema,
   connectionIdSchema,
   connectionSettingsSchema,
+  gmailAttachmentPath,
+  gmailAttachmentToolName,
   personalShortcutPrefix,
   restoreWorkspaceConnectionReviewSchema,
 } from '@patchbay/contracts'
 import { isOperationError, OperationError, tryCatch } from '@patchbay/utils'
 import { and, eq, isNotNull, ne } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
+import { z } from 'zod'
 import {
   bundledWorkspaceApps,
   bundledWorkspaceOAuth,
@@ -54,6 +57,7 @@ import {
   type PostgresUpstreamCredentials,
   postgresOAuthProfile,
 } from './postgres-upstream-credentials.js'
+import { gmailDefinition } from './provider-definitions/gmail.js'
 import { discoverRemoteTools } from './remote-mcp.js'
 import { restoreReviewRequired, workspaceConnectionReviewBinding } from './restore-repairs.js'
 import {
@@ -66,6 +70,26 @@ import { prepareOpenapi } from './tool-preparation.js'
 import { mcpOAuthResource } from './upstream-oauth-profile.js'
 
 type Saved = typeof connection.$inferSelect
+const openapiPaths = z.looseObject({ paths: z.record(z.string(), z.unknown()) })
+
+function gmailAttachmentUpdate(saved: Saved) {
+  const document = saved.openapiDocument
+  if (document === null || bundledWorkspaceProviderId(saved) !== 'gmail') {
+    return null
+  }
+
+  const parsed = openapiPaths.safeParse(JSON.parse(document))
+  if (!parsed.success || Object.hasOwn(parsed.data.paths, gmailAttachmentPath)) {
+    return null
+  }
+
+  const attachment = gmailDefinition.setups[0].target.document.paths[gmailAttachmentPath]
+
+  return JSON.stringify({
+    ...parsed.data,
+    paths: { ...parsed.data.paths, [gmailAttachmentPath]: attachment },
+  })
+}
 
 export function createPostgresConnections(
   storage: PostgresDatabase,
@@ -78,6 +102,24 @@ export function createPostgresConnections(
   const secrets = connectionSecretStore(key, installationId)
   const stopped = new AbortController()
   let activeProbes = 0
+
+  function beginProbe() {
+    if (stopped.signal.aborted || activeProbes >= 2) {
+      throw new OperationError(
+        'SERVER_BUSY',
+        'Connection discovery is busy or stopping. Retry shortly.',
+      )
+    }
+
+    activeProbes++
+
+    return {
+      signal: AbortSignal.any([stopped.signal, storage.ownershipLost, AbortSignal.timeout(10_000)]),
+      finish() {
+        activeProbes--
+      },
+    }
+  }
 
   async function summary(db: NodePgDatabase, saved: Saved) {
     const paused = await connectionPaused(db, saved)
@@ -96,7 +138,6 @@ export function createPostgresConnections(
     authority: PostgresWorkspaceAuthority,
     input: unknown,
     existing?: Saved,
-    restoringCredential = false,
     bundled?: { document?: string | undefined; oauth?: Saved['oauthBinding'] },
   ) {
     if (existing) {
@@ -126,14 +167,6 @@ export function createPostgresConnections(
     ) {
       throw storageCapabilityUnavailable()
     }
-    const paused = existing && (await connectionPaused(db, existing))
-    const replacingCredential =
-      (credential.type === 'bearer' || credential.type === 'header') &&
-      credential.secret !== undefined
-    if (paused && !oauth && !(restoringCredential && replacingCredential)) {
-      throw workspaceConnectionPaused()
-    }
-
     const member = await requireWorkspaceAccess(
       storage,
       authority.workspaceId,
@@ -216,6 +249,15 @@ export function createPostgresConnections(
     }
   }
 
+  async function saveEdit(db: NodePgDatabase, saved: Saved, targetChanged: boolean) {
+    await db.update(connection).set(saved).where(eq(connection.id, saved.id))
+    if (targetChanged) {
+      await installObservation(db, saved.id, [])
+    }
+
+    return summary(db, saved)
+  }
+
   async function archivedBinding(
     db: NodePgDatabase,
     authority: PostgresWorkspaceAuthority,
@@ -238,12 +280,7 @@ export function createPostgresConnections(
       throw restoreReviewRequired()
     }
 
-    const shared = await requireWorkspaceAccess(
-      storage,
-      authority.workspaceId,
-      authority.userId,
-      'manage',
-    )
+    await requireWorkspaceAccess(storage, authority.workspaceId, authority.userId, 'manage')
     const newCallback = saved.oauthBinding
       ? postgresUpstreamOAuthCallback(
           report.destinationOrigin,
@@ -256,7 +293,6 @@ export function createPostgresConnections(
       { ...repair, newCallback },
       saved,
       report.exportTime,
-      shared === null,
     )
     const bindingDigest = digest(
       canonical([
@@ -360,8 +396,13 @@ export function createPostgresConnections(
           const saved = await connectionInWorkspace(db, authority.workspaceId, id)
           const details = await summary(db, saved)
           const tools = await observedTools(db, id)
+          const [updateError, update] = await tryCatch(() => gmailAttachmentUpdate(saved))
 
-          return { ...details, botGrantsAvailable: true, tools: tools.map(observedTool) }
+          return {
+            ...details,
+            gmailAttachmentUpdateAvailable: !updateError && update !== null,
+            tools: tools.map(observedTool),
+          }
         })
       })
     },
@@ -418,7 +459,7 @@ export function createPostgresConnections(
         storage.transaction(async (db) => {
           await authority.assertWorkspace('manage')
           signal.throwIfAborted()
-          const { saved } = await configure(db, authority, settings, undefined, false, {
+          const { saved } = await configure(db, authority, settings, undefined, {
             document,
             oauth: binding,
           })
@@ -462,7 +503,7 @@ export function createPostgresConnections(
         storage.transaction(async (db) => {
           signal.throwIfAborted()
           await authority.assertWorkspace('manage')
-          const { saved } = await configure(db, authority, settings, undefined, false, { document })
+          const { saved } = await configure(db, authority, settings, undefined, { document })
           await db.insert(connection).values(saved)
           await installObservation(db, saved.id, tools)
 
@@ -470,14 +511,14 @@ export function createPostgresConnections(
         }),
       )
     },
-    edit(authority: PostgresWorkspaceAuthority, input: unknown) {
+    async edit(authority: PostgresWorkspaceAuthority, input: unknown) {
       const parsed = connectionEditSchema.safeParse(input)
       if (!parsed.success) {
         throw inputInvalid()
       }
       const { id, revision, ...settings } = parsed.data
 
-      return coordinator.run(() => {
+      const edit = await coordinator.run(() => {
         return storage.transaction(async (db) => {
           await authority.assertWorkspace('manage')
           const existing = await connectionInWorkspace(db, authority.workspaceId, id)
@@ -486,31 +527,101 @@ export function createPostgresConnections(
           if (repair?.state === 'review-required') {
             throw restoreReviewRequired()
           }
-          const { saved, targetChanged } = await configure(
-            db,
-            authority,
-            settings,
-            existing,
-            repair?.state === 'test-required',
-          )
-          if (
-            repair?.state === 'test-required' &&
-            (saved.endpoint !== existing.endpoint ||
-              saved.network !== existing.network ||
-              saved.protocolVersion !== existing.protocolVersion ||
-              saved.credentialType !== existing.credentialType ||
-              saved.headerName !== existing.headerName)
-          ) {
-            throw restoreReviewRequired()
-          }
-          await db.update(connection).set(saved).where(eq(connection.id, id))
-          if (targetChanged) {
-            await installObservation(db, id, [])
+          const restoring = repair?.state === 'test-required'
+          const paused = await connectionPaused(db, existing)
+          const { credential } = settings
+          const replacementSecret =
+            credential.type === 'bearer' || credential.type === 'header'
+              ? credential.secret
+              : undefined
+          const replacingPausedCredential = paused && credential.type !== 'oauth'
+          if (replacingPausedCredential && replacementSecret === undefined) {
+            throw workspaceConnectionPaused()
           }
 
-          return summary(db, saved)
+          const { saved, targetChanged } = await configure(db, authority, settings, existing)
+          const credentialTargetChanged =
+            saved.endpoint !== existing.endpoint ||
+            saved.network !== existing.network ||
+            saved.protocolVersion !== existing.protocolVersion ||
+            saved.credentialType !== existing.credentialType ||
+            saved.headerName !== existing.headerName
+          if (restoring && credentialTargetChanged) {
+            throw restoreReviewRequired()
+          }
+          if (paused && replacementSecret !== undefined && saved.adapter === 'openapi') {
+            // A restore probe validates the OpenAPI definition without checking the credential.
+            throw new OperationError(
+              'WORKSPACE_REPAIR_UNVERIFIABLE',
+              'This OpenAPI setup has no supported credential check. The Connection remains unavailable.',
+            )
+          }
+          if (paused && replacementSecret !== undefined && !restoring) {
+            if (
+              credentialTargetChanged ||
+              saved.adapter !== existing.adapter ||
+              saved.allowPlaintextCredentials !== existing.allowPlaintextCredentials ||
+              saved.securityScheme !== existing.securityScheme ||
+              canonical(saved.securitySelections) !== canonical(existing.securitySelections)
+            ) {
+              throw workspaceConnectionPaused()
+            }
+            return { existing, saved, targetChanged, secret: replacementSecret }
+          }
+
+          const result = await saveEdit(db, saved, targetChanged)
+
+          return { result }
         })
       })
+      if ('result' in edit) {
+        return edit.result
+      }
+
+      const { signal, finish } = beginProbe()
+      const check = async (db: NodePgDatabase) => {
+        await authority.assertWorkspace('manage')
+        const current = await connectionInWorkspace(db, authority.workspaceId, id)
+        if (
+          !sameConnectionBinding(current, edit.existing) ||
+          current.credentialStatus !== edit.existing.credentialStatus
+        ) {
+          throw new OperationError(
+            'CONNECTION_CHANGED',
+            'The Connection credential changed. Refresh its settings and try again.',
+          )
+        }
+
+        signal.throwIfAborted()
+      }
+
+      try {
+        await discoverRemoteTools(
+          connectionSettings(edit.saved),
+          edit.secret,
+          edit.saved.targetRevision,
+          signal,
+          () => signal.throwIfAborted(),
+          undefined,
+          (start) => {
+            return dispatchUnderConsumerAuthority(
+              coordinator,
+              () => storage.transaction(check),
+              start,
+            )
+          },
+        )
+
+        return await coordinator.run(() => {
+          return storage.transaction(async (db) => {
+            await check(db)
+
+            return saveEdit(db, edit.saved, edit.targetChanged)
+          })
+        })
+      } finally {
+        finish()
+      }
     },
     remove(authority: PostgresWorkspaceAuthority, id: string, revision: number) {
       return coordinator.run(() =>
@@ -524,22 +635,19 @@ export function createPostgresConnections(
         }),
       )
     },
-    async probe(authority: PostgresWorkspaceAuthority, id: string) {
-      if (stopped.signal.aborted || activeProbes >= 2) {
-        throw new OperationError(
-          'SERVER_BUSY',
-          'Connection discovery is busy or stopping. Retry shortly.',
-        )
-      }
-      activeProbes++
+    async probe(authority: PostgresWorkspaceAuthority, id: string, enableGmailAttachments = false) {
+      const { signal, finish } = beginProbe()
       try {
-        const signal = AbortSignal.any([stopped.signal, AbortSignal.timeout(10_000)])
         const read = async () => {
           await authority.assertWorkspace('manage')
           return storage.run(async (db) => {
             const saved = await connectionInWorkspace(db, authority.workspaceId, id)
             const repair = await postgresConnectionRepair(db, id)
-            if (repair && !['test-required', 'repaired'].includes(repair.state)) {
+            if (
+              repair &&
+              repair.state !== 'repaired' &&
+              (repair.state !== 'test-required' || enableGmailAttachments)
+            ) {
               throw restoreReviewRequired()
             }
             await assertConnectionReady(db, saved)
@@ -571,18 +679,49 @@ export function createPostgresConnections(
           storage.ownershipLost.throwIfAborted()
           signal.throwIfAborted()
         }
-        const [error, tools] = await tryCatch(() => {
+        const [error, prepared] = await tryCatch(async () => {
           if (saved.adapter === 'openapi' && saved.openapiDocument !== null) {
-            return prepareOpenapi(
+            const tools = await prepareOpenapi(
               saved.openapiDocument,
               settings,
               saved.targetRevision,
               signal,
               oauth?.profile,
             )
+            if (!enableGmailAttachments) {
+              return { document: null, tools }
+            }
+
+            const document = gmailAttachmentUpdate(saved)
+            if (!document) {
+              throw new OperationError(
+                'CONNECTION_CHANGED',
+                'A Gmail attachment update is unavailable for this Connection.',
+              )
+            }
+
+            const updatedTools = await prepareOpenapi(
+              document,
+              settings,
+              saved.targetRevision,
+              signal,
+              oauth?.profile,
+            )
+            if (
+              !updatedTools.some(
+                ({ name, available }) => name === gmailAttachmentToolName && available,
+              )
+            ) {
+              throw new OperationError(
+                'OPENAPI_INVALID',
+                'The Gmail attachment tool could not be prepared.',
+              )
+            }
+
+            return { document, tools: updatedTools }
           }
 
-          return discoverRemoteTools(
+          const tools = await discoverRemoteTools(
             settings,
             secret,
             saved.targetRevision,
@@ -591,6 +730,8 @@ export function createPostgresConnections(
             undefined,
             (start) => dispatchUnderConsumerAuthority(coordinator, check, start),
           )
+
+          return { document: null, tools }
         })
         if (error) {
           if (isOperationError(error) && error.code === 'CONNECTION_REAUTH_REQUIRED') {
@@ -601,7 +742,16 @@ export function createPostgresConnections(
 
         return coordinator.run(async () => {
           await check()
+          const { document, tools } = prepared
+          const revision = saved.revision + (document ? 1 : 0)
           const observed = await storage.transaction(async (db) => {
+            if (document) {
+              await db
+                .update(connection)
+                .set({ openapiDocument: document, revision })
+                .where(eq(connection.id, id))
+            }
+
             const rows = await installObservation(db, id, tools)
             await setPostgresConnectionRepair(db, id, 'test-required', 'repaired')
             return rows
@@ -609,6 +759,7 @@ export function createPostgresConnections(
 
           return {
             connectionId: id,
+            revision,
             tools: observed.map(({ id, name, available, fingerprint, reason }) => ({
               id,
               name,
@@ -619,7 +770,7 @@ export function createPostgresConnections(
           }
         })
       } finally {
-        activeProbes--
+        finish()
       }
     },
   }

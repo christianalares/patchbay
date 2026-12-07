@@ -28,12 +28,17 @@ import {
 } from './consumer-resource.js'
 import type { createOwnerAdapter } from './owner-adapter.js'
 import { ownerFailure, ownerFailureStatus } from './owner-failure.js'
-import { personalConsumerInteractions } from './personal-consumer-interactions.js'
+import {
+  isPersonalConsentApproval,
+  personalConsumerInteractions,
+} from './personal-consumer-interactions.js'
 
 const object = z.record(z.string(), z.unknown())
+// A 4,096-tool selection fits with UUID keys and decimal observation revisions.
+const personalConsentBodyLimit = 256 * 1024
 
 export async function createConsumerAdapter(
-  installation: Pick<Installation, 'tools' | 'bots'> | Pick<PostgresInstallation, 'tools' | 'bots'>,
+  installation: Pick<Installation, 'tools'> | Pick<PostgresInstallation, 'tools'>,
   config: Awaited<ReturnType<typeof readConfiguration>>,
   ownerAuth: Pick<
     ReturnType<typeof createOwnerAdapter>,
@@ -143,7 +148,9 @@ export async function createConsumerAdapter(
         }
       }
       if (ctx.method === 'POST') {
-        const body = await consumerBody(ctx.req)
+        const approvalLimit =
+          personal && isPersonalConsentApproval(ctx.path) ? personalConsentBodyLimit : undefined
+        const body = await consumerBody(ctx.req, approvalLimit)
         saveBody(ctx.req, ctx.request, body)
       }
       await next()

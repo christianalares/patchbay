@@ -1,5 +1,5 @@
 import { createFileRoute, Outlet, redirect } from '@tanstack/react-router'
-import { Icon } from '../../components/icon'
+import { PatchbayLogo } from '../../components/patchbay-logo'
 import { ThemeSwitcher } from '../../components/theme-switcher'
 import { queryOptions } from '../../queries'
 
@@ -40,7 +40,7 @@ function PublicLayout() {
     <div className="mx-auto min-h-svh max-w-5xl px-5 py-5 sm:px-8 sm:py-7">
       <header className="mb-12 flex items-center justify-between gap-4">
         <p className="flex items-center gap-2 text-lg font-semibold tracking-tight">
-          <Icon name="cable" className="size-5" />
+          <PatchbayLogo />
           Patchbay
         </p>
         <ThemeSwitcher />

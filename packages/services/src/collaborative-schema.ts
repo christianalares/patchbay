@@ -9,6 +9,7 @@ import {
   text,
   uniqueIndex,
 } from 'drizzle-orm/sqlite-core'
+import type { ClientConnectionGrants } from './client-connection-grants.js'
 
 export const collaborativeUser = sqliteTable('collaborative_user', {
   id: text().primaryKey(),
@@ -250,6 +251,7 @@ export const userClientAuthorization = sqliteTable(
     expiresAt: integer('expires_at').notNull(),
     revokedAt: integer('revoked_at'),
     dismissedAt: integer('dismissed_at'),
+    connectionGrants: text('connection_grants', { mode: 'json' }).$type<ClientConnectionGrants>(),
     autoIncludeSharedWorkspaces: integer('auto_include_shared_workspaces', {
       mode: 'boolean',
     })

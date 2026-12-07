@@ -34,19 +34,17 @@ import {
 } from './consumer-tools.js'
 import { gmailWriteArguments } from './gmail-invocation.js'
 import { invokeOpenapiTool } from './openapi-invocation.js'
-import { currentPostgresBotGrants } from './postgres-bot-grants.js'
 import {
   assertConnectionReady,
   assertSupportedConnection,
-  connectionPaused,
   installObservation,
   observedTools,
+  postgresConsumerConnectionVisible,
   rejectCredential,
   sameConnectionBinding,
 } from './postgres-connection-state.js'
 import type { PostgresDatabase } from './postgres-database.js'
 import { currentMemberGrants } from './postgres-member-grants.js'
-import { postgresConnectionRepair } from './postgres-recovery-state.js'
 import {
   collaborativeOrganization,
   collaborativeUser,
@@ -56,8 +54,11 @@ import {
   workspace,
 } from './postgres-schema.js'
 import type { PostgresUpstreamCredentials } from './postgres-upstream-credentials.js'
-import type { PostgresUserClients } from './postgres-user-clients.js'
-import type { createPostgresWorkspaceBots } from './postgres-workspace-bots.js'
+import {
+  legacyPostgresUserClientConnections,
+  type PostgresUserClients,
+  postgresUserClientSelectsWorkspace,
+} from './postgres-user-clients.js'
 import { gmailApiBaseUrl, gmailReadWriteAppId } from './provider-definitions/gmail-read-write.js'
 import { discoverRemoteTools } from './remote-mcp.js'
 import {
@@ -74,13 +75,7 @@ import { createWorkspaceActivity } from './workspace-activity.js'
 
 type Connection = typeof connection.$inferSelect
 type Tool = typeof connectionTool.$inferSelect
-type Binding = NonNullable<
-  Awaited<
-    ReturnType<
-      PostgresUserClients['binding'] | ReturnType<typeof createPostgresWorkspaceBots>['binding']
-    >
-  >
->
+type Binding = NonNullable<Awaited<ReturnType<PostgresUserClients['binding']>>>
 
 export function createPostgresConsumerTools(
   storage: PostgresDatabase,
@@ -89,7 +84,6 @@ export function createPostgresConsumerTools(
   clients: PostgresUserClients,
   work: BackupFence,
   oauthCredentials: PostgresUpstreamCredentials,
-  bots: ReturnType<typeof createPostgresWorkspaceBots>,
 ) {
   const recentActivity = createWorkspaceActivity((id) => clients.records.get('Client', id))
   const { coordinator } = clients
@@ -134,17 +128,6 @@ export function createPostgresConsumerTools(
   )
 
   async function assertAuthority(context: ConsumerToolAuthority) {
-    if (context.kind === 'bot') {
-      const saved = await bots.binding(context.authorizationId)
-      if (!saved) {
-        throw toolUnavailable()
-      }
-
-      assertAuthorizationTime(context, saved.expiresAt)
-
-      return saved
-    }
-
     const saved = await clients.binding(context.authorizationId)
     if (!saved || saved.clientId !== context.clientId || saved.resource !== context.resource) {
       throw toolUnavailable()
@@ -162,8 +145,8 @@ export function createPostgresConsumerTools(
     const now = Date.now()
     if (
       (authorizationExpiry !== null && authorizationExpiry <= now) ||
-      (context.kind !== 'bot' &&
-        (!Number.isFinite(context.expiresAt) || context.expiresAt * 1000 <= now))
+      !Number.isFinite(context.expiresAt) ||
+      context.expiresAt * 1000 <= now
     ) {
       throw toolUnavailable()
     }
@@ -175,25 +158,21 @@ export function createPostgresConsumerTools(
     saved: Connection,
     workspaceId: string,
   ) {
-    if ('botId' in auth) {
-      const [current] = await currentPostgresBotGrants(db, auth, saved.id)
-      if (!current) {
-        throw toolUnavailable()
-      }
-
-      return current.grant
+    const clientSelections = auth.connectionGrants?.[saved.id]
+    if (auth.connectionGrants && !clientSelections) {
+      throw toolUnavailable()
     }
 
     const [current] =
       workspaceId === auth.workspaceId ? [] : await currentMemberGrants(db, auth.userId, saved.id)
     if (
       (!current && workspaceId !== auth.workspaceId) ||
-      !(await clients.selectedWorkspace(auth, workspaceId))
+      (!auth.connectionGrants && !(await postgresUserClientSelectsWorkspace(db, auth, workspaceId)))
     ) {
       throw toolUnavailable()
     }
 
-    return current?.grant
+    return { grant: current?.grant, clientSelections }
   }
 
   async function readConsumerConnectionAccess(db: NodePgDatabase, auth: Binding, id: string) {
@@ -203,30 +182,35 @@ export function createPostgresConsumerTools(
     }
 
     const workspaceId = saved.workspaceId
-    const grant = await connectionGrant(db, auth, saved, workspaceId)
+    const { grant, clientSelections } = await connectionGrant(db, auth, saved, workspaceId)
 
-    const recovery = await postgresConnectionRepair(db, saved.id)
-    if (recovery && recovery.state !== 'repaired') {
-      throw toolUnavailable()
-    }
-
-    const paused = await connectionPaused(db, saved)
-    if (paused) {
+    if (!(await postgresConsumerConnectionVisible(db, saved))) {
       throw toolUnavailable()
     }
 
     assertSupportedConnection(saved)
     const mode = grant?.mode ?? 'all'
-    const allowed = (tool: Tool) =>
-      effectiveToolPolicy(mode, tool, grant?.selections[tool.id]).allowed
+    const allowed = (tool: Tool) => {
+      return (
+        (!clientSelections ||
+          effectiveToolPolicy('selected', tool, clientSelections[tool.id]).allowed) &&
+        effectiveToolPolicy(mode, tool, grant?.selections[tool.id]).allowed
+      )
+    }
 
-    return { saved, workspaceId, mode, policyRevision: grant?.revision, allowed }
+    return {
+      saved,
+      workspaceId,
+      restricted: !!clientSelections || mode !== 'all',
+      policyRevision: grant?.revision,
+      allowed,
+    }
   }
 
   async function searchInventory(db: NodePgDatabase, auth: Binding, id: string) {
     const access = await readConsumerConnectionAccess(db, auth, id)
     const tools = await observedTools(db, id)
-    if (access.mode !== 'all' && !tools.some(access.allowed)) {
+    if (access.restricted && !tools.some(access.allowed)) {
       throw toolUnavailable()
     }
 
@@ -251,12 +235,12 @@ export function createPostgresConsumerTools(
           .from(connectionTool)
           .where(and(eq(connectionTool.id, toolId), eq(connectionTool.connectionId, id)))
         const mustAllow =
-          requireDefinition || access.policyRevision !== undefined || access.mode !== 'all'
+          requireDefinition || access.policyRevision !== undefined || access.restricted
         if (!candidate || (mustAllow && !access.allowed(candidate))) {
           throw toolUnavailable()
         }
         tool = candidate
-      } else if (access.mode !== 'all') {
+      } else if (access.restricted) {
         const tools = await observedTools(db, id)
         if (!tools.some(access.allowed)) {
           throw toolUnavailable()
@@ -367,19 +351,11 @@ export function createPostgresConsumerTools(
   }
 
   async function grantedConnections(db: NodePgDatabase, auth: Binding) {
-    if ('botId' in auth) {
-      const rows = await currentPostgresBotGrants(db, auth)
-
-      return rows.map(({ grant }) => ({ id: grant.connectionId }))
+    if (auth.connectionGrants) {
+      return Object.keys(auth.connectionGrants).map((id) => ({ id }))
     }
 
-    const personal = await db
-      .select({ id: connection.id })
-      .from(connection)
-      .where(eq(connection.workspaceId, auth.workspaceId))
-    const shared = await currentMemberGrants(db, auth.userId)
-
-    return [...personal, ...shared.map(({ grant }) => ({ id: grant.connectionId }))]
+    return legacyPostgresUserClientConnections(db, auth)
   }
 
   function listConnections(
@@ -422,10 +398,6 @@ export function createPostgresConsumerTools(
   }
 
   async function activityActor(actor: Binding) {
-    if ('botId' in actor) {
-      return { userId: null, actor: actor.botName }
-    }
-
     const [saved] = await storage.run((db) => {
       return db
         .select({ name: collaborativeUser.name })

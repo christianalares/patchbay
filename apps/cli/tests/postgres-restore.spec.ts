@@ -9,7 +9,6 @@ import {
   restoreReportSchema,
 } from '@patchbay/contracts'
 import type { Browser } from '@playwright/test'
-import { createBot, issueBotToken, setBotGrant } from './bot-installation.js'
 import { openClientAction } from './client-controls.js'
 import { controlledClient } from './consumer-client.js'
 import { friend, githubFixture, operator } from './github-fixture.js'
@@ -25,11 +24,13 @@ import {
   assertToolDenied,
   createGrantStudio,
   findTool,
+  joinGrantStudio,
   workspaceConnectionSettings,
 } from './personal-mcp-fixture.js'
 import { createPostgresDatabase, postgresBin } from './postgres-installation.js'
 import { damageSnapshot, transformArtifact } from './restore-artifact.js'
 import { restoreBackupSecret } from './restore-fixture.js'
+import { type RetainedClientStore, retainClientAuthorization } from './retained-client-fixture.js'
 import { createTlsProxy } from './tls-proxy.js'
 import {
   consentWorkspaceOAuth,
@@ -177,7 +178,11 @@ async function rehearseRestore(browser: Browser, fromSqlite: boolean) {
 
       return new URL(page.url()).pathname
     }
-    const authorize = async (page: Awaited<ReturnType<typeof openPage>>, label: string) => {
+    const authorize = async (
+      page: Awaited<ReturnType<typeof openPage>>,
+      label: string,
+      retainSharedAccess?: RetainedClientStore,
+    ) => {
       const client = await controlledClient(
         dashboard.origin,
         label,
@@ -199,6 +204,9 @@ async function rehearseRestore(browser: Browser, fromSqlite: boolean) {
       )
       expect(response.status, await response.clone().text()).toBe(200)
       const tokens: { access_token: string; refresh_token: string } = await response.json()
+      if (retainSharedAccess) {
+        await retainClientAuthorization(retainSharedAccess, client.id)
+      }
 
       return { client, tokens }
     }
@@ -251,6 +259,35 @@ async function rehearseRestore(browser: Browser, fromSqlite: boolean) {
       fromSqlite || retainedLauncher
         ? null
         : await connectTriggerDev(oldPage, `${dashboard.origin}${studio}`, triggerKey)
+    let departedOpenapiId: string | undefined
+    if (triggerPath) {
+      const departing = await openPage()
+      await oldPage.goto(dashboard.origin + studio)
+      await joinGrantStudio(
+        oldPage,
+        departing,
+        github,
+        friend,
+        'Workspace Admin',
+        dashboard.origin + studio,
+      )
+      github.select(operator)
+      await visitWorkspaceAppSetup(departing, dashboard.origin + studio, 'Trigger.dev')
+      await departing.getByLabel('Connection name', { exact: true }).fill('Member Trigger.dev')
+      await departing.getByLabel('API key', { exact: true }).fill('departing-trigger-test-key')
+      await departing.getByRole('button', { name: 'Save Connection', exact: true }).click()
+      await expect(
+        departing.getByRole('heading', { name: 'Member Trigger.dev', exact: true }),
+      ).toBeVisible()
+      const path = new URL(departing.url()).pathname
+      departedOpenapiId = path.split('/').at(-1)
+      await oldPage.goto(`${dashboard.origin}${path}/access`)
+      const grant = oldPage.getByRole('row').filter({ hasText: operator.email })
+      await grant.getByRole('button', { name: 'Edit grant' }).click()
+      await oldPage.getByRole('radio', { name: 'All tools', exact: true }).check()
+      await oldPage.getByRole('button', { name: 'Save grant' }).click()
+      await expect(grant.getByText('All tools', { exact: true })).toBeVisible()
+    }
     const oauthPath =
       fromSqlite || retainedLauncher
         ? null
@@ -289,9 +326,23 @@ async function rehearseRestore(browser: Browser, fromSqlite: boolean) {
     }
     await oldPage.getByRole('button', { name: 'Save grant' }).click()
     await expect(grant.getByText(grantMode, { exact: true })).toBeVisible()
-    const old = await authorize(oldPage, 'Archived client')
+    const old = await authorize(oldPage, 'Archived client', retainedLauncher ? undefined : source)
     const oldMcp = await connect(old.tokens.access_token)
     const binding = await findTool(oldMcp, connectionId, 'search')
+    let departedOpenapi: Awaited<ReturnType<typeof findTool>> | undefined
+    if (departedOpenapiId) {
+      departedOpenapi = await findTool(oldMcp, departedOpenapiId, triggerListRunsTool)
+      await oldPage.goto(dashboard.origin + studio)
+      const member = oldPage
+        .getByRole('table', { name: 'Workspace members' })
+        .getByRole('row')
+        .filter({ hasText: friend.login })
+      await member.getByRole('button', { name: 'Remove member' }).click()
+      await oldPage.getByRole('alertdialog').getByRole('button', { name: 'Remove member' }).click()
+      await expect(member).toHaveCount(0)
+      await assertToolDenied(oldMcp, departedOpenapi)
+      expect(trigger.requests).toEqual([])
+    }
     const invoke = (client: Client, query: string) => {
       return client.callTool({
         name: 'patchbay.call',
@@ -301,15 +352,6 @@ async function rehearseRestore(browser: Browser, fromSqlite: boolean) {
     const called = await invoke(oldMcp, 'before restore')
     expect(called.content).toEqual([{ type: 'text', text: 'Selected account result' }])
     expect(upstream.calls.at(-1)).toMatchObject({ authorization: `Bearer ${canary}` })
-
-    let archivedBot: { url: string; token: string } | undefined
-    if (!fromSqlite && !retainedLauncher) {
-      await oldPage.goto(`${dashboard.origin}${studio}`)
-      await createBot(oldPage, 'Archived Bot')
-      archivedBot = { url: oldPage.url(), token: await issueBotToken(oldPage, 'Original', 'Never') }
-      await oldPage.goto(`${detail}/access`)
-      await setBotGrant(oldPage, 'Archived Bot', 'All tools')
-    }
 
     const retired = await authorize(oldPage, 'Retired client')
     await oldPage.goto(`${dashboard.origin}/clients`)
@@ -530,9 +572,8 @@ Client.prototype.query = function (statement, ...args) {
       resetCounts: {
         installation_operator: 1,
         user_client_authorization: 1,
-        ...(archivedBot && { bot_token: 1 }),
         ...(!fromSqlite &&
-          !retainedLauncher && { collaborative_invitation: 1, workspace_invitation_consent: 1 }),
+          !retainedLauncher && { collaborative_invitation: 2, workspace_invitation_consent: 1 }),
       },
     })
     if (oauthId) {
@@ -618,12 +659,6 @@ Client.prototype.query = function (statement, ...args) {
       setup: 'required',
     })
     expect((await oldPage.request.get(`${dashboard.origin}/api/workspaces`)).ok()).toBe(false)
-    if (archivedBot) {
-      const response = await dashboard.request('/mcp', {
-        headers: { Authorization: `Bearer ${archivedBot.token}` },
-      })
-      expect(response.status).toBe(401)
-    }
     for (const authorization of [old, retired]) {
       const { access_token, refresh_token } = authorization.tokens
       expect(
@@ -656,7 +691,7 @@ Client.prototype.query = function (statement, ...args) {
     const detailResponse = () =>
       freshPage.request.get(`${dashboard.origin}/api${studio}/connections/${connectionId}`)
     expect((await detailResponse()).ok()).toBe(false)
-    const fresh = await authorize(freshPage, 'Fresh PostgreSQL client')
+    const fresh = await authorize(freshPage, 'Fresh PostgreSQL client', target)
     const freshMcp = await connect(fresh.tokens.access_token)
     const restricted = await freshMcp.callTool({ name: 'patchbay.search', arguments: {} })
     expect(restricted.structuredContent).toMatchObject({ items: [] })
@@ -687,18 +722,6 @@ Client.prototype.query = function (statement, ...args) {
       inspected.stdout,
     )
     const acknowledgmentDigest = catalogDigestSchema.parse(receipt.acknowledgmentDigest)
-    if (archivedBot) {
-      const policy = restoredWorkspacePolicySchema.parse(receipt.policy)
-      expect(policy.bots).toEqual([expect.objectContaining({ name: 'Archived Bot' })])
-      expect(policy.grants).toContainEqual(
-        expect.objectContaining({
-          subjectId: policy.bots[0]?.id,
-          subjectKind: 'bot',
-          connectionId,
-          mode: 'all',
-        }),
-      )
-    }
     if (fromSqlite) {
       const policy = restoredWorkspacePolicySchema.parse(receipt.policy)
       const [member] = policy.members
@@ -765,26 +788,72 @@ Client.prototype.query = function (statement, ...args) {
       authorization: `Bearer ${canary}`,
       arguments: { query: 'after restore' },
     })
-    if (archivedBot) {
-      await freshPage.goto(archivedBot.url)
-      const token = await issueBotToken(freshPage, 'Recovered')
-      const botClient = new Client({ name: 'Recovered Bot fixture', version: '1' })
-      cleanup.push(() => botClient.close())
-      await botClient.connect(
-        new StreamableHTTPClientTransport(new URL('/mcp', dashboard.origin), {
-          fetch: proxyFetch(dashboard),
-          requestInit: { headers: { Authorization: `Bearer ${token}` } },
-        }),
-      )
-      expect((await invoke(botClient, 'Bot after restore')).content).toEqual([
-        { type: 'text', text: 'Selected account result' },
-      ])
-    }
     await server.stop()
     server = await serve(destination, target.url)
     expect((await invoke(freshMcp, 'after restart')).content).toEqual([
       { type: 'text', text: 'Selected account result' },
     ])
+    if (departedOpenapi) {
+      const path = `${studio}/connections/${departedOpenapi.connectionId}`
+      const api = `${dashboard.origin}/api${path}`
+      await freshPage.goto(dashboard.origin + path)
+      await freshPage.getByRole('button', { name: 'Confirm archived binding' }).click()
+      await expect(
+        freshPage.getByRole('heading', { name: 'Review archived Connection' }),
+      ).toHaveCount(0)
+      const inspected = await freshPage.request.get(api)
+      const saved = await inspected.json()
+      expect(saved).toMatchObject({ paused: true, restoreState: 'test-required' })
+      const {
+        name,
+        providerName,
+        adapter,
+        securityScheme,
+        securitySelections,
+        endpoint,
+        network,
+        allowPlaintextCredentials,
+        protocolVersion,
+        revision,
+      } = saved
+      const replacement = await freshPage.request.patch(api, {
+        headers,
+        data: {
+          name,
+          providerName,
+          adapter,
+          securityScheme,
+          securitySelections,
+          endpoint,
+          network,
+          allowPlaintextCredentials,
+          protocolVersion,
+          revision,
+          credential: { type: 'bearer', secret: 'unverified-trigger-replacement' },
+        },
+      })
+      const refresh = await freshPage.request.post(`${api}/probe`, { headers, data: {} })
+      const discovered = await freshMcp.callTool({ name: 'patchbay.search', arguments: {} })
+      expect(discovered.structuredContent).toMatchObject({
+        items: expect.not.arrayContaining([
+          expect.objectContaining({ connectionId: departedOpenapi.connectionId }),
+        ]),
+      })
+      await assertToolDenied(freshMcp, departedOpenapi)
+      expect(trigger.requests).toEqual([])
+      expect(replacement.status(), await replacement.text()).toBe(409)
+      expect(await replacement.json()).toMatchObject({
+        error: { code: 'WORKSPACE_REPAIR_UNVERIFIABLE' },
+      })
+      expect(refresh.status(), await refresh.text()).toBe(409)
+      expect(await refresh.json()).toMatchObject({ error: { code: 'WORKSPACE_CONNECTION_PAUSED' } })
+      const after = await freshPage.request.get(api)
+      expect(await after.json()).toMatchObject({
+        paused: true,
+        restoreState: 'test-required',
+        revision,
+      })
+    }
     if (triggerPath) {
       await freshPage.goto(`${dashboard.origin}${triggerPath}`)
       await expect(

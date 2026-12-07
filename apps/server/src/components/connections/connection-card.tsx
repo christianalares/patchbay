@@ -2,6 +2,7 @@ import { builtInPatchbayConnection } from '@patchbay/contracts'
 import { Link } from '@tanstack/react-router'
 import type { QueryOutput } from '../../queries'
 import { Icon } from '../icon'
+import { PatchbayLogo } from '../patchbay-logo'
 import { ProviderLogo } from '../provider-logo'
 import { Badge } from '../ui/badge'
 import { Card, CardContent, CardFooter, CardHeader } from '../ui/card'
@@ -27,7 +28,7 @@ export function BuiltInConnectionCard() {
       <Card className="h-full gap-0 border py-0 shadow-none ring-0 transition-colors group-hover:border-brand/40">
         <CardHeader className="flex items-start gap-4 p-5">
           <span className="grid size-12 shrink-0 place-items-center rounded-xl bg-muted">
-            <Icon name="plug" className="size-5" />
+            <PatchbayLogo />
           </span>
           <div className="min-w-0 flex-1">
             <h3 className="text-base font-semibold tracking-tight">{name}</h3>

@@ -24,7 +24,7 @@ import {
 } from './schema.js'
 
 // A grant follows one membership, so leaving and joining again cannot restore it.
-function currentMemberGrants(db: BetterSQLite3Database) {
+export function currentMemberGrants(db: BetterSQLite3Database, userId: string) {
   return db
     .select({ grant: memberConnectionGrant })
     .from(memberConnectionGrant)
@@ -35,6 +35,7 @@ function currentMemberGrants(db: BetterSQLite3Database) {
       and(
         eq(collaborativeMember.id, memberConnectionGrant.memberId),
         eq(collaborativeMember.organizationId, workspace.organizationId),
+        eq(collaborativeMember.userId, userId),
       ),
     )
 }
@@ -44,9 +45,7 @@ export function currentMemberConnectionGrant(
   userId: string,
   connectionId: string,
 ) {
-  return currentMemberGrants(db)
-    .where(and(eq(collaborativeMember.userId, userId), eq(connection.id, connectionId)))
-    .get()?.grant
+  return currentMemberGrants(db, userId).where(eq(connection.id, connectionId)).get()?.grant
 }
 
 export function memberGrantedConnections(
@@ -54,13 +53,8 @@ export function memberGrantedConnections(
   userId: string,
   workspaceId?: string,
 ) {
-  return currentMemberGrants(db)
-    .where(
-      and(
-        eq(collaborativeMember.userId, userId),
-        workspaceId ? eq(connection.workspaceId, workspaceId) : undefined,
-      ),
-    )
+  return currentMemberGrants(db, userId)
+    .where(workspaceId ? eq(connection.workspaceId, workspaceId) : undefined)
     .all()
     .map(({ grant }) => ({ id: grant.connectionId }))
 }

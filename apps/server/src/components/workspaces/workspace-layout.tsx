@@ -1,13 +1,14 @@
 import { useMutation } from '@tanstack/react-query'
-import { Link, Outlet, useHydrated, useLocation } from '@tanstack/react-router'
+import { Link, Outlet, useHydrated, useLocation, useMatches } from '@tanstack/react-router'
 import { mutationOptions } from '../../mutations'
 import type { QueryOutput } from '../../queries'
 import { DashboardContent } from '../dashboard/dashboard-content'
 import { QueryError } from '../dashboard/query-state'
 import { Icon } from '../icon'
+import { PatchbayLogo } from '../patchbay-logo'
 import { ThemeSwitcher } from '../theme-switcher'
 import { Button } from '../ui/button'
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../ui/collapsible'
+import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover'
 import {
   Sidebar,
   SidebarContent,
@@ -22,6 +23,12 @@ import {
   useSidebar,
 } from '../ui/sidebar'
 
+declare module '@tanstack/react-router' {
+  interface StaticDataRouteOption {
+    workspaceFullWidth?: boolean
+  }
+}
+
 type Profile = NonNullable<QueryOutput['identity']['workspace']>
 const navigation = [
   { to: '/workspaces', label: 'Workspaces', icon: 'workspaces' },
@@ -31,8 +38,8 @@ const navigation = [
 ] as const
 
 export function WorkspaceLayout({ profile }: { profile: Profile }) {
-  const isActivity = useLocation({
-    select: ({ pathname }) => pathname.replace(/\/$/, '') === '/activity',
+  const fullWidth = useMatches({
+    select: (matches) => matches.some(({ staticData }) => staticData.workspaceFullWidth),
   })
 
   return (
@@ -44,7 +51,7 @@ export function WorkspaceLayout({ profile }: { profile: Profile }) {
         Skip to content
       </a>
       <WorkspaceSidebar profile={profile} />
-      <DashboardContent id="workspace-content" fullWidth={isActivity}>
+      <DashboardContent id="workspace-content" fullWidth={fullWidth}>
         <Outlet />
       </DashboardContent>
     </SidebarProvider>
@@ -52,15 +59,11 @@ export function WorkspaceLayout({ profile }: { profile: Profile }) {
 }
 
 function WorkspaceSidebar({ profile }: { profile: Profile }) {
-  const { setOpenMobile } = useSidebar()
+  const { isMobile, setOpenMobile } = useSidebar()
   const { pathname } = useLocation()
   const hydrated = useHydrated()
   const logout = useMutation(mutationOptions.identity.logout())
-  const activeSection = pathname.includes('/bots')
-    ? '/clients'
-    : pathname.includes('/connections')
-      ? '/connections'
-      : pathname
+  const activeSection = pathname.includes('/connections') ? '/connections' : pathname
   const closeMobile = () => setOpenMobile(false)
 
   return (
@@ -72,7 +75,7 @@ function WorkspaceSidebar({ profile }: { profile: Profile }) {
           className="flex items-center gap-2.5 font-semibold tracking-tight"
         >
           <span className="grid size-8 place-items-center rounded-lg border bg-background">
-            <Icon name="cable" className="size-4" />
+            <PatchbayLogo className="size-4" />
           </span>
           Patchbay
         </Link>
@@ -112,11 +115,11 @@ function WorkspaceSidebar({ profile }: { profile: Profile }) {
         {logout.error && (
           <QueryError title="Sign out could not be confirmed" message={logout.error.message} />
         )}
-        <Collapsible key={pathname} className="flex flex-col-reverse gap-1">
-          <CollapsibleTrigger
+        <Popover key={pathname}>
+          <PopoverTrigger
             disabled={!hydrated}
             aria-label={`Account menu for ${profile.githubLogin}`}
-            className="flex w-full items-center gap-2.5 rounded-lg p-2 text-left hover:bg-sidebar-accent"
+            className="flex w-full items-center gap-2.5 rounded-lg p-2 text-left hover:bg-sidebar-accent aria-expanded:bg-sidebar-accent"
           >
             <span className="grid size-8 shrink-0 place-items-center rounded-lg border bg-background font-semibold">
               {profile.githubLogin.slice(0, 1).toUpperCase()}
@@ -125,8 +128,14 @@ function WorkspaceSidebar({ profile }: { profile: Profile }) {
               {profile.githubLogin}
             </span>
             <Icon name="chevronsUpDown" className="size-4 text-muted-foreground" />
-          </CollapsibleTrigger>
-          <CollapsibleContent className="space-y-1 rounded-lg border bg-card p-1.5">
+          </PopoverTrigger>
+          <PopoverContent
+            side={isMobile ? 'top' : 'right'}
+            align={isMobile ? 'start' : 'end'}
+            sideOffset={isMobile ? 6 : 16}
+            aria-label="Account menu"
+            className="w-56 max-w-(--available-width) gap-1 rounded-lg p-1.5"
+          >
             <Link
               to="/profile"
               onClick={closeMobile}
@@ -149,8 +158,8 @@ function WorkspaceSidebar({ profile }: { profile: Profile }) {
               <Icon name="logout" />
               {logout.isPending ? 'Signing out…' : 'Sign out'}
             </Button>
-          </CollapsibleContent>
-        </Collapsible>
+          </PopoverContent>
+        </Popover>
       </SidebarFooter>
     </Sidebar>
   )

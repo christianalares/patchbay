@@ -7,6 +7,7 @@ import { controlledClient } from './consumer-client.js'
 import { finishWorkspaceInvitation, type friend, githubFixture } from './github-fixture.js'
 import { type createInstallation, expect } from './installation.js'
 import { readInvitationLink, selectInvitationRole } from './invitation-controls.js'
+import { type RetainedClientStore, retainClientAuthorization } from './retained-client-fixture.js'
 import type { createTlsProxy } from './tls-proxy.js'
 import { upstreamFixture } from './upstream.js'
 import { visitPersonalWorkspace, visitWorkspaceDirectory } from './workspace-navigation.js'
@@ -112,12 +113,16 @@ export async function personalInstallation(
   const github = await githubFixture(origin)
   const upstream = await upstreamFixture()
   const notionTransport = fileURLToPath(new URL('./fixtures/notion-transport.mjs', import.meta.url))
-  const serve = (launcher?: string) => {
+  const serve = (
+    launcher?: string,
+    dataDir = installation.dataDir,
+    environment: Record<string, string> = {},
+  ) => {
     return installation.launch(
       [
         'serve',
         '--data-dir',
-        installation.dataDir,
+        dataDir,
         '--port',
         String(installation.port),
         '--origin',
@@ -130,6 +135,7 @@ export async function personalInstallation(
         ...github.environment,
         NODE_OPTIONS: `${github.environment.NODE_OPTIONS} --import ${notionTransport}${preload ? ` --import ${preload}` : ''}`,
         PATCHBAY_TEST_NOTION_ORIGIN: new URL(upstream.endpoint).origin,
+        ...environment,
       },
       launcher,
     )
@@ -161,10 +167,10 @@ export async function personalInstallation(
     github,
     upstream,
     headers,
-    async claim(page: Page) {
+    async claim(page: Page, setupFile = output) {
       await github.intercept(page.context())
       await page.goto(`${origin}/setup`)
-      const code = await readFile(output, 'utf8')
+      const code = await readFile(setupFile, 'utf8')
       await page.getByLabel('Setup code', { exact: true }).fill(code.trim())
       await page.getByRole('button', { name: 'Continue with GitHub' }).click()
       await page.getByRole('button', { name: 'Confirm Installation Operator' }).click()
@@ -184,6 +190,16 @@ export async function personalInstallation(
         url: `${origin}/api${workspace}/connections/${id}`,
       }
     },
+    async probe(page: Page, connection: { url: string }) {
+      const response = await page.request.post(`${connection.url}/probe`, { headers })
+      expect(response.ok(), await response.text()).toBe(true)
+    },
+    stop: () => server.stop(),
+    start(nextLauncher?: string, dataDir?: string, environment?: Record<string, string>) {
+      server = serve(nextLauncher, dataDir, environment)
+
+      return server
+    },
     async restart(beforeStart?: () => void) {
       await server.stop()
       beforeStart?.()
@@ -202,21 +218,32 @@ export async function delegate(
   client: Awaited<ReturnType<typeof controlledClient>>,
   resource: string,
   signIn = false,
+  chooseTools?: (page: Page) => Promise<void>,
 ) {
   const request = client.authorization(resource)
   await page.goto(request.url)
   if (signIn) {
     await page.getByRole('button', { name: 'Sign in with GitHub' }).click()
   }
+  await chooseTools?.(page)
   await page.getByRole('button', { name: 'Authorize client', exact: true }).click()
+
+  return exchangeDelegation(page, client, request)
+}
+
+export async function exchangeDelegation(
+  page: Page,
+  client: Awaited<ReturnType<typeof controlledClient>>,
+  request: ReturnType<Awaited<ReturnType<typeof controlledClient>>['authorization']>,
+) {
   await expect(page.getByRole('heading', { name: 'Client callback received' })).toBeVisible()
   const callback = client.callbacks.at(-1)
   expect(callback?.searchParams.get('state')).toBe(request.state)
-  expect(callback?.searchParams.get('iss')).toBe(`${new URL(resource).origin}/oauth`)
+  expect(callback?.searchParams.get('iss')).toBe(`${new URL(request.url).origin}/oauth`)
   const response = await client.exchange(
     callback?.searchParams.get('code') ?? '',
     request.verifier,
-    resource,
+    request.resource,
   )
   expect(response.status, await response.clone().text()).toBe(200)
 
@@ -225,6 +252,26 @@ export async function delegate(
     refresh_token: string
     expires_in: number
   }
+}
+
+export async function selectConsentTool(page: Page, connectionName: string, toolName: string) {
+  await page
+    .getByRole('group', { name: connectionName, exact: true })
+    .getByRole('checkbox', { name: toolName, exact: true })
+    .check()
+}
+
+export async function delegateRetained(
+  page: Page,
+  client: Awaited<ReturnType<typeof controlledClient>>,
+  resource: string,
+  store: RetainedClientStore,
+  signIn = false,
+) {
+  const tokens = await delegate(page, client, resource, signIn)
+  await retainClientAuthorization(store, client.id)
+
+  return tokens
 }
 
 export function personalClient(origin: string, name?: string) {
@@ -272,7 +319,7 @@ export async function findOnlyTool(client: Client, connection: { connectionId: s
 export async function findTool(client: Client, connectionId: string, toolName: string) {
   const result = await client.callTool({
     name: 'patchbay.search',
-    arguments: { connectionId },
+    arguments: { connectionId, query: toolName },
   })
   const item = (
     result.structuredContent as {

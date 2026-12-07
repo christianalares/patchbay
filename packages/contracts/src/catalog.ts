@@ -15,6 +15,8 @@ export const catalogSlugSchema = z.string().regex(/^[a-z0-9][a-z0-9._-]{0,79}$/)
 export const catalogRevisionSchema = z.number().int().positive().max(Number.MAX_SAFE_INTEGER)
 export const catalogDigestSchema = z.string().regex(/^sha256:[a-f0-9]{64}$/)
 export const gmailReadWriteSetupId = 'rest-read-write'
+export const gmailAttachmentPath = '/users/{userId}/messages/{messageId}/attachments/{id}'
+export const gmailAttachmentToolName = JSON.stringify(['openapi', 'GET', gmailAttachmentPath])
 export const catalogTextSchema = z
   .string()
   .max(2000)

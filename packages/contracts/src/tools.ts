@@ -81,8 +81,6 @@ export const personalToolDefinitions = [
   },
 ]
 
-export const botToolDefinitions = personalToolDefinitions
-
 export const consumerToolDefinitions = personalToolDefinitions.map((tool) => {
   return tool.name === 'patchbay.search'
     ? {

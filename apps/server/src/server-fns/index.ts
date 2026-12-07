@@ -10,14 +10,6 @@ import {
   activityFilterFormSchema,
   activityListSchema,
   activityOutcomeSchema,
-  botConnectionGrantSaveSchema,
-  botConnectionGrantTargetSchema,
-  botCreateSchema,
-  botIdSchema,
-  botTokenCreateSchema,
-  botTokenIdSchema,
-  botTokenRotateSchema,
-  botUpdateSchema,
   browserOwnerSetupSchema,
   catalogCreateFormSchema,
   catalogCreateSchema,
@@ -31,6 +23,8 @@ import {
   catalogSourceWriteSchema,
   catalogUpdateFormSchema,
   clientAuthorizationRevokeSchema,
+  clientGrantEditorSchema,
+  clientGrantSaveSchema,
   clientWorkspaceAccessSchema,
   connectionAccessMatrixSchema,
   connectionConsolidateFormSchema,
@@ -89,8 +83,6 @@ import {
 import * as accessGroups from './access-groups'
 import * as activity from './activity'
 import * as backup from './backup'
-import * as botConnectionGrants from './bot-connection-grants'
-import * as bots from './bots'
 import * as catalog from './catalog'
 import * as connections from './connections'
 import * as consumer from './consumer'
@@ -111,8 +103,6 @@ export const serverFns = {
   invitations,
   slackLogin,
   backup,
-  bots,
-  botConnectionGrants,
   restore,
   catalog,
   activity,
@@ -127,22 +117,6 @@ export const serverFns = {
 }
 
 export const inputValidators = {
-  bots: {
-    create: botCreateSchema,
-    inspect: botIdSchema,
-    update: botUpdateSchema,
-    remove: botIdSchema,
-    issue: botTokenCreateSchema,
-    rotate: botTokenRotateSchema,
-    reveal: botTokenIdSchema,
-    revoke: botTokenIdSchema,
-    deleteRevoked: botTokenIdSchema,
-  },
-  botConnectionGrants: {
-    matrix: connectionAccessMatrixSchema,
-    save: botConnectionGrantSaveSchema,
-    remove: botConnectionGrantTargetSchema,
-  },
   memberConnectionGrants: {
     matrix: connectionAccessMatrixSchema,
     save: memberConnectionGrantSaveSchema,
@@ -202,6 +176,8 @@ export const inputValidators = {
     register: oauthClientRegistrationSchema,
     removeRegistration: oauthClientIdSchema,
     personalAuthorizations: workspaceIdSchema,
+    clientGrantEditor: clientGrantEditorSchema,
+    saveClientGrant: clientGrantSaveSchema,
     renamePersonalAuthorization: personalClientRenameSchema,
     setClientWorkspaceAccess: clientWorkspaceAccessSchema,
     revokePersonalAuthorization: personalClientRevokeSchema,

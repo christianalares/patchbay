@@ -1,4 +1,5 @@
 import {
+  clientGrantEditorSchema,
   clientWorkspaceAccessSchema,
   oauthClientIdSchema,
   personalClientRenameSchema,
@@ -69,6 +70,17 @@ export const personalClientLogo = createServerFn({ method: 'GET' })
       const registration = await clients.logoRegistration(authority, data)
 
       return catalogClientLogo(clientLogoNames(registration))
+    })
+  })
+
+export const clientGrantEditor = createServerFn({ method: 'GET' })
+  .validator(clientGrantEditorSchema)
+  .handler(({ context, data }) => {
+    return result(async () => {
+      const { clients, identity } = userClients(context)
+      const authority = await identity.clientAuthority(getRequest().headers)
+
+      return clients.grantEditor(authority, data)
     })
   })
 

@@ -14,6 +14,7 @@ import trigger from '../assets/providers/trigger.svg'
 import vercel from '../assets/providers/vercel.svg'
 import x from '../assets/providers/x.svg'
 import { Icon } from './icon'
+import { PatchbayLogo } from './patchbay-logo'
 
 const logos = new Map([
   ['gmail', gmail],
@@ -33,10 +34,12 @@ const logos = new Map([
 ])
 
 export function ProviderLogo({
+  builtIn = false,
   providerId,
   className,
   name,
 }: {
+  builtIn?: boolean
   providerId?: string | undefined
   name?: string | undefined
   className?: string
@@ -56,7 +59,9 @@ export function ProviderLogo({
         className,
       )}
     >
-      {logo ? (
+      {builtIn ? (
+        <PatchbayLogo />
+      ) : logo ? (
         <img
           src={logo}
           alt=""

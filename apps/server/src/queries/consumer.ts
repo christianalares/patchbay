@@ -1,7 +1,7 @@
 import { queryOptions } from '@tanstack/react-query'
 import { unwrapOwnerResult } from '../lib/owner-client'
 import { unwrapRequestResult } from '../lib/request-result'
-import { serverFns } from '../server-fns'
+import { type inputValidators, serverFns } from '../server-fns'
 export function registrations() {
   return queryOptions({
     queryKey: ['consumer', 'registrations'],
@@ -25,6 +25,21 @@ export function personalAuthorizations(personalId: string) {
         data: { id: personalId },
         signal,
       })
+
+      return unwrapRequestResult(result)
+    },
+  })
+}
+
+export function clientGrantEditor(
+  target: typeof inputValidators.consumer.clientGrantEditor._input,
+) {
+  return queryOptions({
+    queryKey: ['consumer', target.personalId, 'client-grants', target],
+    meta: { protected: true },
+    retry: false,
+    queryFn: async ({ signal }) => {
+      const result = await serverFns.consumer.clientGrantEditor({ data: target, signal })
 
       return unwrapRequestResult(result)
     },

@@ -11,8 +11,10 @@ import { expect, test } from './installation.js'
 import { readInvitationLink, selectInvitationRole } from './invitation-controls.js'
 import {
   delegate,
+  delegateRetained,
   personalClient,
   personalInstallation,
+  selectConsentTool,
   workspaceConnectionSettings,
 } from './personal-mcp-fixture.js'
 import { visitPersonalWorkspace } from './workspace-navigation.js'
@@ -161,8 +163,10 @@ test('Workspace exclusion reconciles one authorization without erasing an unavai
     const records = await app.connect(page, archive, 'Records', 'archive-workspace-fixture')
     await grant(page, `${origin}${archive}/connections/${records.connectionId}`, operator.email)
 
-    const laptopToken = (await delegate(page, laptop, resource)).access_token
-    const tabletToken = (await delegate(page, tablet, resource)).access_token
+    const laptopAuthorization = await delegateRetained(page, laptop, resource, installation.dataDir)
+    const tabletAuthorization = await delegateRetained(page, tablet, resource, installation.dataDir)
+    const laptopToken = laptopAuthorization.access_token
+    const tabletToken = tabletAuthorization.access_token
     await page.goto(origin + studio)
     await page.getByRole('link', { name: 'Clients', exact: true }).click()
 
@@ -290,8 +294,18 @@ test('bearer expiry during catalog rendering cannot publish a complete snapshot'
   try {
     await app.claim(page)
     const workspace = new URL(page.url()).pathname
-    await app.connect(page, workspace, 'Catalog Expiry Probe', 'expiry-fixture')
-    const { access_token: token, expires_in: lifetime } = await delegate(page, client, resource)
+    const connection = await app.connect(page, workspace, 'Catalog Expiry Probe', 'expiry-fixture')
+    await app.probe(page, connection)
+    app.upstream.calls.length = 0
+    const { access_token: token, expires_in: lifetime } = await delegate(
+      page,
+      client,
+      resource,
+      false,
+      (consent) => {
+        return selectConsentTool(consent, 'Catalog Expiry Probe', 'search')
+      },
+    )
     const protocol = await workspaceShortcutClient(resource, token).bootstrap(syncPrompt)
     expect(lifetime).toBeGreaterThan(0)
     await writeFile(
@@ -329,15 +343,24 @@ test('human sources at the same resource retain independent catalogs and collaps
       'Calendar',
       'owner-scope-fixture',
     )
-    const ownerToken = (await delegate(page, first, resource)).access_token
+    await app.probe(page, firstConnection)
+    const ownerAuthorization = await delegate(page, first, resource, false, (consent) => {
+      return selectConsentTool(consent, 'Calendar', 'search')
+    })
+    const ownerToken = ownerAuthorization.access_token
     const other = await otherContext.newPage()
     app.github.select(friend)
     await app.github.intercept(otherContext)
-    const friendToken = (await delegate(other, second, resource, true)).access_token
-    await other.goto(`${origin}/workspaces`)
+    await other.goto(`${origin}/login`)
+    await other.getByRole('button', { name: 'Continue with GitHub' }).click()
     await visitPersonalWorkspace(other)
     const secondWorkspace = new URL(other.url()).pathname
-    await app.connect(other, secondWorkspace, 'Journal', 'friend-scope-fixture')
+    const journal = await app.connect(other, secondWorkspace, 'Journal', 'friend-scope-fixture')
+    await app.probe(other, journal)
+    const friendAuthorization = await delegate(other, second, resource, false, (consent) => {
+      return selectConsentTool(consent, 'Journal', 'search')
+    })
+    const friendToken = friendAuthorization.access_token
 
     let secondSourceAvailable = true
     let ownerSourceAvailable = true
@@ -443,7 +466,12 @@ test('a stale prefix draft survives refetch and cannot overwrite a newer save', 
     const studio = await createWorkspace(page, origin, 'Workshop')
     const saved = await app.connect(page, studio, 'Z', 'prefix-race-fixture')
     await grant(page, `${origin}${studio}/connections/${saved.connectionId}`, operator.email)
-    const { access_token: token } = await delegate(page, client, resource)
+    const { access_token: token } = await delegateRetained(
+      page,
+      client,
+      resource,
+      installation.dataDir,
+    )
     const second = await context.newPage()
     await page.goto(origin + studio)
     await second.goto(origin + studio)
@@ -530,7 +558,12 @@ test('Workspace shortcuts sync portable names and invoke the granted Connection 
     const details = `${origin}${studio}/connections/${shared.connectionId}`
     await grant(page, details, operator.email)
     await grant(page, `${origin}${studio}/connections/${runbooks.connectionId}`, operator.email)
-    const { access_token: token } = await delegate(page, client, resource)
+    const { access_token: token } = await delegateRetained(
+      page,
+      client,
+      resource,
+      installation.dataDir,
+    )
 
     await page.goto(origin + studio)
     await expect(page.getByLabel('Shortcut Prefix', { exact: true })).toHaveValue('grant-studio')
@@ -671,7 +704,11 @@ test('Shortcut Prefix management follows Shared roles and human catalogs keep Pe
     const studio = await createWorkspace(page, origin, 'Operations', 'ops')
     const shared = await app.connect(page, studio, 'Cloudflare', 'shared-credential')
     await app.connect(page, studio, 'Private infrastructure runbooks', 'runbooks-credential')
-    const ownerToken = await delegate(page, ownerClient, resource)
+    await app.probe(page, own)
+    app.upstream.calls.length = 0
+    const ownerToken = await delegate(page, ownerClient, resource, false, (consent) => {
+      return selectConsentTool(consent, 'Cloudflare', 'search')
+    })
     const ownerProtocol = await workspaceShortcutClient(
       resource,
       ownerToken.access_token,
@@ -706,7 +743,12 @@ test('Shortcut Prefix management follows Shared roles and human catalogs keep Pe
     const member = await memberContext.newPage()
     await invite(member, guest, 'Workspace Member')
     await expect(member.getByLabel('Shortcut Prefix', { exact: true })).toHaveCount(0)
-    const { access_token: token } = await delegate(admin, friendClient, resource)
+    const { access_token: token } = await delegateRetained(
+      admin,
+      friendClient,
+      resource,
+      installation.dataDir,
+    )
     await admin.goto(`${origin}/workspaces`)
     await visitPersonalWorkspace(admin)
     const adminPersonal = new URL(admin.url()).pathname

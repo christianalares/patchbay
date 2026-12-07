@@ -5,6 +5,7 @@ import { RevokeClientAuthorization } from '../components/access-groups/revoke-cl
 import { RemoveConnection } from '../components/connections/remove-connection'
 import { RemoveCredentialScope } from '../components/connections/remove-credential-scope'
 import { DeletePersonalAuthorization } from '../components/consumer/delete-personal-authorization'
+import { EditClientGrant } from '../components/consumer/edit-client-grant'
 import { EditPersonalAuthorization } from '../components/consumer/edit-personal-authorization'
 import { RevokePersonalAuthorization } from '../components/consumer/revoke-personal-authorization'
 import { CreateInvitation } from '../components/invitations/create-invitation'
@@ -13,25 +14,15 @@ import { ShareInvitation } from '../components/invitations/share-invitation'
 import { AlertDialog } from '../components/ui/alert-dialog'
 import { Dialog } from '../components/ui/dialog'
 import { Sheet } from '../components/ui/sheet'
-import { CreateBot } from '../components/workspaces/create-bot'
-import { DeleteBot } from '../components/workspaces/delete-bot'
-import { DeleteBotToken } from '../components/workspaces/delete-bot-token'
-import { EditBot } from '../components/workspaces/edit-bot'
-import { ManageBotToken } from '../components/workspaces/manage-bot-token'
 import { RemoveWorkspaceMember } from '../components/workspaces/remove-workspace-member'
-import { RevealBotToken } from '../components/workspaces/reveal-bot-token'
-import { RevokeBotToken } from '../components/workspaces/revoke-bot-token'
 
 export const modals = createPushModal({
   Wrapper: Dialog,
   modals: {
-    createBot: CreateBot,
     createInvitation: CreateInvitation,
-    editBot: EditBot,
+    editClientGrant: EditClientGrant,
     editPersonalAuthorization: EditPersonalAuthorization,
     enrollmentReveal: EnrollmentReveal,
-    manageBotToken: ManageBotToken,
-    revealBotToken: RevealBotToken,
     shareInvitation: ShareInvitation,
   },
 })
@@ -45,9 +36,6 @@ export const alerts = createPushModal({
     revokeClientAuthorization: RevokeClientAuthorization,
     revokePersonalAuthorization: RevokePersonalAuthorization,
     deletePersonalAuthorization: DeletePersonalAuthorization,
-    deleteBotToken: DeleteBotToken,
-    deleteBot: DeleteBot,
-    revokeBotToken: RevokeBotToken,
     removeWorkspaceMember: RemoveWorkspaceMember,
   },
 })

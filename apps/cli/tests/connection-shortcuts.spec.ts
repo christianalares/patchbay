@@ -184,7 +184,10 @@ test('Owners see the installed Patchbay Connection and external management rejec
   await expect(page.getByRole('table', { name: 'skills.list inputs' })).toBeVisible()
   await expect(page.getByRole('table', { name: 'skills.get inputs' })).toContainText('revision')
   await expect(page.getByRole('table', { name: 'connections.list inputs' })).toBeVisible()
-  await page.getByRole('link', { name: '← Connections', exact: true }).click()
+  await page
+    .getByRole('navigation', { name: 'breadcrumb', exact: true })
+    .getByRole('link', { name: 'Connections', exact: true })
+    .click()
 
   const external = await owner('connections')
   expect(external.status).toBe(200)

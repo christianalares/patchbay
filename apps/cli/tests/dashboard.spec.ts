@@ -184,12 +184,33 @@ test('connection pages support direct links, reload and browser history without 
       }),
     )
     await page.goto(`${installation.url}/connections`)
+    await page.setViewportSize({ width: 1920, height: 480 })
+    const header = page.getByRole('banner')
+    const toggle = header.getByRole('button', { name: 'Toggle Sidebar' })
+    await expect(header.getByRole('navigation', { name: 'breadcrumb' })).toHaveText('Connections')
+    await expect(toggle).toBeVisible()
     await page.screenshot({
       path: testInfo.outputPath('connections-before.png'),
     })
     await page.getByRole('link', { name: 'Inspect Bank Data', exact: true }).click()
     await expect(page).toHaveURL(`${installation.url}/connections/${connection.id}`)
     await expect(page.getByRole('dialog')).toHaveCount(0)
+    const breadcrumb = page.getByRole('navigation', { name: 'breadcrumb', exact: true })
+    await expect(breadcrumb.getByRole('link', { name: 'Connections' })).toHaveAttribute(
+      'href',
+      '/connections',
+    )
+    await expect(breadcrumb.locator('[aria-current="page"]')).toHaveText('Bank Data')
+    const headerInset = await toggle.evaluate(
+      (button) =>
+        button.getBoundingClientRect().left -
+        (button.closest('header')?.getBoundingClientRect().left ?? 0),
+    )
+    expect(headerInset).toBeLessThan(24)
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0)
+    expect((await header.boundingBox())?.y).toBe(0)
+    await page.evaluate(() => window.scrollTo(0, 0))
     await page.getByRole('link', { name: 'Tools', exact: true }).click()
     await expect(page).toHaveURL(`${installation.url}/connections/${connection.id}/tools`)
     await page.getByRole('button', { name: 'Refresh tools', exact: true }).click()

@@ -1,56 +1,13 @@
 import type { ArchivedWorkspaceConnectionEvidence } from '@patchbay/contracts'
-import { asc, eq, isNotNull } from 'drizzle-orm'
-import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
 import { restoreOAuthValue } from './restore-credentials.js'
-import {
-  bot,
-  botConnectionGrant,
-  type connection,
-  type WorkspaceCredentialProvenance,
-  workspace,
-} from './schema.js'
+import type { connection, WorkspaceCredentialProvenance } from './schema.js'
 import { grantSchema } from './upstream-oauth-profile.js'
 
 function attestedResource(provenance: WorkspaceCredentialProvenance | null | undefined) {
   return provenance?.authority === 'team' ? provenance.attestation.resource : undefined
 }
 
-export function archiveWorkspaceConnectionEvidence(
-  db: BetterSQLite3Database,
-  key: Buffer,
-  installationId: string,
-) {
-  const personalWorkspaces = new Set(
-    db
-      .select({ id: workspace.id })
-      .from(workspace)
-      .where(isNotNull(workspace.personalOwnerId))
-      .all()
-      .map(({ id }) => id),
-  )
-  const grants = new Map<
-    string,
-    NonNullable<ArchivedWorkspaceConnectionEvidence['personalBotGrants']>
-  >()
-  for (const { connectionId, ...grant } of db
-    .select({
-      connectionId: botConnectionGrant.connectionId,
-      id: bot.id,
-      name: bot.name,
-      mode: botConnectionGrant.mode,
-      selections: botConnectionGrant.selections,
-    })
-    .from(botConnectionGrant)
-    .innerJoin(bot, eq(bot.id, botConnectionGrant.botId))
-    .innerJoin(workspace, eq(bot.workspaceId, workspace.id))
-    .where(isNotNull(workspace.personalOwnerId))
-    .orderBy(asc(bot.id))
-    .all()) {
-    const saved = grants.get(connectionId) ?? []
-    saved.push(grant)
-    grants.set(connectionId, saved)
-  }
-
+export function archiveWorkspaceConnectionEvidence(key: Buffer, installationId: string) {
   return (
     saved: typeof connection.$inferSelect,
   ): ArchivedWorkspaceConnectionEvidence | undefined => {
@@ -111,9 +68,6 @@ export function archiveWorkspaceConnectionEvidence(
     return {
       workspaceId: saved.workspaceId,
       providerBindings,
-      ...(personalWorkspaces.has(saved.workspaceId)
-        ? { personalBotGrants: grants.get(saved.id) ?? [] }
-        : {}),
     }
   }
 }

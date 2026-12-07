@@ -141,8 +141,16 @@ async function browseWorkspaceLibrary(installation: Installation, page: Page, po
       'Clients',
       'Activity',
     ])
-    await page.getByRole('button', { name: /Account menu for/ }).click()
-    await page.getByRole('link', { name: 'Profile', exact: true }).click()
+    const accountMenu = page.getByRole('button', { name: /Account menu for/ })
+    const popover = page.getByRole('dialog', { name: 'Account menu' })
+    await accountMenu.click()
+    await expect(popover).toBeVisible()
+    await expect(popover).toHaveAttribute('data-side', 'right')
+    await page.keyboard.press('Escape')
+    await expect(popover).toHaveCount(0)
+    await expect(accountMenu).toBeFocused()
+    await accountMenu.click()
+    await popover.getByRole('link', { name: 'Profile', exact: true }).click()
     await expect(page.getByRole('heading', { name: 'Profile' })).toBeVisible()
     await expect(page.getByText(operator.email)).toBeVisible()
     await createSharedWorkspace(page, 'Archive')
@@ -202,12 +210,52 @@ async function browseWorkspaceLibrary(installation: Installation, page: Page, po
     await page.getByRole('link', { name: 'Add Connection' }).click()
     await page.getByRole('link', { name: /Add MCP server/ }).click()
     await expect(page).toHaveURL(`${studio}/connections/new/mcp`)
+    if (postgres) {
+      const authentication = page.getByRole('radiogroup', { name: 'Authentication' })
+      const options = authentication.getByRole('radio')
+      await expect(options).toHaveCount(3)
+      const rows = await options.evaluateAll((radios) =>
+        radios.map((radio) => radio.getBoundingClientRect().top),
+      )
+      expect(new Set(rows).size).toBe(1)
+    }
     await page.getByLabel('Connection name').fill('Studio tools')
     await page.getByLabel('Server URL').fill('https://example.com/mcp')
     await page.getByRole('button', { name: 'Save Connection' }).click()
     await expect(page.getByRole('heading', { name: 'Studio tools', exact: true })).toBeVisible()
-    await navigation.getByRole('link', { name: 'Connections' }).click()
-    await expect(page.getByRole('link', { name: /Studio tools/ })).toBeVisible()
+    const connectionBreadcrumb = page.getByRole('navigation', { name: 'breadcrumb', exact: true })
+    await expect(connectionBreadcrumb.locator('[aria-current="page"]')).toHaveText('Studio tools')
+    await connectionBreadcrumb.getByRole('link', { name: 'Connections', exact: true }).click()
+    await expect(workspaceFilter).toContainText('Studio')
+    const connectionLink = page.getByRole('link', { name: /Studio tools/ })
+    await expect(connectionLink).toBeVisible()
+    const workspaceId = new URL(studio).pathname.slice('/workspaces/'.length)
+    const workspaceRead = (url: URL) =>
+      url.pathname.startsWith('/_serverFn/') && url.search.includes(workspaceId)
+    const pendingRead = page.waitForRequest((request) => workspaceRead(new URL(request.url())))
+    let releaseRead = () => {}
+    const heldRead = new Promise<void>((resolve) => {
+      releaseRead = resolve
+    })
+    await page.route(
+      workspaceRead,
+      async (route) => {
+        await heldRead
+        await route.continue()
+      },
+      { times: 1 },
+    )
+    await connectionLink.click()
+    const request = await pendingRead
+    try {
+      await expect(page.getByRole('heading', { name: 'Connections', exact: true })).toBeVisible()
+      await expect(connectionBreadcrumb.locator('[aria-current="page"]')).toHaveText('Connections')
+    } finally {
+      releaseRead()
+      await request.response()
+    }
+    await expect(connectionBreadcrumb.locator('[aria-current="page"]')).toHaveText('Studio tools')
+    await connectionBreadcrumb.getByRole('link', { name: 'Connections', exact: true }).click()
     await workspaceFilter.click()
     await page.getByRole('option', { name: 'Personal Workspace' }).click()
     await expect(workspaceFilter).toHaveAttribute('aria-expanded', 'false')
@@ -243,51 +291,45 @@ async function browseWorkspaceLibrary(installation: Installation, page: Page, po
     await expect(
       builtInTools.getByRole('table', { name: 'connections.list inputs' }),
     ).toContainText('cursor')
-    await page.getByRole('link', { name: '← Connections', exact: true }).click()
-    await navigation.getByRole('link', { name: 'Activity' }).click()
-    await expect(workspaceFilter).toHaveText(/^All workspaces/)
+    await page
+      .getByRole('navigation', { name: 'breadcrumb', exact: true })
+      .getByRole('link', { name: 'Connections', exact: true })
+      .click()
+    await page.setViewportSize({ width: 1920, height: 900 })
     await navigation.getByRole('link', { name: 'Clients' }).click()
-    await page.getByRole('tab', { name: 'Bots', exact: true }).click()
-    const openCreateBot = page.getByRole('button', { name: 'Create Bot', exact: true })
-    const dialog = page.getByRole('dialog', { name: 'Create Bot' })
-    const destination = dialog.getByRole('combobox', { name: 'Workspace', exact: true })
-    const submitBot = dialog.getByRole('button', { name: 'Create Bot', exact: true })
-    const bots = page.getByRole('table', { name: 'Bots', exact: true })
-    await expect(page.getByText('No Bots yet.', { exact: true })).toBeVisible()
-
-    await openCreateBot.click()
-    await dialog.getByLabel('Bot name').fill('Unassigned Bot')
-    await submitBot.click()
-    await expect(dialog.getByRole('alert')).toHaveText('Choose a workspace.')
-    await expect(dialog.getByLabel('Bot name')).toHaveValue('Unassigned Bot')
-    await dialog.getByRole('button', { name: 'Cancel' }).click()
-    await expect(dialog).toHaveCount(0)
-    await expect(page.getByText('No Bots yet.', { exact: true })).toBeVisible()
-
-    for (const [initialDestination, workspace, botName] of [
-      ['Choose a workspace', 'Studio', 'Studio Bot'],
-      ['Studio', 'Personal Workspace', 'Personal Bot'],
-    ] as const) {
-      await openCreateBot.click()
-      await expect(destination).toContainText(initialDestination)
-      await destination.click()
-      await expect(page.getByRole('option')).toHaveText(['Personal Workspace', 'Archive', 'Studio'])
-      await page.getByRole('option', { name: workspace, exact: true }).click()
-      await dialog.getByLabel('Bot name').fill(botName)
-      await submitBot.click()
-      await expect(page.getByRole('heading', { name: botName })).toBeVisible()
-      await expect(dialog).toHaveCount(0)
-      await page.getByRole('link', { name: 'Bots', exact: true }).click()
+    const clientsHeading = page.getByRole('heading', { name: 'Clients', exact: true })
+    await expect(clientsHeading).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'MCP URL' })).toBeVisible()
+    await expect(page.getByText('No client authorizations yet')).toBeVisible()
+    const clientsBox = await clientsHeading.boundingBox()
+    const serverRead = '**/_serverFn/**'
+    const pendingActivity = page.waitForRequest(serverRead)
+    let releaseActivity = () => {}
+    const heldActivity = new Promise<void>((resolve) => {
+      releaseActivity = resolve
+    })
+    await page.route(
+      serverRead,
+      async (route) => {
+        await heldActivity
+        await route.continue()
+      },
+      { times: 1 },
+    )
+    await navigation.getByRole('link', { name: 'Activity' }).click()
+    const activityRead = await pendingActivity
+    try {
+      await expect(clientsHeading).toBeVisible()
+      expect((await clientsHeading.boundingBox())?.x).toBe(clientsBox?.x)
+      await expect(connectionBreadcrumb.locator('[aria-current="page"]')).toHaveText('Clients')
+    } finally {
+      releaseActivity()
+      await activityRead.response()
     }
-
-    await workspaceFilter.click()
-    await page.getByRole('option', { name: 'All workspaces' }).click()
-    await expect(bots.getByRole('row', { name: 'Studio Bot Studio' })).toBeVisible()
-    await expect(bots.getByRole('row', { name: 'Personal Bot Personal Workspace' })).toBeVisible()
-    await workspaceFilter.click()
-    await page.getByRole('option', { name: 'Studio' }).click()
-    await expect(bots.getByRole('link', { name: 'Studio Bot' })).toBeVisible()
-    await expect(bots.getByRole('link', { name: 'Personal Bot' })).toHaveCount(0)
+    const activityHeading = page.getByRole('heading', { name: 'Activity', exact: true })
+    await expect(activityHeading).toBeVisible()
+    expect((await activityHeading.boundingBox())?.x).toBeLessThan(clientsBox?.x ?? 0)
+    await expect(workspaceFilter).toHaveText(/^All workspaces/)
   } finally {
     await github.close()
   }

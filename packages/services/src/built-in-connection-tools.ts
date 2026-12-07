@@ -3,7 +3,7 @@ import { connectionInventoryTool } from './connection-inventory.js'
 import { humanShortcutTools, shortcutTools } from './connection-shortcut-tools.js'
 import { toolSearchPage } from './tool-search-page.js'
 
-type BuiltInToolProfile = 'owner' | 'workspace' | 'hosted' | 'bot'
+type BuiltInToolProfile = 'owner' | 'workspace' | 'hosted'
 
 function builtInDefinitions(profile: BuiltInToolProfile) {
   const shortcuts = profile === 'owner' ? shortcutTools : humanShortcutTools
@@ -12,7 +12,7 @@ function builtInDefinitions(profile: BuiltInToolProfile) {
       ...connectionInventoryTool,
       summary: connectionInventoryTool.description,
     },
-    ...(profile === 'hosted' || profile === 'bot' ? [] : shortcuts),
+    ...(profile === 'hosted' ? [] : shortcuts),
   ]
 }
 

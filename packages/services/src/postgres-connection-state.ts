@@ -1,6 +1,7 @@
 import { OperationError } from '@patchbay/utils'
-import { and, eq, sql } from 'drizzle-orm'
+import { and, eq, inArray, isNotNull, sql } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
+import { postgresConnectionRepair } from './postgres-recovery-state.js'
 import { collaborativeMember, connection, connectionTool, workspace } from './postgres-schema.js'
 import {
   workspaceConnectionPaused,
@@ -11,6 +12,10 @@ import { toolObservationChanges } from './tool-observations.js'
 import { assertWorkspaceConnectionNetwork } from './workspace-connection-network.js'
 
 type SavedConnection = typeof connection.$inferSelect
+type CredentialBinding = Pick<
+  SavedConnection,
+  'id' | 'endpoint' | 'workspaceCredentialProvenance' | 'credentialGeneration'
+>
 
 export async function connectionInWorkspace(db: NodePgDatabase, workspaceId: string, id: string) {
   const [saved] = await db
@@ -41,44 +46,121 @@ export async function connectionPaused(db: NodePgDatabase, saved: SavedConnectio
   if (!scope) {
     return true
   }
-  if (!scope.organizationId) {
+  const { organizationId } = scope
+  if (!organizationId) {
     return false
   }
+
+  return lacksSharedCredentialAuthority(saved, async (memberId, userId) => {
+    const [member] = await db
+      .select({ id: collaborativeMember.id })
+      .from(collaborativeMember)
+      .where(
+        and(
+          eq(collaborativeMember.id, memberId),
+          eq(collaborativeMember.userId, userId),
+          eq(collaborativeMember.organizationId, organizationId),
+        ),
+      )
+
+    return !!member
+  })
+}
+
+async function lacksSharedCredentialAuthority(
+  saved: CredentialBinding,
+  hasMember: (memberId: string, userId: string) => boolean | Promise<boolean>,
+) {
   const source = workspaceCredentialSource(
     saved,
     saved.workspaceCredentialProvenance,
     null,
     saved.credentialGeneration,
   )
-  if (!source || source.kind === 'team') {
-    return !source
+  if (!source) {
+    return true
+  }
+  if (source.kind === 'team') {
+    return false
   }
 
-  const [member] = await db
-    .select({ id: collaborativeMember.id })
-    .from(collaborativeMember)
+  const memberExists = await hasMember(source.memberId, source.userId)
+
+  return !memberExists
+}
+
+export async function pauseConnectionsWithoutCredentialAuthority(
+  db: NodePgDatabase,
+  workspaceId: string,
+  organizationId: string,
+) {
+  const credentials = await db
+    .select({
+      id: connection.id,
+      endpoint: connection.endpoint,
+      credentialGeneration: connection.credentialGeneration,
+      workspaceCredentialProvenance: connection.workspaceCredentialProvenance,
+    })
+    .from(connection)
     .where(
       and(
-        eq(collaborativeMember.id, source.memberId),
-        eq(collaborativeMember.userId, source.userId),
-        eq(collaborativeMember.organizationId, scope.organizationId),
+        eq(connection.workspaceId, workspaceId),
+        eq(connection.workspaceCredentialPaused, false),
+        isNotNull(connection.encryptedCredential),
       ),
     )
+  if (!credentials.length) {
+    return []
+  }
 
-  return !member
+  const members = await db
+    .select({ id: collaborativeMember.id, userId: collaborativeMember.userId })
+    .from(collaborativeMember)
+    .where(eq(collaborativeMember.organizationId, organizationId))
+  const userByMember = new Map(members.map(({ id, userId }) => [id, userId]))
+  const affected: string[] = []
+  for (const saved of credentials) {
+    const unowned = await lacksSharedCredentialAuthority(saved, (memberId, userId) => {
+      return userByMember.get(memberId) === userId
+    })
+    if (unowned) {
+      affected.push(saved.id)
+    }
+  }
+  if (affected.length) {
+    await db
+      .update(connection)
+      .set({ workspaceCredentialPaused: true, revision: sql`${connection.revision} + 1` })
+      .where(inArray(connection.id, affected))
+  }
+
+  return affected
+}
+
+export function supportsPostgresConnection(saved: SavedConnection) {
+  return (
+    (saved.adapter === 'remote-mcp' || saved.adapter === 'openapi') &&
+    (saved.adapter === 'openapi') === (saved.openapiDocument !== null) &&
+    ['none', 'bearer', 'header', 'oauth'].includes(saved.credentialType) &&
+    !saved.credentialScopes.length &&
+    (saved.credentialType === 'oauth') === (saved.oauthBinding !== null) &&
+    (!saved.oauthRefreshPending || saved.credentialType === 'oauth')
+  )
 }
 
 export function assertSupportedConnection(saved: SavedConnection) {
-  if (
-    (saved.adapter !== 'remote-mcp' && saved.adapter !== 'openapi') ||
-    (saved.adapter === 'openapi') !== (saved.openapiDocument !== null) ||
-    !['none', 'bearer', 'header', 'oauth'].includes(saved.credentialType) ||
-    saved.credentialScopes.length ||
-    (saved.credentialType === 'oauth') !== (saved.oauthBinding !== null) ||
-    (saved.oauthRefreshPending && saved.credentialType !== 'oauth')
-  ) {
+  if (!supportsPostgresConnection(saved)) {
     throw storageCapabilityUnavailable()
   }
+}
+
+export async function postgresConsumerConnectionVisible(
+  db: NodePgDatabase,
+  saved: SavedConnection,
+) {
+  const recovery = await postgresConnectionRepair(db, saved.id)
+
+  return (!recovery || recovery.state === 'repaired') && !(await connectionPaused(db, saved))
 }
 
 export async function assertConnectionReady(db: NodePgDatabase, saved: SavedConnection) {

@@ -4,15 +4,19 @@ import { Table } from '../ui/table'
 
 export function DashboardTable({
   className,
+  containerClassName,
   'aria-label': label,
   ...props
-}: ComponentProps<typeof Table> & { 'aria-label': string }) {
+}: ComponentProps<typeof Table> & { 'aria-label': string; containerClassName?: string }) {
   return (
     <section
       aria-label={`${label} table`}
       // biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard users can scroll the table horizontally.
       tabIndex={0}
-      className="min-w-0 overflow-x-auto rounded-xl border bg-card focus-visible:outline-2 focus-visible:outline-ring [&>[data-slot=table-container]]:overflow-visible"
+      className={cn(
+        'min-w-0 overflow-x-auto rounded-xl border bg-card focus-visible:outline-2 focus-visible:outline-ring [&>[data-slot=table-container]]:overflow-visible',
+        containerClassName,
+      )}
     >
       <Table
         aria-label={label}

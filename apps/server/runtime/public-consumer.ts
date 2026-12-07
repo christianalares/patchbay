@@ -17,7 +17,7 @@ export async function createPublicConsumer(
 ) {
   const ingress = config.publicIngress
 
-  if (ingress?.kind !== 'access-group') {
+  if (!ingress) {
     return undefined
   }
 

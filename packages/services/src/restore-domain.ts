@@ -8,10 +8,14 @@ import {
   restoreReportSchema,
   slackAppRegistrationSchema,
 } from '@patchbay/contracts'
+import { tryCatch } from '@patchbay/utils'
 import type Database from 'better-sqlite3'
+import { eq } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/better-sqlite3'
 import { z } from 'zod'
 import { canonical, digest, pinnedKeys } from './catalog-validation.js'
+import { restoredClientConnectionGrantsSchema } from './client-connection-grants.js'
+import { maxSqliteClientGrantBytes } from './client-grant-cutover.js'
 import { deriveConnectionShortcutName } from './connection-shortcut-name.js'
 import { scopeFingerprint } from './credential-scopes.js'
 import { collaborativeResetTables, validateRestoreCollaborative } from './restore-collaborative.js'
@@ -96,6 +100,30 @@ export const restoreCatalogStateSchema = z.strictObject({
 function parse(text: string, depth = 32) {
   return restoreJson(Buffer.from(text), depth)
 }
+
+async function validateRestoredToolBatch(
+  definitions: unknown[],
+  targetRevision: number,
+  credentialHeader: string | null,
+) {
+  const validate = (tools: unknown[]) => {
+    return prepareTools(tools, targetRevision, AbortSignal.timeout(1000), credentialHeader)
+  }
+  const [error] = await tryCatch(() => validate(definitions))
+  if (!error) {
+    return
+  }
+
+  if (definitions.length === 1) {
+    throw error
+  }
+
+  // Complex definitions can need their own worker deadline and memory budget.
+  for (const definition of definitions) {
+    await validate([definition])
+  }
+}
+
 export function boundRestoreRows(database: Database.Database) {
   let count = 0
   let total = 0
@@ -121,6 +149,8 @@ export function boundRestoreRows(database: Database.Database) {
     }
 
     for (const column of columns) {
+      const clientGrants =
+        name === 'user_client_authorization' && column.name === 'connection_grants'
       // SQL names come exclusively from the already matched release schema.
       const size = database
         .prepare(
@@ -138,7 +168,9 @@ export function boundRestoreRows(database: Database.Database) {
                 ? 4 * 1024 * 1024
                 : name === 'connection_tool' && column.name === 'definition'
                   ? 4 * 1024 * 1024
-                  : 512 * 1024
+                  : clientGrants
+                    ? maxSqliteClientGrantBytes
+                    : 512 * 1024
       total += size.total
 
       if (size.maximum > maximum || total > 256 * 1024 * 1024) {
@@ -198,7 +230,11 @@ export function boundRestoreRows(database: Database.Database) {
             throw restoreFailure()
           }
 
-          if (
+          if (clientGrants) {
+            if (!restoredClientConnectionGrantsSchema.safeParse(restoreJson(bytes)).success) {
+              throw restoreFailure()
+            }
+          } else if (
             (name === 'connection' &&
               [
                 'security_selections',
@@ -338,9 +374,16 @@ export async function validateRestoreDomain(database: Database.Database) {
     const tools = db
       .select()
       .from(connectionTool)
+      .where(eq(connectionTool.connectionId, saved.id))
       .all()
-      .filter((tool) => tool.connectionId === saved.id)
     const names = new Set<string>()
+    const credentialHeader =
+      saved.credentialType === 'bearer' || saved.credentialType === 'oauth'
+        ? 'authorization'
+        : saved.headerName
+    let definitions: unknown[] = []
+    let definitionBytes = 0
+
     for (const tool of tools) {
       z.uuid().parse(tool.id)
       z.string().min(1).max(4096).parse(tool.name)
@@ -404,17 +447,25 @@ export async function validateRestoreDomain(database: Database.Database) {
           throw restoreFailure()
         }
 
-        await prepareTools(
-          [definition],
-          saved.targetRevision,
-          AbortSignal.timeout(1000),
-          saved.credentialType === 'bearer' || saved.credentialType === 'oauth'
-            ? 'authorization'
-            : saved.headerName,
-        )
+        const bytes = Buffer.byteLength(tool.definition)
+        if (
+          definitions.length &&
+          (definitions.length === 128 || definitionBytes + bytes > 256 * 1024)
+        ) {
+          await validateRestoredToolBatch(definitions, saved.targetRevision, credentialHeader)
+          definitions = []
+          definitionBytes = 0
+        }
+
+        definitions.push(definition)
+        definitionBytes += bytes
       } else if (tool.available) {
         throw restoreFailure()
       }
+    }
+
+    if (definitions.length) {
+      await validateRestoredToolBatch(definitions, saved.targetRevision, credentialHeader)
     }
   }
   for (const policy of db.select().from(toolPolicy).all()) {

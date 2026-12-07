@@ -12,22 +12,19 @@ import {
   workspaceShortcutPrefixEditSchema,
 } from '@patchbay/contracts'
 import { OperationError } from '@patchbay/utils'
-import { and, asc, eq, inArray } from 'drizzle-orm'
+import { and, asc, eq } from 'drizzle-orm'
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
 import type { createCollaborativeAuthDatabase } from './collaborative-auth-database.js'
 import {
   collaborativeAccount,
-  collaborativeInvitation,
   collaborativeMember,
   collaborativeOrganization,
   collaborativeUser,
   workspace,
-  workspaceInvitationConsent,
 } from './collaborative-schema.js'
 import { renameWorkspaceShortcuts } from './connection-shortcut-name.js'
 import { restrictedRestoredWorkspaces } from './restore-repairs.js'
-import { upstreamOAuthAttempt } from './schema.js'
-import { pauseConnectionsWithoutCredentialAuthority } from './shared-connection-credentials.js'
+import { applySqliteWorkspaceOffboarding } from './sqlite-workspace-offboarding.js'
 
 export function githubPersonalWorkspace(db: BetterSQLite3Database, userId: string) {
   const github = db
@@ -143,6 +140,14 @@ export function assertWorkspaceRole(role: string, access: 'read' | 'manage') {
   }
 }
 
+export function canRemoveWorkspaceMember(
+  actor: typeof collaborativeMember.$inferSelect.role,
+  target: typeof collaborativeMember.$inferSelect.role,
+  isSelf: boolean,
+) {
+  return !isSelf && target !== 'owner' && assignableInvitationRoles(actor).includes(target)
+}
+
 export function createCollaborativeWorkspaces(
   db: BetterSQLite3Database,
   persistence: ReturnType<typeof createCollaborativeAuthDatabase>,
@@ -160,13 +165,6 @@ export function createCollaborativeWorkspaces(
     }
 
     return { organizationId: shared.organizationId, role: shared.summary.role }
-  }
-
-  function canRemove(
-    actor: 'owner' | 'admin',
-    target: typeof collaborativeMember.$inferSelect.role,
-  ) {
-    return target !== 'owner' && assignableInvitationRoles(actor).includes(target)
   }
 
   function canChangeRole(
@@ -238,8 +236,7 @@ export function createCollaborativeWorkspaces(
               ...member,
               joinedAt: member.joinedAt.toISOString(),
               canChangeRole: canChangeRole(role, member.role),
-              canRemove:
-                role !== 'member' && memberUserId !== userId && canRemove(role, member.role),
+              canRemove: canRemoveWorkspaceMember(role, member.role, memberUserId === userId),
             }
           }),
         }
@@ -307,37 +304,11 @@ export function createCollaborativeWorkspaces(
         const { organizationId, role } = manageMembership(id, userId)
         const member = requireMember(organizationId, memberId)
 
-        if (member.userId === userId || !canRemove(role, member.role)) {
+        if (!canRemoveWorkspaceMember(role, member.role, member.userId === userId)) {
           throw new OperationError('FORBIDDEN', 'You cannot remove this Workspace Member.')
         }
 
-        const pending = and(
-          eq(collaborativeInvitation.organizationId, organizationId),
-          eq(collaborativeInvitation.inviterId, member.userId),
-          eq(collaborativeInvitation.status, 'pending'),
-        )
-        db.delete(workspaceInvitationConsent)
-          .where(
-            inArray(
-              workspaceInvitationConsent.invitationId,
-              db
-                .select({ id: collaborativeInvitation.id })
-                .from(collaborativeInvitation)
-                .where(pending),
-            ),
-          )
-          .run()
-        db.update(collaborativeInvitation).set({ status: 'canceled' }).where(pending).run()
-        db.delete(upstreamOAuthAttempt)
-          .where(
-            and(
-              eq(upstreamOAuthAttempt.workspaceId, id),
-              eq(upstreamOAuthAttempt.ownerId, member.userId),
-            ),
-          )
-          .run()
-        db.delete(collaborativeMember).where(eq(collaborativeMember.id, member.id)).run()
-        pauseConnectionsWithoutCredentialAuthority(db, id, organizationId)
+        applySqliteWorkspaceOffboarding(db, { id, organizationId }, member)
 
         return { removed: true as const, memberId }
       })

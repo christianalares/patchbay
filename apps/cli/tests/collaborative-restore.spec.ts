@@ -2,24 +2,20 @@ import { access, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { githubAuthorizationSchema, restoreReportSchema } from '@patchbay/contracts'
 import type { Page } from '@playwright/test'
-import {
-  authorizeNotionConnection,
-  botInstallation,
-  connectBot,
-  createBot,
-  createSharedWorkspace,
-  issueBotToken,
-  issueHumanToken,
-  setBotGrant,
-} from './bot-installation.js'
 import { controlledClient } from './consumer-client.js'
 import { friend, operator } from './github-fixture.js'
 import { httpRequest } from './http.js'
-import { createInstallation, expect, test } from './installation.js'
+import { expect, test } from './installation.js'
 import { readInvitationLink, selectInvitationRole } from './invitation-controls.js'
+import { connectMcp, delegate, personalClient, selectConsentTool } from './personal-mcp-fixture.js'
 import { damageSnapshot, transformArtifact } from './restore-artifact.js'
 import { restoreBackupSecret } from './restore-fixture.js'
 import { upstreamOAuthFixture } from './upstream-oauth.js'
+import {
+  authorizeNotionConnection,
+  createSharedWorkspace,
+  workspaceInstallation,
+} from './workspace-installation.js'
 import { visitPersonalWorkspace } from './workspace-navigation.js'
 
 const replacement = {
@@ -52,11 +48,10 @@ test('stopped collaborative restore requires fresh authority and Workspace polic
   delegated.controls.scope = 'default'
   delegated.controls.resource = `${delegated.origin}/mcp`
   delegated.controls.account = 'archived'
-  const app = await botInstallation(installation, delegated)
+  const app = await workspaceInstallation(installation, delegated)
   const friendContext = await browser.newContext()
   const replacementContext = await browser.newContext()
-  const publicListener = await createInstallation()
-  const clients: Awaited<ReturnType<typeof connectBot>>[] = []
+  const clients: Awaited<ReturnType<typeof connectMcp>>[] = []
   const { origin } = new URL(installation.url)
   const headers = {
     Origin: origin,
@@ -66,6 +61,7 @@ test('stopped collaborative restore requires fresh authority and Workspace polic
   const archive = join(installation.directory, 'collaborative.pby')
   const destination = join(installation.directory, 'restored')
   let archivedClient: Awaited<ReturnType<typeof controlledClient>> | undefined
+  const registrations: Awaited<ReturnType<typeof personalClient>>[] = []
   const launch = (args: string[], input?: string) => {
     return installation.launch(args, false, input).result()
   }
@@ -93,11 +89,10 @@ test('stopped collaborative restore requires fresh authority and Workspace polic
   }
   const workspaceId = (path: string) => path.split('/').at(-1) ?? ''
   const toolTraffic = () => delegated.resource.calls.filter(({ method }) => method === 'tools/call')
-  const sendMcp = (token: string, port = installation.port, host = new URL(origin).host) => {
-    return httpRequest(`http://127.0.0.1:${port}/mcp`, {
+  const sendMcp = (token: string) => {
+    return httpRequest(app.resource, {
       method: 'POST',
       headers: {
-        Host: host,
         Authorization: `Bearer ${token}`,
         'Content-Type': 'application/json',
         Accept: 'application/json, text/event-stream',
@@ -146,13 +141,7 @@ test('stopped collaborative restore requires fresh authority and Workspace polic
     await app.probe(page, personal, staticId)
     const detail = `${studio}/connections/${oauthId}`
     const oauth = `/api${detail}/oauth`
-    await page.goto(origin + studio)
-    await createBot(page, 'Studio Bot')
-    const botPath = new URL(page.url()).pathname
-    const botId = workspaceId(botPath)
-    const archivedBotToken = await issueBotToken(page, 'Archived Bot token')
     await page.goto(`${origin}${detail}/access`)
-    await setBotGrant(page, 'Studio Bot', 'All tools')
     const friendRow = page
       .getByRole('table', { name: 'Member Connection Grants' })
       .getByRole('row', { name: /friend@example.test/ })
@@ -161,9 +150,7 @@ test('stopped collaborative restore requires fresh authority and Workspace polic
     await page.getByRole('checkbox', { name: 'search', exact: true }).check()
     await page.getByRole('button', { name: 'Save grant' }).click()
     await expect(friendRow).toContainText('Selected tools')
-    const oldBot = await connectBot(app.resource, archivedBotToken)
-    clients.push(oldBot)
-    const invoke = (client: typeof oldBot, target = oldTarget) => {
+    const invoke = (client: Awaited<ReturnType<typeof connectMcp>>, target = oldTarget) => {
       if (!target) {
         throw new Error('Expected a provider tool target.')
       }
@@ -175,8 +162,6 @@ test('stopped collaborative restore requires fresh authority and Workspace polic
         arguments: { ...binding, arguments: { query: 'Restore fixture' } },
       })
     }
-    await invoke(oldBot)
-    expect(toolTraffic().at(-1)?.authorization).toContain('Bearer access-archived')
     archivedClient = await controlledClient(
       origin,
       'Archived human',
@@ -186,18 +171,29 @@ test('stopped collaborative restore requires fresh authority and Workspace polic
       fetch,
       'localhost',
     )
-    const consent = archivedClient.authorization(app.resource)
-    await member.goto(consent.url)
-    await member.getByRole('button', { name: 'Authorize client', exact: true }).click()
-    await expect(member.getByRole('heading', { name: 'Client callback received' })).toBeVisible()
-    const oldHuman = await archivedClient.exchange(
-      archivedClient.callbacks.at(-1)?.searchParams.get('code') ?? '',
-      consent.verifier,
-      app.resource,
-    )
-    expect(oldHuman.status).toBe(200)
-    const humanTokens: { access_token: string; refresh_token: string } = await oldHuman.json()
-    expect(humanTokens.refresh_token).toBeTruthy()
+    const name = (await (await get(page, `/api${detail}`)).json()).name as string
+    const humanTokens = await delegate(member, archivedClient, app.resource, false, (consent) => {
+      return selectConsentTool(consent, name, 'search')
+    })
+    const oldClient = await connectMcp(app.resource, humanTokens.access_token)
+    clients.push(oldClient)
+    await invoke(oldClient)
+    expect(toolTraffic().at(-1)?.authorization).toContain('Bearer access-archived')
+    async function freshClient(select = false) {
+      const registration = await personalClient(origin, 'Recovered OAuth')
+      registrations.push(registration)
+      const tokens = await delegate(
+        member,
+        registration,
+        app.resource,
+        false,
+        select ? (consent) => selectConsentTool(consent, name, 'search') : undefined,
+      )
+      const client = await connectMcp(app.resource, tokens.access_token)
+      clients.push(client)
+      return { client, token: tokens.access_token }
+    }
+
     const pendingConsent = await friendContext.newPage()
     await pendingConsent.goto(archivedClient.authorization(app.resource).url)
     await expect(
@@ -298,7 +294,6 @@ test('stopped collaborative restore requires fresh authority and Workspace polic
       installationId: original.installationId,
       collaborative: { operator: 'local-setup-required' },
       resetCounts: {
-        bot_token: 1,
         user_client_authorization: 1,
         collaborative_invitation: 1,
         collaborative_verification: 1,
@@ -310,7 +305,6 @@ test('stopped collaborative restore requires fresh authority and Workspace polic
     expect(report.collaborative?.workspaces.map((ws) => ws.id).sort()).toEqual(
       [workspaceId(studio), workspaceId(other)].sort(),
     )
-    expect(restoreResult.stdout).not.toContain(archivedBotToken)
     expect(restoreResult.stdout).not.toContain(humanTokens.access_token)
 
     const invalid = join(installation.directory, 'invalid-grants.pby')
@@ -319,7 +313,7 @@ test('stopped collaborative restore requires fresh authority and Workspace polic
         components,
         join(installation.directory, 'invalid.sqlite'),
         (database) => {
-          database.prepare('UPDATE bot_connection_grant SET connection_id = ?').run(staticId)
+          database.prepare('UPDATE member_connection_grant SET connection_id = ?').run(staticId)
         },
       )
     })
@@ -340,25 +334,13 @@ test('stopped collaborative restore requires fresh authority and Workspace polic
       setupFile,
     ])
     expect(setup.code, setup.stderr).toBe(0)
-    const publicFlags = [
-      '--public-origin',
-      'https://restore.example.test',
-      '--public-port',
-      String(publicListener.port),
-      '--public-bot',
-      botId,
-    ]
-    let server = app.launchRestored(destination, publicFlags)
+    let server = app.launchRestored(destination)
     await server.ready()
     expect(await installation.status()).toMatchObject({
       installationId: original.installationId,
       setup: 'required',
     })
     expect((await get(staleBrowser, '/api/workspaces')).ok()).toBe(false)
-    expect((await sendMcp(archivedBotToken)).status).toBe(401)
-    expect(
-      (await sendMcp(archivedBotToken, publicListener.port, 'restore.example.test')).status,
-    ).toBe(401)
     expect((await sendMcp(humanTokens.access_token)).status).toBe(401)
     expect((await archivedClient.refresh(humanTokens.refresh_token, app.resource)).ok).toBe(false)
     expect((await get(pendingConsent, new URL(pendingConsentUrl).pathname)).ok()).toBe(false)
@@ -399,13 +381,11 @@ test('stopped collaborative restore requires fresh authority and Workspace polic
     expect((await get(page, `/api${personal}/connections/${staticId}`)).ok()).toBe(true)
     expect((await get(page, `/api${studio}/members`)).ok()).toBe(false)
     expect((await get(member, `/api${detail}`)).ok()).toBe(false)
-    const early = await issueHumanToken(member, app.resource)
-    const freshHuman = await connectBot(app.resource, early)
-    clients.push(freshHuman)
+    const early = await freshClient()
     delegated.traffic.length = 0
     delegated.resource.calls.length = 0
     app.upstream.calls.length = 0
-    await expect(invoke(freshHuman)).rejects.toMatchObject({
+    await expect(invoke(early.client)).rejects.toMatchObject({
       data: { code: 'TOOL_UNAVAILABLE' },
     })
     expect(delegated.traffic).toEqual([])
@@ -440,11 +420,6 @@ test('stopped collaborative restore requires fresh authority and Workspace polic
             subjectId: archivedMember.id,
             mode: 'selected',
           }),
-          expect.objectContaining({
-            connectionId: oauthId,
-            subjectId: botId,
-            mode: 'all',
-          }),
         ]),
       },
     })
@@ -460,7 +435,7 @@ test('stopped collaborative restore requires fresh authority and Workspace polic
     expect(JSON.parse(approval.stdout)).toMatchObject({
       policy: { state: 'reviewed' },
     })
-    server = app.launchRestored(destination, publicFlags)
+    server = app.launchRestored(destination)
     await server.ready()
     expect((await get(invitee, `/api${studio}`)).ok()).toBe(false)
     expect((await get(page, `/api${other}`)).ok()).toBe(false)
@@ -487,25 +462,11 @@ test('stopped collaborative restore requires fresh authority and Workspace polic
         })
       ).ok(),
     ).toBe(false)
-    const reconnectedHuman = await connectBot(app.resource, early)
-    clients.push(reconnectedHuman)
-    await expect(invoke(reconnectedHuman)).rejects.toMatchObject({
+    await expect(invoke(early.client)).rejects.toMatchObject({
       data: { code: 'TOOL_UNAVAILABLE' },
     })
     expect(delegated.traffic).toEqual([])
     expect(toolTraffic()).toEqual([])
-
-    await page.goto(origin + botPath)
-    await expect(page.getByRole('heading', { name: 'Studio Bot' })).toBeVisible()
-    await expect(page.getByText('Archived Bot token', { exact: true })).toHaveCount(0)
-    const freshBotToken = await issueBotToken(page, 'Fresh Bot token')
-    expect(freshBotToken).not.toBe(archivedBotToken)
-    const freshBot = await connectBot(app.resource, freshBotToken)
-    clients.push(freshBot)
-    await expect(invoke(freshBot)).rejects.toMatchObject({
-      data: { code: 'TOOL_UNAVAILABLE' },
-    })
-    expect(delegated.traffic).toEqual([])
 
     await reviewConnection(page, origin + detail)
     const noConsent = await post(page, `/api${detail}/probe`)
@@ -527,13 +488,11 @@ test('stopped collaborative restore requires fresh authority and Workspace polic
       connectionId: oauthId,
       toolId: oldTarget?.toolId,
     })
-    await invoke(freshBot, repairedTarget)
-    expect(toolTraffic().at(-1)?.authorization).toContain('Bearer access-fresh')
     const tokenRequests = delegated.traffic.filter(({ path }) => path === '/token')
     expect(tokenRequests).toHaveLength(1)
     expect(JSON.stringify(tokenRequests)).not.toContain('refresh-archived')
     const beforeGrantReview = toolTraffic().length
-    await expect(invoke(reconnectedHuman, repairedTarget)).rejects.toMatchObject({
+    await expect(invoke(early.client, repairedTarget)).rejects.toMatchObject({
       data: { code: 'TOOL_UNAVAILABLE' },
     })
     expect(toolTraffic()).toHaveLength(beforeGrantReview)
@@ -543,7 +502,12 @@ test('stopped collaborative restore requires fresh authority and Workspace polic
     await page.getByRole('checkbox', { name: 'search', exact: true }).check()
     await page.getByRole('button', { name: 'Save grant' }).click()
     await expect(friendRow).not.toContainText('Review required')
-    await invoke(reconnectedHuman, repairedTarget)
+    await expect(invoke(early.client, repairedTarget)).rejects.toMatchObject({
+      data: { code: 'TOOL_UNAVAILABLE' },
+    })
+    const authorized = await freshClient(true)
+    await invoke(authorized.client, repairedTarget)
+    expect(toolTraffic().at(-1)?.authorization).toContain('Bearer access-fresh')
 
     const personalDetail = `${personal}/connections/${staticId}`
     const beforeStaticReview = await post(page, `/api${personalDetail}/probe`)
@@ -554,27 +518,22 @@ test('stopped collaborative restore requires fresh authority and Workspace polic
     await reviewConnection(page, origin + personalDetail)
     await app.probe(page, personal, staticId)
     expect(app.upstream.calls.length).toBeGreaterThan(0)
-    expect(
-      (await sendMcp(archivedBotToken, publicListener.port, 'restore.example.test')).status,
-    ).toBe(401)
     expect((await sendMcp(humanTokens.access_token)).status).toBe(401)
     await server.stop()
     const secondDirectory = join(installation.directory, 'restored-again')
     const secondRestore = await restore(secondDirectory)
     expect(secondRestore.code, secondRestore.stderr).toBe(0)
-    const secondServer = app.launchRestored(secondDirectory, publicFlags)
+    const secondServer = app.launchRestored(secondDirectory)
     await secondServer.ready()
-    expect((await sendMcp(freshBotToken, publicListener.port, 'restore.example.test')).status).toBe(
-      401,
-    )
-    expect((await sendMcp(early)).status).toBe(401)
+    expect((await sendMcp(authorized.token)).status).toBe(401)
+    expect((await sendMcp(early.token)).status).toBe(401)
     expect((await get(invitee, '/api/workspaces')).ok()).toBe(false)
     await secondServer.stop()
     await oldBrowser.close()
   } finally {
     await Promise.all(clients.map((client) => client.close()))
     await archivedClient?.close()
-    await publicListener.dispose()
+    await Promise.all(registrations.map((client) => client.close()))
     await friendContext.close()
     await replacementContext.close()
     await app.close()

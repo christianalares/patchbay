@@ -2,11 +2,12 @@ import { createServer } from 'node:http'
 import { getRequestListener } from '@hono/node-server'
 import { getConnInfo } from '@hono/node-server/conninfo'
 import { accessGroupResetSchema } from '@patchbay/contracts'
-import { botTokenPrefix, openInstallation } from '@patchbay/services'
+import { openInstallation } from '@patchbay/services'
 import { isOperationError, OperationError, tryCatch } from '@patchbay/utils'
 import type { Next } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { createBackupAdapter } from './backup-adapter.js'
+import { createClientGrantAdapter } from './client-grant-adapter.js'
 import { createCollaborativeAdapter } from './collaborative-adapter.js'
 import {
   readCollaborativeConfiguration,
@@ -14,11 +15,11 @@ import {
   readDevelopmentConfiguration,
 } from './configuration.js'
 import { createConsumerAdapter } from './consumer-adapter.js'
-import { createConsumerResource, isConsumerIssuerMetadata } from './consumer-resource.js'
+import { isConsumerIssuerMetadata } from './consumer-resource.js'
 import {
-  collaborativeDashboardPages,
   createDashboardApp,
   type DashboardContext,
+  isCollaborativeDashboardPage,
   limitDashboardBody,
   loadDashboard,
   protectCollaborativeDashboard,
@@ -28,7 +29,6 @@ import { createHumanMcpListener } from './human-mcp-listener.js'
 import { reportReady, runListeners } from './listeners.js'
 import { createOwnerAdapter } from './owner-adapter.js'
 import { startPostgres } from './postgres-start.js'
-import { createPublicBot } from './public-bot.js'
 import { createPublicConsumer } from './public-consumer.js'
 import { createUpstreamOAuthAdapter, flowBindings } from './upstream-oauth-adapter.js'
 import { createWorkspaceConnectionAdapter } from './workspace-connection-adapter.js'
@@ -52,7 +52,6 @@ async function start() {
     upstreamOAuthDevelopment: config.devUpstreamOAuth,
     catalogDevelopment: config.devCatalog,
     slackCliWorkspaceFile: config.slackCliWorkspaceFile,
-    ...(ingress?.kind === 'bot' && { publicBotId: ingress.botId }),
   })
   if (!installation.operatorSetup) {
     installation.catalog.start()
@@ -72,13 +71,6 @@ async function start() {
       }, 60_000)
   retention?.unref()
   try {
-    if (ingress?.kind === 'bot' && !installation.bots?.exists(ingress.botId)) {
-      throw new OperationError(
-        'CONFIG_INVALID',
-        'The restricted Bot ingress requires an existing Bot in this collaborative installation.',
-      )
-    }
-
     const collaborative = !!installation.operatorSetup
     const collaborativeConfig = collaborative
       ? readCollaborativeConfiguration(
@@ -104,25 +96,14 @@ async function start() {
           }
         : { kind: 'group', service: installation.consumer, cookieSuffix: '' },
     )
-    const publicConsumer = ingress?.kind === 'access-group' ? ingress : undefined
     let startupComplete = false
-    const publicServer =
-      ingress?.kind === 'bot'
-        ? createPublicBot(installation, ingress, () => startupComplete)
-        : await createPublicConsumer(installation, config)
+    const publicServer = await createPublicConsumer(installation, config)
     const humanMcpListener = config.humanMcp && {
       server: createHumanMcpListener(consumer.fetch, () => startupComplete),
       port: config.humanMcp.port,
       host: config.host,
       portOption: '--mcp-port',
     }
-    const privateBotResource =
-      config.humanMcp && collaborativeAuth
-        ? createConsumerResource(installation, config, {
-            kind: 'private-bot',
-            assertCanonicalHost: ownerAuth.assertCanonicalHost,
-          })
-        : undefined
     if (config.devConsumerOAuth) {
       process.stderr.write('Consumer OAuth loopback development mode enabled.\n')
     }
@@ -134,10 +115,10 @@ async function start() {
         installationStatus,
         operatorRecoveryAvailable: true,
         providerIntegrations: true,
-        workspaceCapabilities: { administration: true, bots: true, toolClassification: true },
+        workspaceCapabilities: { administration: true, toolClassification: true },
         requireSqlite: () => ({ installation, ownerAuth, collaborativeAuth }),
         consumerOrigin: config.origin,
-        publicConsumer,
+        publicConsumer: ingress,
         upstreamOAuthDevelopment: config.devUpstreamOAuth,
       },
       (headers) => (collaborative ? config.origin : ownerAuth.requestOrigin(headers)),
@@ -145,14 +126,7 @@ async function start() {
     async function consumerResource(c: DashboardContext, next: Next) {
       const request = c.env.incoming
       const fetchResource =
-        !config.humanMcp || isConsumerIssuerMetadata(c.req.path)
-          ? consumer.fetch
-          : c.req
-                .header('authorization')
-                ?.match(/^Bearer (\S+)$/i)?.[1]
-                ?.startsWith(botTokenPrefix)
-            ? privateBotResource
-            : undefined
+        !config.humanMcp || isConsumerIssuerMetadata(c.req.path) ? consumer.fetch : undefined
       const response = await fetchResource?.(
         c.req.raw,
         request.rawHeaders,
@@ -170,6 +144,12 @@ async function start() {
     if (collaborative) {
       protectCollaborativeDashboard(app, config.origin, config.readinessHost)
       app.use(consumerResource)
+      if (collaborativeAuth && installation.userClients) {
+        app.route(
+          '/',
+          createClientGrantAdapter(installation.userClients, collaborativeAuth, config.origin),
+        )
+      }
       app.use(limitDashboardBody)
       if (collaborativeAuth) {
         app.route('/', createCollaborativeAdapter(collaborativeAuth, config.origin))
@@ -193,11 +173,9 @@ async function start() {
         if (
           path.startsWith('/_serverFn/') ||
           (c.req.method === 'GET' &&
-            (collaborativeDashboardPages.includes(path) ||
+            (isCollaborativeDashboardPage(path) ||
               ['/recovery', '/recovery/confirm'].includes(path) ||
-              /^\/workspaces\/[^/]+(?:\/invite|\/bots(?:\/[^/]+)?|\/connections(?:\/.*)?)?$/.test(
-                path,
-              ) ||
+              /^\/workspaces\/[^/]+(?:\/invite|\/connections(?:\/.*)?)?$/.test(path) ||
               /^\/invitations\/[^/]+$/.test(path)))
         ) {
           return dashboard(c)

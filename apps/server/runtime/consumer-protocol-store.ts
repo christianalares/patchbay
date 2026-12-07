@@ -41,7 +41,7 @@ export async function consumerProtocolStore(
     const current = await service.binding(id)
     onBinding(id, current?.expiresAt)
 
-    return current
+    return !!current
   }
 
   async function usable(model: string, id: string, value: AdapterPayload | undefined) {

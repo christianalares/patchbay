@@ -93,8 +93,8 @@ test('PostgreSQL restore refuses foreign data and preserves a matching stage aft
     // Reconstruct the stopped 0002 schema using the fixture's empty invitation tables.
     // Its backup must keep the original snapshot keys and restore through the current migrations.
     await source.execute(`
-      DROP TABLE bot_token, bot_connection_grant, bot, workspace_invitation_consent,
-        collaborative_invitation, account_invitation, upstream_oauth_attempt;
+      DROP TABLE workspace_invitation_consent, collaborative_invitation,
+        account_invitation, upstream_oauth_attempt;
       ALTER TABLE connection DROP COLUMN openapi_document;
       DELETE FROM drizzle.__drizzle_migrations WHERE id >= 4;
     `)
