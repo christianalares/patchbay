@@ -449,7 +449,7 @@ export async function consentWorkspaceOAuth(
     await route.fulfill({ status: 302, headers: { Location: callback.href } })
   })
   try {
-    await page.getByRole('button', { name: 'Sign in with provider' }).click()
+    await page.getByRole('button', { name: /^(Sign in with provider|Reconnect)$/ }).click()
     await expect(page.getByRole('heading', { name: 'Confirm provider access' })).toBeVisible()
   } finally {
     await page.unroute(pattern)

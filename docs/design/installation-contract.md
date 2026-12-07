@@ -61,9 +61,11 @@ The PostgreSQL catalog offers all eleven bundled apps. GitHub and Supabase use t
 
 Personal and Shared Workspace Bots use the [Bot token and Connection Grant rules](collaborative-pilot-contract.md#bot-token-lifetime) on PostgreSQL. Clients use Bot tokens at the dashboard origin's `/mcp`, including when the human MCP resource uses a dedicated origin. See [stopped PostgreSQL backup and recovery](backup-restore-contract.md#postgresql-backup-and-recovery) for restoring Bots and reissuing their tokens.
 
-Custom OpenAPI imports, arbitrary upstream OAuth setup, additional Credential Scopes, configured catalog sources, Connection Shortcuts, legacy Owner management, Workspace member removal and role changes, tool classification writes, and the optional Bot-only ingress listener remain outside the current PostgreSQL profile.
+Shared Workspace Owners and Admins can remove members under the [collaborative offboarding rules](collaborative-pilot-contract.md#shared-connection-credential-ownership). Removal pauses Connections backed by the departing member and ends their affected pending invitations and provider authorization flows. Managers can repair supported OAuth and static Remote MCP Connections. Static OpenAPI Connections without a supported credential check stay paused.
 
-Run the PostgreSQL browser and CLI tests with `PATCHBAY_TEST_POSTGRES_BIN=/path/to/postgres/bin pnpm test:focused collaborative-identity.spec.ts --grep PostgreSQL`. Run the Connection and human MCP journey with `PATCHBAY_TEST_POSTGRES_BIN=/path/to/postgres/bin pnpm test:focused postgres-mcp.spec.ts`. These tests use temporary loopback PostgreSQL instances, controlled GitHub sign-in, and a controlled MCP upstream for credential and dispatch checks.
+Custom OpenAPI imports, arbitrary upstream OAuth setup, additional Credential Scopes, configured catalog sources, Connection Shortcuts, legacy Owner management, Workspace role changes, tool classification writes, and the optional Bot-only ingress listener remain outside the current PostgreSQL profile.
+
+Run the PostgreSQL browser and CLI tests with `PATCHBAY_TEST_POSTGRES_BIN=/path/to/postgres/bin pnpm test:focused collaborative-identity.spec.ts --grep PostgreSQL`. Run the Connection, human MCP, and member offboarding journeys with `PATCHBAY_TEST_POSTGRES_BIN=/path/to/postgres/bin pnpm test:focused postgres-mcp.spec.ts postgres-offboarding.spec.ts`. These tests use temporary loopback PostgreSQL instances, controlled GitHub sign-in, and controlled upstreams for credential and dispatch checks.
 
 ## Key custody
 

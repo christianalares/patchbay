@@ -143,6 +143,14 @@ export function assertWorkspaceRole(role: string, access: 'read' | 'manage') {
   }
 }
 
+export function canRemoveWorkspaceMember(
+  actor: typeof collaborativeMember.$inferSelect.role,
+  target: typeof collaborativeMember.$inferSelect.role,
+  isSelf: boolean,
+) {
+  return !isSelf && target !== 'owner' && assignableInvitationRoles(actor).includes(target)
+}
+
 export function createCollaborativeWorkspaces(
   db: BetterSQLite3Database,
   persistence: ReturnType<typeof createCollaborativeAuthDatabase>,
@@ -160,13 +168,6 @@ export function createCollaborativeWorkspaces(
     }
 
     return { organizationId: shared.organizationId, role: shared.summary.role }
-  }
-
-  function canRemove(
-    actor: 'owner' | 'admin',
-    target: typeof collaborativeMember.$inferSelect.role,
-  ) {
-    return target !== 'owner' && assignableInvitationRoles(actor).includes(target)
   }
 
   function canChangeRole(
@@ -238,8 +239,7 @@ export function createCollaborativeWorkspaces(
               ...member,
               joinedAt: member.joinedAt.toISOString(),
               canChangeRole: canChangeRole(role, member.role),
-              canRemove:
-                role !== 'member' && memberUserId !== userId && canRemove(role, member.role),
+              canRemove: canRemoveWorkspaceMember(role, member.role, memberUserId === userId),
             }
           }),
         }
@@ -307,7 +307,7 @@ export function createCollaborativeWorkspaces(
         const { organizationId, role } = manageMembership(id, userId)
         const member = requireMember(organizationId, memberId)
 
-        if (member.userId === userId || !canRemove(role, member.role)) {
+        if (!canRemoveWorkspaceMember(role, member.role, member.userId === userId)) {
           throw new OperationError('FORBIDDEN', 'You cannot remove this Workspace Member.')
         }
 

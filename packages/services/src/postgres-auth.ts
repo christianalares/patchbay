@@ -4,15 +4,17 @@ import {
   suggestShortcutPrefix,
   workspaceCreateSchema,
   workspaceIdSchema,
+  workspaceMemberRemovalSchema,
 } from '@patchbay/contracts'
 import { OperationError } from '@patchbay/utils'
 import type { BetterAuthOptions, DBAdapter, DBTransactionAdapter } from 'better-auth'
-import { and, asc, eq, gt } from 'drizzle-orm'
+import { and, asc, eq, gt, inArray, or } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import { createAccountInvitations } from './account-invitations.js'
 import type { CollaborativeAuthentication } from './collaborative-auth.js'
 import {
   assertWorkspaceRole,
+  canRemoveWorkspaceMember,
   personalWorkspaceSummary,
   workspaceUnavailable,
 } from './collaborative-workspaces.js'
@@ -24,6 +26,7 @@ import {
   type GitHubAuthenticationConfig,
 } from './github-authentication.js'
 import type { OperatorSetup } from './operator-setup.js'
+import { pauseUnownedSharedConnections } from './postgres-connection-state.js'
 import type { PostgresDatabase } from './postgres-database.js'
 import { postgresInvitationStore } from './postgres-invitation-store.js'
 import { postgresWorkspaceReviewed } from './postgres-recovery-state.js'
@@ -35,7 +38,10 @@ import {
   collaborativeSession,
   collaborativeUser,
   collaborativeVerification,
+  connection,
+  upstreamOauthAttempt,
   workspace,
+  workspaceInvitationConsent,
 } from './postgres-schema.js'
 import { serializeAuthAdapter } from './serialize-auth-adapter.js'
 import { bindWorkspaceInvitations, createWorkspaceInvitations } from './workspace-invitations.js'
@@ -201,7 +207,7 @@ export function createPostgresAuthentication(
 
   const workspaces: Pick<
     CollaborativeAuthentication['workspaces'],
-    'list' | 'inspect' | 'create' | 'members'
+    'list' | 'inspect' | 'create' | 'members' | 'removeMember'
   > = {
     async members(id, headers, expectedPersonalId) {
       if (!workspaceIdSchema.safeParse({ id }).success) {
@@ -225,6 +231,7 @@ export function createPostgresAuthentication(
             name: collaborativeUser.name,
             role: collaborativeMember.role,
             joinedAt: collaborativeMember.createdAt,
+            userId: collaborativeMember.userId,
           })
           .from(collaborativeMember)
           .innerJoin(collaborativeUser, eq(collaborativeUser.id, collaborativeMember.userId))
@@ -234,14 +241,101 @@ export function createPostgresAuthentication(
           throw workspaceUnavailable()
         }
         return {
-          members: members.map((member) => ({
-            ...member,
-            joinedAt: member.joinedAt.toISOString(),
-            canChangeRole: false,
-            canRemove: false,
-          })),
+          members: members.map(({ userId, ...member }) => {
+            return {
+              ...member,
+              joinedAt: member.joinedAt.toISOString(),
+              canChangeRole: false,
+              canRemove: canRemoveWorkspaceMember(shared.role, member.role, userId === user.id),
+            }
+          }),
         }
       })
+    },
+    removeMember(input, headers, expectedPersonalId) {
+      const parsed = workspaceMemberRemovalSchema.safeParse(input)
+      if (!parsed.success) {
+        throw workspaceUnavailable()
+      }
+
+      const { id, memberId } = parsed.data
+
+      return coordinator.run(() =>
+        storage.transaction(async (db) => {
+          const { user, session } = await requireSession(headers)
+          await assertActiveSession(storage, user.id, session.id)
+          const personal = await personalWorkspace(user.id)
+          if (
+            !personal ||
+            (expectedPersonalId !== undefined && expectedPersonalId !== personal.id)
+          ) {
+            throw workspaceUnavailable()
+          }
+
+          const shared = await requireWorkspaceAccess(storage, id, user.id, 'manage')
+          if (!shared) {
+            throw workspaceUnavailable()
+          }
+
+          const [member] = await db
+            .select()
+            .from(collaborativeMember)
+            .where(
+              and(
+                eq(collaborativeMember.id, memberId),
+                eq(collaborativeMember.organizationId, shared.organizationId),
+              ),
+            )
+          if (!member) {
+            throw new OperationError(
+              'WORKSPACE_MEMBER_UNAVAILABLE',
+              'Refresh the Workspace to see its current members.',
+            )
+          }
+          if (!canRemoveWorkspaceMember(shared.role, member.role, member.userId === user.id)) {
+            throw new OperationError('FORBIDDEN', 'You cannot remove this Workspace Member.')
+          }
+
+          const pending = and(
+            eq(collaborativeInvitation.organizationId, shared.organizationId),
+            eq(collaborativeInvitation.inviterId, member.userId),
+            eq(collaborativeInvitation.status, 'pending'),
+          )
+          await db
+            .delete(workspaceInvitationConsent)
+            .where(
+              inArray(
+                workspaceInvitationConsent.invitationId,
+                db
+                  .select({ id: collaborativeInvitation.id })
+                  .from(collaborativeInvitation)
+                  .where(pending),
+              ),
+            )
+          await db.update(collaborativeInvitation).set({ status: 'canceled' }).where(pending)
+          await db.delete(collaborativeMember).where(eq(collaborativeMember.id, member.id))
+          const paused = await pauseUnownedSharedConnections(db, id, shared.organizationId)
+          await db
+            .delete(upstreamOauthAttempt)
+            .where(
+              or(
+                inArray(upstreamOauthAttempt.connectionId, paused),
+                and(
+                  eq(upstreamOauthAttempt.userId, member.userId),
+                  inArray(
+                    upstreamOauthAttempt.connectionId,
+                    db
+                      .select({ id: connection.id })
+                      .from(connection)
+                      .where(eq(connection.workspaceId, id)),
+                  ),
+                ),
+              ),
+            )
+
+          return { removed: true as const, memberId }
+        }),
+      )
     },
     async list(headers: Headers) {
       const { user } = await requireSession(headers)

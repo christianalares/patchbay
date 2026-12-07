@@ -34,14 +34,6 @@ export function createCollaborativeAdapter(
   } as const
   const app = new Hono<{ Bindings: HttpBindings }>()
 
-  function requireWorkspaceAdministration() {
-    if (!('removeMember' in identity.workspaces)) {
-      throw storageCapabilityUnavailable()
-    }
-
-    return identity.workspaces
-  }
-
   function assertMutation(headers: Headers) {
     assertCollaborativeMutation(headers, origin.origin)
   }
@@ -240,7 +232,7 @@ export function createCollaborativeAdapter(
   })
   app.delete('/api/workspaces/:workspaceId/members/:memberId', async (c) => {
     assertMutation(c.req.raw.headers)
-    const removed = await requireWorkspaceAdministration().removeMember(
+    const removed = await identity.workspaces.removeMember(
       {
         id: c.req.param('workspaceId'),
         memberId: c.req.param('memberId'),
@@ -252,7 +244,11 @@ export function createCollaborativeAdapter(
   })
   app.patch('/api/workspaces/:workspaceId', async (c) => {
     const input = await mutationInput(c.req.raw)
-    const workspace = await requireWorkspaceAdministration().rename(
+    if (!('rename' in identity.workspaces)) {
+      throw storageCapabilityUnavailable()
+    }
+
+    const workspace = await identity.workspaces.rename(
       c.req.param('workspaceId'),
       input,
       c.req.raw.headers,

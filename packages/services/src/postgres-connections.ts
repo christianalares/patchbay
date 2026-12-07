@@ -79,6 +79,24 @@ export function createPostgresConnections(
   const stopped = new AbortController()
   let activeProbes = 0
 
+  function beginProbe() {
+    if (stopped.signal.aborted || activeProbes >= 2) {
+      throw new OperationError(
+        'SERVER_BUSY',
+        'Connection discovery is busy or stopping. Retry shortly.',
+      )
+    }
+
+    activeProbes++
+
+    return {
+      signal: AbortSignal.any([stopped.signal, AbortSignal.timeout(10_000)]),
+      finish() {
+        activeProbes--
+      },
+    }
+  }
+
   async function summary(db: NodePgDatabase, saved: Saved) {
     const paused = await connectionPaused(db, saved)
     const repair = await postgresConnectionRepair(db, saved.id)
@@ -96,7 +114,7 @@ export function createPostgresConnections(
     authority: PostgresWorkspaceAuthority,
     input: unknown,
     existing?: Saved,
-    restoringCredential = false,
+    allowPausedStaticReplacement = false,
     bundled?: { document?: string | undefined; oauth?: Saved['oauthBinding'] },
   ) {
     if (existing) {
@@ -130,7 +148,7 @@ export function createPostgresConnections(
     const replacingCredential =
       (credential.type === 'bearer' || credential.type === 'header') &&
       credential.secret !== undefined
-    if (paused && !oauth && !(restoringCredential && replacingCredential)) {
+    if (paused && !oauth && !(allowPausedStaticReplacement && replacingCredential)) {
       throw workspaceConnectionPaused()
     }
 
@@ -214,6 +232,15 @@ export function createPostgresConnections(
         'The Connection changed. Refresh its settings and try again.',
       )
     }
+  }
+
+  async function saveEdit(db: NodePgDatabase, saved: Saved, targetChanged: boolean) {
+    await db.update(connection).set(saved).where(eq(connection.id, saved.id))
+    if (targetChanged) {
+      await installObservation(db, saved.id, [])
+    }
+
+    return summary(db, saved)
   }
 
   async function archivedBinding(
@@ -470,14 +497,14 @@ export function createPostgresConnections(
         }),
       )
     },
-    edit(authority: PostgresWorkspaceAuthority, input: unknown) {
+    async edit(authority: PostgresWorkspaceAuthority, input: unknown) {
       const parsed = connectionEditSchema.safeParse(input)
       if (!parsed.success) {
         throw inputInvalid()
       }
       const { id, revision, ...settings } = parsed.data
 
-      return coordinator.run(() => {
+      const edit = await coordinator.run(() => {
         return storage.transaction(async (db) => {
           await authority.assertWorkspace('manage')
           const existing = await connectionInWorkspace(db, authority.workspaceId, id)
@@ -486,15 +513,18 @@ export function createPostgresConnections(
           if (repair?.state === 'review-required') {
             throw restoreReviewRequired()
           }
+          const restoring = repair?.state === 'test-required'
+          const paused = await connectionPaused(db, existing)
+          const needsCredentialCheck = paused && !restoring && existing.credentialType !== 'oauth'
           const { saved, targetChanged } = await configure(
             db,
             authority,
             settings,
             existing,
-            repair?.state === 'test-required',
+            restoring || needsCredentialCheck,
           )
           if (
-            repair?.state === 'test-required' &&
+            restoring &&
             (saved.endpoint !== existing.endpoint ||
               saved.network !== existing.network ||
               saved.protocolVersion !== existing.protocolVersion ||
@@ -503,14 +533,80 @@ export function createPostgresConnections(
           ) {
             throw restoreReviewRequired()
           }
-          await db.update(connection).set(saved).where(eq(connection.id, id))
-          if (targetChanged) {
-            await installObservation(db, id, [])
+          if (!needsCredentialCheck) {
+            return { result: await saveEdit(db, saved, targetChanged) }
           }
 
-          return summary(db, saved)
+          const { credential } = settings
+          if (
+            (credential.type !== 'bearer' && credential.type !== 'header') ||
+            credential.secret === undefined ||
+            saved.adapter !== existing.adapter ||
+            saved.endpoint !== existing.endpoint ||
+            saved.network !== existing.network ||
+            saved.allowPlaintextCredentials !== existing.allowPlaintextCredentials ||
+            saved.protocolVersion !== existing.protocolVersion ||
+            saved.securityScheme !== existing.securityScheme ||
+            canonical(saved.securitySelections) !== canonical(existing.securitySelections) ||
+            saved.credentialType !== existing.credentialType ||
+            saved.headerName !== existing.headerName
+          ) {
+            throw workspaceConnectionPaused()
+          }
+          if (saved.adapter !== 'remote-mcp') {
+            throw new OperationError(
+              'WORKSPACE_REPAIR_UNVERIFIABLE',
+              'This OpenAPI setup has no supported credential check. The Connection remains unavailable.',
+            )
+          }
+
+          return { existing, saved, targetChanged, secret: credential.secret }
         })
       })
+      if ('result' in edit) {
+        return edit.result
+      }
+
+      const { signal, finish } = beginProbe()
+      const check = () => {
+        return storage.transaction(async (db) => {
+          await authority.assertWorkspace('manage')
+          const current = await connectionInWorkspace(db, authority.workspaceId, id)
+          if (
+            !sameConnectionBinding(current, edit.existing) ||
+            current.credentialStatus !== edit.existing.credentialStatus
+          ) {
+            throw new OperationError(
+              'CONNECTION_CHANGED',
+              'The Connection credential changed. Refresh its settings and try again.',
+            )
+          }
+
+          signal.throwIfAborted()
+        })
+      }
+
+      try {
+        await discoverRemoteTools(
+          connectionSettings(edit.saved),
+          edit.secret,
+          edit.saved.targetRevision,
+          signal,
+          () => signal.throwIfAborted(),
+          undefined,
+          (start) => dispatchUnderConsumerAuthority(coordinator, check, start),
+        )
+
+        return await coordinator.run(() => {
+          return storage.transaction(async (db) => {
+            await check()
+
+            return saveEdit(db, edit.saved, edit.targetChanged)
+          })
+        })
+      } finally {
+        finish()
+      }
     },
     remove(authority: PostgresWorkspaceAuthority, id: string, revision: number) {
       return coordinator.run(() =>
@@ -525,15 +621,8 @@ export function createPostgresConnections(
       )
     },
     async probe(authority: PostgresWorkspaceAuthority, id: string) {
-      if (stopped.signal.aborted || activeProbes >= 2) {
-        throw new OperationError(
-          'SERVER_BUSY',
-          'Connection discovery is busy or stopping. Retry shortly.',
-        )
-      }
-      activeProbes++
+      const { signal, finish } = beginProbe()
       try {
-        const signal = AbortSignal.any([stopped.signal, AbortSignal.timeout(10_000)])
         const read = async () => {
           await authority.assertWorkspace('manage')
           return storage.run(async (db) => {
@@ -619,7 +708,7 @@ export function createPostgresConnections(
           }
         })
       } finally {
-        activeProbes--
+        finish()
       }
     },
   }
