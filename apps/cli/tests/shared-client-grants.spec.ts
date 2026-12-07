@@ -106,7 +106,7 @@ for (const backend of ['SQLite', 'PostgreSQL']) {
         const { personal, shared, ungranted, studio } = await sharedConnections(app, page, member)
         const sharedUrl = `${url}${studio}/connections/${shared.connectionId}`
         await setMemberGrant(page, sharedUrl, 'search')
-        const client = await personalClient(url)
+        const client = await personalClient(url, 'Notes Client')
         try {
           const tokens = await delegate(member, client, resource, false, async () => {
             const sharedNotes = member.getByRole('group', { name: 'Shared Notes', exact: true })
@@ -140,6 +140,11 @@ for (const backend of ['SQLite', 'PostgreSQL']) {
           } finally {
             await mcp.close()
           }
+
+          await member.goto(`${url}/clients`)
+          const scopedClient = member.getByRole('row').filter({ hasText: 'Notes Client' })
+          await expect(scopedClient.getByText('Grant Studio', { exact: true })).toBeVisible()
+          await expect(scopedClient.getByText('Personal Workspace', { exact: true })).toHaveCount(0)
 
           await setMemberGrant(page, sharedUrl)
           const bulk = await delegate(member, client, resource, false, async () => {

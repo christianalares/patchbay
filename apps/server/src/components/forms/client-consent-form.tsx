@@ -92,7 +92,9 @@ export function ClientConsentForm({
                           {connection.name}
                         </legend>
                         <p id={workspaceDescription} className="wrap-anywhere text-xs">
-                          {connection.workspaceName ?? personalWorkspaceName}
+                          {connection.workspaceName === null
+                            ? personalWorkspaceName
+                            : `${connection.workspaceName} (Shared)`}
                         </p>
                         {connection.tools.map((tool) => {
                           return (

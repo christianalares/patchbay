@@ -12,10 +12,11 @@ import {
   setBotGrant,
 } from './bot-installation.js'
 import { shortcutClient } from './connection-shortcut-client.js'
-import { friend } from './github-fixture.js'
+import { friend, operator } from './github-fixture.js'
 import { expect, test } from './installation.js'
 import { readInvitationLink, selectInvitationRole } from './invitation-controls.js'
 import { notionFixture, privateToken, replacementToken, workToken } from './notion.js'
+import { personalClient } from './personal-mcp-fixture.js'
 import { upstreamOAuthFixture } from './upstream-oauth.js'
 import { visitPersonalWorkspace, visitWorkspaceDirectory } from './workspace-navigation.js'
 
@@ -894,6 +895,25 @@ test('an upgraded Shared Connection with no supplier is paused until a verified 
     expect(app.upstream.calls).toEqual([])
     const observed = await load()
     expect(observed).toMatchObject({ id, paused: true })
+
+    await page.goto(`${installation.url}${studio}/connections/${id}/access`)
+    const ownerGrant = page
+      .getByRole('table', { name: 'Member Connection Grants' })
+      .getByRole('row')
+      .filter({ hasText: operator.login })
+    await ownerGrant.getByRole('button', { name: 'Edit grant' }).click()
+    await page.getByRole('radio', { name: 'All tools', exact: true }).check()
+    await page.getByRole('button', { name: 'Save grant' }).click()
+    await expect(ownerGrant.getByText('All tools', { exact: true })).toBeVisible()
+    const client = await personalClient(installation.url)
+    try {
+      await page.goto(client.authorization(app.resource).url)
+      await expect(page.getByRole('button', { name: 'Authorize client' })).toBeVisible()
+      await expect(page.getByRole('group', { name: 'Unattributed service' })).toHaveCount(0)
+    } finally {
+      await client.close()
+    }
+
     const replace = async (secret: string) => {
       return page.request.patch(detail, {
         headers,

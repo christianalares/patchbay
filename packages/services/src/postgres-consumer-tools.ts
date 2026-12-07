@@ -185,13 +185,15 @@ export function createPostgresConsumerTools(
     }
 
     const clientSelections = auth.connectionGrants?.[saved.id]
+    if (auth.connectionGrants && !clientSelections) {
+      throw toolUnavailable()
+    }
+
     const [current] =
       workspaceId === auth.workspaceId ? [] : await currentMemberGrants(db, auth.userId, saved.id)
     if (
       (!current && workspaceId !== auth.workspaceId) ||
-      (auth.connectionGrants
-        ? !clientSelections
-        : !(await clients.selectedWorkspace(auth, workspaceId)))
+      (!auth.connectionGrants && !(await clients.selectedWorkspace(auth, workspaceId)))
     ) {
       throw toolUnavailable()
     }

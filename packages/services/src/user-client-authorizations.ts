@@ -35,6 +35,7 @@ import { consumerSecrets } from './consumer-secrets.js'
 import { currentMemberGrants } from './member-connection-grants.js'
 import { restrictedRestoredWorkspaceIds, unrepairedConnectionIds } from './restore-repairs.js'
 import { connection, connectionTool } from './schema.js'
+import { sharedConnectionsWithCredentialAuthority } from './shared-connection-credentials.js'
 
 export type UserClientAuthority = {
   userId: string
@@ -49,23 +50,33 @@ type SavedAuthorization = typeof userClientAuthorization.$inferSelect
 type WorkspaceAccessDefaults = Pick<SavedAuthorization, 'autoIncludeSharedWorkspaces'> & {
   workspaceId: string
 }
+type ClientWorkspace = { id: string; name: string; kind: 'personal' | 'shared' }
 
 export function includedByDefault(authorization: WorkspaceAccessDefaults, workspaceId: string) {
   return workspaceId === authorization.workspaceId || authorization.autoIncludeSharedWorkspaces
 }
 
-export function scopedWorkspaceAccess(personalId: string, grants: ClientConnectionGrants) {
+export function clientGrantedConnectionIds(
+  authorizations: Pick<SavedAuthorization, 'connectionGrants'>[],
+) {
+  return [
+    ...new Set(
+      authorizations.flatMap(({ connectionGrants }) => Object.keys(connectionGrants ?? {})),
+    ),
+  ]
+}
+
+export function scopedWorkspaceAccess(
+  workspaces: ClientWorkspace[],
+  grants: ClientConnectionGrants,
+  workspaceByConnection: ReadonlyMap<string, string | null>,
+) {
+  const granted = new Set(Object.keys(grants).map((id) => workspaceByConnection.get(id)))
+
   return {
     editable: false,
     autoIncludeSharedWorkspaces: false,
-    workspaces: [
-      {
-        id: personalId,
-        name: personalWorkspaceName,
-        kind: 'personal' as const,
-        enabled: Object.keys(grants).length > 0,
-      },
-    ],
+    workspaces: workspaces.map((entry) => ({ ...entry, enabled: granted.has(entry.id) })),
   }
 }
 
@@ -199,7 +210,7 @@ export function createUserClientAuthorizations(
     const memberGrants = currentMemberGrants(db, userId).as('current_member_grant')
     const selectionPath = sql`'$.' || ${connectionTool.id}`
 
-    return db
+    const tools = db
       .select({
         connectionId: connection.id,
         connectionName: connection.name,
@@ -251,6 +262,16 @@ export function createUserClientAuthorizations(
       .orderBy(connection.name, connection.id, connectionTool.name)
       .all()
       .filter(eligibleConsentTool)
+    const shared = new Set(
+      tools.filter(({ memberMode }) => memberMode).map(({ connectionId }) => connectionId),
+    )
+    if (!shared.size) {
+      return tools
+    }
+
+    const ready = sharedConnectionsWithCredentialAuthority(db, [...shared])
+
+    return tools.filter(({ memberMode, connectionId }) => !memberMode || ready.has(connectionId))
   }
 
   function requireAuthorization(
@@ -289,7 +310,7 @@ export function createUserClientAuthorizations(
 
   function workspaceAccess(
     active: Pick<SavedAuthorization, 'id'> & WorkspaceAccessDefaults,
-    workspaces: { id: string; name: string; kind: 'personal' | 'shared' }[],
+    workspaces: ClientWorkspace[],
   ) {
     const selections = db
       .select({
@@ -454,40 +475,62 @@ export function createUserClientAuthorizations(
           return { id, name, kind: 'shared' as const }
         }),
       ]
+      const authorizations = db
+        .select()
+        .from(userClientAuthorization)
+        .where(
+          and(
+            eq(userClientAuthorization.userId, userId),
+            eq(userClientAuthorization.epoch, epoch),
+            isNull(userClientAuthorization.dismissedAt),
+          ),
+        )
+        .orderBy(userClientAuthorization.createdAt)
+        .all()
+      const grantedIds = clientGrantedConnectionIds(authorizations)
+      const memberGrants = currentMemberGrants(db, userId).as('current_member_grant')
+      const scopes = grantedIds.length
+        ? db
+            .select({ id: connection.id, workspaceId: connection.workspaceId })
+            .from(connection)
+            .leftJoin(memberGrants, eq(memberGrants.grant.connectionId, connection.id))
+            .where(
+              and(
+                inArray(
+                  connection.id,
+                  sql`(SELECT value FROM json_each(${JSON.stringify(grantedIds)}))`,
+                ),
+                or(
+                  eq(connection.workspaceId, personalId),
+                  isNotNull(memberGrants.grant.connectionId),
+                ),
+              ),
+            )
+            .all()
+        : []
+      const workspaceByConnection = new Map(scopes.map(({ id, workspaceId }) => [id, workspaceId]))
 
       return {
         resource,
-        items: db
-          .select()
-          .from(userClientAuthorization)
-          .where(
-            and(
-              eq(userClientAuthorization.userId, userId),
-              eq(userClientAuthorization.epoch, epoch),
-              isNull(userClientAuthorization.dismissedAt),
-            ),
-          )
-          .orderBy(userClientAuthorization.createdAt)
-          .all()
-          .map((saved) => {
-            const active = binding(saved.id)
-            let access = null
-            if (active) {
-              access =
-                active.connectionGrants === null
-                  ? workspaceAccess(active, workspaces)
-                  : scopedWorkspaceAccess(personalId, active.connectionGrants)
-            }
+        items: authorizations.map((saved) => {
+          const active = binding(saved.id)
+          let access = null
+          if (active) {
+            access =
+              active.connectionGrants === null
+                ? workspaceAccess(active, workspaces)
+                : scopedWorkspaceAccess(workspaces, active.connectionGrants, workspaceByConnection)
+          }
 
-            return {
-              ...personalAuthorizationSummary(
-                saved,
-                !!active,
-                active ? records.get('Client', saved.clientId) : undefined,
-              ),
-              workspaceAccess: access,
-            }
-          }),
+          return {
+            ...personalAuthorizationSummary(
+              saved,
+              !!active,
+              active ? records.get('Client', saved.clientId) : undefined,
+            ),
+            workspaceAccess: access,
+          }
+        }),
       }
     },
     logoRegistration(authority: UserClientAuthority, input: unknown) {

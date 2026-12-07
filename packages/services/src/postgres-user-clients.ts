@@ -42,6 +42,7 @@ import {
 import {
   assertRevokedAuthorization,
   clientAuthorizationUnavailable,
+  clientGrantedConnectionIds,
   includedByDefault,
   personalAuthorizationSummary,
   scopedWorkspaceAccess,
@@ -380,49 +381,78 @@ export function createPostgresUserClients(
           { id: personalId, name: personalWorkspaceName, kind: 'personal' as const },
           ...shared.map(({ id, name }) => ({ id, name, kind: 'shared' as const })),
         ]
-        const authorizations = await references(userId)
-        const items = await Promise.all(
-          authorizations
-            .filter((saved) => saved.dismissedAt === null)
-            .map(async (saved) => {
-              const access = await binding(saved.id)
-              let workspaceAccess = null
-              if (access?.connectionGrants === null) {
-                const rows = await storage.run((db) => {
-                  return db
-                    .select({
-                      workspaceId: userClientWorkspaceAccess.workspaceId,
-                      enabled: userClientWorkspaceAccess.enabled,
-                    })
-                    .from(userClientWorkspaceAccess)
-                    .where(eq(userClientWorkspaceAccess.authorizationId, access.id))
-                })
-                const selections = new Map(
-                  rows.map(({ workspaceId, enabled }) => [workspaceId, enabled]),
-                )
-                workspaceAccess = {
-                  editable: true,
-                  autoIncludeSharedWorkspaces: access.autoIncludeSharedWorkspaces,
-                  workspaces: workspaces.map((entry) => {
-                    return {
-                      ...entry,
-                      enabled: selections.get(entry.id) ?? includedByDefault(access, entry.id),
-                    }
-                  }),
-                }
-              } else if (access) {
-                workspaceAccess = scopedWorkspaceAccess(personalId, access.connectionGrants)
-              }
+        const saved = await references(userId)
+        const authorizations = saved.filter(({ dismissedAt }) => dismissedAt === null)
+        const grantedIds = clientGrantedConnectionIds(authorizations)
+        const scopes = grantedIds.length
+          ? await storage.run((db) => {
+              const memberGrants = currentMemberGrants(db, userId).as('current_member_grant')
 
-              return {
-                ...personalAuthorizationSummary(
-                  saved,
-                  !!access,
-                  access ? await records.get('Client', saved.clientId) : undefined,
-                ),
-                workspaceAccess,
+              return db
+                .select({ id: connection.id, workspaceId: connection.workspaceId })
+                .from(connection)
+                .leftJoin(memberGrants, eq(memberGrants.grant.connectionId, connection.id))
+                .where(
+                  and(
+                    inArray(
+                      connection.id,
+                      sql`(SELECT jsonb_array_elements_text(${JSON.stringify(grantedIds)}::jsonb))`,
+                    ),
+                    or(
+                      eq(connection.workspaceId, personalId),
+                      isNotNull(memberGrants.grant.connectionId),
+                    ),
+                  ),
+                )
+            })
+          : []
+        const workspaceByConnection = new Map(
+          scopes.map(({ id, workspaceId }) => [id, workspaceId]),
+        )
+        const items = await Promise.all(
+          authorizations.map(async (saved) => {
+            const access = await binding(saved.id)
+            let workspaceAccess = null
+            if (access?.connectionGrants === null) {
+              const rows = await storage.run((db) => {
+                return db
+                  .select({
+                    workspaceId: userClientWorkspaceAccess.workspaceId,
+                    enabled: userClientWorkspaceAccess.enabled,
+                  })
+                  .from(userClientWorkspaceAccess)
+                  .where(eq(userClientWorkspaceAccess.authorizationId, access.id))
+              })
+              const selections = new Map(
+                rows.map(({ workspaceId, enabled }) => [workspaceId, enabled]),
+              )
+              workspaceAccess = {
+                editable: true,
+                autoIncludeSharedWorkspaces: access.autoIncludeSharedWorkspaces,
+                workspaces: workspaces.map((entry) => {
+                  return {
+                    ...entry,
+                    enabled: selections.get(entry.id) ?? includedByDefault(access, entry.id),
+                  }
+                }),
               }
-            }),
+            } else if (access) {
+              workspaceAccess = scopedWorkspaceAccess(
+                workspaces,
+                access.connectionGrants,
+                workspaceByConnection,
+              )
+            }
+
+            return {
+              ...personalAuthorizationSummary(
+                saved,
+                !!access,
+                access ? await records.get('Client', saved.clientId) : undefined,
+              ),
+              workspaceAccess,
+            }
+          }),
         )
 
         return { resource, items }
