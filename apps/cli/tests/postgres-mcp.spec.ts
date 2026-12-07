@@ -897,6 +897,12 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
         const googleExchanges = google.traffic.filter(({ path }) => path === '/token').length
         await page.goto(`${dashboard.origin}${gmailPath}`)
         await page.getByRole('button', { name: 'Refresh tools', exact: true }).click()
+        await expect(page.getByText('Tools refreshed. 5 supported tools.')).toBeVisible()
+        await expect(findTool(mcp, gmailId, attachmentKey)).rejects.toThrow(
+          'Expected permitted tool',
+        )
+
+        await page.getByRole('button', { name: 'Enable Gmail attachments', exact: true }).click()
         await expect(page.getByText('Tools refreshed. 6 supported tools.')).toBeVisible()
         expect(google.traffic.filter(({ path }) => path === '/token')).toHaveLength(googleExchanges)
         expect(gmail.requests).toHaveLength(2)

@@ -1,4 +1,4 @@
-import type { ProviderDefinition } from '@patchbay/contracts'
+import { gmailAttachmentPath, type ProviderDefinition } from '@patchbay/contracts'
 
 const scope = 'https://www.googleapis.com/auth/gmail.readonly'
 const documentation = [
@@ -62,8 +62,6 @@ const messageSchema = {
   },
   additionalProperties: true,
 }
-export const gmailAttachmentPath = '/users/{userId}/messages/{messageId}/attachments/{id}'
-
 // Release-owned supported projection based on the Gmail API references above.
 // Public catalog receipts supply the release, seed digest and definition digest.
 export const gmailDefinition = {

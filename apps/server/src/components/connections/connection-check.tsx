@@ -1,3 +1,4 @@
+import { gmailAttachmentToolName } from '@patchbay/contracts'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { mutationOptions } from '../../mutations'
@@ -23,6 +24,11 @@ export function ConnectionCheck({
 
   const checked =
     probe.isSuccess && probe.data.connectionId === id && probe.data.revision === connection.revision
+  const canEnableGmailAttachments =
+    !!scope &&
+    connection.bundledProviderId === 'gmail' &&
+    (!connection.restoreState || connection.restoreState === 'repaired') &&
+    !connection.tools.some(({ name }) => name === gmailAttachmentToolName)
   const savedCredentials =
     Number(connection.credential.configured) + connection.credentialScopes.length
 
@@ -38,7 +44,7 @@ export function ConnectionCheck({
       </p>
       <p className="text-sm text-muted-foreground">
         {checked
-          ? 'This refresh reached the upstream server. Tool calls still enforce current credentials and live policy.'
+          ? 'Tool calls enforce current credentials and live policy.'
           : connection.tools.length > 0
             ? 'Tools were observed previously. Refresh to check current upstream access.'
             : 'No stored tool definitions. Refresh to check upstream access.'}
@@ -58,6 +64,15 @@ export function ConnectionCheck({
         >
           {probe.isPending ? 'Refreshing…' : 'Refresh tools'}
         </Button>
+        {canEnableGmailAttachments && (
+          <Button
+            variant="outline"
+            disabled={probe.isPending || connection.paused}
+            onClick={() => probe.mutate({ id, enableGmailAttachments: true })}
+          >
+            Enable Gmail attachments
+          </Button>
+        )}
         {showAuthenticationLink && (
           <Link className={buttonVariants({ variant: 'outline' })} {...routes.authentication(id)}>
             Manage authentication

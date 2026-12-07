@@ -18,10 +18,11 @@ import { retiredBotTables } from './retired-bot-recovery.js'
 // Released 0036_workspace-credential-provenance. The decoder verifies every journal checksum.
 export const sqliteCutoverMigrationCount = 37
 
-// The supported 0036 release seeded these definitions before the hosted MCP recipes changed.
+// The supported 0036 release seeded these earlier Provider Definitions.
 const retainedBundledDefinitionDigests = [
   'sha256:ab055bae531b6b480d76516c8f23e430afe89cfd9ff4e37c87fb00872c849cc7', // Neon
   'sha256:1895a4006b8c51083be194b4e67c363718d6a062dca456aaef7d0a802cd64703', // Cloudflare
+  'sha256:3869eb30700ec79454eb4465e7c68bb906d180a113bbfe4595e7a5df6fbf4f7f', // Gmail revision 1
 ]
 
 const authDates = ['created_at', 'updated_at']

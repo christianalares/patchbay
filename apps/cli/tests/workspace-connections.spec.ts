@@ -250,6 +250,90 @@ test('provider Connections retain their Personal and Shared Workspace and author
   }
 })
 
+test('a retained SQLite Workspace Gmail Connection enables attachments with its saved consent', async ({
+  installation,
+  context,
+  page,
+}) => {
+  const launcher = process.env.PATCHBAY_TEST_SQLITE_CUTOVER_LAUNCHER
+  test.skip(
+    !launcher,
+    'Set PATCHBAY_TEST_SQLITE_CUTOVER_LAUNCHER to the retained SQLite release launcher.',
+  )
+  test.setTimeout(60_000)
+  const { url } = installation
+  const github = await githubFixture(url)
+  const google = await upstreamOAuthFixture(false, 'https://accounts.google.com')
+  google.controls.authorizationPath = '/o/oauth2/v2/auth'
+  google.controls.tokenEndpoint = 'https://oauth2.googleapis.com/token'
+  google.controls.scope = 'https://www.googleapis.com/auth/gmail.readonly'
+  const options = [
+    'serve',
+    '--data-dir',
+    installation.dataDir,
+    '--port',
+    String(installation.port),
+    '--origin',
+    url,
+  ]
+  const transport = fileURLToPath(new URL('./fixtures/notion-transport.mjs', import.meta.url))
+  const environment = {
+    ...github.environment,
+    NODE_OPTIONS: `${github.environment.NODE_OPTIONS} --import ${transport}`,
+    PATCHBAY_TEST_GOOGLE_ORIGIN: google.transportOrigin,
+  }
+  try {
+    const code = await prepareCollaborativeInstallation(installation, false, launcher)
+    await github.intercept(context)
+    const original = installation.launch(options, false, undefined, environment, launcher)
+    await original.ready()
+    await page.goto(`${url}/setup`)
+    await page.getByLabel('Setup code').fill(code)
+    await page.getByRole('button', { name: 'Continue with GitHub' }).click()
+    await page.getByRole('button', { name: 'Confirm Installation Operator' }).click()
+    await visitPersonalWorkspace(page)
+
+    await page.goto(`${page.url()}/connections/new`)
+    await page.getByRole('link', { name: 'Gmail', exact: true }).click()
+    await page.getByLabel('Connection name', { exact: true }).fill('Retained Gmail')
+    await page.getByRole('button', { name: 'Continue', exact: true }).click()
+    await page.getByRole('button', { name: 'Add connection', exact: true }).click()
+    await page.getByLabel('Google client ID', { exact: true }).fill('fixture-google-app')
+    await page.getByLabel('Google client secret', { exact: true }).fill('fixture-google-secret')
+    await page.getByRole('button', { name: 'Save app setup', exact: true }).click()
+    await page.route(`${google.origin}${google.controls.authorizationPath}?*`, async (route) => {
+      const callback = await google.callback(route.request().url())
+      await route.fulfill({ status: 302, headers: { Location: callback.href } })
+    })
+    await page.getByRole('button', { name: 'Authorize / reconnect' }).click()
+    await page.getByRole('button', { name: 'Confirm and use this account' }).click()
+    await expect(page.getByRole('button', { name: 'Refresh tools', exact: true })).toBeVisible()
+    const connection = new URL(page.url())
+    const oauthExchanges = google.traffic.filter(({ path }) => path === '/token').length
+    expect(oauthExchanges).toBe(1)
+    await original.stop()
+
+    const updated = installation.launch(options, false, undefined, environment)
+    await updated.ready()
+    await page.goto(connection.href)
+    await page.getByRole('button', { name: 'Refresh tools', exact: true }).click()
+    await expect(page.getByText('Tools refreshed. 3 supported tools.')).toBeVisible()
+    await page.getByRole('button', { name: 'Enable Gmail attachments', exact: true }).click()
+    await expect(page.getByText('Tools refreshed. 4 supported tools.')).toBeVisible()
+    expect(google.traffic.filter(({ path }) => path === '/token')).toHaveLength(oauthExchanges)
+    const details = await context.request.get(`${url}/api${connection.pathname}`)
+    expect(details.ok()).toBe(true)
+    const receipt = await details.json()
+    expect(receipt).toMatchObject({
+      catalog: { applied: { providerId: 'gmail', revision: 2 } },
+      credential: { type: 'oauth', configured: true },
+    })
+  } finally {
+    await google.close()
+    await github.close()
+  }
+})
+
 test('Workspace managers cannot approve private Connection or OAuth destinations', async ({
   installation,
   context,
@@ -614,10 +698,17 @@ async function claimPersonalWorkspace(
 async function prepareCollaborativeInstallation(
   installation: Awaited<ReturnType<typeof createInstallation>>,
   enableSignup = true,
+  launcher?: string,
 ) {
   const output = join(installation.directory, 'setup-code')
   const issued = await installation
-    .launch(['operator', 'setup', '--data-dir', installation.dataDir, '--output', output, '--json'])
+    .launch(
+      ['operator', 'setup', '--data-dir', installation.dataDir, '--output', output, '--json'],
+      false,
+      undefined,
+      {},
+      launcher,
+    )
     .result()
   expect(issued.code, issued.stderr).toBe(0)
   if (enableSignup) {

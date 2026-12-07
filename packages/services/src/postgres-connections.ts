@@ -5,6 +5,8 @@ import {
   connectionEditSchema,
   connectionIdSchema,
   connectionSettingsSchema,
+  gmailAttachmentPath,
+  gmailAttachmentToolName,
   personalShortcutPrefix,
   restoreWorkspaceConnectionReviewSchema,
 } from '@patchbay/contracts'
@@ -55,7 +57,7 @@ import {
   type PostgresUpstreamCredentials,
   postgresOAuthProfile,
 } from './postgres-upstream-credentials.js'
-import { gmailAttachmentPath, gmailDefinition } from './provider-definitions/gmail.js'
+import { gmailDefinition } from './provider-definitions/gmail.js'
 import { discoverRemoteTools } from './remote-mcp.js'
 import { restoreReviewRequired, workspaceConnectionReviewBinding } from './restore-repairs.js'
 import {
@@ -69,13 +71,8 @@ import { mcpOAuthResource } from './upstream-oauth-profile.js'
 
 type Saved = typeof connection.$inferSelect
 const openapiPaths = z.looseObject({ paths: z.record(z.string(), z.unknown()) })
-const gmailAttachmentTool = JSON.stringify(['openapi', 'GET', gmailAttachmentPath])
 
-function gmailAttachmentUpdate(saved: Saved, document: string) {
-  if (bundledWorkspaceProviderId(saved) !== 'gmail') {
-    return null
-  }
-
+function gmailAttachmentUpdate(document: string) {
   const parsed = openapiPaths.safeParse(JSON.parse(document))
   if (!parsed.success || Object.hasOwn(parsed.data.paths, gmailAttachmentPath)) {
     return null
@@ -628,7 +625,7 @@ export function createPostgresConnections(
         }),
       )
     },
-    async probe(authority: PostgresWorkspaceAuthority, id: string) {
+    async probe(authority: PostgresWorkspaceAuthority, id: string, enableGmailAttachments = false) {
       const { signal, finish } = beginProbe()
       try {
         const read = async () => {
@@ -636,7 +633,11 @@ export function createPostgresConnections(
           return storage.run(async (db) => {
             const saved = await connectionInWorkspace(db, authority.workspaceId, id)
             const repair = await postgresConnectionRepair(db, id)
-            if (repair && !['test-required', 'repaired'].includes(repair.state)) {
+            if (
+              repair &&
+              repair.state !== 'repaired' &&
+              (repair.state !== 'test-required' || enableGmailAttachments)
+            ) {
               throw restoreReviewRequired()
             }
             await assertConnectionReady(db, saved)
@@ -670,17 +671,32 @@ export function createPostgresConnections(
         }
         const [error, prepared] = await tryCatch(async () => {
           if (saved.adapter === 'openapi' && saved.openapiDocument !== null) {
-            const document = gmailAttachmentUpdate(saved, saved.openapiDocument)
             const tools = await prepareOpenapi(
-              document ?? saved.openapiDocument,
+              saved.openapiDocument,
+              settings,
+              saved.targetRevision,
+              signal,
+              oauth?.profile,
+            )
+            const document =
+              enableGmailAttachments && bundledWorkspaceProviderId(saved) === 'gmail'
+                ? gmailAttachmentUpdate(saved.openapiDocument)
+                : null
+            if (!document) {
+              return { document: null, tools }
+            }
+
+            const updatedTools = await prepareOpenapi(
+              document,
               settings,
               saved.targetRevision,
               signal,
               oauth?.profile,
             )
             if (
-              document &&
-              !tools.some(({ name, available }) => name === gmailAttachmentTool && available)
+              !updatedTools.some(
+                ({ name, available }) => name === gmailAttachmentToolName && available,
+              )
             ) {
               throw new OperationError(
                 'OPENAPI_INVALID',
@@ -688,7 +704,7 @@ export function createPostgresConnections(
               )
             }
 
-            return { document, tools }
+            return { document, tools: updatedTools }
           }
 
           const tools = await discoverRemoteTools(
