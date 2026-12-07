@@ -1,4 +1,4 @@
-import { and, eq, gt, isNull, sql } from 'drizzle-orm'
+import { and, eq, gt, isNull, ne, sql } from 'drizzle-orm'
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
 import {
   clientGrantCutoverTooLarge,
@@ -43,7 +43,24 @@ function snapshotClientGrants(
     }
 
     const member = currentMemberConnectionGrant(db, binding.userId, id)
-    const tools = db.select().from(connectionTool).where(eq(connectionTool.connectionId, id)).all()
+    const tools = db
+      .select({
+        id: connectionTool.id,
+        fingerprint: connectionTool.fingerprint,
+        observationRevision: connectionTool.observationRevision,
+        ownerClassification: connectionTool.ownerClassification,
+        classificationFingerprint: connectionTool.classificationFingerprint,
+        classificationObservationRevision: connectionTool.classificationObservationRevision,
+      })
+      .from(connectionTool)
+      .where(
+        and(
+          eq(connectionTool.connectionId, id),
+          eq(connectionTool.available, true),
+          ne(connectionTool.definition, ''),
+        ),
+      )
+      .all()
     snapshot.include(id, tools, member)
   }
 

@@ -13,6 +13,7 @@ import {
 import { getTableColumns, getTableName } from 'drizzle-orm'
 import type { PgTable } from 'drizzle-orm/pg-core'
 import { z } from 'zod'
+import { restoredClientConnectionGrantsSchema } from './client-connection-grants.js'
 import * as schema from './postgres-schema.js'
 import { collaborativeResetTables } from './restore-collaborative.js'
 import { restoreFailure } from './restore-format.js'
@@ -305,7 +306,7 @@ export const postgresSnapshotRecords = {
       expiresAt: time,
       revokedAt: time.nullable(),
       dismissedAt: time.nullable(),
-      connectionGrants: z.record(z.uuid(), restoredGrantSelectionsSchema).nullable(),
+      connectionGrants: restoredClientConnectionGrantsSchema.nullable(),
       autoIncludeSharedWorkspaces: z.boolean(),
     }),
   ),

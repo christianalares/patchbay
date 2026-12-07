@@ -4,14 +4,25 @@ import {
   type clientConsentToolChoicesSchema,
   clientGrantSaveSchema,
   clientGrantToolLimit,
-  type restoredGrantSelectionsSchema,
+  restoredGrantSelectionsSchema,
 } from '@patchbay/contracts'
 import { OperationError } from '@patchbay/utils'
+import { z } from 'zod'
 import { effectiveObservedToolPolicy } from './tool-policy.js'
 
 type ClientConsentToolChoices = typeof clientConsentToolChoicesSchema._output
 type Selections = typeof restoredGrantSelectionsSchema._output
 export type ClientConnectionGrants = Record<string, Selections>
+
+function clientGrantToolCount(grants: ClientConnectionGrants) {
+  return Object.values(grants).reduce((count, selections) => {
+    return count + Object.keys(selections).length
+  }, 0)
+}
+
+export const restoredClientConnectionGrantsSchema = z
+  .record(z.uuid(), restoredGrantSelectionsSchema)
+  .refine((grants) => clientGrantToolCount(grants) <= clientGrantToolLimit)
 
 export function workspaceClientGrantRemovals(
   workspaceId: string,
@@ -240,7 +251,7 @@ export function updateClientConnectionGrant(
     delete next[connectionId]
   }
 
-  const total = Object.values(next).reduce((count, grant) => count + Object.keys(grant).length, 0)
+  const total = clientGrantToolCount(next)
   if (adding && total > clientGrantToolLimit) {
     throw new OperationError('CLIENT_GRANT_LIMIT', 'A Client can have access to up to 4,096 tools.')
   }

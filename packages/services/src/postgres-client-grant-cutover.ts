@@ -1,4 +1,4 @@
-import { and, eq, gt, isNull, sql } from 'drizzle-orm'
+import { and, eq, gt, isNull, ne, sql } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import {
   clientGrantCutoverTooLarge,
@@ -7,12 +7,11 @@ import {
 } from './client-grant-cutover.js'
 import { postgresGithubPersonalWorkspace } from './postgres-auth.js'
 import {
-  observedTools,
   postgresConsumerConnectionVisible,
   supportsPostgresConnection,
 } from './postgres-connection-state.js'
 import { currentMemberGrants } from './postgres-member-grants.js'
-import { connection, userClientAuthorization } from './postgres-schema.js'
+import { connection, connectionTool, userClientAuthorization } from './postgres-schema.js'
 import { postgresRowLimit } from './postgres-snapshot.js'
 import {
   legacyPostgresUserClientConnections,
@@ -33,12 +32,21 @@ async function snapshotClientGrants(
   const connections = await legacyPostgresUserClientConnections(db, binding)
   for (const { id } of connections) {
     const [saved] = await db.select().from(connection).where(eq(connection.id, id))
-    if (
-      !saved?.workspaceId ||
-      !(await postgresUserClientSelectsWorkspace(db, binding, saved.workspaceId)) ||
-      !(await postgresConsumerConnectionVisible(db, saved)) ||
-      !supportsPostgresConnection(saved)
-    ) {
+    if (!saved?.workspaceId) {
+      continue
+    }
+
+    const selectedWorkspace = await postgresUserClientSelectsWorkspace(
+      db,
+      binding,
+      saved.workspaceId,
+    )
+    if (!selectedWorkspace) {
+      continue
+    }
+
+    const visible = await postgresConsumerConnectionVisible(db, saved)
+    if (!visible || !supportsPostgresConnection(saved)) {
       continue
     }
 
@@ -49,7 +57,24 @@ async function snapshotClientGrants(
 
     const [member] =
       saved.workspaceId === personal.id ? [] : await currentMemberGrants(db, binding.userId, id)
-    const tools = await observedTools(db, id)
+    const tools = await db
+      .select({
+        id: connectionTool.id,
+        fingerprint: connectionTool.fingerprint,
+        observationRevision: connectionTool.observationRevision,
+        ownerClassification: connectionTool.ownerClassification,
+        classificationFingerprint: connectionTool.classificationFingerprint,
+        classificationObservationRevision: connectionTool.classificationObservationRevision,
+      })
+      .from(connectionTool)
+      .where(
+        and(
+          eq(connectionTool.connectionId, id),
+          eq(connectionTool.available, true),
+          ne(connectionTool.definition, ''),
+        ),
+      )
+      .orderBy(connectionTool.name)
     snapshot.include(id, tools, member?.grant)
   }
 

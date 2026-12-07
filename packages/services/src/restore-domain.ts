@@ -14,10 +14,8 @@ import { eq } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/better-sqlite3'
 import { z } from 'zod'
 import { canonical, digest, pinnedKeys } from './catalog-validation.js'
-import {
-  maxSqliteClientGrantBytes,
-  retainedClientConnectionGrantsSchema,
-} from './client-grant-cutover.js'
+import { restoredClientConnectionGrantsSchema } from './client-connection-grants.js'
+import { maxSqliteClientGrantBytes } from './client-grant-cutover.js'
 import { deriveConnectionShortcutName } from './connection-shortcut-name.js'
 import { scopeFingerprint } from './credential-scopes.js'
 import { collaborativeResetTables, validateRestoreCollaborative } from './restore-collaborative.js'
@@ -233,7 +231,7 @@ export function boundRestoreRows(database: Database.Database) {
           }
 
           if (clientGrants) {
-            if (!retainedClientConnectionGrantsSchema.safeParse(restoreJson(bytes)).success) {
+            if (!restoredClientConnectionGrantsSchema.safeParse(restoreJson(bytes)).success) {
               throw restoreFailure()
             }
           } else if (

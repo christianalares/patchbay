@@ -1,30 +1,15 @@
-import {
-  clientGrantToolLimit,
-  personalClientRevokeSchema,
-  restoredGrantSelectionsSchema,
-} from '@patchbay/contracts'
+import { clientGrantToolLimit, personalClientRevokeSchema } from '@patchbay/contracts'
 import { OperationError } from '@patchbay/utils'
-import { z } from 'zod'
 import type { ClientConnectionGrants } from './client-connection-grants.js'
-import { effectiveToolPolicy } from './tool-policy.js'
+import { effectiveObservedToolPolicy } from './tool-policy.js'
 
 // A 4,096-tool grant can exceed SQLite's generic restore column limit.
 export const maxSqliteClientGrantBytes = 1024 * 1024
 
-function grantToolCount(grants: ClientConnectionGrants) {
-  return Object.values(grants).reduce((count, selections) => {
-    return count + Object.keys(selections).length
-  }, 0)
-}
-
-export const retainedClientConnectionGrantsSchema = z
-  .record(z.uuid(), restoredGrantSelectionsSchema)
-  .refine((grants) => grantToolCount(grants) <= clientGrantToolLimit)
-
-type Tool = Parameters<typeof effectiveToolPolicy>[1]
+type Tool = Parameters<typeof effectiveObservedToolPolicy>[1] & { id: string }
 type MemberGrant = {
-  mode: Parameters<typeof effectiveToolPolicy>[0]
-  selections: Record<string, NonNullable<Parameters<typeof effectiveToolPolicy>[2]>>
+  mode: Parameters<typeof effectiveObservedToolPolicy>[0]
+  selections: Record<string, NonNullable<Parameters<typeof effectiveObservedToolPolicy>[2]>>
 }
 
 export function createClientGrantSnapshot(authorizationId: string) {
@@ -39,7 +24,8 @@ export function createClientGrantSnapshot(authorizationId: string) {
         if (
           !tool.fingerprint ||
           tool.observationRevision < 1 ||
-          !effectiveToolPolicy(member?.mode ?? 'all', tool, member?.selections[tool.id]).allowed
+          !effectiveObservedToolPolicy(member?.mode ?? 'all', tool, member?.selections[tool.id])
+            .allowed
         ) {
           continue
         }

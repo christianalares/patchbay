@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto'
+import { access } from 'node:fs/promises'
 import { join } from 'node:path'
 import { connectionInventoryOutputSchema, restoreReportSchema } from '@patchbay/contracts'
 import type { Page } from '@playwright/test'
@@ -20,6 +21,7 @@ import {
   workspaceConnectionSettings,
 } from './personal-mcp-fixture.js'
 import { createPostgresDatabase, postgresBin } from './postgres-installation.js'
+import { transformArtifact } from './restore-artifact.js'
 import { restoreBackupSecret } from './restore-fixture.js'
 import { upstreamFixture } from './upstream.js'
 import { visitPersonalWorkspace } from './workspace-navigation.js'
@@ -34,6 +36,7 @@ for (const { backend, large } of [
   { backend: 'SQLite', large: false },
   { backend: 'PostgreSQL', large: false },
   { backend: 'SQLite', large: true },
+  { backend: 'PostgreSQL', large: true },
 ] as const) {
   test(`${backend} stopped restore preserves ${large ? 'a 4,096-tool scoped backup' : 'a pre-grant backup'} under fresh authority`, async ({
     page,
@@ -138,27 +141,55 @@ for (const { backend, large } of [
       }
       const environment = target ? { PATCHBAY_DATABASE_URL: target.url } : {}
       const destination = join(directory, 'restored')
+      const restore = (input: string) => {
+        return installation
+          .launch(
+            [
+              'backup',
+              'restore',
+              '--input',
+              input,
+              '--data-dir',
+              destination,
+              '--origin',
+              url,
+              '--backup-secret-stdin',
+              '--yes',
+              '--json',
+            ],
+            false,
+            restoreBackupSecret,
+            environment,
+          )
+          .result()
+      }
+
       app.upstream.calls.length = 0
-      const restored = await installation
-        .launch(
-          [
-            'backup',
-            'restore',
-            '--input',
-            archive,
-            '--data-dir',
-            destination,
-            '--origin',
-            url,
-            '--backup-secret-stdin',
-            '--yes',
-            '--json',
-          ],
-          false,
-          restoreBackupSecret,
-          environment,
-        )
-        .result()
+      if (large && backend === 'PostgreSQL') {
+        const oversized = join(directory, 'oversized-client-grant.pby')
+        await transformArtifact(archive, oversized, restoreBackupSecret, ({ components }) => {
+          const snapshot = JSON.parse(components[2]?.toString() ?? '')
+          const [authorization] = snapshot.user_client_authorization
+          const omitted = snapshot.connection_tool.find(
+            (tool: { connection_id: string; name: string }) => {
+              return tool.connection_id === kept.connectionId && tool.name === 'read-note-96'
+            },
+          )
+          authorization.connection_grants[kept.connectionId][omitted.id] = {
+            selectedFingerprint: omitted.fingerprint,
+            selectedRevision: omitted.observation_revision,
+          }
+          expect(Buffer.byteLength(JSON.stringify(authorization))).toBeLessThan(1024 * 1024)
+          components[2] = Buffer.from(JSON.stringify(snapshot))
+        })
+        const refused = await restore(oversized)
+        expect(refused.code, refused.stderr).toBe(1)
+        expect(refused.stderr).toContain('BACKUP_INVALID')
+        await expect(access(destination)).rejects.toMatchObject({ code: 'ENOENT' })
+        expect(app.upstream.calls).toEqual([])
+      }
+
+      const restored = await restore(archive)
       expect(restored.code, restored.stderr).toBe(0)
       const report = restoreReportSchema.parse(JSON.parse(restored.stdout))
       expect(report.resetCounts.user_client_authorization).toBe(1)
@@ -270,7 +301,8 @@ test('SQLite upgrade preserves an installation-level Access Group authorization'
       const refreshed = await client.refresh(tokens.refresh_token, group.resource)
       expect(refreshed.status, await refreshed.clone().text()).toBe(200)
       expect(upstream.calls).toEqual([])
-      const next = await connectMcp(group.resource, (await refreshed.json()).access_token)
+      const refreshedTokens = await refreshed.json()
+      const next = await connectMcp(group.resource, refreshedTokens.access_token)
       try {
         await invoke(next, target)
         expect(upstream.calls.filter(({ method }) => method === 'tools/call')).toMatchObject([
@@ -519,7 +551,8 @@ for (const backend of ['SQLite', 'PostgreSQL']) {
       app.upstream.controls.mode = 'normal'
       const refresh = await client.refresh(tokens.refresh_token, resource)
       expect(refresh.status, await refresh.clone().text()).toBe(200)
-      const refreshed = await connectMcp(resource, (await refresh.json()).access_token)
+      const refreshedTokens = await refresh.json()
+      const refreshed = await connectMcp(resource, refreshedTokens.access_token)
       cleanup.push(refreshed.close.bind(refreshed))
       await invoke(refreshed, personalSearch)
       await invoke(refreshed, sharedSearch)
