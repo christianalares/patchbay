@@ -115,9 +115,21 @@ for (const backend of ['SQLite', 'PostgreSQL']) {
             await page.goto(`${url}/clients`)
             await openClientAction(page, clientName, 'Edit')
             const editor = page.getByRole('region', { name: 'Client tool access' })
-            await editor.getByRole('textbox', { name: 'Client name' }).fill(label)
-            await editor.getByRole('button', { name: 'Save name', exact: true }).click()
+            const name = editor.getByRole('textbox', { name: 'Client name' })
+            const save = editor.getByRole('button', { name: 'Save name', exact: true })
+            const breadcrumb = page.getByRole('navigation', { name: 'breadcrumb', exact: true })
+            await expect(breadcrumb.getByRole('link', { name: 'Clients' })).toHaveAttribute(
+              'href',
+              '/clients',
+            )
+            await expect(name).toBeVisible()
+            const inputBox = await name.boundingBox()
+            const saveBox = await save.boundingBox()
+            expect(saveBox).toMatchObject({ y: inputBox?.y, height: inputBox?.height })
+            await name.fill(label)
+            await save.click()
             await expect(editor.getByRole('heading', { name: label, exact: true })).toBeVisible()
+            await expect(breadcrumb.locator('[aria-current="page"]')).toHaveText(label)
           }
           const empty = await delegate(page, client, resource, false, choose())
           await rename('Empty authorization')

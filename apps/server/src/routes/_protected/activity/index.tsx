@@ -21,6 +21,7 @@ import { type QueryInput, queryOptions } from '../../../queries'
 import { inputValidators } from '../../../server-fns'
 
 export const Route = createFileRoute('/_protected/activity/')({
+  staticData: { workspaceFullWidth: true },
   component: () => {
     const { personalWorkspace } = Route.useRouteContext()
     return personalWorkspace ? (

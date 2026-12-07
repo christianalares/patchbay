@@ -18,16 +18,20 @@ export function DashboardBreadcrumbs({
   parent,
   current,
 }: {
-  parent: ReactElement
+  parent?: ReactElement
   current: string
 }) {
   return (
     <Breadcrumb className="min-w-0">
       <BreadcrumbList className="flex-nowrap">
-        <BreadcrumbItem className="shrink-0">
-          <BreadcrumbLink render={parent} />
-        </BreadcrumbItem>
-        <BreadcrumbSeparator className="shrink-0" />
+        {parent && (
+          <>
+            <BreadcrumbItem className="shrink-0">
+              <BreadcrumbLink render={parent} />
+            </BreadcrumbItem>
+            <BreadcrumbSeparator className="shrink-0" />
+          </>
+        )}
         <BreadcrumbItem className="min-w-0">
           <BreadcrumbPage className="truncate">{current}</BreadcrumbPage>
         </BreadcrumbItem>

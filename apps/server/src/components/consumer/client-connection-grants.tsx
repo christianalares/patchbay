@@ -202,24 +202,19 @@ function EditClientName({
   const rename = useMutation(mutationOptions.consumer.renamePersonalAuthorization())
 
   return (
-    <div className="flex flex-col gap-2 sm:flex-row sm:items-start">
-      <div className="w-full max-w-sm">
-        <ClientNameForm
-          id={formId}
-          name={client.label}
-          disabled={rename.isPending}
-          error={rename.error?.message}
-          onSubmit={({ label }) => rename.mutate({ personalId, authorizationId: client.id, label })}
-        />
-      </div>
-      <Button
-        type="submit"
-        form={formId}
+    <div className="max-w-lg">
+      <ClientNameForm
+        id={formId}
+        name={client.label}
         disabled={rename.isPending}
-        className="self-start sm:mt-6"
-      >
-        {rename.isPending ? 'Saving name…' : 'Save name'}
-      </Button>
+        error={rename.error?.message}
+        action={
+          <Button type="submit" disabled={rename.isPending}>
+            {rename.isPending ? 'Saving name…' : 'Save name'}
+          </Button>
+        }
+        onSubmit={({ label }) => rename.mutate({ personalId, authorizationId: client.id, label })}
+      />
     </div>
   )
 }
