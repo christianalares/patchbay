@@ -70,6 +70,8 @@ The offboarding fixture uses a controlled delegated OAuth provider and a separat
 
 ## Bot ownership
 
+The [per-client grant decision](../adr/0038-give-each-client-authorization-its-own-connection-grants.md) replaces Bots with Clients at cutover. The Bot rules below describe the original collaborative model.
+
 Each Bot belongs to one Workspace. Workspace managers can rename it or move it to a Workspace they also manage. A move keeps the Bot’s identity, revokes its tokens, and removes its tool grants. Issue new tokens and grant access in the destination Workspace. After confirmation, deleting a Bot removes its tokens and grants. Remove a Bot from the configured public listener before deleting it.
 
 ## Bot token lifetime
