@@ -163,10 +163,10 @@ test('Workspace exclusion reconciles one authorization without erasing an unavai
     const records = await app.connect(page, archive, 'Records', 'archive-workspace-fixture')
     await grant(page, `${origin}${archive}/connections/${records.connectionId}`, operator.email)
 
-    const laptopToken = (await delegateRetained(page, laptop, resource, installation.dataDir))
-      .access_token
-    const tabletToken = (await delegateRetained(page, tablet, resource, installation.dataDir))
-      .access_token
+    const laptopAuthorization = await delegateRetained(page, laptop, resource, installation.dataDir)
+    const tabletAuthorization = await delegateRetained(page, tablet, resource, installation.dataDir)
+    const laptopToken = laptopAuthorization.access_token
+    const tabletToken = tabletAuthorization.access_token
     await page.goto(origin + studio)
     await page.getByRole('link', { name: 'Clients', exact: true }).click()
 

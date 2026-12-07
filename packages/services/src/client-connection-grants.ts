@@ -1,10 +1,11 @@
 import type {
+  clientConsentConnectionsSchema,
   clientConsentToolChoicesSchema,
   restoredGrantSelectionsSchema,
 } from '@patchbay/contracts'
 import { OperationError } from '@patchbay/utils'
 
-export type ClientConsentToolChoices = typeof clientConsentToolChoicesSchema._output
+type ClientConsentToolChoices = typeof clientConsentToolChoicesSchema._output
 export type ClientConnectionGrants = Record<string, typeof restoredGrantSelectionsSchema._output>
 
 type ConsentTool = {
@@ -17,10 +18,8 @@ type ConsentTool = {
 }
 
 export function consentConnections(rows: ConsentTool[]) {
-  const connections = new Map<
-    string,
-    { id: string; name: string; tools: { id: string; name: string; revision: number }[] }
-  >()
+  const connections = new Map<string, (typeof clientConsentConnectionsSchema._output)[number]>()
+
   for (const row of rows) {
     const entry = connections.get(row.connectionId) ?? {
       id: row.connectionId,
@@ -40,8 +39,10 @@ export function selectedClientConnectionGrants(
 ) {
   const available = new Map(tools.map((tool) => [tool.toolId, tool]))
   const grants: ClientConnectionGrants = {}
+
   for (const [id, revision] of Object.entries(choices)) {
     const tool = available.get(id)
+
     if (!tool?.fingerprint || tool.revision !== revision) {
       throw new OperationError(
         'CLIENT_CONSENT_TOOLS_CHANGED',

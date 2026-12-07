@@ -1,26 +1,32 @@
-import type { clientConsentToolChoicesSchema, consumerInteractionSchema } from '@patchbay/contracts'
+import {
+  type clientConsentConnectionsSchema,
+  clientConsentSubmissionSchema,
+} from '@patchbay/contracts'
 import { useForm } from '@tanstack/react-form'
 import { Checkbox } from '../ui/checkbox'
 import { Field, FieldLabel } from '../ui/field'
 
-type Consent = Extract<typeof consumerInteractionSchema._output, { stage: 'personal-consent' }>
-type ToolChoices = typeof clientConsentToolChoicesSchema._input
+type ConsentSubmission = typeof clientConsentSubmissionSchema._input
 
 export function ClientConsentForm({
   connections,
+  defaults,
+  error,
   formId,
   pending,
   onSubmit,
 }: {
-  connections: Consent['connections']
+  connections: typeof clientConsentConnectionsSchema._output
+  defaults: ConsentSubmission
+  error: string | undefined
   formId: string
   pending: boolean
-  onSubmit: (choices: ToolChoices) => void
+  onSubmit: (submission: ConsentSubmission) => void
 }) {
-  const toolChoices: ToolChoices = {}
   const form = useForm({
-    defaultValues: { toolChoices },
-    onSubmit: ({ value }) => onSubmit(value.toolChoices),
+    defaultValues: defaults,
+    validators: { onSubmit: clientConsentSubmissionSchema },
+    onSubmit: ({ value }) => onSubmit(value),
   })
 
   return (
@@ -29,6 +35,7 @@ export function ClientConsentForm({
       className="space-y-3"
       onSubmit={(event) => {
         event.preventDefault()
+
         if (!pending) {
           void form.handleSubmit()
         }
@@ -56,13 +63,17 @@ export function ClientConsentForm({
                                 checked={Object.hasOwn(field.state.value, tool.id)}
                                 disabled={pending}
                                 onCheckedChange={(checked) => {
-                                  const choices = { ...field.state.value }
-                                  if (checked) {
-                                    choices[tool.id] = tool.revision
-                                  } else {
-                                    delete choices[tool.id]
-                                  }
-                                  field.handleChange(choices)
+                                  field.handleChange((current) => {
+                                    const choices = { ...current }
+
+                                    if (checked) {
+                                      choices[tool.id] = tool.revision
+                                    } else {
+                                      delete choices[tool.id]
+                                    }
+
+                                    return choices
+                                  })
                                 }}
                               />
                               <FieldLabel htmlFor={tool.id} className="wrap-anywhere font-mono">
@@ -81,6 +92,11 @@ export function ClientConsentForm({
         </>
       ) : (
         <p>No Personal Workspace tools are available to select.</p>
+      )}
+      {error && (
+        <p role="alert" className="text-destructive">
+          {error}
+        </p>
       )}
     </form>
   )

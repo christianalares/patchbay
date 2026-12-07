@@ -3,7 +3,7 @@ import { parse } from 'node:querystring'
 import { OperationError } from '@patchbay/utils'
 
 /** Read a bounded body before entering the installation mutation queue. */
-export async function consumerBody(request: IncomingMessage) {
+export async function consumerBody(request: IncomingMessage, maxBytes = 16_384) {
   const contentType = request.headers['content-type']?.split(';')[0]?.trim().toLowerCase()
   const chunks: Buffer[] = []
   const body = await new Promise<Buffer>((resolve, reject) => {
@@ -16,8 +16,13 @@ export async function consumerBody(request: IncomingMessage) {
     const data = (chunk: Buffer) => {
       size += chunk.length
 
-      if (size > 16_384) {
-        finish(new OperationError('CONSUMER_BODY_TOO_LARGE', 'Use a request body under 16 KiB.'))
+      if (size > maxBytes) {
+        finish(
+          new OperationError(
+            'CONSUMER_BODY_TOO_LARGE',
+            `Use a request body under ${maxBytes / 1024} KiB.`,
+          ),
+        )
 
         return
       }

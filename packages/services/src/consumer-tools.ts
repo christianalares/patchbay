@@ -309,10 +309,7 @@ export function createConsumerToolService(
         return undefined
       }
 
-      const { saved, clientSelections } = eligible
-      if (clientSelections && !hasCurrentClientGrant(saved.id, clientSelections)) {
-        return undefined
-      }
+      const { saved } = eligible
 
       return {
         connectionId: saved.id,
@@ -364,15 +361,6 @@ export function createConsumerToolService(
       .from(connectionTool)
       .where(eq(connectionTool.connectionId, connectionId))
       .all()
-  }
-
-  function hasCurrentClientGrant(
-    connectionId: string,
-    selections: NonNullable<ReturnType<typeof eligibleConnection>>['clientSelections'],
-  ) {
-    return observedTools(connectionId).some((tool) => {
-      return effectiveToolPolicy('selected', tool, selections?.[tool.id]).allowed
-    })
   }
 
   function searchAccess(context: ConsumerToolAuthority, connectionId: string) {
@@ -588,10 +576,7 @@ export function createConsumerToolService(
 
     for (const { id } of grantedConnections(auth)) {
       const eligible = eligibleConnection(auth, id)
-      if (
-        eligible &&
-        (!eligible.clientSelections || hasCurrentClientGrant(id, eligible.clientSelections))
-      ) {
+      if (eligible) {
         const { saved } = eligible
         connections.push({
           connectionId: id,

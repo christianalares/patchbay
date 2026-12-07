@@ -1,5 +1,5 @@
 import {
-  type clientConsentToolChoicesSchema,
+  type clientConsentSubmissionSchema,
   consumerActionResultSchema,
   consumerClientLogoSchema,
   type consumerEnrollmentInputSchema,
@@ -28,9 +28,10 @@ if (!data?.textContent || !root) {
 }
 const interaction = consumerInteractionSchema.parse(JSON.parse(data.textContent))
 const defaults: typeof consumerEnrollmentInputSchema._input = { password: '' }
+const consentDefaults: typeof clientConsentSubmissionSchema._input = { toolChoices: {} }
 type InteractionPayload =
-  | { password: string }
-  | { toolChoices: typeof clientConsentToolChoicesSchema._input }
+  | typeof consumerEnrollmentInputSchema._input
+  | typeof clientConsentSubmissionSchema._input
 
 function requestInteraction(action: string, payload?: InteractionPayload, signal?: AbortSignal) {
   return fetch(`${consumerInteractionPath(interaction.uid)}/${action}`, {
@@ -74,6 +75,11 @@ function ConsumerPage() {
     setError(undefined)
     const [failure, location] = await tryCatch(async () => {
       const response = await requestInteraction(action, payload)
+
+      if (stage === 'personal-consent' && response.status === 413) {
+        throw new Error('The selection is too large. Select fewer tools and try again.')
+      }
+
       const rawResult: unknown = await response.json()
 
       if (action === 'sign-in' && response.ok) {
@@ -170,9 +176,11 @@ function ConsumerPage() {
               <ClientConsentForm
                 formId="client-consent"
                 connections={interaction.connections}
+                defaults={consentDefaults}
+                error={error}
                 pending={pending}
-                onSubmit={(toolChoices) => {
-                  void act('approve', { toolChoices })
+                onSubmit={(selection) => {
+                  void act('approve', selection)
                 }}
               />
               {!interaction.refresh && <p>Access credentials expire within five minutes.</p>}
@@ -233,7 +241,7 @@ function ConsumerPage() {
           )}
         </div>
         <CallbackDetails />
-        {stage !== 'enroll' && message && (
+        {stage !== 'enroll' && stage !== 'personal-consent' && message && (
           <p role="alert" className="text-destructive">
             {message}
           </p>

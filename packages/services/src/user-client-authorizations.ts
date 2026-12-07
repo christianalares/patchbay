@@ -1,4 +1,5 @@
 import {
+  clientConsentToolChoicesSchema,
   clientWorkspaceAccessSchema,
   personalClientRenameSchema,
   personalClientRevokeSchema,
@@ -11,7 +12,7 @@ import { and, eq, isNotNull, isNull } from 'drizzle-orm'
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
 import type { BackupFence } from './backup-fence.js'
 import {
-  type ClientConsentToolChoices,
+  type ClientConnectionGrants,
   consentConnections,
   selectedClientConnectionGrants,
 } from './client-connection-grants.js'
@@ -36,7 +37,7 @@ export type UserClientAuthority = {
 type ClientConsent = Pick<
   typeof userClientAuthorization.$inferInsert,
   'id' | 'userId' | 'clientId' | 'resource' | 'label'
-> & { sessionId: string; toolChoices: ClientConsentToolChoices }
+> & { sessionId: string; toolChoices: unknown }
 type SavedAuthorization = typeof userClientAuthorization.$inferSelect
 type WorkspaceAccessDefaults = Pick<SavedAuthorization, 'autoIncludeSharedWorkspaces'> & {
   workspaceId: string
@@ -44,6 +45,21 @@ type WorkspaceAccessDefaults = Pick<SavedAuthorization, 'autoIncludeSharedWorksp
 
 export function includedByDefault(authorization: WorkspaceAccessDefaults, workspaceId: string) {
   return workspaceId === authorization.workspaceId || authorization.autoIncludeSharedWorkspaces
+}
+
+export function scopedWorkspaceAccess(personalId: string, grants: ClientConnectionGrants) {
+  return {
+    editable: false,
+    autoIncludeSharedWorkspaces: false,
+    workspaces: [
+      {
+        id: personalId,
+        name: personalWorkspaceName,
+        kind: 'personal' as const,
+        enabled: Object.keys(grants).length > 0,
+      },
+    ],
+  }
 }
 
 export function userClientSelectsWorkspace(
@@ -196,13 +212,13 @@ export function createUserClientAuthorizations(
       )
       .orderBy(connection.name, connection.id, connectionTool.name)
       .all()
-    const repaired = new Set(
+    const availableConnections = new Set(
       [...new Set(tools.map((tool) => tool.connectionId))].filter((id) => {
         return restoreConnectionReady(db, id)
       }),
     )
 
-    return tools.filter((tool) => repaired.has(tool.connectionId))
+    return tools.filter((tool) => availableConnections.has(tool.connectionId))
   }
 
   function requireAuthorization(
@@ -254,6 +270,7 @@ export function createUserClientAuthorizations(
     const selected = new Map(selections.map(({ workspaceId, enabled }) => [workspaceId, enabled]))
 
     return {
+      editable: true,
       autoIncludeSharedWorkspaces: active.autoIncludeSharedWorkspaces,
       workspaces: workspaces.map(({ id, name, kind }) => {
         return {
@@ -347,6 +364,8 @@ export function createUserClientAuthorizations(
     },
     createAuthorization({ sessionId, toolChoices, ...consent }: ClientConsent) {
       assertWritable()
+      const choices = clientConsentToolChoicesSchema.parse(toolChoices)
+
       db.transaction(() => {
         persistence.assertActiveSession(consent.userId, sessionId)
         const personal = githubPersonalWorkspace(db, consent.userId)
@@ -359,8 +378,8 @@ export function createUserClientAuthorizations(
           throw new OperationError('INVALID_ENROLLMENT', 'Start client authorization again.')
         }
 
-        const tools = Object.keys(toolChoices).length ? availableConsentTools(personal.id) : []
-        const connectionGrants = selectedClientConnectionGrants(tools, toolChoices)
+        const tools = Object.keys(choices).length ? availableConsentTools(personal.id) : []
+        const connectionGrants = selectedClientConnectionGrants(tools, choices)
         const createdAt = Date.now()
         db.insert(userClientAuthorization)
           .values({
@@ -417,6 +436,13 @@ export function createUserClientAuthorizations(
           .all()
           .map((saved) => {
             const active = binding(saved.id)
+            let access = null
+            if (active) {
+              access =
+                active.connectionGrants === null
+                  ? workspaceAccess(active, workspaces)
+                  : scopedWorkspaceAccess(personalId, active.connectionGrants)
+            }
 
             return {
               ...personalAuthorizationSummary(
@@ -424,8 +450,7 @@ export function createUserClientAuthorizations(
                 !!active,
                 active ? records.get('Client', saved.clientId) : undefined,
               ),
-              workspaceAccess:
-                active?.connectionGrants === null ? workspaceAccess(active, workspaces) : null,
+              workspaceAccess: access,
             }
           }),
       }

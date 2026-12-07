@@ -81,8 +81,7 @@ for (const backend of ['SQLite', 'PostgreSQL']) {
         const studio = await createGrantStudio(page)
         const shared = await app.connect(page, studio, 'Shared Notes', 'shared-notes-fixture')
         for (const entry of [connection, ignored, shared]) {
-          const observed = await page.request.post(`${entry.url}/probe`, { headers: app.headers })
-          expect(observed.ok(), await observed.text()).toBe(true)
+          await app.probe(page, entry)
         }
 
         const clientName = 'Notes MCP'
@@ -118,10 +117,7 @@ for (const backend of ['SQLite', 'PostgreSQL']) {
           const second = await delegate(page, client, resource, false, async () => {
             await choose('fetch')()
             app.upstream.controls.tools = updatedProviderTools
-            const observed = await page.request.post(`${connection.url}/probe`, {
-              headers: app.headers,
-            })
-            expect(observed.ok(), await observed.text()).toBe(true)
+            await app.probe(page, connection)
             await page.getByRole('button', { name: 'Authorize client', exact: true }).click()
             await expect(page.getByRole('alert')).toHaveText(
               'The available tools changed. Reload this page and review your selection.',
@@ -139,15 +135,16 @@ for (const backend of ['SQLite', 'PostgreSQL']) {
             await assertSearch(emptyMcp)
             expect(app.upstream.calls).toEqual([])
 
+            const inventory = [
+              {
+                connectionId: connection.connectionId,
+                connectionName: 'Personal Notes',
+                providerName: 'Personal Notes',
+                workspaceName: 'Personal Workspace',
+              },
+            ]
             for (const scoped of [searchMcp, fetchMcp]) {
-              await assertInventory(scoped, [
-                {
-                  connectionId: connection.connectionId,
-                  connectionName: 'Personal Notes',
-                  providerName: 'Personal Notes',
-                  workspaceName: 'Personal Workspace',
-                },
-              ])
+              await assertInventory(scoped, inventory)
             }
             await assertSearch(searchMcp, 'search')
             await assertSearch(fetchMcp, 'fetch')
@@ -191,13 +188,26 @@ for (const backend of ['SQLite', 'PostgreSQL']) {
             await assertSearch(fetchMcp, 'fetch')
 
             await page.goto(`${url}/clients`)
+            const filter = page.getByRole('combobox', { name: 'Filter by workspace' })
+            await filter.click()
+            await page.getByRole('option', { name: 'Personal Workspace', exact: true }).click()
+            await expect(
+              page.getByRole('row').filter({ hasText: 'Search authorization' }),
+            ).toBeVisible()
+            await expect(
+              page.getByRole('row').filter({ hasText: 'Empty authorization' }),
+            ).toHaveCount(0)
+            await filter.click()
+            await page.getByRole('option', { name: 'All workspaces', exact: true }).click()
             await openClientAction(page, 'Search authorization', 'Revoke')
             await page.getByRole('button', { name: 'Confirm revocation' }).click()
             const revoked = page.getByRole('row').filter({ hasText: 'Search authorization' })
             await expect(revoked.getByText('Revoked', { exact: true })).toBeVisible()
             app.upstream.calls.length = 0
-            expect((await initialize(resource, first.access_token)).status).toBe(401)
-            expect((await client.refresh(first.refresh_token, resource)).status).toBe(400)
+            const revokedAccess = await initialize(resource, first.access_token)
+            expect(revokedAccess.status).toBe(401)
+            const revokedRefresh = await client.refresh(first.refresh_token, resource)
+            expect(revokedRefresh.status).toBe(400)
             expect(app.upstream.calls).toEqual([])
 
             await app.restart()
@@ -216,6 +226,13 @@ for (const backend of ['SQLite', 'PostgreSQL']) {
               ).toMatchObject([
                 { toolName: 'fetch', authorization: 'Bearer personal-notes-fixture' },
               ])
+              app.upstream.controls.tools = providerTools.filter(({ name }) => name !== 'fetch')
+              await app.probe(page, connection)
+              app.upstream.calls.length = 0
+              await assertInventory(refreshedMcp, inventory)
+              await assertSearch(refreshedMcp)
+              await assertToolDenied(refreshedMcp, fetch)
+              expect(app.upstream.calls).toEqual([])
             } finally {
               await refreshedMcp.close()
             }
@@ -234,3 +251,66 @@ for (const backend of ['SQLite', 'PostgreSQL']) {
     }
   })
 }
+
+test('Client consent saves a large explicit Personal tool selection', async ({
+  installation,
+  page,
+}) => {
+  test.setTimeout(60_000)
+  const { url } = installation
+  const resource = `${url}/mcp`
+  const app = await personalInstallation(installation)
+
+  try {
+    await app.claim(page)
+    app.upstream.controls.tools = Array.from({ length: 450 }, (_, index) => {
+      return {
+        name: `read-note-${String(index).padStart(3, '0')}`,
+        inputSchema: { type: 'object', properties: {} },
+      }
+    })
+    const notes = await app.connect(
+      page,
+      new URL(page.url()).pathname,
+      'Notes archive',
+      'archive-fixture',
+    )
+    await app.probe(page, notes)
+    const client = await personalClient(url)
+    try {
+      const approval = page.waitForRequest((request) => request.url().endsWith('/approve'))
+      const tokens = await delegate(page, client, resource, false, async () => {
+        const group = page.getByRole('group', { name: 'Notes archive', exact: true })
+        const tools = group.getByRole('checkbox')
+        await expect(tools).toHaveCount(450)
+        await tools.evaluateAll((elements) => {
+          // Leave one tool unchecked while submitting a selection above the ordinary OAuth limit.
+          for (const element of elements.slice(1)) {
+            if (element instanceof HTMLElement) {
+              element.click()
+            }
+          }
+        })
+        await expect(group.getByRole('checkbox', { checked: true })).toHaveCount(449)
+      })
+      const request = await approval
+      expect(Buffer.byteLength(request.postData() ?? '')).toBeGreaterThan(16_384)
+
+      const mcp = await connectMcp(resource, tokens.access_token)
+      try {
+        const search = (query: string) =>
+          mcp.callTool({ name: 'patchbay.search', arguments: { query } })
+        const selected = await search('read-note-449')
+        expect(selected.structuredContent).toMatchObject({ items: [{ toolName: 'read-note-449' }] })
+        const excluded = await search('read-note-000')
+        expect(excluded.structuredContent).toMatchObject({ items: [] })
+      } finally {
+        await mcp.close()
+      }
+    } finally {
+      await client.close()
+    }
+  } finally {
+    await app.close()
+  }
+})

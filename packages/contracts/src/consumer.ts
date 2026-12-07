@@ -19,7 +19,10 @@ const personalInteraction = interactionDetails.extend({
   signInError: z.boolean(),
 })
 export const clientConsentToolChoicesSchema = z.record(z.uuid(), z.int().positive())
-const clientConsentConnectionsSchema = z.array(
+export const clientConsentSubmissionSchema = z.strictObject({
+  toolChoices: clientConsentToolChoicesSchema,
+})
+export const clientConsentConnectionsSchema = z.array(
   z.object({
     id: z.uuid(),
     name: z.string(),

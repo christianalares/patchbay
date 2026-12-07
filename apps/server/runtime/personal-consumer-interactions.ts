@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { clientConsentToolChoicesSchema, githubAuthorizationSchema } from '@patchbay/contracts'
+import { githubAuthorizationSchema } from '@patchbay/contracts'
 import type { CollaborativeAuthentication } from '@patchbay/services'
 import { isOperationError, OperationError, tryCatch } from '@patchbay/utils'
 import type Provider from 'oidc-provider'
@@ -12,7 +12,13 @@ import {
 import type { UserClients } from './consumer-profile.js'
 
 const nonceInput = z.strictObject({ nonce: z.string() })
-const approvalInput = nonceInput.extend({ toolChoices: clientConsentToolChoicesSchema })
+const approvalInput = nonceInput.extend({ toolChoices: z.unknown() })
+const personalInteractionPath =
+  /^\/interaction\/([A-Za-z0-9_-]{16,128})(?:\/(sign-in|approve|cancel|logo))?$/
+
+export function isPersonalConsentApproval(path: string) {
+  return personalInteractionPath.exec(path)?.[2] === 'approve'
+}
 const interactionState = nonceInput.extend({
   userId: z.string().optional(),
   sessionId: z.string().optional(),
@@ -28,8 +34,7 @@ export function personalConsumerInteractions(
   body: (request: import('node:http').IncomingMessage) => unknown,
 ): Parameters<Provider['use']>[0] {
   return async (ctx, next) => {
-    const match =
-      /^\/interaction\/([A-Za-z0-9_-]{16,128})(?:\/(sign-in|approve|cancel|logo))?$/.exec(ctx.path)
+    const match = personalInteractionPath.exec(ctx.path)
 
     if (!match) {
       await next()
@@ -122,6 +127,7 @@ export function personalConsumerInteractions(
         resource,
         refresh: client.grantTypeAllowed('refresh_token'),
       }
+
       if (user && !sessionChanged) {
         const connections = await service.consentConnections(user.userId, user.sessionId)
         ctx.body = consumerInteractionDocument({ ...boot, stage: 'personal-consent', connections })
@@ -140,8 +146,7 @@ export function personalConsumerInteractions(
     }
 
     const [boundaryError] = await tryCatch(() => assertCollaborativeMutation(headers, origin))
-    const submitted = body(ctx.req)
-    const input = (action === 'approve' ? approvalInput : nonceInput).safeParse(submitted)
+    const input = (action === 'approve' ? approvalInput : nonceInput).safeParse(body(ctx.req))
 
     if (boundaryError || !state || !input.success || input.data.nonce !== state.nonce) {
       ctx.status = 403
@@ -224,7 +229,7 @@ export function personalConsumerInteractions(
       throw unavailable()
     }
 
-    const { toolChoices } = approvalInput.parse(submitted)
+    const toolChoices = 'toolChoices' in input.data ? input.data.toolChoices : undefined
     const grant = new provider.Grant({ clientId, accountId })
     grant.addResourceScope(resource, 'mcp')
     grant.addOIDCScope('mcp')

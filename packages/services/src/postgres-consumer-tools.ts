@@ -186,6 +186,7 @@ export function createPostgresConsumerTools(
 
     if (auth.connectionGrants) {
       const selections = auth.connectionGrants[saved.id]
+
       if (workspaceId !== auth.workspaceId || !selections) {
         throw toolUnavailable()
       }
@@ -414,14 +415,6 @@ export function createPostgresConsumerTools(
               continue
             }
             throw error
-          }
-
-          if (
-            'connectionGrants' in auth &&
-            auth.connectionGrants &&
-            !(await observedTools(db, id)).some(access.allowed)
-          ) {
-            continue
           }
 
           const label = await workspaceName(db, access.workspaceId)

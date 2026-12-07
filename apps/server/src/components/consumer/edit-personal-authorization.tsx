@@ -55,7 +55,7 @@ export function EditPersonalAuthorization({
             }}
           />
         )}
-        {item?.workspaceAccess && (
+        {item?.workspaceAccess?.editable && (
           <ClientWorkspaceAccess
             access={item.workspaceAccess}
             disabled={busy}
