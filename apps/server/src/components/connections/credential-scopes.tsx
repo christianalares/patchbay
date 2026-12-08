@@ -1,20 +1,11 @@
-import { Link } from '@tanstack/react-router'
-import { alerts } from '../../overlays'
 import type { QueryOutput } from '../../queries'
 import { Icon } from '../icon'
 import { Badge } from '../ui/badge'
-import { Button, buttonVariants } from '../ui/button'
 import { credentialInventory, toolTitle } from './credential-inventory'
 
 type Connection = QueryOutput['connections']['inspect']
 
-export function CredentialScopes({
-  connection,
-  workspaceId,
-}: {
-  connection: Connection
-  workspaceId?: string
-}) {
+export function CredentialScopes({ connection }: { connection: Connection }) {
   const credentials = credentialInventory(connection)
 
   return (
@@ -27,24 +18,15 @@ export function CredentialScopes({
             below when calling a tool.
           </p>
         </div>
-        {!workspaceId && (
-          <Link
-            to="/connections/$connectionId/credentials/new"
-            params={{ connectionId: connection.id }}
-            className={buttonVariants({ variant: 'outline' })}
-          >
-            <Icon name="plus" /> Add credential
-          </Link>
-        )}
       </div>
-      {(connection.sourceIdentity || workspaceId) && (
+      {
         <p className="rounded-lg bg-muted/50 px-4 py-3 text-sm">
           <span className="text-muted-foreground">Shared source</span>{' '}
           <span className="font-medium break-all">
             {connection.sourceIdentity || connection.endpoint}
           </span>
         </p>
-      )}
+      }
       <div className="grid items-start gap-4 lg:grid-cols-2">
         {credentials.map((credential) => {
           const primary = credential.id === 'primary'
@@ -110,97 +92,10 @@ export function CredentialScopes({
                   )}
                 </div>
               </div>
-              <div className="flex flex-wrap items-center gap-2 border-t bg-muted/20 px-5 py-3">
-                {workspaceId && primary ? (
-                  <a
-                    className={buttonVariants({
-                      variant: 'outline',
-                      size: 'sm',
-                    })}
-                    href="#connection-editor"
-                  >
-                    Update token
-                  </a>
-                ) : workspaceId ? (
-                  <Link
-                    className={buttonVariants({
-                      variant: 'outline',
-                      size: 'sm',
-                    })}
-                    to="/workspaces/$workspaceId/connections/$connectionId/credentials/$scopeId"
-                    params={{
-                      workspaceId,
-                      connectionId: connection.id,
-                      scopeId: credential.id,
-                    }}
-                  >
-                    Replace {credential.label} token
-                  </Link>
-                ) : primary ? (
-                  <Link
-                    className={buttonVariants({
-                      variant: 'outline',
-                      size: 'sm',
-                    })}
-                    to="/connections/$connectionId/token"
-                    params={{ connectionId: connection.id }}
-                  >
-                    Update token
-                  </Link>
-                ) : (
-                  <>
-                    <Link
-                      className={buttonVariants({
-                        variant: 'outline',
-                        size: 'sm',
-                      })}
-                      to="/connections/$connectionId/credentials/$scopeId"
-                      params={{
-                        connectionId: connection.id,
-                        scopeId: credential.id,
-                      }}
-                    >
-                      Replace {credential.label} token
-                    </Link>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="text-muted-foreground hover:text-destructive"
-                      onClick={() => {
-                        alerts.pushModal('removeCredentialScope', {
-                          connection,
-                          scopeId: credential.id,
-                          label: credential.label,
-                          toolCount: credential.tools.length,
-                        })
-                      }}
-                    >
-                      Remove {credential.label}
-                    </Button>
-                  </>
-                )}
-              </div>
             </article>
           )
         })}
       </div>
-      <div className="rounded-xl border border-dashed p-4 text-sm leading-relaxed text-muted-foreground">
-        These are the routes from the last tool discovery, not limits on what the tokens can access
-        at the provider. When credentials expose the same tool, Patchbay prefers the default token,
-        then the first added credential.{' '}
-        {workspaceId
-          ? 'Connection Grants control which tools consumers can use.'
-          : 'Access Groups separately control which tools consumers can use.'}
-      </div>
-      {!workspaceId && (
-        <Link
-          to="/connections/$connectionId/credentials/consolidate"
-          params={{ connectionId: connection.id }}
-          className="inline-block text-sm text-muted-foreground underline-offset-4 hover:underline"
-        >
-          Consolidate a saved Connection
-        </Link>
-      )}
     </section>
   )
 }

@@ -10,9 +10,12 @@ import { promisify } from 'node:util'
 const execute = promisify(execFile)
 const repository = fileURLToPath(new URL('../../', import.meta.url))
 
-test('a fresh frozen install runs the Owner journey after every build restores from cache', {
+test('a fresh frozen install runs hosted signup after every build restores from cache', {
   timeout: 180_000,
 }, async (context) => {
+  const postgresBin = process.env.PATCHBAY_TEST_POSTGRES_BIN
+  assert.ok(postgresBin, 'Set PATCHBAY_TEST_POSTGRES_BIN to the PostgreSQL bin directory.')
+
   const checkout = await mkdtemp(join(tmpdir(), 'patchbay-build-cache-'))
   const cache = join(checkout, '.turbo', 'cache')
   const env = { ...process.env, CI: '1' }
@@ -21,6 +24,7 @@ test('a fresh frozen install runs the Owner journey after every build restores f
       delete env[name]
     }
   }
+  env.PATCHBAY_TEST_POSTGRES_BIN = postgresBin
 
   async function run(command, args) {
     const result = await execute(command, args, {
@@ -55,14 +59,14 @@ test('a fresh frozen install runs the Owner journey after every build restores f
     context.diagnostic(`${summary.tasks.length} build tasks reported ${expectedStatus}`)
   }
 
-  async function ownerJourney() {
+  async function hostedSignup() {
     await run('pnpm', [
       '--filter',
       '@patchbay/cli',
       'test',
-      'owner.spec.ts',
+      'collaborative-identity.spec.ts',
       '--grep',
-      'local Owner setup persists and normal login protects management until logout',
+      'hosted GitHub signup opens a Personal Workspace',
     ])
   }
 
@@ -89,8 +93,8 @@ test('a fresh frozen install runs the Owner journey after every build restores f
     await run('git', ['add', '.'])
     await run('pnpm', ['install', '--frozen-lockfile'])
     await build('MISS')
-    await ownerJourney()
-    context.diagnostic('cold-build public Owner journey passed')
+    await hostedSignup()
+    context.diagnostic('cold-build hosted signup passed')
 
     await rm(join(checkout, 'node_modules'), { recursive: true, force: true })
     for (const parent of ['apps', 'packages']) {
@@ -112,8 +116,8 @@ test('a fresh frozen install runs the Owner journey after every build restores f
     }
     await run('pnpm', ['install', '--frozen-lockfile'])
     await build('HIT')
-    await ownerJourney()
-    context.diagnostic('fresh-install cached-build public Owner journey passed')
+    await hostedSignup()
+    context.diagnostic('fresh-install cached-build hosted signup passed')
   } finally {
     await rm(checkout, { recursive: true, force: true })
   }

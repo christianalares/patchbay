@@ -11,14 +11,12 @@
   },
   "files": [
     "dist",
-    "drizzle",
     "drizzle-postgres"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "rm -rf dist && tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "biome check src",
-    "db:generate": "drizzle-kit generate",
     "db:generate:postgres": "drizzle-kit generate --config drizzle.postgres.config.ts"
   },
   "dependencies": {
@@ -28,7 +26,6 @@
     "@patchbay/utils": "workspace:*",
     "ajv": "8.20.0",
     "better-auth": "1.7.12",
-    "better-sqlite3": "13.0.3",
     "drizzle-orm": "0.45.4",
     "ipaddr.js": "2.3.0",
     "nodemailer": "10.6.3",
@@ -36,7 +33,6 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@types/better-sqlite3": "9.6.0",
     "@types/pg": "8.23.1",
     "drizzle-kit": "0.31.11"
   }

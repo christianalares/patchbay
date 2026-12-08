@@ -1,13 +1,7 @@
 import type { accessModeSchema } from '@patchbay/contracts'
-import { and, eq } from 'drizzle-orm'
-import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
-import type { connectionTool } from './schema.js'
-import { toolPolicy } from './schema.js'
+import type { connectionTool } from './postgres-schema.js'
 
-type ToolSelection = Pick<
-  typeof toolPolicy.$inferSelect,
-  'selectedFingerprint' | 'selectedRevision'
->
+type ToolSelection = { selectedFingerprint: string | null; selectedRevision: number | null }
 type ToolRules = ToolSelection & { blocked?: boolean }
 type ObservedPolicyTool = Pick<
   typeof connectionTool.$inferSelect,
@@ -17,14 +11,6 @@ type ObservedPolicyTool = Pick<
   | 'classificationFingerprint'
   | 'classificationObservationRevision'
 >
-
-export function savedToolPolicy(db: BetterSQLite3Database, groupId: string, toolId: string) {
-  return db
-    .select()
-    .from(toolPolicy)
-    .where(and(eq(toolPolicy.groupId, groupId), eq(toolPolicy.toolId, toolId)))
-    .get()
-}
 
 export function effectiveClassification(
   tool: Pick<

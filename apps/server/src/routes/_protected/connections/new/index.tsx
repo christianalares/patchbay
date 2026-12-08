@@ -33,11 +33,7 @@ function Screen() {
 
   return (
     <main className="space-y-6">
-      {personalWorkspace ? (
-        <WorkspaceLibrary personalId={personalWorkspace.id} />
-      ) : (
-        <AddConnection />
-      )}
+      <WorkspaceLibrary personalId={personalWorkspace.id} />
     </main>
   )
 }

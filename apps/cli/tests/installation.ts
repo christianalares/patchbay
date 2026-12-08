@@ -1,15 +1,13 @@
-import { type ChildProcess, execFile, spawn } from 'node:child_process'
+import { type ChildProcess, spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdir, mkdtemp, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdtemp, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { promisify } from 'node:util'
 import { installationStatusSchema } from '@patchbay/contracts'
 import { tryCatch } from '@patchbay/utils'
 import { test as base, expect } from '@playwright/test'
-import Database from 'better-sqlite3'
 
 export const installationCliPath =
   process.env.PATCHBAY_TEST_CLI ?? fileURLToPath(new URL('../dist/main.js', import.meta.url))
@@ -223,40 +221,6 @@ export async function createInstallation(defaultEnvironment: Record<string, stri
     port,
     url,
     launch,
-    setupOwner(identifier: string, password: string, launcher?: string) {
-      return launch(
-        [
-          'owner',
-          'setup',
-          '--data-dir',
-          dataDir,
-          '--identifier',
-          identifier,
-          '--password-stdin',
-          '--json',
-        ],
-        false,
-        password,
-        {},
-        launcher,
-      ).result()
-    },
-    async bootstrapOwner(name: string) {
-      const output = join(directory, name)
-      const result = await launch([
-        'owner',
-        'bootstrap',
-        '--data-dir',
-        dataDir,
-        '--output',
-        output,
-        '--json',
-      ]).result()
-      expect(result.code).toBe(0)
-      const contents = await readFile(output, 'utf8')
-
-      return { code: contents.trim(), output, result }
-    },
     async advanceClock(milliseconds: number) {
       clockOffset += milliseconds
       if (frozenTime !== undefined) {
@@ -285,56 +249,9 @@ globalThis.Date = class extends NativeDate {
       frozenTime = timestamp
       await this.advanceClock(0)
     },
-    async prepareWriteFault() {
-      await mkdir(dataDir, { mode: 0o700 })
-      const lockPath = join(dataDir, 'installation-lock.sqlite')
-      await writeFile(lockPath, '', { mode: 0o600 })
-      const lockDatabase = new Database(lockPath)
-      lockDatabase.exec('CREATE TABLE lock_file (id INTEGER)')
-      lockDatabase.close()
-    },
-    async startupWriteLimit(extra: string[] = [], postStartupBytes?: number) {
-      // Shells disagree on ulimit -f units. Observe one unit as an actual byte
-      // limit in an isolated Node process; never print the full diagnostic report.
-      const unitProbe = await promisify(execFile)(
-        '/bin/sh',
-        [
-          '-c',
-          'ulimit -f 1; exec "$@"',
-          'patchbay-limit-unit',
-          process.execPath,
-          '--report-exclude-env',
-          '--report-exclude-network',
-          '-e',
-          'process.stdout.write(String(process.report.getReport().userLimits.file_size_blocks.soft))',
-        ],
-        { timeout: 5_000 },
-      )
-      const unitBytes = Number(unitProbe.stdout.trim())
-
-      if (!Number.isSafeInteger(unitBytes) || unitBytes <= 0) {
-        throw new Error("Could not observe the shell's file-size limit unit")
-      }
-
-      const calibration = this.serve(extra)
-      try {
-        await calibration.ready()
-        const wal = await stat(join(dataDir, 'patchbay.sqlite-wal'))
-
-        if (wal.size === 0) {
-          throw new Error('Expected startup writes before calibrating the storage fault')
-        }
-        // Allow startup and preliminary commits. A fixed allowance keeps a
-        // particular fault independent of catalog growth at startup; other
-        // callers retain one startup-sized span. Require the target write to fail.
-        return Math.ceil((wal.size + (postStartupBytes ?? wal.size)) / unitBytes)
-      } finally {
-        await calibration.stop()
-      }
-    },
     serve(extra: string[] = [], limitFileWrites: boolean | number = false, launcher?: string) {
       return launch(
-        ['serve', '--data-dir', dataDir, '--port', String(port), ...extra],
+        ['serve', '--port', String(port), ...extra],
         limitFileWrites,
         undefined,
         {},
@@ -363,3 +280,9 @@ globalThis.Date = class extends NativeDate {
 }
 
 export { expect }
+
+export const postgresTestSecret = '39'.repeat(32)
+
+export function postgresTestStorage(url: string) {
+  return { DATABASE_URL: url, AUTH_SECRET: postgresTestSecret }
+}

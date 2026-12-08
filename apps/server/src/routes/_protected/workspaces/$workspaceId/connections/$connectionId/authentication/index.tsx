@@ -26,7 +26,6 @@ function Screen() {
       key={search.upstreamAttempt ?? ''}
       id={connectionId}
       attemptId={search.upstreamAttempt ?? ''}
-      startFailed={search.startFailed ?? false}
     />
   )
 }

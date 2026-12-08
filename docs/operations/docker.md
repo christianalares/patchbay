@@ -1,6 +1,6 @@
 # Run Patchbay with PostgreSQL
 
-Use the same Patchbay image with the bundled database on a home machine or VPS, or with a separately managed PostgreSQL service. The image runs `patchbay serve` as UID/GID 1000 and ships the dashboard, CLI and both sets of migrations. Build for the target Linux architecture. The release supports `linux/arm64` and `linux/amd64`.
+Use the same Patchbay image with the bundled database on a home machine or VPS, or with a separately managed PostgreSQL service. The image runs `patchbay serve` as UID/GID 1000 and ships the dashboard, CLI and PostgreSQL migrations. Build for the target Linux architecture. The release supports `linux/arm64` and `linux/amd64`.
 
 For Patchbay's hosted environments, see the [Railway infrastructure and deployment guide](../../.railway/README.md).
 
@@ -46,7 +46,7 @@ A fresh server can become ready and show `/setup` before GitHub is configured. C
 ```sh
 docker compose stop patchbay
 docker compose run --no-deps --name patchbay-setup-proof patchbay operator setup \
-  --data-dir /var/lib/patchbay --output /var/lib/patchbay/setup-code
+  --output /var/lib/patchbay/setup-code
 proof_dir=$(mktemp -d)
 docker cp patchbay-setup-proof:/var/lib/patchbay/setup-code "$proof_dir/setup-code"
 docker rm patchbay-setup-proof
@@ -80,12 +80,12 @@ Both commands retain the matched volumes. `docker compose down` retains the volu
 
 ## Back up and restore
 
-Use the [PostgreSQL recovery contract](../design/backup-restore-contract.md#postgresql-backup-and-recovery) for stopped export, restore, and the authority and review steps that follow. Stop Patchbay and leave PostgreSQL running. Export with the matching database and data directory. Choose the backup passphrase at the CLI prompt or supply it through the documented private file or stdin input.
+Use the [PostgreSQL recovery contract](../design/backup-restore-contract.md#postgresql-backup-and-recovery) for stopped export, restore, and the authority and review steps that follow. Stop Patchbay and leave PostgreSQL running. Export with the matching database and application secret. Choose the backup passphrase at the CLI prompt or supply it through the documented private file or stdin input.
 
 ```sh
 docker compose stop patchbay
 docker compose run --rm --no-deps patchbay backup export \
-  --data-dir /var/lib/patchbay --output /var/lib/patchbay/installation.pby
+  --output /var/lib/patchbay/installation.pby
 ```
 
 Copy the encrypted archive to separately retained private storage before restarting or replacing volumes. For a recovery rehearsal, keep the source stopped and retain both original volumes. Create an empty target database and a fresh application volume. For example, create the empty database in the bundled PostgreSQL service:
@@ -101,7 +101,6 @@ services:
   patchbay:
     environment:
       DATABASE_URL: postgresql://patchbay:${PATCHBAY_POSTGRES_PASSWORD}@postgres:5432/patchbay_recovered
-      PATCHBAY_DATA_DIR: /var/lib/patchbay/restored
     volumes:
       - restoration:/var/lib/patchbay
 volumes:
@@ -117,7 +116,7 @@ docker compose -f compose.yaml -f recovery.yaml run --rm --no-deps \
   --origin "$DASHBOARD_ORIGIN"
 ```
 
-Set `DASHBOARD_ORIGIN` in your shell to the advertised dashboard origin before running this command. Use the recovery override and the restored path for stopped `operator setup` and `backup review-workspace`. Start the restored installation with the same override. Claim it with the new proof, acknowledge each Shared Workspace's archived policy, confirm and test each restored Connection, and register and authorize fresh clients. Keep the source pair stopped while validating the restored pair. Keep the override in every command that selects the restored installation.
+Set `DASHBOARD_ORIGIN` in your shell to the advertised dashboard origin before running this command. Use the recovery override for stopped `operator setup` and `backup review-workspace`. Start the restored installation with the same override. Claim it with the new proof, acknowledge each Shared Workspace's archived policy, confirm and test each restored Connection, and register and authorize fresh clients. Keep the source pair stopped while validating the restored pair. Keep the override in every command that selects the restored installation.
 
 ## Use the image with external PostgreSQL
 
@@ -132,10 +131,9 @@ Supply these application settings through your platform's private configuration:
 | `PATCHBAY_ORIGIN` | `https://app.patchbay.dev` or your dashboard origin |
 | `PATCHBAY_MCP_ORIGIN` | `https://mcp.patchbay.dev` or your MCP origin |
 | `PATCHBAY_PORT`, `PATCHBAY_MCP_PORT` | Internal dashboard and MCP ports, for example 7331 and 4000 |
-| `PATCHBAY_DATA_DIR` | Optional directory for file-backed installations, by default `/var/lib/patchbay` |
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | The GitHub OAuth App for the dashboard origin |
 
-Use the same proxy rules as Compose. Mount a private volume when retaining CLI output or using a file-backed installation. Configure the supervisor's readiness probe to connect to the internal dashboard port and send the advertised dashboard Host. When using the environment settings above, the image includes `node /opt/patchbay/healthcheck.mjs` for that probe. If supplying listener or origin CLI flags, configure the probe for the same effective values. With a local container supervisor, select the same release tag and pass the settings via a private env file:
+Use the same proxy rules as Compose. Mount a private volume when retaining CLI output. Configure the supervisor's readiness probe to connect to the internal dashboard port and send the advertised dashboard Host. When using the environment settings above, the image includes `node /opt/patchbay/healthcheck.mjs` for that probe. If supplying listener or origin CLI flags, configure the probe for the same effective values. With a local container supervisor, select the same release tag and pass the settings via a private env file:
 
 ```sh
 docker volume create patchbay-installation
@@ -146,19 +144,7 @@ docker run --detach --name patchbay --restart unless-stopped \
   --security-opt no-new-privileges:true --cap-drop ALL patchbay:0.1.0
 ```
 
-Use the same image, database network/configuration and volume for stopped one-shot CLI commands. For example, stop the service and run a disposable container with the same `--env-file` and `--volume` options and append `operator setup --data-dir /var/lib/patchbay --output /var/lib/patchbay/setup-code` after the image tag. Restore uses a separate empty database and a fresh private directory as in Compose. Use the platform's network settings for both the service and stopped CLI containers.
-
-## SQLite compatibility
-
-The image still runs existing SQLite installations without a database URL. Keep the entire original directory on its existing volume and use the [Owner and backup commands](../../README.md#encrypted-installation-export). To stay on SQLite with an existing Compose project, use its original Compose file and project name with the new image tag. If you need the original file, retrieve the SQLite Compose configuration from the integration baseline:
-
-```sh
-git show 5978f1df228d091d5180d42490790ad7220a5b1f:compose.yaml > /path/to/private/sqlite-compose.yaml
-docker compose --project-name EXISTING_PROJECT --env-file /path/to/private/sqlite.env \
-  -f /path/to/private/sqlite-compose.yaml up --detach --no-build --wait
-```
-
-Keep the original origin and listener settings in `sqlite.env` and set `PATCHBAY_IMAGE` to the new loaded image. To move the installation to PostgreSQL, follow the [SQLite-to-PostgreSQL cutover guide](../design/sqlite-postgres-cutover.md).
+Use the same image, database network/configuration and volume for stopped one-shot CLI commands. For example, stop the service and run a disposable container with the same `--env-file` and `--volume` options and append `operator setup --output /var/lib/patchbay/setup-code` after the image tag. Restore uses a separate empty database and a fresh private directory as in Compose. Use the platform's network settings for both the service and stopped CLI containers.
 
 ## Verify a built image locally
 
@@ -168,4 +154,8 @@ With the pinned workspace dependencies and Playwright Chromium installed, run `p
 node scripts/verify-docker-image.mjs patchbay:0.1.0 linux/arm64 /tmp/new-patchbay-evidence
 ```
 
-The driver records source hashes, image identity, native Linux Node and SQLite execution, and the public tests for Compose restart/replacement and stopped recovery, the same image on an independently managed disposable PostgreSQL service, and SQLite compatibility. Set `PATCHBAY_DOCKER_SQLITE_BASE_IMAGE` to a loaded earlier SQLite image of the selected platform to seed the SQLite journey before upgrading it to the release under verification. Select `linux/amd64` for the native x64 image. The repository's pinned Docker workflow also runs the journeys on a native Ubuntu x64 runner when dispatched, without publishing a container image.
+The driver records source hashes and image identity. It checks Compose restart
+and replacement, stopped backup and restore, and the same image on an
+independently managed disposable PostgreSQL service. Select `linux/amd64` for
+a native x64 image. The Docker smoke workflow exercises those paths on a native
+Ubuntu x64 runner.

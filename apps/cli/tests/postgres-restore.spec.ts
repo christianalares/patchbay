@@ -1,11 +1,9 @@
-import { access, mkdir, readFile, writeFile } from 'node:fs/promises'
+import { access, mkdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import {
   catalogDigestSchema,
   installationStatusSchema,
-  restoredWorkspacePolicySchema,
   restoreReportSchema,
 } from '@patchbay/contracts'
 import type { Browser } from '@playwright/test'
@@ -16,7 +14,8 @@ import {
   availableLoopbackPort,
   createInstallation,
   expect,
-  installationCliPath,
+  postgresTestSecret,
+  postgresTestStorage,
   test,
 } from './installation.js'
 import { connectTriggerDev, openapiFixture, triggerListRunsTool } from './openapi.js'
@@ -28,7 +27,7 @@ import {
   workspaceConnectionSettings,
 } from './personal-mcp-fixture.js'
 import { createPostgresDatabase, postgresBin } from './postgres-installation.js'
-import { damageSnapshot, transformArtifact } from './restore-artifact.js'
+import { transformArtifact } from './restore-artifact.js'
 import { restoreBackupSecret } from './restore-fixture.js'
 import { type RetainedClientStore, retainClientAuthorization } from './retained-client-fixture.js'
 import { createTlsProxy } from './tls-proxy.js'
@@ -54,21 +53,12 @@ function proxyFetch(proxy: Awaited<ReturnType<typeof createTlsProxy>>): typeof f
   }
 }
 
-async function rehearseRestore(browser: Browser, fromSqlite: boolean) {
+async function rehearseRestore(browser: Browser) {
   test.skip(!postgresBin, 'Set PATCHBAY_TEST_POSTGRES_BIN to the PostgreSQL bin directory.')
-  const retainedSqliteLauncher = process.env.PATCHBAY_TEST_SQLITE_CUTOVER_LAUNCHER
-  test.skip(
-    fromSqlite && !retainedSqliteLauncher,
-    'Set PATCHBAY_TEST_SQLITE_CUTOVER_LAUNCHER to the retained SQLite release launcher.',
-  )
   test.setTimeout(150_000)
   const source = await createPostgresDatabase()
   const target = await createPostgresDatabase()
   const installation = await createInstallation()
-  const sourceDatabase = fromSqlite ? undefined : source.url
-  const storage = (database: string | undefined): Record<string, string> => {
-    return database === undefined ? {} : { PATCHBAY_DATABASE_URL: database }
-  }
   const cleanup: Array<() => Promise<unknown>> = []
   try {
     const mcpPort = await availableLoopbackPort()
@@ -101,20 +91,15 @@ async function rehearseRestore(browser: Browser, fromSqlite: boolean) {
     const cli = (args: string[], database: string, input?: string) => {
       return installation
         .launch(args, false, input, {
-          PATCHBAY_DATABASE_URL: database,
+          ...postgresTestStorage(database),
           PATCHBAY_SLACK_CLIENT_ID: slackClientId,
         })
         .result()
     }
-    const retainedLauncher = fromSqlite
-      ? retainedSqliteLauncher
-      : process.env.PATCHBAY_TEST_POSTGRES_PRE_RECOVERY_LAUNCHER
-    const serve = async (dataDir: string, database: string | undefined, launcher?: string) => {
+    const serve = async (database: string) => {
       const server = installation.launch(
         [
           'serve',
-          '--data-dir',
-          dataDir,
           '--port',
           String(installation.port),
           '--origin',
@@ -128,32 +113,25 @@ async function rehearseRestore(browser: Browser, fromSqlite: boolean) {
         undefined,
         {
           ...github.environment,
-          ...storage(database),
+          ...postgresTestStorage(database),
           PATCHBAY_SLACK_CLIENT_ID: slackClientId,
           PATCHBAY_TEST_NOTION_ORIGIN: provider.transportOrigin,
           PATCHBAY_TEST_TRIGGER_ORIGIN: new URL(trigger.endpoint).origin,
           NODE_OPTIONS: `${github.environment.NODE_OPTIONS} --import ${new URL('./fixtures/notion-transport.mjs', import.meta.url).href}`,
         },
-        launcher,
       )
       await server.ready(() => dashboard.request('/health/ready'))
 
       return server
     }
-    const setup = async (
-      dataDir: string,
-      database: string | undefined,
-      filename: string,
-      launcher?: string,
-    ) => {
+    const setup = async (database: string, filename: string) => {
       const output = join(installation.directory, filename)
       const issued = await installation
         .launch(
-          ['operator', 'setup', '--data-dir', dataDir, '--output', output],
+          ['operator', 'setup', '--output', output],
           false,
           undefined,
-          storage(database),
-          launcher,
+          postgresTestStorage(database),
         )
         .result()
       expect(issued.code, issued.stderr).toBe(0)
@@ -223,13 +201,8 @@ async function rehearseRestore(browser: Browser, fromSqlite: boolean) {
       return client
     }
 
-    const oldCode = await setup(
-      installation.dataDir,
-      sourceDatabase,
-      'setup-original',
-      retainedLauncher,
-    )
-    let server = await serve(installation.dataDir, sourceDatabase, retainedLauncher)
+    const oldCode = await setup(source.url, 'setup-original')
+    let server = await serve(source.url)
     const status = async () => {
       const response = await dashboard.request('/api/installation/status')
       const body: unknown = await response.json()
@@ -255,10 +228,7 @@ async function rehearseRestore(browser: Browser, fromSqlite: boolean) {
     const { id: connectionId } = await created.json()
     const detail = `${dashboard.origin}${studio}/connections/${connectionId}`
     const triggerKey = 'trigger-restore-fixture-key'
-    const triggerPath =
-      fromSqlite || retainedLauncher
-        ? null
-        : await connectTriggerDev(oldPage, `${dashboard.origin}${studio}`, triggerKey)
+    const triggerPath = await connectTriggerDev(oldPage, `${dashboard.origin}${studio}`, triggerKey)
     let departedOpenapiId: string | undefined
     if (triggerPath) {
       const departing = await openPage()
@@ -288,16 +258,13 @@ async function rehearseRestore(browser: Browser, fromSqlite: boolean) {
       await oldPage.getByRole('button', { name: 'Save grant' }).click()
       await expect(grant.getByText('All tools', { exact: true })).toBeVisible()
     }
-    const oauthPath =
-      fromSqlite || retainedLauncher
-        ? null
-        : await startWorkspaceOAuth(
-            oldPage,
-            `${dashboard.origin}${studio}`,
-            'Archived Notion',
-            'Notion',
-            provider,
-          )
+    const oauthPath = await startWorkspaceOAuth(
+      oldPage,
+      `${dashboard.origin}${studio}`,
+      'Archived Notion',
+      'Notion',
+      provider,
+    )
     let slackPath: string | undefined
     if (oauthPath) {
       await oldPage.getByRole('button', { name: 'Confirm Connection' }).click()
@@ -308,25 +275,15 @@ async function rehearseRestore(browser: Browser, fromSqlite: boolean) {
       slackPath = new URL(oldPage.url()).pathname.replace(/\/authentication$/, '')
     }
     const oauthId = oauthPath?.split('/').at(-1)
-    if (fromSqlite) {
-      const observed = await oldPage.request.post(
-        `${dashboard.origin}/api${studio}/connections/${connectionId}/probe`,
-        { headers, data: {} },
-      )
-      expect(observed.ok(), await observed.text()).toBe(true)
-    }
 
     await oldPage.goto(`${detail}/access`)
     const grant = oldPage.getByRole('row').filter({ hasText: operator.email })
     await grant.getByRole('button', { name: 'Edit grant' }).click()
-    const grantMode = fromSqlite ? 'Selected tools' : 'All tools'
+    const grantMode = 'All tools'
     await oldPage.getByRole('radio', { name: grantMode, exact: true }).check()
-    if (fromSqlite) {
-      await oldPage.getByRole('checkbox', { name: 'search', exact: true }).check()
-    }
     await oldPage.getByRole('button', { name: 'Save grant' }).click()
     await expect(grant.getByText(grantMode, { exact: true })).toBeVisible()
-    const old = await authorize(oldPage, 'Archived client', retainedLauncher ? undefined : source)
+    const old = await authorize(oldPage, 'Archived client', source)
     const oldMcp = await connect(old.tokens.access_token)
     const binding = await findTool(oldMcp, connectionId, 'search')
     let departedOpenapi: Awaited<ReturnType<typeof findTool>> | undefined
@@ -356,45 +313,25 @@ async function rehearseRestore(browser: Browser, fromSqlite: boolean) {
     const retired = await authorize(oldPage, 'Retired client')
     await oldPage.goto(`${dashboard.origin}/clients`)
     const retiredRow = oldPage.getByRole('row').filter({ hasText: 'Retired client' })
-    if (retainedLauncher) {
-      await retiredRow.getByRole('button', { name: 'Revoke authorization' }).click()
-    } else {
-      await openClientAction(oldPage, 'Retired client', 'Revoke')
-    }
+    await openClientAction(oldPage, 'Retired client', 'Revoke')
     await oldPage.getByRole('button', { name: 'Confirm revocation' }).click()
-    await expect(retiredRow).toContainText(retainedLauncher ? 'Inactive' : 'Revoked')
+    await expect(retiredRow).toContainText('Revoked')
     expect((await retired.client.refresh(retired.tokens.refresh_token, resource)).ok).toBe(false)
 
-    if (!fromSqlite && !retainedLauncher) {
-      await oldPage.goto(`${dashboard.origin}${studio}/invite`)
-      await oldPage.getByRole('button', { name: 'Create invitation' }).click()
-      await oldPage.getByLabel('Recipient email').fill(operator.email)
-      await oldPage.getByRole('button', { name: 'Create invitation' }).click()
-      const link = oldPage.getByRole('textbox', { name: 'Invitation link' })
-      await expect(link).toHaveValue(/\/invitations\//)
-      await oldPage.goto(await link.inputValue())
-      await oldPage.getByRole('button', { name: 'Continue with GitHub' }).click()
-      await expect(oldPage.getByRole('button', { name: 'Accept invitation' })).toBeVisible()
-    }
+    await oldPage.goto(`${dashboard.origin}${studio}/invite`)
+    await oldPage.getByRole('button', { name: 'Create invitation' }).click()
+    await oldPage.getByLabel('Recipient email').fill(operator.email)
+    await oldPage.getByRole('button', { name: 'Create invitation' }).click()
+    const link = oldPage.getByRole('textbox', { name: 'Invitation link' })
+    await expect(link).toHaveValue(/\/invitations\//)
+    await oldPage.goto(await link.inputValue())
+    await oldPage.getByRole('button', { name: 'Continue with GitHub' }).click()
+    await expect(oldPage.getByRole('button', { name: 'Accept invitation' })).toBeVisible()
 
-    const exportArgs = [
-      'backup',
-      'export',
-      '--data-dir',
-      installation.dataDir,
-      '--output',
-      archive,
-      '--backup-secret-stdin',
-    ]
+    const exportArgs = ['backup', 'export', '--output', archive, '--backup-secret-stdin']
     const exportSource = () => {
       return installation
-        .launch(
-          exportArgs,
-          false,
-          restoreBackupSecret,
-          storage(sourceDatabase),
-          fromSqlite ? retainedLauncher : undefined,
-        )
+        .launch(exportArgs, false, restoreBackupSecret, postgresTestStorage(source.url))
         .result()
     }
     const busy = await exportSource()
@@ -404,11 +341,10 @@ async function rehearseRestore(browser: Browser, fromSqlite: boolean) {
     expect(exported.code, exported.stderr).toBe(0)
     expect(exported.stdout).not.toContain(canary)
 
-    function restoreFlags(dataDir: string, input: string, convert = fromSqlite) {
+    function restoreFlags(dataDir: string, input: string) {
       return [
         'backup',
         'restore',
-        ...(convert ? ['--from-sqlite'] : []),
         '--input',
         input,
         '--data-dir',
@@ -421,146 +357,30 @@ async function rehearseRestore(browser: Browser, fromSqlite: boolean) {
       ]
     }
 
-    if (retainedLauncher && !fromSqlite) {
-      const oldReader = await installation
-        .launch(
-          restoreFlags(destination, archive),
-          false,
-          restoreBackupSecret,
-          {},
-          retainedLauncher,
-        )
-        .result()
-      expect(oldReader.stderr).toContain('BACKUP_UNSUPPORTED')
-      await expect(access(destination)).rejects.toMatchObject({ code: 'ENOENT' })
-
-      server = await serve(installation.dataDir, source.url, retainedLauncher)
-      const restarted = await status()
-      expect(restarted).toMatchObject({
-        installationId: original.installationId,
-        setup: 'complete',
-      })
-      await server.stop()
-    }
-
     const restore = (
       dataDir = destination,
       database = target.url,
       secret = restoreBackupSecret,
       input = archive,
     ) => cli(restoreFlags(dataDir, input), database, secret)
-    const beforeAttempt = upstream.calls.length
-    if (fromSqlite) {
-      const noMigrationFlag = await cli(
-        restoreFlags(destination, archive, false),
-        target.url,
-        restoreBackupSecret,
-      )
-      expect(noMigrationFlag.stderr).toContain('BACKUP_UNSUPPORTED')
-      const missingDatabase = await installation
-        .launch(restoreFlags(destination, archive), false, restoreBackupSecret)
-        .result()
-      expect(missingDatabase.stderr).toContain('INPUT_INVALID')
-      await source.execute(
-        'CREATE TABLE public.kept (id integer); INSERT INTO public.kept VALUES (93);',
-      )
-    }
     const occupied = await restore(destination, source.url)
     expect(occupied.stderr).toContain('RESTORE_DATABASE_NOT_EMPTY')
     const badSecret = await restore(destination, target.url, 'incorrect restore passphrase')
     expect(badSecret.stderr).toContain('BACKUP_INVALID')
     await expect(access(destination)).rejects.toMatchObject({ code: 'ENOENT' })
-    if (fromSqlite) {
-      await source.execute('SELECT 1 / (count(*) = 1)::integer FROM public.kept WHERE id = 93;')
-      const incompatible = join(installation.directory, 'configured-catalog.pby')
-      await transformArtifact(
-        archive,
-        incompatible,
-        restoreBackupSecret,
-        async ({ components }) => {
-          await damageSnapshot(
-            components,
-            join(installation.directory, 'configured-catalog.sqlite'),
-            "UPDATE catalog_state SET value = json_set(value, '$.revision', 1)",
-          )
-        },
-      )
-      const refusedProfile = await restore(
-        destination,
-        target.url,
-        restoreBackupSecret,
-        incompatible,
-      )
-      expect(refusedProfile.stderr).toContain('SQLITE_SOURCE_UNSUPPORTED')
-      await expect(access(destination)).rejects.toMatchObject({ code: 'ENOENT' })
-
-      const preload = join(installation.directory, 'interrupt-cutover.mjs')
-      const reached = join(installation.directory, 'interrupted-before-commit')
-      await writeFile(
-        preload,
-        `
-import { writeFileSync } from 'node:fs'
-import { createRequire } from 'node:module'
-const services = createRequire(${JSON.stringify(installationCliPath)}).resolve('@patchbay/services')
-const { Client } = createRequire(services)('pg')
-const query = Client.prototype.query
-Client.prototype.query = function (statement, ...args) {
-  const result = query.call(this, statement, ...args)
-  if (!(statement?.text ?? '').includes('INSERT INTO public."installation"')) {
-    return result
-  }
-  return result.then(async (inserted) => {
-    writeFileSync(${JSON.stringify(reached)}, 'interrupted')
-    await new Promise((resolve) => {
-      process.once('SIGTERM', resolve)
-      process.kill(process.pid, 'SIGTERM')
+    const invalidBinding = join(installation.directory, 'invalid-credential.pby')
+    await transformArtifact(archive, invalidBinding, restoreBackupSecret, ({ components }) => {
+      const snapshot = JSON.parse(components[2]?.toString('utf8') ?? '')
+      const row = snapshot.connection.find((row: { id: string }) => row.id === connectionId)
+      const envelope = JSON.parse(row.encrypted_credential)
+      envelope[2] = Buffer.alloc(16).toString('base64')
+      row.encrypted_credential = JSON.stringify(envelope)
+      components[2] = Buffer.from(JSON.stringify(snapshot))
     })
-    return inserted
-  })
-}
-`,
-      )
-      const interrupted = await installation
-        .launch(restoreFlags(destination, archive), false, restoreBackupSecret, {
-          PATCHBAY_DATABASE_URL: target.url,
-          NODE_OPTIONS: `--import ${pathToFileURL(preload).href}`,
-        })
-        .result()
-      expect(interrupted.code, interrupted.stderr).toBe(1)
-      const interruption = await readFile(reached, 'utf8')
-      expect(interruption, interrupted.stderr).toBe('interrupted')
-      await expect(access(destination)).rejects.toMatchObject({ code: 'ENOENT' })
-      expect(upstream.calls).toHaveLength(beforeAttempt)
-
-      server = await serve(installation.dataDir, sourceDatabase, retainedLauncher)
-      expect(await status()).toMatchObject({
-        installationId: original.installationId,
-        createdAt: original.createdAt,
-        setup: 'complete',
-      })
-      const restarted = await connect(old.tokens.access_token)
-      const recovered = await invoke(restarted, 'rollback to SQLite')
-      expect(recovered.content).toEqual([{ type: 'text', text: 'Selected account result' }])
-      expect(upstream.calls.at(-1)).toMatchObject({
-        authorization: `Bearer ${canary}`,
-        arguments: { query: 'rollback to SQLite' },
-      })
-      await server.stop()
-    } else {
-      const invalidBinding = join(installation.directory, 'invalid-credential.pby')
-      await transformArtifact(archive, invalidBinding, restoreBackupSecret, ({ components }) => {
-        const snapshot = JSON.parse(components[2]?.toString('utf8') ?? '')
-        const row = snapshot.connection.find((row: { id: string }) => row.id === connectionId)
-        const envelope = JSON.parse(row.encrypted_credential)
-        envelope[2] = Buffer.alloc(16).toString('base64')
-        row.encrypted_credential = JSON.stringify(envelope)
-        components[2] = Buffer.from(JSON.stringify(snapshot))
-      })
-      expect(
-        (await restore(destination, target.url, restoreBackupSecret, invalidBinding)).stderr,
-      ).toContain('CREDENTIAL_UNAVAILABLE')
-      await expect(access(destination)).rejects.toMatchObject({ code: 'ENOENT' })
-    }
+    expect(
+      (await restore(destination, target.url, restoreBackupSecret, invalidBinding)).stderr,
+    ).toContain('CREDENTIAL_UNAVAILABLE')
+    await expect(access(destination)).rejects.toMatchObject({ code: 'ENOENT' })
 
     const before = upstream.calls.length
     const restored = await restore()
@@ -572,8 +392,8 @@ Client.prototype.query = function (statement, ...args) {
       resetCounts: {
         installation_operator: 1,
         user_client_authorization: 1,
-        ...(!fromSqlite &&
-          !retainedLauncher && { collaborative_invitation: 2, workspace_invitation_consent: 1 }),
+        collaborative_invitation: 2,
+        workspace_invitation_consent: 1,
       },
     })
     if (oauthId) {
@@ -600,15 +420,7 @@ Client.prototype.query = function (statement, ...args) {
 
     const restoredArchive = join(installation.directory, 'restored-with-history.pby')
     const reexported = await cli(
-      [
-        'backup',
-        'export',
-        '--data-dir',
-        destination,
-        '--output',
-        restoredArchive,
-        '--backup-secret-stdin',
-      ],
+      ['backup', 'export', '--output', restoredArchive, '--backup-secret-stdin'],
       target.url,
       restoreBackupSecret,
     )
@@ -630,17 +442,8 @@ Client.prototype.query = function (statement, ...args) {
       },
     )
     const damagedDestination = join(installation.directory, 'refused-history')
-    if (fromSqlite) {
-      const wrongMode = await restore(
-        damagedDestination,
-        target.url,
-        restoreBackupSecret,
-        restoredArchive,
-      )
-      expect(wrongMode.stderr).toContain('BACKUP_UNSUPPORTED')
-    }
     const refusedHistory = await cli(
-      restoreFlags(damagedDestination, damagedHistory, false),
+      restoreFlags(damagedDestination, damagedHistory),
       target.url,
       restoreBackupSecret,
     )
@@ -648,11 +451,11 @@ Client.prototype.query = function (statement, ...args) {
     await expect(access(damagedDestination)).rejects.toMatchObject({ code: 'ENOENT' })
 
     const restoredKey = await readFile(join(destination, 'installation.key'))
-    const originalKey = await readFile(join(installation.dataDir, 'installation.key'))
+    const originalKey = Buffer.from(postgresTestSecret, 'hex')
     expect(restoredKey.equals(originalKey)).toBe(true)
-    const expiredCode = await setup(destination, target.url, 'setup-expiring')
+    const expiredCode = await setup(target.url, 'setup-expiring')
     await installation.advanceClock(15 * 60_000 + 1)
-    server = await serve(destination, target.url)
+    server = await serve(target.url)
     expect(await status()).toMatchObject({
       installationId: original.installationId,
       createdAt: original.createdAt,
@@ -676,8 +479,8 @@ Client.prototype.query = function (statement, ...args) {
     }
     expect((await submitSetup(claimant, expiredCode)).ok()).toBe(false)
     await server.stop()
-    const freshCode = await setup(destination, target.url, 'setup-restored')
-    server = await serve(destination, target.url)
+    const freshCode = await setup(target.url, 'setup-restored')
+    server = await serve(target.url)
     expect((await submitSetup(claimant, oldCode)).ok()).toBe(false)
     github.select(friend)
     await claim(claimant, freshCode)
@@ -703,8 +506,6 @@ Client.prototype.query = function (statement, ...args) {
         [
           'backup',
           'review-workspace',
-          '--data-dir',
-          destination,
           '--workspace',
           workspacePath.split('/').at(-1) ?? '',
           '--json',
@@ -722,26 +523,6 @@ Client.prototype.query = function (statement, ...args) {
       inspected.stdout,
     )
     const acknowledgmentDigest = catalogDigestSchema.parse(receipt.acknowledgmentDigest)
-    if (fromSqlite) {
-      const policy = restoredWorkspacePolicySchema.parse(receipt.policy)
-      const [member] = policy.members
-      expect(policy.members).toEqual([
-        expect.objectContaining({ email: operator.email, role: 'owner' }),
-      ])
-      expect(policy.grants).toEqual([
-        expect.objectContaining({
-          subjectId: member?.id,
-          subjectKind: 'member',
-          connectionId,
-          mode: 'selected',
-          selections: {
-            [binding.toolId]: expect.objectContaining({
-              selectedFingerprint: binding.definitionFingerprint,
-            }),
-          },
-        }),
-      ])
-    }
     expect((await review(studio, `sha256:${'0'.repeat(64)}`)).stderr).toContain(
       'RESTORE_REVIEW_REQUIRED',
     )
@@ -751,7 +532,7 @@ Client.prototype.query = function (statement, ...args) {
     expect(approved.code, approved.stderr).toBe(0)
     const otherPolicy = await review(other)
     expect(JSON.parse(otherPolicy.stdout).policy.state).toBe('review-required')
-    server = await serve(destination, target.url)
+    server = await serve(target.url)
     expect((await detailResponse()).ok()).toBe(true)
     expect((await claimant.request.get(`${dashboard.origin}/api${studio}`)).ok()).toBe(false)
 
@@ -789,7 +570,7 @@ Client.prototype.query = function (statement, ...args) {
       arguments: { query: 'after restore' },
     })
     await server.stop()
-    server = await serve(destination, target.url)
+    server = await serve(target.url)
     expect((await invoke(freshMcp, 'after restart')).content).toEqual([
       { type: 'text', text: 'Selected account result' },
     ])
@@ -922,15 +703,8 @@ Client.prototype.query = function (statement, ...args) {
   }
 }
 
-for (const scenario of [
-  {
-    sqlite: false,
-    name: 'stopped PostgreSQL backup restores a credential-backed Shared Workspace under fresh authority',
-  },
-  {
-    sqlite: true,
-    name: 'stopped SQLite backup migrates a credential-backed Shared Workspace and can roll back an interrupted cutover',
-  },
-]) {
-  test(scenario.name, ({ browser }) => rehearseRestore(browser, scenario.sqlite))
-}
+test('stopped PostgreSQL backup restores a credential-backed Shared Workspace under fresh authority', ({
+  browser,
+}) => {
+  return rehearseRestore(browser)
+})

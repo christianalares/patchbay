@@ -1,4 +1,4 @@
-import type { ConsumerProtocolService } from './consumer-profile.js'
+import type { UserClients } from './consumer-profile.js'
 
 export function validBrowserOrigin(origin: string) {
   return (
@@ -7,7 +7,7 @@ export function validBrowserOrigin(origin: string) {
     new URL(origin).origin === origin
   )
 }
-export async function registeredOrigins(service: ConsumerProtocolService, clientId?: string) {
+export async function registeredOrigins(service: UserClients, clientId?: string) {
   const clients = clientId
     ? [await service.records.get('Client', clientId)]
     : await service.records.list('Client')

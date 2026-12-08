@@ -1,7 +1,7 @@
 import { generateKeyPairSync, randomBytes } from 'node:crypto'
 import { type Adapter, type AdapterPayload, errors } from 'oidc-provider'
 import { z } from 'zod'
-import type { ConsumerProtocolProfile, ConsumerProtocolService } from './consumer-profile.js'
+import type { ConsumerProtocolProfile, UserClients } from './consumer-profile.js'
 
 const payloadSchema = z.record(z.string(), z.unknown())
 const keySchema = z.object({
@@ -9,7 +9,7 @@ const keySchema = z.object({
   cookies: z.array(z.string()),
 })
 export async function consumerProtocolStore(
-  service: ConsumerProtocolService,
+  service: UserClients,
   issuer: string,
   profile: ConsumerProtocolProfile,
   onBinding: (id: string, expiry: number | undefined) => void,
@@ -49,15 +49,6 @@ export async function consumerProtocolStore(
       return undefined
     }
 
-    if (
-      model === 'Interaction' &&
-      profile.kind === 'group' &&
-      (typeof value.patchbayAccountId !== 'string' ||
-        !(await profile.accountAvailable(value.patchbayAccountId)))
-    ) {
-      return undefined
-    }
-
     const grantId = model === 'Grant' ? id : value.grantId
 
     if (grantId && !(await binding(grantId))) {
@@ -85,19 +76,7 @@ export async function consumerProtocolStore(
             throw new errors.InvalidGrant('Authorization is no longer available')
           }
 
-          if (model === 'Interaction' && profile.kind === 'group') {
-            const params = z.object({ resource: z.string() }).safeParse(payload.params)
-            const accountId = profile.groupAccountForResource(
-              params.success ? params.data.resource : undefined,
-            )
-            const existing = await records.get(model, id)
-
-            if (!accountId || (existing && existing.patchbayAccountId !== accountId)) {
-              throw new errors.InvalidGrant('Enrollment is no longer available')
-            }
-
-            await records.set(model, id, { ...payload, patchbayAccountId: accountId }, expiresIn)
-          } else if (model === 'Client') {
+          if (model === 'Client') {
             await service.pruneRegistrations()
             const active = await service.activeClientIds()
             const clients = await records.list('Client')
@@ -109,7 +88,7 @@ export async function consumerProtocolStore(
             ) {
               throw Object.assign(
                 new errors.TemporarilyUnavailable(
-                  'Registration capacity reached. Ask the Owner to remove unused registrations.',
+                  'Registration capacity reached. Try again after unused registrations expire.',
                 ),
                 { status: 503, statusCode: 503 },
               )

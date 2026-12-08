@@ -86,6 +86,11 @@ async function verifyLinks(directory, releaseRoot) {
   return count
 }
 
+const postgresBin = process.env.PATCHBAY_TEST_POSTGRES_BIN
+if (!postgresBin) {
+  throw new Error('Set PATCHBAY_TEST_POSTGRES_BIN to the PostgreSQL bin directory.')
+}
+
 const pinnedNodeText = await readFile(join(root, '.node-version'), 'utf8')
 const pinnedNode = pinnedNodeText.trim()
 
@@ -161,26 +166,6 @@ try {
   })
   await writeFile(join(evidence, 'launcher-help.log'), help, { mode: 0o600 })
   receipt.actualSparsePathLauncherHelp = true
-  const probe = `import { createRequire } from 'node:module'; import { realpathSync } from 'node:fs'; const require = createRequire(realpathSync(${JSON.stringify(join(releaseRoot, 'apps/server/node_modules/@patchbay/services/package.json'))})); const Database = require('better-sqlite3'); const database = new Database(':memory:'); const sqlite = database.prepare('select sqlite_version() as version').get().version; const addons = process.report.getReport().sharedObjects.filter((path) => path.endsWith('.node')); database.close(); console.log(JSON.stringify({ platform: process.platform, arch: process.arch, node: process.version, abi: process.versions.modules, napi: process.versions.napi, sqlite, addons }));`
-  const native = JSON.parse(
-    run(process.execPath, ['--input-type=module', '-e', probe], {
-      cwd: temporary,
-      env: environment,
-    }),
-  )
-
-  if (
-    native.platform !== 'darwin' ||
-    native.arch !== 'x64' ||
-    !native.addons.some((path) => {
-      return path.startsWith(releaseRoot) && path.endsWith('darwin-x64.node')
-    })
-  ) {
-    throw new Error('Extracted release did not load its native macOS x64 SQLite addon')
-  }
-
-  receipt.native = native
-
   const testCommandTimeoutMs = 15_000
   const publicTestTimeoutMs = 60_000
   const args = [
@@ -189,17 +174,18 @@ try {
     'exec',
     'playwright',
     'test',
-    'tests/installation.spec.ts',
-    'tests/owner.spec.ts',
+    'tests/collaborative-identity.spec.ts',
+    'tests/shared-client-grants.spec.ts',
     '--timeout',
     String(publicTestTimeoutMs),
     '--grep',
-    'the dashboard and CLI inspect the same ready installation requiring setup|a restart reuses the durable installation instead of creating another|local Owner setup persists and normal login protects management until logout',
+    'hosted GitHub signup opens a Personal Workspace|PostgreSQL Client grant edits apply from Clients and Connection Access',
   ]
   const journey = spawnSync('pnpm', args, {
     cwd: root,
     env: {
       ...environment,
+      PATCHBAY_TEST_POSTGRES_BIN: postgresBin,
       PATCHBAY_TEST_CLI: join(releaseRoot, 'apps/cli/dist/main.js'),
       PATCHBAY_TEST_COMMAND_TIMEOUT_MS: String(testCommandTimeoutMs),
     },
@@ -221,7 +207,7 @@ try {
     error: journey.error?.message ?? null,
   }
 
-  if (journey.error || journey.status !== 0 || !/\b3 passed\b/.test(journey.stdout)) {
+  if (journey.error || journey.status !== 0 || !/\b2 passed\b/.test(journey.stdout)) {
     throw new Error('Selected extracted-release public journeys failed; inspect retained log')
   }
 
@@ -243,5 +229,5 @@ try {
 }
 
 process.stdout.write(
-  `Verified native macOS x64 release ${head}: sparse-PATH launcher, target SQLite and 3 extracted-CLI public journeys\n`,
+  `Verified native macOS x64 release ${head}: sparse-PATH launcher and two extracted PostgreSQL public journeys\n`,
 )

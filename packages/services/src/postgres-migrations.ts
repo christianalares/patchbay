@@ -1,8 +1,8 @@
 import { fileURLToPath } from 'node:url'
+import { OperationError } from '@patchbay/utils'
 import { eq, sql } from 'drizzle-orm'
 import { type MigrationMeta, readMigrationFiles } from 'drizzle-orm/migrator'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
-import { clientGrantCutoverMigrationId, incompatibleState } from './migrations.js'
 import { restoreState } from './postgres-schema.js'
 import { withoutBotRecoveryEvidence } from './retired-bot-recovery.js'
 
@@ -112,4 +112,13 @@ export async function verifyPostgresMigrations(
   }
 
   return rows.length
+}
+
+export const clientGrantCutoverMigrationId = 1796652526230
+
+export function incompatibleState() {
+  return new OperationError(
+    'STATE_INCOMPATIBLE',
+    'The database is corrupt or its migration history is newer, changed, or incomplete. Use the matching Patchbay release or restore a compatible complete backup; no downgrade or reset was attempted.',
+  )
 }

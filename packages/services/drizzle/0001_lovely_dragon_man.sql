@@ -1,1 +1,0 @@
-ALTER TABLE `installation` ADD `key_verifier` text;

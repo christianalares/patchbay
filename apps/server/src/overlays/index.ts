@@ -1,9 +1,5 @@
 import { createPushModal } from 'pushmodal/base-ui'
-import { EnrollmentReveal } from '../components/access-groups/enrollment-reveal'
-import { RemoveAccessGroup } from '../components/access-groups/remove-access-group'
-import { RevokeClientAuthorization } from '../components/access-groups/revoke-client-authorization'
 import { RemoveConnection } from '../components/connections/remove-connection'
-import { RemoveCredentialScope } from '../components/connections/remove-credential-scope'
 import { DeletePersonalAuthorization } from '../components/consumer/delete-personal-authorization'
 import { EditClientGrant } from '../components/consumer/edit-client-grant'
 import { EditPersonalAuthorization } from '../components/consumer/edit-personal-authorization'
@@ -22,7 +18,6 @@ export const modals = createPushModal({
     createInvitation: CreateInvitation,
     editClientGrant: EditClientGrant,
     editPersonalAuthorization: EditPersonalAuthorization,
-    enrollmentReveal: EnrollmentReveal,
     shareInvitation: ShareInvitation,
   },
 })
@@ -31,9 +26,6 @@ export const alerts = createPushModal({
   modals: {
     manageInvitation: ManageInvitation,
     removeConnection: RemoveConnection,
-    removeCredentialScope: RemoveCredentialScope,
-    removeAccessGroup: RemoveAccessGroup,
-    revokeClientAuthorization: RevokeClientAuthorization,
     revokePersonalAuthorization: RevokePersonalAuthorization,
     deletePersonalAuthorization: DeletePersonalAuthorization,
     removeWorkspaceMember: RemoveWorkspaceMember,

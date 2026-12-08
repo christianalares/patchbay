@@ -1,5 +1,7 @@
 # Connection Shortcut server contract
 
+Historical contract for the Connection Shortcut tools retired in [ADR 0039](../adr/0039-retire-sqlite.md).
+
 Resolved for [#56](https://github.com/christianalares/patchbay/issues/56) within the [approved sync design](connection-shortcut-sync-spec.md). [#58](https://github.com/christianalares/patchbay/issues/58) implements naming and migration. [#59](https://github.com/christianalares/patchbay/issues/59) implements discovery, catalog and bundle delivery.
 
 ## Built-in Patchbay Connection

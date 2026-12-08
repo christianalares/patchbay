@@ -2,7 +2,7 @@ import { failureSchema } from '@patchbay/contracts'
 import { tryCatch } from '@patchbay/utils'
 import type { z } from 'zod'
 import type { ConnectionWorkspace } from './connection-workspace'
-import { OwnerRequestError } from './owner-client'
+import { RequestResultError } from './request-result'
 
 export async function upstreamOAuthRequest<T>(
   id: string,
@@ -30,7 +30,7 @@ export async function upstreamOAuthRequest<T>(
   if (error || !response.ok) {
     const failure = failureSchema.safeParse(body)
 
-    throw new OwnerRequestError(
+    throw new RequestResultError(
       failure.success ? failure.data.error.code : 'OPERATION_FAILED',
       failure.success
         ? failure.data.error.message

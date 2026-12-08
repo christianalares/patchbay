@@ -1,38 +1,26 @@
 import type { dataTagSymbol } from '@tanstack/react-query'
-import * as accessGroups from './access-groups'
 import * as activity from './activity'
-import * as backup from './backup'
 import * as catalog from './catalog'
 import * as connections from './connections'
 import * as consumer from './consumer'
 import * as identity from './identity'
 import { status } from './installation'
 import * as invitations from './invitations'
-import * as management from './management'
 import * as memberConnectionGrants from './member-connection-grants'
-import { current } from './owner'
-import * as slackLogin from './slack-login'
-import * as toolPolicies from './tool-policies'
 import * as upstreamOAuth from './upstream-oauth'
 import * as workspaces from './workspaces'
 
 export const queryOptions = {
-  slackLogin,
-  backup,
   catalog,
-  upstreamOAuth,
   activity,
+  upstreamOAuth,
   consumer,
-  toolPolicies,
-  accessGroups,
   connections,
   identity,
   invitations,
   workspaces,
-  management,
   memberConnectionGrants,
   installation: { status },
-  owner: { current },
 }
 export type QueryInput = {
   memberConnectionGrants: {
@@ -42,34 +30,15 @@ export type QueryInput = {
     inspect: Parameters<typeof invitations.inspect>
     list: Parameters<typeof invitations.list>
   }
-  slackLogin: { status: Parameters<typeof slackLogin.status> }
-  backup: { status: Parameters<typeof backup.status> }
   catalog: {
     library: Parameters<typeof catalog.library>
-    browse: Parameters<typeof catalog.browse>
-    providerOptions: Parameters<typeof catalog.providerOptions>
-    updateAttempt: Parameters<typeof catalog.updateAttempt>
   }
-  upstreamOAuth: {
-    preview: Parameters<typeof upstreamOAuth.preview>
-    guidance: Parameters<typeof upstreamOAuth.guidance>
-  }
-  activity: { list: Parameters<typeof activity.list>; recent: Parameters<typeof activity.recent> }
-  toolPolicies: { inventory: Parameters<typeof toolPolicies.inventory> }
+  activity: { recent: Parameters<typeof activity.recent> }
   consumer: {
-    registrations: Parameters<typeof consumer.registrations>
     personalAuthorizations: Parameters<typeof consumer.personalAuthorizations>
     clientGrantEditor: Parameters<typeof consumer.clientGrantEditor>
   }
-  accessGroups: {
-    list: Parameters<typeof accessGroups.list>
-    inspect: Parameters<typeof accessGroups.inspect>
-    authorizations: Parameters<typeof accessGroups.authorizations>
-  }
-  management: { list: Parameters<typeof management.list> }
   connections: {
-    slackApp: Parameters<typeof connections.slackApp>
-    oauthStatus: Parameters<typeof connections.oauthStatus>
     list: Parameters<typeof connections.list>
     inspect: Parameters<typeof connections.inspect>
   }
@@ -83,7 +52,6 @@ export type QueryInput = {
     inspect: Parameters<typeof workspaces.inspect>
     members: Parameters<typeof workspaces.members>
   }
-  owner: { current: Parameters<typeof current> }
 }
 export type QueryOutput = {
   memberConnectionGrants: {
@@ -93,31 +61,13 @@ export type QueryOutput = {
     inspect: ReturnType<typeof invitations.inspect>['queryKey'][typeof dataTagSymbol]
     list: ReturnType<typeof invitations.list>['queryKey'][typeof dataTagSymbol]
   }
-  slackLogin: {
-    status: ReturnType<typeof slackLogin.status>['queryKey'][typeof dataTagSymbol]
-  }
-  backup: {
-    status: ReturnType<typeof backup.status>['queryKey'][typeof dataTagSymbol]
-  }
   catalog: {
     library: ReturnType<typeof catalog.library>['queryKey'][typeof dataTagSymbol]
-    browse: ReturnType<typeof catalog.browse>['queryKey'][typeof dataTagSymbol]
-    providerOptions: ReturnType<typeof catalog.providerOptions>['queryKey'][typeof dataTagSymbol]
-    updateAttempt: ReturnType<typeof catalog.updateAttempt>['queryKey'][typeof dataTagSymbol]
-  }
-  upstreamOAuth: {
-    guidance: ReturnType<typeof upstreamOAuth.guidance>['queryKey'][typeof dataTagSymbol]
-    preview: ReturnType<typeof upstreamOAuth.preview>['queryKey'][typeof dataTagSymbol]
   }
   activity: {
     recent: ReturnType<typeof activity.recent>['queryKey'][typeof dataTagSymbol]
-    list: ReturnType<typeof activity.list>['queryKey'][typeof dataTagSymbol]
-  }
-  toolPolicies: {
-    inventory: ReturnType<typeof toolPolicies.inventory>['queryKey'][typeof dataTagSymbol]
   }
   consumer: {
-    registrations: ReturnType<typeof consumer.registrations>['queryKey'][typeof dataTagSymbol]
     personalAuthorizations: ReturnType<
       typeof consumer.personalAuthorizations
     >['queryKey'][typeof dataTagSymbol]
@@ -125,25 +75,9 @@ export type QueryOutput = {
       typeof consumer.clientGrantEditor
     >['queryKey'][typeof dataTagSymbol]
   }
-  accessGroups: {
-    authorizations: ReturnType<typeof accessGroups.authorizations>['queryKey'][typeof dataTagSymbol]
-    list: ReturnType<typeof accessGroups.list>['queryKey'][typeof dataTagSymbol]
-    inspect: ReturnType<typeof accessGroups.inspect>['queryKey'][typeof dataTagSymbol]
-  }
-  management: {
-    list: ReturnType<typeof management.list>['queryKey'][typeof dataTagSymbol]
-  }
   connections: {
-    slackApp: ReturnType<typeof connections.slackApp>['queryKey'][typeof dataTagSymbol]
-    slackCliProfiles: ReturnType<
-      typeof connections.slackCliProfiles
-    >['queryKey'][typeof dataTagSymbol]
-    oauthStatus: ReturnType<typeof connections.oauthStatus>['queryKey'][typeof dataTagSymbol]
     list: ReturnType<typeof connections.list>['queryKey'][typeof dataTagSymbol]
     inspect: ReturnType<typeof connections.inspect>['queryKey'][typeof dataTagSymbol]
-  }
-  owner: {
-    current: ReturnType<typeof current>['queryKey'][typeof dataTagSymbol]
   }
   identity: {
     workspace: ReturnType<typeof identity.workspace>['queryKey'][typeof dataTagSymbol]

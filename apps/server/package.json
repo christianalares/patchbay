@@ -8,7 +8,7 @@
   ],
   "scripts": {
     "dev": "exec node --import ../../scripts/dev-lifecycle.mjs dist/runtime/start.js --development",
-    "build": "vite build && vite build --config vite.consumer.config.ts && tsc -p tsconfig.runtime.json",
+    "build": "rm -rf dist && vite build && vite build --config vite.consumer.config.ts && tsc -p tsconfig.runtime.json",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.runtime.json --noEmit",
     "lint": "biome check src runtime vite.config.ts vite.consumer.config.ts"
   },
@@ -26,7 +26,6 @@
     "@tanstack/react-router": "1.170.46",
     "@tanstack/react-start": "1.169.4",
     "@tanstack/react-table": "9.3.1",
-    "better-auth": "1.7.12",
     "class-variance-authority": "0.7.1",
     "cn": "0.5.0",
     "hono": "4.13.13",
