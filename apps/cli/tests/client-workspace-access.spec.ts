@@ -7,6 +7,7 @@ import {
   assertToolDenied,
   connectMcp,
   createGrantStudio,
+  delegate,
   delegateRetained,
   findOnlyTool,
   findTool,
@@ -69,6 +70,41 @@ async function expectSearchResult(client: Client, target: Awaited<ReturnType<typ
   const result = await invokeSearch(client, target)
   expect(result.content).toEqual([{ type: 'text', text: 'Selected account result' }])
 }
+
+test('Client logos use the next alias when an earlier image is unavailable', async ({
+  installation,
+  page,
+}) => {
+  const { url } = installation
+  const app = await personalInstallation(installation, {
+    preload: new URL('./fixtures/client-logo-transport.mjs', import.meta.url).href,
+  })
+  const client = await personalClient(url, 'ChatGPT')
+
+  try {
+    await app.claim(page)
+    const image = page.locator('[data-slot="avatar-image"]')
+    let consentIcon: string | null = null
+    await delegate(page, client, `${url}/mcp`, false, async () => {
+      await expect(image).toBeVisible()
+      consentIcon = await image.getAttribute('src')
+      expect(consentIcon).toMatch(/^data:image\/svg\+xml;base64,/)
+      expect(Buffer.from(consentIcon?.split(',')[1] ?? '', 'base64').toString()).toContain(
+        'data-logo="openai"',
+      )
+    })
+
+    await page.goto(`${url}/clients`)
+    const clientRow = page.getByRole('row').filter({ hasText: 'ChatGPT' })
+    await expect(clientRow.locator('[data-slot="avatar-image"]')).toHaveAttribute(
+      'src',
+      consentIcon ?? '',
+    )
+  } finally {
+    await client.close()
+    await app.close()
+  }
+})
 
 test('a User can exclude and re-enable Personal for one of two authorized clients', async ({
   installation,

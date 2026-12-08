@@ -10,6 +10,7 @@ import {
   raycastIosCallback,
 } from '@patchbay/contracts'
 import { isOperationError, OperationError, tryCatch } from '@patchbay/utils'
+import { cn } from 'cn'
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ClientConsentForm } from './components/forms/client-consent-form'
@@ -144,8 +145,19 @@ function ConsumerPage() {
       : undefined)
 
   return (
-    <main className="grid min-h-dvh place-items-center px-4 py-8">
-      <Card className="w-full max-w-[510px] gap-5 rounded-3xl border p-5 shadow-sm ring-0 sm:p-8">
+    <main
+      className={cn(
+        'grid min-h-dvh place-items-center px-4 py-8',
+        stage === 'personal-consent' && 'py-4 sm:py-6',
+      )}
+    >
+      <Card
+        className={cn(
+          'w-full max-w-[510px] gap-5 rounded-3xl border p-5 shadow-sm ring-0 sm:p-8',
+          stage === 'personal-consent' &&
+            'gap-4 sm:max-w-[560px] sm:[@media(min-height:640px)]:max-h-[calc(100dvh-3rem)]',
+        )}
+      >
         <header className="space-y-1 text-center">
           <div className="mb-4 flex items-center justify-center gap-3.5" aria-hidden="true">
             <Avatar className="size-[68px] rounded-2xl bg-muted after:rounded-2xl">
@@ -176,7 +188,7 @@ function ConsumerPage() {
             {interaction.resource}
           </p>
         </header>
-        <div className="space-y-2.5 border-t pt-4 text-muted-foreground">
+        <div className="flex min-h-0 flex-col gap-2.5 border-t pt-4 text-muted-foreground">
           {stage === 'personal-consent' ? (
             <>
               <ClientConsentForm

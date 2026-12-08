@@ -169,11 +169,13 @@ test('an invitation can grant 51 observed tools in one submission', async ({
     await page.goto(workspace)
     await openInvitation(page, friend.email, 'Workspace Member')
     const grant = await chooseGrant(page, 'Studio MCP', 'Selected tools')
+    await grant.getByRole('button', { name: 'Show more tools' }).click()
     for (const name of names) {
       await grant.getByRole('checkbox', { name, exact: true }).check()
     }
 
     const otherGrant = await chooseGrant(page, 'Other MCP', 'Selected tools')
+    await otherGrant.getByRole('button', { name: 'Show more tools' }).click()
     for (const name of names) {
       await otherGrant.getByRole('checkbox', { name, exact: true }).check()
     }
@@ -185,8 +187,8 @@ test('an invitation can grant 51 observed tools in one submission', async ({
       'Select fewer tools or Connections and try again.',
     )
     await expect(page.getByLabel('Recipient email')).toHaveValue(friend.email)
-    await expect(grant.getByRole('checkbox', { checked: true })).toHaveCount(51)
-    await expect(otherGrant.getByRole('checkbox', { checked: true })).toHaveCount(51)
+    await expect(grant.getByRole('status')).toHaveText('51 of 51 tools selected')
+    await expect(otherGrant.getByRole('status')).toHaveText('51 of 51 tools selected')
     await page.getByRole('checkbox', { name: 'Other MCP', exact: true }).uncheck()
     const creation = invitationWrite(page)
     const invitation = await issueInvitation(page)

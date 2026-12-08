@@ -118,10 +118,12 @@ Keep logo assets and their source/license information in `src/assets/providers/`
 serve them with the application instead of fetching a logo service at runtime.
 Custom apps and MCP servers use locally bundled generic or category icons.
 
-On My clients, match the original OAuth client name against the
+For Client logos, match the original OAuth client name against the
 [theSVG registry](https://github.com/glincker/thesvg/blob/main/docs/cdn-api.md).
-Fetch the catalog and matched SVGs on the server and cache them in memory. Use
-initials when a match or image is unavailable.
+Try exact matches first, then the ordered candidates in the
+[Client logo aliases](../../packages/services/src/client-logo-aliases.ts).
+Fetch and cache the catalog and SVGs on the server. Use initials when none of the
+candidates loads.
 
 Use locally bundled category icons for custom bank/data Connections when their
 Owner label identifies that category. This is presentation, not verified provider
@@ -131,6 +133,12 @@ connection action. Prefer official hosted MCP recipes compatible with the accept
 transport and authentication profiles before adding new REST projections.
 
 ## Tool permissions
+
+Begin Client consent with collapsed Connection rows labeled with their Workspace
+and selected tool count. Provide search in long tool pickers and keep draft
+selections when the list is filtered or collapsed. Keep consent and grant dialog
+actions visible while the tools scroll. Use the same Connection logos in consent,
+the Client access table, and the grant dialog.
 
 Per-Connection Access Group policy uses a compact table with the saved effective
 access and its reason beside each tool's reviewed effect. Show pending edits
@@ -173,7 +181,8 @@ Use the installed TanStack Form validation APIs and the generated field/label/er
 
 Core connection/authentication/tools/permissions workflows belong on the pages
 above. Edit an individual Client Connection Grant in a dialog from either access table.
-Keep the Connection list and dialog body scrollable as their contents grow.
+Let Client Connection Grant tables scroll with the main pane and cap the tool
+list inside the edit dialog.
 Reserve other overlays for short confirmations, Enrollment Password proof/reveal,
 access reset, and creating and sharing invitations. Avoid stacking a workflow inside an inspector overlay.
 

@@ -38,7 +38,7 @@ import { consumerRecords, pruneClientRegistrations } from './consumer-records.js
 import { consumerSecrets } from './consumer-secrets.js'
 import { currentMemberGrants, memberGrantedConnections } from './member-connection-grants.js'
 import { restrictedRestoredWorkspaceIds, unrepairedConnectionIds } from './restore-repairs.js'
-import { connection, connectionTool } from './schema.js'
+import { connection, connectionCatalog, connectionTool } from './schema.js'
 import { sharedConnectionsWithCredentialAuthority } from './shared-connection-credentials.js'
 
 export type UserClientAuthority = {
@@ -256,6 +256,17 @@ export function createUserClientAuthorizations(
         connectionId: connection.id,
         connectionName: connection.name,
         workspaceName: collaborativeOrganization.name,
+        provider: {
+          adapter: connection.adapter,
+          providerName: connection.providerName,
+          endpoint: connection.endpoint,
+          credentialType: connection.credentialType,
+          oauthBinding: connection.oauthBinding,
+        },
+        pinnedBundledProviderId: sql<string | null>`
+          CASE WHEN json_extract(${connectionCatalog.snapshot}, '$.origin') = 'bundled'
+          THEN json_extract(${connectionCatalog.snapshot}, '$.providerId') END
+        `,
         toolId: connectionTool.id,
         toolName: connectionTool.name,
         observationRevision: connectionTool.observationRevision,
@@ -274,6 +285,7 @@ export function createUserClientAuthorizations(
       })
       .from(connectionTool)
       .innerJoin(connection, eq(connectionTool.connectionId, connection.id))
+      .leftJoin(connectionCatalog, eq(connectionCatalog.connectionId, connection.id))
       .innerJoin(workspace, eq(workspace.id, connection.workspaceId))
       .leftJoin(
         collaborativeOrganization,

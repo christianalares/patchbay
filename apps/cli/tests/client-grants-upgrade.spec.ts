@@ -15,6 +15,7 @@ import {
   delegate,
   findTool,
   joinGrantStudio,
+  openConsentConnection,
   personalClient,
   personalInstallation,
   selectConsentTool,
@@ -88,11 +89,19 @@ for (const { backend, large } of [
         large
           ? async () => {
               await page.getByRole('button', { name: 'Select all current tools' }).click()
-              await page
-                .getByRole('group', { name: 'Overflow notes', exact: true })
-                .getByRole('checkbox', { name: 'read-note-96', exact: true })
-                .uncheck()
-              await expect(page.getByRole('checkbox', { checked: true })).toHaveCount(4096)
+              const overflow = await openConsentConnection(page, 'Overflow notes')
+              const search = overflow.getByRole('searchbox')
+              const searchable = await search.isVisible()
+              if (searchable) {
+                await search.fill('read-note-96')
+              }
+
+              await overflow.getByRole('checkbox', { name: 'read-note-96', exact: true }).uncheck()
+              if (searchable) {
+                await expect(page.getByRole('status')).toContainText('4096 tools selected')
+              } else {
+                await expect(page.getByRole('checkbox', { checked: true })).toHaveCount(4096)
+              }
             }
           : undefined,
       )
@@ -420,10 +429,7 @@ for (const backend of ['SQLite', 'PostgreSQL']) {
       const invalid = await client.refresh(tokens.refresh_token, resource)
       expect(invalid.status).toBe(400)
       const fresh = await delegate(page, client, resource, false, async () => {
-        await page
-          .getByRole('group', { name: 'Overflow notes' })
-          .getByRole('checkbox', { name: 'read-note-96', exact: true })
-          .check()
+        await selectConsentTool(page, 'Overflow notes', 'read-note-96')
       })
       const freshMcp = await connectMcp(resource, fresh.access_token)
       cleanup.push(freshMcp.close.bind(freshMcp))

@@ -17,6 +17,7 @@ import {
   delegate,
   exchangeDelegation,
   findTool,
+  openConsentConnection,
   personalClient,
   personalInstallation,
   selectConsentTool,
@@ -97,17 +98,24 @@ for (const backend of ['SQLite', 'PostgreSQL']) {
         try {
           const choose = (toolName?: 'search' | 'fetch') => {
             return async () => {
-              const personalNotes = page.getByRole('group', { name: 'Personal Notes', exact: true })
+              const personalNotes = await openConsentConnection(page, 'Personal Notes')
               const otherNotes = page.getByRole('group', { name: 'Other Notes', exact: true })
               const search = personalNotes.getByRole('checkbox', { name: 'search', exact: true })
               const fetch = personalNotes.getByRole('checkbox', { name: 'fetch', exact: true })
               await expect(search).toBeVisible()
               await expect(search).not.toBeChecked()
               await expect(fetch).not.toBeChecked()
-              await expect(otherNotes.getByRole('checkbox')).toHaveCount(2)
+              await expect(otherNotes.getByRole('button', { expanded: false })).toContainText(
+                '0 of 2 tools',
+              )
               await expect(page.getByRole('group', { name: 'Shared Notes' })).toHaveCount(0)
               if (toolName) {
                 await (toolName === 'search' ? search : fetch).check()
+                await expect(
+                  personalNotes.getByRole('checkbox', {
+                    name: /^Select all current tools for Personal Notes/,
+                  }),
+                ).toHaveAttribute('aria-checked', 'mixed')
               }
             }
           }
@@ -322,8 +330,11 @@ for (const backend of ['SQLite', 'PostgreSQL']) {
           expect(interaction.connections.map(({ tools }) => tools.length)).toEqual([2000, 2000])
           const selectAll = page.getByRole('button', { name: 'Select all current tools' })
           const approve = page.getByRole('button', { name: 'Authorize client', exact: true })
+          await expect(approve).toBeInViewport()
           await selectAll.click()
-          await expect(page.getByRole('checkbox', { checked: true })).toHaveCount(4000)
+          await expect(page.getByRole('status')).toHaveText(
+            '4000 tools selected across 2 Connections',
+          )
           const approvalUrl = `${page.url()}/approve`
           const [approval] = await Promise.all([page.waitForRequest(approvalUrl), approve.click()])
           expect(Buffer.byteLength(approval.postData() ?? '')).toBeGreaterThan(128 * 1024)
@@ -338,8 +349,18 @@ for (const backend of ['SQLite', 'PostgreSQL']) {
             const grant = page.getByRole('table', { name: 'Client Connection Grants' })
             await grant.getByRole('button', { name: 'Edit grant' }).click()
             const draft = page.getByRole('group', { name: 'Notes archive', exact: true })
+            const search = draft.getByRole('searchbox')
+            await search.fill('read note 1999')
+            await expect(draft.getByRole('checkbox', { name: 'read-note-1999' })).toBeChecked()
+            await search.press('Enter')
+            await expect(draft.getByRole('status')).toHaveText('2000 of 2000 tools selected')
+            await search.clear()
+            const more = draft.getByRole('button', { name: 'Show more tools' })
+            for (let pageIndex = 0; pageIndex < 5; pageIndex++) {
+              await more.click()
+            }
             const checked = draft.getByRole('checkbox', { checked: true })
-            await expect(checked).toHaveCount(2000)
+            await expect(checked).toHaveCount(300)
             await checked.evaluateAll((elements) => {
               for (const element of elements.slice(0, 300)) {
                 if (element instanceof HTMLElement) {
@@ -347,7 +368,7 @@ for (const backend of ['SQLite', 'PostgreSQL']) {
                 }
               }
             })
-            await expect(checked).toHaveCount(1700)
+            await expect(draft.getByRole('status')).toHaveText('1700 of 2000 tools selected')
             const [saved] = await Promise.all([
               page.waitForResponse(`${url}${clientGrantSavePath}`, { timeout: 5000 }),
               page.getByRole('button', { name: 'Save grant' }).click(),
@@ -370,14 +391,25 @@ for (const backend of ['SQLite', 'PostgreSQL']) {
           const oversized = client.authorization(resource)
           await page.goto(oversized.url)
           await selectAll.click()
-          await expect(page.getByRole('checkbox', { checked: true })).toHaveCount(4097)
+          await expect(page.getByRole('status')).toHaveText(
+            '4097 tools selected across 3 Connections',
+          )
           await approve.click()
           await expect(page.getByRole('alert')).toHaveText('Select up to 4,096 tools.')
           expect(client.callbacks).toHaveLength(1)
 
-          const extra = page.getByRole('group', { name: 'Extra notes', exact: true })
+          const extra = await openConsentConnection(page, 'Extra notes')
+          await extra.getByRole('searchbox').fill('read-note-96')
           await extra.getByRole('checkbox', { name: 'read-note-96', exact: true }).uncheck()
-          await expect(page.getByRole('checkbox', { checked: true })).toHaveCount(4096)
+          await extra.getByRole('button', { expanded: true }).click()
+          await expect(page.getByRole('status')).toHaveText(
+            '4096 tools selected across 3 Connections',
+          )
+          await openConsentConnection(page, 'Extra notes')
+          await expect(extra.getByRole('searchbox')).toHaveValue('read-note-96')
+          await expect(
+            extra.getByRole('checkbox', { name: 'read-note-96', exact: true }),
+          ).not.toBeChecked()
           await approve.click()
           const narrowed = await exchangeDelegation(page, client, oversized)
           const narrowedMcp = await connectMcp(resource, narrowed.access_token)
