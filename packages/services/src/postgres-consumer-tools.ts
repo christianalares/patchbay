@@ -71,6 +71,7 @@ import { invokeRemoteTool } from './tool-invocation.js'
 import { effectiveClassification, effectiveToolPolicy } from './tool-policy.js'
 import { prepareOpenapi, validateToolValue } from './tool-preparation.js'
 import { toolSearchPage } from './tool-search-page.js'
+import { clientAllowsWorkspace } from './user-client-authorizations.js'
 import { createWorkspaceActivity } from './workspace-activity.js'
 
 type Connection = typeof connection.$inferSelect
@@ -159,7 +160,10 @@ export function createPostgresConsumerTools(
     workspaceId: string,
   ) {
     const clientSelections = auth.connectionGrants?.[saved.id]
-    if (auth.connectionGrants && !clientSelections) {
+    if (
+      !clientAllowsWorkspace(auth.allowedWorkspaceIds, workspaceId) ||
+      (auth.connectionGrants && !clientSelections)
+    ) {
       throw toolUnavailable()
     }
 
@@ -352,7 +356,22 @@ export function createPostgresConsumerTools(
 
   async function grantedConnections(db: NodePgDatabase, auth: Binding) {
     if (auth.connectionGrants) {
-      return Object.keys(auth.connectionGrants).map((id) => ({ id }))
+      const ids = Object.entries(auth.connectionGrants)
+        .filter(([, selections]) => selections !== null)
+        .map(([id]) => id)
+      if (auth.allowedWorkspaceIds) {
+        return db
+          .select({ id: connection.id })
+          .from(connection)
+          .where(
+            and(
+              inArray(connection.id, ids),
+              inArray(connection.workspaceId, auth.allowedWorkspaceIds),
+            ),
+          )
+      }
+
+      return ids.map((id) => ({ id }))
     }
 
     return legacyPostgresUserClientConnections(db, auth)

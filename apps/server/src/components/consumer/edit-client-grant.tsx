@@ -11,18 +11,28 @@ import {
   type ClientGrantRow,
   type ClientGrantTarget,
   clientGrantAccessDenied,
+  clientGrantWorkspaceLabel,
 } from './client-grant-data'
 import { PersonalClientLabel } from './personal-client-label'
+
+function closeEditGrant() {
+  modals.popModal('editClientGrant')
+}
 
 export function EditClientGrant({
   target,
   draft,
+  onBack,
+  onClose = closeEditGrant,
 }: {
   target: ClientGrantTarget
   draft: ClientGrantRow
+  onBack?: () => void
+  onClose?: () => void
 }) {
   const formId = useId()
   const [pinnedTools, setPinnedTools] = useState(draft.connection.tools)
+  const [selection, setSelection] = useState<string[]>([])
   const access = useQuery({
     ...queryOptions.consumer.clientGrantEditor(target),
     refetchOnMount: false,
@@ -52,14 +62,17 @@ export function EditClientGrant({
   const unavailable = accessDenied || (!!access.data && !tools?.length)
   useEffect(() => {
     if (unavailable) {
-      modals.popModal('editClientGrant')
+      onClose()
     }
-  }, [unavailable])
+  }, [unavailable, onClose])
 
   if (!connection || !tools?.length) {
     return null
   }
 
+  const selectedIds = new Set(selection)
+  const adding = onBack !== undefined
+  const selectedCount = tools.filter(({ id }) => selectedIds.has(id)).length
   const selectionError =
     save.error instanceof RequestResultError &&
     ['CLIENT_CONSENT_TOOLS_CHANGED', 'CLIENT_GRANT_CHANGED', 'CLIENT_GRANT_LIMIT'].includes(
@@ -75,7 +88,7 @@ export function EditClientGrant({
     >
       <DialogHeader>
         <DialogTitle className="flex flex-wrap items-center gap-x-1.5 gap-y-1 pr-7">
-          Edit grant for
+          {adding ? 'Grant tools to' : 'Edit grant for'}
           <PersonalClientLabel
             personalId={target.personalId}
             authorization={client ?? draft.client}
@@ -91,6 +104,7 @@ export function EditClientGrant({
           pending={save.isPending}
           error={selectionError ? undefined : save.error?.message}
           selectionError={selectionError}
+          onSelectionChange={adding ? setSelection : undefined}
           onSubmit={({ changes }) => {
             const { connectionId, revision, memberId } = draft.grant
             save.mutate(
@@ -103,16 +117,16 @@ export function EditClientGrant({
                 changes,
               },
               {
-                onSuccess: () => modals.popModal('editClientGrant'),
+                onSuccess: onClose,
                 onError: async (error) => {
                   if (clientGrantAccessDenied(error)) {
-                    modals.popModal('editClientGrant')
+                    onClose()
                     void access.refetch()
                   } else if (error instanceof RequestResultError) {
                     if (error.code === 'CLIENT_CONSENT_TOOLS_CHANGED') {
                       const refreshed = await access.refetch()
                       if (refreshed.isError) {
-                        modals.popModal('editClientGrant')
+                        onClose()
                       }
                     } else if (error.code === 'CLIENT_GRANT_CHANGED') {
                       void access.refetch()
@@ -125,13 +139,24 @@ export function EditClientGrant({
         />
       </div>
       <DialogFooter className="sm:flex-wrap">
+        {onBack && (
+          <Button
+            type="button"
+            variant="outline"
+            className="sm:mr-auto"
+            disabled={save.isPending}
+            onClick={onBack}
+          >
+            Back
+          </Button>
+        )}
         {save.error && (
           <Button
             type="button"
             variant="outline"
             disabled={save.isPending}
             onClick={() => {
-              modals.popModal('editClientGrant')
+              onClose()
               void access.refetch()
             }}
           >
@@ -141,8 +166,16 @@ export function EditClientGrant({
         <DialogClose render={<Button variant="outline" disabled={save.isPending} />}>
           Cancel
         </DialogClose>
-        <Button type="submit" form={formId} disabled={save.isPending}>
-          {save.isPending ? 'Saving…' : 'Save grant'}
+        <Button
+          type="submit"
+          form={formId}
+          disabled={save.isPending || (adding && selectedCount === 0)}
+        >
+          {save.isPending
+            ? 'Saving…'
+            : adding
+              ? `Grant ${selectedCount ? `${selectedCount} ` : ''}${selectedCount === 1 ? 'tool' : 'tools'} in ${clientGrantWorkspaceLabel(connection.workspaceName)}`
+              : 'Save grant'}
         </Button>
       </DialogFooter>
     </DialogContent>

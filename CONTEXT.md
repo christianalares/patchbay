@@ -32,7 +32,7 @@ The permanent Connection whose tools are provided by Patchbay itself.
 One configured setup of an MCP app with its own **Client Authorization**.
 
 **Client Authorization**:
-A revocable permission for one **Client**, with its own **Connection Grants**.
+A revocable permission for one **Client**, with its own **Connection Grants** and an optional **Workspace** limit.
 _Avoid_: Client password, group key when referring to this permission.
 
 **Workspace**:

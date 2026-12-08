@@ -11,3 +11,7 @@ Use OAuth for Clients, including unattended automations that run after browser a
 The [client grant cutover contract](../design/client-grants-cutover-contract.md) specifies how upgrade and restore handle unavailable tools, large Client grants, and retired Bot listener settings.
 
 People can edit grants for their own Clients from the **Clients** page by choosing what a Client can access, or from a Connection's **Access** page by choosing which of their Clients can access it. Both views edit the same grants. Shared Workspace Owners and Admins manage member grants for their Workspace.
+
+[ADR 0040](0040-let-users-limit-client-workspaces.md) adds an optional Workspace limit to these grants.
+
+Clearing all tool selections keeps the Connection Grant available to edit in the dashboard and withdraws it from Client discovery. The confirmed **Remove grant** action deletes the saved grant.

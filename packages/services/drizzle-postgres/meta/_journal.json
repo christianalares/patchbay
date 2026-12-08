@@ -99,6 +99,13 @@
       "when": 1796661479104,
       "tag": "0013_retire-bots",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1796742064259,
+      "tag": "0014_client-workspace-limits",
+      "breakpoints": true
     }
   ]
 }

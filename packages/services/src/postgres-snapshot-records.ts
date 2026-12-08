@@ -1,6 +1,7 @@
 import {
   bundledOAuthBindingSchema,
   catalogDigestSchema,
+  clientWorkspaceIdsSchema,
   connectionSettingsSchema,
   restoredGrantSelectionsSchema,
   restoreReportSchema,
@@ -307,6 +308,7 @@ export const postgresSnapshotRecords = {
       revokedAt: time.nullable(),
       dismissedAt: time.nullable(),
       connectionGrants: restoredClientConnectionGrantsSchema.nullable(),
+      allowedWorkspaceIds: clientWorkspaceIdsSchema.nullable(),
       autoIncludeSharedWorkspaces: z.boolean(),
     }),
   ),

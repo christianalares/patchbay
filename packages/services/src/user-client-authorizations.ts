@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { OperationError } from '@patchbay/utils'
 import type { ClientConnectionGrants } from './client-connection-grants.js'
 import type { userClientAuthorization } from './postgres-schema.js'
@@ -31,13 +32,57 @@ export function scopedWorkspaceAccess(
   workspaces: ClientWorkspace[],
   grants: ClientConnectionGrants,
   workspaceByConnection: ReadonlyMap<string, string | null>,
+  allowedWorkspaceIds: string[] | null,
 ) {
-  const granted = new Set(Object.keys(grants).map((id) => workspaceByConnection.get(id)))
+  const granted = new Set(
+    Object.entries(grants)
+      .filter(([, selections]) => selections !== null && Object.keys(selections).length > 0)
+      .map(([id]) => workspaceByConnection.get(id)),
+  )
 
   return {
     editable: false,
     autoIncludeSharedWorkspaces: false,
-    workspaces: workspaces.map((entry) => ({ ...entry, enabled: granted.has(entry.id) })),
+    workspaces: workspaces.map((entry) => ({
+      ...entry,
+      enabled: granted.has(entry.id) && clientAllowsWorkspace(allowedWorkspaceIds, entry.id),
+    })),
+  }
+}
+
+export function clientAllowsWorkspace(allowedIds: string[] | null, workspaceId: string) {
+  return allowedIds === null || allowedIds.includes(workspaceId)
+}
+
+export function clientWorkspaceLimit(
+  workspaces: ClientWorkspace[],
+  allowedWorkspaceIds: string[] | null,
+  grantScopes: { id: string; workspaceId: string | null }[],
+) {
+  const counts = new Map<string, number>()
+  for (const { workspaceId } of grantScopes) {
+    if (workspaceId) {
+      counts.set(workspaceId, (counts.get(workspaceId) ?? 0) + 1)
+    }
+  }
+  const choices = workspaces.map((entry) => ({
+    ...entry,
+    grantCount: counts.get(entry.id) ?? 0,
+  }))
+  const revision = createHash('sha256')
+    .update(
+      JSON.stringify([
+        allowedWorkspaceIds?.slice().sort() ?? null,
+        grantScopes.map(({ id, workspaceId }) => JSON.stringify([id, workspaceId])).sort(),
+        workspaces.map(({ id }) => id).sort(),
+      ]),
+    )
+    .digest('hex')
+
+  return {
+    allowedWorkspaceIds,
+    workspaces: choices,
+    revision,
   }
 }
 

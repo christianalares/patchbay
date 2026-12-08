@@ -1,7 +1,7 @@
 import type { Client } from '@modelcontextprotocol/client'
 import { clientGrantSavePath, connectionInventoryOutputSchema } from '@patchbay/contracts'
 import type { Page } from '@playwright/test'
-import { openClientEditor } from './client-controls.js'
+import { openClientEditor, openClientGrantAction } from './client-controls.js'
 import { finishWorkspaceInvitation, friend, operator } from './github-fixture.js'
 import {
   createInstallation,
@@ -319,7 +319,7 @@ test.describe('PostgreSQL', () => {
         await editor.goto(`${teamUrl}/access`)
         const row = editor.getByRole('row').filter({ hasText: label })
         await expect(row).toContainText(`${initialTools} of 2 tools`)
-        await row.getByRole('button', { name: 'Edit grant' }).click()
+        await openClientGrantAction(row)
         await editor.getByRole('checkbox', { name: 'fetch', exact: true }).check()
         await editor.route(grantSaveUrl, async (route) => {
           await heldSave
@@ -362,7 +362,7 @@ test.describe('PostgreSQL', () => {
     await expect(laptopRow).toContainText('0 of 2 tools')
     await expect(tabletRow).toContainText('0 of 2 tools')
     await expect(phoneRow).toContainText('0 of 2 tools')
-    await phoneRow.getByRole('button', { name: 'Edit grant' }).click()
+    await openClientGrantAction(phoneRow)
     await member.getByRole('checkbox', { name: 'fetch', exact: true }).check()
     await member.getByRole('button', { name: 'Save grant' }).click()
     await expect(phoneRow).toContainText('1 of 2 tools')

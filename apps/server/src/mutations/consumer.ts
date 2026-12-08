@@ -1,7 +1,9 @@
 import {
   clientGrantSavePath,
   type clientGrantSaveSchema,
+  type clientGrantTargetSchema,
   type clientWorkspaceAccessSchema,
+  type clientWorkspaceLimitSchema,
   failureSchema,
   type personalClientRenameSchema,
   type personalClientRevokeSchema,
@@ -66,11 +68,13 @@ export function setClientWorkspaceAccess() {
   })
 }
 
-export function saveClientGrant() {
+function clientGrantMutation<Input extends typeof clientGrantTargetSchema._input>(
+  method: 'PATCH' | 'DELETE',
+) {
   return mutationOptions({
-    mutationFn: async (input: typeof clientGrantSaveSchema._input) => {
+    mutationFn: async (input: Input) => {
       const response = await fetch(clientGrantSavePath, {
-        method: 'PATCH',
+        method,
         headers: { 'Content-Type': 'application/json', 'X-Patchbay-Request': '1' },
         body: JSON.stringify(input),
       })
@@ -83,7 +87,11 @@ export function saveClientGrant() {
       const failure = failureSchema.safeParse(body)
 
       if (error || !failure.success) {
-        throw new Error('Client grant could not be saved.')
+        throw new Error(
+          method === 'DELETE'
+            ? 'Client grant could not be removed.'
+            : 'Client grant could not be saved.',
+        )
       }
 
       throw new RequestResultError(failure.data.error.code, failure.data.error.message)
@@ -97,6 +105,33 @@ export function saveClientGrant() {
         context.client.invalidateQueries(
           queryOptions.consumer.clientGrantEditor({ personalId, connectionId }),
         ),
+      ])
+    },
+  })
+}
+
+export function saveClientGrant() {
+  return clientGrantMutation<typeof clientGrantSaveSchema._input>('PATCH')
+}
+
+export function removeClientGrant() {
+  return clientGrantMutation<typeof clientGrantTargetSchema._input>('DELETE')
+}
+
+export function setClientWorkspaceLimit() {
+  return mutationOptions({
+    mutationFn: async (input: typeof clientWorkspaceLimitSchema._input) => {
+      const result = await serverFns.consumer.setClientWorkspaceLimit({
+        data: input,
+        headers: { 'X-Patchbay-Request': '1' },
+      })
+
+      return unwrapRequestResult(result)
+    },
+    onSuccess: async (_data, { personalId }, _result, context) => {
+      await Promise.all([
+        context.client.invalidateQueries(queryOptions.consumer.personalAuthorizations(personalId)),
+        context.client.invalidateQueries({ queryKey: ['consumer', personalId, 'client-grants'] }),
       ])
     },
   })
