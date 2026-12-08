@@ -1,6 +1,7 @@
 import { createServer } from 'node:http'
 import { getRequestListener } from '@hono/node-server'
 import type { createConsumerAdapter } from './consumer-adapter.js'
+import { patchbayIconPath } from './consumer-resource.js'
 import { ownerFailure, ownerFailureStatus } from './owner-failure.js'
 
 export function createHumanMcpListener(
@@ -36,7 +37,11 @@ export function createHumanMcpListener(
   const server = createServer((request, response) => {
     const path = request.url?.split('?')[0]
     // Match the raw path before the HTTP adapter parses or normalizes the URL.
-    if (path !== '/mcp' && path !== '/.well-known/oauth-protected-resource/mcp') {
+    if (
+      path !== '/mcp' &&
+      path !== '/.well-known/oauth-protected-resource/mcp' &&
+      path !== patchbayIconPath
+    ) {
       response.writeHead(404, { 'Cache-Control': 'no-store' }).end()
 
       return
