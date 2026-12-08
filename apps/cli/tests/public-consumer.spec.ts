@@ -68,6 +68,9 @@ test('restricted public ingress exposes one group while an existing private clie
     for (const asset of ['consumer.js', 'consumer.css']) {
       expect((await proxy.request(`/assets/${asset}`)).status).toBe(200)
     }
+    const icon = await proxy.request('/patchbay-icon.png')
+    expect(icon.status).toBe(200)
+    expect(icon.headers.get('content-type')).toBe('image/png')
     expect((await initialize(group.resource, tokens.access_token)).status).toBe(200)
     const refreshed = await client.refresh(tokens.refresh_token, group.resource)
     expect(refreshed.status).toBe(200)
