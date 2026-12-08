@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { accessModeSchema, memberConnectionGrantTargetSchema } from './connection-grants.js'
+import { memberConnectionGrantTargetSchema } from './connection-grants.js'
 
 const interactionDetails = z.object({
   uid: z.string(),
@@ -9,10 +9,6 @@ const interactionDetails = z.object({
   loopback: z.boolean(),
   resource: z.string(),
   refresh: z.boolean(),
-})
-const groupInteraction = interactionDetails.extend({
-  groupName: z.string().nullable(),
-  connections: z.array(z.object({ id: z.string(), name: z.string(), mode: accessModeSchema })),
 })
 const personalInteraction = interactionDetails.extend({
   githubLogin: z.string().nullable(),
@@ -39,8 +35,6 @@ export const clientConsentConnectionsSchema = z.array(
   }),
 )
 export const consumerInteractionSchema = z.discriminatedUnion('stage', [
-  groupInteraction.extend({ stage: z.literal('enroll') }),
-  groupInteraction.extend({ stage: z.literal('consent') }),
   personalInteraction.extend({ stage: z.literal('sign-in') }),
   personalInteraction.extend({
     stage: z.literal('personal-consent'),
@@ -57,16 +51,6 @@ export const consumerClientLogoSchema = z.object({
 export function consumerInteractionPath(id: string) {
   return `/oauth/interaction/${consumerInteractionIdSchema.parse(id)}`
 }
-export const enrollmentRevealSchema = z.strictObject({
-  id: z.uuid(),
-  currentPassword: z.string().min(1).max(128),
-})
-
-export const accessGroupResetSchema = enrollmentRevealSchema.extend({
-  revision: z.int().positive(),
-  generation: z.int().positive(),
-})
-
 export const raycastIosCallback = 'com.raycast.ios://oauth'
 
 export const oauthClientRegistrationSchema = z
@@ -209,12 +193,6 @@ export const clientWorkspaceAccessSchema = z.discriminatedUnion('kind', [
   }),
   clientWorkspaceAccessTarget.extend({ kind: z.literal('automatic') }),
 ])
-export const clientAuthorizationRevokeSchema = personalClientRevokeSchema.extend({
-  id: z.uuid(),
-})
-export const consumerEnrollmentInputSchema = z.strictObject({
-  password: z.string().min(1).max(128),
-})
 export const consumerActionResultSchema = z.object({
   location: z.string().min(1).max(2048),
 })

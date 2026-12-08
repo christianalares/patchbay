@@ -23,8 +23,11 @@ export const restoreComponentSchema = z.strictObject({
     .max(1024 ** 3),
   sha256: z.string().regex(/^[a-f0-9]{64}$/),
 })
-export const restoreManifestSchema = z.strictObject({
-  version: z.literal(1),
+export const maxPostgresSnapshotBytes = 32 * 1024 * 1024
+
+export const postgresRestoreManifestSchema = z.strictObject({
+  version: z.literal(2),
+  storage: z.literal('postgresql'),
   producerVersion: z.string().min(1).max(64),
   migrations: z
     .array(
@@ -43,30 +46,12 @@ export const restoreManifestSchema = z.strictObject({
   components: z.strictObject({
     key: restoreComponentSchema,
     publication: restoreComponentSchema,
-    database: restoreComponentSchema,
-  }),
-})
-export type RestoreManifest = z.infer<typeof restoreManifestSchema>
-
-export const maxPostgresSnapshotBytes = 32 * 1024 * 1024
-export const postgresRestoreManifestSchema = restoreManifestSchema.extend({
-  version: z.literal(2),
-  storage: z.literal('postgresql'),
-  components: restoreManifestSchema.shape.components.extend({
     database: restoreComponentSchema.extend({
       length: z.int().positive().max(maxPostgresSnapshotBytes),
     }),
   }),
 })
 export type PostgresRestoreManifest = z.infer<typeof postgresRestoreManifestSchema>
-export type BackupManifest = RestoreManifest | PostgresRestoreManifest
-
-export function unsupportedSqliteCutover() {
-  return new OperationError(
-    'SQLITE_SOURCE_UNSUPPORTED',
-    'SQLite cutover requires the supported collaborative release and data profile. Use the SQLite backup with a compatible SQLite release for other profiles.',
-  )
-}
 
 export function restoreFailure(code = 'BACKUP_INVALID') {
   return new OperationError(

@@ -22,7 +22,7 @@ export function RemoveConnection({
   scope,
 }: {
   scope?: ConnectionWorkspace
-  connection: QueryOutput['connections']['list'][number]
+  connection: Pick<QueryOutput['connections']['inspect'], 'id' | 'name' | 'revision'>
 }) {
   const navigate = useNavigate()
   const cache = useQueryClient().getQueryCache()
@@ -68,10 +68,8 @@ export function RemoveConnection({
       <AlertDialogHeader>
         <AlertDialogTitle>Remove {connection.name}?</AlertDialogTitle>
         <AlertDialogDescription>
-          {scope
-            ? 'This erases the Connection and its saved credentials from this Workspace.'
-            : 'This erases the local Connection, its credentials, and its grants in every Access Group.'}{' '}
-          Local deletion does not revoke access at the upstream provider.
+          This erases the Connection and its saved credentials from this Workspace. Local deletion
+          does not revoke access at the upstream provider.
         </AlertDialogDescription>
       </AlertDialogHeader>
       {removeConnectionMutation.error && (

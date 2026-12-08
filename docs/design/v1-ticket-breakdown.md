@@ -392,7 +392,7 @@ The immediate decision frontier is **D1, D4, and D6**. After D1 is resolved, T1 
 
    **Blocked by:** T1.
 
-   **What it delivers:** Install and manage the macOS background service from the CLI, including status/start/stop/restart/uninstall and the startup behavior chosen in D1. Use the [platform-selected service-manager boundary](../agents/architecture.md#native-service-management), implementing only the macOS backend. Linux and other native service backends are deferred.
+   **What it delivers:** Install and manage the macOS background service from the CLI, including status/start/stop/restart/uninstall and the startup behavior chosen in D1. Use the [platform-selected service-manager boundary](../operations/native-service.md), implementing only the macOS backend. Linux and other native service backends are deferred.
 
    **Verification:** Demonstrate the server continuing after its launching terminal disconnects and verify lifecycle/error behavior. Exercise an unsupported platform through the CLI boundary and verify an actionable failure with no host configuration changes or false success. Any reboot/login-dependent checks are retained explicitly in H5.
 

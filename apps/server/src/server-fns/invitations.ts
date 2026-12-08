@@ -6,14 +6,14 @@ import {
   workspaceInvitationCreateSchema,
   workspaceInvitationIdSchema,
 } from '@patchbay/contracts'
-import type { CollaborativeAuthentication } from '@patchbay/services'
+import type { PostgresAuthentication } from '@patchbay/services'
 import { OperationError } from '@patchbay/utils'
 import { createServerFn } from '@tanstack/react-start'
 import { getRequest } from '@tanstack/react-start/server'
 import { assertCollaborativeMutation } from '../../runtime/collaborative-request'
 import { result } from './result'
 
-function requireInvitations(auth: Pick<CollaborativeAuthentication, 'invitations'> | null) {
+function requireInvitations(auth: Pick<PostgresAuthentication, 'invitations'> | null) {
   if (!auth) {
     throw new OperationError('INVITATION_UNAVAILABLE', 'This invitation is unavailable.')
   }

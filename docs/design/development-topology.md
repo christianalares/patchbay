@@ -21,12 +21,10 @@ verifies root startup, shutdown, and restart through an isolated installation.
 
 Development binds to loopback by default and supports explicit advertised
 HTTPS origins for an operator-configured reverse proxy. Each run has one
-canonical MCP resource URL. Root `pnpm dev` uses `DATABASE_URL` and `AUTH_SECRET` to share
-PostgreSQL state with other worktrees or a reachable staging installation.
-Each process keeps its own listener and origin settings. Older development
-directories can use `PATCHBAY_DEV_DATABASE_URL` and their existing local key.
-Without either URL, root dev uses SQLite. See the [development setup](../../README.md#develop-the-full-stack)
-for the stopped CLI and test instructions.
+canonical MCP resource URL. Root `pnpm dev` requires `DATABASE_URL` and `AUTH_SECRET`.
+Worktrees can share a local or staging PostgreSQL database while each process keeps
+its own listener and origin settings. See the [development setup](../../README.md#develop-the-full-stack)
+for configuration and test instructions.
 Follow [ADR 0033](../adr/0033-use-a-dedicated-hosted-mcp-origin.md) for the OAuth
 split and [the collaborative contract](collaborative-pilot-contract.md#human-mcp-client-callbacks)
 for callback hostname restrictions.

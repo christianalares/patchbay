@@ -1,12 +1,14 @@
-# Restricted public MCP ingress
+# Public MCP ingress
 
 ## Replace a retired Bot listener
 
-Remove `--public-bot`, `--public-origin`, and `--public-port` from the configuration that served the Bot. Remove the HTTPS proxy or Funnel mapping to that Bot's loopback port. For a macOS LaunchAgent, stop and uninstall the owned service, then reinstall it with the same data directory and updated options. [Native service operations](native-service.md)
+Remove `--public-bot`, `--public-origin`, and `--public-port` from any configuration that served a Bot. Remove the HTTPS proxy or Funnel mapping to that Bot's loopback port.
 
 Start the upgraded installation and use the **MCP URL** on **Clients**. It is the collaborative OAuth `/mcp` endpoint on the dashboard origin or the dedicated MCP origin if configured. Approve access in the browser and select the Connection tools the Client needs. An unattended Client can continue using OAuth refresh credentials after that approval. Existing OAuth Clients keep their exact resource and authorization when upgrading in place. [Client grant cutover](../design/client-grants-cutover-contract.md)
 
 ## Expose one Owner Access Group
+
+Historical procedure for the group listener retired in [ADR 0039](../adr/0039-retire-sqlite.md).
 
 Keep the primary listener and its advertised origin for private clients. Add a second, restricted listener in the same process with all three options:
 

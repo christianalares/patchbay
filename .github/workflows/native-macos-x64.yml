@@ -27,10 +27,9 @@ jobs:
         run: |
           test "$(uname -m)" = x86_64
           mkdir -p /tmp/patchbay-native-release-evidence
-          npm install --global pnpm@12.6.0 node-gyp@12.3.0
-          node-gyp --version
-          python3 --version
-          xcrun --find clang
+          npm install --global pnpm@12.6.0
+          brew install postgresql@18
+          echo "PATCHBAY_TEST_POSTGRES_BIN=$(brew --prefix postgresql@18)/bin" >> "$GITHUB_ENV"
           pnpm install --frozen-lockfile 2>&1 | tee /tmp/patchbay-native-release-evidence/install.log
           pnpm exec playwright install chromium
           pnpm release 2>&1 | tee /tmp/patchbay-native-release-evidence/release.log

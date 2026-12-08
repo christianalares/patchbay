@@ -10,8 +10,8 @@ import {
 } from '@patchbay/contracts'
 import { z } from 'zod'
 import { canonical, capabilities, digest } from './catalog-validation.js'
+import type { connection } from './postgres-schema.js'
 import { assertRestoreVersion, restoreFailure, restoreJson } from './restore-format.js'
-import type { connection } from './schema.js'
 import { validateTarget } from './upstream-target.js'
 
 const integer = z.int().nonnegative()

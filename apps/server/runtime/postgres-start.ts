@@ -1,10 +1,6 @@
 import { createServer } from 'node:http'
 import { getRequestListener } from '@hono/node-server'
-import {
-  openPostgresInstallation,
-  readSlackClientId,
-  storageCapabilityUnavailable,
-} from '@patchbay/services'
+import { openPostgresInstallation, readSlackClientId } from '@patchbay/services'
 import { createClientGrantAdapter } from './client-grant-adapter.js'
 import { createCollaborativeAdapter } from './collaborative-adapter.js'
 import {
@@ -24,25 +20,16 @@ import {
 } from './dashboard-runtime.js'
 import { createHumanMcpListener } from './human-mcp-listener.js'
 import { reportReady, runListeners } from './listeners.js'
-import { assertCanonicalHost, assertRequestHost } from './request-host.js'
 import { createPostgresUpstreamOAuthAdapter } from './upstream-oauth-adapter.js'
 import { createWorkspaceConnectionAdapter } from './workspace-connection-adapter.js'
 
-export async function startPostgres(
-  config: Awaited<ReturnType<typeof readConfiguration>>,
-  postgres: Extract<typeof config.storage, { kind: 'postgresql' }>,
-) {
-  if (config.publicIngress || config.devCatalog || config.devUpstreamOAuth) {
-    throw storageCapabilityUnavailable()
-  }
-
+export async function startPostgres(config: Awaited<ReturnType<typeof readConfiguration>>) {
   const github = readCollaborativeConfiguration(config, process.env, true)
   const slackClientId = readSlackClientId(process.env)
   const installation = await openPostgresInstallation(
-    config.dataDir,
-    postgres.connectionString,
+    config.storage.connectionString,
+    config.storage.key,
     'initialize',
-    postgres.key,
     'serve',
     slackClientId,
   )
@@ -57,20 +44,7 @@ export async function startPostgres(
 
     const identity = github ? installation.authenticateCollaborative(github) : null
     const mcpEnabled = config.origin.startsWith('https:') || config.devConsumerOAuth
-    const consumer = await createConsumerAdapter(
-      installation,
-      config,
-      {
-        assertRequestHost,
-        assertCanonicalHost(headers, rawHeaders, origin = config.origin) {
-          assertCanonicalHost(origin, headers, rawHeaders)
-        },
-        async authorizeManagement() {
-          throw storageCapabilityUnavailable()
-        },
-      },
-      { kind: 'personal', service: installation.userClients, identity, cookieSuffix: '_personal' },
-    )
+    const consumer = await createConsumerAdapter(installation, config, identity)
     if (config.devConsumerOAuth) {
       process.stderr.write('Consumer OAuth loopback development mode enabled.\n')
     }
@@ -91,12 +65,7 @@ export async function startPostgres(
         operatorRecoveryAvailable: false,
         providerIntegrations: false,
         workspaceCapabilities: { administration: false, toolClassification: false },
-        requireSqlite() {
-          throw storageCapabilityUnavailable()
-        },
         consumerOrigin: config.origin,
-        publicConsumer: undefined,
-        upstreamOAuthDevelopment: false,
       },
       () => config.origin,
     )

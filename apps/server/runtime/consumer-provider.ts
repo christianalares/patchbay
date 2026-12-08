@@ -2,13 +2,13 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import Provider, { errors, interactionPolicy } from 'oidc-provider'
 import type { readConfiguration } from './configuration.js'
 import { validBrowserOrigin } from './consumer-cors.js'
-import type { ConsumerProtocolProfile, ConsumerProtocolService } from './consumer-profile.js'
+import type { ConsumerProtocolProfile, UserClients } from './consumer-profile.js'
 import { consumerAuthMethods as authMethods, consumerScopes as scopes } from './consumer-profile.js'
 import { consumerProtocolStore } from './consumer-protocol-store.js'
 
 const day = 86400
 export async function createConsumerProvider(
-  service: ConsumerProtocolService,
+  service: UserClients,
   config: Awaited<ReturnType<typeof readConfiguration>>,
   profile: ConsumerProtocolProfile,
   cookieSuffix = '',
@@ -36,10 +36,8 @@ export async function createConsumerProvider(
 
   loginPrompt.checks.add(
     new interactionPolicy.Check(
-      profile.kind === 'group' ? 'group_proof' : 'user_proof',
-      profile.kind === 'group'
-        ? 'Group enrollment proof is required'
-        : 'GitHub User proof is required',
+      'user_proof',
+      'GitHub User proof is required',
       (ctx) => !ctx.oidc.result?.login,
     ),
   )
@@ -100,11 +98,7 @@ export async function createConsumerProvider(
         enabled: true,
         getResourceServerInfo: async (ctx, resource) => {
           if (!profile.acceptsResource(resource)) {
-            throw new errors.InvalidTarget(
-              profile.kind === 'group'
-                ? 'Use an available exact group MCP resource'
-                : 'Use the canonical MCP resource',
-            )
+            throw new errors.InvalidTarget('Use the canonical MCP resource')
           }
 
           const grantId =

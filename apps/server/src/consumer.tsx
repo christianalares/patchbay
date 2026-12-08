@@ -2,7 +2,6 @@ import {
   type clientConsentSubmissionSchema,
   consumerActionResultSchema,
   consumerClientLogoSchema,
-  type consumerEnrollmentInputSchema,
   consumerInteractionPath,
   consumerInteractionSchema,
   failureSchema,
@@ -14,7 +13,6 @@ import { cn } from 'cn'
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ClientConsentForm } from './components/forms/client-consent-form'
-import { ConsumerEnrollmentForm } from './components/forms/consumer-enrollment-form'
 import { Icon } from './components/icon'
 import { PatchbayLogo } from './components/patchbay-logo'
 import { ThemeProvider } from './components/theme-provider'
@@ -29,11 +27,8 @@ if (!data?.textContent || !root) {
   throw new Error('Authorization page is unavailable')
 }
 const interaction = consumerInteractionSchema.parse(JSON.parse(data.textContent))
-const defaults: typeof consumerEnrollmentInputSchema._input = { password: '' }
 const consentDefaults: typeof clientConsentSubmissionSchema._input = { toolChoices: {} }
-type InteractionPayload =
-  | typeof consumerEnrollmentInputSchema._input
-  | typeof clientConsentSubmissionSchema._input
+type InteractionPayload = typeof clientConsentSubmissionSchema._input
 
 function requestInteraction(action: string, payload?: InteractionPayload, signal?: AbortSignal) {
   return fetch(`${consumerInteractionPath(interaction.uid)}/${action}`, {
@@ -124,21 +119,18 @@ function ConsumerPage() {
   }
 
   const { stage, clientName } = interaction
-  const personalConsent = stage === 'personal-consent'
-  const consent = personalConsent || stage === 'consent'
+  const consent = stage === 'personal-consent'
   const selectionError =
     isOperationError(error) &&
     ['CLIENT_CONSENT_TOOLS_CHANGED', 'CLIENT_CONSENT_SELECTION_TOO_LARGE'].includes(error.code)
       ? error.message
       : undefined
   const heading =
-    stage === 'enroll'
-      ? 'Enter your Enrollment Password'
-      : stage === 'sign-in'
-        ? 'Sign in to authorize this client'
-        : stage === 'restart'
-          ? 'Restart client authorization'
-          : `Authorize ${clientName}`
+    stage === 'sign-in'
+      ? 'Sign in to authorize this client'
+      : stage === 'restart'
+        ? 'Restart client authorization'
+        : `Authorize ${clientName}`
   const message =
     error?.message ??
     (stage === 'sign-in' && interaction.signInError
@@ -149,13 +141,13 @@ function ConsumerPage() {
     <main
       className={cn(
         'grid min-h-dvh place-items-center px-4 py-8',
-        personalConsent && 'py-4 sm:py-6 [@media(max-height:700px)]:py-2',
+        consent && 'py-4 sm:py-6 [@media(max-height:700px)]:py-2',
       )}
     >
       <Card
         className={cn(
           'w-full max-w-[510px] gap-5 rounded-3xl border p-5 shadow-sm ring-0 sm:p-8',
-          personalConsent &&
+          consent &&
             'max-h-[calc(100dvh-2rem)] gap-4 overflow-y-auto sm:max-h-[calc(100dvh-3rem)] sm:max-w-[560px] [@media(max-height:700px)]:max-h-[calc(100dvh-1rem)] [@media(max-height:700px)]:gap-3 [@media(max-height:700px)]:p-4',
         )}
       >
@@ -163,14 +155,14 @@ function ConsumerPage() {
           <div
             className={cn(
               'mb-4 flex items-center justify-center gap-3.5',
-              personalConsent && '[@media(max-height:700px)]:mb-2',
+              consent && '[@media(max-height:700px)]:mb-2',
             )}
             aria-hidden="true"
           >
             <Avatar
               className={cn(
                 'size-[68px] rounded-2xl bg-muted after:rounded-2xl',
-                personalConsent && '[@media(max-height:700px)]:size-11',
+                consent && '[@media(max-height:700px)]:size-11',
               )}
             >
               {logo?.icon && (
@@ -180,7 +172,7 @@ function ConsumerPage() {
                   className={cn(
                     'rounded-none object-contain p-4',
                     logo.invertInDark && 'dark:invert',
-                    personalConsent && '[@media(max-height:700px)]:p-2.5',
+                    consent && '[@media(max-height:700px)]:p-2.5',
                   )}
                 />
               )}
@@ -192,11 +184,11 @@ function ConsumerPage() {
             <span
               className={cn(
                 'grid size-[68px] place-items-center rounded-2xl border border-brand/25 bg-brand/10',
-                personalConsent && '[@media(max-height:700px)]:size-11',
+                consent && '[@media(max-height:700px)]:size-11',
               )}
             >
               <PatchbayLogo
-                className={cn('size-9', personalConsent && '[@media(max-height:700px)]:size-6')}
+                className={cn('size-9', consent && '[@media(max-height:700px)]:size-6')}
               />
             </span>
           </div>
@@ -231,63 +223,16 @@ function ConsumerPage() {
               />
               {!interaction.refresh && <p>Access credentials expire within five minutes.</p>}
             </>
-          ) : stage === 'consent' ? (
-            <>
-              <h2 className="wrap-anywhere text-base font-semibold text-foreground">
-                {interaction.groupName}
-              </h2>
-              <p>
-                This client can use this Access Group&apos;s current permissions. The Owner can add
-                or remove Connections and tools later, including newly available tools allowed by
-                the group&apos;s modes, without asking you again.
-              </p>
-              <section aria-label="Current permissions">
-                <h3 className="font-medium text-foreground">Current permissions</h3>
-                {interaction.connections.length ? (
-                  <ul className="mt-1.5 space-y-1.5">
-                    {interaction.connections.map((item) => {
-                      return (
-                        <li key={item.id} className="wrap-anywhere">
-                          {item.name} ·{' '}
-                          {item.mode === 'all'
-                            ? 'All tools, including future tools'
-                            : item.mode === 'selected'
-                              ? 'Selected tools, requiring current Owner selection'
-                              : 'Read-only, requiring current Owner classification'}
-                        </li>
-                      )
-                    })}
-                  </ul>
-                ) : (
-                  <p>No Connections are currently granted.</p>
-                )}
-              </section>
-              <p>
-                {interaction.refresh
-                  ? 'You are approving continuing access. This client may refresh credentials for up to 365 days, with a 30-day inactivity limit. The Owner can revoke access sooner.'
-                  : 'Access credentials expire within five minutes. This client does not request continuing access.'}
-              </p>
-            </>
           ) : stage === 'sign-in' ? (
             <p>Use your Patchbay GitHub sign-in to review this authorization.</p>
-          ) : stage === 'restart' ? (
+          ) : (
             <p>
               Your GitHub session changed or ended. Start authorization again from your MCP client.
             </p>
-          ) : (
-            <ConsumerEnrollmentForm
-              formId="consumer-enrollment"
-              defaults={defaults}
-              pending={pending}
-              error={error?.message}
-              onSubmit={(password) => {
-                void act('enroll', { password })
-              }}
-            />
           )}
         </div>
         <CallbackDetails />
-        {stage !== 'enroll' && stage !== 'personal-consent' && message && (
+        {stage !== 'personal-consent' && message && (
           <p role="alert" className="text-destructive">
             {message}
           </p>
@@ -295,7 +240,7 @@ function ConsumerPage() {
         <footer
           className={cn(
             'grid shrink-0 gap-2 min-[380px]:grid-cols-2',
-            personalConsent && 'grid-cols-2',
+            consent && 'grid-cols-2',
           )}
         >
           <Button
@@ -306,38 +251,21 @@ function ConsumerPage() {
               void act('cancel')
             }}
           >
-            {personalConsent ? 'Cancel' : 'Cancel authorization'}
+            {consent ? 'Cancel' : 'Cancel authorization'}
           </Button>
-          {stage === 'enroll' && (
-            <Button type="submit" form="consumer-enrollment" disabled={pending}>
-              {pending ? 'Checking…' : 'Continue'}
-            </Button>
-          )}
           {stage === 'personal-consent' && (
             <Button type="submit" form="client-consent" disabled={pending}>
               {pending ? 'Authorizing…' : 'Authorize client'}
             </Button>
           )}
-          {(stage === 'consent' || stage === 'sign-in') && (
+          {stage === 'sign-in' && (
             <Button
               disabled={pending}
               onClick={() => {
-                void act(consent ? 'approve' : 'sign-in')
+                void act('sign-in')
               }}
             >
-              {consent ? 'Authorize client' : 'Sign in with GitHub'}
-            </Button>
-          )}
-          {stage === 'consent' && (
-            <Button
-              variant="ghost"
-              className="min-[380px]:col-span-2"
-              disabled={pending}
-              onClick={() => {
-                void act('forget')
-              }}
-            >
-              Forget group in this browser
+              Sign in with GitHub
             </Button>
           )}
         </footer>

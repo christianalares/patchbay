@@ -23,9 +23,6 @@ const receipt = {
   startedAt: new Date().toISOString(),
 }
 const started = performance.now()
-// biome-ignore lint/suspicious/noUndeclaredEnvVars: this driver runs directly outside Turborepo.
-const sqliteSeedImage = process.env.PATCHBAY_DOCKER_SQLITE_BASE_IMAGE
-
 async function command(program, args, timeout = 60_000) {
   return execute(program, args, {
     cwd: root,
@@ -49,9 +46,21 @@ async function save(name, value) {
 
 async function source() {
   const head = await command('git', ['rev-parse', 'HEAD'])
-  const files = await command('git', ['ls-files', '-z'])
+  const files = await command('git', [
+    'ls-files',
+    '--cached',
+    '--others',
+    '--exclude-standard',
+    '-z',
+  ])
+  const removed = await command('git', ['ls-files', '--deleted', '-z'])
+  const deleted = new Set(removed.stdout.split('\0'))
   const hashes = {}
   for (const path of files.stdout.split('\0').filter(Boolean)) {
+    if (deleted.has(path)) {
+      continue
+    }
+
     const bytes = await readFile(resolve(root, path))
     hashes[path] = createHash('sha256').update(bytes).digest('hex')
   }
@@ -76,32 +85,13 @@ async function verify() {
     throw new Error('The loaded image does not match the selected target.')
   }
 
-  if (sqliteSeedImage) {
-    const seed = await command('docker', [
-      'image',
-      'inspect',
-      '--format',
-      '{{.Id}}',
-      sqliteSeedImage,
-    ])
-    receipt.sqliteSeedImage = { tag: sqliteSeedImage, id: seed.stdout.trim() }
-  }
-
   const nativeProgram = `
-    const { createRequire } = require('node:module');
-    const { realpathSync } = require('node:fs');
-    const load = createRequire(realpathSync('/opt/patchbay/apps/server/node_modules/@patchbay/services/package.json'));
-    const Database = load('better-sqlite3');
-    const database = new Database(':memory:');
     const report = process.report.getReport();
     console.log(JSON.stringify({
       platform: process.platform, arch: process.arch, node: process.version,
       abi: process.versions.modules, napi: process.versions.napi,
-      glibc: report.header.glibcVersionRuntime,
-      sqlite: database.prepare('select sqlite_version() as version').get().version,
-      addons: report.sharedObjects.filter(path => path.endsWith('.node'))
+      glibc: report.header.glibcVersionRuntime
     }));
-    database.close();
   `
   const native = await command('docker', [
     'run',
@@ -135,8 +125,9 @@ async function verify() {
     'exec',
     'playwright',
     'test',
-    'tests/docker.spec.ts',
     'tests/docker-postgres.spec.ts',
+    '--output',
+    resolve(destination, 'playwright'),
   ]
   receipt.command = ['pnpm', ...args]
   const result = await command('pnpm', args, 360_000)
@@ -165,21 +156,6 @@ try {
 
   const finalImage = await command('docker', ['image', 'inspect', '--format', '{{.Id}}', image])
   receipt.endImageId = finalImage.stdout.trim()
-  if (sqliteSeedImage && receipt.sqliteSeedImage) {
-    const finalSeed = await command('docker', [
-      'image',
-      'inspect',
-      '--format',
-      '{{.Id}}',
-      sqliteSeedImage,
-    ])
-    receipt.sqliteSeedImage.endId = finalSeed.stdout.trim()
-    if (receipt.sqliteSeedImage.id !== receipt.sqliteSeedImage.endId) {
-      receipt.exit = 1
-      process.exitCode = 1
-    }
-  }
-
   if (
     receipt.endHead !== receipt.sourceHead ||
     receipt.changedInputs.length > 0 ||

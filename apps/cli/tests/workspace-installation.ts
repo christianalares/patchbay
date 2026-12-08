@@ -33,13 +33,7 @@ export async function workspaceInstallation(
   const { url: origin } = installation
   const codeFile = join(installation.directory, 'workspace-test-setup')
   const setup = await installation
-    .launch(
-      ['operator', 'setup', '--data-dir', installation.dataDir, '--output', codeFile],
-      false,
-      undefined,
-      {},
-      retainedLauncher,
-    )
+    .launch(['operator', 'setup', '--output', codeFile], false, undefined, {}, retainedLauncher)
     .result()
   expect(setup.code, setup.stderr).toBe(0)
   await installation.advanceClock(0)
@@ -55,14 +49,11 @@ export async function workspaceInstallation(
     flags: string[] = [],
     preload?: string,
     launcher?: string,
-    dataDir = installation.dataDir,
     environment: Record<string, string> = {},
   ) => {
     return installation.launch(
       [
         'serve',
-        '--data-dir',
-        dataDir,
         '--port',
         String(installation.port),
         '--origin',
@@ -102,13 +93,6 @@ export async function workspaceInstallation(
     resource: `${origin}/mcp`,
     output: () => server.output(),
     launch: serve,
-    launchRestored: (
-      dataDir: string,
-      flags: string[] = [],
-      environment: Record<string, string> = {},
-    ) => {
-      return serve(flags, undefined, undefined, dataDir, environment)
-    },
     stop: () => server.stop(),
     async invite(
       inviter: Page,

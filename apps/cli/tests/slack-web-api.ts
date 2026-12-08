@@ -1,6 +1,5 @@
 import { once } from 'node:events'
 import { createServer, type IncomingHttpHeaders } from 'node:http'
-import { oauthProviderHarness } from './oauth-provider.js'
 import { upstreamOAuthFixture } from './upstream-oauth.js'
 
 export async function slackUserOAuthFixture(publicOrigin?: 'https://slack.com') {
@@ -108,14 +107,4 @@ export async function slackWebApiFixture() {
       await oauth.close()
     },
   }
-}
-
-export function slackWebApiHarness(installation: Parameters<typeof oauthProviderHarness>[0]) {
-  return oauthProviderHarness(
-    installation,
-    'slack',
-    'Slack',
-    'fixture workspace',
-    slackWebApiFixture,
-  )
 }

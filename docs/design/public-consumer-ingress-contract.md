@@ -1,5 +1,7 @@
 # Restricted public consumer ingress
 
+Historical design. [ADR 0039](../adr/0039-retire-sqlite.md) retired this installation-level capability.
+
 The Owner approved [#52](https://github.com/christianalares/patchbay/issues/52) on 2026-11-07: expose one Access Group to a hosted Grok Bot while keeping existing private consumers and administration usable. Baseline: `0a183e5012dda5a2e161b1829029a09c8ccbcc01`. This extends the [consumer contract](consumer-oauth-contract.md) through [ADR 0024](../adr/0024-restricted-public-consumer-ingress.md).
 
 This contract covers Owner installations. Collaborative installations use the [collaborative OAuth MCP resource](collaborative-pilot-contract.md#human-mcp-client-callbacks).

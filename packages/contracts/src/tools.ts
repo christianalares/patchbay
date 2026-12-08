@@ -7,16 +7,7 @@ export const builtInPatchbayConnection = {
     id: 'c1da156c-fc7e-4803-a480-a3e1b328a2a7',
     name: 'connections.list',
   },
-  shortcutList: {
-    id: 'd27a9c50-545b-48b9-8818-df33620eac27',
-    name: 'skills.list',
-  },
-  shortcutGet: {
-    id: 'a8cd2250-c7ea-4a62-9399-c2e950dbd3bb',
-    name: 'skills.get',
-  },
 } as const
-export const shortcutBootstrapQuery = 'Patchbay skills'
 export const connectionInventoryBootstrapQuery = 'Patchbay connections'
 
 export const toolTargetSchema = z.strictObject({
@@ -80,12 +71,3 @@ export const personalToolDefinitions = [
     inputSchema: z.toJSONSchema(toolSearchSchema, { io: 'input' }),
   },
 ]
-
-export const consumerToolDefinitions = personalToolDefinitions.map((tool) => {
-  return tool.name === 'patchbay.search'
-    ? {
-        ...tool,
-        description: `${searchInstructions} Existing skill sync clients can also use the exact query "${shortcutBootstrapQuery}" without a Connection ID.`,
-      }
-    : tool
-})

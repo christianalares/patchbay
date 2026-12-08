@@ -252,15 +252,7 @@ for (const mode of ['compose', 'external'] as const) {
           const archive = 'installation.pby'
           await release.stop()
           await release.stoppedCli(
-            [
-              'backup',
-              'export',
-              '--data-dir',
-              dataDir,
-              '--output',
-              `${dataDir}/${archive}`,
-              '--backup-secret-stdin',
-            ],
+            ['backup', 'export', '--output', `${dataDir}/${archive}`, '--backup-secret-stdin'],
             { input: restoreBackupSecret },
           )
           const report = await release.restore(archive, restoreBackupSecret)
@@ -290,8 +282,6 @@ for (const mode of ['compose', 'external'] as const) {
           const reviewArgs = [
             'backup',
             'review-workspace',
-            '--data-dir',
-            restoredDataDir,
             '--workspace',
             workspace.split('/').at(-1) ?? '',
             '--json',

@@ -1,5 +1,7 @@
 # SQLite to PostgreSQL cutover
 
+Historical rehearsal. [ADR 0039](../adr/0039-retire-sqlite.md) retired the planned home cutover and this procedure.
+
 This procedure implements [#93](https://github.com/christianalares/patchbay/issues/93) for a stopped collaborative SQLite installation. The rehearsal uses an isolated fixture and leaves the selected home cutover to [#82](https://github.com/christianalares/patchbay/issues/82).
 
 ## Supported source

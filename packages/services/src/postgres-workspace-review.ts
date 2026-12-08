@@ -15,10 +15,9 @@ import {
 import { openStoppedPostgres } from './stopped-postgres.js'
 
 export async function reviewStoppedPostgresWorkspace(
-  directory: string,
   connectionString: string,
+  environmentKey: Buffer,
   input: unknown,
-  environmentKey?: Buffer,
 ) {
   const parsed = restoreStoppedWorkspaceReviewSchema.safeParse(input)
   if (!parsed.success) {
@@ -29,7 +28,7 @@ export async function reviewStoppedPostgresWorkspace(
   }
 
   const signal = AbortSignal.timeout(180_000)
-  const source = await openStoppedPostgres(directory, connectionString, signal, environmentKey)
+  const source = await openStoppedPostgres(connectionString, environmentKey, signal)
   const { workspaceId, acknowledgment } = parsed.data
   try {
     return await source.database.transaction(async (db) => {

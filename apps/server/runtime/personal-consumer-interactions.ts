@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { githubAuthorizationSchema } from '@patchbay/contracts'
-import type { CollaborativeAuthentication } from '@patchbay/services'
+import type { PostgresAuthentication } from '@patchbay/services'
 import { isOperationError, OperationError, tryCatch } from '@patchbay/utils'
 import type Provider from 'oidc-provider'
 import { z } from 'zod'
@@ -28,7 +28,7 @@ const interactionState = nonceInput.extend({
 export function personalConsumerInteractions(
   provider: Provider,
   service: UserClients,
-  identity: Pick<CollaborativeAuthentication, 'clientSession' | 'startConsumerSignIn'>,
+  identity: Pick<PostgresAuthentication, 'clientSession' | 'startConsumerSignIn'>,
   origin: string,
   canonicalResource: string,
   body: (request: import('node:http').IncomingMessage) => unknown,

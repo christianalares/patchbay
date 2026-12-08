@@ -14,24 +14,20 @@ const identitySchema = installationStatusSchema.pick({
 })
 
 type InstallationIdentity = ReturnType<typeof identitySchema.parse>
-type PublicationStorage =
-  | { storage?: undefined }
-  | { storage: 'postgresql'; authorityEpoch: string }
-type PublicationIdentity = InstallationIdentity & {
+type Publication = InstallationIdentity & {
   phase: 'initializing' | 'published'
+  storage: 'postgresql'
+  authorityEpoch: string
 }
-type Publication = PublicationIdentity & PublicationStorage
 
-export function newPublication(storage?: 'postgresql'): Publication {
-  const identity: PublicationIdentity = {
+export function newPublication(): Publication {
+  return {
     phase: 'initializing',
     installationId: randomUUID(),
     createdAt: new Date().toISOString(),
+    storage: 'postgresql',
+    authorityEpoch: randomBytes(32).toString('hex'),
   }
-
-  return storage
-    ? { ...identity, storage, authorityEpoch: randomBytes(32).toString('hex') }
-    : identity
 }
 
 export async function readPublication(dataDir: string, key: Buffer) {
@@ -81,11 +77,7 @@ export async function readPublication(dataDir: string, key: Buffer) {
   return publication
 }
 
-function readPublicationStorage(value: object): PublicationStorage {
-  if (!('storage' in value) && !('authorityEpoch' in value)) {
-    return {}
-  }
-
+function readPublicationStorage(value: object): Pick<Publication, 'storage' | 'authorityEpoch'> {
   if (
     !('storage' in value) ||
     value.storage !== 'postgresql' ||
@@ -147,7 +139,8 @@ function publicationVerifier(key: Buffer, publication: Publication) {
         publication.phase,
         publication.installationId,
         publication.createdAt,
-        ...(publication.storage ? [publication.storage, publication.authorityEpoch] : []),
+        publication.storage,
+        publication.authorityEpoch,
       ]),
     )
     .digest('hex')
