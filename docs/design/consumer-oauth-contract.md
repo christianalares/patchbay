@@ -1,5 +1,7 @@
 # Consumer OAuth and enrollment contract (D3)
 
+Historical design. [ADR 0039](../adr/0039-retire-sqlite.md) retired this installation-level capability.
+
 Status: resolved for [#4](https://github.com/christianalares/patchbay/issues/4), 2026-10-23, under the owner's authorization to settle compatible v1 choices autonomously. Baseline: `f5cd9219404114c806e90802426ac1a3eb59073e`. This is a decision and verification contract, not implemented OAuth, tested library integration, or client acceptance. [ADR 0014](../adr/0014-group-bound-consumer-oauth.md), the [installation contract](installation-contract.md), and the [owner contract](owner-access-contract.md) establish the surrounding boundaries.
 
 ## Components and authority

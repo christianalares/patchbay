@@ -1,11 +1,6 @@
-import { randomUUID } from 'node:crypto'
 import type { connectionGrantPolicySchema } from '@patchbay/contracts'
 import { OperationError } from '@patchbay/utils'
-import { and, asc, eq, inArray } from 'drizzle-orm'
-import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
-import { restoreConnectionReady } from './restore-repairs.js'
-import { connection, connectionTool, type memberConnectionGrant } from './schema.js'
-import { workspaceConnectionIsPaused } from './shared-connection-credentials.js'
+import type { connectionTool, memberConnectionGrant } from './postgres-schema.js'
 import {
   effectiveClassification,
   effectiveToolPolicy,
@@ -23,33 +18,6 @@ export function assertGrantRevision(current: GrantPolicy | undefined, revision: 
   if ((current?.revision ?? null) !== revision) {
     throw policyChanged()
   }
-}
-
-export function resolveConnectionGrantSelections(
-  db: BetterSQLite3Database,
-  args: typeof connectionGrantPolicySchema._output,
-  current?: GrantPolicy,
-) {
-  const selections: GrantPolicy['selections'] = { ...current?.selections }
-
-  if (args.mode !== 'selected' || args.changes.length === 0) {
-    return selections
-  }
-
-  const tools = db
-    .select()
-    .from(connectionTool)
-    .where(
-      and(
-        eq(connectionTool.connectionId, args.connectionId),
-        inArray(
-          connectionTool.id,
-          args.changes.map(({ toolId }) => toolId),
-        ),
-      ),
-    )
-    .all()
-  return grantSelections(args, tools, current)
 }
 
 export function grantSelections(
@@ -87,41 +55,6 @@ export function grantSelections(
   }
 
   return selections
-}
-
-export function updateGrantPolicy(
-  db: BetterSQLite3Database,
-  args: typeof connectionGrantPolicySchema._output,
-  current?: GrantPolicy,
-): GrantPolicy {
-  const selections = resolveConnectionGrantSelections(db, args, current)
-
-  if (!selections) {
-    throw policyChanged()
-  }
-
-  return { mode: args.mode, revision: randomUUID(), selections }
-}
-
-export function connectionGrantInventory(db: BetterSQLite3Database, connectionId: string) {
-  const saved = db.select().from(connection).where(eq(connection.id, connectionId)).get()
-
-  if (!saved) {
-    throw new OperationError('CONNECTION_UNAVAILABLE', 'Connection not found in this Workspace.')
-  }
-
-  const tools = db
-    .select()
-    .from(connectionTool)
-    .where(eq(connectionTool.connectionId, connectionId))
-    .orderBy(asc(connectionTool.name))
-    .all()
-
-  return {
-    tools,
-    paused: workspaceConnectionIsPaused(db, saved),
-    recoveryRequired: !restoreConnectionReady(db, connectionId),
-  }
 }
 
 export function summarizeGrantTool(tool: ObservedTool) {

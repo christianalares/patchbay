@@ -91,38 +91,20 @@ export async function personalInstallation(
   const origin = proxy?.origin ?? installation.url
   const output = join(installation.directory, 'setup-code')
   const setup = await installation
-    .launch(
-      ['operator', 'setup', '--data-dir', installation.dataDir, '--output', output],
-      false,
-      undefined,
-      {},
-      launcher,
-    )
+    .launch(['operator', 'setup', '--output', output], false, undefined, {}, launcher)
     .result()
   expect(setup.code, setup.stderr).toBe(0)
   const signup = await installation
-    .launch(
-      ['operator', 'signup', '--data-dir', installation.dataDir, '--public-signup', 'on'],
-      false,
-      undefined,
-      {},
-      launcher,
-    )
+    .launch(['operator', 'signup', '--public-signup', 'on'], false, undefined, {}, launcher)
     .result()
   expect(signup.code, signup.stderr).toBe(0)
   const github = await githubFixture(origin)
   const upstream = await upstreamFixture()
   const notionTransport = fileURLToPath(new URL('./fixtures/notion-transport.mjs', import.meta.url))
-  const serve = (
-    launcher?: string,
-    dataDir = installation.dataDir,
-    environment: Record<string, string> = {},
-  ) => {
+  const serve = (launcher?: string, environment: Record<string, string> = {}) => {
     return installation.launch(
       [
         'serve',
-        '--data-dir',
-        dataDir,
         '--port',
         String(installation.port),
         '--origin',
@@ -195,8 +177,8 @@ export async function personalInstallation(
       expect(response.ok(), await response.text()).toBe(true)
     },
     stop: () => server.stop(),
-    start(nextLauncher?: string, dataDir?: string, environment?: Record<string, string>) {
-      server = serve(nextLauncher, dataDir, environment)
+    start(nextLauncher?: string, environment?: Record<string, string>) {
+      server = serve(nextLauncher, environment)
 
       return server
     },

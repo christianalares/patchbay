@@ -177,53 +177,6 @@ export const connectionFormSchema = connectionFormInputSchema
 
 export { isReservedUpstreamHeader } from './upstream-headers.js'
 
-export const openapiImportSchema = connectionIdSchema.extend({
-  revision: z.int().positive(),
-  document: z.string().max(4 * 1024 * 1024),
-})
-
-export const openapiImportReceiptSchema = z.object(
-  openapiImportSchema.pick({ id: true, revision: true }).shape,
-)
-
-export const openapiSecurityChoiceSchema = z.strictObject({
-  operationKey: z.string().min(1).max(4096),
-  scheme: z.string().max(128),
-})
-
-const scopeSourceSchema = z.strictObject({
-  id: z.uuid(),
-  revision: z.int().positive(),
-  label,
-  sourceIdentity: label,
-  confirmSameSource: z.literal(true),
-})
-export const connectionScopeAddSchema = scopeSourceSchema.extend({
-  credential: connectionCredentialSchema,
-})
-export const connectionScopeRemoveSchema = connectionRemoveSchema.extend({
-  scopeId: z.uuid(),
-})
-export const connectionScopeReplaceSchema = connectionScopeRemoveSchema.extend({
-  credential: connectionCredentialSchema,
-})
-export const connectionConsolidateSchema = scopeSourceSchema.extend({
-  confirmFreezeAccess: z.literal(true),
-  sourceId: z.uuid(),
-  sourceRevision: z.int().positive(),
-})
-
-export const connectionScopeFormSchema = z.strictObject({
-  label,
-  sourceIdentity: label,
-  confirmSameSource: z
-    .boolean()
-    .refine(
-      (value) => value,
-      'Confirm that every credential belongs to this same source account or resource.',
-    ),
-  secret: secret,
-})
 export const connectionScopeTokenFormSchema = teamCredentialResourceFormSchema
   .strict()
   .extend({ secret })
@@ -233,11 +186,3 @@ export function teamCredentialControlInput(resource?: string) {
 
   return value ? { teamControl: { resource: value, independent: true as const } } : {}
 }
-export const connectionConsolidateFormSchema = connectionScopeFormSchema
-  .omit({ secret: true })
-  .extend({
-    sourceId: z.uuid(),
-    confirmFreezeAccess: z
-      .boolean()
-      .refine((value) => value, 'Confirm that future tools will require selection.'),
-  })

@@ -1,35 +1,12 @@
 import { connectionRemoveSchema } from '@patchbay/contracts'
-import {
-  type Installation,
-  type PostgresInstallation,
-  storageCapabilityUnavailable,
-} from '@patchbay/services'
+import type { PostgresAuthentication, PostgresInstallation } from '@patchbay/services'
 import { OperationError, tryCatch } from '@patchbay/utils'
 import { Hono } from 'hono'
 import { assertCollaborativeMutation } from './collaborative-request.js'
 
-type WorkspaceConnections = Installation['connections'] | PostgresInstallation['connections']
-type Operation = 'list' | 'inspect' | 'create' | 'edit' | 'remove' | 'probe'
-
-export function createWorkspaceConnectionAdapter<Authority>(
-  installation: {
-    connections: {
-      [K in Operation]: (
-        authority: Authority,
-        ...args: Parameters<WorkspaceConnections[K]> extends [unknown, ...infer Rest] ? Rest : never
-      ) => ReturnType<WorkspaceConnections[K]>
-    } & Partial<{
-      addScope(
-        authority: Authority,
-        input: unknown,
-      ): ReturnType<Installation['connections']['addScope']>
-      replaceScope(
-        authority: Authority,
-        input: unknown,
-      ): ReturnType<Installation['connections']['replaceScope']>
-    }>
-  },
-  identity: { connectionAuthority(id: string, headers: Headers): Promise<Authority> },
+export function createWorkspaceConnectionAdapter(
+  installation: Pick<PostgresInstallation, 'connections'>,
+  identity: Pick<PostgresAuthentication, 'connectionAuthority'>,
   origin: string,
 ) {
   const app = new Hono()
@@ -113,41 +90,6 @@ export function createWorkspaceConnectionAdapter<Authority>(
     const removed = await connections.remove(authority, parsed.data.id, parsed.data.revision)
 
     return c.json(removed)
-  })
-
-  app.post(`${detail}/scopes`, async (c) => {
-    const input = await mutationInput(c.req.raw)
-    const authority = await identity.connectionAuthority(
-      c.req.param('workspaceId'),
-      c.req.raw.headers,
-    )
-    if (!connections.addScope) {
-      throw storageCapabilityUnavailable()
-    }
-    const saved = await connections.addScope(authority, {
-      ...input,
-      id: c.req.param('id'),
-    })
-
-    return c.json(saved)
-  })
-
-  app.patch(`${detail}/scopes/:scopeId`, async (c) => {
-    const input = await mutationInput(c.req.raw)
-    const authority = await identity.connectionAuthority(
-      c.req.param('workspaceId'),
-      c.req.raw.headers,
-    )
-    if (!connections.replaceScope) {
-      throw storageCapabilityUnavailable()
-    }
-    const saved = await connections.replaceScope(authority, {
-      ...input,
-      id: c.req.param('id'),
-      scopeId: c.req.param('scopeId'),
-    })
-
-    return c.json(saved)
   })
 
   app.post(`${detail}/probe`, async (c) => {

@@ -1,8 +1,6 @@
 import { isIP } from 'node:net'
-import { homedir } from 'node:os'
-import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
-import { accessGroupIdSchema, upstreamOAuthProtocolValueSchema } from '@patchbay/contracts'
+import { upstreamOAuthProtocolValueSchema } from '@patchbay/contracts'
 import { OperationError, tryCatch } from '@patchbay/utils'
 import { readStorageConfiguration } from './storage-configuration.js'
 
@@ -27,8 +25,6 @@ export function allowsCollaborativeOrigin(origin: URL) {
     (origin.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(origin.hostname))
   )
 }
-
-type PublicIngress = { origin: string; port: number; accessGroupId: string }
 
 function sharesHost(first: URL, second: URL) {
   return (
@@ -70,19 +66,11 @@ function validHost(host: string) {
   )
 }
 
-export async function readServerConfiguration(
-  args: string[],
-  env: NodeJS.ProcessEnv,
-  { humanMcp: allowHumanMcp = false } = {},
-) {
+export async function readServerConfiguration(args: string[], env: NodeJS.ProcessEnv) {
   const [error, parsed] = await tryCatch(() => {
     return parseArgs({
       args,
       options: {
-        'data-dir': { type: 'string' },
-        'slackcli-file': { type: 'string' },
-        'dev-upstream-oauth': { type: 'boolean' },
-        'dev-catalog': { type: 'boolean' },
         'dev-consumer-oauth': { type: 'boolean' },
         port: { type: 'string' },
         host: { type: 'string' },
@@ -90,7 +78,6 @@ export async function readServerConfiguration(
         'mcp-origin': { type: 'string' },
         'mcp-port': { type: 'string' },
         'public-origin': { type: 'string' },
-        'public-access-group': { type: 'string' },
         'public-bot': { type: 'string' },
         'public-port': { type: 'string' },
         'activity-trusted-proxies': { type: 'string' },
@@ -105,7 +92,11 @@ export async function readServerConfiguration(
     )
   }
 
-  if (parsed.values['public-bot'] !== undefined) {
+  if (
+    ['public-bot', 'public-origin', 'public-port'].some((flag) => {
+      return Object.hasOwn(parsed.values, flag)
+    })
+  ) {
     throw new OperationError(
       'CONFIG_INVALID',
       'The Bot-only listener has been retired. Remove --public-bot, --public-origin and --public-port from its serve or service configuration, remove its proxy mapping, and use the collaborative OAuth endpoint for Clients.',
@@ -155,22 +146,6 @@ export async function readServerConfiguration(
     )
   }
 
-  const dataDir = parsed.values['data-dir'] ?? env.PATCHBAY_DATA_DIR ?? join(homedir(), '.patchbay')
-
-  if (!dataDir.trim() || dataDir.includes('\0')) {
-    throw new OperationError(
-      'CONFIG_INVALID',
-      'Set --data-dir or PATCHBAY_DATA_DIR to a non-empty directory path.',
-    )
-  }
-
-  const slackCliWorkspaceFile =
-    parsed.values['slackcli-file'] ?? join(homedir(), '.config', 'slackcli', 'workspaces.json')
-
-  if (!slackCliWorkspaceFile.trim() || slackCliWorkspaceFile.includes('\0')) {
-    throw new OperationError('CONFIG_INVALID', 'Set --slackcli-file to a non-empty file path.')
-  }
-
   const [originError, parsedOrigin] = await tryCatch(
     () => new URL(explicitOrigin ?? `http://localhost:${port}`),
   )
@@ -182,13 +157,9 @@ export async function readServerConfiguration(
     )
   }
 
-  const devUpstreamOAuth = parsed.values['dev-upstream-oauth'] ?? false
   const devConsumerOAuth = parsed.values['dev-consumer-oauth'] ?? false
 
-  if (
-    (devConsumerOAuth || devUpstreamOAuth) &&
-    (!loopbackHost(host) || !loopbackHost(parsedOrigin.hostname))
-  ) {
+  if (devConsumerOAuth && (!loopbackHost(host) || !loopbackHost(parsedOrigin.hostname))) {
     throw new OperationError(
       'CONFIG_INVALID',
       'OAuth development flags require both a literal loopback listening address and advertised host.',
@@ -196,12 +167,8 @@ export async function readServerConfiguration(
   }
 
   let humanMcp: { origin: string; port: number } | undefined
-  const rawMcpPort = allowHumanMcp
-    ? (parsed.values['mcp-port'] ?? env.PATCHBAY_MCP_PORT)
-    : undefined
-  const rawMcpOrigin = allowHumanMcp
-    ? (parsed.values['mcp-origin'] ?? env.PATCHBAY_MCP_ORIGIN)
-    : undefined
+  const rawMcpPort = parsed.values['mcp-port'] ?? env.PATCHBAY_MCP_PORT
+  const rawMcpOrigin = parsed.values['mcp-origin'] ?? env.PATCHBAY_MCP_ORIGIN
   if (rawMcpPort !== undefined || rawMcpOrigin !== undefined) {
     const mcpPort = portNumber(rawMcpPort)
     const mcpOrigin = rawMcpOrigin && URL.parse(rawMcpOrigin)
@@ -235,75 +202,15 @@ export async function readServerConfiguration(
     humanMcp = { origin: mcpOrigin.origin, port: mcpPort }
   }
 
-  const devCatalog = parsed.values['dev-catalog'] ?? false
-
-  if (
-    devCatalog &&
-    (!['127.0.0.1', '::1'].includes(host) ||
-      !['127.0.0.1', '[::1]'].includes(parsedOrigin.hostname))
-  ) {
-    throw new OperationError(
-      'CONFIG_INVALID',
-      'Catalog development mode requires a literal loopback listener and origin.',
-    )
-  }
-
-  let publicIngress: PublicIngress | undefined
-  const groupId = parsed.values['public-access-group']
-  const publicOptions = [parsed.values['public-origin'], parsed.values['public-port'], groupId]
-  if (publicOptions.some((value) => value !== undefined)) {
-    const rawOrigin = parsed.values['public-origin'] ?? ''
-    const group = accessGroupIdSchema.safeParse({ id: groupId })
-    const publicPort = portNumber(parsed.values['public-port'])
-
-    if (
-      !group.success ||
-      !URL.canParse(rawOrigin) ||
-      publicPort === undefined ||
-      publicPort === port ||
-      publicPort === humanMcp?.port
-    ) {
-      throw new OperationError(
-        'CONFIG_INVALID',
-        'Public ingress requires --public-origin, a distinct valid --public-port, and a valid --public-access-group.',
-      )
-    }
-
-    const publicOrigin = new URL(rawOrigin)
-
-    if (
-      !isHttpOrigin(publicOrigin) ||
-      publicOrigin.protocol !== 'https:' ||
-      publicOrigin.origin === parsedOrigin.origin ||
-      (humanMcp && sharesHost(publicOrigin, new URL(humanMcp.origin)))
-    ) {
-      throw new OperationError(
-        'CONFIG_INVALID',
-        'The public origin must be a distinct HTTPS origin without credentials, path, query or fragment.',
-      )
-    }
-
-    publicIngress = {
-      origin: publicOrigin.origin,
-      port: publicPort,
-      accessGroupId: group.data.id,
-    }
-  }
-
   return {
     storage: readStorageConfiguration(env),
     activityTrustedProxies,
     humanMcp,
-    publicIngress,
-    slackCliWorkspaceFile: resolve(slackCliWorkspaceFile),
-    devCatalog,
     devConsumerOAuth,
-    devUpstreamOAuth,
     port,
     host,
     readinessHost,
     origin: parsedOrigin.origin,
     originExplicit: explicitOrigin !== undefined,
-    dataDir: resolve(dataDir),
   }
 }

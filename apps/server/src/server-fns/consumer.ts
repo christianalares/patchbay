@@ -1,53 +1,24 @@
 import {
   clientGrantEditorSchema,
   clientWorkspaceAccessSchema,
-  oauthClientIdSchema,
   personalClientRenameSchema,
   personalClientRevokeSchema,
   personalClientTargetSchema,
   workspaceIdSchema,
 } from '@patchbay/contracts'
 import { catalogClientLogo, clientLogoNames } from '@patchbay/services'
-import { OperationError } from '@patchbay/utils'
 import type { Register } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 import { getRequest } from '@tanstack/react-start/server'
 import { assertCollaborativeMutation } from '../../runtime/collaborative-request'
 import type {} from '../request-context'
+import { workspaceServices } from './connection-authority'
 import { result } from './result'
 
-export const registrations = createServerFn({ method: 'GET' }).handler(({ context }) => {
-  return result(async () => {
-    const authority = await context.requireSqlite().ownerAuth.authorize(getRequest().headers)
-
-    return context.requireSqlite().installation.consumer.registrations(authority)
-  })
-})
-export const removeRegistration = createServerFn({ method: 'POST' })
-  .validator(oauthClientIdSchema)
-  .handler(({ context, data }) => {
-    return result(async () => {
-      context.requireSqlite().ownerAuth.assertBrowserMutation(getRequest().headers)
-      const authority = await context.requireSqlite().ownerAuth.authorize(getRequest().headers)
-
-      return context.requireSqlite().installation.consumer.removeRegistration(authority, data)
-    })
-  })
-
 function userClients(context: Register['server']['requestContext']) {
-  if (context.workspaceServices) {
-    const { userClients: clients, identity } = context.workspaceServices
+  const { userClients: clients, identity } = workspaceServices(context)
 
-    return { clients, identity }
-  }
-
-  const { collaborativeAuth, installation } = context.requireSqlite()
-
-  if (!collaborativeAuth || !installation.userClients) {
-    throw new OperationError('UNAUTHORIZED', 'Sign in to a collaborative installation.')
-  }
-
-  return { clients: installation.userClients, identity: collaborativeAuth }
+  return { clients, identity }
 }
 
 export const personalAuthorizations = createServerFn({ method: 'GET' })

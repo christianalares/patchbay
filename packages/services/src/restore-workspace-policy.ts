@@ -1,19 +1,6 @@
 import type { RestoredWorkspacePolicy, RestoreReport } from '@patchbay/contracts'
 import { OperationError } from '@patchbay/utils'
-import { asc, eq } from 'drizzle-orm'
-import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
 import { canonical, digest } from './catalog-validation.js'
-import { bot, botConnectionGrant } from './legacy-sqlite-bots.js'
-import { restoreReport } from './restore-repairs.js'
-import {
-  collaborativeMember,
-  collaborativeOrganization,
-  collaborativeUser,
-  connection,
-  connectionTool,
-  memberConnectionGrant,
-  workspace,
-} from './schema.js'
 import { effectiveClassification } from './tool-policy.js'
 
 type WorkspacePolicyRows = {
@@ -74,101 +61,6 @@ export function workspacePoliciesFromRows(rows: WorkspacePolicyRows) {
   }
 
   return [...policies.values()]
-}
-
-export function archivedWorkspacePolicies(db: BetterSQLite3Database, hasLegacyBots = false) {
-  const workspaces = db
-    .select({ id: workspace.id, name: collaborativeOrganization.name })
-    .from(workspace)
-    .innerJoin(
-      collaborativeOrganization,
-      eq(workspace.organizationId, collaborativeOrganization.id),
-    )
-    .orderBy(asc(workspace.id))
-    .all()
-  const members = db
-    .select({
-      workspaceId: workspace.id,
-      id: collaborativeMember.id,
-      userId: collaborativeMember.userId,
-      email: collaborativeUser.email,
-      role: collaborativeMember.role,
-    })
-    .from(collaborativeMember)
-    .innerJoin(workspace, eq(workspace.organizationId, collaborativeMember.organizationId))
-    .innerJoin(collaborativeUser, eq(collaborativeUser.id, collaborativeMember.userId))
-    .orderBy(asc(collaborativeMember.id))
-    .all()
-  const bots = hasLegacyBots ? db.select().from(bot).orderBy(asc(bot.id)).all() : []
-  const connections = db
-    .select({ id: connection.id, name: connection.name, workspaceId: connection.workspaceId })
-    .from(connection)
-    .orderBy(asc(connection.id))
-    .all()
-  const tools = db
-    .select({
-      connectionId: connectionTool.connectionId,
-      id: connectionTool.id,
-      name: connectionTool.name,
-      available: connectionTool.available,
-      fingerprint: connectionTool.fingerprint,
-      observationRevision: connectionTool.observationRevision,
-      ownerClassification: connectionTool.ownerClassification,
-      classificationFingerprint: connectionTool.classificationFingerprint,
-      classificationObservationRevision: connectionTool.classificationObservationRevision,
-    })
-    .from(connectionTool)
-    .orderBy(asc(connectionTool.id))
-    .all()
-  const memberGrants = db
-    .select({
-      workspaceId: connection.workspaceId,
-      connectionId: memberConnectionGrant.connectionId,
-      subjectId: memberConnectionGrant.memberId,
-      mode: memberConnectionGrant.mode,
-      selections: memberConnectionGrant.selections,
-    })
-    .from(memberConnectionGrant)
-    .innerJoin(connection, eq(connection.id, memberConnectionGrant.connectionId))
-    .orderBy(asc(memberConnectionGrant.connectionId), asc(memberConnectionGrant.memberId))
-    .all()
-  const botGrants = hasLegacyBots
-    ? db
-        .select({
-          workspaceId: connection.workspaceId,
-          connectionId: botConnectionGrant.connectionId,
-          subjectId: botConnectionGrant.botId,
-          mode: botConnectionGrant.mode,
-          selections: botConnectionGrant.selections,
-        })
-        .from(botConnectionGrant)
-        .innerJoin(connection, eq(connection.id, botConnectionGrant.connectionId))
-        .orderBy(asc(botConnectionGrant.connectionId), asc(botConnectionGrant.botId))
-        .all()
-    : []
-  const grants = [
-    ...memberGrants.map((row) => ({ ...row, subjectKind: 'member' as const })),
-    ...botGrants.map((row) => ({ ...row, subjectKind: 'bot' as const })),
-  ]
-
-  return workspacePoliciesFromRows({ workspaces, members, bots, connections, tools, grants })
-}
-
-export function inspectRestoredWorkspacePolicy(
-  db: BetterSQLite3Database,
-  hasLegacyBots: boolean,
-  id: string,
-  acknowledgment?: string,
-) {
-  const inspected = stoppedWorkspacePolicy(restoreReport(db), id, acknowledgment)
-  if (acknowledgment !== undefined) {
-    assertMatchingWorkspacePolicy(
-      inspected.policy,
-      archivedWorkspacePolicies(db, hasLegacyBots).find((saved) => saved.id === id),
-    )
-  }
-
-  return inspected
 }
 
 export function stoppedWorkspacePolicy(

@@ -120,7 +120,6 @@ async function composeLauncher(settings: LauncherSettings) {
         patchbay: {
           volumes: [`restoration:${dataDir}`],
           environment: {
-            PATCHBAY_DATA_DIR: restoredDataDir,
             DATABASE_URL: `postgresql://patchbay:${databasePassword}@postgres:5432/patchbay_restored`,
           },
         },
@@ -564,7 +563,7 @@ async function dockerRelease(selection: ReleaseSelection, defer: Cleanup) {
         }
       })
 
-      await launcher.stoppedCli(['operator', 'setup', '--data-dir', path, '--output', output], {
+      await launcher.stoppedCli(['operator', 'setup', '--output', output], {
         container,
       })
       await docker(['cp', `${container}:${output}`, privateFile])

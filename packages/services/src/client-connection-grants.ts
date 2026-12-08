@@ -134,7 +134,7 @@ export function parseClientGrantChange(input: unknown) {
 }
 
 function grantRevision(selections: Selections) {
-  // PostgreSQL JSONB and SQLite JSON can return the same selections in different orders.
+  // JSONB can return the same selections in a different key order.
   const saved = Object.entries(selections)
     .map(([id, { selectedFingerprint, selectedRevision }]) => {
       return JSON.stringify([id, selectedFingerprint, selectedRevision])

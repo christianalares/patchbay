@@ -26,7 +26,7 @@ export function ConnectionEditor({
     Pick<QueryOutput['catalog']['library'][number], 'name'>
   simple?: boolean
   tokenOnly?: boolean
-  connection: QueryOutput['connections']['list'][number] | undefined
+  connection: QueryOutput['connections']['inspect'] | undefined
 }) {
   const navigate = useNavigate()
   const scope = useConnectionWorkspace()

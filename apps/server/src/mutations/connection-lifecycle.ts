@@ -11,9 +11,6 @@ export const connectionMutationDefaults = {
     context: MutationFunctionContext,
   ) => {
     await context.client.invalidateQueries(queryOptions.connections.list())
-    await context.client.invalidateQueries(queryOptions.backup.status())
-    await context.client.invalidateQueries(queryOptions.upstreamOAuth.guidance())
-    await context.client.invalidateQueries(queryOptions.toolPolicies.inventory())
   },
 }
 

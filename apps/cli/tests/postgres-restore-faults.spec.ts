@@ -1,7 +1,7 @@
 import { access, mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { expect, installationCliPath, test } from './installation.js'
+import { expect, installationCliPath, postgresTestStorage, test } from './installation.js'
 import { createPostgresDatabase, postgresBin } from './postgres-installation.js'
 import { transformArtifact } from './restore-artifact.js'
 import { restoreBackupSecret } from './restore-fixture.js'
@@ -20,8 +20,6 @@ test('PostgreSQL restore refuses foreign data and preserves a matching stage aft
     return [
       'operator',
       'setup',
-      '--data-dir',
-      where,
       '--output',
       join(installation.directory, `proof-${where.split('/').at(-1)}`),
     ]
@@ -29,7 +27,7 @@ test('PostgreSQL restore refuses foreign data and preserves a matching stage aft
   const cli = (args: string[], dsn: string, secret?: string, nodeOptions?: string) => {
     return installation
       .launch(args, false, secret, {
-        PATCHBAY_DATABASE_URL: dsn,
+        ...postgresTestStorage(dsn),
         ...(nodeOptions ? { NODE_OPTIONS: nodeOptions } : {}),
       })
       .result()
@@ -66,8 +64,6 @@ test('PostgreSQL restore refuses foreign data and preserves a matching stage aft
   const exportArgs = [
     'backup',
     'export',
-    '--data-dir',
-    installation.dataDir,
     '--output',
     archive,
     '--origin',
@@ -100,6 +96,13 @@ test('PostgreSQL restore refuses foreign data and preserves a matching stage aft
     `)
     const exported = await cli(exportArgs, source.url, restoreBackupSecret)
     expect(exported.code, exported.stderr).toBe(0)
+
+    const retiredVersion = join(installation.directory, 'retired-version.pby')
+    const retiredHeader = await readFile(archive)
+    retiredHeader.writeUInt16BE(1, 8)
+    await writeFile(retiredVersion, retiredHeader, { mode: 0o600 })
+    expect((await restore(retiredVersion)).stderr).toContain('BACKUP_UNSUPPORTED')
+    await expect(access(destination)).rejects.toMatchObject({ code: 'ENOENT' })
 
     const corrupt = join(installation.directory, 'corrupt.pby')
     const bytes = await readFile(archive)
@@ -191,12 +194,7 @@ Client.prototype.query = function (statement, ...args) {
     const retained = join(installation.directory, names[0] ?? '')
     expect(JSON.parse(uncertain.stderr).error.message).toContain(retained)
     expect((await readdir(retained)).sort()).toEqual(
-      [
-        'installation-lock.sqlite',
-        'installation-state.json',
-        'installation.key',
-        'restore-report.json',
-      ].sort(),
+      ['installation-state.json', 'installation.key', 'restore-report.json'].sort(),
     )
     await expect(access(destination)).rejects.toMatchObject({ code: 'ENOENT' })
     expect((await restore()).stderr).toContain('RESTORE_DATABASE_NOT_EMPTY')

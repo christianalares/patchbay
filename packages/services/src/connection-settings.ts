@@ -1,10 +1,9 @@
 import { randomUUID } from 'node:crypto'
+import type { RestoreReport } from '@patchbay/contracts'
 import { connectionSettingsSchema, isReservedUpstreamHeader } from '@patchbay/contracts'
 import { OperationError } from '@patchbay/utils'
-import type { connectionCatalogStatus } from './catalog-connection.js'
 import type { connectionSecretStore } from './connection-secret.js'
-import type { restoreConnectionRepair } from './restore-repairs.js'
-import type { connection } from './schema.js'
+import type { connection } from './postgres-schema.js'
 import { validateSlackWorkspace } from './slack-session.js'
 import { validateTarget } from './upstream-target.js'
 import { assertWorkspaceConnectionNetwork } from './workspace-connection-network.js'
@@ -178,10 +177,10 @@ export function configureConnection(
 export function connectionSummary(
   saved: typeof connection.$inferSelect,
   state: {
-    catalog: ReturnType<typeof connectionCatalogStatus>
+    catalog: null
     bundledProviderId?: string | undefined
     paused: boolean
-    restoreState: NonNullable<ReturnType<typeof restoreConnectionRepair>>['state'] | null
+    restoreState: RestoreReport['connections'][number]['state'] | null
   },
 ) {
   const { credential, ...settings } = connectionSettings(saved)
@@ -189,10 +188,7 @@ export function connectionSummary(
   return {
     ...settings,
     catalog: state.catalog,
-    bundledProviderId:
-      state.catalog?.applied.origin === 'bundled'
-        ? state.catalog.applied.providerId
-        : (state.bundledProviderId ?? null),
+    bundledProviderId: state.bundledProviderId ?? null,
     sourceIdentity: saved.sourceIdentity,
     paused: state.paused,
     credentialScopes: saved.credentialScopes.map(

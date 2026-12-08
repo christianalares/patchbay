@@ -1,10 +1,7 @@
 import { OperationError } from '@patchbay/utils'
-import { and, eq, gt, isNull, lt, or } from 'drizzle-orm'
-import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
 import { z } from 'zod'
-import type { BackupFence } from './backup-fence.js'
 import type { consumerSecrets } from './consumer-secrets.js'
-import { consumerRecord } from './schema.js'
+import type { consumerRecord } from './postgres-schema.js'
 
 const object = z.record(z.string(), z.unknown())
 export function consumerRecordCodec(
@@ -58,116 +55,6 @@ export function consumerRecordCodec(
     model: (model: string) => `${namespace()}:${model}`,
     uid: (model: string, uid: string) => secrets.index(`uid:${namespace()}:${model}`, uid),
     grant: (grantId: string) => secrets.index(`grant:${namespace()}`, grantId),
-  }
-}
-
-export function consumerRecords(
-  db: BetterSQLite3Database,
-  secrets: ReturnType<typeof consumerSecrets>,
-  namespace: () => string,
-  work: Pick<BackupFence, 'assertWritable'>,
-) {
-  const { lookup, read, encode } = consumerRecordCodec(secrets, namespace)
-
-  return {
-    get(model: string, id: string) {
-      return read(
-        db
-          .select()
-          .from(consumerRecord)
-          .where(eq(consumerRecord.id, lookup(model, id)))
-          .get(),
-      )
-    },
-    byUid(model: string, uid: string) {
-      return read(
-        db
-          .select()
-          .from(consumerRecord)
-          .where(
-            and(
-              eq(consumerRecord.model, `${namespace()}:${model}`),
-              eq(consumerRecord.uid, secrets.index(`uid:${namespace()}:${model}`, uid)),
-            ),
-          )
-          .get(),
-      )
-    },
-    set(model: string, id: string, payload: Record<string, unknown>, seconds?: number) {
-      work.assertWritable()
-      db.delete(consumerRecord).where(lt(consumerRecord.expiresAt, Date.now())).run()
-      const key = lookup(model, id)
-      const saved = db.select().from(consumerRecord).where(eq(consumerRecord.id, key)).get()
-      const data = encode(model, key, payload, seconds, saved?.consumedAt ?? null)
-      db.insert(consumerRecord)
-        .values(data)
-        .onConflictDoUpdate({ target: consumerRecord.id, set: data })
-        .run()
-    },
-    consume(model: string, id: string) {
-      work.assertWritable()
-      const result = db
-        .update(consumerRecord)
-        .set({ consumedAt: Math.floor(Date.now() / 1000) })
-        .where(
-          and(
-            eq(consumerRecord.id, lookup(model, id)),
-            isNull(consumerRecord.consumedAt),
-            gt(consumerRecord.expiresAt, Date.now()),
-          ),
-        )
-        .run()
-
-      if (result.changes !== 1) {
-        throw new OperationError(
-          'CONSUMER_ALREADY_CONSUMED',
-          'This credential is no longer usable. Enroll the client again.',
-        )
-      }
-    },
-    remove(model: string, id: string) {
-      work.assertWritable()
-      db.delete(consumerRecord)
-        .where(eq(consumerRecord.id, lookup(model, id)))
-        .run()
-    },
-    revoke(grantId: string) {
-      work.assertWritable()
-      db.delete(consumerRecord)
-        .where(
-          and(
-            eq(consumerRecord.grantId, secrets.index(`grant:${namespace()}`, grantId)),
-            or(isNull(consumerRecord.consumedAt), lt(consumerRecord.expiresAt, Date.now())),
-          ),
-        )
-        .run()
-    },
-    list(model: string) {
-      return db
-        .select()
-        .from(consumerRecord)
-        .where(eq(consumerRecord.model, `${namespace()}:${model}`))
-        .all()
-        .map(read)
-        .filter((value) => value !== undefined)
-    },
-  }
-}
-
-export function pruneClientRegistrations(
-  store: ReturnType<typeof consumerRecords>,
-  references: ReadonlyArray<{
-    id: string
-    clientId: string
-    expiresAt: number
-    revokedAt: number | null
-  }>,
-  activeBinding: (id: string) => boolean,
-) {
-  for (const id of expiredClientRegistrations(store.list('Client'), references, (reference) =>
-    activeBinding(reference.id),
-  )) {
-    store.remove('Client', id)
   }
 }
 

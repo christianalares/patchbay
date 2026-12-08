@@ -19,7 +19,31 @@ import {
 } from 'drizzle-orm/pg-core'
 
 import type { ClientConnectionGrants } from './client-connection-grants.js'
-import type { SavedCredentialScope, WorkspaceCredentialProvenance } from './schema.js'
+export type WorkspaceCredentialProvenance = {
+  connectionId: string
+  scopeId: string | null
+  generation: number
+  memberId: string
+  userId: string
+  provider: { issuer?: string; resource?: string; subject?: string }
+} & (
+  | { authority: 'member' }
+  | {
+      authority: 'team'
+      attestation: { endpoint: string; resource: string; independent: true }
+    }
+)
+export type SavedCredentialScope = {
+  id: string
+  label: string
+  credentialType: 'bearer' | 'header'
+  headerName: string | null
+  encryptedCredential: string
+  credentialGeneration: number
+  credentialRevision: number
+  credentialStatus: 'ready' | 'reauth-required'
+  provenance?: WorkspaceCredentialProvenance
+}
 
 export const installation = pgTable(
   'installation',

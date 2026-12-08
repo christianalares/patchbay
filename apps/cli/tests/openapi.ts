@@ -2,8 +2,6 @@ import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { gzipSync } from 'node:zlib'
 import type { Page } from '@playwright/test'
-import { controlledClient } from './consumer-client.js'
-import { consumerInstallation } from './consumer-installation.js'
 import { expect } from './installation.js'
 import { visitWorkspaceAppSetup } from './workspace-navigation.js'
 
@@ -130,119 +128,6 @@ export function description(endpoint: string) {
           },
         },
       },
-    },
-  }
-}
-
-export async function openapiHarness(
-  installation: Parameters<typeof consumerInstallation>[0],
-  page: Parameters<Awaited<ReturnType<typeof controlledClient>>['enroll']>[0],
-) {
-  const upstream = await openapiFixture()
-  const app = await consumerInstallation(installation)
-  const client = await controlledClient(installation.url)
-  async function request(path: string, method = 'GET', input?: unknown) {
-    const response = await fetch(`${installation.url}/api/management/v1/${path}`, {
-      method,
-      headers: app.headers,
-      ...(input === undefined ? {} : { body: JSON.stringify(input) }),
-    })
-    const body = await response.json()
-
-    return { status: response.status, body }
-  }
-  async function rpc(name: string, args: unknown = {}) {
-    const response = await fetch(group.resource, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json, text/event-stream',
-        Authorization: `Bearer ${tokens.access_token}`,
-        'MCP-Protocol-Version': '2025-06-18',
-      },
-      body: JSON.stringify({
-        jsonrpc: '2.0',
-        id: 10,
-        method: 'tools/call',
-        params: { name, arguments: args },
-      }),
-    })
-    expect(response.status).toBe(200)
-    const text = await response.text()
-    const payload = response.headers.get('content-type')?.includes('text/event-stream')
-      ? text
-          .split('\n')
-          .filter((line) => line.startsWith('data:'))
-          .map((line) => line.slice(5))
-          .join('\n')
-      : text
-
-    return JSON.parse(payload)
-  }
-  const created = await request('connections', 'POST', {
-    name: 'OpenAPI Work',
-    providerName: 'Controlled API',
-    adapter: 'openapi',
-    endpoint: upstream.endpoint,
-    network: 'internal',
-    allowPlaintextCredentials: false,
-    protocolVersion: '2026-07-28',
-    credential: { type: 'none' },
-  })
-  expect(created.status, JSON.stringify(created.body)).toBe(200)
-  let work = created.body
-  async function upload(document: string) {
-    const response = await fetch(
-      `${installation.url}/api/management/v1/connections/${work.id}/openapi?revision=${work.revision}`,
-      { method: 'PUT', headers: app.headers, body: document },
-    )
-    const body = await response.json()
-    if (response.status === 200) {
-      work = body
-    }
-
-    return { status: response.status, body }
-  }
-  const imported = await upload(JSON.stringify(description(upstream.endpoint)))
-  expect(imported.status, JSON.stringify(imported.body)).toBe(200)
-  const group = await app.group('OpenAPI users')
-  const granted = await request(`access-groups/${group.id}/grants/${work.id}`, 'PUT', {
-    revision: group.revision,
-    mode: 'all',
-  })
-  expect(granted.status).toBe(200)
-  const tokens = await client.enroll(page, group.resource, group.password)
-
-  return {
-    ...app,
-    upstream,
-    client,
-    group,
-    tokens,
-    request,
-    rpc,
-    upload,
-    work: () => work,
-    async item() {
-      const result = await rpc('patchbay.search', { connectionId: work.id })
-      expect(result.result, JSON.stringify(result)).toBeDefined()
-
-      return result.result.structuredContent.items[0]
-    },
-    call(
-      item: { toolId: string; definitionFingerprint: string },
-      args: unknown = { path: { id: 'answer' } },
-    ) {
-      return rpc('patchbay.call', {
-        connectionId: work.id,
-        toolId: item.toolId,
-        definitionFingerprint: item.definitionFingerprint,
-        arguments: args,
-      })
-    },
-    async close() {
-      await client.close()
-      await upstream.close()
     },
   }
 }

@@ -1,6 +1,6 @@
 # Patchbay agent instructions
 
-Patchbay is a self-hosted server that exposes selected external-service connections to MCP consumers. Use the terms in [CONTEXT.md](CONTEXT.md); an Access Group is an access policy over shared connections, not a tenant or a human account.
+Patchbay serves named Connections to MCP Clients in Personal and Shared Workspaces. Use the terms in [CONTEXT.md](CONTEXT.md).
 
 ## Read the relevant rules
 
@@ -18,13 +18,11 @@ Keep a single authoritative rule in the appropriate guide and link to it from ot
 - Preserve the accepted decisions in [docs/adr](docs/adr) and the outcomes in the [design interview](docs/design/interview.md). Historical questions in the interview are proposals; their recorded outcomes establish what was accepted.
 - Keep one deployable server with a browser dashboard, MCP endpoint, and CLI management. Networking and public exposure belong to the operator; local, Docker, and cloud installations use the same application.
 - Use pnpm workspaces with Turborepo for the server, CLI, and shared libraries. Workspace packages share one domain glossary; package boundaries do not imply additional deployed services. See [ADR 0011](docs/adr/0011-pnpm-workspaces-and-turborepo.md).
-- Keep shared validation and permission enforcement behind every entry point. Access Group changes apply live, and each Client Authorization belongs to one group.
-- Keep administrator access separate from consumer enrollment. Consumer accounts and personal dashboards are future work.
-- Storage changes follow the [installation contract](docs/design/installation-contract.md#durable-storage-and-migrations) for backend selection, key custody, and concurrent access.
+- Keep shared validation and permission enforcement behind every entry point. Apply Workspace membership and each Client Authorization’s Connection Grants live.
+- Keep Installation Operator authority, Workspace roles, and OAuth Client Authorizations distinct.
+- Storage changes follow the [installation contract](docs/design/installation-contract.md#durable-storage-and-migrations) for PostgreSQL key custody, concurrent access, and migrations.
 
 ## Working in this repository
-
-The initial workspace implements foreground serving and installation status. The accepted conventions do not themselves authorize implementation of the full product. Auth-library selection, later page flows, and visual tuning remain bounded implementation work; the [installation contract](docs/design/installation-contract.md) records the settled runtime and durability decisions.
 
 For implementation sessions, read the [delivery workflow](docs/agents/workflow.md) and [implementation handoff](docs/design/v1-implementation-handoff.md). Work from the approved published issue graph and its live blockers.
 

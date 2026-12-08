@@ -258,7 +258,7 @@ The planning specification was published on 2026-10-23 as [GitHub issue #1](http
 
 On 2026-10-23, the user revisited Q25 after asking why the service was macOS-specific and how Linux and Executor handle unattended operation. The user confirmed: "lets keep only the macos service for now" and proposed selecting an implementation by operating system while accounting for future Linux support.
 
-Accepted: keep macOS as the only native service-management backend in v1, with a small platform-selected boundary that can accommodate Linux later. The implementation rule is recorded in [the architecture guide](../agents/architecture.md#native-service-management); the [v1 specification](v1-spec.md#implementation-decisions) and [T24](v1-ticket-breakdown.md#implementation-slices) carry the scope and verification expectations. This clarification concerns planning in the documentation-only repository; it does not select a runtime, settle macOS login/reboot behavior, or establish an application scaffold.
+Accepted: keep macOS as the only native service-management backend in v1, with a small platform-selected boundary that can accommodate Linux later. The implementation rule is recorded in [the architecture guide](../operations/native-service.md); the [v1 specification](v1-spec.md#implementation-decisions) and [T24](v1-ticket-breakdown.md#implementation-slices) carry the scope and verification expectations. This clarification concerns planning in the documentation-only repository; it does not select a runtime, settle macOS login/reboot behavior, or establish an application scaffold.
 
 ## Workspace decision
 

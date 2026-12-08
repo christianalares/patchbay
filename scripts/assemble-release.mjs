@@ -29,7 +29,7 @@ try {
   await chmod(launcher, 0o755)
   await writeFile(
     resolve(staging, 'README.txt'),
-    `Patchbay ${version}\nRequires Node.js 24.15–24.x on ${platform()} ${arch()}.\nRun bin/patchbay --help. Keep the complete release directory together.\nNative dependencies belong to this platform/Node ABI.\nInstallation data is stored separately; do not put it in this release directory.\n`,
+    `Patchbay ${version}\nRequires Node.js 24.15–24.x on ${platform()} ${arch()}.\nRun bin/patchbay --help. Keep the complete release directory together.\nInstallation data is stored separately; do not put it in this release directory.\n`,
   )
   await rm(destination, { recursive: true, force: true })
   await rename(staging, destination)

@@ -1,5 +1,3 @@
-import { existsSync } from 'node:fs'
-import { join } from 'node:path'
 import { installationStatusSchema } from '@patchbay/contracts'
 import { OperationError, tryCatch } from '@patchbay/utils'
 import { eq, sql } from 'drizzle-orm'
@@ -7,17 +5,12 @@ import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import { createBackupFence } from './backup-fence.js'
 import { createConsumerCoordinator } from './consumer-coordinator.js'
 import type { GitHubAuthenticationConfig } from './github-authentication.js'
-import { keyVerifier, readInstallationKey, verifyInstallationKey } from './installation-key.js'
-import { acquireInstallationLock } from './installation-lock.js'
+import { keyVerifier, verifyInstallationKey } from './installation-key.js'
 import {
-  incompleteState,
   newPublication,
   postgresPublication,
-  readPublication,
   verifyPublicationIdentity,
-  writePublication,
 } from './installation-publication.js'
-import { incompatibleState } from './migrations.js'
 import { createPostgresAuthentication } from './postgres-auth.js'
 import { convertPostgresClientGrants } from './postgres-client-grant-cutover.js'
 import { createPostgresConnections } from './postgres-connections.js'
@@ -27,6 +20,7 @@ import { createPostgresMemberGrants } from './postgres-member-grants.js'
 import {
   applyPostgresMigrations,
   createPostgresJournal,
+  incompatibleState,
   postgresMigrations,
   verifyPostgresMigrations,
 } from './postgres-migrations.js'
@@ -35,40 +29,25 @@ import { collaborativeMode, installation } from './postgres-schema.js'
 import { createPostgresUpstreamCredentials } from './postgres-upstream-credentials.js'
 import { createPostgresUpstreamOAuth } from './postgres-upstream-oauth.js'
 import { createPostgresUserClients } from './postgres-user-clients.js'
-import { prepareStorage } from './storage.js'
 
 export async function openPostgresInstallation(
-  directory: string | undefined,
   connectionString: string,
+  key: Buffer,
   mode: 'initialize' | 'existing',
-  environmentKey?: Buffer,
   role: 'serve' | 'maintenance' = 'maintenance',
   slackClientId?: string,
 ) {
-  if (!environmentKey && !directory) {
-    throw incompleteState()
-  }
-  const dataDir = !environmentKey && directory ? prepareStorage(directory) : undefined
-  const release = dataDir ? await acquireInstallationLock(dataDir) : undefined
-  const shared = !!environmentKey && role === 'serve'
+  const shared = role === 'serve'
   let storage: Awaited<ReturnType<typeof openPostgresDatabase>> | undefined
   let opened = false
 
   try {
-    if (dataDir && existsSync(join(dataDir, 'patchbay.sqlite'))) {
-      throw incompleteState()
-    }
-
     const database = await openPostgresDatabase(connectionString, undefined, shared)
     storage = database
-    const { key, status, publication } = await database.transaction(async (db) => {
-      return initialize(db, dataDir, mode, environmentKey, shared)
+    const { status, publication } = await database.transaction(async (db) => {
+      return initialize(db, key, mode, shared)
     })
 
-    // The remote transaction is durable before the local marker is published.
-    if (dataDir && publication.phase === 'initializing') {
-      writePublication(dataDir, key, { ...publication, phase: 'published' })
-    }
     database.ownershipLost.throwIfAborted()
     const operatorSetup = createPostgresOperatorSetup(database, status.installationId)
     const work = createBackupFence()
@@ -163,30 +142,19 @@ export async function openPostgresInstallation(
             .where(eq(installation.singleton, 1)),
         )
       },
-      async close() {
-        try {
-          await database.close()
-        } finally {
-          release?.()
-        }
-      },
+      close: database.close,
     }
   } finally {
     if (!opened) {
-      try {
-        await storage?.close()
-      } finally {
-        release?.()
-      }
+      await storage?.close()
     }
   }
 }
 
 async function initialize(
   db: NodePgDatabase,
-  dataDir: string | undefined,
+  key: Buffer,
   mode: 'initialize' | 'existing',
-  environmentKey: Buffer | undefined,
   shared: boolean,
 ) {
   const { rows } = await db.execute<{ installed: boolean; empty: boolean }>(sql`
@@ -219,23 +187,8 @@ async function initialize(
           .from(installation)
           .limit(1)
       : []
-    const key =
-      environmentKey ??
-      (dataDir && (await readInstallationKey(dataDir, state.installed, 'postgresql')))
-    if (!key) {
-      throw incompleteState()
-    }
-    const publication = dataDir
-      ? await readPublication(dataDir, key)
-      : saved
-        ? postgresPublication(saved)
-        : newPublication('postgresql')
-    if (
-      publication?.storage !== 'postgresql' ||
-      (!state.installed && publication.phase !== 'initializing')
-    ) {
-      throw incompleteState()
-    }
+    const publication = saved ? postgresPublication(saved) : newPublication()
+
     if (state.installed) {
       verifyInstallationKey(key, saved?.installationId ?? '', saved?.keyVerifier ?? null)
       verifyPublicationIdentity(publication, saved)
@@ -275,14 +228,14 @@ async function initialize(
       })
       await db.insert(collaborativeMode).values({ singleton: 1 })
     }
-    return { key, publication }
+    return publication
   })
 
   if (error) {
     throw error instanceof OperationError ? error : incompatibleState()
   }
 
-  const { key, publication } = initialized
+  const publication = initialized
   const status = installationStatusSchema.parse({
     ready: true,
     setup: 'required',
@@ -290,7 +243,7 @@ async function initialize(
     createdAt: publication.createdAt,
   })
 
-  return { key, status, publication }
+  return { status, publication }
 }
 
 export type PostgresInstallation = Awaited<ReturnType<typeof openPostgresInstallation>>

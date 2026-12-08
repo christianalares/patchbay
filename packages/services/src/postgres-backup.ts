@@ -15,15 +15,14 @@ import { postgresRestoreManifestSchema } from './restore-format.js'
 import { openStoppedPostgres } from './stopped-postgres.js'
 
 export async function exportStoppedPostgres(
-  directory: string,
   connectionString: string,
+  environmentKey: Buffer,
   secret: Buffer,
   callerSignal: AbortSignal,
   origin?: string,
-  environmentKey?: Buffer,
 ) {
   const deadline = AbortSignal.any([callerSignal, AbortSignal.timeout(180_000)])
-  const source = await openStoppedPostgres(directory, connectionString, deadline, environmentKey)
+  const source = await openStoppedPostgres(connectionString, environmentKey, deadline)
   const signal = AbortSignal.any([deadline, source.database.ownershipLost])
   let stage: string | undefined
   let derived: Buffer | undefined

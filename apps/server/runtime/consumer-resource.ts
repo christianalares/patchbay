@@ -10,16 +10,16 @@ import {
   specTypeSchemas,
   verifyBearerToken,
 } from '@modelcontextprotocol/server'
-import { consumerToolDefinitions, personalToolDefinitions } from '@patchbay/contracts'
-import type { Installation, PostgresInstallation } from '@patchbay/services'
+import { personalToolDefinitions } from '@patchbay/contracts'
+import type { PostgresInstallation } from '@patchbay/services'
 import { exceedsJsonDepth, isOperationError, tryCatch } from '@patchbay/utils'
 import type Provider from 'oidc-provider'
 import { createActivityClientAddress } from './activity-client-address.js'
 import type { readConfiguration } from './configuration.js'
 import { mcpCors, registeredOrigins, validBrowserOrigin } from './consumer-cors.js'
-import type { ConsumerProtocolService, ConsumerService } from './consumer-profile.js'
+import type { UserClients } from './consumer-profile.js'
 import { consumerAuthMethods as authMethods, consumerScopes as scopes } from './consumer-profile.js'
-import type { OwnerAdapter } from './owner-adapter.js'
+import { assertCanonicalHost } from './request-host.js'
 
 const consumerInstructions =
   'Patchbay gives this client access to named Connections. The Built-in Patchbay Connection provides Patchbay’s own operations. Start with patchbay.search to discover what this client can use, then use patchbay.describe for a selected tool’s schema and patchbay.call to run it.'
@@ -39,29 +39,14 @@ export function isConsumerIssuerMetadata(path: string) {
   )
 }
 
-export function consumerResourceGroup(service: ConsumerService, origin: string, resource: unknown) {
-  if (typeof resource !== 'string' || !resource.startsWith(`${origin}/mcp/`)) {
-    return undefined
-  }
-
-  const id = resource.slice(`${origin}/mcp/`.length)
-
-  return /^[a-f0-9-]{36}$/.test(id) && resource === `${origin}/mcp/${id}`
-    ? service.currentGroup(id)
-    : undefined
-}
-
 type ResourceProfile = {
-  kind: 'access-group' | 'personal'
-  service: ConsumerProtocolService
+  service: UserClients
   provider: Provider
   resourceOrigin: string
-  assertCanonicalHost: OwnerAdapter['assertCanonicalHost']
-  resolveResourcePath(path: string): string | undefined
 }
 
 export function createConsumerResource(
-  installation: Pick<Installation, 'tools'> | Pick<PostgresInstallation, 'tools'>,
+  installation: Pick<PostgresInstallation, 'tools'>,
   config: Pick<
     Awaited<ReturnType<typeof readConfiguration>>,
     'origin' | 'devConsumerOAuth' | 'activityTrustedProxies'
@@ -69,7 +54,6 @@ export function createConsumerResource(
   profile: ResourceProfile,
 ) {
   const { tools } = installation
-  const workspaceResource = profile.kind === 'personal'
   const { resourceOrigin } = profile
   const issuer = `${config.origin}/oauth`
   const enabled = config.origin.startsWith('https:') || config.devConsumerOAuth
@@ -105,7 +89,7 @@ export function createConsumerResource(
       server.server.setRequestHandler('tools/list', async () => {
         await tools.assertAuthority(context)
         const validated = await specTypeSchemas.ListToolsResult['~standard'].validate({
-          tools: workspaceResource ? personalToolDefinitions : consumerToolDefinitions,
+          tools: personalToolDefinitions,
           ttlMs: 0,
           cacheScope: 'private',
         })
@@ -202,22 +186,18 @@ export function createConsumerResource(
       ? path.slice('/.well-known/oauth-protected-resource'.length)
       : path
     const issuerMetadata = isConsumerIssuerMetadata(path)
-    const matched = workspaceResource
-      ? resourcePath === '/mcp'
-      : /^\/mcp\/[a-f0-9-]{36}$/.test(resourcePath)
-
-    if (!matched && !issuerMetadata) {
+    if (resourcePath !== '/mcp' && !issuerMetadata) {
       return undefined
     }
 
-    if (workspaceResource && rawPath !== path) {
+    if (rawPath !== path) {
       return Response.json({ error: 'not_found' }, { status: 404 })
     }
 
-    profile.assertCanonicalHost(
+    assertCanonicalHost(
+      issuerMetadata ? config.origin : resourceOrigin,
       request.headers,
       rawHeaders,
-      issuerMetadata ? config.origin : resourceOrigin,
     )
 
     if (!enabled) {
@@ -271,11 +251,7 @@ export function createConsumerResource(
       )
     }
 
-    const resource = profile.resolveResourcePath(resourcePath)
-
-    if (!resource) {
-      return Response.json({ error: 'not_found' }, { status: 404 })
-    }
+    const resource = `${resourceOrigin}/mcp`
 
     if (metadata) {
       return Response.json(
@@ -353,9 +329,7 @@ export function createConsumerResource(
       return verifyBearerToken(authorization || undefined, bearerOptions)
     })
     const authorityBusy =
-      workspaceResource &&
-      isOperationError(verificationError) &&
-      verificationError.code === 'SERVER_BUSY'
+      isOperationError(verificationError) && verificationError.code === 'SERVER_BUSY'
     const authInfo = verificationError
       ? authorityBusy
         ? Response.json(

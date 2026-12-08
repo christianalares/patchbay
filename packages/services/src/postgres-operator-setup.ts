@@ -12,7 +12,6 @@ import {
   readOperatorConfirmation,
   requireOperatorState,
 } from './operator-proof-policy.js'
-import type { OperatorSetup } from './operator-setup.js'
 import {
   ownerAttemptLimit,
   ownerAttemptLimitReached,
@@ -103,7 +102,12 @@ export function createPostgresOperatorSetup(storage: PostgresDatabase, installat
 
   return {
     currentOperator: () => storage.run(currentOperator),
-    pendingAccount(purpose, browser, sessionId, userId) {
+    pendingAccount(
+      purpose: OperatorProofPurpose,
+      browser: string | undefined,
+      sessionId: string,
+      userId: string,
+    ) {
       return purpose === 'setup'
         ? storage.run((db) => pendingAccount(db, browser, sessionId, userId))
         : null
@@ -115,16 +119,20 @@ export function createPostgresOperatorSetup(storage: PostgresDatabase, installat
         return mode?.publicSignup === true
       })
     },
-    async configurePublicSignup(input) {
+    async configurePublicSignup(input: unknown) {
       const settings = operatorSignupSettings(input)
       await storage.run((db) => db.update(collaborativeMode).set(settings))
 
       return settings
     },
-    validContinuation(browser, id, purpose) {
+    validContinuation(
+      browser: string | undefined,
+      id: string,
+      purpose: OperatorProofPurpose = 'setup',
+    ) {
       return purpose === 'recovery' ? null : storage.run((db) => validContinuation(db, browser, id))
     },
-    async issue(purpose, deliver) {
+    async issue(purpose: OperatorProofPurpose, deliver: (code: string) => Promise<void>) {
       requireSetup(purpose)
       const current = await storage.run(currentOperator)
       requireOperatorState(purpose, current)
@@ -139,7 +147,7 @@ export function createPostgresOperatorSetup(storage: PostgresDatabase, installat
 
       return { expiresAt: new Date(proof.expiresAt).toISOString() }
     },
-    async begin(purpose, input, peer) {
+    async begin(purpose: OperatorProofPurpose, input: unknown, peer: string) {
       requireSetup(purpose)
       const continuation = await storage.transaction(async (db) => {
         const current = await currentOperator(db)
@@ -161,7 +169,13 @@ export function createPostgresOperatorSetup(storage: PostgresDatabase, installat
 
       return { browser: continuation.browser, id: continuation.record.id }
     },
-    async confirm(purpose, input, browser, sessionId, userId) {
+    async confirm(
+      purpose: OperatorProofPurpose,
+      input: unknown,
+      browser: string | undefined,
+      sessionId: string,
+      userId: string,
+    ) {
       requireSetup(purpose)
       const requested = readOperatorConfirmation(input)
       await storage.transaction(async (db) => {
@@ -174,7 +188,7 @@ export function createPostgresOperatorSetup(storage: PostgresDatabase, installat
         await db.delete(operatorSetupContinuation)
       })
     },
-  } satisfies OperatorSetup
+  }
 }
 
 function requireSetup(purpose: OperatorProofPurpose) {
@@ -203,3 +217,5 @@ async function reserveAttempt(db: NodePgDatabase, peer: string) {
     .insert(ownerAttempt)
     .values({ id: randomUUID(), purpose: 'setup', peer, attemptedAt: now })
 }
+
+export type OperatorSetup = ReturnType<typeof createPostgresOperatorSetup>
