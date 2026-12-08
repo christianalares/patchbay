@@ -7,11 +7,20 @@ type Authorization = QueryOutput['consumer']['personalAuthorizations']['items'][
 export function PersonalClientLabel({
   personalId,
   authorization,
+  wrap = false,
 }: {
   personalId: string
-  authorization: Authorization
+  authorization: Pick<Authorization, 'id' | 'label'>
+  wrap?: boolean
 }) {
   const logo = useQuery(queryOptions.consumer.personalClientLogo(personalId, authorization.id))
 
-  return <ClientLabel label={authorization.label} icon={logo.data} />
+  return (
+    <ClientLabel
+      label={authorization.label}
+      icon={logo.data?.icon}
+      invertInDark={logo.data?.invertInDark ?? false}
+      wrap={wrap}
+    />
+  )
 }

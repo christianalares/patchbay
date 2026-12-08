@@ -9,6 +9,7 @@ import {
   raycastIosCallback,
 } from '@patchbay/contracts'
 import { isOperationError, OperationError, tryCatch } from '@patchbay/utils'
+import { cn } from 'cn'
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ClientConsentForm } from './components/forms/client-consent-form'
@@ -47,7 +48,7 @@ function requestInteraction(action: string, payload?: InteractionPayload, signal
 function ConsumerPage() {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<Error>()
-  const [icon, setIcon] = useState<string | null>(null)
+  const [logo, setLogo] = useState<typeof consumerClientLogoSchema._output>()
 
   useEffect(() => {
     if (interaction.stage === 'restart') {
@@ -58,8 +59,8 @@ function ConsumerPage() {
     void tryCatch(async () => {
       const response = await requestInteraction('logo', undefined, request.signal)
       if (response.ok) {
-        const { icon } = consumerClientLogoSchema.parse(await response.json())
-        setIcon(icon)
+        const logo = consumerClientLogoSchema.parse(await response.json())
+        setLogo(logo)
       }
     })
 
@@ -137,21 +138,58 @@ function ConsumerPage() {
       : undefined)
 
   return (
-    <main className="grid min-h-dvh place-items-center px-4 py-8">
-      <Card className="w-full max-w-[510px] gap-5 rounded-3xl border p-5 shadow-sm ring-0 sm:p-8">
+    <main
+      className={cn(
+        'grid min-h-dvh place-items-center px-4 py-8',
+        consent && 'py-4 sm:py-6 [@media(max-height:700px)]:py-2',
+      )}
+    >
+      <Card
+        className={cn(
+          'w-full max-w-[510px] gap-5 rounded-3xl border p-5 shadow-sm ring-0 sm:p-8',
+          consent &&
+            'max-h-[calc(100dvh-2rem)] gap-4 overflow-y-auto sm:max-h-[calc(100dvh-3rem)] sm:max-w-[560px] [@media(max-height:700px)]:max-h-[calc(100dvh-1rem)] [@media(max-height:700px)]:gap-3 [@media(max-height:700px)]:p-4',
+        )}
+      >
         <header className="space-y-1 text-center">
-          <div className="mb-4 flex items-center justify-center gap-3.5" aria-hidden="true">
-            <Avatar className="size-[68px] rounded-2xl bg-muted after:rounded-2xl">
-              {icon && (
-                <AvatarImage src={icon} alt="" className="rounded-none object-contain p-4" />
+          <div
+            className={cn(
+              'mb-4 flex items-center justify-center gap-3.5',
+              consent && '[@media(max-height:700px)]:mb-2',
+            )}
+            aria-hidden="true"
+          >
+            <Avatar
+              className={cn(
+                'size-[68px] rounded-2xl bg-muted after:rounded-2xl',
+                consent && '[@media(max-height:700px)]:size-11',
+              )}
+            >
+              {logo?.icon && (
+                <AvatarImage
+                  src={logo.icon}
+                  alt=""
+                  className={cn(
+                    'rounded-none object-contain p-4',
+                    logo.invertInDark && 'dark:invert',
+                    consent && '[@media(max-height:700px)]:p-2.5',
+                  )}
+                />
               )}
               <AvatarFallback className="rounded-2xl text-lg font-semibold">
                 {clientName.slice(0, 2).toUpperCase()}
               </AvatarFallback>
             </Avatar>
             <Icon name="arrowLeftRight" className="size-8 text-muted-foreground" />
-            <span className="grid size-[68px] place-items-center rounded-2xl border border-brand/25 bg-brand/10">
-              <PatchbayLogo className="size-9" />
+            <span
+              className={cn(
+                'grid size-[68px] place-items-center rounded-2xl border border-brand/25 bg-brand/10',
+                consent && '[@media(max-height:700px)]:size-11',
+              )}
+            >
+              <PatchbayLogo
+                className={cn('size-9', consent && '[@media(max-height:700px)]:size-6')}
+              />
             </span>
           </div>
           <span className="sr-only">Patchbay client authorization</span>
@@ -169,7 +207,7 @@ function ConsumerPage() {
             {interaction.resource}
           </p>
         </header>
-        <div className="space-y-2.5 border-t pt-4 text-muted-foreground">
+        <div className="flex min-h-0 flex-col gap-2.5 border-t pt-4 text-muted-foreground">
           {stage === 'personal-consent' ? (
             <>
               <ClientConsentForm
@@ -199,15 +237,18 @@ function ConsumerPage() {
             {message}
           </p>
         )}
-        <footer className="grid gap-2 min-[380px]:grid-cols-2">
+        <footer
+          className={cn('grid shrink-0 gap-2 min-[380px]:grid-cols-2', consent && 'grid-cols-2')}
+        >
           <Button
+            aria-label="Cancel authorization"
             variant="outline"
             disabled={pending}
             onClick={() => {
               void act('cancel')
             }}
           >
-            Cancel authorization
+            {consent ? 'Cancel' : 'Cancel authorization'}
           </Button>
           {stage === 'personal-consent' && (
             <Button type="submit" form="client-consent" disabled={pending}>

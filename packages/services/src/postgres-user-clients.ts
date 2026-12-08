@@ -103,6 +103,13 @@ async function availableClientGrantTools(
       connectionId: connection.id,
       connectionName: connection.name,
       workspaceName: collaborativeOrganization.name,
+      provider: {
+        adapter: connection.adapter,
+        providerName: connection.providerName,
+        endpoint: connection.endpoint,
+        credentialType: connection.credentialType,
+        oauthBinding: connection.oauthBinding,
+      },
       toolId: connectionTool.id,
       toolName: connectionTool.name,
       observationRevision: connectionTool.observationRevision,

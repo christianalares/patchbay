@@ -30,6 +30,7 @@ export const clientConsentConnectionsSchema = z.array(
     id: z.uuid(),
     name: z.string(),
     workspaceName: z.string().nullable(),
+    bundledProviderId: z.string().nullable().default(null),
     tools: z.array(z.object({ id: z.uuid(), name: z.string(), revision: z.int().positive() })),
   }),
 )
@@ -43,6 +44,7 @@ export const consumerInteractionSchema = z.discriminatedUnion('stage', [
 ])
 export const consumerInteractionIdSchema = z.string().regex(/^[A-Za-z0-9_-]{16,128}$/)
 export const consumerClientLogoSchema = z.object({
+  invertInDark: z.boolean().default(false),
   icon: z.string().startsWith('data:image/svg+xml;base64,').nullable(),
 })
 

@@ -1,6 +1,7 @@
 import { tryCatch } from '@patchbay/utils'
 import { z } from 'zod'
 import { fetchCatalog } from './catalog-fetch.js'
+import { clientLogoAliases } from './client-logo-aliases.js'
 
 const origin = 'https://thesvg.org'
 const day = 86_400_000
@@ -41,7 +42,10 @@ export function clientLogoNames(registration: Record<string, unknown> | undefine
   ].filter(Boolean)
 }
 
-type CatalogIndex = Map<string, Set<string>>
+type CatalogIndex = {
+  byName: Map<string, Set<string>>
+  slugs: Set<string>
+}
 let index: { until: number; entries: Promise<CatalogIndex> } | undefined
 const images = new Map<string, { until: number; image: Promise<string | null> }>()
 
@@ -52,7 +56,7 @@ function catalogIndex() {
         index.until = Date.now() + 60_000
       }
 
-      return new Map()
+      return { byName: new Map(), slugs: new Set() }
     })
     index = { until: Date.now() + day, entries }
   }
@@ -68,21 +72,23 @@ async function loadIndex() {
     AbortSignal.timeout(3_000),
   )
   const manifest = manifestSchema.parse(body === null ? null : JSON.parse(body))
-  const entries: CatalogIndex = new Map()
+  const byName = new Map<string, Set<string>>()
+  const slugs = new Set<string>()
 
   for (const { slug, title, aliases, variants } of manifest.icons) {
     if (!variants.includes('default')) {
       continue
     }
 
+    slugs.add(slug)
     for (const key of [slug, title, ...aliases].map(logoKey)) {
-      const matches = entries.get(key) ?? new Set<string>()
+      const matches = byName.get(key) ?? new Set<string>()
       matches.add(slug)
-      entries.set(key, matches)
+      byName.set(key, matches)
     }
   }
 
-  return entries
+  return { byName, slugs }
 }
 
 async function loadIcon(slug: string) {
@@ -102,22 +108,7 @@ async function loadIcon(slug: string) {
   return `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`
 }
 
-export async function catalogClientLogo(names: string[]) {
-  if (names.length === 0) {
-    return null
-  }
-
-  const entries = await catalogIndex()
-  const slug = names
-    .map((name) => entries.get(name))
-    .find((matches) => matches?.size === 1)
-    ?.values()
-    .next().value
-
-  if (!slug) {
-    return null
-  }
-
+async function cachedIcon(slug: string) {
   const cached = images.get(slug)
 
   if (cached && cached.until > Date.now()) {
@@ -139,4 +130,30 @@ export async function catalogClientLogo(names: string[]) {
   }
 
   return image
+}
+
+export async function catalogClientLogo(names: string[]) {
+  if (names.length === 0) {
+    return { icon: null, invertInDark: false }
+  }
+
+  const { byName, slugs } = await catalogIndex()
+  const exact = names.flatMap((name) => {
+    const matches = byName.get(name)
+
+    return matches?.size === 1 ? [...matches] : []
+  })
+  const aliases = names
+    .flatMap((name) => clientLogoAliases.get(name) ?? [])
+    .filter((slug) => slugs.has(slug))
+
+  for (const slug of new Set([...exact, ...aliases])) {
+    const icon = await cachedIcon(slug)
+
+    if (icon) {
+      return { icon, invertInDark: slug === 'openai' }
+    }
+  }
+
+  return { icon: null, invertInDark: false }
 }
