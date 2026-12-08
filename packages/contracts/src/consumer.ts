@@ -29,6 +29,7 @@ export const clientConsentConnectionsSchema = z.array(
   z.object({
     id: z.uuid(),
     name: z.string(),
+    workspaceId: z.uuid(),
     workspaceName: z.string().nullable(),
     bundledProviderId: z.string().nullable().default(null),
     tools: z.array(z.object({ id: z.uuid(), name: z.string(), revision: z.int().positive() })),
@@ -180,6 +181,14 @@ export const clientGrantSaveSchema = personalClientTargetSchema.extend({
     ),
 })
 export const clientGrantSavePath = '/api/clients/grants'
+export const clientWorkspaceIdsSchema = z
+  .array(z.uuid())
+  .max(clientGrantToolLimit)
+  .refine((ids) => new Set(ids).size === ids.length, 'Choose each Workspace once.')
+export const clientWorkspaceLimitSchema = personalClientTargetSchema.extend({
+  workspaceIds: clientWorkspaceIdsSchema,
+  revision: z.string().regex(/^[a-f0-9]{64}$/),
+})
 export const personalClientRenameSchema = personalClientTargetSchema.extend({
   label: z.string().trim().min(1, 'Enter a client name.').max(120),
 })

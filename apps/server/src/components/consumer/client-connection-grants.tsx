@@ -1,6 +1,5 @@
-import { personalWorkspaceName } from '@patchbay/contracts'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { useId } from 'react'
+import { useId, useState } from 'react'
 import { type MutationInput, mutationOptions } from '../../mutations'
 import { modals } from '../../overlays'
 import { queryOptions } from '../../queries'
@@ -9,15 +8,19 @@ import { LoadingRows, QueryError } from '../dashboard/query-state'
 import { ClientNameForm } from '../forms/client-name-form'
 import { PageTitle } from '../page'
 import { ProviderLogo } from '../provider-logo'
+import { Badge } from '../ui/badge'
 import { Button } from '../ui/button'
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/table'
 
+import { AddClientAccess } from './add-client-access'
 import {
   type ClientGrantEditor,
   type ClientGrantRow,
   type ClientGrantTarget,
   clientGrantAccessDenied,
+  clientGrantWorkspaceLabel,
 } from './client-grant-data'
+import { ClientWorkspaceLimit, EditClientWorkspaceLimit } from './client-workspace-limit'
 import { PersonalClientLabel } from './personal-client-label'
 
 type SavedGrant = ClientGrantEditor['clients'][number]['unavailableGrants'][number]
@@ -37,13 +40,43 @@ function grantRows({ clients, connections }: ClientGrantEditor): ClientGrantRow[
 
 export function ClientConnectionGrants({ target }: { target: ClientGrantTarget }) {
   const sectionId = useId()
+  const [panel, setPanel] = useState<'add' | 'limit'>()
   const access = useQuery(queryOptions.consumer.clientGrantEditor(target))
   const save = useMutation(mutationOptions.consumer.saveClientGrant())
   const accessDenied = clientGrantAccessDenied(access.error)
   const editor = accessDenied ? undefined : access.data
-  const rows = editor ? grantRows(editor) : []
   const connectionView = 'connectionId' in target
   const client = connectionView ? undefined : editor?.clients[0]
+  const limit = editor?.workspaceLimit
+  const allRows = editor ? grantRows(editor) : []
+  const rows = connectionView
+    ? allRows
+    : allRows.filter(({ grant }) => grant.selected.length || grant.unavailableToolIds.length)
+  const choices = allRows.filter(
+    ({ grant }) => !grant.selected.length && !grant.unavailableToolIds.length,
+  )
+  const activeWorkspaces = new Map(
+    rows
+      .filter(({ grant }) => grant.selected.length > 0)
+      .map(({ connection }) => [
+        connection.workspaceId,
+        clientGrantWorkspaceLabel(connection.workspaceName),
+      ]),
+  )
+  const groups = connectionView
+    ? [{ id: 'clients', name: null, rows }]
+    : [
+        ...new Map(
+          rows.map(({ connection }) => [
+            connection.workspaceId,
+            clientGrantWorkspaceLabel(connection.workspaceName),
+          ]),
+        ),
+      ].map(([id, name]) => ({
+        id,
+        name,
+        rows: rows.filter(({ connection }) => connection.workspaceId === id),
+      }))
 
   function removeUnavailable(authorizationId: string, grant: SavedGrant) {
     const changes: GrantChanges = {}
@@ -63,13 +96,42 @@ export function ClientConnectionGrants({ target }: { target: ClientGrantTarget }
       {connectionView ? (
         <h2 className="font-semibold">My Clients</h2>
       ) : (
-        <PageTitle>
-          {client ? (
-            <PersonalClientLabel personalId={target.personalId} authorization={client} wrap />
-          ) : (
-            'Client tool access'
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="space-y-2">
+            <PageTitle>
+              {client ? (
+                <PersonalClientLabel personalId={target.personalId} authorization={client} wrap />
+              ) : (
+                'Client tool access'
+              )}
+            </PageTitle>
+            {client && (
+              <div className="flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground">
+                {activeWorkspaces.size ? (
+                  <>
+                    <span>Access in</span>
+                    {[...activeWorkspaces].map(([id, name]) => (
+                      <Badge key={id} variant="secondary">
+                        {name}
+                      </Badge>
+                    ))}
+                  </>
+                ) : (
+                  'No tool access'
+                )}
+              </div>
+            )}
+          </div>
+          {client && (
+            <Button
+              type="button"
+              aria-expanded={panel === 'add'}
+              onClick={() => setPanel(panel === 'add' ? undefined : 'add')}
+            >
+              Add access
+            </Button>
           )}
-        </PageTitle>
+        </div>
       )}
       {access.isPending && <LoadingRows label="Loading Client grants…" />}
       {access.error && (
@@ -82,14 +144,43 @@ export function ClientConnectionGrants({ target }: { target: ClientGrantTarget }
         />
       )}
       {client && <EditClientName personalId={target.personalId} client={client} />}
+      {client && limit && (
+        <ClientWorkspaceLimit
+          limit={limit}
+          editing={panel === 'limit'}
+          onEdit={() => setPanel(panel === 'limit' ? undefined : 'limit')}
+        />
+      )}
+      {client && limit && panel === 'limit' && (
+        <EditClientWorkspaceLimit
+          personalId={target.personalId}
+          authorizationId={client.id}
+          limit={limit}
+          onClose={() => setPanel(undefined)}
+          onRefresh={() => {
+            setPanel(undefined)
+            void access.refetch()
+          }}
+        />
+      )}
+      {client && panel === 'add' && (
+        <AddClientAccess
+          target={target}
+          choices={choices}
+          activeWorkspaceIds={[...activeWorkspaces.keys()]}
+          onClose={() => setPanel(undefined)}
+        />
+      )}
       {editor && save.error && (
         <QueryError title="Client grant could not be saved" message={save.error.message} />
       )}
       {editor && rows.length === 0 && (
         <p className="text-sm text-muted-foreground">
-          {editor.connections.length
-            ? 'None of your Clients has editable tool access.'
-            : 'No tools are currently available to grant.'}
+          {connectionView
+            ? editor.connections.length
+              ? 'None of your Clients has editable tool access.'
+              : 'No tools are currently available to grant.'
+            : 'This client has no current Connection grants.'}
         </p>
       )}
       {rows.length > 0 && (
@@ -103,70 +194,77 @@ export function ClientConnectionGrants({ target }: { target: ClientGrantTarget }
               </TableHead>
             </TableRow>
           </TableHeader>
-          <TableBody>
-            {rows.map((row) => {
-              const { client, grant, connection } = row
+          {groups.map((group) => (
+            <TableBody key={group.id}>
+              {group.name && (
+                <TableRow className="bg-muted/50">
+                  <TableHead scope="rowgroup" colSpan={3}>
+                    {group.name}
+                  </TableHead>
+                </TableRow>
+              )}
+              {group.rows.map((row) => {
+                const { client, grant, connection } = row
 
-              return (
-                <TableRow key={connectionView ? client.id : connection.id}>
-                  <TableCell className="font-medium">
-                    {connectionView ? (
-                      <PersonalClientLabel personalId={target.personalId} authorization={client} />
-                    ) : (
-                      <div className="flex items-center gap-3">
-                        <ProviderLogo
-                          providerId={connection.bundledProviderId ?? undefined}
-                          name={connection.name}
-                          className="size-9"
+                return (
+                  <TableRow key={connectionView ? client.id : connection.id}>
+                    <TableCell className="font-medium">
+                      {connectionView ? (
+                        <PersonalClientLabel
+                          personalId={target.personalId}
+                          authorization={client}
                         />
-                        <div>
-                          {connection.name}
-                          <p className="text-xs font-normal text-muted-foreground">
-                            {connection.workspaceName ?? personalWorkspaceName}
-                          </p>
+                      ) : (
+                        <div className="flex items-center gap-3">
+                          <ProviderLogo
+                            providerId={connection.bundledProviderId ?? undefined}
+                            name={connection.name}
+                            className="size-9"
+                          />
+                          <span className="wrap-anywhere">{connection.name}</span>
                         </div>
-                      </div>
-                    )}
-                  </TableCell>
-                  <TableCell>
-                    {grant.selected.length} of {connection.tools.length} tools
-                    {grant.unavailableToolIds.length > 0 && (
-                      <p className="text-xs text-muted-foreground">
-                        {grant.unavailableToolIds.length} currently unavailable
-                      </p>
-                    )}
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex justify-end gap-2">
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      {grant.selected.length} of {connection.tools.length} tools
                       {grant.unavailableToolIds.length > 0 && (
+                        <p className="text-xs text-muted-foreground">
+                          {grant.unavailableToolIds.length} currently unavailable
+                        </p>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex justify-end gap-2">
+                        {grant.unavailableToolIds.length > 0 && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={save.isPending}
+                            onClick={() => removeUnavailable(client.id, grant)}
+                          >
+                            Remove unavailable selections
+                          </Button>
+                        )}
                         <Button
                           type="button"
                           size="sm"
                           variant="outline"
                           disabled={save.isPending}
-                          onClick={() => removeUnavailable(client.id, grant)}
+                          onClick={() => {
+                            save.reset()
+                            modals.pushModal('editClientGrant', { target, draft: row })
+                          }}
                         >
-                          Remove unavailable selections
+                          Edit grant
                         </Button>
-                      )}
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        disabled={save.isPending}
-                        onClick={() => {
-                          save.reset()
-                          modals.pushModal('editClientGrant', { target, draft: row })
-                        }}
-                      >
-                        Edit grant
-                      </Button>
-                    </div>
-                  </TableCell>
-                </TableRow>
-              )
-            })}
-          </TableBody>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                )
+              })}
+            </TableBody>
+          ))}
         </DashboardTable>
       )}
       {client && client.unavailableGrants.length > 0 && (

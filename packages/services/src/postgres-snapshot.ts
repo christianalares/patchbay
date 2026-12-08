@@ -15,6 +15,7 @@ import {
   hasPostgresBotTokenSuffix,
   hasPostgresClientConnectionGrants,
   hasPostgresClientDismissal,
+  hasPostgresClientWorkspaceLimit,
   hasPostgresOpenapiSchema,
   hasPostgresProviderOAuth,
   hasPostgresRecoverySchema,
@@ -89,6 +90,9 @@ function absentNullableColumns(name: PostgresSnapshotTable, applied: number) {
     }
     if (!hasPostgresClientConnectionGrants(applied)) {
       columns.push('connection_grants')
+    }
+    if (!hasPostgresClientWorkspaceLimit(applied)) {
+      columns.push('allowed_workspace_ids')
     }
   }
 

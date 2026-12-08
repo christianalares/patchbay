@@ -18,6 +18,7 @@ import {
 } from '../ui/dropdown-menu'
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/table'
 import { useWorkspaceFilter, WorkspaceFilter } from '../workspaces/workspace-directory'
+import { clientGrantWorkspaceLabel } from './client-grant-data'
 import { PersonalClientLabel } from './personal-client-label'
 
 type Authorization = QueryOutput['consumer']['personalAuthorizations']['items'][number]
@@ -178,7 +179,7 @@ export function PersonalClients({ personalId }: { personalId: string }) {
                 <TableHeader>
                   <TableRow>
                     <TableHead>Client</TableHead>
-                    <TableHead>Workspaces</TableHead>
+                    <TableHead>Access in</TableHead>
                     <TableHead>Status</TableHead>
                     <TableHead>Authorized on</TableHead>
                     <TableHead>
@@ -214,7 +215,9 @@ export function PersonalClients({ personalId }: { personalId: string }) {
                             <div className="flex max-w-sm flex-wrap gap-1">
                               {workspaces.map((space) => (
                                 <Badge key={space.id} variant="secondary">
-                                  {space.name}
+                                  {clientGrantWorkspaceLabel(
+                                    space.kind === 'personal' ? null : space.name,
+                                  )}
                                 </Badge>
                               ))}
                             </div>

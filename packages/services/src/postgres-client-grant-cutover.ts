@@ -20,7 +20,10 @@ import {
 
 async function snapshotClientGrants(
   db: NodePgDatabase,
-  authorization: typeof userClientAuthorization.$inferSelect,
+  authorization: Pick<
+    typeof userClientAuthorization.$inferSelect,
+    'id' | 'userId' | 'autoIncludeSharedWorkspaces'
+  >,
 ) {
   const snapshot = createClientGrantSnapshot(authorization.id)
   const personal = await postgresGithubPersonalWorkspace(db, authorization.userId)
@@ -83,7 +86,12 @@ async function snapshotClientGrants(
 
 export async function convertPostgresClientGrants(db: NodePgDatabase, epoch: string) {
   const retained = await db
-    .select()
+    // This cutover precedes later columns on a fresh install and on an older upgrade.
+    .select({
+      id: userClientAuthorization.id,
+      userId: userClientAuthorization.userId,
+      autoIncludeSharedWorkspaces: userClientAuthorization.autoIncludeSharedWorkspaces,
+    })
     .from(userClientAuthorization)
     .where(
       and(
