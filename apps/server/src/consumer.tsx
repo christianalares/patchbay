@@ -238,10 +238,7 @@ function ConsumerPage() {
           </p>
         )}
         <footer
-          className={cn(
-            'grid shrink-0 gap-2 min-[380px]:grid-cols-2',
-            consent && 'grid-cols-2',
-          )}
+          className={cn('grid shrink-0 gap-2 min-[380px]:grid-cols-2', consent && 'grid-cols-2')}
         >
           <Button
             aria-label="Cancel authorization"
