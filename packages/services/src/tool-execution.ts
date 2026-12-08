@@ -1,10 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { isOperationError, OperationError, tryCatch } from '@patchbay/utils'
-import { and, eq, gt, lt } from 'drizzle-orm'
-import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
 import type { BackupFence } from './backup-fence.js'
 import type { createConsumerCoordinator } from './consumer-coordinator.js'
-import { consumerAttempt } from './schema.js'
 
 export const toolAttemptWindowMs = 60_000
 
@@ -177,41 +174,5 @@ export function createToolExecution(
         }
       }
     },
-  }
-}
-
-export function sqliteToolAttempts(db: BetterSQLite3Database) {
-  return (id: string, authorizationId: string) => {
-    const attempts = db
-      .select()
-      .from(consumerAttempt)
-      .where(
-        and(
-          eq(consumerAttempt.purpose, 'tool-call'),
-          gt(consumerAttempt.attemptedAt, Date.now() - toolAttemptWindowMs),
-        ),
-      )
-      .all()
-
-    assertToolAttemptLimit(attempts, authorizationId)
-
-    db.transaction(() => {
-      db.delete(consumerAttempt)
-        .where(
-          and(
-            eq(consumerAttempt.purpose, 'tool-call'),
-            lt(consumerAttempt.attemptedAt, Date.now() - toolAttemptWindowMs),
-          ),
-        )
-        .run()
-      db.insert(consumerAttempt)
-        .values({
-          id,
-          purpose: 'tool-call',
-          peer: authorizationId,
-          attemptedAt: Date.now(),
-        })
-        .run()
-    })
   }
 }

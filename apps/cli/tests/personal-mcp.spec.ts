@@ -5,7 +5,7 @@ import { openClientAction } from './client-controls.js'
 import { controlledClient } from './consumer-client.js'
 import { initialize } from './consumer-installation.js'
 import { friend, githubFixture, operator } from './github-fixture.js'
-import { expect, test } from './installation.js'
+import { expect } from './installation.js'
 import {
   assertToolDenied,
   connectMcp,
@@ -19,6 +19,7 @@ import {
   personalInstallation,
   selectConsentTool,
 } from './personal-mcp-fixture.js'
+import { postgresTest as test } from './postgres-installation.js'
 import { createTlsProxy } from './tls-proxy.js'
 import { visitPersonalWorkspace, visitWorkspaceDirectory } from './workspace-navigation.js'
 
@@ -30,24 +31,13 @@ test('a GitHub User delegates access at the canonical MCP resource', async ({
   const origin = installation.url
   const resource = `${origin}/mcp`
   const output = join(installation.directory, 'setup-code')
-  const setup = await installation
-    .launch(['operator', 'setup', '--data-dir', installation.dataDir, '--output', output])
-    .result()
+  const setup = await installation.launch(['operator', 'setup', '--output', output]).result()
   expect(setup.code, setup.stderr).toBe(0)
   const github = await githubFixture(origin)
   try {
     await github.intercept(context)
     const server = installation.launch(
-      [
-        'serve',
-        '--data-dir',
-        installation.dataDir,
-        '--port',
-        String(installation.port),
-        '--origin',
-        origin,
-        '--dev-consumer-oauth',
-      ],
+      ['serve', '--port', String(installation.port), '--origin', origin, '--dev-consumer-oauth'],
       false,
       undefined,
       github.environment,
@@ -288,11 +278,7 @@ test("a delegated client only discovers and calls the current User's Personal to
         arguments: { kind: 'built-in-tools' },
       })
       expect(builtIn.structuredContent).toMatchObject({
-        items: [
-          { toolName: 'skills.get' },
-          { toolName: 'connections.list' },
-          { toolName: 'skills.list' },
-        ],
+        items: [{ toolName: 'connections.list' }],
       })
       expect(app.upstream.calls).toEqual([])
       const item = await findOnlyTool(mcp, own)
@@ -397,6 +383,7 @@ test("a delegated client only discovers and calls the current User's Personal to
 })
 
 test('a current member gains Shared tools on the same MCP authorization', async ({
+  database,
   installation,
   page,
   browser,
@@ -438,7 +425,7 @@ test('a current member gains Shared tools on the same MCP authorization', async 
     const member = await friendContext.newPage()
     app.github.select(friend)
     await app.github.intercept(friendContext)
-    const tokens = await delegateRetained(member, client, resource, installation.dataDir, true)
+    const tokens = await delegateRetained(member, client, resource, database, true)
     await member.goto(`${origin}/workspaces`)
     await visitPersonalWorkspace(member)
     const own = await app.connect(
@@ -652,12 +639,7 @@ test('a current member gains Shared tools on the same MCP authorization', async 
       await member.getByRole('radio', { name: 'All tools', exact: true }).check()
       await member.getByRole('button', { name: 'Save grant' }).click()
       await expect(ordinaryRow.getByText('All tools', { exact: true })).toBeVisible()
-      const ordinaryTokens = await delegateRetained(
-        ordinary,
-        ordinaryClient,
-        resource,
-        installation.dataDir,
-      )
+      const ordinaryTokens = await delegateRetained(ordinary, ordinaryClient, resource, database)
       const ordinaryMcp = await connectMcp(resource, ordinaryTokens.access_token)
       try {
         expect(await findTool(ordinaryMcp, shared.connectionId, 'send')).toEqual(write)
@@ -707,6 +689,7 @@ test('a current member gains Shared tools on the same MCP authorization', async 
 })
 
 test('Shared search drops an earlier Connection grant while a later upstream is held', async ({
+  database,
   installation,
   page,
 }) => {
@@ -731,7 +714,7 @@ test('Shared search drops an earlier Connection grant while a later upstream is 
       await expect(row.getByText('All tools', { exact: true })).toBeVisible()
     }
 
-    const tokens = await delegateRetained(page, client, resource, installation.dataDir)
+    const tokens = await delegateRetained(page, client, resource, database)
     const mcp = await connectMcp(resource, tokens.access_token)
     try {
       const firstPage = await mcp.callTool({
@@ -793,130 +776,6 @@ test('Shared search drops an earlier Connection grant while a later upstream is 
       ).rejects.toMatchObject({ data: { code: 'SEARCH_CHANGED' } })
     } finally {
       app.upstream.release()
-      await mcp.close()
-    }
-  } finally {
-    await client.close()
-    await app.close()
-  }
-})
-
-test('Read-only Shared grants follow the reviewed tool definition', async ({
-  installation,
-  page,
-}) => {
-  test.setTimeout(60_000)
-  const { url: origin } = installation
-  const resource = `${origin}/mcp`
-  const app = await personalInstallation(installation)
-  const client = await personalClient(origin)
-  try {
-    await app.claim(page)
-    const studio = await createGrantStudio(page)
-    const connection = await app.connect(page, studio, 'Read-only MCP', 'reader-canary')
-    const details = `${origin}${studio}/connections/${connection.connectionId}`
-    const tokens = await delegateRetained(page, client, resource, installation.dataDir)
-    const mcp = await connectMcp(resource, tokens.access_token)
-    try {
-      await page.goto(details)
-      await page.getByRole('button', { name: 'Refresh tools' }).click()
-      await expect(page.getByRole('status')).toContainText('Tools refreshed')
-      await page.getByRole('link', { name: 'Access', exact: true }).click()
-      const row = page.getByRole('row').filter({ hasText: operator.email })
-      await row.getByRole('button', { name: 'Edit grant' }).click()
-      await page.getByRole('radio', { name: 'Read-only', exact: true }).check()
-      await page.getByRole('button', { name: 'Save grant' }).click()
-      await expect(row.getByText('Read-only', { exact: true })).toBeVisible()
-      app.upstream.calls.length = 0
-      const empty = await mcp.callTool({
-        name: 'patchbay.search',
-        arguments: { connectionId: connection.connectionId },
-      })
-      expect(empty.structuredContent).toEqual({ items: [] })
-      expect(app.upstream.calls).toEqual([])
-
-      await page.getByRole('link', { name: 'Tools', exact: true }).click()
-      const review = page.getByRole('link', { name: 'Review search' })
-      await expect(review).toBeVisible()
-      await review.click()
-      await page.getByRole('combobox', { name: 'Reviewed effect' }).click()
-      await page.getByRole('option', { name: 'Read-only', exact: true }).click()
-      await page.getByRole('button', { name: 'Save classification' }).click()
-      await expect(
-        page.locator('[data-slot=badge]').getByText('Read-only', { exact: true }),
-      ).toBeVisible()
-      const target = await findOnlyTool(mcp, connection)
-      const reviewed = await mcp.callTool({
-        name: 'patchbay.describe',
-        arguments: { connectionId: target.connectionId, toolId: target.toolId },
-      })
-      expect(reviewed.structuredContent).toMatchObject({
-        classification: { value: 'read-only', provenance: 'workspace-review' },
-      })
-      const allowed = await mcp.callTool({
-        name: 'patchbay.call',
-        arguments: { ...target, arguments: { query: 'reviewed' } },
-      })
-      expect(allowed.content).toEqual([{ type: 'text', text: 'Selected account result' }])
-
-      app.upstream.calls.length = 0
-      app.upstream.controls.tools = [
-        {
-          name: 'search',
-          description: 'Changed definition',
-          inputSchema: { type: 'object' },
-        },
-      ]
-      await expect(
-        mcp.callTool({
-          name: 'patchbay.call',
-          arguments: { ...target, arguments: {} },
-        }),
-      ).rejects.toMatchObject({ data: { code: 'TOOL_UNAVAILABLE' } })
-      expect(app.upstream.calls.filter(({ method }) => method === 'tools/call')).toEqual([])
-      app.upstream.calls.length = 0
-      await expect(
-        mcp.callTool({
-          name: 'patchbay.call',
-          arguments: { ...target, arguments: {} },
-        }),
-      ).rejects.toMatchObject({ data: { code: 'TOOL_UNAVAILABLE' } })
-      expect(app.upstream.calls).toEqual([])
-
-      await page.goto(`${details}/access`)
-      const save = page.getByRole('button', { name: 'Save grant' })
-      const edit = row.getByRole('button', { name: 'Edit grant' })
-      await edit.click()
-      await page.getByRole('radio', { name: 'All tools', exact: true }).check()
-      await save.click()
-      await expect(row.getByText('All tools', { exact: true })).toBeVisible()
-      const search = () => {
-        return mcp.callTool({
-          name: 'patchbay.search',
-          arguments: { connectionId: connection.connectionId },
-        })
-      }
-      app.upstream.controls.mode = 'unauthorized'
-      await expect(search()).rejects.toMatchObject({
-        data: { code: 'CONNECTION_REAUTH_REQUIRED' },
-      })
-      app.upstream.controls.mode = 'normal'
-      app.upstream.calls.length = 0
-      await expect(search()).rejects.toMatchObject({
-        data: { code: 'CONNECTION_REAUTH_REQUIRED' },
-      })
-      expect(app.upstream.calls).toEqual([])
-
-      await edit.click()
-      await page.getByRole('radio', { name: 'Read-only', exact: true }).check()
-      await save.click()
-      await expect(row.getByText('Read-only', { exact: true })).toBeVisible()
-      expect((await search()).structuredContent).toEqual({ items: [] })
-      expect(
-        (await mcp.callTool({ name: 'patchbay.search', arguments: {} })).structuredContent,
-      ).toEqual({ items: [] })
-      expect(app.upstream.calls).toEqual([])
-    } finally {
       await mcp.close()
     }
   } finally {

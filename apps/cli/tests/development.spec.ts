@@ -1,9 +1,9 @@
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { access, mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { networkInterfaces } from 'node:os'
-import { join, relative } from 'node:path'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import { tryCatch } from '@patchbay/utils'
@@ -31,6 +31,7 @@ import { upstreamFixture } from './upstream.js'
 import { visitPersonalWorkspace } from './workspace-navigation.js'
 
 const workspaceRoot = fileURLToPath(new URL('../../../', import.meta.url))
+const developmentSecret = 'test-only-development-database-secret'
 
 function runDevelopment(overrides: Record<string, string>) {
   const child = spawn('pnpm', ['dev'], {
@@ -117,21 +118,20 @@ function runDevelopment(overrides: Record<string, string>) {
 }
 
 type Installation = Awaited<ReturnType<typeof createInstallation>>
-type DevelopmentDatabase = Awaited<ReturnType<typeof createPostgresDatabase>> | undefined
+type DevelopmentDatabase = Awaited<ReturnType<typeof createPostgresDatabase>>
 
 const developmentTest = test.extend<{
-  backend: 'SQLite' | 'PostgreSQL'
   database: DevelopmentDatabase
 }>({
-  backend: ['SQLite', { option: true }],
-  database: async ({ backend }, use) => {
-    test.skip(backend === 'PostgreSQL' && !postgresBin, 'Set PATCHBAY_TEST_POSTGRES_BIN.')
-    const database = backend === 'PostgreSQL' ? await createPostgresDatabase() : undefined
+  // biome-ignore lint/correctness/noEmptyPattern: this fixture has no dependencies
+  database: async ({}, use) => {
+    test.skip(!postgresBin, 'Set PATCHBAY_TEST_POSTGRES_BIN.')
+    const database = await createPostgresDatabase()
 
     try {
       await use(database)
     } finally {
-      await database?.dispose()
+      await database.dispose()
     }
   },
 })
@@ -156,13 +156,11 @@ async function verifyDevelopmentStartup({
   const resourceOrigin = `http://localhost:${mcpPort}`
   const metadata = `${resourceOrigin}/.well-known/oauth-protected-resource/mcp`
   const environment = {
-    PATCHBAY_DEV_DATA_DIR: installation.dataDir,
+    DATABASE_URL: database.url,
+    AUTH_SECRET: developmentSecret,
     PATCHBAY_DEV_SITE_PORT: String(sitePort),
     PATCHBAY_PORT: String(dashboardPort),
     PATCHBAY_MCP_PORT: String(mcpPort),
-    PATCHBAY_DATA_DIR: join(installation.directory, 'unused-installation'),
-    PATCHBAY_DATABASE_URL: 'postgresql://unused@127.0.0.1:1/unused',
-    ...(database && { PATCHBAY_DEV_DATABASE_URL: database.url }),
   }
   let installationId: string | undefined
 
@@ -185,30 +183,18 @@ async function verifyDevelopmentStartup({
       installationId ??= current.installationId
       expect(current.installationId).toBe(installationId)
 
-      const sqlite = access(join(installation.dataDir, 'patchbay.sqlite'))
-      if (database) {
-        await expect(sqlite).rejects.toMatchObject({ code: 'ENOENT' })
-        const setup = await installation
-          .launch(
-            [
-              'operator',
-              'setup',
-              '--data-dir',
-              installation.dataDir,
-              '--output',
-              join(installation.directory, 'setup-code'),
-            ],
-            false,
-            undefined,
-            {
-              PATCHBAY_DATABASE_URL: database.url,
-            },
-          )
-          .result()
-        expect(setup.stderr).toContain('INSTALLATION_BUSY')
-      } else {
-        await sqlite
-      }
+      const setup = await installation
+        .launch(
+          ['operator', 'setup', '--output', join(installation.directory, 'setup-code')],
+          false,
+          undefined,
+          {
+            DATABASE_URL: database.url,
+            AUTH_SECRET: developmentSecret,
+          },
+        )
+        .result()
+      expect(setup.stderr).toContain('INSTALLATION_BUSY')
 
       const discovery = await fetch(metadata)
       const protectedResource = await discovery.json()
@@ -240,10 +226,6 @@ async function verifyDevelopmentStartup({
       const challenge = await fetch(`${resourceOrigin}/mcp`)
       expect(challenge.status).toBe(401)
       expect(challenge.headers.get('www-authenticate')).toContain(`resource_metadata="${metadata}"`)
-      await expect(access(environment.PATCHBAY_DATA_DIR)).rejects.toMatchObject({
-        code: 'ENOENT',
-      })
-
       const external = Object.values(networkInterfaces())
         .flat()
         .find((address) => address?.family === 'IPv4' && !address.internal)
@@ -267,32 +249,69 @@ async function verifyDevelopmentStartup({
   }
 }
 
-test('root dev releases the site and human MCP port when the dashboard cannot bind', async ({
-  installation,
-}) => {
-  test.setTimeout(45_000)
-  const [sitePort, mcpPort] = await Promise.all([availableLoopbackPort(), availableLoopbackPort()])
-  const occupied = createServer()
-  occupied.listen(installation.port, '127.0.0.1')
-  await once(occupied, 'listening')
-  const development = runDevelopment({
-    PATCHBAY_DEV_DATA_DIR: installation.dataDir,
+test('root dev requires PostgreSQL configuration and releases its listeners on failure', async () => {
+  test.setTimeout(60_000)
+  const [sitePort, dashboardPort, mcpPort] = await Promise.all([
+    availableLoopbackPort(),
+    availableLoopbackPort(),
+    availableLoopbackPort(),
+  ])
+  const ports = {
     PATCHBAY_DEV_SITE_PORT: String(sitePort),
-    PATCHBAY_PORT: String(installation.port),
+    PATCHBAY_PORT: String(dashboardPort),
     PATCHBAY_MCP_PORT: String(mcpPort),
-  })
+  }
 
-  try {
-    const failure = await development.failure()
-    expect(failure).toContain('LISTEN_FAILED')
-    expect(failure).toContain('choose --port')
-    await expect(fetch(`http://localhost:${sitePort}`)).rejects.toThrow()
-    await expect(fetch(`http://localhost:${mcpPort}/mcp`)).rejects.toThrow()
-  } finally {
-    occupied.close()
-    await Promise.all([once(occupied, 'close'), development.dispose()])
+  for (const [missingSetting, storage] of [
+    ['DATABASE_URL', {}],
+    ['AUTH_SECRET', { DATABASE_URL: 'postgresql://fixture@127.0.0.1:1/fixture' }],
+  ] as const) {
+    const development = runDevelopment({ ...ports, ...storage })
+    try {
+      const failure = await development.failure()
+      expect(failure).toContain('CONFIG_INVALID')
+      expect(failure).toContain(`Set ${missingSetting}`)
+
+      for (const port of [sitePort, dashboardPort, mcpPort]) {
+        await expect(fetch(`http://localhost:${port}`)).rejects.toThrow()
+      }
+    } finally {
+      await development.dispose()
+    }
   }
 })
+
+developmentTest(
+  'root dev releases the site and human MCP port when the dashboard cannot bind',
+  async ({ installation, database }) => {
+    test.setTimeout(45_000)
+    const [sitePort, mcpPort] = await Promise.all([
+      availableLoopbackPort(),
+      availableLoopbackPort(),
+    ])
+    const occupied = createServer()
+    occupied.listen(installation.port, '127.0.0.1')
+    await once(occupied, 'listening')
+    const development = runDevelopment({
+      DATABASE_URL: database.url,
+      AUTH_SECRET: developmentSecret,
+      PATCHBAY_DEV_SITE_PORT: String(sitePort),
+      PATCHBAY_PORT: String(installation.port),
+      PATCHBAY_MCP_PORT: String(mcpPort),
+    })
+
+    try {
+      const failure = await development.failure()
+      expect(failure).toContain('LISTEN_FAILED')
+      expect(failure).toContain('choose --port')
+      await expect(fetch(`http://localhost:${sitePort}`)).rejects.toThrow()
+      await expect(fetch(`http://localhost:${mcpPort}/mcp`)).rejects.toThrow()
+    } finally {
+      occupied.close()
+      await Promise.all([once(occupied, 'close'), development.dispose()])
+    }
+  },
+)
 
 function proxyFetch(proxy: Awaited<ReturnType<typeof createTlsProxy>>): typeof fetch {
   return async (input, init) => {
@@ -339,16 +358,9 @@ async function verifySplitHttpsDevelopment({
     const context = await browser.newContext({ ignoreHTTPSErrors: true })
     cleanup.push(() => context.close())
     const setupCode = join(installation.directory, 'setup-code')
-    const storage: Record<string, string> = database
-      ? { DATABASE_URL: database.url, AUTH_SECRET: 'test-only-development-database-secret' }
-      : {}
+    const storage = { DATABASE_URL: database.url, AUTH_SECRET: developmentSecret }
     const setup = await installation
-      .launch(
-        ['operator', 'setup', '--data-dir', installation.dataDir, '--output', setupCode],
-        false,
-        undefined,
-        storage,
-      )
+      .launch(['operator', 'setup', '--output', setupCode], false, undefined, storage)
       .result()
     expect(setup.code, setup.stderr).toBe(0)
 
@@ -374,7 +386,6 @@ async function verifySplitHttpsDevelopment({
 
     const development = runDevelopment({
       PATCHBAY_DEV_ENV_FILE: envFile,
-      PATCHBAY_DEV_DATA_DIR: relative(workspaceRoot, installation.dataDir),
       ...storage,
       PATCHBAY_DEV_SITE_PORT: String(sitePort),
       PATCHBAY_PORT: String(installation.port),
@@ -504,7 +515,7 @@ async function verifySplitHttpsDevelopment({
       expect(await mismatched.json()).toMatchObject({ error: 'invalid_target' })
       const matching = await client.exchange(code, authorization.verifier, resource)
       expect(matching.status, await matching.clone().text()).toBe(200)
-      await retainClientAuthorization(database ?? installation.dataDir, client.id)
+      await retainClientAuthorization(database, client.id)
       const { access_token: token } = await matching.json()
       const bearer = { Authorization: `Bearer ${token}` }
       const wrongListenerResource = await dashboard.request('/mcp', { headers: bearer })
@@ -572,20 +583,15 @@ async function verifySplitHttpsDevelopment({
   }
 }
 
-for (const backend of ['SQLite', 'PostgreSQL'] as const) {
-  developmentTest.describe(`${backend} development`, () => {
-    developmentTest.use({ backend })
-    developmentTest(
-      'root dev starts and restarts all three entry points before GitHub setup',
-      async ({ installation, page, database }) => {
-        return verifyDevelopmentStartup({ installation, page, database })
-      },
-    )
-    developmentTest(
-      'split HTTPS human MCP uses dashboard sign-in, exact resource and live authorization',
-      async ({ installation, browser, database }) => {
-        return verifySplitHttpsDevelopment({ installation, browser, database })
-      },
-    )
-  })
-}
+developmentTest(
+  'root dev starts and restarts all three entry points before GitHub setup',
+  async ({ installation, page, database }) => {
+    return verifyDevelopmentStartup({ installation, page, database })
+  },
+)
+developmentTest(
+  'split HTTPS human MCP uses dashboard sign-in, exact resource and live authorization',
+  async ({ installation, browser, database }) => {
+    return verifySplitHttpsDevelopment({ installation, browser, database })
+  },
+)

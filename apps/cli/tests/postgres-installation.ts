@@ -7,8 +7,11 @@ import { pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
 import {
   availableLoopbackPort,
+  createInstallation,
   installationCliPath,
   installationEnvironment,
+  postgresTestStorage,
+  test,
 } from './installation.js'
 
 const run = promisify(execFile)
@@ -141,3 +144,26 @@ export async function createPostgresDatabase() {
     },
   }
 }
+
+export const postgresTest = test.extend<{
+  database: Awaited<ReturnType<typeof createPostgresDatabase>>
+}>({
+  // biome-ignore lint/correctness/noEmptyPattern: this fixture has no dependencies
+  database: async ({}, use) => {
+    test.skip(!postgresBin, 'Set PATCHBAY_TEST_POSTGRES_BIN.')
+    const database = await createPostgresDatabase()
+    try {
+      await use(database)
+    } finally {
+      await database.dispose()
+    }
+  },
+  installation: async ({ database }, use) => {
+    const installation = await createInstallation(postgresTestStorage(database.url))
+    try {
+      await use(installation)
+    } finally {
+      await installation.dispose()
+    }
+  },
+})

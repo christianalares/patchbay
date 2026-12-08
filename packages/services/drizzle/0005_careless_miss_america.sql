@@ -1,1 +1,0 @@
-ALTER TABLE `connection` ADD `credential_status` text DEFAULT 'ready' NOT NULL;

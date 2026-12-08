@@ -9,7 +9,6 @@ import { DashboardBreadcrumbs } from './dashboard-breadcrumbs'
 const sectionTitles = new Map([
   ['workspaces', 'Workspaces'],
   ['connections', 'Connections'],
-  ['access-groups', 'Access Groups'],
   ['clients', 'Clients'],
   ['activity', 'Activity'],
   ['profile', 'Profile'],

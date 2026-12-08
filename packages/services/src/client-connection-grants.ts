@@ -55,17 +55,14 @@ type ClientGrantTool = {
   connectionId: string
   connectionName: string
   workspaceName: string | null
+  provider: Parameters<typeof bundledWorkspaceProviderId>[0]
   toolId: string
   toolName: string
   memberId: string | null
   memberMode: Parameters<typeof effectiveObservedToolPolicy>[0] | null
   selectedFingerprint: string | null
   selectedRevision: number | null
-} & (
-  | { bundledProviderId: string | null }
-  | { provider: Parameters<typeof bundledWorkspaceProviderId>[0] }
-) &
-  Parameters<typeof effectiveObservedToolPolicy>[1]
+} & Parameters<typeof effectiveObservedToolPolicy>[1]
 
 export function eligibleClientGrantTool(tool: ClientGrantTool) {
   return !tool.memberMode || effectiveObservedToolPolicy(tool.memberMode, tool, tool).allowed
@@ -82,10 +79,7 @@ export function consentConnections(rows: ClientGrantTool[]) {
         id: row.connectionId,
         name: row.connectionName,
         workspaceName: row.workspaceName,
-        bundledProviderId:
-          'bundledProviderId' in row
-            ? row.bundledProviderId
-            : (bundledWorkspaceProviderId(row.provider) ?? null),
+        bundledProviderId: bundledWorkspaceProviderId(row.provider) ?? null,
         tools: [],
       }
       connections.set(row.connectionId, entry)
@@ -148,7 +142,7 @@ export function parseClientGrantChange(input: unknown) {
 }
 
 function grantRevision(selections: Selections) {
-  // PostgreSQL JSONB and SQLite JSON can return the same selections in different orders.
+  // JSONB can return the same selections in a different key order.
   const saved = Object.entries(selections)
     .map(([id, { selectedFingerprint, selectedRevision }]) => {
       return JSON.stringify([id, selectedFingerprint, selectedRevision])

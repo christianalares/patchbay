@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { canManageInvitation, invitationLifetime, invitationStatus } from './invitation-status.js'
-import type { InvitationStore } from './sqlite-invitation-store.js'
+import type { InvitationStore } from './postgres-invitation-store.js'
 
 export function createAccountInvitations(
   store: Pick<

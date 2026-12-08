@@ -1,23 +1,16 @@
 import type { toolSearchSchema } from '@patchbay/contracts'
 import { connectionInventoryTool } from './connection-inventory.js'
-import { humanShortcutTools, shortcutTools } from './connection-shortcut-tools.js'
 import { toolSearchPage } from './tool-search-page.js'
 
-type BuiltInToolProfile = 'owner' | 'workspace' | 'hosted'
+const builtInDefinitions = [
+  {
+    ...connectionInventoryTool,
+    summary: connectionInventoryTool.description,
+  },
+]
 
-function builtInDefinitions(profile: BuiltInToolProfile) {
-  const shortcuts = profile === 'owner' ? shortcutTools : humanShortcutTools
-  return [
-    {
-      ...connectionInventoryTool,
-      summary: connectionInventoryTool.description,
-    },
-    ...(profile === 'hosted' ? [] : shortcuts),
-  ]
-}
-
-export function builtInConnectionTools(profile: BuiltInToolProfile) {
-  return builtInDefinitions(profile).map(({ toolName, summary, inputSchema }) => ({
+export function builtInConnectionTools() {
+  return builtInDefinitions.map(({ toolName, summary, inputSchema }) => ({
     name: toolName,
     summary,
     inputs: Object.entries(inputSchema.properties ?? {}).map(([name, schema]) => ({
@@ -29,14 +22,13 @@ export function builtInConnectionTools(profile: BuiltInToolProfile) {
 }
 
 export function searchBuiltInConnectionTools(
-  profile: BuiltInToolProfile,
   args: typeof toolSearchSchema._output,
   context: { authorizationId: string; resource: string },
   key: Buffer,
   installationId: string,
 ) {
   const query = args.query?.toLowerCase() ?? ''
-  const items = builtInDefinitions(profile)
+  const items = builtInDefinitions
     .filter(({ connectionName, providerName, toolName, summary }) =>
       [connectionName, providerName, toolName, summary].some((text) =>
         text.toLowerCase().includes(query),

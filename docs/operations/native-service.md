@@ -1,5 +1,7 @@
 # macOS background service
 
+Historical design. [ADR 0039](../adr/0039-retire-sqlite.md) retired this installation-level capability.
+
 Use a complete Patchbay release and Node.js 24.15–24.x at stable absolute paths. Run `patchbay service install` as the logged-in service user, without sudo. The CLI selects the macOS backend once; native Linux/Windows backends are deferred. Docker and cloud hosts supervise `patchbay serve` themselves. Service commands reject remote `--url`/`--profile` targets before host configuration changes; local service authority does not grant Owner or consumer authority.
 
 ```sh

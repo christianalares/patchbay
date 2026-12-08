@@ -3,9 +3,6 @@ import { OperationError } from '@patchbay/utils'
 import type { ClientConnectionGrants } from './client-connection-grants.js'
 import { effectiveObservedToolPolicy } from './tool-policy.js'
 
-// A 4,096-tool grant can exceed SQLite's generic restore column limit.
-export const maxSqliteClientGrantBytes = 1024 * 1024
-
 type Tool = Parameters<typeof effectiveObservedToolPolicy>[1] & { id: string }
 type MemberGrant = {
   mode: Parameters<typeof effectiveObservedToolPolicy>[0]
@@ -48,7 +45,7 @@ export function createClientGrantSnapshot(authorizationId: string) {
 
 export function hasSavedClientGrantCredential(
   saved: Pick<
-    typeof import('./schema.js').connection.$inferSelect,
+    typeof import('./postgres-schema.js').connection.$inferSelect,
     | 'credentialStatus'
     | 'credentialType'
     | 'encryptedCredential'

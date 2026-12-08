@@ -77,10 +77,7 @@ jobs:
             test: test:focused personal-client-grants.spec.ts --grep 'approves two complete' --workers=1
           - name: PostgreSQL backup and restore
             test: test:focused postgres-restore.spec.ts --grep PostgreSQL
-          - name: SQLite and PostgreSQL Client grant cutover
-            test: test:focused client-grants-upgrade.spec.ts bot-retirement.spec.ts --workers=1
-            retained: true
-          - name: Development on PostgreSQL and SQLite
+          - name: Development on PostgreSQL
             test: test:dev
     env:
       PATCHBAY_TEST_POSTGRES_BIN: /usr/lib/postgresql/18/bin
@@ -89,7 +86,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: ${{ matrix.suite.retained && '0' || '1' }}
       - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
         with:
           node-version-file: .node-version
@@ -112,18 +108,5 @@ jobs:
           key: playwright-headless-ubuntu-26.04-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
       - name: Install Playwright's headless Chromium
         run: pnpm exec playwright install --only-shell chromium
-      - name: Build the release preceding Client Connection Grants
-        if: matrix.suite.retained
-        run: |
-          source_dir="$(mktemp -d)"
-          git archive c40008a631932dd69f92b6e5aa734ee11b433f99 | tar -xf - -C "$source_dir"
-          (
-            cd "$source_dir"
-            pnpm install --frozen-lockfile
-            pnpm build
-          )
-          printf '#!/bin/sh\nexec node "%s/apps/cli/dist/main.js" "$@"\n' "$source_dir" > "$source_dir/patchbay"
-          chmod +x "$source_dir/patchbay"
-          echo "PATCHBAY_PRE_CLIENT_GRANTS_LAUNCHER=$source_dir/patchbay" >> "$GITHUB_ENV"
       - name: Run ${{ matrix.suite.name }} tests
         run: pnpm ${{ matrix.suite.test }} --reporter=list

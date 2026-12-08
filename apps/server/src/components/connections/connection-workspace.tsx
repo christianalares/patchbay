@@ -67,7 +67,7 @@ export function useConnectionRoutes(explicitWorkspaceId?: string) {
             params: { workspaceId },
             search,
           })
-        : linkOptions({ to: '/connections/new/app', search })
+        : this.add()
     },
     mcp(advanced?: boolean) {
       const search = { advanced }
@@ -78,7 +78,7 @@ export function useConnectionRoutes(explicitWorkspaceId?: string) {
             params: { workspaceId },
             search,
           })
-        : linkOptions({ to: '/connections/new/mcp', search })
+        : this.add()
     },
     details(connectionId: string) {
       return workspaceId
@@ -86,10 +86,7 @@ export function useConnectionRoutes(explicitWorkspaceId?: string) {
             to: '/workspaces/$workspaceId/connections/$connectionId',
             params: { workspaceId, connectionId },
           })
-        : linkOptions({
-            to: '/connections/$connectionId',
-            params: { connectionId },
-          })
+        : this.add()
     },
     authentication(connectionId: string, search: z.input<typeof connectionAuthSearch> = {}) {
       return workspaceId
@@ -98,11 +95,7 @@ export function useConnectionRoutes(explicitWorkspaceId?: string) {
             params: { workspaceId, connectionId },
             search,
           })
-        : linkOptions({
-            to: '/connections/$connectionId/authentication',
-            params: { connectionId },
-            search,
-          })
+        : this.add()
     },
   }
 }

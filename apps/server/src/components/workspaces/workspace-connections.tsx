@@ -13,7 +13,6 @@ import {
   useConnectionWorkspace,
 } from '../connections/connection-workspace'
 import { CredentialScopes } from '../connections/credential-scopes'
-import { UpstreamOAuthManager } from '../connections/upstream-oauth-manager'
 import { WorkspaceBundledOAuthManager } from '../connections/workspace-oauth-manager'
 import { PageNavigation } from '../dashboard/page-navigation'
 import { QueryError } from '../dashboard/query-state'
@@ -148,7 +147,6 @@ export function WorkspaceConnectionLayout({ id }: { id: string }) {
 
 export function WorkspaceConnectionOverview({ id }: { id: string }) {
   const destination = useContext(ConnectionWorkspaceContext)
-
   return destination?.manage ? (
     <ConnectionCheck id={id} showAuthenticationLink={false} />
   ) : (
@@ -159,7 +157,6 @@ export function WorkspaceConnectionOverview({ id }: { id: string }) {
 }
 
 export function WorkspaceConnectionTools({ id }: { id: string }) {
-  const destination = useContext(ConnectionWorkspaceContext)
   const scope = useConnectionWorkspace()
   const query = useQuery(queryOptions.connections.inspect(id, scope))
 
@@ -182,20 +179,6 @@ export function WorkspaceConnectionTools({ id }: { id: string }) {
             return (
               <li className="space-y-1 px-4 py-2 text-sm" key={tool.id}>
                 <p className="font-medium">{tool.name}</p>
-                {destination?.manage && destination.toolClassification && (
-                  <Link
-                    to="/workspaces/$workspaceId/connections/$connectionId/tools/$toolId"
-                    params={{
-                      workspaceId: destination.workspaceId,
-                      connectionId: id,
-                      toolId: tool.id,
-                    }}
-                    className="text-muted-foreground underline"
-                    aria-label={`Review ${tool.name}`}
-                  >
-                    Review effect
-                  </Link>
-                )}
                 {!tool.available && (
                   <p className="text-muted-foreground">{tool.reason || 'Unavailable'}</p>
                 )}
@@ -211,11 +194,9 @@ export function WorkspaceConnectionTools({ id }: { id: string }) {
 export function WorkspaceConnectionAuthentication({
   id,
   attemptId,
-  startFailed,
 }: {
   id: string
   attemptId?: string
-  startFailed?: boolean
 }) {
   const scope = useConnectionWorkspace()
   const query = useQuery(queryOptions.connections.inspect(id, scope))
@@ -224,41 +205,21 @@ export function WorkspaceConnectionAuthentication({
     return null
   }
 
-  return (
-    <WorkspaceAuthenticationDraft
-      initial={query.data}
-      attemptId={attemptId ?? ''}
-      startFailed={startFailed ?? false}
-    />
-  )
+  return <WorkspaceAuthenticationDraft initial={query.data} attemptId={attemptId ?? ''} />
 }
 
 function WorkspaceAuthenticationDraft({
   initial,
   attemptId,
-  startFailed,
 }: {
   initial: QueryOutput['connections']['inspect']
   attemptId: string
-  startFailed: boolean
 }) {
   const [connection] = useState(initial)
   const destination = useContext(ConnectionWorkspaceContext)
 
   if (connection.credential.type === 'oauth') {
-    if (destination && !destination.providerIntegrations) {
-      return <WorkspaceBundledOAuthManager id={connection.id} attemptId={attemptId} />
-    }
-
-    return (
-      <UpstreamOAuthManager
-        id={connection.id}
-        attemptId={attemptId}
-        authorizationError={
-          startFailed ? 'Connection saved. Sign-in could not start. Try signing in again.' : ''
-        }
-      />
-    )
+    return <WorkspaceBundledOAuthManager id={connection.id} attemptId={attemptId} />
   }
 
   if (connection.credential.type === 'none') {
@@ -269,9 +230,7 @@ function WorkspaceAuthenticationDraft({
 
   return (
     <>
-      {destination?.kind === 'shared' && (
-        <CredentialScopes connection={initial} workspaceId={destination.workspaceId} />
-      )}
+      {destination?.kind === 'shared' && <CredentialScopes connection={initial} />}
       <ConnectionEditor connection={connection} tokenOnly />
     </>
   )

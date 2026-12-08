@@ -1,6 +1,5 @@
-# Native production dependencies are installed on each selected target, never copied from the host.
 FROM node:24.21.0-bookworm-slim@sha256:d6aa754f16b3197301076f047b5def2f02ea1dbbc2ca920407d46d7ec7f87b20 AS build
-RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ ca-certificates \
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
     && npm install --global pnpm@12.6.0
 WORKDIR /workspace
@@ -12,7 +11,6 @@ RUN pnpm install --frozen-lockfile \
 
 FROM node:24.21.0-bookworm-slim@sha256:d6aa754f16b3197301076f047b5def2f02ea1dbbc2ca920407d46d7ec7f87b20
 ENV NODE_ENV=production \
-    PATCHBAY_DATA_DIR=/var/lib/patchbay \
     PATCHBAY_HOST=0.0.0.0 \
     PATCHBAY_PORT=7331
 COPY --from=build /opt/patchbay /opt/patchbay

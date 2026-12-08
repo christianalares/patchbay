@@ -2,10 +2,7 @@ import {
   workspaceCreateSchema,
   workspaceIdSchema,
   workspaceMemberRemovalRequestSchema,
-  workspaceMemberRoleEditRequestSchema,
   workspaceMembersRequestSchema,
-  workspaceRenameSchema,
-  workspaceShortcutPrefixEditSchema,
 } from '@patchbay/contracts'
 import { OperationError } from '@patchbay/utils'
 import { createServerFn } from '@tanstack/react-start'
@@ -67,30 +64,6 @@ export const create = createServerFn({ method: 'POST' })
     })
   })
 
-export const rename = createServerFn({ method: 'POST' })
-  .validator(workspaceRenameSchema)
-  .handler(({ context, data }) => {
-    return result(async () => {
-      const operations = workspaces(context.requireSqlite().collaborativeAuth)
-      const { headers } = getRequest()
-      assertCollaborativeMutation(headers, context.origin)
-
-      return operations.rename(data.id, data, headers)
-    })
-  })
-
-export const editShortcutPrefix = createServerFn({ method: 'POST' })
-  .validator(workspaceShortcutPrefixEditSchema)
-  .handler(({ context, data }) => {
-    return result(async () => {
-      const operations = workspaces(context.requireSqlite().collaborativeAuth)
-      const { headers } = getRequest()
-      assertCollaborativeMutation(headers, context.origin)
-
-      return operations.editShortcutPrefix(data, headers)
-    })
-  })
-
 export const members = createServerFn({ method: 'GET' })
   .validator(workspaceMembersRequestSchema)
   .handler(({ context, data }) => {
@@ -107,16 +80,5 @@ export const removeMember = createServerFn({ method: 'POST' })
       assertCollaborativeMutation(headers, context.origin)
 
       return workspaces(context.identity).removeMember(data, headers, data.personalId)
-    })
-  })
-
-export const editMemberRole = createServerFn({ method: 'POST' })
-  .validator(workspaceMemberRoleEditRequestSchema)
-  .handler(({ context, data }) => {
-    return result(async () => {
-      const { headers } = getRequest()
-      assertCollaborativeMutation(headers, context.origin)
-
-      return workspaces(context.requireSqlite().collaborativeAuth).editMemberRole(data, headers)
     })
   })

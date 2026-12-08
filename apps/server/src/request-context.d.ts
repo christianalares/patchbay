@@ -1,19 +1,10 @@
-import type {
-  CollaborativeAuthentication,
-  Installation,
-  PostgresAuthentication,
-  PostgresInstallation,
-} from '@patchbay/services'
-import type { readConfiguration } from '../runtime/configuration'
-import type { OwnerAdapter } from '../runtime/owner-adapter'
+import type { PostgresAuthentication, PostgresInstallation } from '@patchbay/services'
 
 declare module '@tanstack/react-router' {
   interface Register {
     server: {
       requestContext: {
-        installationStatus: () =>
-          | ReturnType<Installation['getStatus']>
-          | Promise<ReturnType<Installation['getStatus']>>
+        installationStatus: PostgresInstallation['getStatus']
         identity: Pick<
           PostgresAuthentication,
           | 'currentWorkspace'
@@ -39,19 +30,9 @@ declare module '@tanstack/react-router' {
           memberConnectionGrants: PostgresInstallation['memberConnectionGrants']
           userClients: PostgresInstallation['userClients']
         }
-        requireSqlite: () => {
-          installation: Installation
-          ownerAuth: OwnerAdapter
-          collaborativeAuth: Pick<
-            CollaborativeAuthentication,
-            'clientAuthority' | 'connectionAuthority' | 'invitations' | 'workspaces'
-          > | null
-        }
         peer: string
         origin: string
         consumerOrigin: string
-        publicConsumer: Awaited<ReturnType<typeof readConfiguration>>['publicIngress']
-        upstreamOAuthDevelopment: boolean
       }
     }
   }

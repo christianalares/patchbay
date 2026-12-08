@@ -1,4 +1,3 @@
-import type { ConnectionAuthority } from '@patchbay/services'
 import { OperationError } from '@patchbay/utils'
 import type { Register } from '@tanstack/react-router'
 import { getRequest } from '@tanstack/react-start/server'
@@ -10,36 +9,12 @@ export function scopedInput<S extends z.ZodType>(input: S) {
   return z.strictObject({ scope: connectionWorkspaceSchema.optional(), input })
 }
 
-export function connectionAuthority(
-  context: Register['server']['requestContext'],
-  scope: ConnectionWorkspace | undefined,
-  mutation = false,
-): Promise<ConnectionAuthority> {
-  const { headers } = getRequest()
-
-  const { collaborativeAuth, ownerAuth } = context.requireSqlite()
-
-  if (collaborativeAuth) {
-    if (!scope) {
-      throw new OperationError('WORKSPACE_UNAVAILABLE', 'Workspace not found.')
-    }
-
-    if (mutation) {
-      assertCollaborativeMutation(headers, context.origin)
-    }
-
-    return collaborativeAuth.connectionAuthority(scope.workspaceId, headers, scope.personalId)
+export function workspaceServices(context: Register['server']['requestContext']) {
+  if (!context.workspaceServices) {
+    throw new OperationError('UNAUTHORIZED', 'Sign in to Patchbay.')
   }
 
-  if (scope) {
-    throw new OperationError('WORKSPACE_UNAVAILABLE', 'Workspace not found.')
-  }
-
-  if (mutation) {
-    ownerAuth.assertBrowserMutation(headers)
-  }
-
-  return ownerAuth.authorize(headers)
+  return context.workspaceServices
 }
 
 export function workspaceConnectionAuthority(

@@ -26,7 +26,7 @@ Start the real CLI and server with isolated durable state. Use a controlled GitH
 
 ## Stopped backup and recovery
 
-Installation Operators use the stopped `backup export --data-dir` and `backup restore` commands under the [D7 backup contract](backup-restore-contract.md). The configured database, matching key material and stopped-server lock authorize export and policy review. Restore authenticates the encrypted archive and publishes only into an absent directory under private local control. Workspace roles confer no access to the backup or private restore report. Keep the source stopped before serving the recovered copy.
+Installation Operators use the stopped `backup export` and `backup restore` commands under the [D7 backup contract](backup-restore-contract.md). The configured database, matching key material and stopped-server lock authorize export and policy review. Restore authenticates the encrypted archive and publishes only into an absent directory under private local control. Workspace roles confer no access to the backup or private restore report. Keep the source stopped before serving the recovered copy.
 
 Keep installation, User, Workspace, membership, and Connection identities and configuration. Restore changes the signing and authorization epoch, revokes archived browser sessions, Client Authorizations, and cancels pending invitation, consent, GitHub sign-in, provider OAuth and Operator proof flows. Run `operator setup --data-dir` on the stopped restored directory, then confirm the GitHub account through the setup page. Linking Installation Operator authority grants no Workspace role.
 
