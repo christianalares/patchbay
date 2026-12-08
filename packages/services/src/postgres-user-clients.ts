@@ -16,10 +16,13 @@ import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import type { BackupFence } from './backup-fence.js'
 import { bundledWorkspaceProviderId } from './catalog-seed.js'
 import {
+  type ClientConnectionGrants,
   clientGrantEditor,
   consentConnections,
   eligibleClientGrantTool,
   parseClientGrantChange,
+  parseClientGrantRemoval,
+  removeClientConnectionGrant,
   selectedClientConnectionGrants,
   updateClientConnectionGrant,
 } from './client-connection-grants.js'
@@ -322,6 +325,30 @@ export function createPostgresUserClients(
     return saved
   }
 
+  function changeGrant(
+    authority: Authority,
+    target: { personalId: string; authorizationId: string },
+    update: (
+      db: NodePgDatabase,
+      current: ClientConnectionGrants,
+      allowedWorkspaceIds: string[] | null,
+    ) => ClientConnectionGrants | Promise<ClientConnectionGrants>,
+  ) {
+    return coordinator.run(() =>
+      storage.transaction(async (db) => {
+        await authority.assert()
+        const client = await requireAuthorization(authority, target, binding)
+        const current = editableClientGrants(client.connectionGrants)
+        work.assertWritable()
+        const connectionGrants = await update(db, current, client.allowedWorkspaceIds)
+        await db
+          .update(userClientAuthorization)
+          .set({ connectionGrants })
+          .where(eq(userClientAuthorization.id, client.id))
+      }),
+    )
+  }
+
   function revoke(id: string) {
     work.assertWritable()
 
@@ -617,27 +644,24 @@ export function createPostgresUserClients(
     saveGrant(authority: Authority, input: unknown) {
       const change = parseClientGrantChange(input)
 
-      return coordinator.run(() =>
-        storage.transaction(async (db) => {
-          await authority.assert()
-          const client = await requireAuthorization(authority, change, binding)
-          const current = editableClientGrants(client.connectionGrants)
-          work.assertWritable()
-          const selectedIds = Object.keys(change.additions)
-          const tools = selectedIds.length
-            ? await availableClientGrantTools(db, authority.userId, authority.personalId, {
-                connectionId: change.connectionId,
-                selectedIds,
-                workspaceIds: client.allowedWorkspaceIds,
-              })
-            : []
-          const connectionGrants = updateClientConnectionGrant(current, change, tools)
+      return changeGrant(authority, change, async (db, current, allowedWorkspaceIds) => {
+        const selectedIds = Object.keys(change.additions)
+        const tools = selectedIds.length
+          ? await availableClientGrantTools(db, authority.userId, authority.personalId, {
+              connectionId: change.connectionId,
+              selectedIds,
+              workspaceIds: allowedWorkspaceIds,
+            })
+          : []
 
-          await db
-            .update(userClientAuthorization)
-            .set({ connectionGrants })
-            .where(eq(userClientAuthorization.id, client.id))
-        }),
+        return updateClientConnectionGrant(current, change, tools)
+      })
+    },
+    removeGrant(authority: Authority, input: unknown) {
+      const target = parseClientGrantRemoval(input)
+
+      return changeGrant(authority, target, (_db, current) =>
+        removeClientConnectionGrant(current, target),
       )
     },
     setWorkspaceLimit(authority: Authority, input: unknown) {

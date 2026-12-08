@@ -26,7 +26,7 @@ export function grantRows({ clients, connections }: ClientGrantEditor): ClientGr
 }
 
 export function hasClientGrant({ grant }: ClientGrantRow) {
-  return grant.selected.length > 0 || grant.unavailableToolIds.length > 0
+  return grant.saved
 }
 
 export function clientGrantWorkspaceLabel(workspaceName: string | null) {

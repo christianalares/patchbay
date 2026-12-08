@@ -21,8 +21,7 @@ export function RemoveClientGrant({
   connectionId,
   connectionName,
   revision,
-  toolIds,
-  unavailableOnly,
+  unavailableToolIds,
 }: {
   target: ClientGrantTarget
   authorizationId: string
@@ -30,58 +29,60 @@ export function RemoveClientGrant({
   connectionId: string
   connectionName: string | null
   revision: string
-  toolIds: string[]
-  unavailableOnly: boolean
+  unavailableToolIds?: string[] | undefined
 }) {
   const cancel = useRef<HTMLButtonElement>(null)
   const queryClient = useQueryClient()
-  const remove = useMutation(mutationOptions.consumer.saveClientGrant())
-  const action = unavailableOnly ? 'Remove unavailable selections' : 'Remove grant'
+  const remove = useMutation(mutationOptions.consumer.removeClientGrant())
+  const cleanup = useMutation(mutationOptions.consumer.saveClientGrant())
+  const mutation = unavailableToolIds ? cleanup : remove
+  const action = unavailableToolIds ? 'Remove unavailable selections' : 'Remove grant'
 
   return (
     <AlertDialogContent initialFocus={cancel}>
       <AlertDialogHeader>
         <AlertDialogTitle>{action}?</AlertDialogTitle>
         <AlertDialogDescription>
-          {unavailableOnly
+          {unavailableToolIds
             ? `Clear the unavailable tool selections for ${connectionName} from ${clientName}.`
-            : `Clear the saved tool selections for ${connectionName ?? 'this unavailable Connection'} from ${clientName}. To restore access, grant the tools again.`}
+            : `Remove the saved grant for ${connectionName ?? 'this unavailable Connection'} from ${clientName}. To restore access, add the Connection and select its tools again.`}
         </AlertDialogDescription>
       </AlertDialogHeader>
-      {remove.error && (
+      {mutation.error && (
         <p role="alert" className="text-sm text-destructive">
-          {remove.error.message}
+          {mutation.error.message}
         </p>
       )}
       <AlertDialogFooter>
-        <AlertDialogCancel ref={cancel} disabled={remove.isPending}>
+        <AlertDialogCancel ref={cancel} disabled={mutation.isPending}>
           Cancel
         </AlertDialogCancel>
         <AlertDialogAction
           variant="destructive"
-          disabled={remove.isPending}
+          disabled={mutation.isPending}
           onClick={() => {
-            remove.mutate(
-              {
-                personalId: target.personalId,
-                authorizationId,
-                connectionId,
-                revision,
-                changes: Object.fromEntries(
-                  toolIds.map((id) => [id, { selected: false as const }]),
-                ),
-              },
-              {
-                onSuccess: () => alerts.popModal('removeClientGrant'),
-                onError: () =>
-                  void queryClient.invalidateQueries(
-                    queryOptions.consumer.clientGrantEditor(target),
+            const grant = { personalId: target.personalId, authorizationId, connectionId, revision }
+            const callbacks = {
+              onSuccess: () => alerts.popModal('removeClientGrant'),
+              onError: () =>
+                void queryClient.invalidateQueries(queryOptions.consumer.clientGrantEditor(target)),
+            }
+            if (unavailableToolIds) {
+              cleanup.mutate(
+                {
+                  ...grant,
+                  changes: Object.fromEntries(
+                    unavailableToolIds.map((id) => [id, { selected: false as const }]),
                   ),
-              },
-            )
+                },
+                callbacks,
+              )
+            } else {
+              remove.mutate(grant, callbacks)
+            }
           }}
         >
-          {remove.isPending ? 'Removing…' : action}
+          {mutation.isPending ? 'Removing…' : action}
         </AlertDialogAction>
       </AlertDialogFooter>
     </AlertDialogContent>

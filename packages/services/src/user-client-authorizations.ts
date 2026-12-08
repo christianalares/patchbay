@@ -34,7 +34,11 @@ export function scopedWorkspaceAccess(
   workspaceByConnection: ReadonlyMap<string, string | null>,
   allowedWorkspaceIds: string[] | null,
 ) {
-  const granted = new Set(Object.keys(grants).map((id) => workspaceByConnection.get(id)))
+  const granted = new Set(
+    Object.entries(grants)
+      .filter(([, selections]) => selections !== null && Object.keys(selections).length > 0)
+      .map(([id]) => workspaceByConnection.get(id)),
+  )
 
   return {
     editable: false,

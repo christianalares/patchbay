@@ -356,7 +356,9 @@ export function createPostgresConsumerTools(
 
   async function grantedConnections(db: NodePgDatabase, auth: Binding) {
     if (auth.connectionGrants) {
-      const ids = Object.keys(auth.connectionGrants)
+      const ids = Object.entries(auth.connectionGrants)
+        .filter(([, selections]) => selections !== null)
+        .map(([id]) => id)
       if (auth.allowedWorkspaceIds) {
         return db
           .select({ id: connection.id })
