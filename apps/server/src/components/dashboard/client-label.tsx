@@ -11,7 +11,7 @@ export function ClientLabel({
 }) {
   return (
     <span className="inline-flex min-w-0 items-center gap-2.5">
-      <Avatar size="sm" className="rounded-md after:rounded-md">
+      <Avatar aria-hidden="true" size="sm" className="rounded-md after:rounded-md">
         {icon && <AvatarImage src={icon} alt="" className="rounded-none object-contain p-1" />}
         <AvatarFallback className="rounded-md bg-brand/10 text-[10px] text-brand">
           {label.slice(0, 2).toUpperCase()}

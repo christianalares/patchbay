@@ -1,8 +1,10 @@
 import { useForm } from '@tanstack/react-form'
 import type { QueryOutput } from '../../queries'
 import { inputValidators } from '../../server-fns'
-import { Checkbox } from '../ui/checkbox'
-import { Field, FieldError, FieldLabel } from '../ui/field'
+import { ProviderLogo } from '../provider-logo'
+import { Button } from '../ui/button'
+import { FieldError } from '../ui/field'
+import { ToolSelectionCheckbox, ToolSelectionList } from './tool-selection-list'
 
 const validator = inputValidators.consumer.saveClientGrant.pick({ changes: true })
 type GrantChanges = typeof validator._input
@@ -54,48 +56,74 @@ export function ClientGrantForm({
     >
       <form.Field name="changes">
         {(field) => {
+          const draft = field.state.value
           const errors = field.state.meta.errors
           const invalid = !!selectionError || errors.length > 0
+          const selectedCount = connection.tools.filter(({ id }) => {
+            return draft[id]?.selected ?? selectedIds.has(id)
+          }).length
+          const allSelected = selectedCount === connection.tools.length
+
+          function setTools(tools: Connection['tools'], selected: boolean) {
+            field.handleChange((current) => {
+              const changes = { ...current }
+              for (const { id, revision } of tools) {
+                if (selected === selectedIds.has(id)) {
+                  delete changes[id]
+                } else {
+                  changes[id] = selected ? { selected: true, revision } : { selected: false }
+                }
+              }
+
+              return changes
+            })
+          }
 
           return (
             <fieldset
               aria-invalid={invalid || undefined}
               aria-describedby={invalid ? `${id}-error` : undefined}
-              className="rounded-lg border px-3 pb-2"
+              className="min-w-0 space-y-3"
             >
-              <legend className="px-1 text-sm font-medium">{connection.name}</legend>
-              {connection.tools.map((tool) => {
-                const initial = selectedIds.has(tool.id)
-                const toolId = `${id}-${tool.id}`
-
-                return (
-                  <Field key={tool.id} orientation="horizontal" className="gap-2 py-1">
-                    <Checkbox
-                      id={toolId}
-                      checked={field.state.value[tool.id]?.selected ?? initial}
+              <legend className="text-sm font-semibold">
+                <span className="flex items-center gap-2">
+                  <ProviderLogo
+                    providerId={connection.bundledProviderId ?? undefined}
+                    name={connection.name}
+                    className="size-8 rounded-md [&>img]:size-5 [&>svg]:size-4"
+                  />
+                  <span className="wrap-anywhere">{connection.name}</span>
+                </span>
+              </legend>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p role="status" className="text-sm text-muted-foreground">
+                  {selectedCount} of {connection.tools.length} tools selected
+                </p>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={pending || !connection.tools.length}
+                  onClick={() => setTools(connection.tools, !allSelected)}
+                >
+                  {allSelected ? 'Clear current selection' : 'Select all current tools'}
+                </Button>
+              </div>
+              <ToolSelectionList
+                tools={connection.tools}
+                scrollable
+                renderTool={(tool) => {
+                  return (
+                    <ToolSelectionCheckbox
+                      id={`${id}-${tool.id}`}
+                      name={tool.name}
+                      checked={draft[tool.id]?.selected ?? selectedIds.has(tool.id)}
                       disabled={pending}
-                      onCheckedChange={(selected) => {
-                        field.handleChange((current) => {
-                          const changes = { ...current }
-
-                          if (selected === initial) {
-                            delete changes[tool.id]
-                          } else {
-                            changes[tool.id] = selected
-                              ? { selected: true, revision: tool.revision }
-                              : { selected: false }
-                          }
-
-                          return changes
-                        })
-                      }}
+                      onChange={(selected) => setTools([tool], selected)}
                     />
-                    <FieldLabel htmlFor={toolId} className="wrap-anywhere font-mono">
-                      {tool.name}
-                    </FieldLabel>
-                  </Field>
-                )
-              })}
+                  )
+                }}
+              />
               <FieldError id={`${id}-error`} errors={errors}>
                 {selectionError}
               </FieldError>

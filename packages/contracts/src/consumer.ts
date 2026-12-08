@@ -34,6 +34,7 @@ export const clientConsentConnectionsSchema = z.array(
     id: z.uuid(),
     name: z.string(),
     workspaceName: z.string().nullable(),
+    bundledProviderId: z.string().nullable().default(null),
     tools: z.array(z.object({ id: z.uuid(), name: z.string(), revision: z.int().positive() })),
   }),
 )

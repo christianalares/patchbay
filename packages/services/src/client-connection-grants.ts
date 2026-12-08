@@ -8,6 +8,7 @@ import {
 } from '@patchbay/contracts'
 import { OperationError } from '@patchbay/utils'
 import { z } from 'zod'
+import { bundledWorkspaceProviderId } from './catalog-seed.js'
 import { effectiveObservedToolPolicy } from './tool-policy.js'
 
 type ClientConsentToolChoices = typeof clientConsentToolChoicesSchema._output
@@ -54,6 +55,8 @@ type ClientGrantTool = {
   connectionId: string
   connectionName: string
   workspaceName: string | null
+  provider: Parameters<typeof bundledWorkspaceProviderId>[0]
+  pinnedBundledProviderId?: string | null
   toolId: string
   toolName: string
   memberId: string | null
@@ -70,14 +73,20 @@ export function consentConnections(rows: ClientGrantTool[]) {
   const connections = new Map<string, (typeof clientConsentConnectionsSchema._output)[number]>()
 
   for (const row of rows) {
-    const entry = connections.get(row.connectionId) ?? {
-      id: row.connectionId,
-      name: row.connectionName,
-      workspaceName: row.workspaceName,
-      tools: [],
+    let entry = connections.get(row.connectionId)
+    if (!entry) {
+      entry = {
+        id: row.connectionId,
+        name: row.connectionName,
+        workspaceName: row.workspaceName,
+        bundledProviderId:
+          row.pinnedBundledProviderId ?? bundledWorkspaceProviderId(row.provider) ?? null,
+        tools: [],
+      }
+      connections.set(row.connectionId, entry)
     }
+
     entry.tools.push({ id: row.toolId, name: row.toolName, revision: row.observationRevision })
-    connections.set(row.connectionId, entry)
   }
 
   return [...connections.values()]
