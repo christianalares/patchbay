@@ -882,7 +882,26 @@ test('PostgreSQL Client workspace limits pause and resume saved grants within cu
             .getByRole('button', { name: 'Grant actions for Personal Notes' })
             .click()
           await expect(member.getByRole('menuitem', { name: 'Edit grant' })).toBeDisabled()
-          await member.getByRole('menuitem', { name: 'Remove grant', exact: true }).click()
+          const remove = member.getByRole('menuitem', { name: 'Remove grant', exact: true })
+          await expect(remove).toBeVisible()
+          const labelFits = await remove.evaluate((item) => {
+            const label = [...item.childNodes].find(
+              (node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim(),
+            )
+            if (!label) {
+              return false
+            }
+            const range = document.createRange()
+            range.selectNodeContents(label)
+            const bounds = range.getBoundingClientRect()
+
+            return (
+              range.getClientRects().length === 1 &&
+              bounds.right <= item.getBoundingClientRect().right
+            )
+          })
+          expect(labelFits).toBe(true)
+          await remove.click()
           const removal = member.getByRole('alertdialog', { name: 'Remove grant?' })
           await expect(removal).toHaveAccessibleDescription(/Personal Notes.*Scoped Notes Client/)
           const cancel = removal.getByRole('button', { name: 'Cancel' })
