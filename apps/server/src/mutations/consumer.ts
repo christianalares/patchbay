@@ -2,6 +2,7 @@ import {
   clientGrantSavePath,
   type clientGrantSaveSchema,
   type clientWorkspaceAccessSchema,
+  type clientWorkspaceLimitSchema,
   failureSchema,
   type personalClientRenameSchema,
   type personalClientRevokeSchema,
@@ -97,6 +98,25 @@ export function saveClientGrant() {
         context.client.invalidateQueries(
           queryOptions.consumer.clientGrantEditor({ personalId, connectionId }),
         ),
+      ])
+    },
+  })
+}
+
+export function setClientWorkspaceLimit() {
+  return mutationOptions({
+    mutationFn: async (input: typeof clientWorkspaceLimitSchema._input) => {
+      const result = await serverFns.consumer.setClientWorkspaceLimit({
+        data: input,
+        headers: { 'X-Patchbay-Request': '1' },
+      })
+
+      return unwrapRequestResult(result)
+    },
+    onSuccess: async (_data, { personalId }, _result, context) => {
+      await Promise.all([
+        context.client.invalidateQueries(queryOptions.consumer.personalAuthorizations(personalId)),
+        context.client.invalidateQueries({ queryKey: ['consumer', personalId, 'client-grants'] }),
       ])
     },
   })
