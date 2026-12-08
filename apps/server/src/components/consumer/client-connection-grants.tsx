@@ -323,7 +323,7 @@ function GrantActions({
       >
         <Icon name="ellipsis" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
+      <DropdownMenuContent align="end" className="w-max whitespace-nowrap">
         <DropdownMenuItem disabled={!onEdit} onClick={onEdit}>
           <Icon name="pencil" />
           Edit grant
