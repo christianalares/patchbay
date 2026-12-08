@@ -15,6 +15,7 @@ import {
   delegate,
   exchangeDelegation,
   findTool,
+  openConsentConnection,
   personalClient,
   personalInstallation,
 } from './personal-mcp-fixture.js'
@@ -55,6 +56,58 @@ async function assertSearch(mcp: Client, ...tools: string[]) {
   })
 }
 
+test('PostgreSQL Client logos use preferred and fallback aliases in consent and Clients', async ({
+  page,
+}) => {
+  test.skip(!postgresBin, 'Set PATCHBAY_TEST_POSTGRES_BIN to the PostgreSQL bin directory.')
+  test.setTimeout(60_000)
+  const database = await createPostgresDatabase()
+  const installation = await createInstallation(postgresTestStorage(database.url))
+  try {
+    const { url } = installation
+    const app = await personalInstallation(installation, {
+      preload: new URL('./fixtures/client-logo-transport.mjs', import.meta.url).href,
+    })
+    try {
+      await app.claim(page)
+      await page.emulateMedia({ colorScheme: 'dark' })
+
+      for (const { name, slug, filter } of [
+        { name: 'ChatGPT', slug: 'openai', filter: 'invert(1)' },
+        { name: 'Claude Desktop', slug: 'claude-ai', filter: 'none' },
+      ]) {
+        const client = await personalClient(url, name)
+        try {
+          let consentIcon = ''
+          await delegate(page, client, `${url}/mcp`, false, async () => {
+            const image = page.locator('[data-slot="avatar-image"]')
+            await expect(image).toBeVisible()
+            await expect(image).toHaveCSS('filter', filter)
+            consentIcon = (await image.getAttribute('src')) ?? ''
+            expect(consentIcon).toMatch(/^data:image\/svg\+xml;base64,/)
+            expect(Buffer.from(consentIcon.split(',')[1] ?? '', 'base64').toString()).toContain(
+              `data-logo="${slug}"`,
+            )
+          })
+
+          await page.goto(`${url}/clients`)
+          const clientRow = page.getByRole('row').filter({ hasText: name })
+          const clientIcon = clientRow.locator('[data-slot="avatar-image"]')
+          await expect(clientIcon).toHaveAttribute('src', consentIcon)
+          await expect(clientIcon).toHaveCSS('filter', filter)
+        } finally {
+          await client.close()
+        }
+      }
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await installation.dispose()
+    await database.dispose()
+  }
+})
+
 test(`PostgreSQL Client consent keeps explicit Personal tool grants per authorization`, async ({
   page,
 }) => {
@@ -88,17 +141,24 @@ test(`PostgreSQL Client consent keeps explicit Personal tool grants per authoriz
       try {
         const choose = (toolName?: 'search' | 'fetch') => {
           return async () => {
-            const personalNotes = page.getByRole('group', { name: 'Personal Notes', exact: true })
+            const personalNotes = await openConsentConnection(page, 'Personal Notes')
             const otherNotes = page.getByRole('group', { name: 'Other Notes', exact: true })
             const search = personalNotes.getByRole('checkbox', { name: 'search', exact: true })
             const fetch = personalNotes.getByRole('checkbox', { name: 'fetch', exact: true })
             await expect(search).toBeVisible()
             await expect(search).not.toBeChecked()
             await expect(fetch).not.toBeChecked()
-            await expect(otherNotes.getByRole('checkbox')).toHaveCount(2)
+            await expect(otherNotes.getByRole('button', { expanded: false })).toContainText(
+              '0 of 2 tools',
+            )
             await expect(page.getByRole('group', { name: 'Shared Notes' })).toHaveCount(0)
             if (toolName) {
               await (toolName === 'search' ? search : fetch).check()
+              await expect(
+                personalNotes.getByRole('checkbox', {
+                  name: /^Select all current tools for Personal Notes/,
+                }),
+              ).toHaveAttribute('aria-checked', 'mixed')
             }
           }
         }
@@ -300,8 +360,33 @@ test(`PostgreSQL Client consent approves two complete 2,000-tool Connections`, a
         expect(interaction.connections.map(({ tools }) => tools.length)).toEqual([2000, 2000])
         const selectAll = page.getByRole('button', { name: 'Select all current tools' })
         const approve = page.getByRole('button', { name: 'Authorize client', exact: true })
+        const viewport = page.viewportSize()
+
+        await page.setViewportSize({ width: 320, height: 568 })
+        await expect(approve).toBeInViewport({ ratio: 1 })
+        const archive = await openConsentConnection(page, 'Notes archive')
+        const searchTools = archive.getByRole('searchbox')
+        await searchTools.scrollIntoViewIfNeeded()
+        await searchTools.fill('read-note-1999')
+        await expect(searchTools).toBeInViewport({ ratio: 0.95 })
+        await expect(approve).toBeInViewport({ ratio: 1 })
+        const summary = page.getByRole('status')
+        await expect(summary).toBeInViewport({ ratio: 1 })
+        const summaryIsUncovered = await summary.evaluate((element) => {
+          const { x, y, width, height } = element.getBoundingClientRect()
+          return document.elementFromPoint(x + width / 2, y + height / 2) === element
+        })
+        expect(summaryIsUncovered).toBe(true)
+
+        await archive.getByRole('button', { expanded: true }).click()
+        if (viewport) {
+          await page.setViewportSize(viewport)
+        }
+
         await selectAll.click()
-        await expect(page.getByRole('checkbox', { checked: true })).toHaveCount(4000)
+        await expect(page.getByRole('status')).toHaveText(
+          '4000 tools selected across 2 Connections',
+        )
         const approvalUrl = `${page.url()}/approve`
         const [approval] = await Promise.all([page.waitForRequest(approvalUrl), approve.click()])
         expect(Buffer.byteLength(approval.postData() ?? '')).toBeGreaterThan(128 * 1024)
@@ -316,8 +401,18 @@ test(`PostgreSQL Client consent approves two complete 2,000-tool Connections`, a
           const grant = page.getByRole('table', { name: 'Client Connection Grants' })
           await grant.getByRole('button', { name: 'Edit grant' }).click()
           const draft = page.getByRole('group', { name: 'Notes archive', exact: true })
+          const search = draft.getByRole('searchbox')
+          await search.fill('read note 1999')
+          await expect(draft.getByRole('checkbox', { name: 'read-note-1999' })).toBeChecked()
+          await search.press('Enter')
+          await expect(draft.getByRole('status')).toHaveText('2000 of 2000 tools selected')
+          await search.clear()
+          const more = draft.getByRole('button', { name: 'Show more tools' })
+          for (let pageIndex = 0; pageIndex < 5; pageIndex++) {
+            await more.click()
+          }
           const checked = draft.getByRole('checkbox', { checked: true })
-          await expect(checked).toHaveCount(2000)
+          await expect(checked).toHaveCount(300)
           await checked.evaluateAll((elements) => {
             for (const element of elements.slice(0, 300)) {
               if (element instanceof HTMLElement) {
@@ -325,7 +420,7 @@ test(`PostgreSQL Client consent approves two complete 2,000-tool Connections`, a
               }
             }
           })
-          await expect(checked).toHaveCount(1700)
+          await expect(draft.getByRole('status')).toHaveText('1700 of 2000 tools selected')
           const [saved] = await Promise.all([
             page.waitForResponse(`${url}${clientGrantSavePath}`, { timeout: 5000 }),
             page.getByRole('button', { name: 'Save grant' }).click(),
@@ -348,14 +443,25 @@ test(`PostgreSQL Client consent approves two complete 2,000-tool Connections`, a
         const oversized = client.authorization(resource)
         await page.goto(oversized.url)
         await selectAll.click()
-        await expect(page.getByRole('checkbox', { checked: true })).toHaveCount(4097)
+        await expect(page.getByRole('status')).toHaveText(
+          '4097 tools selected across 3 Connections',
+        )
         await approve.click()
         await expect(page.getByRole('alert')).toHaveText('Select up to 4,096 tools.')
         expect(client.callbacks).toHaveLength(1)
 
-        const extra = page.getByRole('group', { name: 'Extra notes', exact: true })
+        const extra = await openConsentConnection(page, 'Extra notes')
+        await extra.getByRole('searchbox').fill('read-note-96')
         await extra.getByRole('checkbox', { name: 'read-note-96', exact: true }).uncheck()
-        await expect(page.getByRole('checkbox', { checked: true })).toHaveCount(4096)
+        await extra.getByRole('button', { expanded: true }).click()
+        await expect(page.getByRole('status')).toHaveText(
+          '4096 tools selected across 3 Connections',
+        )
+        await openConsentConnection(page, 'Extra notes')
+        await expect(extra.getByRole('searchbox')).toHaveValue('read-note-96')
+        await expect(
+          extra.getByRole('checkbox', { name: 'read-note-96', exact: true }),
+        ).not.toBeChecked()
         await approve.click()
         const narrowed = await exchangeDelegation(page, client, oversized)
         const narrowedMcp = await connectMcp(resource, narrowed.access_token)

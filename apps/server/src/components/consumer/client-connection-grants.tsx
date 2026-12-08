@@ -8,6 +8,7 @@ import { DashboardTable } from '../dashboard/dashboard-table'
 import { LoadingRows, QueryError } from '../dashboard/query-state'
 import { ClientNameForm } from '../forms/client-name-form'
 import { PageTitle } from '../page'
+import { ProviderLogo } from '../provider-logo'
 import { Button } from '../ui/button'
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/table'
 
@@ -17,6 +18,7 @@ import {
   type ClientGrantTarget,
   clientGrantAccessDenied,
 } from './client-grant-data'
+import { PersonalClientLabel } from './personal-client-label'
 
 type SavedGrant = ClientGrantEditor['clients'][number]['unavailableGrants'][number]
 type GrantChanges = MutationInput['consumer']['saveClientGrant']['changes']
@@ -61,7 +63,13 @@ export function ClientConnectionGrants({ target }: { target: ClientGrantTarget }
       {connectionView ? (
         <h2 className="font-semibold">My Clients</h2>
       ) : (
-        <PageTitle>{client?.label ?? 'Client tool access'}</PageTitle>
+        <PageTitle>
+          {client ? (
+            <PersonalClientLabel personalId={target.personalId} authorization={client} wrap />
+          ) : (
+            'Client tool access'
+          )}
+        </PageTitle>
       )}
       {access.isPending && <LoadingRows label="Loading Client grants…" />}
       {access.error && (
@@ -85,11 +93,8 @@ export function ClientConnectionGrants({ target }: { target: ClientGrantTarget }
         </p>
       )}
       {rows.length > 0 && (
-        <DashboardTable
-          aria-label="Client Connection Grants"
-          containerClassName="max-h-[min(60dvh,36rem)] overflow-auto"
-        >
-          <TableHeader className="sticky top-0 z-10 backdrop-blur-md">
+        <DashboardTable aria-label="Client Connection Grants">
+          <TableHeader>
             <TableRow>
               <TableHead>{connectionView ? 'Client' : 'Connection'}</TableHead>
               <TableHead>Tool access</TableHead>
@@ -105,11 +110,22 @@ export function ClientConnectionGrants({ target }: { target: ClientGrantTarget }
               return (
                 <TableRow key={connectionView ? client.id : connection.id}>
                   <TableCell className="font-medium">
-                    {connectionView ? client.label : connection.name}
-                    {!connectionView && (
-                      <p className="text-xs font-normal text-muted-foreground">
-                        {connection.workspaceName ?? personalWorkspaceName}
-                      </p>
+                    {connectionView ? (
+                      <PersonalClientLabel personalId={target.personalId} authorization={client} />
+                    ) : (
+                      <div className="flex items-center gap-3">
+                        <ProviderLogo
+                          providerId={connection.bundledProviderId ?? undefined}
+                          name={connection.name}
+                          className="size-9"
+                        />
+                        <div>
+                          {connection.name}
+                          <p className="text-xs font-normal text-muted-foreground">
+                            {connection.workspaceName ?? personalWorkspaceName}
+                          </p>
+                        </div>
+                      </div>
                     )}
                   </TableCell>
                   <TableCell>

@@ -9,12 +9,13 @@ const lookup = dns.lookup
 const request = https.request
 const manifest = {
   icons: [
+    { slug: 'claude', title: 'Claude', aliases: [], variants: ['default'] },
+    { slug: 'claude-ai', title: 'Claude AI', aliases: [], variants: ['default'] },
     { slug: 'linear', title: 'Linear', aliases: [], variants: ['default'] },
+    { slug: 'openai', title: 'OpenAI', aliases: [], variants: ['default'] },
     { slug: 'raycast', title: 'Raycast', aliases: [], variants: ['default'] },
   ],
 }
-const icon =
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M2 2h12v12H2z"/></svg>'
 
 dns.lookup = (hostname, options) => {
   if (hostname === new URL(origin).hostname) {
@@ -29,11 +30,13 @@ https.request = (url, options, callback) => {
     return request(url, options, callback)
   }
 
+  // Claude is listed in the manifest but unavailable from the image endpoint.
+  const slug = /^\/icons\/(claude-ai|linear|openai|raycast)\/default\.svg$/.exec(url.pathname)?.[1]
   const body =
     url.pathname === '/api/registry.json'
       ? JSON.stringify(manifest)
-      : /^\/icons\/(linear|raycast)\/default\.svg$/.test(url.pathname)
-        ? icon
+      : slug
+        ? `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" data-logo="${slug}"><path d="M2 2h12v12H2z"/></svg>`
         : null
   const outgoing = new EventEmitter()
   outgoing.end = () => {

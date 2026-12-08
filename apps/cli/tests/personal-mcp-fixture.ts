@@ -236,11 +236,29 @@ export async function exchangeDelegation(
   }
 }
 
+export async function openConsentConnection(page: Page, connectionName: string) {
+  const connection = page.getByRole('group', { name: connectionName, exact: true })
+  await expect(connection).toBeVisible()
+  const collapsed = connection.getByRole('button', { expanded: false })
+  const collapsedCount = await collapsed.count()
+
+  if (collapsedCount > 0) {
+    await collapsed.click()
+  }
+
+  return connection
+}
+
 export async function selectConsentTool(page: Page, connectionName: string, toolName: string) {
-  await page
-    .getByRole('group', { name: connectionName, exact: true })
-    .getByRole('checkbox', { name: toolName, exact: true })
-    .check()
+  const connection = await openConsentConnection(page, connectionName)
+  const search = connection.getByRole('searchbox')
+  const searchCount = await search.count()
+
+  if (searchCount > 0) {
+    await search.fill(toolName)
+  }
+
+  await connection.getByRole('checkbox', { name: toolName, exact: true }).check()
 }
 
 export async function delegateRetained(

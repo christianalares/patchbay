@@ -162,7 +162,7 @@ export async function createConsumerAdapter(
     const registration: Record<string, unknown> | null | undefined = ctx.state.logoRegistration
     if (registration !== undefined) {
       // The interaction is validated under the coordinator. The icon lookup can do network I/O.
-      ctx.body = { icon: await catalogClientLogo(clientLogoNames(registration ?? undefined)) }
+      ctx.body = await catalogClientLogo(clientLogoNames(registration ?? undefined))
     }
   })
   if (identity) {

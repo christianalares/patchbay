@@ -14,6 +14,7 @@ import {
   delegateRetained,
   findTool,
   joinGrantStudio,
+  openConsentConnection,
   personalClient,
   personalInstallation,
   selectConsentTool,
@@ -159,15 +160,15 @@ test(`PostgreSQL Client grant edits apply from Clients and Connection Access`, a
           const viewport = member.viewportSize()
           if (viewport) {
             await member.setViewportSize({ width: viewport.width, height: 190 })
-            const scroller = member.getByRole('region', {
+            const table = member.getByRole('region', {
               name: 'Client Connection Grants table',
             })
-            expect(
-              await scroller.evaluate((element) => {
-                element.scrollTop = element.scrollHeight
-                return element.scrollTop
-              }),
-            ).toBeGreaterThan(0)
+            await sharedRow.scrollIntoViewIfNeeded()
+            await expect(sharedRow).toBeInViewport()
+            const pageScroll = await member.evaluate(() => window.scrollY)
+            const tableScroll = await table.evaluate((element) => element.scrollTop)
+            expect(pageScroll).toBeGreaterThan(0)
+            expect(tableScroll).toBe(0)
             await member.setViewportSize(viewport)
           }
           const clientUrl = member.url()
@@ -175,7 +176,8 @@ test(`PostgreSQL Client grant edits apply from Clients and Connection Access`, a
           const dialog = member.getByRole('dialog', { name: 'Edit grant for Notes Client' })
           const clientForm = dialog.getByRole('group', { name: 'Shared Notes', exact: true })
           await expect(clientForm.getByRole('checkbox', { name: 'search' })).toBeChecked()
-          await clientForm.getByRole('checkbox', { name: 'fetch' }).check()
+          await clientForm.getByRole('button', { name: 'Select all current tools' }).click()
+          await expect(clientForm.getByRole('checkbox', { name: 'fetch' })).toBeChecked()
 
           const sibling = await member.context().newPage()
           try {
@@ -534,13 +536,18 @@ test(`PostgreSQL Client consent selects Personal and Shared tools within live me
       const client = await personalClient(url, 'Notes Client')
       try {
         const tokens = await delegate(member, client, resource, false, async () => {
-          const sharedNotes = member.getByRole('group', { name: 'Shared Notes', exact: true })
+          const sharedNotes = await openConsentConnection(member, 'Shared Notes')
           const search = sharedNotes.getByRole('checkbox', { name: 'search', exact: true })
           await expect(search).toBeVisible()
           await expect(search).not.toBeChecked()
-          await expect(sharedNotes.getByRole('checkbox')).toHaveCount(1)
+          await expect(
+            sharedNotes.getByRole('checkbox', { name: 'fetch', exact: true }),
+          ).toHaveCount(0)
           await expect(member.getByRole('group', { name: 'Other Shared Notes' })).toHaveCount(0)
-          await search.check()
+          await sharedNotes
+            .getByRole('checkbox', { name: /^Select all current tools for Shared Notes/ })
+            .check()
+          await expect(search).toBeChecked()
         })
         const mcp = await connectMcp(resource, tokens.access_token)
         try {
@@ -574,11 +581,15 @@ test(`PostgreSQL Client consent selects Personal and Shared tools within live me
         await setMemberGrant(page, sharedUrl)
         const bulk = await delegate(member, client, resource, false, async () => {
           const personalNotes = member.getByRole('group', { name: 'Personal Notes', exact: true })
-          const sharedNotes = member.getByRole('group', { name: 'Shared Notes', exact: true })
+          const sharedNotes = await openConsentConnection(member, 'Shared Notes')
           const sharedFetch = sharedNotes.getByRole('checkbox', { name: 'fetch', exact: true })
           await selectAllCurrentTools(member)
-          await expect(personalNotes.getByRole('checkbox', { checked: true })).toHaveCount(2)
-          await expect(sharedNotes.getByRole('checkbox', { checked: true })).toHaveCount(2)
+          await expect(personalNotes.getByRole('button', { expanded: false })).toContainText(
+            '2 of 2 tools',
+          )
+          await expect(sharedNotes.getByRole('button', { expanded: true })).toContainText(
+            '2 of 2 tools',
+          )
           await sharedFetch.uncheck()
 
           app.upstream.controls.scopedTools = {
@@ -656,9 +667,11 @@ test(`PostgreSQL Client consent selects Personal and Shared tools within live me
             )
             expect(client.callbacks).toHaveLength(3)
             await member.reload()
-            const available = member.getByRole('group', { name: 'Shared Notes', exact: true })
+            const available = await openConsentConnection(member, 'Shared Notes')
             await expect(available.getByRole('checkbox', { name: 'fetch' })).toBeVisible()
-            await expect(available.getByRole('checkbox')).toHaveCount(1)
+            await expect(
+              available.getByRole('checkbox', { name: 'search', exact: true }),
+            ).toHaveCount(0)
 
             app.upstream.calls.length = 0
             await assertToolDenied(bulkMcp, sharedTarget)

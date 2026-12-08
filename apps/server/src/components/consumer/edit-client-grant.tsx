@@ -12,6 +12,7 @@ import {
   type ClientGrantTarget,
   clientGrantAccessDenied,
 } from './client-grant-data'
+import { PersonalClientLabel } from './personal-client-label'
 
 export function EditClientGrant({
   target,
@@ -73,7 +74,14 @@ export function EditClientGrant({
       showCloseButton={!save.isPending}
     >
       <DialogHeader>
-        <DialogTitle>Edit grant for {client?.label ?? draft.client.label}</DialogTitle>
+        <DialogTitle className="flex flex-wrap items-center gap-x-1.5 gap-y-1 pr-7">
+          Edit grant for
+          <PersonalClientLabel
+            personalId={target.personalId}
+            authorization={client ?? draft.client}
+            wrap
+          />
+        </DialogTitle>
       </DialogHeader>
       <div className="-mx-6 overflow-y-auto px-6 py-1">
         <ClientGrantForm
