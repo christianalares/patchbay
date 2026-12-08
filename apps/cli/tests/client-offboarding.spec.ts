@@ -1,10 +1,14 @@
-import { randomBytes } from 'node:crypto'
 import type { Client } from '@modelcontextprotocol/client'
 import { clientGrantSavePath, connectionInventoryOutputSchema } from '@patchbay/contracts'
 import type { Page } from '@playwright/test'
 import { openClientEditor } from './client-controls.js'
 import { finishWorkspaceInvitation, friend, operator } from './github-fixture.js'
-import { createInstallation, expect, test as installationTest } from './installation.js'
+import {
+  createInstallation,
+  expect,
+  test as installationTest,
+  postgresTestStorage,
+} from './installation.js'
 import { readInvitationLink, selectInvitationRole } from './invitation-controls.js'
 import {
   assertToolDenied,
@@ -142,7 +146,6 @@ async function setupOffboarding(
 }
 
 const test = installationTest.extend<{
-  backend: 'SQLite' | 'PostgreSQL'
   offboarding: Awaited<ReturnType<typeof setupOffboarding>> & {
     member: Page
     authorize(
@@ -155,12 +158,9 @@ const test = installationTest.extend<{
     resetProviderCalls(): void
   }
 }>({
-  backend: ['SQLite', { option: true }],
-  offboarding: async ({ backend, page, browser }, use) => {
-    const database = backend === 'PostgreSQL' ? await createPostgresDatabase() : undefined
-    const installation = await createInstallation(
-      database ? { DATABASE_URL: database.url, AUTH_SECRET: randomBytes(32).toString('hex') } : {},
-    )
+  offboarding: async ({ page, browser }, use) => {
+    const database = await createPostgresDatabase()
+    const installation = await createInstallation(postgresTestStorage(database.url))
     const memberContext = await browser.newContext()
     const member = await memberContext.newPage()
     const connections: Client[] = []
@@ -190,12 +190,7 @@ const test = installationTest.extend<{
                     await selectConsentTool(page, connection, tool)
                   }
                 })
-              : await delegateRetained(
-                  page,
-                  registration,
-                  resource,
-                  database ?? installation.dataDir,
-                )
+              : await delegateRetained(page, registration, resource, database)
             const client = await connect(tokens.access_token)
 
             return {
@@ -229,222 +224,219 @@ const test = installationTest.extend<{
     } finally {
       await memberContext.close()
       await installation.dispose()
-      await database?.dispose()
+      await database.dispose()
     }
   },
 })
 
-for (const backend of ['SQLite', 'PostgreSQL'] as const) {
-  test.describe(backend, () => {
-    test.use({ backend })
-    test.beforeEach(() => {
-      test.skip(backend === 'PostgreSQL' && !postgresBin, 'Set PATCHBAY_TEST_POSTGRES_BIN.')
-      test.setTimeout(90_000)
-    })
+test.describe('PostgreSQL', () => {
+  test.beforeEach(() => {
+    test.skip(!postgresBin, 'Set PATCHBAY_TEST_POSTGRES_BIN.')
+    test.setTimeout(90_000)
+  })
 
-    test('Client offboarding clears scoped grants through rejoining and explicit regrant', async ({
-      page,
-      offboarding,
-    }) => {
-      const { member, teamId, teamUrl, studioUrl, personal, otherNotes, authorize } = offboarding
-      const { client: laptop } = await authorize(member, 'Notes Laptop', [
-        ['Personal Notes', 'search'],
-        ['Research Notes', 'search'],
-        ['Studio Notes', 'search'],
-      ])
-      const { client: tablet } = await authorize(member, 'Notes Tablet', [
-        ['Personal Notes', 'fetch'],
-        ['Research Notes', 'fetch'],
-        ['Studio Notes', 'fetch'],
-      ])
-      const { client: phone, refresh } = await authorize(member, 'Notes Phone', [
-        ['Personal Notes', 'search'],
-      ])
-      const { client: ownerClient } = await authorize(page, 'Owner Notes', [
-        ['Studio Notes', 'search'],
-      ])
-      const studioFetch = await findTool(tablet, teamId, 'fetch')
-      const clients = [
-        {
-          client: laptop,
-          personal: await findTool(laptop, personal.connectionId, 'search'),
-          other: await findTool(laptop, otherNotes.connectionId, 'search'),
-          studio: await findTool(laptop, teamId, 'search'),
-        },
-        {
-          client: tablet,
-          personal: await findTool(tablet, personal.connectionId, 'fetch'),
-          other: await findTool(tablet, otherNotes.connectionId, 'fetch'),
-          studio: studioFetch,
-        },
-      ]
-      const ownerTool = await findTool(ownerClient, teamId, 'search')
+  test('Client offboarding clears scoped grants through rejoining and explicit regrant', async ({
+    page,
+    offboarding,
+  }) => {
+    const { member, teamId, teamUrl, studioUrl, personal, otherNotes, authorize } = offboarding
+    const { client: laptop } = await authorize(member, 'Notes Laptop', [
+      ['Personal Notes', 'search'],
+      ['Research Notes', 'search'],
+      ['Studio Notes', 'search'],
+    ])
+    const { client: tablet } = await authorize(member, 'Notes Tablet', [
+      ['Personal Notes', 'fetch'],
+      ['Research Notes', 'fetch'],
+      ['Studio Notes', 'fetch'],
+    ])
+    const { client: phone, refresh } = await authorize(member, 'Notes Phone', [
+      ['Personal Notes', 'search'],
+    ])
+    const { client: ownerClient } = await authorize(page, 'Owner Notes', [
+      ['Studio Notes', 'search'],
+    ])
+    const studioFetch = await findTool(tablet, teamId, 'fetch')
+    const clients = [
+      {
+        client: laptop,
+        personal: await findTool(laptop, personal.connectionId, 'search'),
+        other: await findTool(laptop, otherNotes.connectionId, 'search'),
+        studio: await findTool(laptop, teamId, 'search'),
+      },
+      {
+        client: tablet,
+        personal: await findTool(tablet, personal.connectionId, 'fetch'),
+        other: await findTool(tablet, otherNotes.connectionId, 'fetch'),
+        studio: studioFetch,
+      },
+    ]
+    const ownerTool = await findTool(ownerClient, teamId, 'search')
+    offboarding.resetProviderCalls()
+    for (const { client, studio } of clients) {
+      await expectInventory(client, ['Personal Notes', 'Research Notes', 'Studio Notes'])
+      await invoke(client, studio)
+    }
+    await expectInventory(phone, ['Personal Notes'])
+    await expectDepartedToolUnavailable(phone, studioFetch)
+    expect(offboarding.providerCalls()).toEqual([
+      { authorization: 'Bearer studio-notes', toolName: 'search' },
+      { authorization: 'Bearer studio-notes', toolName: 'fetch' },
+    ])
+
+    async function expectRemainingAccess() {
       offboarding.resetProviderCalls()
-      for (const { client, studio } of clients) {
-        await expectInventory(client, ['Personal Notes', 'Research Notes', 'Studio Notes'])
-        await invoke(client, studio)
+      for (const { client, studio, personal, other } of clients) {
+        await expectInventory(client, ['Personal Notes', 'Research Notes'])
+        await expectDepartedToolUnavailable(client, studio)
+        await invoke(client, personal)
+        await invoke(client, other)
       }
       await expectInventory(phone, ['Personal Notes'])
       await expectDepartedToolUnavailable(phone, studioFetch)
+      await expectInventory(ownerClient, ['Studio Notes'])
+      await invoke(ownerClient, ownerTool)
       expect(offboarding.providerCalls()).toEqual([
+        { authorization: 'Bearer personal-notes', toolName: 'search' },
+        { authorization: 'Bearer research-notes', toolName: 'search' },
+        { authorization: 'Bearer personal-notes', toolName: 'fetch' },
+        { authorization: 'Bearer research-notes', toolName: 'fetch' },
         { authorization: 'Bearer studio-notes', toolName: 'search' },
-        { authorization: 'Bearer studio-notes', toolName: 'fetch' },
       ])
+    }
 
-      async function expectRemainingAccess() {
-        offboarding.resetProviderCalls()
-        for (const { client, studio, personal, other } of clients) {
-          await expectInventory(client, ['Personal Notes', 'Research Notes'])
-          await expectDepartedToolUnavailable(client, studio)
-          await invoke(client, personal)
-          await invoke(client, other)
-        }
-        await expectInventory(phone, ['Personal Notes'])
-        await expectDepartedToolUnavailable(phone, studioFetch)
-        await expectInventory(ownerClient, ['Studio Notes'])
-        await invoke(ownerClient, ownerTool)
-        expect(offboarding.providerCalls()).toEqual([
-          { authorization: 'Bearer personal-notes', toolName: 'search' },
-          { authorization: 'Bearer research-notes', toolName: 'search' },
-          { authorization: 'Bearer personal-notes', toolName: 'fetch' },
-          { authorization: 'Bearer research-notes', toolName: 'fetch' },
-          { authorization: 'Bearer studio-notes', toolName: 'search' },
+    const staleDrafts = [
+      { editor: await member.context().newPage(), label: 'Notes Laptop', initialTools: 1 },
+      { editor: await member.context().newPage(), label: 'Notes Phone', initialTools: 0 },
+    ]
+    let resumeSave = () => {}
+    const heldSave = new Promise<void>((resolve) => {
+      resumeSave = resolve
+    })
+    const grantSaveUrl = `**${clientGrantSavePath}`
+    try {
+      for (const { editor, label, initialTools } of staleDrafts) {
+        await editor.goto(`${teamUrl}/access`)
+        const row = editor.getByRole('row').filter({ hasText: label })
+        await expect(row).toContainText(`${initialTools} of 2 tools`)
+        await row.getByRole('button', { name: 'Edit grant' }).click()
+        await editor.getByRole('checkbox', { name: 'fetch', exact: true }).check()
+        await editor.route(grantSaveUrl, async (route) => {
+          await heldSave
+          await route.continue()
+        })
+        await Promise.all([
+          editor.waitForRequest(grantSaveUrl),
+          editor.getByRole('button', { name: 'Save grant' }).click(),
         ])
       }
 
-      const staleDrafts = [
-        { editor: await member.context().newPage(), label: 'Notes Laptop', initialTools: 1 },
-        { editor: await member.context().newPage(), label: 'Notes Phone', initialTools: 0 },
-      ]
-      let resumeSave = () => {}
-      const heldSave = new Promise<void>((resolve) => {
-        resumeSave = resolve
-      })
-      const grantSaveUrl = `**${clientGrantSavePath}`
-      try {
-        for (const { editor, label, initialTools } of staleDrafts) {
-          await editor.goto(`${teamUrl}/access`)
-          const row = editor.getByRole('row').filter({ hasText: label })
-          await expect(row).toContainText(`${initialTools} of 2 tools`)
-          await row.getByRole('button', { name: 'Edit grant' }).click()
-          await editor.getByRole('checkbox', { name: 'fetch', exact: true }).check()
-          await editor.route(grantSaveUrl, async (route) => {
-            await heldSave
-            await route.continue()
-          })
-          await Promise.all([
-            editor.waitForRequest(grantSaveUrl),
-            editor.getByRole('button', { name: 'Save grant' }).click(),
-          ])
-        }
-
-        await removeMember(page, studioUrl)
-        await test.step('removed', expectRemainingAccess)
-        await inviteMember(page, member, studioUrl, 'Studio Notes')
-        await test.step('rejoined', expectRemainingAccess)
-
-        offboarding.resetProviderCalls()
-        const responses = Promise.all(
-          staleDrafts.map(async ({ editor, label }) => {
-            const response = await editor.waitForResponse(grantSaveUrl)
-            expect(response.status(), label).toBe(409)
-            expect(await response.json()).toMatchObject({ error: { code: 'CLIENT_GRANT_CHANGED' } })
-          }),
-        )
-        resumeSave()
-        await responses
-        await expectInventory(phone, ['Personal Notes'])
-        await expectDepartedToolUnavailable(phone, studioFetch)
-        expect(offboarding.providerRequestCount()).toBe(0)
-      } finally {
-        resumeSave()
-        await Promise.all(staleDrafts.map(({ editor }) => editor.close()))
-      }
-
-      await member.goto(`${teamUrl}/access`)
-      const grants = member.getByRole('table', { name: 'Client Connection Grants' })
-      const laptopRow = grants.getByRole('row').filter({ hasText: 'Notes Laptop' })
-      const tabletRow = grants.getByRole('row').filter({ hasText: 'Notes Tablet' })
-      const phoneRow = grants.getByRole('row').filter({ hasText: 'Notes Phone' })
-      await expect(laptopRow).toContainText('0 of 2 tools')
-      await expect(tabletRow).toContainText('0 of 2 tools')
-      await expect(phoneRow).toContainText('0 of 2 tools')
-      await phoneRow.getByRole('button', { name: 'Edit grant' }).click()
-      await member.getByRole('checkbox', { name: 'fetch', exact: true }).check()
-      await member.getByRole('button', { name: 'Save grant' }).click()
-      await expect(phoneRow).toContainText('1 of 2 tools')
-
-      offboarding.resetProviderCalls()
-      await expectInventory(phone, ['Personal Notes', 'Studio Notes'])
-      const fetch = await findTool(phone, teamId, 'fetch')
-      await invoke(phone, fetch)
-      await assertToolDenied(phone, ownerTool)
-      for (const { client, studio } of clients) {
-        await expectInventory(client, ['Personal Notes', 'Research Notes'])
-        await expectDepartedToolUnavailable(client, studio)
-      }
-      expect(offboarding.providerCalls()).toEqual([
-        { authorization: 'Bearer studio-notes', toolName: 'fetch' },
-      ])
-
-      const refreshed = await refresh()
-      await expectInventory(refreshed, ['Personal Notes', 'Studio Notes'])
-      await invoke(refreshed, fetch)
-      await assertToolDenied(refreshed, ownerTool)
-    })
-
-    test('Client offboarding excludes the departed Workspace from retained Clients through rejoining', async ({
-      page,
-      offboarding,
-    }) => {
-      const { member, teamId, studioUrl, personal, otherNotes, authorize } = offboarding
-      const { client: following, refresh } = await authorize(member, 'Following Notes')
-      const { client: manual } = await authorize(member, 'Manual Notes')
-      const automatic = 'Include newly joined Shared Workspaces'
-      const studioName = 'Design Studio (Shared)'
-      const studioSearch = await findTool(following, teamId, 'search')
-      const personalSearch = await findTool(following, personal.connectionId, 'search')
-      const otherSearch = await findTool(following, otherNotes.connectionId, 'search')
-
-      await member.goto(new URL('/clients', studioUrl).href)
-      const editor = await openClientEditor(member, 'Manual Notes')
-      const includeNew = editor.getByRole('checkbox', { name: automatic })
-      await expect(includeNew).toBeChecked()
-      await includeNew.click()
-      await expect(includeNew).not.toBeChecked()
-      await expect(editor.getByRole('checkbox', { name: studioName })).toBeChecked()
-
-      offboarding.resetProviderCalls()
-      for (const client of [following, manual]) {
-        await expectInventory(client, ['Personal Notes', 'Research Notes', 'Studio Notes'])
-        await invoke(client, studioSearch)
-      }
-      expect(offboarding.providerCalls()).toEqual([
-        { authorization: 'Bearer studio-notes', toolName: 'search' },
-        { authorization: 'Bearer studio-notes', toolName: 'search' },
-      ])
-
       await removeMember(page, studioUrl)
+      await test.step('removed', expectRemainingAccess)
       await inviteMember(page, member, studioUrl, 'Studio Notes')
-      const refreshed = await refresh()
-      offboarding.resetProviderCalls()
-      for (const client of [following, manual, refreshed]) {
-        await expectInventory(client, ['Personal Notes', 'Research Notes'])
-        await expectDepartedToolUnavailable(client, studioSearch)
-        await invoke(client, personalSearch)
-        await invoke(client, otherSearch)
-      }
-      expect(offboarding.providerCalls()).toEqual(
-        [following, manual, refreshed].flatMap(() => [
-          { authorization: 'Bearer personal-notes', toolName: 'search' },
-          { authorization: 'Bearer research-notes', toolName: 'search' },
-        ]),
-      )
+      await test.step('rejoined', expectRemainingAccess)
 
-      await member.goto(new URL('/clients', studioUrl).href)
-      await openClientEditor(member, 'Following Notes')
-      await expect(includeNew).toBeChecked()
-      await expect(editor.getByRole('checkbox', { name: studioName })).not.toBeChecked()
-    })
+      offboarding.resetProviderCalls()
+      const responses = Promise.all(
+        staleDrafts.map(async ({ editor, label }) => {
+          const response = await editor.waitForResponse(grantSaveUrl)
+          expect(response.status(), label).toBe(409)
+          expect(await response.json()).toMatchObject({ error: { code: 'CLIENT_GRANT_CHANGED' } })
+        }),
+      )
+      resumeSave()
+      await responses
+      await expectInventory(phone, ['Personal Notes'])
+      await expectDepartedToolUnavailable(phone, studioFetch)
+      expect(offboarding.providerRequestCount()).toBe(0)
+    } finally {
+      resumeSave()
+      await Promise.all(staleDrafts.map(({ editor }) => editor.close()))
+    }
+
+    await member.goto(`${teamUrl}/access`)
+    const grants = member.getByRole('table', { name: 'Client Connection Grants' })
+    const laptopRow = grants.getByRole('row').filter({ hasText: 'Notes Laptop' })
+    const tabletRow = grants.getByRole('row').filter({ hasText: 'Notes Tablet' })
+    const phoneRow = grants.getByRole('row').filter({ hasText: 'Notes Phone' })
+    await expect(laptopRow).toContainText('0 of 2 tools')
+    await expect(tabletRow).toContainText('0 of 2 tools')
+    await expect(phoneRow).toContainText('0 of 2 tools')
+    await phoneRow.getByRole('button', { name: 'Edit grant' }).click()
+    await member.getByRole('checkbox', { name: 'fetch', exact: true }).check()
+    await member.getByRole('button', { name: 'Save grant' }).click()
+    await expect(phoneRow).toContainText('1 of 2 tools')
+
+    offboarding.resetProviderCalls()
+    await expectInventory(phone, ['Personal Notes', 'Studio Notes'])
+    const fetch = await findTool(phone, teamId, 'fetch')
+    await invoke(phone, fetch)
+    await assertToolDenied(phone, ownerTool)
+    for (const { client, studio } of clients) {
+      await expectInventory(client, ['Personal Notes', 'Research Notes'])
+      await expectDepartedToolUnavailable(client, studio)
+    }
+    expect(offboarding.providerCalls()).toEqual([
+      { authorization: 'Bearer studio-notes', toolName: 'fetch' },
+    ])
+
+    const refreshed = await refresh()
+    await expectInventory(refreshed, ['Personal Notes', 'Studio Notes'])
+    await invoke(refreshed, fetch)
+    await assertToolDenied(refreshed, ownerTool)
   })
-}
+
+  test('Client offboarding excludes the departed Workspace from retained Clients through rejoining', async ({
+    page,
+    offboarding,
+  }) => {
+    const { member, teamId, studioUrl, personal, otherNotes, authorize } = offboarding
+    const { client: following, refresh } = await authorize(member, 'Following Notes')
+    const { client: manual } = await authorize(member, 'Manual Notes')
+    const automatic = 'Include newly joined Shared Workspaces'
+    const studioName = 'Design Studio (Shared)'
+    const studioSearch = await findTool(following, teamId, 'search')
+    const personalSearch = await findTool(following, personal.connectionId, 'search')
+    const otherSearch = await findTool(following, otherNotes.connectionId, 'search')
+
+    await member.goto(new URL('/clients', studioUrl).href)
+    const editor = await openClientEditor(member, 'Manual Notes')
+    const includeNew = editor.getByRole('checkbox', { name: automatic })
+    await expect(includeNew).toBeChecked()
+    await includeNew.click()
+    await expect(includeNew).not.toBeChecked()
+    await expect(editor.getByRole('checkbox', { name: studioName })).toBeChecked()
+
+    offboarding.resetProviderCalls()
+    for (const client of [following, manual]) {
+      await expectInventory(client, ['Personal Notes', 'Research Notes', 'Studio Notes'])
+      await invoke(client, studioSearch)
+    }
+    expect(offboarding.providerCalls()).toEqual([
+      { authorization: 'Bearer studio-notes', toolName: 'search' },
+      { authorization: 'Bearer studio-notes', toolName: 'search' },
+    ])
+
+    await removeMember(page, studioUrl)
+    await inviteMember(page, member, studioUrl, 'Studio Notes')
+    const refreshed = await refresh()
+    offboarding.resetProviderCalls()
+    for (const client of [following, manual, refreshed]) {
+      await expectInventory(client, ['Personal Notes', 'Research Notes'])
+      await expectDepartedToolUnavailable(client, studioSearch)
+      await invoke(client, personalSearch)
+      await invoke(client, otherSearch)
+    }
+    expect(offboarding.providerCalls()).toEqual(
+      [following, manual, refreshed].flatMap(() => [
+        { authorization: 'Bearer personal-notes', toolName: 'search' },
+        { authorization: 'Bearer research-notes', toolName: 'search' },
+      ]),
+    )
+
+    await member.goto(new URL('/clients', studioUrl).href)
+    await openClientEditor(member, 'Following Notes')
+    await expect(includeNew).toBeChecked()
+    await expect(editor.getByRole('checkbox', { name: studioName })).not.toBeChecked()
+  })
+})

@@ -30,7 +30,7 @@ import { organization } from 'better-auth/plugins/organization'
 import { github } from 'better-auth/social-providers'
 import type { createAccountInvitations } from './account-invitations.js'
 import { readGitHubIdentity } from './github-identity.js'
-import type { OperatorSetup } from './operator-setup.js'
+import type { OperatorSetup } from './postgres-operator-setup.js'
 import { type createWorkspaceInvitations, invitationUnavailable } from './workspace-invitations.js'
 
 export type GitHubAuthenticationConfig = {

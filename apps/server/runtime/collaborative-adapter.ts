@@ -9,18 +9,14 @@ import {
   workspaceIdSchema,
   workspaceInvitationIdSchema,
 } from '@patchbay/contracts'
-import {
-  type CollaborativeAuthentication,
-  type PostgresAuthentication,
-  storageCapabilityUnavailable,
-} from '@patchbay/services'
+import type { PostgresAuthentication } from '@patchbay/services'
 import { OperationError, tryCatch } from '@patchbay/utils'
 import { Hono } from 'hono'
 import { serialize } from 'hono/utils/cookie'
 import { assertCollaborativeMutation } from './collaborative-request.js'
 
 export function createCollaborativeAdapter(
-  identity: CollaborativeAuthentication | PostgresAuthentication,
+  identity: PostgresAuthentication,
   configuredOrigin: string,
 ) {
   const origin = new URL(configuredOrigin)
@@ -242,20 +238,5 @@ export function createCollaborativeAdapter(
 
     return c.json(removed)
   })
-  app.patch('/api/workspaces/:workspaceId', async (c) => {
-    const input = await mutationInput(c.req.raw)
-    if (!('rename' in identity.workspaces)) {
-      throw storageCapabilityUnavailable()
-    }
-
-    const workspace = await identity.workspaces.rename(
-      c.req.param('workspaceId'),
-      input,
-      c.req.raw.headers,
-    )
-
-    return c.json(workspace)
-  })
-
   return app
 }

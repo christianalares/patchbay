@@ -1,10 +1,8 @@
-import { resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { allowsCollaborativeOrigin, readServerConfiguration } from '@patchbay/services'
 import { OperationError } from '@patchbay/utils'
 
 export function readConfiguration(args: string[], env: NodeJS.ProcessEnv) {
-  return readServerConfiguration(args, env, { humanMcp: true })
+  return readServerConfiguration(args, env)
 }
 
 export function readDevelopmentConfiguration(args: string[], env: NodeJS.ProcessEnv) {
@@ -12,18 +10,11 @@ export function readDevelopmentConfiguration(args: string[], env: NodeJS.Process
   const mcpPort = env.PATCHBAY_MCP_PORT ?? '4005'
   const origin = env.PATCHBAY_ORIGIN ?? `http://localhost:${port}`
   const mcpOrigin = env.PATCHBAY_MCP_ORIGIN ?? `http://localhost:${mcpPort}`
-  const workspace = fileURLToPath(new URL('../../../../', import.meta.url))
-  const databaseUrl = env.DATABASE_URL ?? env.PATCHBAY_DEV_DATABASE_URL
-  const dataDir =
-    env.PATCHBAY_DEV_DATA_DIR ??
-    (databaseUrl === undefined ? '.patchbay-dev' : '.patchbay-dev-postgres')
   const loopbackHttp =
     URL.parse(origin)?.protocol === 'http:' || URL.parse(mcpOrigin)?.protocol === 'http:'
 
   return readConfiguration(
     [
-      '--data-dir',
-      dataDir.trim() ? resolve(workspace, dataDir) : dataDir,
       '--origin',
       origin,
       '--port',
@@ -35,7 +26,7 @@ export function readDevelopmentConfiguration(args: string[], env: NodeJS.Process
       ...(loopbackHttp ? ['--dev-consumer-oauth'] : []),
       ...args,
     ],
-    { ...env, PATCHBAY_DATABASE_URL: databaseUrl },
+    env,
   )
 }
 
@@ -44,13 +35,6 @@ export function readCollaborativeConfiguration(
   env: NodeJS.ProcessEnv,
   allowMissingGitHub = false,
 ) {
-  if (config.publicIngress) {
-    throw new OperationError(
-      'CONFIG_INVALID',
-      'The restricted Access Group ingress requires an Owner installation.',
-    )
-  }
-
   const clientId = env.GITHUB_CLIENT_ID
   const clientSecret = env.GITHUB_CLIENT_SECRET
 

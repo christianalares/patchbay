@@ -1,6 +1,6 @@
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from 'node:crypto'
 import { OperationError, tryCatch } from '@patchbay/utils'
-import type { connection } from './schema.js'
+import type { connection } from './postgres-schema.js'
 
 type Binding = Pick<
   typeof connection.$inferSelect,

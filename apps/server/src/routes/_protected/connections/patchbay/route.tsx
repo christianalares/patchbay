@@ -7,7 +7,7 @@ import { PageMain } from '../../../../components/page'
 import { ProviderLogo } from '../../../../components/provider-logo'
 import { Badge } from '../../../../components/ui/badge'
 import { tabsTriggerClassName } from '../../../../components/ui/tabs'
-import { unwrapOwnerResult } from '../../../../lib/owner-client'
+import { unwrapRequestResult } from '../../../../lib/request-result'
 import { serverFns } from '../../../../server-fns'
 
 export const Route = createFileRoute('/_protected/connections/patchbay')({
@@ -18,7 +18,7 @@ export const Route = createFileRoute('/_protected/connections/patchbay')({
       personalId ? { data: { personalId, workspaceId: personalId } } : {},
     )
 
-    return unwrapOwnerResult(result)
+    return unwrapRequestResult(result)
   },
   component: BuiltInPatchbayLayout,
 })

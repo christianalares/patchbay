@@ -10,7 +10,7 @@
     "dist"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.json && node scripts/build-slack-helper.mjs",
+    "build": "rm -rf dist && tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json",
     "lint": "biome check src tests playwright.config.ts playwright.dev.config.ts",
     "test": "playwright test",
@@ -24,8 +24,6 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@patchbay/server": "workspace:*",
-    "@types/better-sqlite3": "9.6.0",
-    "better-sqlite3": "13.0.3"
+    "@patchbay/server": "workspace:*"
   }
 }

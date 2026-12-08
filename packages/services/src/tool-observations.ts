@@ -1,7 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { eq, sql } from 'drizzle-orm'
-import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
-import { connectionTool } from './schema.js'
+import type { connectionTool } from './postgres-schema.js'
 import type { prepareTools } from './tool-preparation.js'
 
 export function toolObservationChanges(
@@ -28,47 +26,4 @@ export function toolObservationChanges(
   })
 
   return { missing, records }
-}
-
-export function installToolObservation(
-  db: BetterSQLite3Database,
-  connectionId: string,
-  tools: (Awaited<ReturnType<typeof prepareTools>>[number] & {
-    credentialId?: string | null
-  })[],
-) {
-  return db.transaction((tx) => {
-    const previous = tx
-      .select()
-      .from(connectionTool)
-      .where(eq(connectionTool.connectionId, connectionId))
-      .all()
-    const { missing, records } = toolObservationChanges(connectionId, tools, previous)
-    for (const old of missing) {
-      tx.update(connectionTool)
-        .set({
-          available: false,
-          definition: null,
-          observationRevision: sql`${connectionTool.observationRevision} + 1`,
-          reason: 'No longer advertised by the upstream.',
-        })
-        .where(eq(connectionTool.id, old.id))
-        .run()
-    }
-
-    return records.map((record) => {
-      tx.insert(connectionTool)
-        .values(record)
-        .onConflictDoUpdate({ target: connectionTool.id, set: record })
-        .run()
-
-      return {
-        id: record.id,
-        name: record.name,
-        available: record.available,
-        fingerprint: record.fingerprint,
-        reason: record.reason,
-      }
-    })
-  })
 }

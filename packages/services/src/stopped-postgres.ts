@@ -1,17 +1,11 @@
-import { existsSync } from 'node:fs'
-import { readFile, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { OperationError } from '@patchbay/utils'
 import { sql } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import { verifyInstallationKey } from './installation-key.js'
-import { acquireInstallationLock } from './installation-lock.js'
 import {
   incompleteState,
   postgresPublication,
-  publicationName,
-  readPublication,
   serializePublication,
   verifyPublicationIdentity,
 } from './installation-publication.js'
@@ -20,55 +14,44 @@ import { postgresMigrations, verifyPostgresMigrations } from './postgres-migrati
 import { collaborativeMode, installation } from './postgres-schema.js'
 import { assertPostgresSnapshotRelations } from './postgres-snapshot.js'
 import { restoreFailure } from './restore-format.js'
-import { prepareStorage } from './storage.js'
 
 export async function openStoppedPostgres(
-  directory: string,
   connectionString: string,
+  environmentKey: Buffer,
   signal: AbortSignal,
-  environmentKey?: Buffer,
 ) {
-  if (!environmentKey && !existsSync(directory)) {
-    throw incompleteState()
-  }
-  const dataDir = environmentKey ? undefined : prepareStorage(directory, { create: false })
-  const release = dataDir ? await acquireInstallationLock(dataDir) : undefined
   let key: Buffer | undefined
   let database: PostgresDatabase | undefined
   let opened = false
 
   async function close() {
-    try {
-      key?.fill(0)
-      await database?.close()
-    } finally {
-      release?.()
-    }
+    key?.fill(0)
+    await database?.close()
   }
 
   try {
     const storage = await openPostgresDatabase(connectionString, signal)
     database = storage
-    const { publication, retainedKey, marker } = dataDir
-      ? await fileMaterial(dataDir)
-      : await storage.run(async (db) => {
-          const [identity] = await db.select().from(installation).limit(1)
-          if (!identity || !environmentKey) {
-            throw incompleteState()
-          }
-          verifyInstallationKey(environmentKey, identity.installationId, identity.keyVerifier)
-          const publication = postgresPublication(identity)
-          return {
-            publication,
-            retainedKey: Buffer.from(environmentKey),
-            marker: serializePublication(environmentKey, publication),
-          }
-        })
+    const { publication, retainedKey, marker } = await storage.run(async (db) => {
+      const [identity] = await db.select().from(installation).limit(1)
+      if (!identity) {
+        throw incompleteState()
+      }
+
+      verifyInstallationKey(environmentKey, identity.installationId, identity.keyVerifier)
+      const publication = postgresPublication(identity)
+
+      return {
+        publication,
+        retainedKey: Buffer.from(environmentKey),
+        marker: serializePublication(environmentKey, publication),
+      }
+    })
     key = retainedKey
     opened = true
 
     return {
-      dataDir: dataDir ?? tmpdir(),
+      dataDir: tmpdir(),
       database: storage,
       publication,
       marker,
@@ -115,34 +98,9 @@ export async function openStoppedPostgres(
   }
 }
 
-async function fileMaterial(dataDir: string) {
-  const keyPath = join(dataDir, 'installation.key')
-  const markerPath = join(dataDir, publicationName)
-  if (
-    existsSync(join(dataDir, 'patchbay.sqlite')) ||
-    !existsSync(keyPath) ||
-    !existsSync(markerPath)
-  ) {
-    throw incompleteState()
-  }
-  const keyInfo = await stat(keyPath)
-  const markerInfo = await stat(markerPath)
-  if (keyInfo.size !== 32 || markerInfo.size > 4096) {
-    throw incompleteState()
-  }
-
-  const retainedKey = await readFile(keyPath)
-  const publication = await readPublication(dataDir, retainedKey)
-  if (publication?.phase !== 'published' || publication.storage !== 'postgresql') {
-    throw incompleteState()
-  }
-  const marker = await readFile(markerPath)
-  return { publication, retainedKey, marker }
-}
-
 export function incompatiblePostgresDestination() {
   return new OperationError(
     'RESTORE_DATABASE_NOT_EMPTY',
-    'Select a new dedicated empty PostgreSQL database with PATCHBAY_DATABASE_URL and an absent private --data-dir. The selected database was preserved.',
+    'Select a new dedicated empty PostgreSQL database with DATABASE_URL and an absent private --data-dir. The selected database was preserved.',
   )
 }

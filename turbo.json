@@ -20,8 +20,6 @@
         "GITHUB_CLIENT_ID",
         "GITHUB_CLIENT_SECRET",
         "PATCHBAY_SLACK_CLIENT_ID",
-        "PATCHBAY_DEV_DATABASE_URL",
-        "PATCHBAY_DEV_DATA_DIR",
         "PATCHBAY_HOST",
         "PATCHBAY_PORT",
         "PATCHBAY_ORIGIN",
@@ -46,14 +44,7 @@
     "test": {
       "dependsOn": ["build"],
       "cache": false,
-      "passThroughEnv": [
-        "PATCHBAY_T22_LAUNCHER",
-        "PATCHBAY_PRE43_LAUNCHER",
-        "PATCHBAY_PRE_SHORTCUT_NAMES_LAUNCHER",
-        "PATCHBAY_MEMORIES_SOURCE",
-        "PATCHBAY_TEST_POSTGRES_BIN",
-        "PATCHBAY_MEMORIES_TEST_PG"
-      ]
+      "passThroughEnv": ["PATCHBAY_TEST_POSTGRES_BIN", "PATCHBAY_TEST_COMMAND_TIMEOUT_MS"]
     }
   }
 }

@@ -1,7 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
-import type { Page } from '@playwright/test'
 import { expect } from './installation.js'
 
 export async function controlledClient(
@@ -131,46 +130,6 @@ export async function controlledClient(
           ...overrides,
         }),
       })
-    },
-    async authorize(page: Page, resource: string, password?: string) {
-      const request = this.authorization(resource)
-      await page.goto(request.url)
-      if (password) {
-        await page.getByLabel('Enrollment Password', { exact: true }).fill(password)
-        await page.getByRole('button', { name: 'Continue', exact: true }).click()
-      }
-      await expect(
-        page.getByText("This client can use this Access Group's current permissions.", {
-          exact: false,
-        }),
-      ).toBeVisible()
-      await page.getByRole('button', { name: 'Authorize client', exact: true }).click()
-      await expect(page.getByRole('heading', { name: 'Client callback received' })).toBeVisible()
-      const callback = callbacks.at(-1)
-      expect(callback?.searchParams.get('state')).toBe(request.state)
-      expect(callback?.searchParams.get('iss')).toBe(`${origin}/oauth`)
-      const code = callback?.searchParams.get('code')
-      expect(code).toBeTruthy()
-
-      return { ...request, code: code ?? '' }
-    },
-    async enroll(page: Page, resource: string, password?: string) {
-      const approved = await this.authorize(page, resource, password)
-      const response = await this.exchange(approved.code, approved.verifier, resource)
-      expect(response.status).toBe(200)
-      const responseBody2 = await response.json()
-      const tokens = responseBody2 as {
-        access_token: string
-        refresh_token: string
-        expires_in: number
-        id_token?: string
-      }
-      expect(tokens.id_token).toBeUndefined()
-      expect(tokens.expires_in).toBeGreaterThan(0)
-      expect(tokens.expires_in).toBeLessThanOrEqual(300)
-      expect(tokens.refresh_token).toBeTruthy()
-
-      return tokens
     },
     async close() {
       listener.closeAllConnections()

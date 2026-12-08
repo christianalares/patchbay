@@ -12,57 +12,31 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as ProtectedRouteRouteImport } from './routes/_protected/route'
 import { Route as PublicRouteRouteImport } from './routes/_public/route'
 import { Route as PublicIndexRouteImport } from './routes/_public/index'
-import { Route as ProtectedAccessGroupsIndexRouteImport } from './routes/_protected/access-groups/index'
-import { Route as ProtectedAccessGroupsGroupIdRouteRouteImport } from './routes/_protected/access-groups/$groupId/route'
 import { Route as ProtectedActivityIndexRouteImport } from './routes/_protected/activity/index'
-import { Route as ProtectedCatalogIndexRouteImport } from './routes/_protected/catalog/index'
 import { Route as ProtectedClientsIndexRouteImport } from './routes/_protected/clients/index'
 import { Route as ProtectedConnectionsIndexRouteImport } from './routes/_protected/connections/index'
-import { Route as ProtectedConnectionsConnectionIdRouteRouteImport } from './routes/_protected/connections/$connectionId/route'
 import { Route as ProtectedConnectionsPatchbayRouteRouteImport } from './routes/_protected/connections/patchbay/route'
 import { Route as ProtectedProfileIndexRouteImport } from './routes/_protected/profile/index'
-import { Route as ProtectedSettingsIndexRouteImport } from './routes/_protected/settings/index'
 import { Route as ProtectedWorkspacesIndexRouteImport } from './routes/_protected/workspaces/index'
 import { Route as ProtectedWorkspacesWorkspaceIdRouteRouteImport } from './routes/_protected/workspaces/$workspaceId/route'
 import { Route as PublicLoginIndexRouteImport } from './routes/_public/login/index'
 import { Route as PublicRecoveryIndexRouteImport } from './routes/_public/recovery/index'
 import { Route as PublicSetupIndexRouteImport } from './routes/_public/setup/index'
 import { Route as PrototypeDashboardIndexRouteImport } from './routes/prototype/dashboard/index'
-import { Route as ProtectedAccessGroupsGroupIdIndexRouteImport } from './routes/_protected/access-groups/$groupId/index'
-import { Route as ProtectedAccessGroupsNewIndexRouteImport } from './routes/_protected/access-groups/new/index'
-import { Route as ProtectedConnectionsConnectionIdIndexRouteImport } from './routes/_protected/connections/$connectionId/index'
-import { Route as ProtectedConnectionsConnectionIdToolsRouteImport } from './routes/_protected/connections/$connectionId/tools'
 import { Route as ProtectedConnectionsNewIndexRouteImport } from './routes/_protected/connections/new/index'
 import { Route as ProtectedConnectionsPatchbayIndexRouteImport } from './routes/_protected/connections/patchbay/index'
 import { Route as ProtectedConnectionsPatchbayToolsRouteImport } from './routes/_protected/connections/patchbay/tools'
-import { Route as ProtectedConnectionsSlackAppIndexRouteImport } from './routes/_protected/connections/slack-app/index'
-import { Route as ProtectedConnectionsSlackLoginIndexRouteImport } from './routes/_protected/connections/slack-login/index'
 import { Route as ProtectedWorkspacesWorkspaceIdIndexRouteImport } from './routes/_protected/workspaces/$workspaceId/index'
 import { Route as ProtectedWorkspacesWorkspaceIdConnectionsRouteRouteImport } from './routes/_protected/workspaces/$workspaceId/connections/route'
 import { Route as ProtectedWorkspacesNewIndexRouteImport } from './routes/_protected/workspaces/new/index'
 import { Route as PublicInvitationsInvitationIdIndexRouteImport } from './routes/_public/invitations/$invitationId/index'
 import { Route as PublicRecoveryConfirmIndexRouteImport } from './routes/_public/recovery/confirm/index'
 import { Route as PublicSetupConfirmIndexRouteImport } from './routes/_public/setup/confirm/index'
-import { Route as ProtectedAccessGroupsGroupIdRenameIndexRouteImport } from './routes/_protected/access-groups/$groupId/rename/index'
 import { Route as ProtectedClientsAuthorizationIdAccessIndexRouteImport } from './routes/_protected/clients/$authorizationId/access/index'
-import { Route as ProtectedConnectionsConnectionIdAuthenticationIndexRouteImport } from './routes/_protected/connections/$connectionId/authentication/index'
-import { Route as ProtectedConnectionsConnectionIdImportIndexRouteImport } from './routes/_protected/connections/$connectionId/import/index'
-import { Route as ProtectedConnectionsConnectionIdSecurityIndexRouteImport } from './routes/_protected/connections/$connectionId/security/index'
-import { Route as ProtectedConnectionsConnectionIdSettingsIndexRouteImport } from './routes/_protected/connections/$connectionId/settings/index'
-import { Route as ProtectedConnectionsConnectionIdTokenIndexRouteImport } from './routes/_protected/connections/$connectionId/token/index'
-import { Route as ProtectedConnectionsConnectionIdToolsIndexRouteImport } from './routes/_protected/connections/$connectionId/tools/index'
-import { Route as ProtectedConnectionsConnectionIdToolsToolIdRouteImport } from './routes/_protected/connections/$connectionId/tools/$toolId'
-import { Route as ProtectedConnectionsConnectionIdUpdateIndexRouteImport } from './routes/_protected/connections/$connectionId/update/index'
-import { Route as ProtectedConnectionsNewAppIndexRouteImport } from './routes/_protected/connections/new/app/index'
 import { Route as ProtectedConnectionsNewDestinationIndexRouteImport } from './routes/_protected/connections/new/destination/index'
-import { Route as ProtectedConnectionsNewMcpIndexRouteImport } from './routes/_protected/connections/new/mcp/index'
 import { Route as ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdRouteRouteImport } from './routes/_protected/workspaces/$workspaceId/connections/$connectionId/route'
 import { Route as ProtectedWorkspacesWorkspaceIdConnectionsNewRouteRouteImport } from './routes/_protected/workspaces/$workspaceId/connections/new/route'
 import { Route as ProtectedWorkspacesWorkspaceIdInviteIndexRouteImport } from './routes/_protected/workspaces/$workspaceId/invite/index'
-import { Route as ProtectedAccessGroupsGroupIdConnectionsConnectionIdIndexRouteImport } from './routes/_protected/access-groups/$groupId/connections/$connectionId/index'
-import { Route as ProtectedConnectionsConnectionIdCredentialsScopeIdIndexRouteImport } from './routes/_protected/connections/$connectionId/credentials/$scopeId/index'
-import { Route as ProtectedConnectionsConnectionIdCredentialsConsolidateIndexRouteImport } from './routes/_protected/connections/$connectionId/credentials/consolidate/index'
-import { Route as ProtectedConnectionsConnectionIdCredentialsNewIndexRouteImport } from './routes/_protected/connections/$connectionId/credentials/new/index'
 import { Route as ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdIndexRouteImport } from './routes/_protected/workspaces/$workspaceId/connections/$connectionId/index'
 import { Route as ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdAccessIndexRouteImport } from './routes/_protected/workspaces/$workspaceId/connections/$connectionId/access/index'
 import { Route as ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdAuthenticationIndexRouteImport } from './routes/_protected/workspaces/$workspaceId/connections/$connectionId/authentication/index'
@@ -70,8 +44,6 @@ import { Route as ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdSettingsI
 import { Route as ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdToolsIndexRouteImport } from './routes/_protected/workspaces/$workspaceId/connections/$connectionId/tools/index'
 import { Route as ProtectedWorkspacesWorkspaceIdConnectionsNewAppIndexRouteImport } from './routes/_protected/workspaces/$workspaceId/connections/new/app/index'
 import { Route as ProtectedWorkspacesWorkspaceIdConnectionsNewMcpIndexRouteImport } from './routes/_protected/workspaces/$workspaceId/connections/new/mcp/index'
-import { Route as ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdCredentialsScopeIdIndexRouteImport } from './routes/_protected/workspaces/$workspaceId/connections/$connectionId/credentials/$scopeId/index'
-import { Route as ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdToolsToolIdIndexRouteImport } from './routes/_protected/workspaces/$workspaceId/connections/$connectionId/tools/$toolId/index'
 
 const ProtectedRouteRoute = ProtectedRouteRouteImport.update({
   id: '/_protected',
@@ -86,26 +58,9 @@ const PublicIndexRoute = PublicIndexRouteImport.update({
   path: '/',
   getParentRoute: () => PublicRouteRoute,
 } as any)
-const ProtectedAccessGroupsIndexRoute =
-  ProtectedAccessGroupsIndexRouteImport.update({
-    id: '/access-groups/',
-    path: '/access-groups/',
-    getParentRoute: () => ProtectedRouteRoute,
-  } as any)
-const ProtectedAccessGroupsGroupIdRouteRoute =
-  ProtectedAccessGroupsGroupIdRouteRouteImport.update({
-    id: '/access-groups/$groupId',
-    path: '/access-groups/$groupId',
-    getParentRoute: () => ProtectedRouteRoute,
-  } as any)
 const ProtectedActivityIndexRoute = ProtectedActivityIndexRouteImport.update({
   id: '/activity/',
   path: '/activity/',
-  getParentRoute: () => ProtectedRouteRoute,
-} as any)
-const ProtectedCatalogIndexRoute = ProtectedCatalogIndexRouteImport.update({
-  id: '/catalog/',
-  path: '/catalog/',
   getParentRoute: () => ProtectedRouteRoute,
 } as any)
 const ProtectedClientsIndexRoute = ProtectedClientsIndexRouteImport.update({
@@ -119,12 +74,6 @@ const ProtectedConnectionsIndexRoute =
     path: '/connections/',
     getParentRoute: () => ProtectedRouteRoute,
   } as any)
-const ProtectedConnectionsConnectionIdRouteRoute =
-  ProtectedConnectionsConnectionIdRouteRouteImport.update({
-    id: '/connections/$connectionId',
-    path: '/connections/$connectionId',
-    getParentRoute: () => ProtectedRouteRoute,
-  } as any)
 const ProtectedConnectionsPatchbayRouteRoute =
   ProtectedConnectionsPatchbayRouteRouteImport.update({
     id: '/connections/patchbay',
@@ -134,11 +83,6 @@ const ProtectedConnectionsPatchbayRouteRoute =
 const ProtectedProfileIndexRoute = ProtectedProfileIndexRouteImport.update({
   id: '/profile/',
   path: '/profile/',
-  getParentRoute: () => ProtectedRouteRoute,
-} as any)
-const ProtectedSettingsIndexRoute = ProtectedSettingsIndexRouteImport.update({
-  id: '/settings/',
-  path: '/settings/',
   getParentRoute: () => ProtectedRouteRoute,
 } as any)
 const ProtectedWorkspacesIndexRoute =
@@ -173,30 +117,6 @@ const PrototypeDashboardIndexRoute = PrototypeDashboardIndexRouteImport.update({
   path: '/prototype/dashboard/',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ProtectedAccessGroupsGroupIdIndexRoute =
-  ProtectedAccessGroupsGroupIdIndexRouteImport.update({
-    id: '/',
-    path: '/',
-    getParentRoute: () => ProtectedAccessGroupsGroupIdRouteRoute,
-  } as any)
-const ProtectedAccessGroupsNewIndexRoute =
-  ProtectedAccessGroupsNewIndexRouteImport.update({
-    id: '/access-groups/new/',
-    path: '/access-groups/new/',
-    getParentRoute: () => ProtectedRouteRoute,
-  } as any)
-const ProtectedConnectionsConnectionIdIndexRoute =
-  ProtectedConnectionsConnectionIdIndexRouteImport.update({
-    id: '/',
-    path: '/',
-    getParentRoute: () => ProtectedConnectionsConnectionIdRouteRoute,
-  } as any)
-const ProtectedConnectionsConnectionIdToolsRoute =
-  ProtectedConnectionsConnectionIdToolsRouteImport.update({
-    id: '/tools',
-    path: '/tools',
-    getParentRoute: () => ProtectedConnectionsConnectionIdRouteRoute,
-  } as any)
 const ProtectedConnectionsNewIndexRoute =
   ProtectedConnectionsNewIndexRouteImport.update({
     id: '/connections/new/',
@@ -214,18 +134,6 @@ const ProtectedConnectionsPatchbayToolsRoute =
     id: '/tools',
     path: '/tools',
     getParentRoute: () => ProtectedConnectionsPatchbayRouteRoute,
-  } as any)
-const ProtectedConnectionsSlackAppIndexRoute =
-  ProtectedConnectionsSlackAppIndexRouteImport.update({
-    id: '/connections/slack-app/',
-    path: '/connections/slack-app/',
-    getParentRoute: () => ProtectedRouteRoute,
-  } as any)
-const ProtectedConnectionsSlackLoginIndexRoute =
-  ProtectedConnectionsSlackLoginIndexRouteImport.update({
-    id: '/connections/slack-login/',
-    path: '/connections/slack-login/',
-    getParentRoute: () => ProtectedRouteRoute,
   } as any)
 const ProtectedWorkspacesWorkspaceIdIndexRoute =
   ProtectedWorkspacesWorkspaceIdIndexRouteImport.update({
@@ -262,82 +170,16 @@ const PublicSetupConfirmIndexRoute = PublicSetupConfirmIndexRouteImport.update({
   path: '/setup/confirm/',
   getParentRoute: () => PublicRouteRoute,
 } as any)
-const ProtectedAccessGroupsGroupIdRenameIndexRoute =
-  ProtectedAccessGroupsGroupIdRenameIndexRouteImport.update({
-    id: '/rename/',
-    path: '/rename/',
-    getParentRoute: () => ProtectedAccessGroupsGroupIdRouteRoute,
-  } as any)
 const ProtectedClientsAuthorizationIdAccessIndexRoute =
   ProtectedClientsAuthorizationIdAccessIndexRouteImport.update({
     id: '/clients/$authorizationId/access/',
     path: '/clients/$authorizationId/access/',
     getParentRoute: () => ProtectedRouteRoute,
   } as any)
-const ProtectedConnectionsConnectionIdAuthenticationIndexRoute =
-  ProtectedConnectionsConnectionIdAuthenticationIndexRouteImport.update({
-    id: '/authentication/',
-    path: '/authentication/',
-    getParentRoute: () => ProtectedConnectionsConnectionIdRouteRoute,
-  } as any)
-const ProtectedConnectionsConnectionIdImportIndexRoute =
-  ProtectedConnectionsConnectionIdImportIndexRouteImport.update({
-    id: '/import/',
-    path: '/import/',
-    getParentRoute: () => ProtectedConnectionsConnectionIdRouteRoute,
-  } as any)
-const ProtectedConnectionsConnectionIdSecurityIndexRoute =
-  ProtectedConnectionsConnectionIdSecurityIndexRouteImport.update({
-    id: '/security/',
-    path: '/security/',
-    getParentRoute: () => ProtectedConnectionsConnectionIdRouteRoute,
-  } as any)
-const ProtectedConnectionsConnectionIdSettingsIndexRoute =
-  ProtectedConnectionsConnectionIdSettingsIndexRouteImport.update({
-    id: '/settings/',
-    path: '/settings/',
-    getParentRoute: () => ProtectedConnectionsConnectionIdRouteRoute,
-  } as any)
-const ProtectedConnectionsConnectionIdTokenIndexRoute =
-  ProtectedConnectionsConnectionIdTokenIndexRouteImport.update({
-    id: '/token/',
-    path: '/token/',
-    getParentRoute: () => ProtectedConnectionsConnectionIdRouteRoute,
-  } as any)
-const ProtectedConnectionsConnectionIdToolsIndexRoute =
-  ProtectedConnectionsConnectionIdToolsIndexRouteImport.update({
-    id: '/',
-    path: '/',
-    getParentRoute: () => ProtectedConnectionsConnectionIdToolsRoute,
-  } as any)
-const ProtectedConnectionsConnectionIdToolsToolIdRoute =
-  ProtectedConnectionsConnectionIdToolsToolIdRouteImport.update({
-    id: '/$toolId',
-    path: '/$toolId',
-    getParentRoute: () => ProtectedConnectionsConnectionIdToolsRoute,
-  } as any)
-const ProtectedConnectionsConnectionIdUpdateIndexRoute =
-  ProtectedConnectionsConnectionIdUpdateIndexRouteImport.update({
-    id: '/update/',
-    path: '/update/',
-    getParentRoute: () => ProtectedConnectionsConnectionIdRouteRoute,
-  } as any)
-const ProtectedConnectionsNewAppIndexRoute =
-  ProtectedConnectionsNewAppIndexRouteImport.update({
-    id: '/connections/new/app/',
-    path: '/connections/new/app/',
-    getParentRoute: () => ProtectedRouteRoute,
-  } as any)
 const ProtectedConnectionsNewDestinationIndexRoute =
   ProtectedConnectionsNewDestinationIndexRouteImport.update({
     id: '/connections/new/destination/',
     path: '/connections/new/destination/',
-    getParentRoute: () => ProtectedRouteRoute,
-  } as any)
-const ProtectedConnectionsNewMcpIndexRoute =
-  ProtectedConnectionsNewMcpIndexRouteImport.update({
-    id: '/connections/new/mcp/',
-    path: '/connections/new/mcp/',
     getParentRoute: () => ProtectedRouteRoute,
   } as any)
 const ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdRouteRoute =
@@ -357,32 +199,6 @@ const ProtectedWorkspacesWorkspaceIdInviteIndexRoute =
     id: '/invite/',
     path: '/invite/',
     getParentRoute: () => ProtectedWorkspacesWorkspaceIdRouteRoute,
-  } as any)
-const ProtectedAccessGroupsGroupIdConnectionsConnectionIdIndexRoute =
-  ProtectedAccessGroupsGroupIdConnectionsConnectionIdIndexRouteImport.update({
-    id: '/connections/$connectionId/',
-    path: '/connections/$connectionId/',
-    getParentRoute: () => ProtectedAccessGroupsGroupIdRouteRoute,
-  } as any)
-const ProtectedConnectionsConnectionIdCredentialsScopeIdIndexRoute =
-  ProtectedConnectionsConnectionIdCredentialsScopeIdIndexRouteImport.update({
-    id: '/credentials/$scopeId/',
-    path: '/credentials/$scopeId/',
-    getParentRoute: () => ProtectedConnectionsConnectionIdRouteRoute,
-  } as any)
-const ProtectedConnectionsConnectionIdCredentialsConsolidateIndexRoute =
-  ProtectedConnectionsConnectionIdCredentialsConsolidateIndexRouteImport.update(
-    {
-      id: '/credentials/consolidate/',
-      path: '/credentials/consolidate/',
-      getParentRoute: () => ProtectedConnectionsConnectionIdRouteRoute,
-    } as any,
-  )
-const ProtectedConnectionsConnectionIdCredentialsNewIndexRoute =
-  ProtectedConnectionsConnectionIdCredentialsNewIndexRouteImport.update({
-    id: '/credentials/new/',
-    path: '/credentials/new/',
-    getParentRoute: () => ProtectedConnectionsConnectionIdRouteRoute,
   } as any)
 const ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdIndexRoute =
   ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdIndexRouteImport.update({
@@ -441,53 +257,24 @@ const ProtectedWorkspacesWorkspaceIdConnectionsNewMcpIndexRoute =
     getParentRoute: () =>
       ProtectedWorkspacesWorkspaceIdConnectionsNewRouteRoute,
   } as any)
-const ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdCredentialsScopeIdIndexRoute =
-  ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdCredentialsScopeIdIndexRouteImport.update(
-    {
-      id: '/credentials/$scopeId/',
-      path: '/credentials/$scopeId/',
-      getParentRoute: () =>
-        ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdRouteRoute,
-    } as any,
-  )
-const ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdToolsToolIdIndexRoute =
-  ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdToolsToolIdIndexRouteImport.update(
-    {
-      id: '/tools/$toolId/',
-      path: '/tools/$toolId/',
-      getParentRoute: () =>
-        ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdRouteRoute,
-    } as any,
-  )
 
 export interface FileRoutesByFullPath {
   '/': typeof PublicIndexRoute
-  '/access-groups/$groupId': typeof ProtectedAccessGroupsGroupIdRouteRouteWithChildren
-  '/connections/$connectionId': typeof ProtectedConnectionsConnectionIdRouteRouteWithChildren
   '/connections/patchbay': typeof ProtectedConnectionsPatchbayRouteRouteWithChildren
   '/workspaces/$workspaceId': typeof ProtectedWorkspacesWorkspaceIdRouteRouteWithChildren
-  '/access-groups/': typeof ProtectedAccessGroupsIndexRoute
   '/activity/': typeof ProtectedActivityIndexRoute
-  '/catalog/': typeof ProtectedCatalogIndexRoute
   '/clients/': typeof ProtectedClientsIndexRoute
   '/connections/': typeof ProtectedConnectionsIndexRoute
   '/profile/': typeof ProtectedProfileIndexRoute
-  '/settings/': typeof ProtectedSettingsIndexRoute
   '/workspaces/': typeof ProtectedWorkspacesIndexRoute
   '/login/': typeof PublicLoginIndexRoute
   '/recovery/': typeof PublicRecoveryIndexRoute
   '/setup/': typeof PublicSetupIndexRoute
   '/prototype/dashboard/': typeof PrototypeDashboardIndexRoute
   '/workspaces/$workspaceId/connections': typeof ProtectedWorkspacesWorkspaceIdConnectionsRouteRouteWithChildren
-  '/connections/$connectionId/tools': typeof ProtectedConnectionsConnectionIdToolsRouteWithChildren
   '/connections/patchbay/tools': typeof ProtectedConnectionsPatchbayToolsRoute
-  '/access-groups/$groupId/': typeof ProtectedAccessGroupsGroupIdIndexRoute
-  '/access-groups/new/': typeof ProtectedAccessGroupsNewIndexRoute
-  '/connections/$connectionId/': typeof ProtectedConnectionsConnectionIdIndexRoute
   '/connections/new/': typeof ProtectedConnectionsNewIndexRoute
   '/connections/patchbay/': typeof ProtectedConnectionsPatchbayIndexRoute
-  '/connections/slack-app/': typeof ProtectedConnectionsSlackAppIndexRoute
-  '/connections/slack-login/': typeof ProtectedConnectionsSlackLoginIndexRoute
   '/workspaces/$workspaceId/': typeof ProtectedWorkspacesWorkspaceIdIndexRoute
   '/workspaces/new/': typeof ProtectedWorkspacesNewIndexRoute
   '/invitations/$invitationId/': typeof PublicInvitationsInvitationIdIndexRoute
@@ -495,24 +282,9 @@ export interface FileRoutesByFullPath {
   '/setup/confirm/': typeof PublicSetupConfirmIndexRoute
   '/workspaces/$workspaceId/connections/$connectionId': typeof ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdRouteRouteWithChildren
   '/workspaces/$workspaceId/connections/new': typeof ProtectedWorkspacesWorkspaceIdConnectionsNewRouteRouteWithChildren
-  '/connections/$connectionId/tools/$toolId': typeof ProtectedConnectionsConnectionIdToolsToolIdRoute
-  '/access-groups/$groupId/rename/': typeof ProtectedAccessGroupsGroupIdRenameIndexRoute
   '/clients/$authorizationId/access/': typeof ProtectedClientsAuthorizationIdAccessIndexRoute
-  '/connections/$connectionId/authentication/': typeof ProtectedConnectionsConnectionIdAuthenticationIndexRoute
-  '/connections/$connectionId/import/': typeof ProtectedConnectionsConnectionIdImportIndexRoute
-  '/connections/$connectionId/security/': typeof ProtectedConnectionsConnectionIdSecurityIndexRoute
-  '/connections/$connectionId/settings/': typeof ProtectedConnectionsConnectionIdSettingsIndexRoute
-  '/connections/$connectionId/token/': typeof ProtectedConnectionsConnectionIdTokenIndexRoute
-  '/connections/$connectionId/tools/': typeof ProtectedConnectionsConnectionIdToolsIndexRoute
-  '/connections/$connectionId/update/': typeof ProtectedConnectionsConnectionIdUpdateIndexRoute
-  '/connections/new/app/': typeof ProtectedConnectionsNewAppIndexRoute
   '/connections/new/destination/': typeof ProtectedConnectionsNewDestinationIndexRoute
-  '/connections/new/mcp/': typeof ProtectedConnectionsNewMcpIndexRoute
   '/workspaces/$workspaceId/invite/': typeof ProtectedWorkspacesWorkspaceIdInviteIndexRoute
-  '/access-groups/$groupId/connections/$connectionId/': typeof ProtectedAccessGroupsGroupIdConnectionsConnectionIdIndexRoute
-  '/connections/$connectionId/credentials/$scopeId/': typeof ProtectedConnectionsConnectionIdCredentialsScopeIdIndexRoute
-  '/connections/$connectionId/credentials/consolidate/': typeof ProtectedConnectionsConnectionIdCredentialsConsolidateIndexRoute
-  '/connections/$connectionId/credentials/new/': typeof ProtectedConnectionsConnectionIdCredentialsNewIndexRoute
   '/workspaces/$workspaceId/connections/$connectionId/': typeof ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdIndexRoute
   '/workspaces/$workspaceId/connections/$connectionId/access/': typeof ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdAccessIndexRoute
   '/workspaces/$workspaceId/connections/$connectionId/authentication/': typeof ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdAuthenticationIndexRoute
@@ -520,18 +292,13 @@ export interface FileRoutesByFullPath {
   '/workspaces/$workspaceId/connections/$connectionId/tools/': typeof ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdToolsIndexRoute
   '/workspaces/$workspaceId/connections/new/app/': typeof ProtectedWorkspacesWorkspaceIdConnectionsNewAppIndexRoute
   '/workspaces/$workspaceId/connections/new/mcp/': typeof ProtectedWorkspacesWorkspaceIdConnectionsNewMcpIndexRoute
-  '/workspaces/$workspaceId/connections/$connectionId/credentials/$scopeId/': typeof ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdCredentialsScopeIdIndexRoute
-  '/workspaces/$workspaceId/connections/$connectionId/tools/$toolId/': typeof ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdToolsToolIdIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof PublicIndexRoute
-  '/access-groups': typeof ProtectedAccessGroupsIndexRoute
   '/activity': typeof ProtectedActivityIndexRoute
-  '/catalog': typeof ProtectedCatalogIndexRoute
   '/clients': typeof ProtectedClientsIndexRoute
   '/connections': typeof ProtectedConnectionsIndexRoute
   '/profile': typeof ProtectedProfileIndexRoute
-  '/settings': typeof ProtectedSettingsIndexRoute
   '/workspaces': typeof ProtectedWorkspacesIndexRoute
   '/login': typeof PublicLoginIndexRoute
   '/recovery': typeof PublicRecoveryIndexRoute
@@ -539,37 +306,17 @@ export interface FileRoutesByTo {
   '/prototype/dashboard': typeof PrototypeDashboardIndexRoute
   '/workspaces/$workspaceId/connections': typeof ProtectedWorkspacesWorkspaceIdConnectionsRouteRouteWithChildren
   '/connections/patchbay/tools': typeof ProtectedConnectionsPatchbayToolsRoute
-  '/access-groups/$groupId': typeof ProtectedAccessGroupsGroupIdIndexRoute
-  '/access-groups/new': typeof ProtectedAccessGroupsNewIndexRoute
-  '/connections/$connectionId': typeof ProtectedConnectionsConnectionIdIndexRoute
   '/connections/new': typeof ProtectedConnectionsNewIndexRoute
   '/connections/patchbay': typeof ProtectedConnectionsPatchbayIndexRoute
-  '/connections/slack-app': typeof ProtectedConnectionsSlackAppIndexRoute
-  '/connections/slack-login': typeof ProtectedConnectionsSlackLoginIndexRoute
   '/workspaces/$workspaceId': typeof ProtectedWorkspacesWorkspaceIdIndexRoute
   '/workspaces/new': typeof ProtectedWorkspacesNewIndexRoute
   '/invitations/$invitationId': typeof PublicInvitationsInvitationIdIndexRoute
   '/recovery/confirm': typeof PublicRecoveryConfirmIndexRoute
   '/setup/confirm': typeof PublicSetupConfirmIndexRoute
   '/workspaces/$workspaceId/connections/new': typeof ProtectedWorkspacesWorkspaceIdConnectionsNewRouteRouteWithChildren
-  '/connections/$connectionId/tools/$toolId': typeof ProtectedConnectionsConnectionIdToolsToolIdRoute
-  '/access-groups/$groupId/rename': typeof ProtectedAccessGroupsGroupIdRenameIndexRoute
   '/clients/$authorizationId/access': typeof ProtectedClientsAuthorizationIdAccessIndexRoute
-  '/connections/$connectionId/authentication': typeof ProtectedConnectionsConnectionIdAuthenticationIndexRoute
-  '/connections/$connectionId/import': typeof ProtectedConnectionsConnectionIdImportIndexRoute
-  '/connections/$connectionId/security': typeof ProtectedConnectionsConnectionIdSecurityIndexRoute
-  '/connections/$connectionId/settings': typeof ProtectedConnectionsConnectionIdSettingsIndexRoute
-  '/connections/$connectionId/token': typeof ProtectedConnectionsConnectionIdTokenIndexRoute
-  '/connections/$connectionId/tools': typeof ProtectedConnectionsConnectionIdToolsIndexRoute
-  '/connections/$connectionId/update': typeof ProtectedConnectionsConnectionIdUpdateIndexRoute
-  '/connections/new/app': typeof ProtectedConnectionsNewAppIndexRoute
   '/connections/new/destination': typeof ProtectedConnectionsNewDestinationIndexRoute
-  '/connections/new/mcp': typeof ProtectedConnectionsNewMcpIndexRoute
   '/workspaces/$workspaceId/invite': typeof ProtectedWorkspacesWorkspaceIdInviteIndexRoute
-  '/access-groups/$groupId/connections/$connectionId': typeof ProtectedAccessGroupsGroupIdConnectionsConnectionIdIndexRoute
-  '/connections/$connectionId/credentials/$scopeId': typeof ProtectedConnectionsConnectionIdCredentialsScopeIdIndexRoute
-  '/connections/$connectionId/credentials/consolidate': typeof ProtectedConnectionsConnectionIdCredentialsConsolidateIndexRoute
-  '/connections/$connectionId/credentials/new': typeof ProtectedConnectionsConnectionIdCredentialsNewIndexRoute
   '/workspaces/$workspaceId/connections/$connectionId': typeof ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdIndexRoute
   '/workspaces/$workspaceId/connections/$connectionId/access': typeof ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdAccessIndexRoute
   '/workspaces/$workspaceId/connections/$connectionId/authentication': typeof ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdAuthenticationIndexRoute
@@ -577,40 +324,27 @@ export interface FileRoutesByTo {
   '/workspaces/$workspaceId/connections/$connectionId/tools': typeof ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdToolsIndexRoute
   '/workspaces/$workspaceId/connections/new/app': typeof ProtectedWorkspacesWorkspaceIdConnectionsNewAppIndexRoute
   '/workspaces/$workspaceId/connections/new/mcp': typeof ProtectedWorkspacesWorkspaceIdConnectionsNewMcpIndexRoute
-  '/workspaces/$workspaceId/connections/$connectionId/credentials/$scopeId': typeof ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdCredentialsScopeIdIndexRoute
-  '/workspaces/$workspaceId/connections/$connectionId/tools/$toolId': typeof ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdToolsToolIdIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_protected': typeof ProtectedRouteRouteWithChildren
   '/_public': typeof PublicRouteRouteWithChildren
   '/_public/': typeof PublicIndexRoute
-  '/_protected/access-groups/$groupId': typeof ProtectedAccessGroupsGroupIdRouteRouteWithChildren
-  '/_protected/connections/$connectionId': typeof ProtectedConnectionsConnectionIdRouteRouteWithChildren
   '/_protected/connections/patchbay': typeof ProtectedConnectionsPatchbayRouteRouteWithChildren
   '/_protected/workspaces/$workspaceId': typeof ProtectedWorkspacesWorkspaceIdRouteRouteWithChildren
-  '/_protected/access-groups/': typeof ProtectedAccessGroupsIndexRoute
   '/_protected/activity/': typeof ProtectedActivityIndexRoute
-  '/_protected/catalog/': typeof ProtectedCatalogIndexRoute
   '/_protected/clients/': typeof ProtectedClientsIndexRoute
   '/_protected/connections/': typeof ProtectedConnectionsIndexRoute
   '/_protected/profile/': typeof ProtectedProfileIndexRoute
-  '/_protected/settings/': typeof ProtectedSettingsIndexRoute
   '/_protected/workspaces/': typeof ProtectedWorkspacesIndexRoute
   '/_public/login/': typeof PublicLoginIndexRoute
   '/_public/recovery/': typeof PublicRecoveryIndexRoute
   '/_public/setup/': typeof PublicSetupIndexRoute
   '/prototype/dashboard/': typeof PrototypeDashboardIndexRoute
   '/_protected/workspaces/$workspaceId/connections': typeof ProtectedWorkspacesWorkspaceIdConnectionsRouteRouteWithChildren
-  '/_protected/connections/$connectionId/tools': typeof ProtectedConnectionsConnectionIdToolsRouteWithChildren
   '/_protected/connections/patchbay/tools': typeof ProtectedConnectionsPatchbayToolsRoute
-  '/_protected/access-groups/$groupId/': typeof ProtectedAccessGroupsGroupIdIndexRoute
-  '/_protected/access-groups/new/': typeof ProtectedAccessGroupsNewIndexRoute
-  '/_protected/connections/$connectionId/': typeof ProtectedConnectionsConnectionIdIndexRoute
   '/_protected/connections/new/': typeof ProtectedConnectionsNewIndexRoute
   '/_protected/connections/patchbay/': typeof ProtectedConnectionsPatchbayIndexRoute
-  '/_protected/connections/slack-app/': typeof ProtectedConnectionsSlackAppIndexRoute
-  '/_protected/connections/slack-login/': typeof ProtectedConnectionsSlackLoginIndexRoute
   '/_protected/workspaces/$workspaceId/': typeof ProtectedWorkspacesWorkspaceIdIndexRoute
   '/_protected/workspaces/new/': typeof ProtectedWorkspacesNewIndexRoute
   '/_public/invitations/$invitationId/': typeof PublicInvitationsInvitationIdIndexRoute
@@ -618,24 +352,9 @@ export interface FileRoutesById {
   '/_public/setup/confirm/': typeof PublicSetupConfirmIndexRoute
   '/_protected/workspaces/$workspaceId/connections/$connectionId': typeof ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdRouteRouteWithChildren
   '/_protected/workspaces/$workspaceId/connections/new': typeof ProtectedWorkspacesWorkspaceIdConnectionsNewRouteRouteWithChildren
-  '/_protected/connections/$connectionId/tools/$toolId': typeof ProtectedConnectionsConnectionIdToolsToolIdRoute
-  '/_protected/access-groups/$groupId/rename/': typeof ProtectedAccessGroupsGroupIdRenameIndexRoute
   '/_protected/clients/$authorizationId/access/': typeof ProtectedClientsAuthorizationIdAccessIndexRoute
-  '/_protected/connections/$connectionId/authentication/': typeof ProtectedConnectionsConnectionIdAuthenticationIndexRoute
-  '/_protected/connections/$connectionId/import/': typeof ProtectedConnectionsConnectionIdImportIndexRoute
-  '/_protected/connections/$connectionId/security/': typeof ProtectedConnectionsConnectionIdSecurityIndexRoute
-  '/_protected/connections/$connectionId/settings/': typeof ProtectedConnectionsConnectionIdSettingsIndexRoute
-  '/_protected/connections/$connectionId/token/': typeof ProtectedConnectionsConnectionIdTokenIndexRoute
-  '/_protected/connections/$connectionId/tools/': typeof ProtectedConnectionsConnectionIdToolsIndexRoute
-  '/_protected/connections/$connectionId/update/': typeof ProtectedConnectionsConnectionIdUpdateIndexRoute
-  '/_protected/connections/new/app/': typeof ProtectedConnectionsNewAppIndexRoute
   '/_protected/connections/new/destination/': typeof ProtectedConnectionsNewDestinationIndexRoute
-  '/_protected/connections/new/mcp/': typeof ProtectedConnectionsNewMcpIndexRoute
   '/_protected/workspaces/$workspaceId/invite/': typeof ProtectedWorkspacesWorkspaceIdInviteIndexRoute
-  '/_protected/access-groups/$groupId/connections/$connectionId/': typeof ProtectedAccessGroupsGroupIdConnectionsConnectionIdIndexRoute
-  '/_protected/connections/$connectionId/credentials/$scopeId/': typeof ProtectedConnectionsConnectionIdCredentialsScopeIdIndexRoute
-  '/_protected/connections/$connectionId/credentials/consolidate/': typeof ProtectedConnectionsConnectionIdCredentialsConsolidateIndexRoute
-  '/_protected/connections/$connectionId/credentials/new/': typeof ProtectedConnectionsConnectionIdCredentialsNewIndexRoute
   '/_protected/workspaces/$workspaceId/connections/$connectionId/': typeof ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdIndexRoute
   '/_protected/workspaces/$workspaceId/connections/$connectionId/access/': typeof ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdAccessIndexRoute
   '/_protected/workspaces/$workspaceId/connections/$connectionId/authentication/': typeof ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdAuthenticationIndexRoute
@@ -643,39 +362,26 @@ export interface FileRoutesById {
   '/_protected/workspaces/$workspaceId/connections/$connectionId/tools/': typeof ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdToolsIndexRoute
   '/_protected/workspaces/$workspaceId/connections/new/app/': typeof ProtectedWorkspacesWorkspaceIdConnectionsNewAppIndexRoute
   '/_protected/workspaces/$workspaceId/connections/new/mcp/': typeof ProtectedWorkspacesWorkspaceIdConnectionsNewMcpIndexRoute
-  '/_protected/workspaces/$workspaceId/connections/$connectionId/credentials/$scopeId/': typeof ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdCredentialsScopeIdIndexRoute
-  '/_protected/workspaces/$workspaceId/connections/$connectionId/tools/$toolId/': typeof ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdToolsToolIdIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
-    | '/access-groups/$groupId'
-    | '/connections/$connectionId'
     | '/connections/patchbay'
     | '/workspaces/$workspaceId'
-    | '/access-groups/'
     | '/activity/'
-    | '/catalog/'
     | '/clients/'
     | '/connections/'
     | '/profile/'
-    | '/settings/'
     | '/workspaces/'
     | '/login/'
     | '/recovery/'
     | '/setup/'
     | '/prototype/dashboard/'
     | '/workspaces/$workspaceId/connections'
-    | '/connections/$connectionId/tools'
     | '/connections/patchbay/tools'
-    | '/access-groups/$groupId/'
-    | '/access-groups/new/'
-    | '/connections/$connectionId/'
     | '/connections/new/'
     | '/connections/patchbay/'
-    | '/connections/slack-app/'
-    | '/connections/slack-login/'
     | '/workspaces/$workspaceId/'
     | '/workspaces/new/'
     | '/invitations/$invitationId/'
@@ -683,24 +389,9 @@ export interface FileRouteTypes {
     | '/setup/confirm/'
     | '/workspaces/$workspaceId/connections/$connectionId'
     | '/workspaces/$workspaceId/connections/new'
-    | '/connections/$connectionId/tools/$toolId'
-    | '/access-groups/$groupId/rename/'
     | '/clients/$authorizationId/access/'
-    | '/connections/$connectionId/authentication/'
-    | '/connections/$connectionId/import/'
-    | '/connections/$connectionId/security/'
-    | '/connections/$connectionId/settings/'
-    | '/connections/$connectionId/token/'
-    | '/connections/$connectionId/tools/'
-    | '/connections/$connectionId/update/'
-    | '/connections/new/app/'
     | '/connections/new/destination/'
-    | '/connections/new/mcp/'
     | '/workspaces/$workspaceId/invite/'
-    | '/access-groups/$groupId/connections/$connectionId/'
-    | '/connections/$connectionId/credentials/$scopeId/'
-    | '/connections/$connectionId/credentials/consolidate/'
-    | '/connections/$connectionId/credentials/new/'
     | '/workspaces/$workspaceId/connections/$connectionId/'
     | '/workspaces/$workspaceId/connections/$connectionId/access/'
     | '/workspaces/$workspaceId/connections/$connectionId/authentication/'
@@ -708,18 +399,13 @@ export interface FileRouteTypes {
     | '/workspaces/$workspaceId/connections/$connectionId/tools/'
     | '/workspaces/$workspaceId/connections/new/app/'
     | '/workspaces/$workspaceId/connections/new/mcp/'
-    | '/workspaces/$workspaceId/connections/$connectionId/credentials/$scopeId/'
-    | '/workspaces/$workspaceId/connections/$connectionId/tools/$toolId/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
-    | '/access-groups'
     | '/activity'
-    | '/catalog'
     | '/clients'
     | '/connections'
     | '/profile'
-    | '/settings'
     | '/workspaces'
     | '/login'
     | '/recovery'
@@ -727,37 +413,17 @@ export interface FileRouteTypes {
     | '/prototype/dashboard'
     | '/workspaces/$workspaceId/connections'
     | '/connections/patchbay/tools'
-    | '/access-groups/$groupId'
-    | '/access-groups/new'
-    | '/connections/$connectionId'
     | '/connections/new'
     | '/connections/patchbay'
-    | '/connections/slack-app'
-    | '/connections/slack-login'
     | '/workspaces/$workspaceId'
     | '/workspaces/new'
     | '/invitations/$invitationId'
     | '/recovery/confirm'
     | '/setup/confirm'
     | '/workspaces/$workspaceId/connections/new'
-    | '/connections/$connectionId/tools/$toolId'
-    | '/access-groups/$groupId/rename'
     | '/clients/$authorizationId/access'
-    | '/connections/$connectionId/authentication'
-    | '/connections/$connectionId/import'
-    | '/connections/$connectionId/security'
-    | '/connections/$connectionId/settings'
-    | '/connections/$connectionId/token'
-    | '/connections/$connectionId/tools'
-    | '/connections/$connectionId/update'
-    | '/connections/new/app'
     | '/connections/new/destination'
-    | '/connections/new/mcp'
     | '/workspaces/$workspaceId/invite'
-    | '/access-groups/$groupId/connections/$connectionId'
-    | '/connections/$connectionId/credentials/$scopeId'
-    | '/connections/$connectionId/credentials/consolidate'
-    | '/connections/$connectionId/credentials/new'
     | '/workspaces/$workspaceId/connections/$connectionId'
     | '/workspaces/$workspaceId/connections/$connectionId/access'
     | '/workspaces/$workspaceId/connections/$connectionId/authentication'
@@ -765,39 +431,26 @@ export interface FileRouteTypes {
     | '/workspaces/$workspaceId/connections/$connectionId/tools'
     | '/workspaces/$workspaceId/connections/new/app'
     | '/workspaces/$workspaceId/connections/new/mcp'
-    | '/workspaces/$workspaceId/connections/$connectionId/credentials/$scopeId'
-    | '/workspaces/$workspaceId/connections/$connectionId/tools/$toolId'
   id:
     | '__root__'
     | '/_protected'
     | '/_public'
     | '/_public/'
-    | '/_protected/access-groups/$groupId'
-    | '/_protected/connections/$connectionId'
     | '/_protected/connections/patchbay'
     | '/_protected/workspaces/$workspaceId'
-    | '/_protected/access-groups/'
     | '/_protected/activity/'
-    | '/_protected/catalog/'
     | '/_protected/clients/'
     | '/_protected/connections/'
     | '/_protected/profile/'
-    | '/_protected/settings/'
     | '/_protected/workspaces/'
     | '/_public/login/'
     | '/_public/recovery/'
     | '/_public/setup/'
     | '/prototype/dashboard/'
     | '/_protected/workspaces/$workspaceId/connections'
-    | '/_protected/connections/$connectionId/tools'
     | '/_protected/connections/patchbay/tools'
-    | '/_protected/access-groups/$groupId/'
-    | '/_protected/access-groups/new/'
-    | '/_protected/connections/$connectionId/'
     | '/_protected/connections/new/'
     | '/_protected/connections/patchbay/'
-    | '/_protected/connections/slack-app/'
-    | '/_protected/connections/slack-login/'
     | '/_protected/workspaces/$workspaceId/'
     | '/_protected/workspaces/new/'
     | '/_public/invitations/$invitationId/'
@@ -805,24 +458,9 @@ export interface FileRouteTypes {
     | '/_public/setup/confirm/'
     | '/_protected/workspaces/$workspaceId/connections/$connectionId'
     | '/_protected/workspaces/$workspaceId/connections/new'
-    | '/_protected/connections/$connectionId/tools/$toolId'
-    | '/_protected/access-groups/$groupId/rename/'
     | '/_protected/clients/$authorizationId/access/'
-    | '/_protected/connections/$connectionId/authentication/'
-    | '/_protected/connections/$connectionId/import/'
-    | '/_protected/connections/$connectionId/security/'
-    | '/_protected/connections/$connectionId/settings/'
-    | '/_protected/connections/$connectionId/token/'
-    | '/_protected/connections/$connectionId/tools/'
-    | '/_protected/connections/$connectionId/update/'
-    | '/_protected/connections/new/app/'
     | '/_protected/connections/new/destination/'
-    | '/_protected/connections/new/mcp/'
     | '/_protected/workspaces/$workspaceId/invite/'
-    | '/_protected/access-groups/$groupId/connections/$connectionId/'
-    | '/_protected/connections/$connectionId/credentials/$scopeId/'
-    | '/_protected/connections/$connectionId/credentials/consolidate/'
-    | '/_protected/connections/$connectionId/credentials/new/'
     | '/_protected/workspaces/$workspaceId/connections/$connectionId/'
     | '/_protected/workspaces/$workspaceId/connections/$connectionId/access/'
     | '/_protected/workspaces/$workspaceId/connections/$connectionId/authentication/'
@@ -830,8 +468,6 @@ export interface FileRouteTypes {
     | '/_protected/workspaces/$workspaceId/connections/$connectionId/tools/'
     | '/_protected/workspaces/$workspaceId/connections/new/app/'
     | '/_protected/workspaces/$workspaceId/connections/new/mcp/'
-    | '/_protected/workspaces/$workspaceId/connections/$connectionId/credentials/$scopeId/'
-    | '/_protected/workspaces/$workspaceId/connections/$connectionId/tools/$toolId/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -863,32 +499,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PublicIndexRouteImport
       parentRoute: typeof PublicRouteRoute
     }
-    '/_protected/access-groups/': {
-      id: '/_protected/access-groups/'
-      path: '/access-groups'
-      fullPath: '/access-groups/'
-      preLoaderRoute: typeof ProtectedAccessGroupsIndexRouteImport
-      parentRoute: typeof ProtectedRouteRoute
-    }
-    '/_protected/access-groups/$groupId': {
-      id: '/_protected/access-groups/$groupId'
-      path: '/access-groups/$groupId'
-      fullPath: '/access-groups/$groupId'
-      preLoaderRoute: typeof ProtectedAccessGroupsGroupIdRouteRouteImport
-      parentRoute: typeof ProtectedRouteRoute
-    }
     '/_protected/activity/': {
       id: '/_protected/activity/'
       path: '/activity'
       fullPath: '/activity/'
       preLoaderRoute: typeof ProtectedActivityIndexRouteImport
-      parentRoute: typeof ProtectedRouteRoute
-    }
-    '/_protected/catalog/': {
-      id: '/_protected/catalog/'
-      path: '/catalog'
-      fullPath: '/catalog/'
-      preLoaderRoute: typeof ProtectedCatalogIndexRouteImport
       parentRoute: typeof ProtectedRouteRoute
     }
     '/_protected/clients/': {
@@ -905,13 +520,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProtectedConnectionsIndexRouteImport
       parentRoute: typeof ProtectedRouteRoute
     }
-    '/_protected/connections/$connectionId': {
-      id: '/_protected/connections/$connectionId'
-      path: '/connections/$connectionId'
-      fullPath: '/connections/$connectionId'
-      preLoaderRoute: typeof ProtectedConnectionsConnectionIdRouteRouteImport
-      parentRoute: typeof ProtectedRouteRoute
-    }
     '/_protected/connections/patchbay': {
       id: '/_protected/connections/patchbay'
       path: '/connections/patchbay'
@@ -924,13 +532,6 @@ declare module '@tanstack/react-router' {
       path: '/profile'
       fullPath: '/profile/'
       preLoaderRoute: typeof ProtectedProfileIndexRouteImport
-      parentRoute: typeof ProtectedRouteRoute
-    }
-    '/_protected/settings/': {
-      id: '/_protected/settings/'
-      path: '/settings'
-      fullPath: '/settings/'
-      preLoaderRoute: typeof ProtectedSettingsIndexRouteImport
       parentRoute: typeof ProtectedRouteRoute
     }
     '/_protected/workspaces/': {
@@ -975,34 +576,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PrototypeDashboardIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/_protected/access-groups/$groupId/': {
-      id: '/_protected/access-groups/$groupId/'
-      path: '/'
-      fullPath: '/access-groups/$groupId/'
-      preLoaderRoute: typeof ProtectedAccessGroupsGroupIdIndexRouteImport
-      parentRoute: typeof ProtectedAccessGroupsGroupIdRouteRoute
-    }
-    '/_protected/access-groups/new/': {
-      id: '/_protected/access-groups/new/'
-      path: '/access-groups/new'
-      fullPath: '/access-groups/new/'
-      preLoaderRoute: typeof ProtectedAccessGroupsNewIndexRouteImport
-      parentRoute: typeof ProtectedRouteRoute
-    }
-    '/_protected/connections/$connectionId/': {
-      id: '/_protected/connections/$connectionId/'
-      path: '/'
-      fullPath: '/connections/$connectionId/'
-      preLoaderRoute: typeof ProtectedConnectionsConnectionIdIndexRouteImport
-      parentRoute: typeof ProtectedConnectionsConnectionIdRouteRoute
-    }
-    '/_protected/connections/$connectionId/tools': {
-      id: '/_protected/connections/$connectionId/tools'
-      path: '/tools'
-      fullPath: '/connections/$connectionId/tools'
-      preLoaderRoute: typeof ProtectedConnectionsConnectionIdToolsRouteImport
-      parentRoute: typeof ProtectedConnectionsConnectionIdRouteRoute
-    }
     '/_protected/connections/new/': {
       id: '/_protected/connections/new/'
       path: '/connections/new'
@@ -1023,20 +596,6 @@ declare module '@tanstack/react-router' {
       fullPath: '/connections/patchbay/tools'
       preLoaderRoute: typeof ProtectedConnectionsPatchbayToolsRouteImport
       parentRoute: typeof ProtectedConnectionsPatchbayRouteRoute
-    }
-    '/_protected/connections/slack-app/': {
-      id: '/_protected/connections/slack-app/'
-      path: '/connections/slack-app'
-      fullPath: '/connections/slack-app/'
-      preLoaderRoute: typeof ProtectedConnectionsSlackAppIndexRouteImport
-      parentRoute: typeof ProtectedRouteRoute
-    }
-    '/_protected/connections/slack-login/': {
-      id: '/_protected/connections/slack-login/'
-      path: '/connections/slack-login'
-      fullPath: '/connections/slack-login/'
-      preLoaderRoute: typeof ProtectedConnectionsSlackLoginIndexRouteImport
-      parentRoute: typeof ProtectedRouteRoute
     }
     '/_protected/workspaces/$workspaceId/': {
       id: '/_protected/workspaces/$workspaceId/'
@@ -1080,13 +639,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PublicSetupConfirmIndexRouteImport
       parentRoute: typeof PublicRouteRoute
     }
-    '/_protected/access-groups/$groupId/rename/': {
-      id: '/_protected/access-groups/$groupId/rename/'
-      path: '/rename'
-      fullPath: '/access-groups/$groupId/rename/'
-      preLoaderRoute: typeof ProtectedAccessGroupsGroupIdRenameIndexRouteImport
-      parentRoute: typeof ProtectedAccessGroupsGroupIdRouteRoute
-    }
     '/_protected/clients/$authorizationId/access/': {
       id: '/_protected/clients/$authorizationId/access/'
       path: '/clients/$authorizationId/access'
@@ -1094,81 +646,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProtectedClientsAuthorizationIdAccessIndexRouteImport
       parentRoute: typeof ProtectedRouteRoute
     }
-    '/_protected/connections/$connectionId/authentication/': {
-      id: '/_protected/connections/$connectionId/authentication/'
-      path: '/authentication'
-      fullPath: '/connections/$connectionId/authentication/'
-      preLoaderRoute: typeof ProtectedConnectionsConnectionIdAuthenticationIndexRouteImport
-      parentRoute: typeof ProtectedConnectionsConnectionIdRouteRoute
-    }
-    '/_protected/connections/$connectionId/import/': {
-      id: '/_protected/connections/$connectionId/import/'
-      path: '/import'
-      fullPath: '/connections/$connectionId/import/'
-      preLoaderRoute: typeof ProtectedConnectionsConnectionIdImportIndexRouteImport
-      parentRoute: typeof ProtectedConnectionsConnectionIdRouteRoute
-    }
-    '/_protected/connections/$connectionId/security/': {
-      id: '/_protected/connections/$connectionId/security/'
-      path: '/security'
-      fullPath: '/connections/$connectionId/security/'
-      preLoaderRoute: typeof ProtectedConnectionsConnectionIdSecurityIndexRouteImport
-      parentRoute: typeof ProtectedConnectionsConnectionIdRouteRoute
-    }
-    '/_protected/connections/$connectionId/settings/': {
-      id: '/_protected/connections/$connectionId/settings/'
-      path: '/settings'
-      fullPath: '/connections/$connectionId/settings/'
-      preLoaderRoute: typeof ProtectedConnectionsConnectionIdSettingsIndexRouteImport
-      parentRoute: typeof ProtectedConnectionsConnectionIdRouteRoute
-    }
-    '/_protected/connections/$connectionId/token/': {
-      id: '/_protected/connections/$connectionId/token/'
-      path: '/token'
-      fullPath: '/connections/$connectionId/token/'
-      preLoaderRoute: typeof ProtectedConnectionsConnectionIdTokenIndexRouteImport
-      parentRoute: typeof ProtectedConnectionsConnectionIdRouteRoute
-    }
-    '/_protected/connections/$connectionId/tools/': {
-      id: '/_protected/connections/$connectionId/tools/'
-      path: '/'
-      fullPath: '/connections/$connectionId/tools/'
-      preLoaderRoute: typeof ProtectedConnectionsConnectionIdToolsIndexRouteImport
-      parentRoute: typeof ProtectedConnectionsConnectionIdToolsRoute
-    }
-    '/_protected/connections/$connectionId/tools/$toolId': {
-      id: '/_protected/connections/$connectionId/tools/$toolId'
-      path: '/$toolId'
-      fullPath: '/connections/$connectionId/tools/$toolId'
-      preLoaderRoute: typeof ProtectedConnectionsConnectionIdToolsToolIdRouteImport
-      parentRoute: typeof ProtectedConnectionsConnectionIdToolsRoute
-    }
-    '/_protected/connections/$connectionId/update/': {
-      id: '/_protected/connections/$connectionId/update/'
-      path: '/update'
-      fullPath: '/connections/$connectionId/update/'
-      preLoaderRoute: typeof ProtectedConnectionsConnectionIdUpdateIndexRouteImport
-      parentRoute: typeof ProtectedConnectionsConnectionIdRouteRoute
-    }
-    '/_protected/connections/new/app/': {
-      id: '/_protected/connections/new/app/'
-      path: '/connections/new/app'
-      fullPath: '/connections/new/app/'
-      preLoaderRoute: typeof ProtectedConnectionsNewAppIndexRouteImport
-      parentRoute: typeof ProtectedRouteRoute
-    }
     '/_protected/connections/new/destination/': {
       id: '/_protected/connections/new/destination/'
       path: '/connections/new/destination'
       fullPath: '/connections/new/destination/'
       preLoaderRoute: typeof ProtectedConnectionsNewDestinationIndexRouteImport
-      parentRoute: typeof ProtectedRouteRoute
-    }
-    '/_protected/connections/new/mcp/': {
-      id: '/_protected/connections/new/mcp/'
-      path: '/connections/new/mcp'
-      fullPath: '/connections/new/mcp/'
-      preLoaderRoute: typeof ProtectedConnectionsNewMcpIndexRouteImport
       parentRoute: typeof ProtectedRouteRoute
     }
     '/_protected/workspaces/$workspaceId/connections/$connectionId': {
@@ -1191,34 +673,6 @@ declare module '@tanstack/react-router' {
       fullPath: '/workspaces/$workspaceId/invite/'
       preLoaderRoute: typeof ProtectedWorkspacesWorkspaceIdInviteIndexRouteImport
       parentRoute: typeof ProtectedWorkspacesWorkspaceIdRouteRoute
-    }
-    '/_protected/access-groups/$groupId/connections/$connectionId/': {
-      id: '/_protected/access-groups/$groupId/connections/$connectionId/'
-      path: '/connections/$connectionId'
-      fullPath: '/access-groups/$groupId/connections/$connectionId/'
-      preLoaderRoute: typeof ProtectedAccessGroupsGroupIdConnectionsConnectionIdIndexRouteImport
-      parentRoute: typeof ProtectedAccessGroupsGroupIdRouteRoute
-    }
-    '/_protected/connections/$connectionId/credentials/$scopeId/': {
-      id: '/_protected/connections/$connectionId/credentials/$scopeId/'
-      path: '/credentials/$scopeId'
-      fullPath: '/connections/$connectionId/credentials/$scopeId/'
-      preLoaderRoute: typeof ProtectedConnectionsConnectionIdCredentialsScopeIdIndexRouteImport
-      parentRoute: typeof ProtectedConnectionsConnectionIdRouteRoute
-    }
-    '/_protected/connections/$connectionId/credentials/consolidate/': {
-      id: '/_protected/connections/$connectionId/credentials/consolidate/'
-      path: '/credentials/consolidate'
-      fullPath: '/connections/$connectionId/credentials/consolidate/'
-      preLoaderRoute: typeof ProtectedConnectionsConnectionIdCredentialsConsolidateIndexRouteImport
-      parentRoute: typeof ProtectedConnectionsConnectionIdRouteRoute
-    }
-    '/_protected/connections/$connectionId/credentials/new/': {
-      id: '/_protected/connections/$connectionId/credentials/new/'
-      path: '/credentials/new'
-      fullPath: '/connections/$connectionId/credentials/new/'
-      preLoaderRoute: typeof ProtectedConnectionsConnectionIdCredentialsNewIndexRouteImport
-      parentRoute: typeof ProtectedConnectionsConnectionIdRouteRoute
     }
     '/_protected/workspaces/$workspaceId/connections/$connectionId/': {
       id: '/_protected/workspaces/$workspaceId/connections/$connectionId/'
@@ -1269,106 +723,8 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProtectedWorkspacesWorkspaceIdConnectionsNewMcpIndexRouteImport
       parentRoute: typeof ProtectedWorkspacesWorkspaceIdConnectionsNewRouteRoute
     }
-    '/_protected/workspaces/$workspaceId/connections/$connectionId/credentials/$scopeId/': {
-      id: '/_protected/workspaces/$workspaceId/connections/$connectionId/credentials/$scopeId/'
-      path: '/credentials/$scopeId'
-      fullPath: '/workspaces/$workspaceId/connections/$connectionId/credentials/$scopeId/'
-      preLoaderRoute: typeof ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdCredentialsScopeIdIndexRouteImport
-      parentRoute: typeof ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdRouteRoute
-    }
-    '/_protected/workspaces/$workspaceId/connections/$connectionId/tools/$toolId/': {
-      id: '/_protected/workspaces/$workspaceId/connections/$connectionId/tools/$toolId/'
-      path: '/tools/$toolId'
-      fullPath: '/workspaces/$workspaceId/connections/$connectionId/tools/$toolId/'
-      preLoaderRoute: typeof ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdToolsToolIdIndexRouteImport
-      parentRoute: typeof ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdRouteRoute
-    }
   }
 }
-
-interface ProtectedAccessGroupsGroupIdRouteRouteChildren {
-  ProtectedAccessGroupsGroupIdIndexRoute: typeof ProtectedAccessGroupsGroupIdIndexRoute
-  ProtectedAccessGroupsGroupIdRenameIndexRoute: typeof ProtectedAccessGroupsGroupIdRenameIndexRoute
-  ProtectedAccessGroupsGroupIdConnectionsConnectionIdIndexRoute: typeof ProtectedAccessGroupsGroupIdConnectionsConnectionIdIndexRoute
-}
-
-const ProtectedAccessGroupsGroupIdRouteRouteChildren: ProtectedAccessGroupsGroupIdRouteRouteChildren =
-  {
-    ProtectedAccessGroupsGroupIdIndexRoute:
-      ProtectedAccessGroupsGroupIdIndexRoute,
-    ProtectedAccessGroupsGroupIdRenameIndexRoute:
-      ProtectedAccessGroupsGroupIdRenameIndexRoute,
-    ProtectedAccessGroupsGroupIdConnectionsConnectionIdIndexRoute:
-      ProtectedAccessGroupsGroupIdConnectionsConnectionIdIndexRoute,
-  }
-
-const ProtectedAccessGroupsGroupIdRouteRouteWithChildren =
-  ProtectedAccessGroupsGroupIdRouteRoute._addFileChildren(
-    ProtectedAccessGroupsGroupIdRouteRouteChildren,
-  )
-
-interface ProtectedConnectionsConnectionIdToolsRouteChildren {
-  ProtectedConnectionsConnectionIdToolsToolIdRoute: typeof ProtectedConnectionsConnectionIdToolsToolIdRoute
-  ProtectedConnectionsConnectionIdToolsIndexRoute: typeof ProtectedConnectionsConnectionIdToolsIndexRoute
-}
-
-const ProtectedConnectionsConnectionIdToolsRouteChildren: ProtectedConnectionsConnectionIdToolsRouteChildren =
-  {
-    ProtectedConnectionsConnectionIdToolsToolIdRoute:
-      ProtectedConnectionsConnectionIdToolsToolIdRoute,
-    ProtectedConnectionsConnectionIdToolsIndexRoute:
-      ProtectedConnectionsConnectionIdToolsIndexRoute,
-  }
-
-const ProtectedConnectionsConnectionIdToolsRouteWithChildren =
-  ProtectedConnectionsConnectionIdToolsRoute._addFileChildren(
-    ProtectedConnectionsConnectionIdToolsRouteChildren,
-  )
-
-interface ProtectedConnectionsConnectionIdRouteRouteChildren {
-  ProtectedConnectionsConnectionIdToolsRoute: typeof ProtectedConnectionsConnectionIdToolsRouteWithChildren
-  ProtectedConnectionsConnectionIdIndexRoute: typeof ProtectedConnectionsConnectionIdIndexRoute
-  ProtectedConnectionsConnectionIdAuthenticationIndexRoute: typeof ProtectedConnectionsConnectionIdAuthenticationIndexRoute
-  ProtectedConnectionsConnectionIdImportIndexRoute: typeof ProtectedConnectionsConnectionIdImportIndexRoute
-  ProtectedConnectionsConnectionIdSecurityIndexRoute: typeof ProtectedConnectionsConnectionIdSecurityIndexRoute
-  ProtectedConnectionsConnectionIdSettingsIndexRoute: typeof ProtectedConnectionsConnectionIdSettingsIndexRoute
-  ProtectedConnectionsConnectionIdTokenIndexRoute: typeof ProtectedConnectionsConnectionIdTokenIndexRoute
-  ProtectedConnectionsConnectionIdUpdateIndexRoute: typeof ProtectedConnectionsConnectionIdUpdateIndexRoute
-  ProtectedConnectionsConnectionIdCredentialsScopeIdIndexRoute: typeof ProtectedConnectionsConnectionIdCredentialsScopeIdIndexRoute
-  ProtectedConnectionsConnectionIdCredentialsConsolidateIndexRoute: typeof ProtectedConnectionsConnectionIdCredentialsConsolidateIndexRoute
-  ProtectedConnectionsConnectionIdCredentialsNewIndexRoute: typeof ProtectedConnectionsConnectionIdCredentialsNewIndexRoute
-}
-
-const ProtectedConnectionsConnectionIdRouteRouteChildren: ProtectedConnectionsConnectionIdRouteRouteChildren =
-  {
-    ProtectedConnectionsConnectionIdToolsRoute:
-      ProtectedConnectionsConnectionIdToolsRouteWithChildren,
-    ProtectedConnectionsConnectionIdIndexRoute:
-      ProtectedConnectionsConnectionIdIndexRoute,
-    ProtectedConnectionsConnectionIdAuthenticationIndexRoute:
-      ProtectedConnectionsConnectionIdAuthenticationIndexRoute,
-    ProtectedConnectionsConnectionIdImportIndexRoute:
-      ProtectedConnectionsConnectionIdImportIndexRoute,
-    ProtectedConnectionsConnectionIdSecurityIndexRoute:
-      ProtectedConnectionsConnectionIdSecurityIndexRoute,
-    ProtectedConnectionsConnectionIdSettingsIndexRoute:
-      ProtectedConnectionsConnectionIdSettingsIndexRoute,
-    ProtectedConnectionsConnectionIdTokenIndexRoute:
-      ProtectedConnectionsConnectionIdTokenIndexRoute,
-    ProtectedConnectionsConnectionIdUpdateIndexRoute:
-      ProtectedConnectionsConnectionIdUpdateIndexRoute,
-    ProtectedConnectionsConnectionIdCredentialsScopeIdIndexRoute:
-      ProtectedConnectionsConnectionIdCredentialsScopeIdIndexRoute,
-    ProtectedConnectionsConnectionIdCredentialsConsolidateIndexRoute:
-      ProtectedConnectionsConnectionIdCredentialsConsolidateIndexRoute,
-    ProtectedConnectionsConnectionIdCredentialsNewIndexRoute:
-      ProtectedConnectionsConnectionIdCredentialsNewIndexRoute,
-  }
-
-const ProtectedConnectionsConnectionIdRouteRouteWithChildren =
-  ProtectedConnectionsConnectionIdRouteRoute._addFileChildren(
-    ProtectedConnectionsConnectionIdRouteRouteChildren,
-  )
 
 interface ProtectedConnectionsPatchbayRouteRouteChildren {
   ProtectedConnectionsPatchbayToolsRoute: typeof ProtectedConnectionsPatchbayToolsRoute
@@ -1394,8 +750,6 @@ interface ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdRouteRouteChildre
   ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdAuthenticationIndexRoute: typeof ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdAuthenticationIndexRoute
   ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdSettingsIndexRoute: typeof ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdSettingsIndexRoute
   ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdToolsIndexRoute: typeof ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdToolsIndexRoute
-  ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdCredentialsScopeIdIndexRoute: typeof ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdCredentialsScopeIdIndexRoute
-  ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdToolsToolIdIndexRoute: typeof ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdToolsToolIdIndexRoute
 }
 
 const ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdRouteRouteChildren: ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdRouteRouteChildren =
@@ -1410,10 +764,6 @@ const ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdRouteRouteChildren: P
       ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdSettingsIndexRoute,
     ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdToolsIndexRoute:
       ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdToolsIndexRoute,
-    ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdCredentialsScopeIdIndexRoute:
-      ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdCredentialsScopeIdIndexRoute,
-    ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdToolsToolIdIndexRoute:
-      ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdToolsToolIdIndexRoute,
   }
 
 const ProtectedWorkspacesWorkspaceIdConnectionsConnectionIdRouteRouteWithChildren =
@@ -1479,59 +829,35 @@ const ProtectedWorkspacesWorkspaceIdRouteRouteWithChildren =
   )
 
 interface ProtectedRouteRouteChildren {
-  ProtectedAccessGroupsGroupIdRouteRoute: typeof ProtectedAccessGroupsGroupIdRouteRouteWithChildren
-  ProtectedConnectionsConnectionIdRouteRoute: typeof ProtectedConnectionsConnectionIdRouteRouteWithChildren
   ProtectedConnectionsPatchbayRouteRoute: typeof ProtectedConnectionsPatchbayRouteRouteWithChildren
   ProtectedWorkspacesWorkspaceIdRouteRoute: typeof ProtectedWorkspacesWorkspaceIdRouteRouteWithChildren
-  ProtectedAccessGroupsIndexRoute: typeof ProtectedAccessGroupsIndexRoute
   ProtectedActivityIndexRoute: typeof ProtectedActivityIndexRoute
-  ProtectedCatalogIndexRoute: typeof ProtectedCatalogIndexRoute
   ProtectedClientsIndexRoute: typeof ProtectedClientsIndexRoute
   ProtectedConnectionsIndexRoute: typeof ProtectedConnectionsIndexRoute
   ProtectedProfileIndexRoute: typeof ProtectedProfileIndexRoute
-  ProtectedSettingsIndexRoute: typeof ProtectedSettingsIndexRoute
   ProtectedWorkspacesIndexRoute: typeof ProtectedWorkspacesIndexRoute
-  ProtectedAccessGroupsNewIndexRoute: typeof ProtectedAccessGroupsNewIndexRoute
   ProtectedConnectionsNewIndexRoute: typeof ProtectedConnectionsNewIndexRoute
-  ProtectedConnectionsSlackAppIndexRoute: typeof ProtectedConnectionsSlackAppIndexRoute
-  ProtectedConnectionsSlackLoginIndexRoute: typeof ProtectedConnectionsSlackLoginIndexRoute
   ProtectedWorkspacesNewIndexRoute: typeof ProtectedWorkspacesNewIndexRoute
   ProtectedClientsAuthorizationIdAccessIndexRoute: typeof ProtectedClientsAuthorizationIdAccessIndexRoute
-  ProtectedConnectionsNewAppIndexRoute: typeof ProtectedConnectionsNewAppIndexRoute
   ProtectedConnectionsNewDestinationIndexRoute: typeof ProtectedConnectionsNewDestinationIndexRoute
-  ProtectedConnectionsNewMcpIndexRoute: typeof ProtectedConnectionsNewMcpIndexRoute
 }
 
 const ProtectedRouteRouteChildren: ProtectedRouteRouteChildren = {
-  ProtectedAccessGroupsGroupIdRouteRoute:
-    ProtectedAccessGroupsGroupIdRouteRouteWithChildren,
-  ProtectedConnectionsConnectionIdRouteRoute:
-    ProtectedConnectionsConnectionIdRouteRouteWithChildren,
   ProtectedConnectionsPatchbayRouteRoute:
     ProtectedConnectionsPatchbayRouteRouteWithChildren,
   ProtectedWorkspacesWorkspaceIdRouteRoute:
     ProtectedWorkspacesWorkspaceIdRouteRouteWithChildren,
-  ProtectedAccessGroupsIndexRoute: ProtectedAccessGroupsIndexRoute,
   ProtectedActivityIndexRoute: ProtectedActivityIndexRoute,
-  ProtectedCatalogIndexRoute: ProtectedCatalogIndexRoute,
   ProtectedClientsIndexRoute: ProtectedClientsIndexRoute,
   ProtectedConnectionsIndexRoute: ProtectedConnectionsIndexRoute,
   ProtectedProfileIndexRoute: ProtectedProfileIndexRoute,
-  ProtectedSettingsIndexRoute: ProtectedSettingsIndexRoute,
   ProtectedWorkspacesIndexRoute: ProtectedWorkspacesIndexRoute,
-  ProtectedAccessGroupsNewIndexRoute: ProtectedAccessGroupsNewIndexRoute,
   ProtectedConnectionsNewIndexRoute: ProtectedConnectionsNewIndexRoute,
-  ProtectedConnectionsSlackAppIndexRoute:
-    ProtectedConnectionsSlackAppIndexRoute,
-  ProtectedConnectionsSlackLoginIndexRoute:
-    ProtectedConnectionsSlackLoginIndexRoute,
   ProtectedWorkspacesNewIndexRoute: ProtectedWorkspacesNewIndexRoute,
   ProtectedClientsAuthorizationIdAccessIndexRoute:
     ProtectedClientsAuthorizationIdAccessIndexRoute,
-  ProtectedConnectionsNewAppIndexRoute: ProtectedConnectionsNewAppIndexRoute,
   ProtectedConnectionsNewDestinationIndexRoute:
     ProtectedConnectionsNewDestinationIndexRoute,
-  ProtectedConnectionsNewMcpIndexRoute: ProtectedConnectionsNewMcpIndexRoute,
 }
 
 const ProtectedRouteRouteWithChildren = ProtectedRouteRoute._addFileChildren(

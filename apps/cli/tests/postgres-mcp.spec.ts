@@ -11,7 +11,13 @@ import { z } from 'zod'
 import { openClientAction, openClientEditor } from './client-controls.js'
 import { controlledClient } from './consumer-client.js'
 import { githubFixture, operator } from './github-fixture.js'
-import { availableLoopbackPort, createInstallation, expect, test } from './installation.js'
+import {
+  availableLoopbackPort,
+  createInstallation,
+  expect,
+  postgresTestStorage,
+  test,
+} from './installation.js'
 import { connectTriggerDev, openapiFixture, triggerListRunsTool } from './openapi.js'
 import {
   assertToolDenied,
@@ -77,7 +83,7 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
   test.skip(!postgresBin, 'Set PATCHBAY_TEST_POSTGRES_BIN to the PostgreSQL bin directory.')
   test.setTimeout(210_000)
   const database = await createPostgresDatabase()
-  const installation = await createInstallation({ PATCHBAY_DATABASE_URL: database.url })
+  const installation = await createInstallation({ ...postgresTestStorage(database.url) })
   await installation.advanceClock(0)
   const cleanup: Array<() => Promise<unknown>> = []
   try {
@@ -127,15 +133,10 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
     const context = await browser.newContext({ ignoreHTTPSErrors: true })
     cleanup.push(() => context.close())
     const setupCode = join(installation.directory, 'setup-code')
-    const setup = await installation
-      .launch(['operator', 'setup', '--data-dir', installation.dataDir, '--output', setupCode])
-      .result()
+    const setup = await installation.launch(['operator', 'setup', '--output', setupCode]).result()
     expect(setup.code, setup.stderr).toBe(0)
 
-    const retainedKey = await readFile(join(installation.dataDir, 'installation.key'))
-    const environmentKey = retainedKey.toString('hex')
     const serve = (
-      useEnvironment = false,
       dashboardPort = installation.port,
       resourcePort = mcpPort,
       resourceOrigin = mcpProxy.origin,
@@ -143,8 +144,6 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
       return installation.launch(
         [
           'serve',
-          '--data-dir',
-          installation.dataDir,
           '--port',
           String(dashboardPort),
           '--origin',
@@ -158,7 +157,6 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
         undefined,
         {
           ...github.environment,
-          ...(useEnvironment && { DATABASE_URL: database.url, AUTH_SECRET: environmentKey }),
           PATCHBAY_READINESS_HOST: 'healthcheck.railway.app',
           PATCHBAY_TEST_NOTION_ORIGIN: provider.transportOrigin,
           PATCHBAY_TEST_GOOGLE_ORIGIN: google.transportOrigin,
@@ -759,7 +757,7 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
         await expect(activity.getByText('No recent tool calls in this view.')).toBeVisible()
         await activity.close()
         await server.stop()
-        server = serve(true)
+        server = serve()
         await ready()
         await page.reload()
         await expect(grant.getByText('All tools', { exact: true })).toBeVisible()
@@ -776,7 +774,7 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
         const peerDashboard = `http://127.0.0.1:${peerDashboardPort}`
         const peerMcp = `http://127.0.0.1:${peerMcpPort}`
         const peerReady = () => dashboard.request('/health/ready')
-        const local = serve(true, peerDashboardPort, peerMcpPort, 'https://other.example.test')
+        const local = serve(peerDashboardPort, peerMcpPort, 'https://other.example.test')
         dashboard.routeTo(peerDashboard)
         await local.ready(peerReady)
         const localClients = await context.newPage()
@@ -787,7 +785,7 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
         await expect(localClients.getByText('Raycast MCP Client', { exact: true })).toHaveCount(0)
         await localClients.close()
         await local.stop()
-        const peer = serve(true, peerDashboardPort, peerMcpPort)
+        const peer = serve(peerDashboardPort, peerMcpPort)
         await peer.ready(peerReady)
         dashboard.routeTo(installation.url)
 
@@ -1295,7 +1293,7 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
         mcpProxy.routeTo(`http://127.0.0.1:${mcpPort}`)
         await peer.stop()
         await server.stop()
-        server = serve(true)
+        server = serve()
         await ready()
         expect((await mcpProxy.request('/mcp', { headers: bearer })).status).toBe(401)
         expect((await client.refresh(rotatedRefresh, resource)).status).toBe(400)

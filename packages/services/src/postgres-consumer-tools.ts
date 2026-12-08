@@ -435,7 +435,7 @@ export function createPostgresConsumerTools(
             await assertAuthority(context)
             live.assertCurrent()
 
-            return searchBuiltInConnectionTools('hosted', args, context, key, installationId)
+            return searchBuiltInConnectionTools(args, context, key, installationId)
           })
         }
 

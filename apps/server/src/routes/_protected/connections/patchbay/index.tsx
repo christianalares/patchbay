@@ -1,24 +1,15 @@
-import { builtInPatchbayConnection } from '@patchbay/contracts'
 import { tryCatch } from '@patchbay/utils'
-import { createFileRoute, getRouteApi, Link } from '@tanstack/react-router'
+import { createFileRoute, Link } from '@tanstack/react-router'
 import { useState } from 'react'
 import { Icon } from '../../../../components/icon'
 import { PageContent, PageDescription } from '../../../../components/page'
 import { Button } from '../../../../components/ui/button'
-
-const layout = getRouteApi('/_protected/connections/patchbay')
 
 export const Route = createFileRoute('/_protected/connections/patchbay/')({
   component: Overview,
 })
 
 function Overview() {
-  const tools = layout.useLoaderData()
-  const { personalWorkspace } = Route.useRouteContext()
-  const hasSkillSync = tools.some(
-    ({ name }) => name === builtInPatchbayConnection.shortcutList.name,
-  )
-
   return (
     <PageContent aria-label="Overview">
       <PageDescription>
@@ -31,31 +22,13 @@ function Overview() {
         prompt="What Connections do you have access to? Include the Workspace for each one."
         copyLabel="Copy inventory prompt"
       />
-      {hasSkillSync && (
-        <PromptCard
-          title="Sync Connection Shortcuts"
-          description="Patchbay publishes Connection Shortcuts. A connected client with filesystem access can install them in its local skills directory."
-          prompt="Sync my Patchbay skills"
-          copyLabel="Copy sync prompt"
-        />
-      )}
       <section className="space-y-2 rounded-xl border bg-card p-5 text-sm">
         <h2 className="font-semibold">Client access</h2>
-        {personalWorkspace ? (
-          <p className="text-muted-foreground">
-            Client Workspace selections and current Connection Grants control the inventory.
-          </p>
-        ) : (
-          <p className="text-muted-foreground">
-            Each Client Authorization's Access Group controls which Connections and Connection
-            Shortcuts it can see.
-          </p>
-        )}
-        <Link
-          to={personalWorkspace ? '/clients' : '/access-groups'}
-          className="inline-block font-medium underline-offset-4 hover:underline"
-        >
-          {personalWorkspace ? 'Manage clients' : 'View Access Groups'}
+        <p className="text-muted-foreground">
+          Client Workspace selections and current Connection Grants control the inventory.
+        </p>
+        <Link to="/clients" className="inline-block font-medium underline-offset-4 hover:underline">
+          Manage clients
         </Link>
       </section>
     </PageContent>

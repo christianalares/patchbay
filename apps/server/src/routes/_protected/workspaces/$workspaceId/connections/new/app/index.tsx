@@ -1,6 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute, Link } from '@tanstack/react-router'
-import { ConnectionAppSetup } from '../../../../../../../components/connections/connection-app-setup'
 import { ConnectionEditor } from '../../../../../../../components/connections/connection-editor'
 import { connectionAppSearch } from '../../../../../../../components/connections/connection-workspace'
 import { WorkspaceOAuthSetup } from '../../../../../../../components/connections/workspace-oauth-setup'
@@ -15,16 +14,6 @@ export const Route = createFileRoute('/_protected/workspaces/$workspaceId/connec
 })
 
 function Screen() {
-  const search = Route.useSearch()
-  const { selectedWorkspace } = Route.useRouteContext()
-  return selectedWorkspace.providerIntegrations ? (
-    <ConnectionAppSetup search={search} />
-  ) : (
-    <StaticApp />
-  )
-}
-
-function StaticApp() {
   const { personalId, selectedWorkspace } = Route.useRouteContext()
   const search = Route.useSearch()
   const library = useQuery(

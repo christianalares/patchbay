@@ -1,3 +1,4 @@
+import type { workspaceInvitationGrantsSchema } from '@patchbay/contracts'
 import { and, desc, eq, gt, isNull, lte } from 'drizzle-orm'
 import { grantSelections } from './connection-grant-policy.js'
 import { observedTools } from './postgres-connection-state.js'
@@ -14,15 +15,17 @@ import {
   workspace,
   workspaceInvitationConsent,
 } from './postgres-schema.js'
-import type { InvitationStore } from './sqlite-invitation-store.js'
+export type InvitationConsent = typeof workspaceInvitationConsent.$inferSelect
+export type InvitationMatch = Omit<InvitationConsent, 'id' | 'sessionId'>
+export type InvitationGrant = (typeof workspaceInvitationGrantsSchema._output)[number]
 
 export function postgresInvitationStore(storage: PostgresDatabase) {
   return {
-    async insert(record) {
+    async insert(record: typeof accountInvitation.$inferInsert) {
       const db = storage.current()
       await db.insert(accountInvitation).values(record)
     },
-    async accountById(id) {
+    async accountById(id: string) {
       const db = storage.current()
       const [row] = await db.select().from(accountInvitation).where(eq(accountInvitation.id, id))
       return row
@@ -34,7 +37,7 @@ export function postgresInvitationStore(storage: PostgresDatabase) {
         .from(accountInvitation)
         .orderBy(desc(accountInvitation.createdAt), desc(accountInvitation.id))
     },
-    async redeemAccount(id, now) {
+    async redeemAccount(id: string, now: Date) {
       const db = storage.current()
       const [redeemed] = await db
         .update(accountInvitation)
@@ -50,15 +53,15 @@ export function postgresInvitationStore(storage: PostgresDatabase) {
         .returning({ id: accountInvitation.id })
       return Boolean(redeemed)
     },
-    async revokeAccount(id, now) {
+    async revokeAccount(id: string, now: Date) {
       const db = storage.current()
       await db.update(accountInvitation).set({ revokedAt: now }).where(eq(accountInvitation.id, id))
     },
-    async deleteAccount(id) {
+    async deleteAccount(id: string) {
       const db = storage.current()
       await db.delete(accountInvitation).where(eq(accountInvitation.id, id))
     },
-    async listWorkspace(organizationId, inviterId, id) {
+    async listWorkspace(organizationId: string, inviterId?: string, id?: string) {
       const db = storage.current()
       return db
         .select({
@@ -81,18 +84,18 @@ export function postgresInvitationStore(storage: PostgresDatabase) {
         )
         .orderBy(desc(collaborativeInvitation.createdAt), desc(collaborativeInvitation.id))
     },
-    async revokeWorkspace(id) {
+    async revokeWorkspace(id: string) {
       const db = storage.current()
       await db
         .update(collaborativeInvitation)
         .set({ status: 'canceled' })
         .where(eq(collaborativeInvitation.id, id))
     },
-    async deleteWorkspace(id) {
+    async deleteWorkspace(id: string) {
       const db = storage.current()
       await db.delete(collaborativeInvitation).where(eq(collaborativeInvitation.id, id))
     },
-    async selection(workspaceId, grant) {
+    async selection(workspaceId: string, grant: InvitationGrant) {
       const db = storage.current()
       const [target] = await db
         .select({ id: connection.id })
@@ -107,7 +110,7 @@ export function postgresInvitationStore(storage: PostgresDatabase) {
           : []
       return grantSelections(grant, tools)
     },
-    async pending(id) {
+    async pending(id: string) {
       const db = storage.current()
       const [pending] = await db
         .select({
@@ -140,7 +143,7 @@ export function postgresInvitationStore(storage: PostgresDatabase) {
 
       return pending ?? null
     },
-    async consent(invitationId, sessionId, userId) {
+    async consent(invitationId: string, sessionId: string, userId: string) {
       const db = storage.current()
 
       const [row] = await db
@@ -163,7 +166,7 @@ export function postgresInvitationStore(storage: PostgresDatabase) {
 
       return row?.consent
     },
-    async personalId(userId) {
+    async personalId(userId: string) {
       const db = storage.current()
       const [personal] = await db
         .select({ id: workspace.id })
@@ -171,7 +174,7 @@ export function postgresInvitationStore(storage: PostgresDatabase) {
         .where(eq(workspace.personalOwnerId, userId))
       return personal?.id
     },
-    async actor(workspaceId, userId) {
+    async actor(workspaceId: string, userId: string) {
       const db = storage.current()
       const [actor] = await db
         .select({
@@ -190,18 +193,18 @@ export function postgresInvitationStore(storage: PostgresDatabase) {
 
       return actor ?? null
     },
-    async insertInvitation(record) {
+    async insertInvitation(record: typeof collaborativeInvitation.$inferInsert) {
       const db = storage.current()
       await db.insert(collaborativeInvitation).values(record)
     },
-    async saveConsent(record) {
+    async saveConsent(record: InvitationConsent) {
       const db = storage.current()
       await db
         .delete(workspaceInvitationConsent)
         .where(lte(workspaceInvitationConsent.expiresAt, new Date()))
       await db.insert(workspaceInvitationConsent).values(record)
     },
-    async existingMember(organizationId, userId) {
+    async existingMember(organizationId: string, userId: string) {
       const db = storage.current()
       const [member] = await db
         .select({ id: collaborativeMember.id })
@@ -214,26 +217,28 @@ export function postgresInvitationStore(storage: PostgresDatabase) {
         )
       return member
     },
-    async insertMember(record) {
+    async insertMember(record: typeof collaborativeMember.$inferInsert) {
       const db = storage.current()
       await db.insert(collaborativeMember).values(record)
     },
-    async insertGrant(record) {
+    async insertGrant(record: typeof memberConnectionGrant.$inferInsert) {
       const db = storage.current()
       await db.insert(memberConnectionGrant).values(record)
     },
-    async markAccepted(id) {
+    async markAccepted(id: string) {
       const db = storage.current()
       await db
         .update(collaborativeInvitation)
         .set({ status: 'accepted', usedAt: new Date() })
         .where(eq(collaborativeInvitation.id, id))
     },
-    async clearConsent(sessionId) {
+    async clearConsent(sessionId: string) {
       const db = storage.current()
       await db
         .delete(workspaceInvitationConsent)
         .where(eq(workspaceInvitationConsent.sessionId, sessionId))
     },
-  } satisfies InvitationStore
+  }
 }
+
+export type InvitationStore = ReturnType<typeof postgresInvitationStore>

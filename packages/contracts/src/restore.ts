@@ -2,19 +2,6 @@ import { z } from 'zod'
 import { catalogDigestSchema, catalogSourceSchema } from './catalog.js'
 import { upstreamOAuthPublicSetupSchema } from './upstream-oauth.js'
 
-export const restoreGroupReviewSchema = z.strictObject({
-  id: z.uuid(),
-  revision: z.int().positive(),
-  currentPassword: z.string().min(1).max(128),
-  confirm: z.literal(true),
-})
-export const restoreConnectionReviewSchema = restoreGroupReviewSchema.extend({
-  endpoint: z.string().max(2048),
-  network: z.enum(['public', 'internal']),
-  account: z.string().max(2000),
-  resource: z.string().max(2048),
-  oauthSetup: upstreamOAuthPublicSetupSchema.nullable().optional(),
-})
 export const restoreWorkspaceConnectionReviewSchema = z.strictObject({
   id: z.uuid(),
   revision: z.int().positive(),
@@ -88,39 +75,6 @@ export const restoredWorkspacePolicySchema = z.strictObject({
   grants: z.array(restoredWorkspaceGrantSchema),
 })
 export type RestoredWorkspacePolicy = z.infer<typeof restoredWorkspacePolicySchema>
-export const restoreCatalogReviewSchema = z.strictObject({
-  revision: z.int().nonnegative(),
-  source: catalogSourceSchema,
-  keyIds: z.array(catalogDigestSchema).min(1).max(2),
-  currentPassword: z.string().min(1).max(128),
-  acknowledgeUnknownPostBackupRevocations: z.literal(true),
-  minimumSequence: z.int().nonnegative(),
-  providerFloors: z.record(z.string().regex(/^[a-z0-9][a-z0-9._-]{0,79}$/), z.int().positive()),
-})
-export const restoreReviewSchema = z.discriminatedUnion('kind', [
-  restoreGroupReviewSchema.extend({ kind: z.literal('group') }),
-  restoreConnectionReviewSchema.extend({ kind: z.literal('connection') }),
-  restoreCatalogReviewSchema.extend({ kind: z.literal('catalog') }),
-])
-
-export const restoreReviewFormSchema = z.strictObject({
-  currentPassword: restoreGroupReviewSchema.shape.currentPassword,
-  confirm: z.boolean().refine((value) => {
-    return restoreGroupReviewSchema.shape.confirm.safeParse(value).success
-  }, 'Confirm your review before continuing.'),
-  minimumSequence: restoreCatalogReviewSchema.shape.minimumSequence,
-  providerFloors: z
-    .string()
-    .max(65536)
-    .refine((value) => {
-      try {
-        return restoreCatalogReviewSchema.shape.providerFloors.safeParse(JSON.parse(value)).success
-      } catch {
-        return false
-      }
-    }, 'Enter a JSON object of provider IDs and independently known minimum revisions.'),
-})
-
 const catalogFloorsSchema = z.strictObject({
   minimumSequence: z.int().nonnegative(),
   providerFloors: z.record(z.string().max(80), z.int().positive()),

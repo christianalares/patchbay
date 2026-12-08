@@ -5,18 +5,15 @@ import { dirname, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import {
   backupSecretBytes,
-  exportStoppedInstallation,
   exportStoppedPostgres,
   maxBackupBytes,
   readSlackClientId,
   readStorageConfiguration,
   restoreInstallation,
   reviewStoppedPostgresWorkspace,
-  reviewStoppedWorkspace,
 } from '@patchbay/services'
 import { OperationError, tryCatch } from '@patchbay/utils'
-import { managementClient } from './management-client.js'
-import { prompt, readJsonInput } from './terminal-input.js'
+import { prompt } from './terminal-input.js'
 
 async function privateParent(path: string, failure: OperationError) {
   const parentPath = dirname(resolve(path))
@@ -152,12 +149,7 @@ function unconfirmedPublication() {
   )
 }
 
-async function receive(
-  output: string,
-  bytes: AsyncIterable<Uint8Array>,
-  signal: AbortSignal,
-  formatVersion = 1,
-) {
+async function receive(output: string, bytes: AsyncIterable<Uint8Array>, signal: AbortSignal) {
   const { path, parentPath, parent } = await checkOutput(output)
   signal.throwIfAborted()
   const temporary = join(parentPath, `.patchbay-backup-${randomUUID()}`)
@@ -186,7 +178,7 @@ async function receive(
     if (
       header.length !== 48 ||
       !header.subarray(0, 8).equals(Buffer.from('PBYBKUP\0')) ||
-      header.readUInt16BE(8) !== formatVersion ||
+      header.readUInt16BE(8) !== 2 ||
       header.readUInt16BE(10) !== 1 ||
       header.readBigUInt64BE(40) + 64n !== BigInt(total)
     ) {
@@ -261,58 +253,27 @@ export async function backupCommand(args: string[]) {
       acknowledge: { type: 'string' },
       output: { type: 'string' },
       input: { type: 'string' },
-      'from-sqlite': { type: 'boolean' },
       yes: { type: 'boolean' },
-      'input-stdin': { type: 'boolean' },
       origin: { type: 'string' },
-      url: { type: 'string' },
-      profile: { type: 'string' },
-      'cli-dir': { type: 'string' },
-      'allow-insecure-http': { type: 'boolean' },
       'backup-secret-stdin': { type: 'boolean' },
       'backup-secret-file': { type: 'string' },
-      'password-stdin': { type: 'boolean' },
-      'password-file': { type: 'string' },
       json: { type: 'boolean' },
     },
   })
 
-  const directorySelected = values['data-dir'] !== undefined
-  const mayUseLocalStorage =
-    directorySelected ||
-    ((operation === 'export' || operation === 'review-workspace') && !values.url && !values.profile)
-  const storage = mayUseLocalStorage ? readStorageConfiguration(process.env) : null
-  const environmentKey = storage?.kind === 'postgresql' ? storage.key : undefined
-  const postgres = storage?.kind === 'postgresql' ? storage.connectionString : undefined
-  const localTarget = directorySelected || environmentKey !== undefined
-
-  if (
-    values['from-sqlite'] &&
-    (operation !== 'restore' || !postgres || values['password-stdin'] || values['password-file'])
-  ) {
-    throw new OperationError(
-      'INPUT_INVALID',
-      'Use --from-sqlite only with backup restore and a PostgreSQL database URL for a dedicated empty PostgreSQL destination. The collaborative source uses fresh Operator setup.',
-    )
-  }
-
+  const { connectionString, key } = readStorageConfiguration(process.env)
   if (operation === 'review-workspace') {
-    const { 'data-dir': dataDir, workspace, acknowledge, json, ...other } = values
+    const { workspace, acknowledge, json, ...other } = values
 
-    if (
-      (!dataDir && !environmentKey) ||
-      Object.values(other).some((value) => value !== undefined)
-    ) {
+    if (Object.values(other).some((value) => value !== undefined)) {
       throw new OperationError(
         'INPUT_INVALID',
-        'Stop Patchbay and use backup review-workspace --data-dir PATH --workspace ID [--acknowledge DIGEST]. Inspect the archived policy before acknowledging its digest.',
+        'Stop Patchbay and use backup review-workspace --workspace ID [--acknowledge DIGEST]. Inspect the archived policy before acknowledging its digest.',
       )
     }
 
     const input = { workspaceId: workspace, acknowledgment: acknowledge }
-    const receipt = postgres
-      ? await reviewStoppedPostgresWorkspace(dataDir ?? '', postgres, input, environmentKey)
-      : await reviewStoppedWorkspace(dataDir ?? '', input)
+    const receipt = await reviewStoppedPostgresWorkspace(connectionString, key, input)
     process.stdout.write(`${JSON.stringify(receipt, null, json ? undefined : 2)}\n`)
 
     return
@@ -325,39 +286,6 @@ export async function backupCommand(args: string[]) {
     )
   }
 
-  if (
-    ['repairs', 'review-group', 'review-connection', 'review-catalog'].includes(operation ?? '')
-  ) {
-    if (
-      values['data-dir'] ||
-      values.input ||
-      values.output ||
-      values.origin ||
-      values.yes ||
-      values['backup-secret-stdin'] ||
-      values['backup-secret-file'] ||
-      values['password-stdin'] ||
-      values['password-file'] ||
-      (operation === 'repairs' && values['input-stdin']) ||
-      (operation !== 'repairs' && !values['input-stdin'])
-    ) {
-      throw new OperationError(
-        'INPUT_INVALID',
-        'Start the restored installation and enroll a fresh Management Credential. Use backup repairs or backup review-group/review-connection/review-catalog --input-stdin with the exact password-checked recovery input.',
-      )
-    }
-
-    const client = await managementClient(values)
-    const input = operation === 'repairs' ? undefined : await readJsonInput()
-    const report =
-      operation === 'repairs'
-        ? await client.request('restore')
-        : await client.request(`restore/${operation?.slice(7)}`, 'POST', input)
-    process.stdout.write(`${JSON.stringify(report, null, values.json ? undefined : 2)}\n`)
-
-    return
-  }
-
   if (operation === 'restore') {
     const { input, 'data-dir': dataDir, origin } = values
 
@@ -366,18 +294,11 @@ export async function backupCommand(args: string[]) {
       !dataDir ||
       !origin ||
       values.output ||
-      values['input-stdin'] ||
-      values.url ||
-      values.profile ||
-      values['cli-dir'] ||
-      values['allow-insecure-http'] ||
-      (values['backup-secret-stdin'] && values['backup-secret-file']) ||
-      (values['password-stdin'] && values['password-file']) ||
-      (values['backup-secret-stdin'] && values['password-stdin'])
+      (values['backup-secret-stdin'] && values['backup-secret-file'])
     ) {
       throw new OperationError(
         'INPUT_INVALID',
-        'Use backup restore --input FILE --data-dir NEW_ABSOLUTE_PATH --origin URL with a private backup secret. Owner archives also require a separate new password.',
+        'Use backup restore --input FILE --data-dir NEW_ABSOLUTE_PATH --origin URL with a private backup secret.',
       )
     }
 
@@ -398,12 +319,7 @@ export async function backupCommand(args: string[]) {
       : values['backup-secret-file']
         ? await privateSecret(values['backup-secret-file'])
         : await prompt('Backup secret (hidden): ', true)
-    const password = values['password-stdin']
-      ? await stdinSecret()
-      : values['password-file']
-        ? await privateSecret(values['password-file'])
-        : undefined
-    const slackClientId = postgres && readSlackClientId(process.env)
+    const slackClientId = readSlackClientId(process.env)
     const secret = backupSecretBytes(value)
     const controller = new AbortController()
     const abort = () => controller.abort()
@@ -411,45 +327,16 @@ export async function backupCommand(args: string[]) {
     process.once('SIGTERM', abort)
     const timer = setTimeout(abort, 180_000)
     try {
-      const restore = (password?: string) => {
-        return restoreInstallation({
-          input,
-          dataDir,
-          origin,
-          ...(password === undefined ? {} : { password }),
-          ...(postgres === undefined ? {} : { postgres }),
-          ...(environmentKey && { environmentKey }),
-          ...(slackClientId && { slackClientId }),
-          ...(values['from-sqlite'] ? { fromSqlite: true } : {}),
-          secret,
-          signal: controller.signal,
-        })
-      }
-      const [error, first] = await tryCatch(() => restore(password))
-      let report = first
-      if (error) {
-        if (
-          !(error instanceof OperationError) ||
-          error.code !== 'RESTORE_PASSWORD_REQUIRED' ||
-          password !== undefined ||
-          !process.stdin.isTTY ||
-          controller.signal.aborted
-        ) {
-          throw error
-        }
-
-        const replacement = await prompt(
-          'New Owner password (hidden; must differ from archive): ',
-          true,
-        )
-        const confirmation = await prompt('Confirm new Owner password (hidden): ', true)
-
-        if (replacement !== confirmation) {
-          throw new OperationError('INPUT_INVALID', 'New Owner passwords do not match.')
-        }
-
-        report = await restore(replacement)
-      }
+      const report = await restoreInstallation({
+        input,
+        dataDir,
+        origin,
+        connectionString,
+        environmentKey: key,
+        ...(slackClientId && { slackClientId }),
+        secret,
+        signal: controller.signal,
+      })
       process.stdout.write(`${JSON.stringify(report, null, values.json ? undefined : 2)}\n`)
     } finally {
       clearTimeout(timer)
@@ -464,33 +351,14 @@ export async function backupCommand(args: string[]) {
   if (
     operation !== 'export' ||
     values.input ||
+    values['data-dir'] ||
     values.yes ||
-    values['input-stdin'] ||
     !values.output ||
-    (localTarget &&
-      (values.url ||
-        values.profile ||
-        values['cli-dir'] ||
-        values['password-file'] ||
-        values['password-stdin'] ||
-        values['allow-insecure-http'])) ||
-    (!localTarget && values.origin) ||
-    (!localTarget && !values.url && !values.profile)
+    (values['backup-secret-stdin'] && values['backup-secret-file'])
   ) {
     throw new OperationError(
       'INPUT_INVALID',
-      'Use backup export with --data-dir PATH or --url URL/--profile NAME, and --output NEW_FILE. Online and stopped options cannot be combined.',
-    )
-  }
-
-  if (
-    (values['backup-secret-stdin'] && values['backup-secret-file']) ||
-    (values['password-stdin'] && values['password-file']) ||
-    (values['password-stdin'] && values['backup-secret-stdin'])
-  ) {
-    throw new OperationError(
-      'INPUT_INVALID',
-      'Choose one backup secret input and a separate Owner password input; two secrets cannot consume the same stdin.',
+      'Stop Patchbay and use backup export --output NEW_FILE with a private backup secret.',
     )
   }
 
@@ -516,62 +384,24 @@ export async function backupCommand(args: string[]) {
   process.once('SIGTERM', abort)
   const timer = setTimeout(abort, 180_000)
   try {
-    if (localTarget) {
-      const dataDir = values['data-dir'] ?? ''
-      const artifact = postgres
-        ? await exportStoppedPostgres(
-            dataDir,
-            postgres,
-            secret,
-            controller.signal,
-            values.origin,
-            environmentKey,
-          )
-        : await exportStoppedInstallation(dataDir, secret, controller.signal, values.origin)
-      try {
-        await receive(
-          values.output,
-          artifact.bytes(),
-          artifact.signal,
-          artifact.receipt.formatVersion,
-        )
-        await artifact.dispose()
+    const artifact = await exportStoppedPostgres(
+      connectionString,
+      key,
+      secret,
+      controller.signal,
+      values.origin,
+    )
+    try {
+      await receive(values.output, artifact.bytes(), artifact.signal)
+      await artifact.dispose()
 
-        if (artifact.signal.aborted) {
-          throw unconfirmedPublication()
-        }
-
-        process.stdout.write(`${JSON.stringify(artifact.receipt)}\n`)
-      } finally {
-        await artifact.dispose()
+      if (artifact.signal.aborted) {
+        throw unconfirmedPublication()
       }
-    } else {
-      const password = values['password-stdin']
-        ? await stdinSecret()
-        : values['password-file']
-          ? await privateSecret(values['password-file'])
-          : await prompt('Current Owner password (hidden): ', true)
-      const client = await managementClient(values)
-      const artifact = await client.backup({ backupSecret: value, password }, controller.signal)
-      const reader = artifact.body.getReader()
-      async function* bytes() {
-        try {
-          while (true) {
-            const next = await reader.read()
 
-            if (next.done) {
-              return
-            }
-
-            yield next.value
-          }
-        } finally {
-          await reader.cancel()
-          reader.releaseLock()
-        }
-      }
-      await receive(values.output, bytes(), controller.signal)
       process.stdout.write(`${JSON.stringify(artifact.receipt)}\n`)
+    } finally {
+      await artifact.dispose()
     }
   } finally {
     clearTimeout(timer)

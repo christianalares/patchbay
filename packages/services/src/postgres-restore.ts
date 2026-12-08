@@ -5,7 +5,6 @@ import { restoreReportSchema } from '@patchbay/contracts'
 import { OperationError, tryCatch } from '@patchbay/utils'
 import { sql } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
-import { ZodError } from 'zod'
 import { verifyInstallationKey } from './installation-key.js'
 import {
   readPublication,
@@ -37,10 +36,9 @@ import {
 } from './postgres-snapshot-records.js'
 import { postgresGrantBinding } from './postgres-upstream-credentials.js'
 import {
-  type BackupManifest,
+  type PostgresRestoreManifest,
   restoreFailure,
   serializeRestoreReport,
-  unsupportedSqliteCutover,
 } from './restore-format.js'
 import { retiredBotTables } from './retired-bot-recovery.js'
 import { allowsCollaborativeOrigin } from './server-configuration.js'
@@ -162,7 +160,7 @@ async function importPostgresSnapshot(
 
 async function buildReport(
   db: NodePgDatabase,
-  manifest: BackupManifest,
+  manifest: PostgresRestoreManifest,
   snapshot: PostgresSnapshot,
   origin: string,
   restoredAt: number,
@@ -251,8 +249,8 @@ async function buildReport(
 export async function commitPostgresRestore(input: {
   stage: string
   plaintext: string
-  manifest: BackupManifest
-  environmentKey?: Buffer
+  manifest: PostgresRestoreManifest
+  environmentKey: Buffer
   slackClientId?: string
   connectionString: string
   origin: string
@@ -268,17 +266,13 @@ export async function commitPostgresRestore(input: {
   }
 
   const migrations = postgresMigrations()
-  const count =
-    manifest.version === 2 ? postgresSnapshotMigrationCount(manifest.migrations) : migrations.length
+  const count = postgresSnapshotMigrationCount(manifest.migrations)
   const key = await readFile(join(stage, 'installation.key'), { signal })
   let storage: Awaited<ReturnType<typeof openPostgresDatabase>> | undefined
   let committed = false
   try {
     const publication = await readPublication(stage, key)
-    if (
-      publication?.phase !== 'published' ||
-      publication.storage !== (manifest.version === 2 ? 'postgresql' : undefined)
-    ) {
+    if (publication?.phase !== 'published' || publication.storage !== 'postgresql') {
       throw restoreFailure()
     }
     const bytes = await readFile(join(stage, postgresSnapshotName), { signal })
@@ -286,10 +280,6 @@ export async function commitPostgresRestore(input: {
     bytes.fill(0)
 
     if (parseError) {
-      if (manifest.version === 1 && parseError instanceof ZodError) {
-        throw unsupportedSqliteCutover()
-      }
-
       throw parseError
     }
 
@@ -305,9 +295,7 @@ export async function commitPostgresRestore(input: {
     }
     verifyPublicationIdentity(publication, identity)
     verifyInstallationKey(key, identity.installationId, identity.keyVerifier)
-    if (input.environmentKey) {
-      verifyInstallationKey(input.environmentKey, identity.installationId, identity.keyVerifier)
-    }
+    verifyInstallationKey(input.environmentKey, identity.installationId, identity.keyVerifier)
     await validatePostgresSnapshot(snapshot, key, identity.installationId, count, signal)
 
     const database = await openPostgresDatabase(input.connectionString, signal)

@@ -1,1 +1,0 @@
-ALTER TABLE `user_client_authorization` ADD `connection_grants` text;

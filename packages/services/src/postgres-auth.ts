@@ -11,7 +11,6 @@ import type { BetterAuthOptions, DBAdapter, DBTransactionAdapter } from 'better-
 import { and, asc, eq, gt } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import { createAccountInvitations } from './account-invitations.js'
-import type { CollaborativeAuthentication } from './collaborative-auth.js'
 import {
   assertWorkspaceRole,
   canRemoveWorkspaceMember,
@@ -25,9 +24,9 @@ import {
   createGitHubAuthentication,
   type GitHubAuthenticationConfig,
 } from './github-authentication.js'
-import type { OperatorSetup } from './operator-setup.js'
 import type { PostgresDatabase } from './postgres-database.js'
 import { postgresInvitationStore } from './postgres-invitation-store.js'
+import type { OperatorSetup } from './postgres-operator-setup.js'
 import { postgresWorkspaceReviewed } from './postgres-recovery-state.js'
 import {
   collaborativeAccount,
@@ -202,11 +201,8 @@ export function createPostgresAuthentication(
     }
   }
 
-  const workspaces: Pick<
-    CollaborativeAuthentication['workspaces'],
-    'list' | 'inspect' | 'create' | 'members' | 'removeMember'
-  > = {
-    async members(id, headers, expectedPersonalId) {
+  const workspaces = {
+    async members(id: string, headers: Headers, expectedPersonalId?: string) {
       if (!workspaceIdSchema.safeParse({ id }).success) {
         throw workspaceUnavailable()
       }
@@ -249,7 +245,7 @@ export function createPostgresAuthentication(
         }
       })
     },
-    removeMember(input, headers, expectedPersonalId) {
+    removeMember(input: unknown, headers: Headers, expectedPersonalId?: string) {
       const parsed = workspaceMemberRemovalSchema.safeParse(input)
       if (!parsed.success) {
         throw workspaceUnavailable()

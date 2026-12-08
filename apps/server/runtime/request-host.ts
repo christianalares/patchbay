@@ -1,4 +1,4 @@
-import { OwnerFailure } from '@patchbay/services'
+import { OperationError } from '@patchbay/utils'
 
 export function assertRequestHost(headers: Headers, rawHeaders?: readonly string[]) {
   if (
@@ -38,7 +38,7 @@ export function assertCanonicalHost(
 }
 
 export function forbidden() {
-  return new OwnerFailure(
+  return new OperationError(
     'FORBIDDEN',
     'Use the same Patchbay origin and a same-origin JSON request.',
   )

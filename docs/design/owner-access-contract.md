@@ -1,5 +1,7 @@
 # Owner access and remote management contract (D2)
 
+Historical design. [ADR 0039](../adr/0039-retire-sqlite.md) retired this installation-level capability.
+
 Status: resolved for [#3](https://github.com/christianalares/patchbay/issues/3), 2026-10-23, under the owner's authorization to settle compatible v1 implementation choices autonomously. This records decisions and implementation evidence, not implemented authentication, runtime security verification, or human acceptance. The baseline is `5e29a99c358d00c4417745c4fe89d1bb2c8c5182`; [D1](installation-contract.md), [ADR 0003](../adr/0003-oauth-for-mcp-consumers.md), and [ADR 0013](../adr/0013-local-owner-bootstrap-and-separate-management-credentials.md) establish the relevant boundaries.
 
 ## Authority and components

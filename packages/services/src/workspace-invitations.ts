@@ -10,7 +10,7 @@ import {
 } from '@patchbay/contracts'
 import { OperationError } from '@patchbay/utils'
 import { canManageInvitation, invitationLifetime, invitationStatus } from './invitation-status.js'
-import type { InvitationMatch, InvitationStore } from './sqlite-invitation-store.js'
+import type { InvitationMatch, InvitationStore } from './postgres-invitation-store.js'
 
 const consentLifetime = 10 * 60 * 1000
 
