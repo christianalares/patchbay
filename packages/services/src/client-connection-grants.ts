@@ -55,15 +55,17 @@ type ClientGrantTool = {
   connectionId: string
   connectionName: string
   workspaceName: string | null
-  provider: Parameters<typeof bundledWorkspaceProviderId>[0]
-  pinnedBundledProviderId?: string | null
   toolId: string
   toolName: string
   memberId: string | null
   memberMode: Parameters<typeof effectiveObservedToolPolicy>[0] | null
   selectedFingerprint: string | null
   selectedRevision: number | null
-} & Parameters<typeof effectiveObservedToolPolicy>[1]
+} & (
+  | { bundledProviderId: string | null }
+  | { provider: Parameters<typeof bundledWorkspaceProviderId>[0] }
+) &
+  Parameters<typeof effectiveObservedToolPolicy>[1]
 
 export function eligibleClientGrantTool(tool: ClientGrantTool) {
   return !tool.memberMode || effectiveObservedToolPolicy(tool.memberMode, tool, tool).allowed
@@ -74,13 +76,16 @@ export function consentConnections(rows: ClientGrantTool[]) {
 
   for (const row of rows) {
     let entry = connections.get(row.connectionId)
+
     if (!entry) {
       entry = {
         id: row.connectionId,
         name: row.connectionName,
         workspaceName: row.workspaceName,
         bundledProviderId:
-          row.pinnedBundledProviderId ?? bundledWorkspaceProviderId(row.provider) ?? null,
+          'bundledProviderId' in row
+            ? row.bundledProviderId
+            : (bundledWorkspaceProviderId(row.provider) ?? null),
         tools: [],
       }
       connections.set(row.connectionId, entry)

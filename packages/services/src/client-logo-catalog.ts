@@ -134,7 +134,7 @@ async function cachedIcon(slug: string) {
 
 export async function catalogClientLogo(names: string[]) {
   if (names.length === 0) {
-    return null
+    return { icon: null, invertInDark: false }
   }
 
   const { byName, slugs } = await catalogIndex()
@@ -149,10 +149,11 @@ export async function catalogClientLogo(names: string[]) {
 
   for (const slug of new Set([...exact, ...aliases])) {
     const icon = await cachedIcon(slug)
+
     if (icon) {
-      return icon
+      return { icon, invertInDark: slug === 'openai' }
     }
   }
 
-  return null
+  return { icon: null, invertInDark: false }
 }

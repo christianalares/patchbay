@@ -61,9 +61,9 @@ export function ClientConsentForm({
             let selectedTools = 0
             let selectedConnections = 0
             const connectionCounts = connections.map((connection) => {
-              const selected = connection.tools.filter(({ id }) =>
-                Object.hasOwn(choices, id),
-              ).length
+              const selected = connection.tools.filter(({ id }) => {
+                return Object.hasOwn(choices, id)
+              }).length
               selectedTools += selected
               selectedConnections += Number(selected > 0)
 
@@ -73,6 +73,7 @@ export function ClientConsentForm({
             function setTools(tools: Connection['tools'], selected: boolean) {
               field.handleChange((current) => {
                 const next = { ...current }
+
                 for (const { id, revision } of tools) {
                   if (selected) {
                     next[id] = revision
@@ -86,7 +87,9 @@ export function ClientConsentForm({
             }
 
             return (
-              <fieldset
+              // biome-ignore lint/a11y/useSemanticElements: native fieldset contents overlap the footer when the layout shrinks.
+              <div
+                role="group"
                 aria-label="Tool selection"
                 aria-invalid={invalid || undefined}
                 aria-describedby={invalid ? selectionErrorId : undefined}
@@ -99,12 +102,12 @@ export function ClientConsentForm({
                     variant="outline"
                     size="sm"
                     disabled={pending}
-                    onClick={() =>
+                    onClick={() => {
                       setTools(
                         connections.flatMap(({ tools }) => tools),
                         true,
                       )
-                    }
+                    }}
                   >
                     Select all current tools
                   </Button>
@@ -136,7 +139,7 @@ export function ClientConsentForm({
                 <FieldError id={selectionErrorId} errors={errors}>
                   {selectionError}
                 </FieldError>
-              </fieldset>
+              </div>
             )
           }}
         </form.Field>

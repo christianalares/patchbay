@@ -330,7 +330,29 @@ for (const backend of ['SQLite', 'PostgreSQL']) {
           expect(interaction.connections.map(({ tools }) => tools.length)).toEqual([2000, 2000])
           const selectAll = page.getByRole('button', { name: 'Select all current tools' })
           const approve = page.getByRole('button', { name: 'Authorize client', exact: true })
-          await expect(approve).toBeInViewport()
+          const viewport = page.viewportSize()
+
+          await page.setViewportSize({ width: 320, height: 568 })
+          await expect(approve).toBeInViewport({ ratio: 1 })
+          const archive = await openConsentConnection(page, 'Notes archive')
+          const searchTools = archive.getByRole('searchbox')
+          await searchTools.scrollIntoViewIfNeeded()
+          await searchTools.fill('read-note-1999')
+          await expect(searchTools).toBeInViewport({ ratio: 0.95 })
+          await expect(approve).toBeInViewport({ ratio: 1 })
+          const summary = page.getByRole('status')
+          await expect(summary).toBeInViewport({ ratio: 1 })
+          const summaryIsUncovered = await summary.evaluate((element) => {
+            const { x, y, width, height } = element.getBoundingClientRect()
+            return document.elementFromPoint(x + width / 2, y + height / 2) === element
+          })
+          expect(summaryIsUncovered).toBe(true)
+
+          await archive.getByRole('button', { expanded: true }).click()
+          if (viewport) {
+            await page.setViewportSize(viewport)
+          }
+
           await selectAll.click()
           await expect(page.getByRole('status')).toHaveText(
             '4000 tools selected across 2 Connections',

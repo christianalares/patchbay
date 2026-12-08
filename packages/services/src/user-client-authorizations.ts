@@ -256,14 +256,7 @@ export function createUserClientAuthorizations(
         connectionId: connection.id,
         connectionName: connection.name,
         workspaceName: collaborativeOrganization.name,
-        provider: {
-          adapter: connection.adapter,
-          providerName: connection.providerName,
-          endpoint: connection.endpoint,
-          credentialType: connection.credentialType,
-          oauthBinding: connection.oauthBinding,
-        },
-        pinnedBundledProviderId: sql<string | null>`
+        bundledProviderId: sql<string | null>`
           CASE WHEN json_extract(${connectionCatalog.snapshot}, '$.origin') = 'bundled'
           THEN json_extract(${connectionCatalog.snapshot}, '$.providerId') END
         `,

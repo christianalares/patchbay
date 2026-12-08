@@ -71,37 +71,47 @@ async function expectSearchResult(client: Client, target: Awaited<ReturnType<typ
   expect(result.content).toEqual([{ type: 'text', text: 'Selected account result' }])
 }
 
-test('Client logos use the next alias when an earlier image is unavailable', async ({
+test('Client logos use preferred and fallback aliases in consent and Clients', async ({
   installation,
   page,
 }) => {
+  test.setTimeout(60_000)
   const { url } = installation
   const app = await personalInstallation(installation, {
     preload: new URL('./fixtures/client-logo-transport.mjs', import.meta.url).href,
   })
-  const client = await personalClient(url, 'ChatGPT')
-
   try {
     await app.claim(page)
-    const image = page.locator('[data-slot="avatar-image"]')
-    let consentIcon: string | null = null
-    await delegate(page, client, `${url}/mcp`, false, async () => {
-      await expect(image).toBeVisible()
-      consentIcon = await image.getAttribute('src')
-      expect(consentIcon).toMatch(/^data:image\/svg\+xml;base64,/)
-      expect(Buffer.from(consentIcon?.split(',')[1] ?? '', 'base64').toString()).toContain(
-        'data-logo="openai"',
-      )
-    })
+    await page.emulateMedia({ colorScheme: 'dark' })
 
-    await page.goto(`${url}/clients`)
-    const clientRow = page.getByRole('row').filter({ hasText: 'ChatGPT' })
-    await expect(clientRow.locator('[data-slot="avatar-image"]')).toHaveAttribute(
-      'src',
-      consentIcon ?? '',
-    )
+    for (const { name, slug, filter } of [
+      { name: 'ChatGPT', slug: 'openai', filter: 'invert(1)' },
+      { name: 'Claude Desktop', slug: 'claude-ai', filter: 'none' },
+    ]) {
+      const client = await personalClient(url, name)
+      try {
+        let consentIcon = ''
+        await delegate(page, client, `${url}/mcp`, false, async () => {
+          const image = page.locator('[data-slot="avatar-image"]')
+          await expect(image).toBeVisible()
+          await expect(image).toHaveCSS('filter', filter)
+          consentIcon = (await image.getAttribute('src')) ?? ''
+          expect(consentIcon).toMatch(/^data:image\/svg\+xml;base64,/)
+          expect(Buffer.from(consentIcon.split(',')[1] ?? '', 'base64').toString()).toContain(
+            `data-logo="${slug}"`,
+          )
+        })
+
+        await page.goto(`${url}/clients`)
+        const clientRow = page.getByRole('row').filter({ hasText: name })
+        const clientIcon = clientRow.locator('[data-slot="avatar-image"]')
+        await expect(clientIcon).toHaveAttribute('src', consentIcon)
+        await expect(clientIcon).toHaveCSS('filter', filter)
+      } finally {
+        await client.close()
+      }
+    }
   } finally {
-    await client.close()
     await app.close()
   }
 })
