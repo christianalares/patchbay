@@ -8,7 +8,7 @@ import { tryCatch } from '@patchbay/utils'
 import { Hono } from 'hono'
 import type { readConfiguration } from './configuration.js'
 import { createConsumerAdapter } from './consumer-adapter.js'
-import { isConsumerIssuerMetadata } from './consumer-resource.js'
+import { isConsumerIssuerMetadata, patchbayIconPath } from './consumer-resource.js'
 import { createOwnerAdapter } from './owner-adapter.js'
 
 export async function createPublicConsumer(
@@ -42,6 +42,7 @@ export async function createPublicConsumer(
       c.req.raw,
       c.env.incoming.rawHeaders,
       c.env.incoming.socket.remoteAddress,
+      c.env.incoming.url?.split('?')[0],
     )
 
     if (response) {
@@ -64,6 +65,7 @@ export async function createPublicConsumer(
   const allowed = (path: string) => {
     return (
       path === `/mcp/${ingress.accessGroupId}` ||
+      path === patchbayIconPath ||
       path === `/.well-known/oauth-protected-resource/mcp/${ingress.accessGroupId}` ||
       isConsumerIssuerMetadata(path) ||
       /^\/oauth\/(?:authorize|token|register|revoke|jwks|session\/end\/confirm)$/.test(path) ||

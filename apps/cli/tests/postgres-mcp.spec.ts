@@ -168,6 +168,17 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
       resource,
       authorization_servers: [`${dashboard.origin}/oauth`],
     })
+    const iconPath = '/patchbay-icon.png'
+    const icon = await mcpProxy.request(iconPath)
+    expect(icon.status).toBe(200)
+    expect(icon.headers.get('content-type')).toBe('image/png')
+    const image = Buffer.from(await icon.arrayBuffer())
+    expect(image.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a')
+    expect([image.readUInt32BE(16), image.readUInt32BE(20)]).toEqual([256, 256])
+    expect((await dashboard.request(iconPath)).status).toBe(404)
+    expect((await mcpProxy.request(iconPath, { headers: { Host: 'wrong.example' } })).status).toBe(
+      403,
+    )
     const issuerDiscovery = await dashboard.request(issuerPath)
     const issuerMetadata = await issuerDiscovery.json()
     expect(issuerMetadata).toMatchObject({
@@ -559,6 +570,25 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
       const wrongListenerResource = await dashboard.request('/mcp', { headers: bearer })
       expect(wrongListenerResource.status).toBe(404)
 
+      const expectedIcons = [
+        { src: `${mcpProxy.origin}${iconPath}`, mimeType: 'image/png', sizes: ['256x256'] },
+      ]
+      const modern = new Client(
+        { name: 'Modern MCP fixture', version: '1' },
+        { versionNegotiation: { mode: { pin: '2026-07-28' } } },
+      )
+      try {
+        await modern.connect(
+          new StreamableHTTPClientTransport(new URL(resource), {
+            fetch: proxyFetch(mcpProxy),
+            requestInit: { headers: bearer },
+          }),
+        )
+        expect(modern.getServerVersion()?.icons).toEqual(expectedIcons)
+      } finally {
+        await modern.close()
+      }
+
       const mcp = new Client({ name: 'Split-origin MCP fixture', version: '1' })
       await mcp.connect(
         new StreamableHTTPClientTransport(new URL(resource), {
@@ -574,6 +604,7 @@ test('PostgreSQL human MCP uses a saved credential through live Shared Workspace
       )
       try {
         expect(mcp.getInstructions()).toContain('The Built-in Patchbay Connection')
+        expect(mcp.getServerVersion()?.icons).toEqual(expectedIcons)
         const listed = await mcp.listTools()
         expect(listed.tools.map(({ name }) => name)).toEqual([
           'patchbay.call',
