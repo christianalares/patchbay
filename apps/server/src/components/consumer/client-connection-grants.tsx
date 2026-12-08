@@ -37,6 +37,7 @@ export function ClientConnectionGrants({ target }: { target: ClientGrantTarget }
   const limit = editor?.workspaceLimit
   const allRows = editor ? grantRows(editor) : []
   const rows = connectionView ? allRows : allRows.filter(hasClientGrant)
+  const pausedGrants = client?.pausedGrants ?? []
   const activeWorkspaces = new Map(
     rows
       .filter(({ grant }) => grant.selected.length > 0)
@@ -46,27 +47,36 @@ export function ClientConnectionGrants({ target }: { target: ClientGrantTarget }
       ]),
   )
   const groups = connectionView
-    ? [{ id: 'clients', name: null, rows }]
+    ? [{ id: 'clients', name: null, rows, paused: [] }]
     : [
         ...new Map(
-          rows.map(({ connection }) => [
+          [...rows, ...pausedGrants].map(({ connection }) => [
             connection.workspaceId,
             clientGrantWorkspaceLabel(connection.workspaceName),
           ]),
         ),
-      ].map(([id, name]) => ({
-        id,
-        name,
-        rows: rows.filter(({ connection }) => connection.workspaceId === id),
-      }))
+      ]
+        .sort(
+          ([leftId, leftName], [rightId, rightName]) =>
+            leftName.localeCompare(rightName) || leftId.localeCompare(rightId),
+        )
+        .map(([id, name]) => ({
+          id,
+          name,
+          rows: rows.filter(({ connection }) => connection.workspaceId === id),
+          paused: pausedGrants.filter(({ connection }) => connection.workspaceId === id),
+        }))
 
-  function removeUnavailable(authorizationId: string, grant: SavedGrant) {
+  function removeSelections(
+    authorizationId: string,
+    { connectionId, revision }: Pick<SavedGrant, 'connectionId' | 'revision'>,
+    toolIds: string[],
+  ) {
     const changes: GrantChanges = {}
-    for (const id of grant.unavailableToolIds) {
+    for (const id of toolIds) {
       changes[id] = { selected: false }
     }
 
-    const { connectionId, revision } = grant
     save.mutate(
       { personalId: target.personalId, authorizationId, connectionId, revision, changes },
       { onError: () => void access.refetch() },
@@ -142,7 +152,7 @@ export function ClientConnectionGrants({ target }: { target: ClientGrantTarget }
       {editor && save.error && (
         <QueryError title="Client grant could not be saved" message={save.error.message} />
       )}
-      {editor && rows.length === 0 && (
+      {editor && rows.length === 0 && pausedGrants.length === 0 && (
         <p className="text-sm text-muted-foreground">
           {connectionView
             ? editor.connections.length
@@ -151,7 +161,7 @@ export function ClientConnectionGrants({ target }: { target: ClientGrantTarget }
             : 'This client has no current Connection grants.'}
         </p>
       )}
-      {rows.length > 0 && (
+      {(rows.length > 0 || pausedGrants.length > 0) && (
         <DashboardTable aria-label="Client Connection Grants">
           <TableHeader>
             <TableRow>
@@ -183,14 +193,7 @@ export function ClientConnectionGrants({ target }: { target: ClientGrantTarget }
                           authorization={client}
                         />
                       ) : (
-                        <div className="flex items-center gap-3">
-                          <ProviderLogo
-                            providerId={connection.bundledProviderId ?? undefined}
-                            name={connection.name}
-                            className="size-9"
-                          />
-                          <span className="wrap-anywhere">{connection.name}</span>
-                        </div>
+                        <GrantConnectionLabel connection={connection} />
                       )}
                     </TableCell>
                     <TableCell>
@@ -209,7 +212,9 @@ export function ClientConnectionGrants({ target }: { target: ClientGrantTarget }
                             size="sm"
                             variant="outline"
                             disabled={save.isPending}
-                            onClick={() => removeUnavailable(client.id, grant)}
+                            onClick={() =>
+                              removeSelections(client.id, grant, grant.unavailableToolIds)
+                            }
                           >
                             Remove unavailable selections
                           </Button>
@@ -231,6 +236,35 @@ export function ClientConnectionGrants({ target }: { target: ClientGrantTarget }
                   </TableRow>
                 )
               })}
+              {client &&
+                group.paused.map(({ connection, revision, toolIds }) => (
+                  <TableRow key={connection.id} className="text-muted-foreground">
+                    <TableCell className="font-medium">
+                      <GrantConnectionLabel connection={connection} paused />
+                    </TableCell>
+                    <TableCell>
+                      {toolIds.length} saved {toolIds.length === 1 ? 'tool' : 'tools'}
+                      <p className="text-xs">Paused by workspace limit</p>
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={save.isPending}
+                        onClick={() =>
+                          removeSelections(
+                            client.id,
+                            { connectionId: connection.id, revision },
+                            toolIds,
+                          )
+                        }
+                      >
+                        Remove grant
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                ))}
             </TableBody>
           ))}
         </DashboardTable>
@@ -259,7 +293,7 @@ export function ClientConnectionGrants({ target }: { target: ClientGrantTarget }
                     variant="outline"
                     aria-describedby={countId}
                     disabled={save.isPending}
-                    onClick={() => removeUnavailable(client.id, grant)}
+                    onClick={() => removeSelections(client.id, grant, grant.unavailableToolIds)}
                   >
                     Remove unavailable grant
                   </Button>
@@ -270,6 +304,25 @@ export function ClientConnectionGrants({ target }: { target: ClientGrantTarget }
         </section>
       )}
     </section>
+  )
+}
+
+function GrantConnectionLabel({
+  connection,
+  paused = false,
+}: {
+  connection: Pick<ClientGrantEditor['connections'][number], 'bundledProviderId' | 'name'>
+  paused?: boolean
+}) {
+  return (
+    <div className="flex items-center gap-3">
+      <ProviderLogo
+        providerId={connection.bundledProviderId ?? undefined}
+        name={connection.name}
+        className={paused ? 'size-9 opacity-50' : 'size-9'}
+      />
+      <span className="wrap-anywhere">{connection.name}</span>
+    </div>
   )
 }
 

@@ -78,8 +78,6 @@ export function clientWorkspaceLimit(
   return {
     allowedWorkspaceIds,
     workspaces: choices,
-    unlistedGrantCount:
-      grantScopes.length - choices.reduce((total, choice) => total + choice.grantCount, 0),
     revision,
   }
 }

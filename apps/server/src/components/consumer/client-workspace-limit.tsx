@@ -64,10 +64,16 @@ export function EditClientWorkspaceLimit({
     () => new Set(original.allowedWorkspaceIds ?? original.workspaces.map(({ id }) => id)),
   )
   const save = useMutation(mutationOptions.consumer.setClientWorkspaceLimit())
-  const removedGrants = original.workspaces.reduce(
-    (removed, workspace) => (allowed.has(workspace.id) ? removed : removed + workspace.grantCount),
-    original.unlistedGrantCount,
-  )
+  let pausedGrants = 0
+  let resumedGrants = 0
+  for (const { id, grantCount } of original.workspaces) {
+    const wasAllowed = original.allowedWorkspaceIds?.includes(id) ?? true
+    if (wasAllowed && !allowed.has(id)) {
+      pausedGrants += grantCount
+    } else if (!wasAllowed && allowed.has(id)) {
+      resumedGrants += grantCount
+    }
+  }
   const changed =
     original.allowedWorkspaceIds === null ||
     allowed.size !== original.allowedWorkspaceIds.length ||
@@ -81,7 +87,8 @@ export function EditClientWorkspaceLimit({
       <DialogHeader>
         <DialogTitle id={titleId}>Edit workspace limit</DialogTitle>
         <DialogDescription>
-          Allowing a workspace makes its Connections available to grant.
+          Excluding a workspace pauses its saved grants. Allow it again to resume the tools you can
+          still access.
         </DialogDescription>
       </DialogHeader>
       <form
@@ -129,11 +136,21 @@ export function EditClientWorkspaceLimit({
             </label>
           ))}
         </fieldset>
-        {removedGrants > 0 && (
-          <p role="status" className="text-sm font-medium">
-            Saving removes {removedGrants}{' '}
-            {removedGrants === 1 ? 'Connection grant' : 'Connection grants'}.
-          </p>
+        {(pausedGrants > 0 || resumedGrants > 0) && (
+          <div role="status" className="space-y-1 text-sm font-medium">
+            {pausedGrants > 0 && (
+              <p>
+                Saving pauses {pausedGrants}{' '}
+                {pausedGrants === 1 ? 'Connection grant' : 'Connection grants'}.
+              </p>
+            )}
+            {resumedGrants > 0 && (
+              <p>
+                Saving makes {resumedGrants} saved {resumedGrants === 1 ? 'grant' : 'grants'}{' '}
+                eligible again.
+              </p>
+            )}
+          </div>
         )}
         {save.error && (
           <p role="alert" className="text-sm text-destructive">
@@ -157,11 +174,7 @@ export function EditClientWorkspaceLimit({
           </Button>
         ) : (
           <Button type="submit" form={formId} disabled={!changed || save.isPending}>
-            {save.isPending
-              ? 'Saving…'
-              : removedGrants > 0
-                ? `Save and remove ${removedGrants} ${removedGrants === 1 ? 'grant' : 'grants'}`
-                : 'Save limit'}
+            {save.isPending ? 'Saving…' : 'Save limit'}
           </Button>
         )}
       </DialogFooter>
