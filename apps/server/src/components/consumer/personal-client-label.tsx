@@ -15,5 +15,12 @@ export function PersonalClientLabel({
 }) {
   const logo = useQuery(queryOptions.consumer.personalClientLogo(personalId, authorization.id))
 
-  return <ClientLabel label={authorization.label} icon={logo.data} wrap={wrap} />
+  return (
+    <ClientLabel
+      label={authorization.label}
+      icon={logo.data?.icon}
+      invertInDark={logo.data?.invertInDark ?? false}
+      wrap={wrap}
+    />
+  )
 }

@@ -168,8 +168,10 @@ for (const backend of ['SQLite', 'PostgreSQL']) {
               })
               await sharedRow.scrollIntoViewIfNeeded()
               await expect(sharedRow).toBeInViewport()
-              expect(await member.evaluate(() => window.scrollY)).toBeGreaterThan(0)
-              expect(await table.evaluate((element) => element.scrollTop)).toBe(0)
+              const pageScroll = await member.evaluate(() => window.scrollY)
+              const tableScroll = await table.evaluate((element) => element.scrollTop)
+              expect(pageScroll).toBeGreaterThan(0)
+              expect(tableScroll).toBe(0)
               await member.setViewportSize(viewport)
             }
             const clientUrl = member.url()

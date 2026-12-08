@@ -50,6 +50,7 @@ export const consumerInteractionSchema = z.discriminatedUnion('stage', [
 ])
 export const consumerInteractionIdSchema = z.string().regex(/^[A-Za-z0-9_-]{16,128}$/)
 export const consumerClientLogoSchema = z.object({
+  invertInDark: z.boolean().default(false),
   icon: z.string().startsWith('data:image/svg+xml;base64,').nullable(),
 })
 

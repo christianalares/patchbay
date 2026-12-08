@@ -67,6 +67,7 @@ export function ClientGrantForm({
           function setTools(tools: Connection['tools'], selected: boolean) {
             field.handleChange((current) => {
               const changes = { ...current }
+
               for (const { id, revision } of tools) {
                 if (selected === selectedIds.has(id)) {
                   delete changes[id]

@@ -258,7 +258,9 @@ export async function openConsentConnection(page: Page, connectionName: string) 
   const connection = page.getByRole('group', { name: connectionName, exact: true })
   await expect(connection).toBeVisible()
   const collapsed = connection.getByRole('button', { expanded: false })
-  if (await collapsed.count()) {
+  const collapsedCount = await collapsed.count()
+
+  if (collapsedCount > 0) {
     await collapsed.click()
   }
 
@@ -268,7 +270,9 @@ export async function openConsentConnection(page: Page, connectionName: string) 
 export async function selectConsentTool(page: Page, connectionName: string, toolName: string) {
   const connection = await openConsentConnection(page, connectionName)
   const search = connection.getByRole('searchbox')
-  if (await search.count()) {
+  const searchCount = await search.count()
+
+  if (searchCount > 0) {
     await search.fill(toolName)
   }
 

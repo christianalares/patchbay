@@ -9,9 +9,10 @@ const lookup = dns.lookup
 const request = https.request
 const manifest = {
   icons: [
+    { slug: 'claude', title: 'Claude', aliases: [], variants: ['default'] },
+    { slug: 'claude-ai', title: 'Claude AI', aliases: [], variants: ['default'] },
     { slug: 'linear', title: 'Linear', aliases: [], variants: ['default'] },
     { slug: 'openai', title: 'OpenAI', aliases: [], variants: ['default'] },
-    { slug: 'openai-badge', title: 'OpenAI (badge)', aliases: [], variants: ['default'] },
     { slug: 'raycast', title: 'Raycast', aliases: [], variants: ['default'] },
   ],
 }
@@ -29,8 +30,8 @@ https.request = (url, options, callback) => {
     return request(url, options, callback)
   }
 
-  // The badge is listed in the manifest but unavailable from the image endpoint.
-  const slug = /^\/icons\/(linear|openai|raycast)\/default\.svg$/.exec(url.pathname)?.[1]
+  // Claude is listed in the manifest but unavailable from the image endpoint.
+  const slug = /^\/icons\/(claude-ai|linear|openai|raycast)\/default\.svg$/.exec(url.pathname)?.[1]
   const body =
     url.pathname === '/api/registry.json'
       ? JSON.stringify(manifest)

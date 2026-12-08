@@ -118,8 +118,10 @@ export function ConnectionGrantToolSelections({
             (!selectable ||
               change.definitionFingerprint !== tool.fingerprint ||
               change.observationRevision !== tool.observationRevision)
+
           const updateChange = (selected?: boolean) => {
             const next = changes.filter(({ toolId }) => toolId !== tool.id)
+
             if (selected !== undefined) {
               next.push({
                 toolId: tool.id,
@@ -128,6 +130,7 @@ export function ConnectionGrantToolSelections({
                 selected,
               })
             }
+
             onChange(next)
           }
 
