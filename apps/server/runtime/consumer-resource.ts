@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
 import {
   bearerAuthChallengeResponse,
   createMcpHandler,
@@ -23,6 +24,8 @@ import type { OwnerAdapter } from './owner-adapter.js'
 
 const consumerInstructions =
   'Patchbay gives this client access to named Connections. The Built-in Patchbay Connection provides Patchbay’s own operations. Start with patchbay.search to discover what this client can use, then use patchbay.describe for a selected tool’s schema and patchbay.call to run it.'
+
+export const patchbayIconPath = '/patchbay-icon.png'
 
 function structuredToolResult(value: Record<string, unknown>) {
   return {
@@ -91,7 +94,17 @@ export function createConsumerResource(
   const mcp = createMcpHandler(
     ({ authInfo, requestInfo }) => {
       const server = new McpServer(
-        { name: 'Patchbay', version: '0.1.0' },
+        {
+          name: 'Patchbay',
+          version: '0.1.0',
+          icons: [
+            {
+              src: `${resourceOrigin}${patchbayIconPath}`,
+              mimeType: 'image/png',
+              sizes: ['256x256'],
+            },
+          ],
+        },
         { capabilities: { tools: { listChanged: false } }, instructions: consumerInstructions },
       )
       const authorizationId = String(authInfo?.extra?.authorizationId ?? '')
@@ -197,6 +210,7 @@ export function createConsumerResource(
   ) => {
     const path = new URL(request.url).pathname
 
+    const icon = path === patchbayIconPath
     const metadata = path.startsWith('/.well-known/oauth-protected-resource/')
     const resourcePath = metadata
       ? path.slice('/.well-known/oauth-protected-resource'.length)
@@ -206,11 +220,11 @@ export function createConsumerResource(
       ? resourcePath === '/mcp'
       : /^\/mcp\/[a-f0-9-]{36}$/.test(resourcePath)
 
-    if (!matched && !issuerMetadata) {
+    if (!matched && !issuerMetadata && !icon) {
       return undefined
     }
 
-    if (workspaceResource && rawPath !== path) {
+    if ((workspaceResource || icon) && rawPath !== path) {
       return Response.json({ error: 'not_found' }, { status: 404 })
     }
 
@@ -231,6 +245,25 @@ export function createConsumerResource(
         },
         { status: 503 },
       )
+    }
+
+    if (icon) {
+      if (request.method !== 'GET' && request.method !== 'HEAD') {
+        return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } })
+      }
+
+      const body =
+        request.method === 'HEAD'
+          ? null
+          : await readFile(new URL(`../client${patchbayIconPath}`, import.meta.url))
+
+      return new Response(body, {
+        headers: {
+          'Access-Control-Allow-Origin': '*',
+          'Cache-Control': 'public, max-age=3600',
+          'Content-Type': 'image/png',
+        },
+      })
     }
 
     const cors = {
