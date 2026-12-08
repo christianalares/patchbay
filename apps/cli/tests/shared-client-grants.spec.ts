@@ -744,7 +744,7 @@ test(`PostgreSQL Client consent selects Personal and Shared tools within live me
   }
 })
 
-test('PostgreSQL Client workspace limits revoke grants and block additions from either access page', async ({
+test('PostgreSQL Client workspace limits pause and resume saved grants within current authority', async ({
   page,
   browser,
 }) => {
@@ -763,14 +763,20 @@ test('PostgreSQL Client workspace limits revoke grants and block additions from 
         page,
         member,
       )
-      await setMemberGrant(page, `${url}${studio}/connections/${shared.connectionId}`, 'search')
+      const sharedUrl = `${url}${studio}/connections/${shared.connectionId}`
+      await setMemberGrant(page, sharedUrl)
       const client = await personalClient(url, 'Scoped Notes Client')
       try {
-        const tokens = await delegate(member, client, resource, false, selectAllCurrentTools)
+        const tokens = await delegate(member, client, resource, false, async () => {
+          const connection = await openConsentConnection(member, 'Shared Notes')
+          await connection
+            .getByRole('checkbox', { name: /^Select all current tools for Shared Notes/ })
+            .check()
+        })
         const mcp = await connectMcp(resource, tokens.access_token)
         try {
-          const personalSearch = await findTool(mcp, personal.connectionId, 'search')
           const sharedSearch = await findTool(mcp, shared.connectionId, 'search')
+          const sharedFetch = await findTool(mcp, shared.connectionId, 'fetch')
           await openClientToolAccess(member, url, 'Scoped Notes Client')
           const clientUrl = member.url()
           const personalRow = member.getByRole('row').filter({ hasText: 'Personal Notes' })
@@ -779,21 +785,37 @@ test('PostgreSQL Client workspace limits revoke grants and block additions from 
           const editLimit = limit.getByRole('button', { name: 'Edit limit' })
           const editor = member.getByRole('dialog', { name: 'Edit workspace limit' })
           const personalChoice = editor.getByRole('checkbox', { name: 'Personal Workspace' })
+          const sharedChoice = editor.getByRole('checkbox', { name: 'Grant Studio' })
+          const saveLimit = editor.getByRole('button', { name: 'Save limit' })
+          const picker = member.getByRole('dialog', { name: 'Add access', exact: true })
 
-          await expect(personalRow).toContainText('2 of 2 tools')
-          await expect(sharedRow).toContainText('1 of 1 tools')
+          await chooseClientConnection(member, 'Personal Workspace', 'Personal Notes')
+          const toolPicker = member.getByRole('dialog', { name: /Grant tools to/ })
+          await toolPicker.getByRole('button', { name: 'Back' }).click()
+          await expect(picker.getByRole('combobox', { name: 'Connection' })).toContainText(
+            'Personal Notes',
+          )
+          await picker.getByRole('button', { name: 'Choose tools' }).click()
+          await toolPicker.getByRole('checkbox', { name: 'search', exact: true }).check()
+          const [grant] = await Promise.all([
+            waitForClientGrantSave(member),
+            member.getByRole('button', { name: 'Grant 1 tool in Personal Workspace' }).click(),
+          ])
+          expect(grant.status()).toBe(204)
+          await expect(personalRow).toContainText('1 of 2 tools')
+          await expect(sharedRow).toContainText('2 of 2 tools')
+          const personalSearch = await findTool(mcp, personal.connectionId, 'search')
+
           await editLimit.click()
           await personalChoice.uncheck()
-          await expect(editor.getByRole('status')).toContainText(
-            'Saving removes 1 Connection grant',
-          )
-          await editor.getByRole('button', { name: 'Save and remove 1 grant' }).click()
+          await expect(editor.getByRole('status')).toContainText('Saving pauses 1 Connection grant')
+          await saveLimit.click()
           await expect(editor).toHaveCount(0)
           await expect(limit.getByText('Grant Studio')).toBeVisible()
           await expect(limit.getByText('Personal Workspace')).toHaveCount(0)
-          await expect(personalRow).toHaveCount(0)
+          await expect(personalRow).toContainText('1 saved tool')
+          await expect(personalRow).toContainText('Paused by workspace limit')
           await member.getByRole('button', { name: 'Add access', exact: true }).click()
-          const picker = member.getByRole('dialog', { name: 'Add access', exact: true })
           await expect(picker.getByText('There are no additional Connections')).toBeVisible()
           await member.keyboard.press('Escape')
           await expect(picker).toHaveCount(0)
@@ -816,33 +838,37 @@ test('PostgreSQL Client workspace limits revoke grants and block additions from 
           await member.goto(clientUrl)
           await editLimit.click()
           await personalChoice.check()
-          await editor.getByRole('button', { name: 'Save limit' }).click()
-          await expect(limit.getByText('Personal Workspace')).toBeVisible()
-          await expect(personalRow).toHaveCount(0)
-          await assertToolDenied(mcp, personalSearch)
-
-          await chooseClientConnection(member, 'Personal Workspace', 'Personal Notes')
-          const toolPicker = member.getByRole('dialog', { name: /Grant tools to/ })
-          await toolPicker.getByRole('button', { name: 'Back' }).click()
-          await expect(picker.getByRole('combobox', { name: 'Connection' })).toContainText(
-            'Personal Notes',
+          await expect(editor.getByRole('status')).toContainText(
+            'Saving makes 1 saved grant eligible again',
           )
-          await picker.getByRole('button', { name: 'Choose tools' }).click()
-          await toolPicker.getByRole('checkbox', { name: 'search', exact: true }).check()
-          const [grant] = await Promise.all([
-            waitForClientGrantSave(member),
-            member.getByRole('button', { name: 'Grant 1 tool in Personal Workspace' }).click(),
-          ])
-          expect(grant.status()).toBe(204)
+          await saveLimit.click()
+          await expect(limit.getByText('Personal Workspace')).toBeVisible()
           await expect(personalRow).toContainText('1 of 2 tools')
           await expect(invoke(mcp, personalSearch)).resolves.toMatchObject({
             content: [{ type: 'text', text: 'Selected account result' }],
           })
 
           await editLimit.click()
+          await sharedChoice.uncheck()
+          await saveLimit.click()
+          await expect(sharedRow).toContainText('2 saved tools')
+          await assertToolDenied(mcp, sharedSearch)
+          await setMemberGrant(page, sharedUrl, 'search')
+          await editLimit.click()
+          await sharedChoice.check()
+          await saveLimit.click()
+          await expect(sharedRow).toContainText('1 currently unavailable')
+          await expect(invoke(mcp, sharedSearch)).resolves.toMatchObject({
+            content: [{ type: 'text', text: 'Selected account result' }],
+          })
+          await assertToolDenied(mcp, sharedFetch)
+
+          await editLimit.click()
           await personalChoice.uncheck()
-          await editor.getByRole('button', { name: 'Save and remove 1 grant' }).click()
+          await saveLimit.click()
           await expect(limit.getByText('Personal Workspace')).toHaveCount(0)
+          await personalRow.getByRole('button', { name: 'Remove grant', exact: true }).click()
+          await expect(personalRow).toHaveCount(0)
           const denied = await member.request.patch(grant.url(), {
             headers: app.headers,
             data: grant.request().postData() ?? '',
@@ -851,6 +877,11 @@ test('PostgreSQL Client workspace limits revoke grants and block additions from 
           expect(await denied.json()).toMatchObject({
             error: { code: 'CLIENT_CONSENT_TOOLS_CHANGED' },
           })
+          await editLimit.click()
+          await personalChoice.check()
+          await saveLimit.click()
+          await expect(limit.getByText('Personal Workspace')).toBeVisible()
+          await expect(personalRow).toHaveCount(0)
           await assertToolDenied(mcp, personalSearch)
         } finally {
           await mcp.close()

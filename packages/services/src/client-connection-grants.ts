@@ -12,6 +12,7 @@ import { bundledWorkspaceProviderId } from './catalog-seed.js'
 import { effectiveObservedToolPolicy } from './tool-policy.js'
 
 type ClientConsentToolChoices = typeof clientConsentToolChoicesSchema._output
+type ClientGrantConnection = Omit<(typeof clientConsentConnectionsSchema._output)[number], 'tools'>
 type Selections = typeof restoredGrantSelectionsSchema._output
 export type ClientConnectionGrants = Record<string, Selections>
 
@@ -158,12 +159,14 @@ export function clientGrantEditor(
   clients: { id: string; label: string; connectionGrants: ClientConnectionGrants | null }[],
   tools: ClientGrantTool[],
   scope: 'client' | 'connection',
+  pausedConnections: ClientGrantConnection[] = [],
 ) {
   const connections = consentConnections(tools)
   const membershipByConnection = new Map(
     tools.map(({ connectionId, memberId }) => [connectionId, memberId]),
   )
   const available = new Map(tools.map((tool) => [tool.toolId, tool]))
+  const pausedIds = new Set(pausedConnections.map(({ id }) => id))
 
   return {
     connections,
@@ -201,7 +204,7 @@ export function clientGrantEditor(
       const unavailableGrants =
         scope === 'client'
           ? Object.entries(connectionGrants)
-              .filter(([id]) => !membershipByConnection.has(id))
+              .filter(([id]) => !membershipByConnection.has(id) && !pausedIds.has(id))
               .flatMap(([connectionId, saved]) => {
                 const unavailableToolIds = Object.keys(saved)
 
@@ -211,7 +214,14 @@ export function clientGrantEditor(
               })
           : []
 
-      return [{ id, label, grants, unavailableGrants }]
+      const pausedGrants = pausedConnections.flatMap((connection) => {
+        const saved = connectionGrants[connection.id] ?? {}
+        const toolIds = Object.keys(saved)
+
+        return toolIds.length ? [{ connection, revision: grantRevision(saved), toolIds }] : []
+      })
+
+      return [{ id, label, grants, pausedGrants, unavailableGrants }]
     }),
   }
 }
