@@ -13,6 +13,22 @@ export type ClientGrantRow = {
   connection: ClientGrantEditor['connections'][number]
 }
 
+export function grantRows({ clients, connections }: ClientGrantEditor): ClientGrantRow[] {
+  const byId = new Map(connections.map((connection) => [connection.id, connection]))
+
+  return clients.flatMap(({ id, label, grants }) => {
+    return grants.flatMap((grant) => {
+      const connection = byId.get(grant.connectionId)
+
+      return connection ? [{ client: { id, label }, grant, connection }] : []
+    })
+  })
+}
+
+export function hasClientGrant({ grant }: ClientGrantRow) {
+  return grant.saved
+}
+
 export function clientGrantWorkspaceLabel(workspaceName: string | null) {
   if (workspaceName === personalWorkspaceName) {
     return `${workspaceName} (Shared)`

@@ -162,9 +162,11 @@ export const clientGrantEditorSchema = z.union([
   personalClientTargetSchema,
   z.strictObject({ personalId: z.uuid(), connectionId: z.uuid() }),
 ])
-export const clientGrantSaveSchema = personalClientTargetSchema.extend({
+export const clientGrantTargetSchema = personalClientTargetSchema.extend({
   connectionId: z.uuid(),
   revision: z.string().regex(/^[a-f0-9]{64}$/),
+})
+export const clientGrantSaveSchema = clientGrantTargetSchema.extend({
   memberId: memberConnectionGrantTargetSchema.shape.memberId.optional(),
   changes: z
     .record(

@@ -3,6 +3,7 @@ import {
   type clientConsentConnectionsSchema,
   type clientConsentToolChoicesSchema,
   clientGrantSaveSchema,
+  clientGrantTargetSchema,
   clientGrantToolLimit,
   restoredGrantSelectionsSchema,
 } from '@patchbay/contracts'
@@ -12,17 +13,18 @@ import { bundledWorkspaceProviderId } from './catalog-seed.js'
 import { effectiveObservedToolPolicy } from './tool-policy.js'
 
 type ClientConsentToolChoices = typeof clientConsentToolChoicesSchema._output
+type ClientGrantConnection = Omit<(typeof clientConsentConnectionsSchema._output)[number], 'tools'>
 type Selections = typeof restoredGrantSelectionsSchema._output
-export type ClientConnectionGrants = Record<string, Selections>
+export type ClientConnectionGrants = Record<string, Selections | null>
 
 function clientGrantToolCount(grants: ClientConnectionGrants) {
   return Object.values(grants).reduce((count, selections) => {
-    return count + Object.keys(selections).length
+    return count + Object.keys(selections ?? {}).length
   }, 0)
 }
 
 export const restoredClientConnectionGrantsSchema = z
-  .record(z.uuid(), restoredGrantSelectionsSchema)
+  .record(z.uuid(), restoredGrantSelectionsSchema.nullable())
   .refine((grants) => clientGrantToolCount(grants) <= clientGrantToolLimit)
 
 export function workspaceClientGrantRemovals(
@@ -143,27 +145,33 @@ export function parseClientGrantChange(input: unknown) {
   return { ...target, additions, removals }
 }
 
-function grantRevision(selections: Selections) {
+function grantRevision(selections: Selections | null | undefined) {
   // JSONB can return the same selections in a different key order.
-  const saved = Object.entries(selections)
-    .map(([id, { selectedFingerprint, selectedRevision }]) => {
-      return JSON.stringify([id, selectedFingerprint, selectedRevision])
-    })
-    .sort()
+  const saved =
+    selections &&
+    Object.entries(selections)
+      .map(([id, { selectedFingerprint, selectedRevision }]) =>
+        JSON.stringify([id, selectedFingerprint, selectedRevision]),
+      )
+      .sort()
 
-  return createHash('sha256').update(saved.join('\n')).digest('hex')
+  return createHash('sha256')
+    .update(saved?.join('\n') ?? (selections === null ? 'empty' : 'missing'))
+    .digest('hex')
 }
 
 export function clientGrantEditor(
   clients: { id: string; label: string; connectionGrants: ClientConnectionGrants | null }[],
   tools: ClientGrantTool[],
   scope: 'client' | 'connection',
+  pausedConnections: ClientGrantConnection[] = [],
 ) {
   const connections = consentConnections(tools)
   const membershipByConnection = new Map(
     tools.map(({ connectionId, memberId }) => [connectionId, memberId]),
   )
   const available = new Map(tools.map((tool) => [tool.toolId, tool]))
+  const pausedIds = new Set(pausedConnections.map(({ id }) => id))
 
   return {
     connections,
@@ -174,11 +182,11 @@ export function clientGrantEditor(
 
       const grants = connections.map(({ id: connectionId }) => {
         const memberId = membershipByConnection.get(connectionId)
-        const saved = connectionGrants[connectionId] ?? {}
+        const saved = connectionGrants[connectionId]
         const selected: string[] = []
         const unavailableToolIds: string[] = []
 
-        for (const [toolId, selection] of Object.entries(saved)) {
+        for (const [toolId, selection] of Object.entries(saved ?? {})) {
           const tool = available.get(toolId)
           if (
             tool?.connectionId === connectionId &&
@@ -192,6 +200,7 @@ export function clientGrantEditor(
 
         return {
           connectionId,
+          saved: saved !== undefined,
           revision: grantRevision(saved),
           ...(memberId && { memberId }),
           selected,
@@ -201,17 +210,28 @@ export function clientGrantEditor(
       const unavailableGrants =
         scope === 'client'
           ? Object.entries(connectionGrants)
-              .filter(([id]) => !membershipByConnection.has(id))
-              .flatMap(([connectionId, saved]) => {
-                const unavailableToolIds = Object.keys(saved)
-
-                return unavailableToolIds.length
-                  ? [{ connectionId, revision: grantRevision(saved), unavailableToolIds }]
-                  : []
-              })
+              .filter(([id]) => !membershipByConnection.has(id) && !pausedIds.has(id))
+              .map(([connectionId, saved]) => ({
+                connectionId,
+                revision: grantRevision(saved),
+                unavailableToolIds: Object.keys(saved ?? {}),
+              }))
           : []
 
-      return [{ id, label, grants, unavailableGrants }]
+      const pausedGrants = pausedConnections.flatMap((connection) => {
+        const saved = connectionGrants[connection.id]
+        return saved !== undefined
+          ? [
+              {
+                connection,
+                revision: grantRevision(saved),
+                savedToolCount: Object.keys(saved ?? {}).length,
+              },
+            ]
+          : []
+      })
+
+      return [{ id, label, grants, pausedGrants, unavailableGrants }]
     }),
   }
 }
@@ -234,9 +254,10 @@ export function updateClientConnectionGrant(
   }: ReturnType<typeof parseClientGrantChange>,
   tools: ClientGrantTool[],
 ) {
-  const current = grants[connectionId] ?? {}
+  const current = grants[connectionId]
+  const existing = current ?? {}
 
-  if (revision !== grantRevision(current) || removals.some((id) => !Object.hasOwn(current, id))) {
+  if (revision !== grantRevision(current) || removals.some((id) => !Object.hasOwn(existing, id))) {
     throw clientGrantChanged()
   }
 
@@ -249,17 +270,14 @@ export function updateClientConnectionGrant(
     throw clientGrantChanged()
   }
 
-  const selections = { ...current, ...checked }
+  const selections = { ...existing, ...checked }
 
   for (const id of removals) {
     delete selections[id]
   }
 
-  const next = { ...grants, [connectionId]: selections }
-
-  if (Object.keys(selections).length === 0) {
-    delete next[connectionId]
-  }
+  // An explicitly empty grant is dashboard-only. Empty objects from cutover preserve legacy inventory.
+  const next = { ...grants, [connectionId]: Object.keys(selections).length > 0 ? selections : null }
 
   const total = clientGrantToolCount(next)
   if (adding && total > clientGrantToolLimit) {
@@ -267,4 +285,25 @@ export function updateClientConnectionGrant(
   }
 
   return next
+}
+
+export function parseClientGrantRemoval(input: unknown) {
+  const parsed = clientGrantTargetSchema.safeParse(input)
+  if (!parsed.success) {
+    throw new OperationError('INPUT_INVALID', 'Review the Client grant before removing it.')
+  }
+
+  return parsed.data
+}
+
+export function removeClientConnectionGrant(
+  grants: ClientConnectionGrants,
+  { connectionId, revision }: ReturnType<typeof parseClientGrantRemoval>,
+) {
+  const { [connectionId]: current, ...remaining } = grants
+  if (current === undefined || revision !== grantRevision(current)) {
+    throw clientGrantChanged()
+  }
+
+  return remaining
 }

@@ -5,7 +5,10 @@ import { bodyLimit } from 'hono/body-limit'
 import { assertCollaborativeMutation } from './collaborative-request.js'
 
 export function createClientGrantAdapter<Authority>(
-  clients: { saveGrant(authority: Authority, input: unknown): Promise<unknown> },
+  clients: {
+    saveGrant(authority: Authority, input: unknown): Promise<unknown>
+    removeGrant(authority: Authority, input: unknown): Promise<unknown>
+  },
   identity: { clientAuthority(headers: Headers): Promise<Authority> },
   origin: string,
 ) {
@@ -21,7 +24,7 @@ export function createClientGrantAdapter<Authority>(
     },
   })
 
-  app.patch(clientGrantSavePath, limit, async (c) => {
+  app.on(['PATCH', 'DELETE'], clientGrantSavePath, limit, async (c) => {
     const request = c.req.raw
     assertCollaborativeMutation(request.headers, origin)
     const authority = await identity.clientAuthority(request.headers)
@@ -31,7 +34,11 @@ export function createClientGrantAdapter<Authority>(
       throw new OperationError('INPUT_INVALID', 'Submit a JSON Client grant change.')
     }
 
-    await clients.saveGrant(authority, input)
+    if (request.method === 'DELETE') {
+      await clients.removeGrant(authority, input)
+    } else {
+      await clients.saveGrant(authority, input)
+    }
 
     return c.body(null, 204)
   })
