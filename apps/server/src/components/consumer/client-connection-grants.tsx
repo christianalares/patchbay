@@ -77,9 +77,8 @@ export function ClientConnectionGrants({ target }: { target: ClientGrantTarget }
   function confirmRemoval(
     client: ClientLabel,
     { connectionId, revision }: Pick<SavedGrant, 'connectionId' | 'revision'>,
-    toolIds: string[],
     connectionName: string | null,
-    unavailableOnly = false,
+    unavailableToolIds?: string[],
   ) {
     alerts.pushModal('removeClientGrant', {
       target,
@@ -88,8 +87,7 @@ export function ClientConnectionGrants({ target }: { target: ClientGrantTarget }
       connectionId,
       connectionName,
       revision,
-      toolIds,
-      unavailableOnly,
+      unavailableToolIds,
     })
   }
 
@@ -190,7 +188,6 @@ export function ClientConnectionGrants({ target }: { target: ClientGrantTarget }
               )}
               {group.rows.map((row) => {
                 const { client, grant, connection } = row
-                const toolIds = [...grant.selected, ...grant.unavailableToolIds]
 
                 return (
                   <TableRow key={connectionView ? client.id : connection.id}>
@@ -217,8 +214,8 @@ export function ClientConnectionGrants({ target }: { target: ClientGrantTarget }
                         label={connectionView ? client.label : connection.name}
                         onEdit={() => modals.pushModal('editClientGrant', { target, draft: row })}
                         onRemove={
-                          toolIds.length
-                            ? () => confirmRemoval(client, grant, toolIds, connection.name)
+                          grant.saved
+                            ? () => confirmRemoval(client, grant, connection.name)
                             : undefined
                         }
                         onRemoveUnavailable={
@@ -227,9 +224,8 @@ export function ClientConnectionGrants({ target }: { target: ClientGrantTarget }
                                 confirmRemoval(
                                   client,
                                   grant,
-                                  grant.unavailableToolIds,
                                   connection.name,
-                                  true,
+                                  grant.unavailableToolIds,
                                 )
                             : undefined
                         }
@@ -239,13 +235,13 @@ export function ClientConnectionGrants({ target }: { target: ClientGrantTarget }
                 )
               })}
               {client &&
-                group.paused.map(({ connection, revision, toolIds }) => (
+                group.paused.map(({ connection, revision, savedToolCount }) => (
                   <TableRow key={connection.id} className="text-muted-foreground">
                     <TableCell className="font-medium">
                       <GrantConnectionLabel connection={connection} paused />
                     </TableCell>
                     <TableCell>
-                      {toolIds.length} saved {toolIds.length === 1 ? 'tool' : 'tools'}
+                      {savedToolCount} saved {savedToolCount === 1 ? 'tool' : 'tools'}
                       <p className="text-xs">Not allowed</p>
                     </TableCell>
                     <TableCell className="text-right">
@@ -255,7 +251,6 @@ export function ClientConnectionGrants({ target }: { target: ClientGrantTarget }
                           confirmRemoval(
                             client,
                             { connectionId: connection.id, revision },
-                            toolIds,
                             connection.name,
                           )
                         }
@@ -290,7 +285,7 @@ export function ClientConnectionGrants({ target }: { target: ClientGrantTarget }
                     size="sm"
                     variant="outline"
                     aria-describedby={countId}
-                    onClick={() => confirmRemoval(client, grant, grant.unavailableToolIds, null)}
+                    onClick={() => confirmRemoval(client, grant, null)}
                   >
                     Remove unavailable grant
                   </Button>

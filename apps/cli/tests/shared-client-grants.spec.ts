@@ -345,15 +345,12 @@ test(`PostgreSQL Client grant edits reject stale drafts and changes outside curr
           await expect(member.getByRole('alert')).toContainText('This Client grant changed')
           await expect(fetch).toBeChecked()
           await member.getByRole('button', { name: 'Discard draft and refresh access' }).click()
-          await expect(sharedRow).toHaveCount(0)
-          await chooseClientConnection(member, 'Grant Studio', 'Shared Notes')
+          await expect(sharedRow).toContainText('0 of 2 tools')
+          await openClientGrantAction(sharedRow)
           await fetch.check()
 
           await setMemberGrant(page, sharedUrl, 'search')
-          const [denied] = await Promise.all([
-            waitForClientGrantSave(member),
-            member.getByRole('button', { name: 'Grant 1 tool in Grant Studio' }).click(),
-          ])
+          const [denied] = await Promise.all([waitForClientGrantSave(member), save.click()])
           expect(denied.status()).toBe(409)
           expect(await denied.json()).toMatchObject({
             error: { code: 'CLIENT_CONSENT_TOOLS_CHANGED' },
@@ -858,6 +855,41 @@ test('PostgreSQL Client workspace limits pause and resume saved grants within cu
           await expect(invoke(mcp, personalSearch)).resolves.toMatchObject({
             content: [{ type: 'text', text: 'Selected account result' }],
           })
+
+          await openClientGrantAction(personalRow)
+          const editGrant = member.getByRole('dialog', {
+            name: 'Edit grant for Scoped Notes Client',
+          })
+          await editGrant.getByRole('checkbox', { name: 'search', exact: true }).uncheck()
+          await editGrant.getByRole('button', { name: 'Save grant' }).click()
+          await expect(personalRow).toContainText('0 of 2 tools')
+          await assertToolDenied(mcp, personalSearch)
+          expect((await connectionInventory(mcp)).structuredContent).toMatchObject({
+            connections: [{ connectionId: shared.connectionId }],
+          })
+          await member.goto(`${url}/clients`)
+          const listed = member.getByRole('row').filter({ hasText: 'Scoped Notes Client' })
+          await expect(listed.getByText('Grant Studio', { exact: true })).toBeVisible()
+          await expect(listed.getByText('Personal Workspace', { exact: true })).toHaveCount(0)
+          await member.goto(clientUrl)
+          await expect(personalRow).toContainText('0 of 2 tools')
+          await openClientGrantAction(personalRow)
+          await expect(
+            editGrant.getByRole('checkbox', { name: 'search', exact: true }),
+          ).not.toBeChecked()
+          await editGrant.getByRole('button', { name: 'Cancel' }).click()
+          await openClientGrantAction(personalRow, 'Remove grant')
+          await member
+            .getByRole('alertdialog', { name: 'Remove grant?' })
+            .getByRole('button', { name: 'Remove grant', exact: true })
+            .click()
+          await expect(personalRow).toHaveCount(0)
+          await chooseClientConnection(member, 'Personal Workspace', 'Personal Notes')
+          await toolPicker.getByRole('checkbox', { name: 'search', exact: true }).check()
+          await toolPicker
+            .getByRole('button', { name: 'Grant 1 tool in Personal Workspace' })
+            .click()
+          await expect(personalRow).toContainText('1 of 2 tools')
 
           await editLimit.click()
           await sharedChoice.uncheck()
